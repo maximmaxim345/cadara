@@ -211,13 +211,7 @@ fn trimming_a_circle_across_a_closed_spline_keeps_a_picked_region() {
         let before = build_profile(id(1000), &sketch);
         for picked in [(15.0, 0.0), (-5.0, 0.0), (25.0, 0.0)].map(|(x, y)| Point2D::new(x, y)) {
             let region = before.region_containing(picked).expect("it is enclosed");
-            let stored = RegionRef {
-                key: region.key.clone(),
-                probe: picked,
-                boundary: region.key.boundary.clone(),
-                pattern: None,
-                accepted: vec![],
-            };
+            let stored = RegionRef::new(region.key.clone(), picked);
             let mut next = 500;
             let trimmed = trim_changes(&sketch, OTHER, Point2D::new(40.0, 0.0), || {
                 next += 1;
@@ -234,13 +228,43 @@ fn trimming_a_circle_across_a_closed_spline_keeps_a_picked_region() {
             };
             assert!(names(&after.fragments)
                 .iter()
-                .all(|name| !names(&before.fragments).contains(name)));
+                .all(|name| names(&before.fragments).contains(name)));
             let found = after.covered_by(&stored);
             assert_eq!(found.len(), 1);
             let there = after.region_containing(picked).expect("it is enclosed");
             assert_eq!(found[0].key, there.key, "{picked:?} became another region");
         }
     }
+}
+
+#[test]
+fn a_new_pick_beside_a_closed_spline_stays_when_its_points_change() {
+    let mut sketch = Sketch::default();
+    closed_spline(&mut sketch, SPLINE, 1, &BLOB);
+    circle(&mut sketch, (0.0, 0.0), 22.0);
+    let before = build_profile(id(1000), &sketch);
+    let mut renamed = 0;
+    for picked in [
+        (0.0, 0.0),
+        (26.0, 0.0),
+        (-26.0, 0.0),
+        (0.0, 20.0),
+        (0.0, -20.0),
+    ] {
+        let picked = Point2D::new(picked.0, picked.1);
+        let region = before.region_containing(picked).expect("it is enclosed");
+        let stored = RegionRef::new(region.key.clone(), picked);
+        for (what, after) in edits(&sketch, SPLINE) {
+            let after = build_profile(id(1000), &after);
+            // Without some points the curve no longer runs beside the pick.
+            let Some(there) = after.region_containing(picked) else {
+                continue;
+            };
+            renamed += usize::from(there.key != stored.key);
+            assert_eq!(after.covered_by(&stored), [there], "{what} at {picked:?}");
+        }
+    }
+    assert!(renamed > 20, "{renamed} edits renamed the region");
 }
 
 #[test]

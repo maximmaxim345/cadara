@@ -2,11 +2,16 @@
 //! read a parameter, which the shell and both workspaces show.
 
 use assembly_module::assembly::{Assembly, Instance};
+use assembly_module::build::BuiltAssembly;
+use assembly_module::session::DraftItem;
 use assembly_module::AssemblyModule;
-use modeling_module::number::Unit;
 use modeling_module::occurrence::Occurrence;
+use modeling_module::persistent_data::{Formulas, InnerFormulas, ParameterReads};
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
 /// The assembly holding `data` as one of its own parts, and the part's name.
@@ -102,41 +107,58 @@ pub fn few_list(names: &[String]) -> String {
     }
 }
 
-/// The confirm before the inline part `part` of `assembly` goes, naming the instances,
-/// joints and patterns that go with it and the drawings showing it.
-pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) -> String {
+/// "Pattern 1 follows it and will place no copies.", `None` without patterns.
+#[must_use]
+pub fn emptied_sentence(patterns: &[String]) -> Option<String> {
+    (!patterns.is_empty()).then(|| {
+        let verb = if patterns.len() == 1 {
+            "follows"
+        } else {
+            "follow"
+        };
+        format!("{} {verb} it and will place no copies.", and_list(patterns))
+    })
+}
+
+/// The confirm before the inline part `part` of `assembly` goes, naming the instances, joints,
+/// motion links and patterns that go with it, and the drawings showing it. `built` is the assembly as built, if it is.
+pub fn delete_part_question(
+    view: &ProjectView,
+    assembly: DataId,
+    part: DataId,
+    built: Option<&BuiltAssembly>,
+) -> String {
     let name = inline_host(view, part).map_or_else(String::new, |(_, n)| n);
     let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) else {
         return format!("Delete {name}?");
     };
-    let instances = host.persistent.instances();
-    let placed: Vec<Uuid> = instances
-        .iter()
-        .filter(|i| i.source == part)
-        .map(|i| i.id)
-        .collect();
+    let assembly = &host.persistent;
+    let instances = assembly.instances();
+    let placed = assembly.placements_of(part);
+    let removal = assembly.removal(&placed, built);
+    let joints = removal.joints.iter().chain(&removal.on_copies);
+    let links = removal.links.iter();
+    let links = links.filter_map(|id| assembly.motion_link(*id));
+    let patterns = |ids: &[Uuid]| {
+        let patterns = ids.iter().filter_map(|id| assembly.pattern(*id));
+        patterns.map(|p| p.name.clone()).collect::<Vec<_>>()
+    };
     let going: Vec<String> = placed
         .iter()
         .map(|id| instance_name(view, instances, *id))
-        .chain(
-            host.persistent
-                .joints()
-                .iter()
-                .filter(|j| placed.iter().any(|id| j.uses(*id)))
-                .map(|j| j.name.clone()),
-        )
-        .chain(
-            host.persistent
-                .patterns_going_with(&placed)
-                .into_iter()
-                .filter_map(|id| Some(host.persistent.pattern(id)?.name.clone())),
-        )
+        .chain(joints.filter_map(|id| Some(assembly.joint(*id)?.name.clone())))
+        .chain(links.map(|link| link.name.clone()))
+        .chain(patterns(&removal.patterns))
         .collect();
     let question = if going.is_empty() {
         format!("Delete {name}?")
     } else {
         let verb = if going.len() == 1 { "goes" } else { "go" };
         format!("Delete {name}? {} {verb} with it.", and_list(&going))
+    };
+    let question = match emptied_sentence(&patterns(&removal.emptied)) {
+        Some(emptied) => format!("{question} {emptied}"),
+        None => question,
     };
     let question = match shown_in(view, part).as_slice() {
         [] => question,
@@ -181,20 +203,64 @@ pub fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec
         .collect()
 }
 
-/// The units of the numbers of `assembly` and of its inline parts that read its parameter `name`.
+/// The parameters of `assembly` with all that reads them: its numbers, `draft` in place of its
+/// item, and its inline parts with their open drafts and as its instances override them.
 #[must_use]
-pub fn parameter_units(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<Unit> {
-    let mut units = assembly.parameter_units(name);
-    for data in reading_parts(view, assembly, name) {
-        let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
+pub fn formulas<'a>(
+    view: &'a ProjectView,
+    assembly: &'a Assembly,
+    draft: Option<&'a DraftItem>,
+) -> Formulas<'a> {
+    let mut formulas = assembly.formulas(draft);
+    for part in assembly.parts() {
+        let Some(data) = view.open_data_by_id::<ModelingModule>(part.data) else {
             continue;
         };
-        let draft = part.session_data.draft.as_ref().map(|d| &d.item);
-        for unit in part.persistent.parameter_units(name, draft) {
-            if !units.contains(&unit) {
-                units.push(unit);
+        let step = data.session_data.draft.as_ref().map(|d| &d.item);
+        let inputs: Vec<_> = data.persistent.inputs(step).collect();
+        let table = data.persistent.parameters();
+        for instance in assembly.instances() {
+            let instance = match draft {
+                Some(DraftItem::Instance(drafted)) if drafted.id == instance.id => drafted,
+                _ => instance,
+            };
+            if instance.source != part.data || instance.overrides.is_empty() {
+                continue;
+            }
+            let mut overridden = table.clone();
+            overridden.apply_overrides(&instance.overrides);
+            formulas.parts.push(InnerFormulas {
+                table: Cow::Owned(overridden),
+                inputs: inputs.clone(),
+            });
+        }
+        formulas.parts.push(InnerFormulas {
+            table: Cow::Borrowed(table),
+            inputs,
+        });
+    }
+    formulas
+}
+
+/// How the parameters of an assembly read, worked out once per view of the project.
+#[derive(Debug, Default)]
+pub struct HostReads(RefCell<Option<(Weak<ProjectView>, Arc<ParameterReads>)>>);
+
+impl HostReads {
+    /// How the parameters of `assembly`, always the same one, read in `view`.
+    #[must_use]
+    pub fn of(&self, view: &Arc<ProjectView>, assembly: DataId) -> Option<Arc<ParameterReads>> {
+        let mut kept = self.0.borrow_mut();
+        if let Some((of, reads)) = &*kept {
+            if std::ptr::eq(of.as_ptr(), Arc::as_ptr(view)) {
+                return Some(Arc::clone(reads));
             }
         }
+        let data = view.open_data_by_id::<AssemblyModule>(assembly)?;
+        let draft = data.session_data.draft.as_ref().map(|d| &d.draft.item);
+        let formulas = formulas(view, data.persistent, draft);
+        let reads = Arc::new(formulas.reads(data.persistent.units()));
+        *kept = Some((Arc::downgrade(view), Arc::clone(&reads)));
+        Some(reads)
     }
-    units
 }

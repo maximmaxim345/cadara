@@ -20,13 +20,15 @@ impl PartWorkspace {
                 .ok()
         });
         let drafted = resolved.and_then(|step| match step.operation {
-            ModelingOperation::Move(m) if m.body.is_some() => Some(Manipulator {
-                step: step.id,
-                placement: m.placement,
-                pivot: m.pivot,
-                plane: None,
-                touch_sized: false,
-            }),
+            ModelingOperation::Move(m) if m.body.is_some() && m.align.is_none() => {
+                Some(Manipulator {
+                    step: step.id,
+                    placement: m.placement,
+                    pivot: m.pivot,
+                    plane: None,
+                    touch_sized: false,
+                })
+            }
             ModelingOperation::ReferenceImage(image) => {
                 Self::image_manipulator(cx, step.id, &image)
             }
@@ -50,6 +52,7 @@ impl PartWorkspace {
                     })
                     .map(|m| m.step);
                 s.inbox.manipulator = drafted;
+                s.inbox.rounding = Self::rounding(cx);
                 appeared
             })
             .flatten();

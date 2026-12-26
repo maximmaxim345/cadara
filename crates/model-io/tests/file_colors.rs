@@ -71,6 +71,7 @@ fn import_part(project: &mut Project) -> DataId {
             file,
             bracket(),
             FileFormat::Step,
+            modeling_module::expression::LengthUnit::Millimeter,
         )
         .ok();
     });
@@ -84,7 +85,16 @@ fn import_assembly(project: &mut Project) -> DataId {
     let mut id = None;
     change(project, |view, cb| {
         let file = Path::new("bracket.step");
-        id = add_assembly(view, cb, &FolderPath::Root, file, contents, &outline).ok();
+        id = add_assembly(
+            view,
+            cb,
+            &FolderPath::Root,
+            file,
+            contents,
+            &outline,
+            modeling_module::expression::LengthUnit::Millimeter,
+        )
+        .ok();
     });
     id.unwrap().1
 }

@@ -20,7 +20,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{Draft, SessionChange};
-pub use modeling_module::tool::sizes::{default_depth, default_radius, round_nice, DEFAULT_RADIUS};
+pub use modeling_module::tool::sizes::{default_depth, default_radius, Rounding};
 use modeling_module::tool::{StepDialog, StepTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -118,6 +118,7 @@ impl PartWorkspace {
         };
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
+        self.place_new_picks(&cx.read(), &mut operation, Some(&draft.item.operation));
         let model = Self::model_in_view(&cx.read());
         let edits = Self::tool(&cx.read()).marked_edits(&operation, &model, picked);
         self.write_draft_edits(cx, batch, edits);
@@ -203,6 +204,7 @@ impl PartWorkspace {
             faces,
             ..
         } = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
+        self.place_new_picks(&cx.read(), &mut operation, None);
         let clicked = crate::chamfer_sizes::FaceClick::at_first(&operation, faces);
         self.only_region = only_region.map(|region| (id, region));
         if matches!(
@@ -234,6 +236,7 @@ impl PartWorkspace {
         let shown = Self::parts(&cx.read())
             .into_iter()
             .map(|(_, number)| number);
+        self.place_new_picks(&cx.read(), &mut operation, None);
         let part_number = Self::tool(&cx.read()).part_number(&operation, before, shown);
         let mut draft = StepTool::new_draft(id, name, operation, before, part_number);
         let model = Self::model_in_view(&cx.read());
@@ -273,9 +276,10 @@ impl PartWorkspace {
         // A datum type chosen by name wins over the type its picks ask for.
         let typed = matches!(preset, Some(Preset::Datum(_)));
         let mut filled = Self::preselect(cx, preselection, operation, id, typed);
-        filled.only_region = Self::tool(cx).seed_only_region(operation, |sketch_id, stored| {
-            Self::shown_sketch(cx, sketch_id, stored)
-        });
+        filled.only_region =
+            Self::tool(cx).seed_only_region(operation, &**cx.view, |sketch_id, stored| {
+                Self::shown_sketch(cx, sketch_id, stored)
+            });
         filled
     }
 
@@ -288,9 +292,11 @@ impl PartWorkspace {
             .find(|s| !s.suppressed && matches!(s.operation, ModelingOperation::Sketch(_)))
             .map(|s| s.id);
         let size = |fraction| Self::body_fraction(cx, fraction);
+        let rounding = Self::rounding(cx);
+        let last = cx.shared.last_sizes.of(rounding);
         match operation {
             ModelingOperation::Extrude(extrude) => {
-                modeling_module::tool::extrude::start(extrude, built);
+                modeling_module::tool::extrude::start(extrude, built, &**cx.view, rounding);
             }
             ModelingOperation::Revolve(revolve) => {
                 if let Some(sketch) = last_sketch {
@@ -305,36 +311,27 @@ impl PartWorkspace {
                 sweep.regions = RegionSelection::Regions(vec![]);
             }
             ModelingOperation::Fillet(fillet) => {
-                fillet.radius = cx
-                    .shared
-                    .last_sizes
+                fillet.radius = last
                     .fillet
-                    .unwrap_or_else(|| size(0.1).unwrap_or(DEFAULT_RADIUS));
+                    .unwrap_or_else(|| size(0.1).unwrap_or_else(|| rounding.radius()));
             }
             ModelingOperation::Chamfer(chamfer) => {
-                chamfer.distance = cx
-                    .shared
-                    .last_sizes
+                chamfer.distance = last
                     .chamfer
-                    .unwrap_or_else(|| size(0.1).unwrap_or(DEFAULT_RADIUS));
+                    .unwrap_or_else(|| size(0.1).unwrap_or_else(|| rounding.radius()));
             }
             ModelingOperation::Shell(shell) => {
-                let fallback = shell.thickness;
-                shell.thickness = cx
-                    .shared
-                    .last_sizes
+                shell.thickness = last
                     .shell
-                    .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
+                    .unwrap_or_else(|| -size(0.05).unwrap_or_else(|| rounding.size(0.1, 0.005)));
             }
             ModelingOperation::Lid(lid) => {
-                if let Some(last) = &cx.shared.last_sizes.lid {
+                if let Some(last) = &last.lid {
                     lid.clone_from(last);
                 }
             }
             ModelingOperation::Thicken(thicken) => {
-                thicken.thickness = cx
-                    .shared
-                    .last_sizes
+                thicken.thickness = last
                     .thicken
                     .unwrap_or_else(|| size(0.05).unwrap_or(thicken.thickness));
             }
@@ -342,12 +339,14 @@ impl PartWorkspace {
                 offset.offset = size(0.05).unwrap_or(offset.offset);
             }
             ModelingOperation::Hole(hole) => {
-                if let Some(last) = &cx.shared.last_sizes.hole {
+                *hole = Hole::new(rounding.size(5.0, 0.25));
+                if let Some(last) = &last.hole {
                     *hole = Hole::new(last.diameter);
                     hole.size.clone_from(&last.size);
                     hole.thread.clone_from(&last.thread);
                 }
             }
+            ModelingOperation::Coil(coil) if rounding == Rounding::Inches => coil.wrap(25.4),
             _ => {}
         }
     }
@@ -366,7 +365,7 @@ impl PartWorkspace {
             .map(f64::from)
             .filter(|side| *side > 0.0)
             .reduce(f64::min)?;
-        Some(round_nice(side * fraction))
+        Some(Self::rounding(cx).nice(side * fraction))
     }
 
     /// The round profile a sweep starts with, as wide as suits the scene.
@@ -498,6 +497,7 @@ impl PartWorkspace {
         self.release_fields(&cx.read());
         self.size_list = None;
         Self::end_preview_hold(cx);
+        let new_fonts = Self::new_font_files(cx, &draft.item.operation);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         // Opened again, the step keeps its pick and the warning about it.
         self.only_region = None;
@@ -506,6 +506,9 @@ impl PartWorkspace {
         Self::commit(cx, |data, cb| {
             if let Some(file) = picked_image {
                 cb.add_shared_attachment(file);
+            }
+            for bytes in new_fonts {
+                cb.add_attachment(bytes);
             }
             if let Some(replaced) = replaced_file {
                 replaced.record(data, cb);
@@ -583,9 +586,32 @@ impl PartWorkspace {
     }
 }
 
-/// Sizes of the last accepted step of each kind, which new steps of that kind start from.
+/// The [`Sizes`] accepted in documents in inches and in all others, as a round size of one is none in the other.
 #[derive(Debug, Default)]
 pub struct LastSizes {
+    millimeters: Sizes,
+    inches: Sizes,
+}
+
+impl LastSizes {
+    pub(crate) const fn of(&self, rounding: Rounding) -> &Sizes {
+        match rounding {
+            Rounding::Millimeters => &self.millimeters,
+            Rounding::Inches => &self.inches,
+        }
+    }
+
+    pub(crate) fn remember(&mut self, operation: &ModelingOperation, rounding: Rounding) {
+        match rounding {
+            Rounding::Millimeters => self.millimeters.remember(operation),
+            Rounding::Inches => self.inches.remember(operation),
+        }
+    }
+}
+
+/// Sizes of the last accepted step of each kind, which new steps of that kind start from.
+#[derive(Debug, Default)]
+pub struct Sizes {
     pub(crate) hole: Option<LastHole>,
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
@@ -603,8 +629,8 @@ pub struct LastHole {
     thread: Option<Thread>,
 }
 
-impl LastSizes {
-    pub(crate) fn remember(&mut self, operation: &ModelingOperation) {
+impl Sizes {
+    fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
             ModelingOperation::Hole(hole) => {
                 self.hole = Some(LastHole {

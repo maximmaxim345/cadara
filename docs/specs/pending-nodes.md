@@ -44,9 +44,12 @@ last model stands in.
   too, never from an older one.
 - A dialog or typed value that frames the scene waits until the drawn mesh
   belongs to the model of the session on screen, then frames against it.
-- A value with nothing to stand in for it computes where it is asked. The
-  regions of the sketches of a document just opened need no stand-in, they
-  can be hovered once they are found. A reference image is the other
+- A value with nothing to stand in for it computes where it is asked. So
+  does the mesh of an Assembly whose tab was off screen for more than a
+  minute, which lets its mesh go meanwhile: the first frame places the
+  meshes of its parts again, and the camera and selection are as they were.
+  The regions of the sketches of a document just opened need no stand-in,
+  they can be hovered once they are found. A reference image is the other
   exception: its outline stands in while its file decodes
   (`reference-images.md`).
 

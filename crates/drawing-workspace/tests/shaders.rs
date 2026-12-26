@@ -42,8 +42,12 @@ fn a_layer_is_as_large_as_the_shader_reads_it() {
 #[cfg(target_os = "linux")]
 #[test]
 fn every_entry_point_can_be_written_for_web_gl() {
-    use wgpu::naga::valid::{Capabilities, Validator};
-    use wgpu::naga::{back::glsl, proc::BoundsCheckPolicies, ShaderStage};
+    use wgpu::naga::{
+        back::glsl,
+        proc::BoundsCheckPolicies,
+        valid::{Capabilities, Validator},
+        ShaderStage,
+    };
     for (label, source) in shaders() {
         let module = wgsl::parse_str(source).expect("checked above");
         let info = Validator::new(ValidationFlags::all(), Capabilities::empty())

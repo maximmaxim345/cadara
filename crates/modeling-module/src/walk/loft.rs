@@ -3,7 +3,7 @@ use super::sweep::ChainError;
 use super::WalkState;
 use crate::operation::loft::Loft;
 use crate::operation::sketch::{BoundaryEdge, SketchRegion};
-use crate::step_error::{ProfileError, ProfileFeature};
+use crate::step_error::{ListPick, ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::pipe_shell::PipeShell;
@@ -11,6 +11,17 @@ use occara::shape::{Edge, Face, Shape, Wire};
 use uuid::Uuid;
 
 impl WalkState<'_> {
+    /// Notes the `sections` of `step` whose sketch is gone, not one that is there and failed.
+    fn lose_sections(&mut self, step: Uuid, sections: &[Uuid]) {
+        for section in sections {
+            if !self.sketch_outputs.contains_key(section)
+                && self.errors.iter().all(|e| e.step != *section)
+            {
+                self.lose(step, ListPick::Step(*section));
+            }
+        }
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(super) fn apply_loft(&mut self, step: Uuid, l: &Loft) {
         // A loft still missing its second section builds nothing.
@@ -20,6 +31,7 @@ impl WalkState<'_> {
         let mut sections: Vec<SketchRegion> = Vec::new();
         for sketch_id in &l.sections {
             let Some(output) = self.sketch_outputs.get(sketch_id) else {
+                self.lose_sections(step, &l.sections);
                 self.fail_without(
                     step,
                     *sketch_id,
@@ -27,7 +39,8 @@ impl WalkState<'_> {
                 );
                 return;
             };
-            let [region] = output.regions.as_slice() else {
+            let mut curves = output.regions.iter().filter(|r| r.text.is_none());
+            let (Some(region), None) = (curves.next(), curves.next()) else {
                 self.fail(
                     step,
                     if output.regions.is_empty() {
@@ -85,6 +98,7 @@ impl WalkState<'_> {
         let (solid, first, last, swept) = match built {
             Ok(built) => built,
             Err(error) => {
+                self.lose_curves(step, l.centerline.sketch, &l.centerline.curves);
                 self.fail_without(step, l.centerline.sketch, error);
                 return;
             }

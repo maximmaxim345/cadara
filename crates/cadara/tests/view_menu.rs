@@ -37,6 +37,7 @@ fn the_menu_looks_at_the_hidden_sides() {
             ("Left", StandardView::Left),
         ] {
             shell.click_text("View");
+            shell.click_text("Look from");
             shell.click_text(name);
             assert!(turns_to(&mut shell, view), "{name} in {document}");
         }

@@ -12,7 +12,7 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops and `drawing`.
+//! scripts that built the four projects with joint loops, `drawing`, the gears and `ball-in-socket`.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -538,8 +538,18 @@ fn pin_seated_by_cylinder_ends_builds_as_recorded() {
 }
 
 #[test]
+fn ball_held_in_a_socket_by_sphere_centers_builds_as_recorded() {
+    check("ball-in-socket");
+}
+
+#[test]
 fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
     check("four-bar");
+}
+
+#[test]
+fn gears_on_every_kind_of_center_build_as_recorded() {
+    check("gears");
 }
 
 #[test]
@@ -547,9 +557,20 @@ fn four_bar_solved_together_closes_within_a_limit_as_recorded() {
     check("four-bar-together");
 }
 
+/// One door assembly placed twice, shut as in its document and open for a flexible placement.
+#[test]
+fn a_flexible_door_stands_open_beside_a_shut_one_as_recorded() {
+    check("flexible-door");
+}
+
 #[test]
 fn slider_crank_closed_by_its_slider_builds_as_recorded() {
     check("slider-crank");
+}
+
+#[test]
+fn bodies_aligned_by_a_wall_and_by_a_face_build_as_recorded() {
+    check("align");
 }
 
 #[test]
@@ -595,6 +616,16 @@ fn sketch_angle_settled_by_deleting_its_parameter_builds_as_recorded() {
 #[test]
 fn sketch_offsets_build_as_recorded() {
     check("sketch-offset");
+}
+
+#[test]
+fn sketch_offset_curves_build_as_recorded() {
+    check("sketch-offset-curves");
+}
+
+#[test]
+fn text_on_an_arc_and_a_spline_builds_as_recorded() {
+    check("text-on-curves");
 }
 
 #[test]

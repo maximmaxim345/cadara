@@ -59,6 +59,7 @@ const fn is_dimension(constraint: &SketchConstraint) -> bool {
         SketchConstraint::Distance { .. }
             | SketchConstraint::PointLineDistance { .. }
             | SketchConstraint::Radius { .. }
+            | SketchConstraint::ArmLength { .. }
             | SketchConstraint::Angle { .. }
     )
 }

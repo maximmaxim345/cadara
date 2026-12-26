@@ -231,7 +231,7 @@ impl AssemblyWorkspace {
             file,
             sketch: None,
             projected: 0,
-            flat: self.outlines.flat(built.model(), picked)?,
+            flat: self.outlines.flat(built.model(), picked, &**cx.view)?,
         })
     }
 
@@ -361,7 +361,7 @@ impl AssemblyWorkspace {
                 .iter()
                 .filter(|o| {
                     let placed = o.copy.map_or(o.id, |copy| copy.instance);
-                    has_body(&o.source) && instances.iter().any(|i| i.id == placed)
+                    exports_body(o) && instances.iter().any(|i| i.id == placed)
                 })
                 .map(|o| Listed {
                     id: o.id,
@@ -374,11 +374,19 @@ impl AssemblyWorkspace {
 
     /// Whether no placed part has a body to export, hidden ones counted.
     pub(crate) fn nothing_to_export(&self, cx: &ViewCx<'_>) -> bool {
-        !matches!(self.export_blocker(cx), None | Some(BUILDING))
+        !matches!(self.no_body(cx), None | Some(BUILDING))
+    }
+
+    /// Why Export and Print can't open: an open dialog, or nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        if Self::draft(cx).is_some() {
+            return Some(crate::OPEN_DIALOG_TIP);
+        }
+        self.no_body(cx)
     }
 
     /// Why the assembly has nothing to export.
-    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+    fn no_body(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         if Self::assembly(cx).instances().is_empty() {
             return Some("Insert a part first");
         }
@@ -465,6 +473,18 @@ impl AssemblyWorkspace {
     }
 }
 
-pub fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
+/// Whether `placed` shows a body, itself or in a part it places.
+pub fn shows_body(placed: &Occurrence) -> bool {
+    placed.shown && exports_body(placed)
+}
+
+/// Whether an export of `placed` holds a body: a hidden one can be checked, what is hidden inside
+/// is left out.
+fn exports_body(placed: &Occurrence) -> bool {
+    let source = placed.shown_source();
+    !source.bodies.is_empty() || source.occurrences.iter().any(shows_body)
+}
+
+fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
     !built.bodies.is_empty() || built.occurrences.iter().any(|o| has_body(&o.source))
 }

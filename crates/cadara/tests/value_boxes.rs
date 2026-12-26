@@ -470,6 +470,23 @@ fn a_refused_count_in_a_pattern_box_previews_the_count_from_before_typing() {
     assert!(patterns(&part).contains("copies=2]"), "{}", patterns(&part));
 }
 
+#[test]
+fn a_parameter_typed_into_a_pattern_box_keeps_the_box_until_enter() {
+    let mut part = linear_pattern();
+    part.msg("addparam:p=2");
+    part.msg("addparam:pitch=3");
+    let (at, _) = pattern_box(&part, "Count");
+    part.ui_click(at);
+
+    part.ui_type("pitch*2");
+
+    assert!(pattern_box(&part, "Count").1, "the box takes every letter");
+    assert!(patterns(&part).contains("copies=5]"), "{}", patterns(&part));
+    part.ui_key("Enter");
+    assert!(patterns(&part).contains("copies=5]"), "{}", patterns(&part));
+    assert!(!pattern_box(&part, "Count").1, "Enter closes the box");
+}
+
 /// A circle following the cursor after its center was placed at the origin.
 fn drawn_circle() -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();

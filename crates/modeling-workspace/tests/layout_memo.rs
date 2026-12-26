@@ -1,3 +1,4 @@
+use modeling_module::inputs::HeldFiles;
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
@@ -65,6 +66,7 @@ fn fresh(inputs: Inputs<'_>) -> Vec<Placed> {
         inputs.dragged,
         inputs.covered,
         inputs.spots,
+        inputs.files,
     )
 }
 
@@ -81,6 +83,7 @@ fn a_layout_follows_every_input() {
         dragged: None,
         covered: &[],
         spots: &[],
+        files: &HeldFiles::default(),
     };
     let far = Point2D::new(40.0, 40.0);
     let middle = (Point2D::new(3.0, -2.0), Point2D::new(7.0, 4.0));
@@ -152,6 +155,7 @@ fn a_layout_stays_right_among_more_sizes_than_are_kept() {
                 dragged: None,
                 covered: &[],
                 spots: &[],
+                files: &HeldFiles::default(),
             };
             assert_eq!(
                 memo.layout(inputs),

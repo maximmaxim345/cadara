@@ -59,6 +59,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {
@@ -115,6 +116,7 @@ fn cylinder() -> BuiltModel {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        from_circles: vec![],
         automatic: vec![],
         settles: false,
     };
@@ -176,6 +178,7 @@ fn drilled_box() -> BuiltModel {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        from_circles: vec![],
         automatic: vec![],
         settles: false,
     };
@@ -711,6 +714,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        from_circles: vec![],
         automatic: vec![],
         settles: false,
     };
@@ -802,6 +806,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     for (id, operation) in [
@@ -1913,6 +1918,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {
@@ -2255,6 +2261,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let mut txs = vec![ModelingTransaction::Create(Create {
         id: Uuid::from_u128(SKETCH_STEP),
@@ -3369,13 +3376,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
                     iced::Point::ORIGIN,
                     iced::Size::new(0.5, 1.0),
                 )],
-                zoom_out: false,
-                pan_first: false,
-                zoom_in: false,
-                changed: false,
-                focus: Vec::new(),
-                restore: false,
-                resized: false,
+                ..FitIfCovered::default()
             }),
             ..Default::default()
         }

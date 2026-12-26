@@ -148,6 +148,7 @@ impl AssemblyWorkspace {
             expressions: assembly_module::number::Expressions::default(),
             overrides: modeling_module::expression::ParameterOverrides::new(),
             origin: None,
+            flexible: None,
         };
         self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }

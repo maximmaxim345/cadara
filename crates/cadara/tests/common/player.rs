@@ -207,7 +207,7 @@ impl Player {
         let corner = self.shell.sketch_point(corner.x, corner.y);
         self.press(corner);
         if self.touch {
-            self.value("0", sides[0]);
+            self.value("Width 0 mm", sides[0]);
             self.shell.page_type(sides[1]);
         } else {
             let to = corner + iced::Vector::new(80.0, -40.0);

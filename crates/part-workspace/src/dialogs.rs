@@ -4,6 +4,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
 use workspace::Read;
 
+use crate::align::{align_of, MoveType};
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
@@ -22,6 +23,7 @@ use modeling_module::operation::{
     datum_axis::DatumAxis,
     datum_point::DatumPoint,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
+    gear::{Gear, GearCenter},
     hole::{Hole, HoleKind, HoleTip},
     lid::Lid,
     pattern::PatternSource,
@@ -32,7 +34,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
-use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::datum::{self, DatumInput};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
@@ -45,6 +47,10 @@ pub const GAPS: [(&str, &str, f64); 3] = [
     ("Sliding", "sliding", SLIDING_GAP),
     ("Loose", "loose", LOOSE_GAP),
 ];
+
+/// The teeth the Gear dialog's calculator starts with, as many as a new gear has.
+pub const PARTNER_TEETH: &str = "20";
+const PARTNER_LABEL: &str = "Teeth of a second gear";
 
 impl PartWorkspace {
     /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
@@ -109,6 +115,35 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.named = name);
     }
 
+    /// The line about the edges and points projected into the sketch `step` that `lost` says are gone.
+    fn lost_projections(
+        cx: &ViewCx<'_>,
+        step: &Step,
+        lost: &[&StepError],
+    ) -> Option<icara::StatusLine<'static, Message>> {
+        let first = lost.first()?;
+        let entities: Vec<_> = lost
+            .iter()
+            .filter_map(|e| match e.error {
+                WalkError::Sketch(SketchError::MissingProjection { entity }) => Some(entity),
+                _ => None,
+            })
+            .collect();
+        let text = match entities.len() {
+            1 => first.to_string(),
+            n => format!(
+                "{n} projected edges or points are no longer in the model. Delete them from the sketch, or project others."
+            ),
+        };
+        let editing = Self::active_sketch(cx).is_some_and(|(id, _)| id == step.id);
+        Some(icara::StatusLine::error(text).action(
+            "Delete",
+            editing.then_some(Message::Sketch(SketchMessage::DeleteLostProjections(
+                entities,
+            ))),
+        ))
+    }
+
     /// The errors, warnings and draft notice of [`Self::step_status`], without the errors `hidden` takes.
     pub(crate) fn status_lines(
         &self,
@@ -121,6 +156,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.outbox.step_errors.clone(), s.outbox.step_warnings.clone()));
+        let units = Self::units(cx);
         let mut lines = Vec::new();
         let status = Self::tool(cx).status(step, &self.dialog, &step_errors, &step_warnings, &[]);
         let (lost, errors): (Vec<_>, Vec<_>) = status
@@ -138,33 +174,15 @@ impl PartWorkspace {
         if let Some(first) = suppressed.first() {
             lines.push(icara::StatusLine::error(first.to_string()));
         }
-        if let Some(first) = lost.first() {
-            let entities: Vec<_> = lost
-                .iter()
-                .filter_map(|e| match e.error {
-                    WalkError::Sketch(SketchError::MissingProjection { entity }) => Some(entity),
-                    _ => None,
-                })
-                .collect();
-            let text = match entities.len() {
-                1 => first.to_string(),
-                n => format!(
-                    "{n} projected edges or points are no longer in the model. Delete them from the sketch, or project others."
-                ),
-            };
-            let editing = Self::active_sketch(cx).is_some_and(|(id, _)| id == step.id);
-            lines.push(icara::StatusLine::error(text).action(
-                "Delete",
-                editing.then_some(Message::Sketch(SketchMessage::DeleteLostProjections(
-                    entities,
-                ))),
-            ));
-        }
+        lines.extend(Self::lost_projections(cx, step, &lost));
         for error in errors {
+            let text = error.text(units);
             let line = match self.failed_input(cx, &error.error, step) {
-                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
-                    .action("Pick again", repair),
-                None => icara::StatusLine::error(error.to_string()),
+                Some((label, repair)) => {
+                    let line = icara::StatusLine::error(format!("{label}: {text}"));
+                    Self::lost_actions(cx, &error.error, step).offer(line, repair)
+                }
+                None => icara::StatusLine::error(text),
             };
             let named = step.named_edge(&error.error).cloned();
             lines.push(match named {
@@ -190,9 +208,13 @@ impl PartWorkspace {
                 .and_then(|error| self.failed_input(cx, error, step))
             {
                 Some((label, repair)) => {
-                    icara::StatusLine::warning(format!("{label}: {}", warning.message))
-                        .action("Pick again", repair)
-                        .action("Looks right", accept)
+                    let line = icara::StatusLine::warning(format!("{label}: {}", warning.message));
+                    let lost = warning
+                        .pick_again
+                        .as_ref()
+                        .filter(|_| accept.is_none())
+                        .map_or_default(|error| Self::lost_actions(cx, error, step));
+                    lost.offer(line, repair).action("Looks right", accept)
                 }
                 None => icara::StatusLine::warning(warning.message.clone())
                     .action("Looks right", accept),
@@ -221,6 +243,10 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         step: &Step,
     ) -> Vec<icara::StatusLine<'static, Message>> {
+        // An Align says how it seats beside Flip.
+        if align_of(&step.operation).is_some() {
+            return Vec::new();
+        }
         let notes = cx
             .viewport
             .state
@@ -256,6 +282,11 @@ impl PartWorkspace {
             }
         }
         lines.extend(self.new_file_lines());
+        if matches!(step.operation, ModelingOperation::Gear(_)) {
+            if let Err(hint) = self.evaluate_field(cx, Field::PartnerTeeth, &self.partner_teeth) {
+                lines.push(icara::StatusLine::error(format!("{PARTNER_LABEL}: {hint}")));
+            }
+        }
         lines.extend(self.note_lines(cx, step));
         lines
     }
@@ -310,6 +341,7 @@ impl PartWorkspace {
                 && Self::polygon_draft(cx).is_none()
                 && Self::fillet_draft(cx).is_none()
                 && Self::transform_draft(cx).is_none()
+                && Self::text_draft(cx).is_none()
                 && self.open_drawing().is_none();
             return Some((
                 "Plane",
@@ -339,6 +371,9 @@ impl PartWorkspace {
             }
             if Self::polygon_draft(cx).is_some() {
                 return self.polygon_dialog(cx);
+            }
+            if Self::text_draft(cx).is_some() {
+                return self.text_dialog(cx);
             }
             if Self::fillet_draft(cx).is_some() {
                 return self.fillet_dialog(cx);
@@ -400,6 +435,10 @@ impl PartWorkspace {
                 panel = panel.push(self.coil_fields(cx, &step.operation, coil));
                 panel = panel.push(caption("Operation", mode_row(coil.mode)));
             }
+            ModelingOperation::Gear(gear) => {
+                panel = panel.push(self.pick_field(cx, PickField::Center, &step.operation));
+                panel = panel.push(self.gear_fields(cx, &step.operation, gear));
+            }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
                 let mode = |label, mode| {
@@ -426,9 +465,27 @@ impl PartWorkspace {
             ModelingOperation::Import(import) => {
                 panel = panel.push(self.import_rows(cx, import));
             }
-            ModelingOperation::Move(_) => {
-                panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
-                panel = panel.push(self.number_fields(cx, &step.operation));
+            ModelingOperation::Move(m) => {
+                let kind = |label, kind| {
+                    icara::segment_button(
+                        label,
+                        m.align.is_some() == (kind == MoveType::Align),
+                        Some(Message::Draft(DraftMessage::SetMoveType(kind))),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Type",
+                    row![
+                        kind("Free move", MoveType::Free),
+                        kind("Align", MoveType::Align),
+                    ],
+                ));
+                if let Some(align) = &m.align {
+                    panel = panel.push(self.align_fields(cx, &step, align));
+                } else {
+                    panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
+                    panel = panel.push(self.number_fields(cx, &step.operation));
+                }
             }
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 if Self::draft(cx).is_some() {
@@ -853,7 +910,9 @@ impl PartWorkspace {
             }
             PickField::Axis | PickField::SecondAxis => crate::selection::axis_in(field, operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
+            PickField::Center => Some(Self::center_label(cx, operation)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
+            PickField::AlignFrom | PickField::AlignTo => Self::align_summary(cx, field, operation),
             _ => field.summary(operation),
         };
         let deleted = field.mode_is_axis()
@@ -870,14 +929,20 @@ impl PartWorkspace {
             })
         });
         let label = field.label(operation);
+        let at_origin =
+            matches!(operation, ModelingOperation::Gear(g) if g.center == GearCenter::Origin);
+        let shown = icara::selection_field(label, summary, field.placeholder(operation))
+            .hint(more)
+            .error((deleted && !active).then_some("This axis is no longer in the model."))
+            .active(active)
+            .on_activate(Message::Draft(DraftMessage::ActivateField(field)));
         // A name on two lines keeps its height when a pick shortens it, so the rows below stay.
         icara::held_height_top(
-            icara::selection_field(label, summary, field.placeholder(operation))
-                .hint(more)
-                .error((deleted && !active).then_some("This axis is no longer in the model."))
-                .active(active)
-                .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
-                .on_clear(Message::Draft(DraftMessage::ClearField(field))),
+            if at_origin {
+                shown
+            } else {
+                shown.on_clear(Message::Draft(DraftMessage::ClearField(field)))
+            },
             icara::dialog::key_of(&(self.selected_step, label)),
         )
     }
@@ -1193,6 +1258,92 @@ impl PartWorkspace {
         .into()
     }
 
+    /// The drafted gear with the values its parameters have now.
+    pub(crate) fn resolved_gear(cx: &ViewCx<'_>) -> Option<Gear> {
+        match Self::resolved_draft(cx)? {
+            ModelingOperation::Gear(gear) => Some(gear),
+            _ => None,
+        }
+    }
+
+    /// Where a second gear with the typed teeth interlocks with `gear`, `None` while the text is no number of teeth.
+    pub(crate) fn partner_line(&self, cx: &ViewCx<'_>, gear: &Gear) -> Option<String> {
+        let teeth = self.parse_field(cx, Field::PartnerTeeth, &self.partner_teeth)?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let partner = gear.partner(teeth as u32);
+        let shown = |unit, value| {
+            format!(
+                "{} {}",
+                Self::value_text(cx, unit, value),
+                Self::units(cx).suffix(unit)
+            )
+        };
+        let axis = match gear.center {
+            GearCenter::Origin => "the part's X",
+            GearCenter::Face(_) => "the X of a sketch on this face",
+            GearCenter::Edge(_) => "the X of a sketch in the plane of this edge",
+            GearCenter::Point { .. } => "the sketch's X",
+        };
+        Some(format!(
+            "Put its center {} from this one along {axis} and set its Turn to {}.",
+            shown(Unit::Millimeter, partner.distance),
+            shown(Unit::Degree, partner.turn.to_degrees()),
+        ))
+    }
+
+    /// The numbers, width across the tips and Operation row of a gear, with where a second gear interlocks with it.
+    fn gear_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        gear: &Gear,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        let gear = Self::resolved_gear(cx).unwrap_or_else(|| gear.clone());
+        let body = |label, mode| {
+            icara::segment_button(
+                label,
+                gear.mode() == mode,
+                Some(Message::Draft(DraftMessage::SetExtrudeMode(mode))),
+            )
+        };
+        let partner = self.partner_line(cx, &gear).unwrap_or_else(|| " ".into());
+        column![
+            self.number_fields(cx, operation),
+            icara::value_field::<Message>(
+                "Outside",
+                format!(
+                    "= {}",
+                    Self::value_text(cx, Unit::Millimeter, gear.outside())
+                ),
+                Self::units(cx).suffix(Unit::Millimeter),
+            ),
+            caption(
+                "Operation",
+                row![
+                    body("Add", ExtrudeMode::Add),
+                    body("New body", ExtrudeMode::NewBody),
+                ],
+            ),
+            self.number_field(
+                cx,
+                Field::PartnerTeeth,
+                PARTNER_LABEL,
+                self.partner_teeth.as_str(),
+                // Enter reads the answer below, where accepting the step would close it.
+                Some(Message::Number(
+                    crate::numbers::NumberMessage::NumberBlurred(Field::PartnerTeeth)
+                )),
+                None,
+            ),
+            text(partner)
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK),
+        ]
+        .spacing(4)
+        .into()
+    }
+
     /// The numbers under the Tip row of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
@@ -1324,6 +1475,7 @@ impl PartWorkspace {
             ModelingOperation::Shell(s) if s.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
             ModelingOperation::Lid(l) if l.rim.is_none() => Some(PickField::Rim),
+            ModelingOperation::Move(m) if m.align.is_some() => PickField::opening(operation),
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),

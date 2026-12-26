@@ -51,6 +51,7 @@ fn square(low: f64, high: f64, ids: u128) -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     }
 }
 

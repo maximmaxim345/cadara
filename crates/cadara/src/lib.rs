@@ -81,6 +81,8 @@ struct App {
     menu_submenu: Option<usize>,
     /// What pixel scrolls come from, for every tab.
     scroll_input: modeling_workspace::viewport::gesture::ScrollInput,
+    /// The length unit new documents start in.
+    new_document_length: modeling_module::expression::LengthUnit,
     /// A plain pixel scroll moved along both axes in this session, so Automatic reads a touchpad.
     touchpad_seen: bool,
     /// Physical pixels per logical pixel of the window, once known.
@@ -399,6 +401,7 @@ impl App {
             preview_guards,
             menu_submenu: None,
             scroll_input: library_state.scroll_input,
+            new_document_length: library_state.new_document_length,
             touchpad_seen: false,
             scale_factor: None,
             drag_rest: history_mode::REST,
@@ -781,6 +784,9 @@ impl App {
         if self.active_tab == home::ActiveTab::Projects {
             subscriptions.push(time::every(time::Duration::from_secs(30)).map(|_| Message::Poll));
         }
+        if self.hides_scene() {
+            subscriptions.push(time::every(time::Duration::from_secs(10)).map(|_| Message::Poll));
+        }
         if self.thumbnail_outdated() {
             subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
         }
@@ -823,13 +829,14 @@ pub fn run_cadara() {
         console_log::init().expect("Initialize logger");
         std::panic::set_hook(Box::new(console_error_panic_hook::hook));
         wasm_libc::init();
-        // A build worker runs this program without a window, only to build.
+        // A worker runs this program without a window, only to build or to compare parts.
         if web_sys::window().is_none() {
             return;
         }
         web::install();
         // Nothing set it before, since the program starts once.
         let _ = workspace_kit::export::AWAY.set(worker::export);
+        let _ = workspace_kit::analysis::AWAY.set(worker::check);
         wasm_bindgen_futures::spawn_local(async {
             let store = storage::fs::platform();
             store.load().await;

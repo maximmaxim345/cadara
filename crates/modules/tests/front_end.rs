@@ -7,6 +7,7 @@ use glam::{UVec2, Vec2, Vec3};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::rich_mesh::RichMesh;
+use modeling_module::inputs::NoProject;
 use modeling_module::number::Number;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
@@ -14,6 +15,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{self, extrude, StepDialog, StepTool, Writes};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::ModelingModule;
@@ -160,9 +162,14 @@ impl FrontEnd {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.built_steps());
+            extrude::start(
+                &mut extrude,
+                tool.built_steps(),
+                &NoProject,
+                Rounding::Millimeters,
+            );
             extrude::take_faces(&mut extrude, faces);
-            extrude::size_to_profiles(&mut extrude, None);
+            extrude::size_to_profiles(&mut extrude, None, &NoProject, Rounding::Millimeters);
             let operation = ModelingOperation::Extrude(extrude);
             let part = tool.part_number(&operation, None, []);
             StepTool::open(StepTool::new_draft(

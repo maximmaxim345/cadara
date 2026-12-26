@@ -130,6 +130,12 @@ impl PartWorkspace {
             });
     }
 
+    /// The distance of the two points clicked to calibrate.
+    pub(crate) fn calibration_measured(cx: &ViewCx<'_>) -> Option<f64> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        state.tools.calibration.as_ref()?.measured()
+    }
+
     /// Opens the Distance field with the measured distance selected once both points are clicked.
     pub(crate) fn sync_calibration(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         let drafting_image = Self::draft(&cx.read())
@@ -150,12 +156,7 @@ impl PartWorkspace {
         {
             return iced::Task::none();
         }
-        let measured = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.tools.calibration.as_ref()?.measured());
-        let Some(measured) = measured else {
+        let Some(measured) = Self::calibration_measured(&cx.read()) else {
             return iced::Task::none();
         };
         self.calibration = Some(CalibrationInput {

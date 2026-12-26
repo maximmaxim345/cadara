@@ -121,6 +121,7 @@ impl Fixture {
                     expressions: Default::default(),
                     overrides: ParameterOverrides::new(),
                     origin: None,
+                    flexible: None,
                 };
                 view.open_data_by_id::<AssemblyModule>(assembly)
                     .unwrap()

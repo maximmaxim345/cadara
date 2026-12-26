@@ -74,9 +74,13 @@ impl PartWorkspace {
                     .chain(self.dialog.end_face_pending.then_some(PickField::EndFace))
                     .collect()
             });
-            let one_pick = fields.iter().copied().find(|f| f.takes_one());
+            // The last one, as a pick of an Align's From also fills its Body.
+            let one_pick = fields
+                .iter()
+                .copied()
+                .rfind(|&f| f.takes_one() && held(f, before.as_ref()) != held(f, after.as_ref()));
             // An undo or redo that empties a one-pick field picks into it again, one that fills it ends picking.
-            match one_pick.filter(|&f| held(f, before.as_ref()) != held(f, after.as_ref())) {
+            match one_pick {
                 Some(field) if held(field, after.as_ref()).is_none() => {
                     self.activate_field(cx, field);
                 }
@@ -109,6 +113,7 @@ impl PartWorkspace {
         let data_before = Self::persistent(&cx.read()).clone();
         let view_before = std::sync::Arc::clone(cx.view);
         let reached = self.history_name(&cx.read(), !undo);
+        let units = Self::units(&cx.read());
         let of_material =
             Self::material_change_name(&cx.read(), cx.project.history_changes_in(cx.data, !undo))
                 .is_some();
@@ -165,6 +170,7 @@ impl PartWorkspace {
                         let data = Self::persistent(&read);
                         data.parameters() != data_before.parameters()
                             || data.folders() != data_before.folders()
+                            || Self::units(&read) != units
                     })
                     .map(|name| workspace_kit::history::reached_notice(undo, &name))
             })
@@ -250,7 +256,10 @@ impl PartWorkspace {
                     T::SetParameter(parameter) => {
                         return workspace_kit::history::setting(
                             &parameter.name,
-                            &Self::parameter_expression_text(cx, parameter),
+                            &workspace_kit::parameters::shown_expression(
+                                &self.parameter_reads(cx),
+                                parameter,
+                            ),
                         )
                     }
                     T::Group { id, name, .. } => {
@@ -293,7 +302,8 @@ impl PartWorkspace {
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. }
                     | T::MarkPieces { step_id: id, .. } => Some(*id),
-                    T::SetBodyMaterial(_) | T::SetUnits(_) | T::SetFlatPattern { .. } => None,
+                    T::SetBodyMaterial(_) | T::SetFlatPattern { .. } => None,
+                    T::SetUnits(units) => return workspace_kit::units::change_name(*units),
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))
                     .map_or_else(
@@ -306,6 +316,7 @@ impl PartWorkspace {
                     )
             })
             .or_else(|| workspace_kit::history::rename_name(changes, cx.data))
+            .or_else(|| workspace_kit::history::units_name(changes))
             .or_else(|| self.views.history_name(changes, Self::views_setup(cx)))
     }
 

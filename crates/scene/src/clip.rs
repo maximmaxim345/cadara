@@ -23,11 +23,41 @@ fn vec(v: nalgebra::Vector3<f64>) -> Vec3 {
     Vec3::new(v.x as f32, v.y as f32, v.z as f32)
 }
 
+/// The most rounding a point on a plane is given, less than [`SLICE_TOLERANCE`] so a slice never
+/// passes for its sketch plane.
+const MAX_SLACK: f32 = 5e-4;
+
 impl ClipPlane {
+    /// How far off the plane the rounding of `f32` positions may leave a point on it at `p`.
+    // Keep equal to `plane_slack` in `shader.wgsl`, `stroke.wgsl` and `trace.wgsl`.
+    fn slack(&self, p: Vec3) -> f32 {
+        let reach = self.distance.abs() + self.normal.abs().dot(p.abs());
+        1e-6_f32.mul_add(reach, 1e-4).min(MAX_SLACK)
+    }
+
+    /// How far beyond the plane `p` lies, negative where it is kept and 0 for a point on it.
+    #[must_use]
+    #[inline]
+    pub fn side(&self, p: Vec3) -> f32 {
+        let side = self.normal.dot(p) - self.distance;
+        if side.abs() <= self.slack(p) {
+            0.0
+        } else {
+            side
+        }
+    }
+
     #[must_use]
     #[inline]
     pub fn keeps(&self, p: Vec3) -> bool {
-        self.normal.dot(p) <= self.distance
+        self.side(p) <= 0.0
+    }
+
+    /// 1 for a face along the plane whose body lies on the kept side, `outward` being the way out
+    /// of the body, -1 for one whose body lies beyond and about 0 for a face across the plane.
+    #[inline]
+    fn facing(&self, outward: Vec3) -> f32 {
+        self.normal.dot(outward.normalize_or_zero())
     }
 
     /// Cuts away what lies on the side a sketch plane's normal faces.
@@ -88,6 +118,36 @@ impl Clip {
         self.planes()
             .iter()
             .any(|plane| plane.distance - plane.normal.dot(p) <= 2.0 * SLICE_TOLERANCE)
+    }
+
+    /// Whether `p` on a face shows, `outward` being the way out of the face's body. A face lying
+    /// on a plane goes with its body, so of two bodies touching there only the kept one's shows.
+    #[must_use]
+    #[inline]
+    pub fn keeps_face(&self, p: Vec3, outward: Vec3) -> bool {
+        self.planes().iter().all(|plane| {
+            let side = plane.side(p);
+            side < 0.0 || (side == 0.0 && plane.facing(outward) > -0.5)
+        })
+    }
+
+    /// Whether some of the triangle `corners`, `outward` being the way out of its body, reaches
+    /// what each plane keeps. One that only touches a plane from beyond does not.
+    #[must_use]
+    pub fn reaches(&self, corners: [Vec3; 3], outward: Vec3) -> bool {
+        self.planes().iter().all(|plane| {
+            let sides = corners.map(|p| plane.side(p));
+            sides.iter().any(|side| *side < 0.0)
+                || (sides.iter().all(|side| *side == 0.0) && plane.facing(outward) > 0.5)
+        })
+    }
+
+    /// Whether the segment between `ends` lies on one of the planes.
+    #[must_use]
+    pub fn touches(&self, ends: [Vec3; 2]) -> bool {
+        self.planes()
+            .iter()
+            .any(|plane| ends.iter().all(|p| plane.side(*p) == 0.0))
     }
 }
 

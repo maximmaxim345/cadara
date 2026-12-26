@@ -372,8 +372,7 @@ fn located<'a>(names: &'a NameRegistry, item: &ItemRef) -> Option<(&'a Shape, By
         return Some((&only.shape, sure(same_holes && (is_own || !as_many))));
     }
     if own.is_empty() {
-        let (shape, _) = names.repairs().repair(&on)?;
-        return Some((shape, By::Likeness));
+        return Some((names.resolve_single(&on)?, By::Likeness));
     }
     let shape = names.resolve_single(&on)?;
     let now = alike.iter().find(|live| live.shape.is_same(shape));

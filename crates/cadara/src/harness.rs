@@ -11,6 +11,7 @@
 //! density.
 
 use crate::layout::{Page, SizeClass};
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
@@ -294,7 +295,12 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn create(kinds: Kinds, kind: Kind, path: &str) -> Self {
         Self::open(kinds, |blank, cb| {
-            kind.create(blank, cb, path.try_into().expect("a valid document path"))
+            kind.create(
+                blank,
+                cb,
+                path.try_into().expect("a valid document path"),
+                LengthUnit::default(),
+            )
         })
     }
 
@@ -522,6 +528,7 @@ impl WorkspaceHarness {
             &self.view,
             &mut cb,
             path.try_into().expect("a valid document path"),
+            LengthUnit::default(),
         );
         self.project
             .apply_changes(cb, &self.reg)
@@ -597,6 +604,43 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when the workspace has no message of that name.
     pub fn msg(&mut self, name: &str) {
+        self.run_msg(name);
+        self.settle();
+    }
+
+    /// Runs `msg name` like [`Self::msg`], then clicks the world point `at` before the view draws
+    /// the mesh of the changed model, once [`Self::lag_meshes`] made meshes lag.
+    ///
+    /// # Panics
+    /// Panics when no message has that name or the point lies behind the camera.
+    pub fn msg_then_click(&mut self, name: &str, at: [f64; 3]) {
+        self.run_msg(name);
+        self.click_world(at);
+    }
+
+    /// Applies `change` to the open part outside its tab, as another person's change arrives.
+    ///
+    /// # Panics
+    /// Panics when no part is open or the change does not apply.
+    pub fn change_part(&mut self, change: modeling_module::persistent_data::ModelingTransaction) {
+        let mut cb = project::ChangeBuilder::from(&*self.view);
+        self.view
+            .open_data_by_id::<ModelingModule>(self.data)
+            .expect("a part is open")
+            .apply_persistent(change, &mut cb);
+        self.project
+            .apply_changes(cb, &self.reg)
+            .expect("the change applies");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
+    fn run_msg(&mut self, name: &str) {
         match name {
             "undo" | "redo" => {
                 self.with_workspace(|workspace, lend| workspace.undo(lend, name == "redo"));
@@ -613,7 +657,6 @@ impl WorkspaceHarness {
             }
         }
         self.refresh();
-        self.settle();
     }
 
     /// Waits until the export that runs ended, then lets the dialog take its end.
@@ -656,7 +699,8 @@ impl WorkspaceHarness {
         self.settle();
     }
 
-    /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
+    /// Presses `key`, a character or a named key like `Enter`, that no widget takes, which runs the
+    /// workspace's shortcut for it.
     pub fn key(&mut self, key: &str) {
         self.letter_key(key, iced::keyboard::Modifiers::empty());
     }
@@ -667,7 +711,7 @@ impl WorkspaceHarness {
     }
 
     fn letter_key(&mut self, key: &str, modifiers: iced::keyboard::Modifiers) {
-        let key = iced::keyboard::Key::Character(key.into());
+        let key = crate::debug_driver::key_named(key);
         let message = self.workspace.shortcut(self.show(), &key, modifiers);
         if let Some(message) = message {
             self.send(message);
@@ -1062,6 +1106,14 @@ impl WorkspaceHarness {
         }
     }
 
+    /// Runs a frame of the page, in which its fields follow the system keyboard.
+    pub fn ui_frame(&mut self) {
+        self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            self.now,
+        )));
+        self.settle();
+    }
+
     /// The bounds of the text field `id` on the page, while it shows.
     pub fn ui_field(&mut self, id: &str) -> Option<iced::Rectangle> {
         self.find_fields(Some(iced::widget::Id::from(id.to_owned())))
@@ -1071,11 +1123,14 @@ impl WorkspaceHarness {
 
     /// The bounds of the first text on the page reading `text`, while it shows.
     pub fn ui_text(&mut self, text: &str) -> Option<iced::Rectangle> {
-        struct Find<'a> {
-            text: &'a str,
-            found: Option<iced::Rectangle>,
-        }
-        impl iced::advanced::widget::Operation for Find<'_> {
+        let mut texts = self.ui_texts().into_iter();
+        texts.find_map(|(shown, bounds)| (shown == text).then_some(bounds))
+    }
+
+    /// Every text on the page with its bounds, in the order the page holds them.
+    pub fn ui_texts(&mut self) -> Vec<(String, iced::Rectangle)> {
+        struct Read(Vec<(String, iced::Rectangle)>);
+        impl iced::advanced::widget::Operation for Read {
             fn traverse(
                 &mut self,
                 operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
@@ -1089,14 +1144,12 @@ impl WorkspaceHarness {
                 bounds: iced::Rectangle,
                 text: &str,
             ) {
-                if self.found.is_none() && text == self.text {
-                    self.found = Some(bounds);
-                }
+                self.0.push((text.to_owned(), bounds));
             }
         }
-        let mut find = Find { text, found: None };
-        self.operate(&mut find);
-        find.found
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
     }
 
     /// The bounds of every element on the page whose hover tip reads `tip`, in the order the
@@ -1134,31 +1187,6 @@ impl WorkspaceHarness {
         };
         self.operate(&mut find);
         find.found
-    }
-
-    /// Every text on the page with its bounds, in the order the page holds them.
-    pub fn ui_texts(&mut self) -> Vec<(String, iced::Rectangle)> {
-        struct Read(Vec<(String, iced::Rectangle)>);
-        impl iced::advanced::widget::Operation for Read {
-            fn traverse(
-                &mut self,
-                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
-            ) {
-                operate(self);
-            }
-
-            fn text(
-                &mut self,
-                _id: Option<&iced::widget::Id>,
-                bounds: iced::Rectangle,
-                text: &str,
-            ) {
-                self.0.push((text.to_owned(), bounds));
-            }
-        }
-        let mut read = Read(Vec::new());
-        self.operate(&mut read);
-        read.0
     }
 
     /// Whether a list on the page shows all of a row reading `text`, scrolled to where it is.
@@ -1253,7 +1281,7 @@ impl WorkspaceHarness {
         if let Some(column) = self.layout.column.filter(|_| self.side_panels) {
             layers.push(
                 iced::widget::container(
-                    iced::widget::column(panels.side)
+                    iced::widget::column(panels.side.into_iter().map(|side| side.panel))
                         .spacing(workspace_kit::view_frame::COLUMN_MARGIN)
                         .width(column.width),
                 )
@@ -1527,6 +1555,14 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Turns the mouse wheel by `lines` where the pointer rests, which zooms there.
+    pub fn scroll(&mut self, lines: f32) {
+        let at = self.cursor();
+        let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y: lines };
+        self.pointer(iced::mouse::Event::WheelScrolled { delta }, at);
+        self.settle();
+    }
+
     /// The state of the view, as the last event left it.
     ///
     /// # Panics
@@ -1634,7 +1670,24 @@ impl WorkspaceHarness {
         notice
     }
 
-    /// Takes the notices the workspace asked the shell to show since the last call.
+    /// Gives the project the bytes of an attachment its log names, as storage does while a project loads.
+    ///
+    /// # Panics
+    /// Panics when the log names no such attachment.
+    pub fn receive_attachment(&mut self, bytes: Vec<u8>) {
+        self.project
+            .insert_attachment(project::AttachmentId::of(&bytes), bytes)
+            .expect("the log names the attachment");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
+    /// Takes the notices and file errors the workspace asked the shell to show since the last call.
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
     }
@@ -1776,7 +1829,9 @@ impl WorkspaceHarness {
         let result = call(&mut self.workspace, lend);
         self.notices
             .extend(requests.into_iter().filter_map(|request| match request {
-                workspace::Request::Notice(notice) => Some(notice),
+                workspace::Request::Notice(says) | workspace::Request::FileError(says) => {
+                    Some(says)
+                }
                 _ => None,
             }));
         result
@@ -2209,6 +2264,37 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Turns the wheel over the view of the tab on screen at `at` by `notches`, which zooms in
+    /// for a positive number.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn wheel_view(&mut self, at: iced::Point, notches: f32) {
+        use iced::mouse::{Event, ScrollDelta};
+        let bounds = iced::Rectangle::with_size(self.app.window);
+        let delta = ScrollDelta::Lines { x: 0.0, y: notches };
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::WheelScrolled { delta },
+        ] {
+            let changed = self
+                .app
+                .tab()
+                .expect("a tab is on screen")
+                .viewport
+                .update_at(
+                    &iced::Event::Mouse(event),
+                    bounds,
+                    iced::mouse::Cursor::Available(at),
+                    iced::time::Instant::now(),
+                );
+            if changed {
+                self.run(crate::Message::ViewportChanged);
+            }
+        }
+        self.frame();
+    }
+
     /// Where the camera of the tab on screen shows the world point `at` in millimeters.
     ///
     /// # Panics
@@ -2262,6 +2348,30 @@ impl ShellHarness {
             .collect();
         let window = iced::Rectangle::with_size(self.app.window);
         state.view.camera.screen_box(&corners, window)
+    }
+
+    /// The mesh the view of the tab on screen draws. `None` without a tab.
+    ///
+    /// # Panics
+    /// Panics when the view fails to compute.
+    #[must_use]
+    pub fn drawn_mesh(&self) -> Option<Arc<model_mesh::rich_mesh::RichMesh>> {
+        let drawn = self
+            .app
+            .tab()?
+            .viewport
+            .compute_primitive()
+            .expect("the view of the tab on screen computes");
+        (drawn as Box<dyn Any>)
+            .downcast::<modeling_workspace::viewport::RenderPrimitive>()
+            .ok()
+            .map(|drawn| drawn.overlays.mesh)
+    }
+
+    /// Lets `time` pass for the tabs off screen, without waiting for it.
+    pub fn hidden_for(&mut self, time: std::time::Duration) {
+        self.app
+            .let_hidden_scenes_go(iced::time::Instant::now() + time);
     }
 
     /// The instance the tab on screen edits in place, with its assembly.
@@ -2913,7 +3023,7 @@ impl ShellHarness {
     }
 
     /// Draws the window without input until a frame sends no message, whether it gets there within
-    /// 50 frames.
+    /// 50 frames. They lie at least 16 ms apart, so a camera glide ends in them however fast they draw.
     pub fn comes_to_rest(&mut self) -> bool {
         self.draw_frames(
             self.app.window,
@@ -2957,11 +3067,13 @@ impl ShellHarness {
         mut cache: iced_runtime::user_interface::Cache,
     ) -> Option<iced_runtime::user_interface::Cache> {
         let mut renderer = headless_renderer();
+        let mut now = iced::time::Instant::now();
         for _ in 0..most {
             let mut messages = Vec::new();
             let mut ui =
                 iced_runtime::UserInterface::build(self.app.view(), size, cache, &mut renderer);
-            let frame = iced::window::Event::RedrawRequested(iced::time::Instant::now());
+            now = (now + std::time::Duration::from_millis(16)).max(iced::time::Instant::now());
+            let frame = iced::window::Event::RedrawRequested(now);
             let _ = ui.update(
                 &[iced::Event::Window(frame)],
                 iced::mouse::Cursor::Unavailable,

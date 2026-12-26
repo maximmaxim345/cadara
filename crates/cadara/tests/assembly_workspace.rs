@@ -84,9 +84,7 @@ fn instances(assembly: &WorkspaceHarness) -> Vec<Instance> {
 fn instance(draft: &AssemblyDraft) -> &Instance {
     match &draft.draft.item {
         DraftItem::Instance(instance) => instance,
-        DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
-            panic!("expected an instance draft")
-        }
+        _ => panic!("expected an instance draft"),
     }
 }
 
@@ -184,6 +182,20 @@ fn click_last_field(assembly: &mut WorkspaceHarness) {
 }
 
 #[test]
+fn fractions_place_a_part_and_set_its_parameters() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    assembly.msg("override:knob_h=1/2 in");
+    assert_eq!(drafted(&assembly).1, ["1/2 in"]);
+
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("move:1");
+    assembly.msg("value:x=1 1/2\"");
+    let (placed, _) = drafted(&assembly);
+    assert!((placed.translation[0] - 38.1).abs() < 1e-9, "{placed:?}");
+}
+
+#[test]
 fn a_part_parameter_field_keeps_the_keys_after_its_first_sets_an_override() {
     let mut assembly = assembly_with_a_part_parameter();
     assembly.ui_msg("partparams:0");
@@ -237,6 +249,22 @@ fn enter_in_a_part_parameter_field_keeps_the_typed_value_and_then_accepts() {
             .collect::<Vec<_>>(),
         ["20"]
     );
+}
+
+#[test]
+fn a_parameter_that_names_its_unit_shows_no_second_one() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    assert!(
+        assembly.ui_text("mm").is_some(),
+        "a plain number has a unit"
+    );
+    click_last_field(&mut assembly);
+
+    assembly.ui_type("80 mm");
+
+    assert!(assembly.ui_text("mm").is_none());
+    assert_eq!(drafted(&assembly).1, ["80 mm"]);
 }
 
 #[test]
@@ -304,6 +332,39 @@ fn a_joint_picked_with_a_finger_is_dark_again_after_the_next_dialog() {
     assembly.msg("insertsrc:0");
     assembly.msg("cancel");
     assert_eq!(lit(&assembly), 0);
+}
+
+#[test]
+fn a_drag_that_pans_on_a_held_part_shows_its_lock_mark() {
+    for held in [true, false] {
+        let mut assembly = assembly_with_a_free_box();
+        if held {
+            assembly.msg("ground:1");
+        }
+        assembly.msg("fit");
+        // The middle of the second box, 40 x 25 x 10 mm at X 60.
+        let at = assembly.on_screen([80.0, 12.5, 5.0]);
+        let id = instances(&assembly)[1].id.to_string();
+        let locked = |assembly: &WorkspaceHarness| {
+            let dump = assembly.dump();
+            let handles = dump.iter().find(|line| line.contains("dump handles:"));
+            handles.is_some_and(|line| line.contains(&format!("lock=Some(({id}")))
+        };
+        let hovers = |assembly: &WorkspaceHarness| assembly.view_state().view.hovered.is_some();
+
+        assembly.move_to(at);
+        assert!(hovers(&assembly) && !locked(&assembly), "held={held}");
+        let camera = assembly.view_state().view.camera.clone();
+
+        assembly.press();
+        assembly.move_to(iced::Point::new(at.x + 40.0, at.y + 10.0));
+        let panned = assembly.view_state().view.camera != camera;
+        assert_eq!((panned, locked(&assembly)), (held, held), "held={held}");
+        assert!(!held || !hovers(&assembly), "the held part draws hovered");
+
+        assembly.release();
+        assert!(!locked(&assembly), "held={held}");
+    }
 }
 
 /// Types `text` into the dialog's text field `index`, then presses Enter, which keeps it.

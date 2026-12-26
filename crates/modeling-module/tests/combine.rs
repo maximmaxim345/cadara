@@ -317,6 +317,7 @@ fn an_intersect_inside_the_target_keeps_the_target_identity() {
                 translation: [0.0, 0.0, 1.0],
                 rotation_deg: [0.0; 3],
             },
+            align: None,
         }),
     );
     add(
@@ -351,6 +352,7 @@ fn steps_after_the_combine_find_the_target_and_lose_the_tool() {
                     translation: [0.0, 0.0, 10.0],
                     rotation_deg: [0.0; 3],
                 },
+                align: None,
             }),
         );
         pd.build()
@@ -478,6 +480,7 @@ fn a_cut_splitting_the_target_keeps_its_id_on_the_same_piece_when_sizes_swap() {
                     translation: [gap, 0.0, 0.0],
                     rotation_deg: [0.0; 3],
                 },
+                align: None,
             }),
         );
         add(

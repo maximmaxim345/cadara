@@ -733,6 +733,10 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_distance(shape: &Shape, other: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_has_freeform_face(shape: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Shape_closest(shape: &Shape, other: &Shape, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn StopSignal_create() -> UniquePtr<StopSignal>;
         #[namespace = "occara::shape"]
         fn StopSignal_stop(stop: &StopSignal);
@@ -783,6 +787,10 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_from_cubics(controls: &[f64], spans: &[f64]) -> Result<UniquePtr<Edge>>;
         #[namespace = "occara::shape"]
+        fn Edge_from_ellipse(places: &[f64], from: f64, to: f64) -> Result<UniquePtr<Edge>>;
+        #[namespace = "occara::shape"]
+        fn Edge_ellipse_axes(edge: &Edge) -> Result<Vec<f64>>;
+        #[namespace = "occara::shape"]
         fn Edge_from_2d_curve(curve: &Curve2D, surface: &Surface) -> Result<UniquePtr<Edge>>;
         #[namespace = "occara::shape"]
         fn Edge_circle(center: &Point, normal: &Direction, radius: f64) -> Result<UniquePtr<Edge>>;
@@ -808,6 +816,8 @@ pub mod ffi {
         fn Edge_curve_type(edge: &Edge, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn Edge_sample(edge: &Edge, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Edge_cubics(edge: &Edge, gap: f64) -> Result<Vec<f64>>;
         #[namespace = "occara::shape"]
         fn Edge_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
@@ -866,6 +876,8 @@ pub mod ffi {
         fn Face_is_seam(face: &Face, edge: &Edge) -> bool;
         #[namespace = "occara::shape"]
         fn Face_cylinder_span(face: &Face, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Face_sphere_axes(face: &Face, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Face_edge_tangent(
             face: &Face,

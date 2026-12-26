@@ -66,6 +66,11 @@ How projects were stored and read before, with the names of that time.
   entry (reading them from storage now, receiving them from a peer later).
   It rejects bytes that do not hash to `id` and ids the log does not
   reference.
+- `Project::hold_attachment(bytes) -> AttachmentId` puts a file into the store
+  without logging it, so views, previews and the web worker read it like any
+  other. `Project::attachments` leaves it out, so it is neither saved nor
+  exported nor shared until `add_attachment` adds it. A font opened in the Text
+  dialog waits there until its sketch is accepted (`sketch-text.md`).
 - `fork_replica` shares the store, `merge_remote` takes the union.
 - Reading: `ProjectView::attachment(id) -> Option<&Arc<Attachment>>`.
   `TrackedProjectView::attachment` records `AccessEvent::Attachment(id)`,
@@ -346,7 +351,8 @@ NameTag::Imported { body: u32, index: u32 }
   file stem (numbered when taken) in the folder shown when it was picked, its
   Design data and the Import step (`model_io::step_import::add_document`,
   which the shell's `crates/cadara/src/step_import.rs` calls). Like
-  `+ New document`, it opens in a tab and the camera fits the bodies, unless
+  `+ New document`, it opens in a tab, starts in the unit `New documents use`
+  names (`design-panel.md`) and the camera fits the bodies, unless
   the user went to another page meanwhile, where a banner says "gearbox.step
   was imported into Winch."
 - The file is not read again for the first build:

@@ -9,7 +9,7 @@ use assembly_module::assembly::{
 };
 use assembly_module::number::Expressions;
 use assembly_module::AssemblyModule;
-use modeling_module::expression::ParameterOverrides;
+use modeling_module::expression::{LengthUnit, ParameterOverrides};
 use modeling_module::occurrence::placement;
 use modeling_module::operation::import::{
     FileFormat, FilePart, Import, Outline, OutlineContent, PlacedProduct, Scale,
@@ -33,7 +33,7 @@ pub mod replace;
 
 /// Records in `cb` a document named after `file` in `folder`, numbered when
 /// the name is taken, whose Import step holds `contents` of `format`, read ahead or not.
-/// Returns the new document and its data.
+/// It shows lengths in `length`. Returns the new document and its data.
 ///
 /// # Errors
 /// Returns [`PathCreationError`] when no document path can be made of the
@@ -48,12 +48,16 @@ pub fn add_document(
     file: &Path,
     contents: Arc<Attachment>,
     format: FileFormat,
+    length: LengthUnit,
 ) -> Result<(DocumentId, DataId), PathCreationError> {
     let name = Names::of(view).free(&stem(file));
     let attachment = cb.add_shared_attachment(contents);
     let mut doc = view.create_document::<ModelingModule>(cb, DocPath::in_folder(folder, &name)?);
     let id = doc.id;
     let mut data = doc.primary_data::<ModelingModule>();
+    if let Some(units) = ModelingTransaction::start_in(length) {
+        data.apply_persistent(units);
+    }
     let step = import_step(Uuid::new_v4(), None, file, attachment, format);
     data.apply_persistent(step);
     Ok((id, data.into()))
@@ -133,6 +137,7 @@ pub fn add_instance(
         expressions: Expressions::default(),
         overrides: ParameterOverrides::new(),
         origin: None,
+        flexible: None,
     };
     data.apply_persistent(AssemblyTransaction::AddInstance(instance), cb);
     Some(id)
@@ -198,7 +203,7 @@ pub fn free_folder(
 /// Records in `cb` a folder in `folder` named after `file`, a Part for each part of the file and
 /// an Assembly for each assembly placing them grounded.
 ///
-/// All of them read `contents`. Returns the top Assembly and its data.
+/// All of them read `contents` and show lengths in `length`. Returns the top Assembly and its data.
 ///
 /// # Errors
 /// Returns [`PathCreationError`] when no path can be made in `folder`.
@@ -212,6 +217,7 @@ pub fn add_assembly(
     file: &Path,
     contents: Arc<Attachment>,
     outline: &Outline,
+    length: LengthUnit,
 ) -> Result<(DocumentId, DataId), PathCreationError> {
     let mut names = Names::of(view);
     let stem = stem(file);
@@ -224,6 +230,7 @@ pub fn add_assembly(
         file_name: file_name(file),
         folder: FolderPath::Path(inside),
         outline,
+        length,
         documents: Documents::of(outline),
         made: HashMap::new(),
     };
@@ -392,6 +399,7 @@ struct Importer<'a> {
     file_name: String,
     folder: FolderPath,
     outline: &'a Outline,
+    length: LengthUnit,
     documents: Documents,
     made: HashMap<Variant, DataId>,
 }
@@ -439,6 +447,9 @@ impl Importer<'_> {
         let path = DocPath::in_folder(&self.folder, name)?;
         let mut document = self.view.create_document::<ModelingModule>(cb, path);
         let mut data = document.primary_data::<ModelingModule>();
+        if let Some(units) = ModelingTransaction::start_in(self.length) {
+            data.apply_persistent(units);
+        }
         data.apply_persistent(ModelingTransaction::Create(Create {
             id: Uuid::new_v4(),
             before: None,
@@ -471,6 +482,9 @@ impl Importer<'_> {
         let mut document = self.view.create_document::<AssemblyModule>(cb, path);
         let id = document.id;
         let mut data = document.primary_data::<AssemblyModule>();
+        if let Some(units) = AssemblyTransaction::start_in(self.length) {
+            data.apply_persistent(units);
+        }
         let file = Uuid::new_v4();
         data.apply_persistent(AssemblyTransaction::AddFile(ImportedFile {
             id: file,
@@ -508,6 +522,7 @@ impl Importer<'_> {
             expressions: Expressions::default(),
             overrides: ParameterOverrides::new(),
             origin: Some(Box::new(place.origin(file))),
+            flexible: None,
         }
     }
 }

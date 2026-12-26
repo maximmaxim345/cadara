@@ -99,8 +99,16 @@ impl Imported {
         let mut cb = ChangeBuilder::from(&view);
         let contents = Arc::new(Attachment::new(b"revision A".to_vec()));
         let file = Path::new("rig.step");
-        let (_, top) =
-            add_assembly(&view, &mut cb, &FolderPath::Root, file, contents, &outline).unwrap();
+        let (_, top) = add_assembly(
+            &view,
+            &mut cb,
+            &FolderPath::Root,
+            file,
+            contents,
+            &outline,
+            modeling_module::expression::LengthUnit::Millimeter,
+        )
+        .unwrap();
         project.apply_changes(cb, &reg).unwrap();
         Self {
             project,

@@ -1898,6 +1898,7 @@ dependencies = [
  "iced",
  "iced_runtime",
  "kurbo 0.13.2",
+ "sketch-text",
 ]
 
 [[package]]
@@ -2671,6 +2672,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sketch-solver",
+ "sketch-text",
  "thiserror 2.0.21",
  "uuid",
  "web-time",
@@ -3938,6 +3940,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "drawing-module",
+ "libm",
  "materials",
  "model-mesh",
  "modeling-module",
@@ -3948,6 +3951,8 @@ dependencies = [
  "render-setup",
  "serde",
  "serde_json",
+ "sketch-solver",
+ "sketch-text",
  "uuid",
  "wasm-bindgen-test",
  "wasm-libc",
@@ -4269,6 +4274,17 @@ dependencies = [
  "libm",
  "nalgebra",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "sketch-text"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "harfrust",
+ "serde",
+ "skrifa 0.37.0",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

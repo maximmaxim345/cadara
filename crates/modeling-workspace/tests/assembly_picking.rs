@@ -6,6 +6,8 @@ use model_cache::ModelCache;
 use model_mesh::mesh_cache::SharedModel;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::pattern::{Axis, WorldAxis};
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -161,6 +163,7 @@ impl Fixture {
                 expressions: Default::default(),
                 overrides: ParameterOverrides::new(),
                 origin: None,
+                flexible: None,
             }),
             &mut cb,
         );
@@ -327,6 +330,82 @@ fn only_selection_and_snaps_reach_placed_faces() {
     };
     let [x, y, z] = reference.fingerprint.centroid;
     assert!((x - 0.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9);
+}
+
+/// Clicks the center of the view looking down on `x`, `y` in `pick_mode`.
+fn click_down(
+    f: &Fixture,
+    data: DataId,
+    (x, y): (f32, f32),
+    pick_mode: PickMode,
+) -> ModelingViewportState {
+    let down = -std::f32::consts::FRAC_PI_2;
+    let state = ModelingViewportState {
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera(glam::Vec3::new(x, y, 5.0), (down, down)),
+            ..Default::default()
+        }
+        .into(),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode,
+            ..Default::default()
+        }
+        .into(),
+        ..ModelingViewportState::default()
+    };
+    f.run(data, state, &CLICK)
+}
+
+const PART_SNAPS: [PickMode; 2] = [
+    PickMode::PartSnaps { planes: false },
+    PickMode::PartSnaps { planes: true },
+];
+
+#[test]
+fn an_align_picks_snaps_of_its_own_part_and_leaves_placed_parts() {
+    use modeling_workspace::viewport::state::SnapPick;
+    let (f, part, assembly) = table();
+    let built = f.built(part);
+    for mode in PART_SNAPS {
+        let clicked = click_down(&f, part, (0.5, 0.5), mode);
+        let [snap] = clicked.view.picked_snaps.as_slice() else {
+            panic!("one snap picked, got {:?}", clicked.view.picked_snaps);
+        };
+        let pick = snap.align_pick(&built).unwrap();
+        let shown = SnapPick::of_align(&pick, &built).unwrap();
+        assert_eq!(shown.pick.name, snap.pick.name);
+        assert_eq!(shown.point.kind, snap.point.kind);
+        assert!(shown.point.at.distance(glam::Vec3::new(0.5, 0.5, 1.0)) < 1e-4);
+        assert!(clicked.outbox.iter().next().is_none());
+
+        let placed = click_down(&f, assembly, (2.5, 0.5), mode);
+        assert!(placed.view.picked_snaps.is_empty());
+        assert!(
+            placed.outbox.iter().next().is_none(),
+            "a placed part covers the planes behind it"
+        );
+    }
+}
+
+#[test]
+fn an_align_picks_an_origin_plane_beside_the_model_for_its_to_only() {
+    use modeling_module::operation::sketch::Plane;
+    use modeling_workspace::viewport::outbox::ViewRequest;
+    use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+    let (f, part, _) = table();
+    let planes = PART_SNAPS.map(|mode| {
+        let clicked = click_down(&f, part, (6.0, -4.0), mode);
+        assert!(clicked.view.picked_snaps.is_empty());
+        clicked
+            .outbox
+            .iter()
+            .filter_map(|r| match r {
+                ViewRequest::PlanePicked(plane) => Some(plane.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(planes, [vec![], vec![PlaneCandidate::World(Plane::XY)]]);
 }
 
 /// A view tilted down onto the front of the model, so hidden edges don't project onto the top ones.
@@ -808,4 +887,323 @@ fn a_hole_near_its_face_center_wins_over_it() {
         };
         assert_eq!(point.kind, kind, "holes at x {holes:?}");
     }
+}
+
+/// Turns a half disk of `radius` about (0, 0, `z`) around the Z axis of `part`, the sketch step
+/// `step` and the revolve `step + 1`.
+fn ball(f: &mut Fixture, part: DataId, step: u128, z: f64, radius: f64, mode: ExtrudeMode) {
+    let id = |i: u128| Uuid::from_u128(step * 100 + i);
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: [(0.0, z), (0.0, z - radius), (0.0, z + radius)]
+            .into_iter()
+            .zip(0..)
+            .map(|((x, y), i)| {
+                let pos = Point2D::new(x, y);
+                (id(i), SketchPoint { pos, fixed: false })
+            })
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Arc {
+                    center: id(0),
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+            (
+                id(11),
+                SketchEntity::Line {
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    f.add(part, step, ModelingOperation::Sketch(sketch));
+    f.add(
+        part,
+        step + 1,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(step),
+            axis: Some(Axis::world(WorldAxis::Z)),
+            angle: std::f64::consts::TAU,
+            mode,
+            regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
+            owns_faces: false,
+        }),
+    );
+}
+
+/// A block 1 high, 4 wide and deep, with a ball of radius 0.8 about its top's center on it or a
+/// socket in it.
+fn block_with_ball(f: &mut Fixture, mode: ExtrudeMode) -> DataId {
+    let part = f.document::<ModelingModule>();
+    let lines = (0..4u128)
+        .map(|i| SketchEntity::Line {
+            start: Uuid::from_u128(100 + i),
+            end: Uuid::from_u128(100 + (i + 1) % 4),
+        })
+        .collect();
+    let corners = [(-2.0, -2.0), (2.0, -2.0), (2.0, 2.0), (-2.0, 2.0)];
+    f.extruded(part, 1, &corners, lines);
+    ball(f, part, 3, 1.0, 0.8, mode);
+    part
+}
+
+const DOWN: (f32, f32) = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
+
+#[test]
+fn a_ball_and_a_socket_offer_only_their_center_also_next_to_their_rim() {
+    use model_mesh::snap::SnapKind;
+    use modeling_module::snap::SnapGeometry;
+    use modeling_workspace::viewport::state::SnapPick;
+    for mode in [ExtrudeMode::Add, ExtrudeMode::Subtract] {
+        let mut f = Fixture::new();
+        let part = block_with_ball(&mut f, mode);
+        let assembly = f.assembly_of(part, 2.0);
+        let center = glam::Vec3::new(2.0, 0.0, 1.0);
+        for x in [0.1, 0.4, 0.78] {
+            let state = snap_hover(&f, assembly, glam::Vec3::new(2.0 + x, 0.0, 5.0), DOWN);
+            let Some((point, _)) = state.view.hovered_snap else {
+                panic!("no snap at {x} of {mode:?}");
+            };
+            assert_eq!(point.kind, SnapKind::SphereCenter, "at {x} of {mode:?}");
+            assert!(point.at.distance(center) < 1e-4, "{point:?}");
+            let [candidate] = state.view.snap_candidates[..] else {
+                panic!("one candidate, got {:?}", state.view.snap_candidates);
+            };
+            assert!(candidate.distance(center) < 1e-4, "{candidate:?}");
+
+            let built = f.built(assembly);
+            let pick = state.view.hovered_snap_pick.clone().unwrap();
+            let snap = pick.snap(&built).unwrap();
+            assert!(matches!(snap.at, SnapGeometry::SphereCenter(_)));
+            let shown = SnapPick::of(&snap, &built).unwrap();
+            assert_eq!(shown.point.kind, SnapKind::SphereCenter);
+            assert_eq!(shown.pick.name, pick.pick.name);
+            assert!(shown.point.at.distance(center) < 1e-4, "{shown:?}");
+        }
+    }
+}
+
+/// No flat face or cylinder lies beside the edge of two balls grown into each other.
+#[test]
+fn the_rim_between_two_balls_offers_its_center() {
+    use model_mesh::snap::SnapKind;
+    let mut f = Fixture::new();
+    let part = f.document::<ModelingModule>();
+    ball(&mut f, part, 1, 0.0, 0.8, ExtrudeMode::Add);
+    ball(&mut f, part, 3, 0.3, 0.6, ExtrudeMode::Add);
+    let assembly = f.assembly_of(part, 2.0);
+    // The spheres meet at this height, 0.51 from the axis.
+    let rim = (0.8_f32.powi(2) - 0.6_f32.powi(2) + 0.3_f32.powi(2)) / 0.6;
+    for (x, kind, z) in [
+        (0.2, SnapKind::SphereCenter, 0.3),
+        (0.51, SnapKind::CircleCenter, rim),
+        (0.7, SnapKind::SphereCenter, 0.0),
+    ] {
+        let state = snap_hover(&f, assembly, glam::Vec3::new(2.0 + x, 0.0, 5.0), DOWN);
+        let Some((point, _)) = state.view.hovered_snap else {
+            panic!("no snap at {x}");
+        };
+        assert_eq!(point.kind, kind, "at {x}");
+        let center = glam::Vec3::new(2.0, 0.0, z);
+        assert!(point.at.distance(center) < 1e-4, "at {x}: {point:?}");
+    }
+}
+
+/// Before balls offered their center, a click next to the rim of a socket took the rim's.
+#[test]
+fn a_joint_saved_on_the_rim_of_a_socket_still_shows_it() {
+    use assembly_module::joint::Snap;
+    use model_mesh::snap::SnapKind;
+    use modeling_module::snap::SnapGeometry;
+    use modeling_workspace::viewport::state::SnapPick;
+    let mut f = Fixture::new();
+    let part = block_with_ball(&mut f, ExtrudeMode::Subtract);
+    let assembly = f.assembly_of(part, 2.0);
+    let built = f.built(assembly);
+    let instance = &built.occurrences[0];
+    let mut edges = instance.source.shape.edges();
+    let rim = edges
+        .find(|e| {
+            // The seam of the sphere is an arc of the same size that stands upright.
+            let flat = |axis: occara::geom::Axis| axis.direction().get_components().2.abs() > 0.9;
+            e.circle_axis().is_some_and(flat)
+        })
+        .expect("the socket has a round rim");
+    let rim = occara::shape::Shape::from_edge(&rim);
+    let source = &instance.source;
+    let rim = source.names.reference(&rim, &source.shape).unwrap();
+    let name = rim.name.clone();
+    let snap = Snap::new(instance.id, SnapGeometry::CircleCenter(rim), None);
+    let shown = SnapPick::of(&snap, &built).expect("the rim is still there");
+    assert_eq!(shown.point.kind, SnapKind::CircleCenter);
+    let center = glam::Vec3::new(2.0, 0.0, 1.0);
+    assert!(shown.point.at.distance(center) < 1e-4, "{shown:?}");
+    let again = shown.snap(&built).expect("the shown pick gives a snap");
+    assert!(matches!(again.at, SnapGeometry::CircleCenter(rim) if rim.name == name));
+}
+
+/// A cube placed in an assembly, twice more by an assembly around that one, as the instances down
+/// to the first of them.
+fn stacked() -> (Fixture, DataId, [Uuid; 2]) {
+    let mut f = Fixture::new();
+    let cube = f.cube();
+    let inner = f.assembly_of(cube, 2.0);
+    let outer = f.assembly_of(inner, 3.0);
+    (f, outer, [Uuid::from_u128(PLACED); 2])
+}
+
+/// Looks down on the placed cube of [`stacked`], near its edge at `x` 6.
+fn above_stacked(f: &Fixture, outer: DataId, pick_mode: PickMode) -> ModelingViewportState {
+    ModelingViewportState {
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera(
+                glam::Vec3::new(5.98, 0.5, 5.0),
+                (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
+            ),
+            model: Some(SharedModel(f.built(outer), true)),
+            ..Default::default()
+        }
+        .into(),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode,
+            pick_list_offered: true,
+            ..Default::default()
+        }
+        .into(),
+        ..ModelingViewportState::default()
+    }
+}
+
+/// Opens the pick list at the center of the view and picks its entry `index`.
+fn choose_listed(
+    f: &Fixture,
+    data: DataId,
+    mut state: ModelingViewportState,
+    index: usize,
+) -> ModelingViewportState {
+    use modeling_workspace::viewport::pick_list;
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0));
+    let mesh = rich_mesh(&f.built(data));
+    let at = iced::Point::new(400.0, 400.0);
+    assert!(pick_list::open(&mut state, &[], &mesh, at, bounds));
+    pick_list::hover(&mut state, Some(index));
+    pick_list::choose(&mut state, index);
+    state
+}
+
+#[test]
+fn the_pick_list_names_a_part_and_each_assembly_around_it_after_its_face() {
+    use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    let (f, outer, path) = stacked();
+    let mesh = rich_mesh(&f.built(outer));
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0));
+    let at = iced::Point::new(400.0, 400.0);
+    for mode in [PickMode::Normal, PickMode::Measure] {
+        let state = above_stacked(&f, outer, mode);
+        let listed = candidates(&state, &[], &mesh, at, bounds);
+        let kinds: Vec<Option<SubshapeKind>> = listed
+            .iter()
+            .map(|c| match c {
+                PickCandidate::Pick(hit) => Some(hit.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                Some(SubshapeKind::Edge),
+                Some(SubshapeKind::Face),
+                None,
+                None
+            ],
+            "{mode:?}"
+        );
+        assert_eq!(listed[2], PickCandidate::Placed(path.to_vec()));
+        assert_eq!(listed[3], PickCandidate::Placed(path[..1].to_vec()));
+    }
+    let faces = candidates(
+        &above_stacked(&f, outer, PickMode::Faces),
+        &[],
+        &mesh,
+        at,
+        bounds,
+    );
+    assert!(faces.is_empty(), "a feature takes no placed face");
+}
+
+#[test]
+fn a_listed_part_inside_a_placed_assembly_is_selected_and_the_next_click_takes_its_face() {
+    let (f, outer, path) = stacked();
+    let normal = || above_stacked(&f, outer, PickMode::Normal);
+    let inner = choose_listed(&f, outer, normal(), 2);
+    assert_eq!(inner.view.selected_inside, [path.to_vec()]);
+    assert!(inner.view.selected_parts.is_empty() && inner.view.selected.is_empty());
+
+    let face = f.run(outer, inner, &CLICK);
+    assert_eq!(face.view.selected.len(), 1);
+    assert!(face.view.selected_inside.is_empty());
+
+    let whole = choose_listed(&f, outer, normal(), 3);
+    assert_eq!(whole.view.selected_parts, path[..1]);
+    assert!(whole.view.selected_inside.is_empty());
+
+    let listed = choose_listed(&f, outer, normal(), 1);
+    assert_eq!(
+        listed.view.selected.len(),
+        1,
+        "the list names the part too, so its face is picked at once"
+    );
+}
+
+#[test]
+fn a_listed_face_replaces_those_of_another_part_and_joins_those_of_its_own() {
+    let (f, outer, _) = stacked();
+    let normal = || above_stacked(&f, outer, PickMode::Normal);
+    let face = (choose_listed(&f, outer, normal(), 1).view.selected.iter())
+        .next()
+        .cloned()
+        .expect("the face is picked");
+    // Another face of the part `step` is selected when the list picks `face`.
+    let picked_beside = |step: Uuid| {
+        let mut other = face.clone();
+        other.name.parents[0].step = Uuid::from_u128(77);
+        other.name.step = step;
+        let mut state = normal();
+        state.view.selected.insert(other);
+        choose_listed(&f, outer, state, 1).view.selected.len()
+    };
+    assert_eq!(
+        picked_beside(Uuid::from_u128(PLACED + 1)),
+        1,
+        "another part"
+    );
+    assert_eq!(picked_beside(face.name.step), 2, "the same part");
+}
+
+#[test]
+fn measure_takes_a_part_inside_a_placed_assembly_from_the_list() {
+    let (f, outer, path) = stacked();
+    let measuring = above_stacked(&f, outer, PickMode::Measure);
+    let inner = choose_listed(&f, outer, measuring, 2);
+    assert_eq!(inner.view.selected_inside, [path.to_vec()]);
+    let both = choose_listed(&f, outer, inner, 3);
+    assert_eq!(both.view.selected_inside, [path.to_vec()]);
+    assert_eq!(both.view.selected_parts, path[..1]);
+    let one = choose_listed(&f, outer, both, 2);
+    assert_eq!(
+        (
+            one.view.selected_inside.len(),
+            one.view.selected_parts.len()
+        ),
+        (0, 1),
+        "a picked part is dropped beside another pick"
+    );
 }

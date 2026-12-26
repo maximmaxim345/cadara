@@ -140,8 +140,7 @@ impl DrawingWorkspace {
                     (!cx.read_only).then_some(("Base view", Message::AddView)),
                 )
             }),
-            side: vec![self.sheets_panel(cx)],
-            side_folded: None,
+            side: vec![self.sheets_panel(cx).into()],
             view_controls: None,
             dialog: self.export_dialog(cx).or_else(|| self.dialog_panel(cx)),
             overlays: self.menu_layer(cx).into_iter().collect(),

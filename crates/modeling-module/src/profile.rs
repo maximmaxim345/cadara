@@ -5,13 +5,24 @@
 
 use crate::curve_crossings::{self, Track};
 use crate::free_curve::{distance_to, sampled, Chain, Cubic};
+use crate::inputs::ProjectInputs;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
+use crate::operation::sketch_text::{PlacedSide, PlacedText};
+use crate::oval::{Oval, OvalPart};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
+use region_walls::RegionWalls;
 use serde::{Deserialize, Serialize};
-use std::f64::consts::TAU;
+use std::collections::{BTreeMap, HashMap};
+use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 use uuid::Uuid;
+
+mod region_lookup;
+mod region_walls;
+mod trim_gaps;
+
+pub use region_lookup::{PickedRegions, RegionLookup};
 
 /// Positions closer than this are the same profile vertex.
 const POINT_TOLERANCE: f64 = 1e-7;
@@ -26,6 +37,18 @@ pub struct Profile {
     pub regions: Vec<ProfileRegion>,
     /// Whether `regions` lacks a closed loop whose area is too large for a number.
     pub too_large: bool,
+    /// Texts lie over the curves: their letters neither cut a curve nor open a hole in its regions.
+    pub texts: Vec<TextProfile>,
+}
+
+/// The letters of one text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextProfile {
+    pub text: Uuid,
+    /// The sides and areas of the letters.
+    pub letters: Profile,
+    /// A box around each of the areas, as the lowest and highest corner.
+    boxes: Vec<[f64; 4]>,
 }
 
 /// One piece of a sketch entity between two intersections.
@@ -39,6 +62,11 @@ pub struct CurveFragment {
     pub start: ProfileVertex,
     pub end: ProfileVertex,
     pub curve: FragmentCurve,
+    /// Whether it is a full circle or a piece of one, not of an arc.
+    pub of_circle: bool,
+    /// The curve that cut an arc trimmed from a circle where this piece starts, until that corner
+    /// got a fillet or a chamfer.
+    pub rounded: Option<Uuid>,
 }
 
 /// Endpoint identity of a fragment.
@@ -69,6 +97,7 @@ pub enum FragmentCurve {
     Spline {
         pieces: Vec<Cubic>,
     },
+    Ellipse(OvalPart),
 }
 
 impl CurveFragment {
@@ -90,6 +119,7 @@ impl FragmentCurve {
     pub fn points(&self, per_turn: usize) -> Vec<Point2D> {
         match *self {
             Self::Spline { ref pieces } => sampled(pieces, per_turn),
+            Self::Ellipse(ref part) => part.points(per_turn),
             Self::Line { from, to } => vec![from, to],
             Self::Arc {
                 center,
@@ -126,6 +156,7 @@ impl FragmentCurve {
     pub(crate) fn distance(&self, p: Point2D) -> f64 {
         match *self {
             Self::Spline { ref pieces } => distance_to(pieces, p),
+            Self::Ellipse(ref part) => part.nearest(p).1,
             Self::Line { from, to } => segment_distance(p, from, to),
             Self::Arc {
                 center,
@@ -172,11 +203,17 @@ pub fn circle_crossings(
     crossings(sketch, &circle, entity)
 }
 
+/// Where `entity` meets the ellipse or part of one `part`.
+#[must_use]
+pub fn oval_crossings(sketch: &Sketch, part: OvalPart, entity: &SketchEntity) -> Vec<Point2D> {
+    crossings(sketch, &EntityGeom::Ellipse(part), entity)
+}
+
 fn crossings(sketch: &Sketch, carrier: &EntityGeom, entity: &SketchEntity) -> Vec<Point2D> {
     let Some(geom) = entity_geom(sketch, entity) else {
         return Vec::new();
     };
-    if let EntityGeom::Spline(_) = &geom {
+    if geom.meets_by_tracks() || carrier.meets_by_tracks() {
         return meetings(carrier, &geom)
             .into_iter()
             .map(|(p, _, _)| p)
@@ -203,6 +240,8 @@ pub struct ProfileRegion {
     pub holes: Vec<ProfileLoop>,
     /// A point strictly inside the region.
     pub probe: Point2D,
+    /// The text a letter's area is part of, which is picked as a whole.
+    pub text: Option<Uuid>,
 }
 
 /// Persistent reference to one profile region, resolved on every rebuild.
@@ -219,6 +258,24 @@ pub struct RegionRef {
     /// The regions the pick covered when the user accepted it as found again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accepted: Vec<RegionKey>,
+    /// Whether the pick is lost once no region keeps half of its boundary, instead of taking the one at its point. False for picks saved before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub must_keep_half: bool,
+}
+
+impl RegionRef {
+    /// A pick made now of the region `key`, clicked at `probe`, which a step stores through [`Sketch::region_picks`].
+    #[must_use]
+    pub fn new(key: RegionKey, probe: Point2D) -> Self {
+        Self {
+            boundary: key.boundary.clone(),
+            key,
+            probe,
+            pattern: None,
+            accepted: Vec::new(),
+            must_keep_half: true,
+        }
+    }
 }
 
 impl Eq for RegionRef {}
@@ -230,6 +287,7 @@ impl std::hash::Hash for RegionRef {
         self.boundary.hash(state);
         self.pattern.hash(state);
         self.accepted.hash(state);
+        self.must_keep_half.hash(state);
     }
 }
 
@@ -248,6 +306,8 @@ pub(crate) enum EntityGeom {
     },
     /// Parameter counts the pieces, so it is whole at their joints.
     Spline(Arc<Chain>),
+    /// Parameter is the angle offset from the start of the part.
+    Ellipse(OvalPart),
 }
 
 /// An axis aligned box around a curve or a polygon.
@@ -305,17 +365,8 @@ fn cross(a: (f64, f64), b: (f64, f64)) -> f64 {
 
 impl EntityGeom {
     fn bounds(&self) -> Bounds {
-        match *self {
-            Self::Line { a, b } => Bounds::of(&[a, b]),
-            Self::Arc { c, r, .. } => Bounds::of(&[
-                Point2D::new(c.x - r, c.y - r),
-                Point2D::new(c.x + r, c.y + r),
-            ]),
-            Self::Spline(ref chain) => {
-                let [left, low, right, high] = chain.bounds();
-                Bounds::of(&[Point2D::new(left, low), Point2D::new(right, high)])
-            }
-        }
+        let [left, low, right, high] = self.corners();
+        Bounds::of(&[Point2D::new(left, low), Point2D::new(right, high)])
     }
 
     /// The directions of shorter lines are too coarse for [`line_line`] to tell how far apart they lie.
@@ -326,6 +377,7 @@ impl EntityGeom {
     fn point_at(&self, param: f64) -> Point2D {
         match *self {
             Self::Spline(ref chain) => chain.at(param),
+            Self::Ellipse(ref part) => part.at(param),
             Self::Line { a, b } => Point2D::new(
                 (b.x - a.x).mul_add(param, a.x),
                 (b.y - a.y).mul_add(param, a.y),
@@ -334,6 +386,28 @@ impl EntityGeom {
                 let angle = start + param;
                 Point2D::new(r.mul_add(angle.cos(), c.x), r.mul_add(angle.sin(), c.y))
             }
+        }
+    }
+
+    const fn full_circle(c: Point2D, r: f64) -> Self {
+        Self::Arc {
+            c,
+            r,
+            start: 0.0,
+            sweep: TAU,
+        }
+    }
+
+    /// The whole circle or ellipse an arc is a part of, another curve as it is.
+    fn closed_up(&self) -> Self {
+        match *self {
+            Self::Arc { c, r, .. } => Self::full_circle(c, r),
+            Self::Ellipse(OvalPart { oval, .. }) => Self::Ellipse(OvalPart {
+                oval,
+                start: 0.0,
+                sweep: TAU,
+            }),
+            Self::Line { .. } | Self::Spline(_) => self.clone(),
         }
     }
 
@@ -359,6 +433,7 @@ impl EntityGeom {
             Self::Line { .. } => 1.0,
             Self::Arc { sweep, .. } => sweep,
             Self::Spline(ref chain) => chain.end(),
+            Self::Ellipse(ref part) => part.sweep,
         }
     }
 
@@ -366,6 +441,7 @@ impl EntityGeom {
     fn is_closed(&self) -> bool {
         match self {
             Self::Spline(chain) => chain.is_closed(),
+            Self::Ellipse(part) => part.is_whole(),
             _ => self.is_full_circle(),
         }
     }
@@ -382,6 +458,10 @@ impl EntityGeom {
                 let direction = chain.direction(param);
                 (direction.x, direction.y)
             }
+            Self::Ellipse(ref part) => {
+                let direction = part.oval.direction(part.start + param);
+                (direction.x, direction.y)
+            }
         }
     }
 
@@ -389,7 +469,7 @@ impl EntityGeom {
     fn runs_counterclockwise(&self) -> Option<bool> {
         match self {
             Self::Spline(chain) => chain.is_closed().then(|| chain.area() > 0.0),
-            _ => self.is_full_circle().then_some(true),
+            _ => self.is_closed().then_some(true),
         }
     }
 
@@ -397,12 +477,18 @@ impl EntityGeom {
         matches!(*self, Self::Arc { sweep, .. } if sweep >= TAU)
     }
 
-    /// The lowest and highest corner of a box around the curve, around the whole circle for an arc.
+    /// Whether crossings with it are searched for step by step. Two lines or circles have formulas.
+    const fn meets_by_tracks(&self) -> bool {
+        matches!(self, Self::Spline(_) | Self::Ellipse(_))
+    }
+
+    /// The lowest and highest corner of a box around the curve, around the whole circle or ellipse for an arc.
     fn corners(&self) -> [f64; 4] {
         match *self {
             Self::Line { a, b } => [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)],
             Self::Arc { c, r, .. } => [c.x - r, c.y - r, c.x + r, c.y + r],
             Self::Spline(ref chain) => chain.bounds(),
+            Self::Ellipse(ref part) => part.oval.bounds(),
         }
     }
 
@@ -431,6 +517,10 @@ impl EntityGeom {
                     return None;
                 }
                 let (param, distance) = chain.nearest(p);
+                (distance <= tolerance).then_some(param)
+            }
+            Self::Ellipse(ref part) => {
+                let (param, distance) = part.nearest(p);
                 (distance <= tolerance).then_some(param)
             }
             Self::Line { a, b } => {
@@ -466,6 +556,17 @@ impl EntityGeom {
     }
 }
 
+/// Whether two ellipses are one within the point tolerance, counted from the same axis.
+pub(crate) fn same_oval(a: &Oval, b: &Oval) -> bool {
+    let near = |p: Point2D, q: Point2D| p.distance(q) < POINT_TOLERANCE;
+    near(a.center, b.center) && near(a.first, b.first) && near(a.second, b.second)
+}
+
+/// Whether two circles, each a center and a radius, are one within the point tolerance.
+pub(crate) fn same_circle((c1, r1): (Point2D, f64), (c2, r2): (Point2D, f64)) -> bool {
+    c1.distance(c2) < POINT_TOLERANCE && (r1 - r2).abs() < POINT_TOLERANCE
+}
+
 /// Split-point candidates of two entity geometries: proper intersections,
 /// plus curve endpoints when the geometries overlap along a shared span.
 /// Callers keep only candidates lying on both curves.
@@ -479,7 +580,7 @@ fn intersections(a: &EntityGeom, b: &EntityGeom) -> Vec<Point2D> {
             line_circle(*la, *lb, *c, *r)
         }
         (EntityGeom::Arc { c: c1, r: r1, .. }, EntityGeom::Arc { c: c2, r: r2, .. }) => {
-            if c1.distance(*c2) < POINT_TOLERANCE && (r1 - r2).abs() < POINT_TOLERANCE {
+            if same_circle((*c1, *r1), (*c2, *r2)) {
                 // Same circle: split each arc at the other's endpoints, the
                 // coincident spans deduplicate into one fragment later.
                 return [a, b]
@@ -490,18 +591,13 @@ fn intersections(a: &EntityGeom, b: &EntityGeom) -> Vec<Point2D> {
             }
             circle_circle(*c1, *r1, *c2, *r2)
         }
-        (EntityGeom::Spline(_), _) | (_, EntityGeom::Spline(_)) => {
-            meetings(a, b).into_iter().map(|(p, _, _)| p).collect()
-        }
+        _ => meetings(a, b).into_iter().map(|(p, _, _)| p).collect(),
     }
 }
 
 /// Where two curves meet, with the parameter on each.
 fn meetings(a: &EntityGeom, b: &EntityGeom) -> Vec<(Point2D, f64, f64)> {
-    if !matches!(
-        (a, b),
-        (EntityGeom::Spline(_), _) | (_, EntityGeom::Spline(_))
-    ) {
+    if !a.meets_by_tracks() && !b.meets_by_tracks() {
         return intersections(a, b)
             .into_iter()
             .filter_map(|p| {
@@ -556,6 +652,7 @@ fn tracks(geom: &EntityGeom) -> Vec<(Track<'_>, [f64; 4], f64, f64)> {
             0.0,
             *sweep,
         )],
+        EntityGeom::Ellipse(part) => vec![(Track::Ellipse(part), geom.corners(), 0.0, part.sweep)],
         EntityGeom::Spline(chain) => chain
             .pieces()
             .iter()
@@ -754,18 +851,27 @@ pub(crate) fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<Enti
                 sweep,
             })
         }
-        SketchEntity::Spline { .. } => Chain::of(sketch, entity)
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => Chain::of(sketch, entity)
             .map(Arc::new)
             .map(EntityGeom::Spline),
-        // The walk replaces projected edges with lines before profiles run.
-        SketchEntity::Projected { .. } => None,
+        SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+            OvalPart::of(sketch, entity).map(EntityGeom::Ellipse)
+        }
+        // A text is many curves and no single one, `Profile::texts` holds them. The walk replaces projected edges with lines before profiles run.
+        SketchEntity::Text(_) | SketchEntity::Projected { .. } => None,
     }
 }
 
 /// Whether curve `over` runs along all of curve `under`.
 pub(crate) fn runs_along(over: &EntityGeom, under: &EntityGeom) -> bool {
-    (0..=4u32).all(|quarter| {
-        let at = under.point_at(under.param_end() * f64::from(quarter) / 4.0);
+    // A line or round through a few points of another is the same curve, a spline or ellipse may wind in between.
+    let steps = if over.meets_by_tracks() || under.meets_by_tracks() {
+        32u32
+    } else {
+        4
+    };
+    (0..=steps).all(|step| {
+        let at = under.point_at(under.param_end() * f64::from(step) / f64::from(steps));
         over.touch_param(at).is_some()
     })
 }
@@ -779,25 +885,32 @@ enum Order {
     Named(u32),
 }
 
-/// A split point's parameter with every cut there and the order of that cut.
-type SplitPoint = (f64, Vec<(Option<Uuid>, Order)>);
+/// The cuts at a split point, each with its order.
+type Cuts = Vec<(Option<Uuid>, Order)>;
+
+/// A split point's parameter with every cut there.
+type SplitPoint = (f64, Cuts);
 
 /// Every start the fragment beginning at each split point takes when one
 /// entity cutting there (`None` for the entity's own end) names it, counting
-/// the cuts by that entity before this one in its order. The first is its key:
-/// the own end wins, then the smallest id.
-fn fragment_starts(splits: &[SplitPoint]) -> Vec<Vec<FragmentStart>> {
-    let order_at = |i: usize, by: Uuid| {
-        splits[i]
-            .1
-            .iter()
+/// the cuts by that entity before this one in its order, the `missing` ones
+/// too. The first is its key: the lowest `rank` wins, then the own end, then
+/// the smallest id.
+fn fragment_starts(
+    splits: &[SplitPoint],
+    missing: &[Cuts],
+    rank: impl Fn(Option<Uuid>) -> u8,
+) -> Vec<Vec<FragmentStart>> {
+    let order_in = |cuts: &Cuts, by: Uuid| {
+        cuts.iter()
             .find(|(c, _)| *c == Some(by))
             .map(|(_, order)| *order)
     };
+    let order_at = |i: usize, by: Uuid| order_in(&splits[i].1, by);
     (0..splits.len())
         .map(|i| {
             let mut cutters: Vec<Option<Uuid>> = splits[i].1.iter().map(|(c, _)| *c).collect();
-            cutters.sort_unstable();
+            cutters.sort_unstable_by_key(|cutter| (rank(*cutter), *cutter));
             cutters.dedup();
             cutters
                 .into_iter()
@@ -815,8 +928,12 @@ fn fragment_starts(splits: &[SplitPoint]) -> Vec<Vec<FragmentStart>> {
                             })
                             .filter(|&(order, j)| order.total_cmp(&mine).then(j.cmp(&i)).is_lt())
                             .count();
-                        let nth =
-                            u32::try_from(earlier).expect("an entity has fewer than u32::MAX cuts");
+                        let missing = (missing.iter())
+                            .filter_map(|cuts| order_in(cuts, by))
+                            .filter(|order| matches!(order, Order::Along(at) if *at < mine))
+                            .count();
+                        let nth = u32::try_from(earlier + missing)
+                            .expect("an entity has fewer than u32::MAX cuts");
                         FragmentStart::Cut { by, nth }
                     })
                 })
@@ -856,34 +973,78 @@ fn runs_into(on: (&EntityGeom, f64), around: (&EntityGeom, f64)) -> Option<bool>
     (turn.abs() > least).then_some((turn > 0.0) == counterclockwise)
 }
 
-/// Numbers for the cuts at `params` of the closed spline `entity`, counted from its first point.
+/// Numbers for the cuts at `params` of the closed curve `entity`, counted from its start.
 ///
-/// That count shifts when its points change, so each number also holds between which points all of the cuts lie and, where `ways` tells it, whether the spline runs into the other curve there.
-/// Once a cut moves into another gap the numbers are new. Only where all of the cuts move on until that list reads the same again does a number go to another cut.
+/// That count shifts when the points of a spline change or an ellipse turns, so each number also holds between which points, on which pieces or in which quarters all of the cuts lie and, where `ways` tells it, whether the curve runs into the other one there.
+/// Once a cut moves into another one the numbers are new. Only where all of the cuts move on until that list reads the same again does a number go to another cut.
 fn cut_numbers(
     sketch: &Sketch,
     entity: Uuid,
-    chain: &Chain,
+    geom: &EntityGeom,
     params: &[f64],
     ways: &[Option<bool>],
 ) -> Vec<Order> {
     /// More cuts than two curves have in a sketch whose regions show.
     const PLACES: u32 = 11;
-    // A cut on a point of the spline counts to the gap after it, whichever side of it the rounding puts it.
-    let params: Vec<f64> = params.iter().map(|p| (p + 1e-6) % chain.end()).collect();
+    // An offset copy counts by its source, as its own pieces come and go with its distance.
+    let source = sketch
+        .pattern_copy(entity)
+        .filter(|copy| {
+            sketch
+                .pattern(copy.pattern)
+                .is_some_and(|p| matches!(p.kind, PatternKind::Offset { .. }))
+        })
+        .and_then(|copy| {
+            Some((
+                copy.source,
+                entity_geom(sketch, &sketch.entity(copy.source)?)?,
+            ))
+        });
+    if let Some((source, own)) = source {
+        let params: Vec<f64> = params
+            .iter()
+            .map(|p| geom.point_at(*p))
+            .map(|p| match &own {
+                EntityGeom::Spline(chain) => chain.nearest(p).0,
+                EntityGeom::Ellipse(part) => part.nearest(p).0,
+                EntityGeom::Line { .. } | EntityGeom::Arc { .. } => 0.0,
+            })
+            .collect();
+        return cut_numbers(sketch, source, &own, &params, ways);
+    }
+    let through = sketch.spline_points(entity).unwrap_or_default();
+    let copies = sketch.pattern_copies();
+    // What a cut lies behind. A copy counts by the points of its source, as their curves share their names in a picked pattern.
+    let behind = |param: f64| -> Uuid {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a place on the curve in quarters is small and positive"
+        )]
+        let (gap, gaps) = match geom {
+            EntityGeom::Spline(chain) => (chain.passed(param), chain.pieces().len()),
+            _ => ((param / FRAC_PI_2) as usize, 4),
+        };
+        through.get(gap).map_or_else(
+            || Uuid::from_u128((gaps as u128) << 64 | gap as u128),
+            |p| {
+                let source = copies.iter().find(|(id, _)| *id == p.point);
+                source.map_or(p.point, |(_, copy)| copy.source)
+            },
+        )
+    };
+    // A cut on a border counts to what follows it, whichever side of it the rounding puts it.
+    let params: Vec<f64> = params
+        .iter()
+        .map(|p| (p + 1e-6) % geom.param_end())
+        .collect();
     let mut order: Vec<usize> = (0..params.len()).collect();
     order.sort_by(|a, b| params[*a].total_cmp(&params[*b]));
-    let copies = sketch.pattern_copies();
-    let through = sketch.spline_points(entity).unwrap_or_default();
     // FNV-1a, which gives the same number in every version.
     let mut gaps: u64 = 0xcbf2_9ce4_8422_2325;
     for at in &order {
-        let point = through[chain.passed(params[*at])].point;
-        // A copy counts by the points of its source, as their curves share their names in a picked pattern.
-        let source = copies.iter().find(|(id, _)| *id == point);
-        let point = source.map_or(point, |(_, copy)| copy.source).into_bytes();
         let way = ways[*at].map_or(0, |into| 1 + u8::from(into));
-        for byte in point.into_iter().chain([way]) {
+        for byte in behind(params[*at]).into_bytes().into_iter().chain([way]) {
             gaps = (gaps ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
     }
@@ -897,15 +1058,16 @@ fn cut_numbers(
     numbers
 }
 
-/// The orders of the places `found` where the closed curves `i` and `j`, a spline among them, meet: of the cut on `i` and of that on `j`. `crossed` tells which of the two cross themselves.
+/// Keeps the way in and out apart from counted cuts, so a curve that is opened or closed passes no name on.
+const WAY: u32 = 1 << 30;
+
+/// The orders of the places `found` where the closed curves `i` and `j`, not both circles, meet: of the cut on `i` and of that on `j`. `crossed` tells which of the two cross themselves.
 fn closed_orders(
     sketch: &Sketch,
     [i, j]: [&(Uuid, EntityGeom); 2],
     crossed: [bool; 2],
     found: &[(Point2D, f64, f64)],
 ) -> Vec<(Order, Order)> {
-    /// Keeps the way in and out apart from counted cuts, so a curve that is opened or closed passes no name on.
-    const WAY: u32 = 1 << 30;
     // A curve across itself has no side that stays its inside, so nothing runs into it.
     let ways_of = |first: bool| -> Vec<Option<bool>> {
         let (on, around, crossed) = if first {
@@ -927,32 +1089,56 @@ fn closed_orders(
             return vec![(way(a), way(c)), (way(b), way(d))];
         }
     }
-    // Both by the same spline, the one whose source has the smaller id, so copies agree with their sources.
-    let source = |id: Uuid| sketch.pattern_copy(id).map_or(id, |copy| copy.source);
-    let on = |first: bool| -> Vec<f64> {
-        let params = found.iter().map(|(_, p, q)| if first { *p } else { *q });
-        params.collect()
+    // Both by the same curve, a spline before an ellipse and else the one whose source has the smaller id, so copies agree with their sources.
+    let rank = |(id, geom): &(Uuid, EntityGeom)| {
+        let kind = match geom {
+            EntityGeom::Spline(_) => 0,
+            EntityGeom::Ellipse(_) => 1,
+            _ => 2,
+        };
+        (
+            kind,
+            sketch.pattern_copy(*id).map_or(*id, |copy| copy.source),
+        )
     };
-    let numbers = match (&i.1, &j.1) {
-        (EntityGeom::Spline(_), EntityGeom::Spline(chain)) if source(j.0) < source(i.0) => {
-            cut_numbers(sketch, j.0, chain, &on(false), &ways[1])
-        }
-        (EntityGeom::Spline(chain), _) => cut_numbers(sketch, i.0, chain, &on(true), &ways[0]),
-        (_, EntityGeom::Spline(chain)) => cut_numbers(sketch, j.0, chain, &on(false), &ways[1]),
-        _ => unreachable!("one of the two is a spline"),
-    };
+    let by_first = rank(i) <= rank(j);
+    let (id, geom) = if by_first { i } else { j };
+    let params: Vec<f64> = found
+        .iter()
+        .map(|(_, p, q)| if by_first { *p } else { *q })
+        .collect();
+    let numbers = cut_numbers(sketch, *id, geom, &params, &ways[usize::from(!by_first)]);
     numbers.into_iter().map(|number| (number, number)).collect()
 }
 
-/// Where each curve splits, plus the split positions no sketch point holds.
+/// Where each curve splits, plus the split positions no sketch point holds. An
+/// arc in `circles` orders and cuts other curves as the circle it was trimmed from.
 #[allow(clippy::too_many_lines)]
 fn split_parameters(
     sketch: &Sketch,
     geoms: &[(Uuid, EntityGeom)],
+    circles: &HashMap<Uuid, Uuid>,
 ) -> (Vec<Vec<Cut>>, Vec<Point2D>) {
-    // The order of a cut among the cuts by the same entity: its parameter along
-    // that entity, or along the cut one when the cutter is closed, whose
-    // parameter depends on where it starts. Two full circles go by side.
+    let name = |i: usize| circles.get(&geoms[i].0).copied().unwrap_or(geoms[i].0);
+    // Arcs of one circle meet each other as plain arcs.
+    let apart = |i: usize, j: usize| name(i) != name(j);
+    let cutter = |i: usize, j: usize| Some(if apart(i, j) { name(j) } else { geoms[j].0 });
+    // The order of a cut of curve `i` among the cuts by the same entity `j`: its parameter along
+    // that entity, or along the cut one when the cutter is closed, whose parameter depends on
+    // where it starts. Two full circles go by side.
+    let order = |(i, along_i): (usize, f64), (j, along_j): (usize, f64), p: Point2D| {
+        let round =
+            |k: usize| geoms[k].1.is_closed() || apart(i, j) && circles.contains_key(&geoms[k].0);
+        Order::Along(match (&geoms[i].1, &geoms[j].1) {
+            (EntityGeom::Arc { c: ci, .. }, EntityGeom::Arc { c: cj, .. })
+                if round(i) && round(j) =>
+            {
+                side_of(*ci, *cj, p)
+            }
+            _ if round(j) => along_i,
+            _ => along_j,
+        })
+    };
     let mut split_params: Vec<Vec<Cut>> = geoms
         .iter()
         .map(|(_, g)| {
@@ -973,6 +1159,37 @@ fn split_parameters(
             _ => vec![],
         })
         .collect();
+    // Curve `k` with an arc trimmed from a circle as the whole circle.
+    let whole = |k: usize| match &geoms[k] {
+        (id, geom) if circles.contains_key(id) => (*id, geom.closed_up()),
+        other => other.clone(),
+    };
+    // Where two closed curves meet that are not both circles, with the orders of both cuts. An arc
+    // trimmed from a circle has the numbers of the whole circle.
+    let numbered = |i: usize, j: usize| -> Vec<(Point2D, (Order, Order))> {
+        let rounds = [i, j].map(|k| matches!(geoms[k].1, EntityGeom::Arc { .. }));
+        if rounds == [true; 2] {
+            return Vec::new();
+        }
+        let (a, b) = (whole(i), whole(j));
+        if !a.1.is_closed() || !b.1.is_closed() {
+            return Vec::new();
+        }
+        let found = meetings(&a.1, &b.1);
+        if found.is_empty() {
+            return Vec::new();
+        }
+        let crossed = [i, j].map(|k| !own_crossings[k].is_empty());
+        let orders = closed_orders(sketch, [&a, &b], crossed, &found);
+        found.iter().map(|(p, _, _)| *p).zip(orders).collect()
+    };
+    let number_at = |numbers: &[(Point2D, (Order, Order))], p: Point2D| {
+        let near = numbers
+            .iter()
+            .min_by(|(a, _), (b, _)| a.distance(p).total_cmp(&b.distance(p)));
+        near.filter(|(at, _)| at.distance(p) < POINT_TOLERANCE)
+            .map(|(_, orders)| *orders)
+    };
     let mut crossing_points: Vec<Point2D> = Vec::new();
     let boxes: Vec<(Bounds, f64, bool)> = geoms
         .iter()
@@ -990,44 +1207,19 @@ fn split_parameters(
             if !meet(i, j) {
                 continue;
             }
-            let found = meetings(&geoms[i].1, &geoms[j].1);
-            if found.is_empty() {
-                continue;
-            }
-            let orders: Vec<(Order, Order)> = match (&geoms[i].1, &geoms[j].1) {
-                (a @ EntityGeom::Arc { c: ci, .. }, b @ EntityGeom::Arc { c: cj, .. })
-                    if a.is_closed() && b.is_closed() =>
-                {
-                    let side = |p: Point2D| (side_of(*ci, *cj, p), side_of(*cj, *ci, p));
-                    found
-                        .iter()
-                        .map(|(p, _, _)| side(*p))
-                        .map(|(on_i, on_j)| (Order::Along(on_i), Order::Along(on_j)))
-                        .collect()
-                }
-                (a, b) if a.is_closed() && b.is_closed() => {
-                    let crossed = [i, j].map(|k| !own_crossings[k].is_empty());
-                    closed_orders(sketch, [&geoms[i], &geoms[j]], crossed, &found)
-                }
-                (a, b) => found
-                    .iter()
-                    .map(|(_, pi, pj)| match (a.is_closed(), b.is_closed()) {
-                        (_, true) => (*pi, *pi),
-                        (true, _) => (*pj, *pj),
-                        _ => (*pj, *pi),
-                    })
-                    .map(|(on_i, on_j)| (Order::Along(on_i), Order::Along(on_j)))
-                    .collect(),
-            };
-            for ((p, pi, pj), (order_i, order_j)) in found.into_iter().zip(orders) {
-                split_params[i].push((pi, Some(geoms[j].0), order_i));
-                split_params[j].push((pj, Some(geoms[i].0), order_j));
+            let numbers = numbered(i, j);
+            for (p, pi, pj) in meetings(&geoms[i].1, &geoms[j].1) {
+                let (at_i, at_j) = ((i, pi), (j, pj));
+                let (order_i, order_j) = number_at(&numbers, p)
+                    .unwrap_or_else(|| (order(at_i, at_j, p), order(at_j, at_i, p)));
+                split_params[i].push((pi, cutter(i, j), order_i));
+                split_params[j].push((pj, cutter(j, i), order_j));
                 crossing_points.push(p);
             }
         }
     }
     for (i, (id, geom)) in geoms.iter().enumerate() {
-        if let EntityGeom::Spline(chain) = geom {
+        if matches!(geom, EntityGeom::Spline(_)) {
             let found = &own_crossings[i];
             if found.is_empty() {
                 continue;
@@ -1035,7 +1227,7 @@ fn split_parameters(
             // Each cut goes by the other time the curve passes there, on a closed one by numbers that hold where it starts.
             let passes: Vec<f64> = found.iter().flat_map(|m| m.on).collect();
             let orders = if geom.is_closed() {
-                cut_numbers(sketch, *id, chain, &passes, &vec![None; passes.len()])
+                cut_numbers(sketch, *id, geom, &passes, &vec![None; passes.len()])
             } else {
                 let others = found.iter().flat_map(|m| [m.on[1], m.on[0]]);
                 others.map(Order::Along).collect()
@@ -1057,7 +1249,9 @@ fn split_parameters(
                 let Some(pi) = geoms[i].1.touch_param(end) else {
                     continue;
                 };
-                split_params[i].push((pi, Some(geoms[j].0), Order::Along(along_j)));
+                let order = number_at(&numbered(i, j), end)
+                    .map_or_else(|| order((i, pi), (j, along_j), end), |(order, _)| order);
+                split_params[i].push((pi, cutter(i, j), order));
                 crossing_points.push(end);
             }
         }
@@ -1072,6 +1266,42 @@ fn split_parameters(
         crossing_points.extend(g.ends().into_iter().map(|(end, _)| end));
     }
     (split_params, crossing_points)
+}
+
+/// The cuts each curve has besides its `splits` when every arc in `circles` is the whole circle it
+/// lies on now, with the radius its start point gives it. That is the circle it was trimmed from,
+/// at another size after an edit of its radius. Counting them keeps the numbers of the others
+/// whatever is left of the circle.
+fn missing_cuts(
+    sketch: &Sketch,
+    geoms: &[(Uuid, EntityGeom)],
+    splits: &[Vec<SplitPoint>],
+    circles: &HashMap<Uuid, Uuid>,
+) -> Vec<Vec<Cuts>> {
+    if circles.is_empty() {
+        return vec![Vec::new(); geoms.len()];
+    }
+    let whole: Vec<(Uuid, EntityGeom)> = (geoms.iter())
+        .map(|(id, geom)| {
+            let whole = (circles.contains_key(id)).then(|| geom.closed_up());
+            (*id, whole.unwrap_or_else(|| geom.clone()))
+        })
+        .collect();
+    let (mut params, _) = split_parameters(sketch, &whole, circles);
+    (whole.iter().zip(&mut params))
+        .zip(geoms.iter().zip(splits))
+        .map(|(((_, whole), params), ((_, geom), splits))| {
+            let mut all = group_splits(whole, params);
+            for (at, cuts) in &mut all {
+                let at = whole.point_at(*at);
+                let here = |p: f64| geom.point_at(p).distance(at) < POINT_TOLERANCE;
+                if let Some((_, there)) = splits.iter().find(|(p, _)| here(*p)) {
+                    cuts.retain(|(by, _)| there.iter().all(|(cutter, _)| cutter != by));
+                }
+            }
+            all.into_iter().map(|(_, cuts)| cuts).collect()
+        })
+        .collect()
 }
 
 /// Whether a spline or a closed chain of drawn curves, joined end to end without a branch, crosses or touches itself.
@@ -1243,15 +1473,67 @@ pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
     false
 }
 
-/// [`build_profile`] while `sketch` is not [`too_busy_for_regions`].
+/// [`profile_with_texts`] while `sketch` is not [`too_busy_for_regions`].
 #[must_use]
-pub fn shown_profile(sketch_id: Uuid, sketch: &Sketch) -> Option<Profile> {
-    (!too_busy_for_regions(sketch)).then(|| build_profile(sketch_id, sketch))
+pub fn shown_profile(
+    sketch_id: Uuid,
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> Option<Profile> {
+    (!too_busy_for_regions(sketch)).then(|| profile_with_texts(sketch_id, sketch, inputs))
 }
 
-/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment.
+/// [`shown_profile`] of a sketch that had the profile `last` before a change, the same but found
+/// faster the fewer regions the change touched.
+#[must_use]
+pub fn shown_profile_after(
+    last: &Profile,
+    sketch_id: Uuid,
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> Option<Profile> {
+    (!too_busy_for_regions(sketch)).then(|| with_texts(last, sketch_id, sketch, inputs))
+}
+
+/// [`build_profile`] with the letters of the texts of `sketch`.
+#[must_use]
+pub fn profile_with_texts(sketch_id: Uuid, sketch: &Sketch, inputs: &dyn ProjectInputs) -> Profile {
+    with_texts(&Profile::default(), sketch_id, sketch, inputs)
+}
+
+fn with_texts(
+    last: &Profile,
+    sketch_id: Uuid,
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> Profile {
+    let texts = sketch
+        .entities
+        .iter()
+        .filter(|(id, entity)| {
+            matches!(entity, SketchEntity::Text(_)) && !sketch.construction.contains(id)
+        })
+        .filter_map(|(id, _)| {
+            Some(text_profile(
+                sketch_id,
+                *id,
+                sketch.placed_text(*id, inputs)?,
+            ))
+        })
+        .collect();
+    Profile {
+        texts,
+        ..profile_after(last, sketch_id, sketch)
+    }
+}
+
+/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment. Leaves out the texts.
 #[must_use]
 pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
+    profile_after(&Profile::default(), sketch_id, sketch)
+}
+
+fn profile_after(last: &Profile, sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let geoms: Vec<(Uuid, EntityGeom)> = sketch
         .entities
         .iter()
@@ -1259,17 +1541,42 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
         .filter_map(|(id, e)| entity_geom(sketch, e).map(|g| (*id, g)))
         .collect();
 
+    let fragments = cut_curves(sketch, &geoms, |crossing_points| {
+        let interner = VertexInterner::new(sketch, crossing_points);
+        move |p| interner.vertex(p)
+    });
+
+    Profile::of(sketch_id, fragments, &KnownProbes::new(last))
+}
+
+/// The named pieces of the curves `geoms`, `vertices` making from the points where they meet what gives the vertex at each end.
+fn cut_curves<V: Fn(Point2D) -> ProfileVertex>(
+    sketch: &Sketch,
+    geoms: &[(Uuid, EntityGeom)],
+    vertices: impl FnOnce(Vec<Point2D>) -> V,
+) -> Vec<CurveFragment> {
     // Each split parameter with the entity cutting there, `None` for the entity's own ends.
-    let (mut split_params, crossing_points) = split_parameters(sketch, &geoms);
-    let interner = VertexInterner::new(sketch, crossing_points);
+    let circles = sketch.circles_of_arcs();
+    let (mut split_params, crossing_points) = split_parameters(sketch, geoms, &circles);
+    let splits: Vec<Vec<SplitPoint>> = (geoms.iter().zip(&mut split_params))
+        .map(|((_, geom), params)| group_splits(geom, params))
+        .collect();
+    let missing = missing_cuts(sketch, geoms, &splits, &circles);
+    let vertex = vertices(crossing_points);
 
     let mut fragments = Vec::new();
     for (idx, (entity_id, geom)) in geoms.iter().enumerate() {
-        let unique = group_splits(geom, &mut split_params[idx]);
+        let unique = &splits[idx];
         let mut starts = if unique.is_empty() {
             vec![vec![FragmentStart::Own]]
         } else {
-            fragment_starts(&unique)
+            let circle = circles.get(entity_id);
+            // The whole circle had no end of its own and no other arcs beside it.
+            fragment_starts(unique, &missing[idx], |cutter| match (circle, cutter) {
+                (None, _) => 0,
+                (_, None) => 1,
+                (_, Some(by)) => 2 * u8::from(circles.get(&by) == circle),
+            })
         };
         // A full circle cut at one point is still the whole circle, so it also keeps its uncut start.
         if let [only] = starts.as_mut_slice() {
@@ -1277,6 +1584,10 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
                 only.push(FragmentStart::Own);
             }
         }
+        let rounded = circles.get(entity_id).and_then(|_| {
+            let other = sketch.rounded_with(*entity_id)?;
+            Some(circles.get(&other).copied().unwrap_or(other))
+        });
         let unique: Vec<f64> = unique.iter().map(|(p, _)| *p).collect();
         let spans = parameter_spans(geom, &unique);
         for ((p0, p1), starts) in spans.iter().zip(starts) {
@@ -1297,16 +1608,113 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
                 },
                 starts,
                 collapsed: Vec::new(),
-                start: interner.vertex(start_point),
-                end: interner.vertex(end_point),
+                start: vertex(start_point),
+                end: vertex(end_point),
                 curve,
+                of_circle: geom.is_full_circle(),
+                rounded: rounded.filter(|_| *p0 == 0.0),
             });
         }
     }
     fragments.sort_by_key(|f| f.key);
-    let fragments = dedupe_coincident(fragments);
+    dedupe_coincident(fragments)
+}
 
-    Profile::of(sketch_id, fragments)
+/// The sides and areas of the letters of `text`, which cut each other nowhere.
+fn text_profile(sketch_id: Uuid, text: Uuid, placed: PlacedText) -> TextProfile {
+    let mut profile = Profile::default();
+    let mut boxes: Vec<[f64; 4]> = Vec::new();
+    let own = |entity: Uuid| CurveFragmentKey {
+        entity,
+        start: FragmentStart::Own,
+    };
+    for area in placed.letters.into_iter().flat_map(|letter| letter.areas) {
+        let mut loops: Vec<ProfileLoop> = Vec::new();
+        let mut polygons: Vec<Vec<Point2D>> = Vec::new();
+        let mut boundary: Vec<CurveFragmentKey> = Vec::new();
+        for outline in area {
+            let first = profile.fragments.len();
+            let sides = outline.len();
+            let corner = |side: usize| ProfileVertex {
+                point: None,
+                ordinal: u32::try_from(first + side % sides).unwrap_or(u32::MAX),
+            };
+            let mut fragments: Vec<(CurveFragmentKey, bool)> =
+                outline.iter().map(|(side, _)| (own(*side), true)).collect();
+            boundary.extend(fragments.iter().map(|(key, _)| *key));
+            for (side, (id, shape)) in outline.into_iter().enumerate() {
+                profile.fragments.push(CurveFragment {
+                    key: own(id),
+                    starts: vec![FragmentStart::Own],
+                    start: corner(side),
+                    end: corner(side + 1),
+                    curve: match shape {
+                        PlacedSide::Line(from, to) => FragmentCurve::Line { from, to },
+                        PlacedSide::Curve(pieces) => FragmentCurve::Spline { pieces },
+                    },
+                    collapsed: Vec::new(),
+                    of_circle: false,
+                    rounded: None,
+                });
+            }
+            // The outline of an area runs counterclockwise and that of a hole clockwise, also in a mirrored text.
+            let placed = &profile.fragments[first..];
+            let area: f64 = placed.iter().map(|side| directed_area(side, true)).sum();
+            let forward = (area > 0.0) == loops.is_empty();
+            if forward {
+                polygons.push(
+                    placed
+                        .iter()
+                        .flat_map(|side| polyline(side, true))
+                        .collect(),
+                );
+            } else {
+                fragments.reverse();
+                for (_, forward) in &mut fragments {
+                    *forward = false;
+                }
+                let back = placed.iter().rev();
+                polygons.push(back.flat_map(|side| polyline(side, false)).collect());
+            }
+            loops.push(ProfileLoop { fragments });
+        }
+        let holes = loops.split_off(1);
+        let outer = loops.remove(0);
+        let Some(probe) = representative_point(&polygons[0], &polygons[1..]) else {
+            continue;
+        };
+        boxes.push(box_around(&polygons[0]));
+        boundary.sort_unstable();
+        profile.regions.push(ProfileRegion {
+            key: RegionKey {
+                sketch: sketch_id,
+                boundary,
+                ordinal: 0,
+            },
+            outer,
+            holes,
+            probe,
+            text: Some(text),
+        });
+    }
+    TextProfile {
+        text,
+        letters: profile,
+        boxes,
+    }
+}
+
+/// The lowest and highest corner of a box around `points`.
+fn box_around(points: &[Point2D]) -> [f64; 4] {
+    let empty = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    points.iter().fold(empty, |[left, low, right, high], p| {
+        [left.min(p.x), low.min(p.y), right.max(p.x), high.max(p.y)]
+    })
 }
 
 /// The split points of a curve sorted along it, cuts at the same position merged.
@@ -1329,6 +1737,11 @@ fn span_curve(geom: &EntityGeom, p0: f64, p1: f64) -> FragmentCurve {
         EntityGeom::Spline(ref chain) => FragmentCurve::Spline {
             pieces: chain.part(p0, p1),
         },
+        EntityGeom::Ellipse(ref part) => FragmentCurve::Ellipse(OvalPart {
+            oval: part.oval,
+            start: part.start + p0,
+            sweep: p1 - p0,
+        }),
         EntityGeom::Line { .. } => FragmentCurve::Line {
             from: geom.point_at(p0),
             to: geom.point_at(p1),
@@ -1345,6 +1758,8 @@ fn span_curve(geom: &EntityGeom, p0: f64, p1: f64) -> FragmentCurve {
 /// One piece of an entity between its ends and the points other entities cut it at.
 pub(crate) struct Piece {
     pub(crate) curve: FragmentCurve,
+    /// Where it starts and ends in the parameter of the entity.
+    pub(crate) span: (f64, f64),
     /// The entities cutting the entity at the start and at the end of the piece.
     pub(crate) cutters: [Vec<Uuid>; 2],
 }
@@ -1361,7 +1776,7 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
         return Vec::new();
     };
     let geom = geoms[index].1.clone();
-    let (mut split_params, _) = split_parameters(sketch, &geoms);
+    let (mut split_params, _) = split_parameters(sketch, &geoms, &HashMap::new());
     let unique = group_splits(&geom, &mut split_params[index]);
     let cutters = |i: usize| -> Vec<Uuid> {
         unique
@@ -1375,45 +1790,64 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
         .filter(|(_, (p0, p1))| p1 - p0 > 1e-12)
         .map(|(i, (p0, p1))| Piece {
             curve: span_curve(&geom, p0, p1),
+            span: (p0, p1),
             cutters: [cutters(i), cutters(i + 1)],
         })
         .collect()
 }
 
+/// Curve spans that are found by a coincident one.
+#[derive(Default)]
+struct Spans {
+    samples: Vec<CurveSamples>,
+    /// Coincident curves share their midpoint, so only spans in the cells around it can match.
+    /// Places too far out for a cell of their own share the last one.
+    cells: HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl Spans {
+    fn cell((_, _, middle): CurveSamples) -> (i64, i64) {
+        #[allow(clippy::cast_possible_truncation)]
+        let along = |v: f64| (v / POINT_TOLERANCE).floor() as i64;
+        (along(middle.x), along(middle.y))
+    }
+
+    /// The index of the first span coincident with `samples`.
+    fn find(&self, samples: CurveSamples) -> Option<usize> {
+        let (x, y) = Self::cell(samples);
+        (x.saturating_sub(1)..=x.saturating_add(1))
+            .flat_map(|x| (y.saturating_sub(1)..=y.saturating_add(1)).map(move |y| (x, y)))
+            .filter_map(|cell| self.cells.get(&cell))
+            .flatten()
+            .copied()
+            .find(|&i| coincident_samples(self.samples[i], samples))
+    }
+
+    fn push(&mut self, samples: CurveSamples) {
+        let cell = self.cells.entry(Self::cell(samples)).or_default();
+        cell.push(self.samples.len());
+        self.samples.push(samples);
+    }
+}
+
 /// Coincident spans from different entities become one shared fragment,
 /// so adjacent regions meet on it instead of stacking duplicate walls.
 fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
-    // Coincident curves share their midpoint, so only kept curves in the cells around it can match.
-    // Places too far out for a cell of their own share the last one.
-    #[allow(clippy::cast_possible_truncation)]
-    let cell = |p: Point2D| {
-        (
-            (p.x / POINT_TOLERANCE).floor() as i64,
-            (p.y / POINT_TOLERANCE).floor() as i64,
-        )
-    };
-    let mut kept: Vec<(CurveFragment, CurveSamples)> = Vec::new();
-    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> =
-        std::collections::HashMap::new();
+    let mut kept: Vec<CurveFragment> = Vec::new();
+    let mut spans = Spans::default();
     for fragment in fragments {
         let samples = curve_samples(&fragment.curve);
-        let (x, y) = cell(samples.2);
-        let coincident = (x.saturating_sub(1)..=x.saturating_add(1))
-            .flat_map(|x| (y.saturating_sub(1)..=y.saturating_add(1)).map(move |y| (x, y)))
-            .filter_map(|c| grid.get(&c))
-            .flatten()
-            .find(|&&i| coincident_samples(kept[i].1, samples));
-        if let Some(&i) = coincident {
+        if let Some(i) = spans.find(samples) {
             let entity = fragment.key.entity;
             let keys = fragment.starts.into_iter();
             let keys = keys.map(|start| CurveFragmentKey { entity, start });
-            kept[i].0.collapsed.extend(keys);
+            kept[i].collapsed.extend(keys);
         } else {
-            grid.entry((x, y)).or_default().push(kept.len());
-            kept.push((fragment, samples));
+            spans.push(samples);
+            kept.push(fragment);
         }
     }
-    kept.into_iter().map(|(fragment, _)| fragment).collect()
+    kept
 }
 
 type CurveSamples = (Point2D, Point2D, Point2D);
@@ -1437,6 +1871,9 @@ fn curve_samples(curve: &FragmentCurve) -> CurveSamples {
                 })
                 .unwrap_or(last.1);
             (first.0, last.1, middle)
+        }
+        FragmentCurve::Ellipse(part) => {
+            (part.at(0.0), part.at(part.sweep), part.at(part.sweep / 2.0))
         }
         FragmentCurve::Line { from, to } => (
             *from,
@@ -1470,12 +1907,13 @@ fn coincident_samples((a0, a1, am): CurveSamples, (b0, b1, bm): CurveSamples) ->
 }
 
 impl Profile {
-    fn of(sketch_id: Uuid, fragments: Vec<CurveFragment>) -> Self {
-        let (regions, too_large) = assemble_regions(sketch_id, &fragments);
+    fn of(sketch_id: Uuid, fragments: Vec<CurveFragment>, known: &KnownProbes) -> Self {
+        let (regions, too_large) = assemble_regions(sketch_id, &fragments, known);
         Self {
             fragments,
             regions,
             too_large,
+            texts: Vec::new(),
         }
     }
 
@@ -1499,31 +1937,128 @@ impl Profile {
                     .flat_map(|piece| piece.control)
                     .map(|control| control.distance(Point2D::default()))
                     .fold(0.0, f64::max),
+                FragmentCurve::Ellipse(part) => {
+                    let [a, b] = part.oval.radii();
+                    part.oval.center.distance(Point2D::default()) + a.max(b)
+                }
             })
             .fold(0.0, f64::max)
+    }
+
+    /// Piece `key` of a curve or letter.
+    #[must_use]
+    pub fn fragment(&self, key: &CurveFragmentKey) -> Option<&CurveFragment> {
+        std::iter::once(self)
+            .chain(self.texts.iter().map(|text| &text.letters))
+            .flat_map(|part| &part.fragments)
+            .find(|fragment| fragment.key == *key)
+    }
+
+    /// The regions of the curves and then of the letters of each text.
+    pub fn all_regions(&self) -> impl Iterator<Item = &ProfileRegion> {
+        self.regions
+            .iter()
+            .chain(self.texts.iter().flat_map(|text| &text.letters.regions))
+    }
+
+    /// The pick of `region` at `probe`, of the whole text for a letter.
+    #[must_use]
+    pub fn pick(&self, region: &ProfileRegion, probe: Point2D) -> RegionRef {
+        let text = region
+            .text
+            .and_then(|text| self.texts.iter().find(|t| t.text == text));
+        let (key, probe) = text.map_or_else(
+            || (region.key.clone(), probe),
+            |text| {
+                let first = text.letters.regions.first();
+                (
+                    RegionKey::of_text(region.key.sketch, text.text),
+                    first.map_or(probe, |r| r.probe),
+                )
+            },
+        );
+        RegionRef::new(key, probe)
+    }
+
+    /// Whether all of letter `letter` lies in one of the regions `areas`.
+    pub(crate) fn holds_letter(&self, areas: &[RegionKey], letter: &RegionKey) -> bool {
+        let Some((text, region)) = self.texts.iter().find_map(|text| {
+            let region = text.letters.regions.iter().find(|r| r.key == *letter)?;
+            Some((&text.letters, region))
+        }) else {
+            return false;
+        };
+        let loops = |profile: &Self, region: &ProfileRegion| -> Vec<Vec<Point2D>> {
+            std::iter::once(&region.outer)
+                .chain(&region.holes)
+                .map(|l| region_loop_polygon(profile, l))
+                .collect()
+        };
+        let sides = loops(text, region);
+        self.regions
+            .iter()
+            .filter(|area| areas.contains(&area.key))
+            .any(|area| {
+                let borders = loops(self, area);
+                // A slot that crosses a stem, or a hole within the letter, leaves its corners on the area.
+                let crossed = borders.iter().flat_map(|l| polygon_edges(l)).any(|border| {
+                    sides
+                        .iter()
+                        .flat_map(|l| polygon_edges(l))
+                        .any(|side| segments_cross(border, side))
+                });
+                let mut holes = borders[1..].iter().filter_map(|hole| hole.first());
+                !crossed
+                    && sides[0].iter().all(|p| region_contains(self, area, *p))
+                    && !holes.any(|p| region_contains(text, region, *p))
+            })
     }
 
     /// The current regions a stored region pick covers, all pieces when a curve split it.
     #[must_use]
     pub fn covered_by(&self, r: &RegionRef) -> Vec<&ProfileRegion> {
+        if let Some(text) = r.key.text() {
+            return self
+                .texts
+                .iter()
+                .filter(|t| t.text == text)
+                .flat_map(|t| &t.letters.regions)
+                .collect();
+        }
         if let Some(exact) = self.regions.iter().find(|reg| reg.key == r.key) {
             return vec![exact];
         }
-        let kept = |reg: &ProfileRegion| {
-            reg.key
-                .boundary
-                .iter()
-                .filter(|k| r.boundary.contains(k))
-                .count()
+        if r.must_keep_half {
+            let same = |reg: &&ProfileRegion| self.same_outline(&r.key, &reg.key);
+            return RegionWalls::new(self, &r.boundary, |_| true)
+                .picked(r.probe)
+                .map(|side| side.regions)
+                .or_else(|| Some(vec![self.regions.iter().find(same)?]))
+                .or_else(|| self.between_renumbered_cuts(r))
+                .unwrap_or_default();
+        }
+        // The piece at the start of an arc trimmed from a circle goes by the curve cutting there, the whole circle went by its own start.
+        let by_own_start = |reg: &ProfileRegion, k: &CurveFragmentKey| {
+            let own = |key: &CurveFragmentKey| {
+                key.entity == k.entity
+                    && find_fragment(self, *key).is_some_and(|f| !f.of_circle && f.is_named(k))
+            };
+            k.start == FragmentStart::Own && reg.key.boundary.iter().any(own)
         };
+        let kept = |reg: &ProfileRegion| {
+            let bounds =
+                |k: &&CurveFragmentKey| reg.key.boundary.contains(k) || by_own_start(reg, k);
+            r.boundary.iter().filter(bounds).count()
+        };
+        let keeps_half = |reg: &ProfileRegion| 2 * kept(reg) >= r.boundary.len();
         // A probe moved out of its region by changed geometry lands where few of the stored walls are.
-        let start = match self.region_containing(r.probe) {
-            Some(region) if 2 * kept(region) >= r.boundary.len() => Some(region),
-            probed => best_boundary_overlap(
-                self.regions.iter().map(|reg| (&reg.key.boundary, reg)),
-                &r.boundary,
-            )
-            .or(probed),
+        let start = match self.area_containing(r.probe) {
+            Some(region) if keeps_half(region) => Some(region),
+            probed => {
+                let most = self.regions.iter().rev().max_by_key(|reg| kept(reg));
+                most.filter(|reg| kept(reg) > 0 && keeps_half(reg))
+                    .or(probed)
+            }
         };
         let Some(start) = start else {
             return Vec::new();
@@ -1557,6 +2092,66 @@ impl Profile {
         }
     }
 
+    /// The regions a new pick covers without the copies a pattern no longer makes, which don't count against it as long as its other walls enclose them.
+    fn around_removed_copies(&self, sketch: &Sketch, r: &RegionRef) -> Option<Vec<&ProfileRegion>> {
+        let removed = |k: &CurveFragmentKey| sketch.removed_copy_of(k.entity).is_some();
+        if !r.must_keep_half || !r.boundary.iter().any(removed) {
+            return None;
+        }
+        let made: Vec<_> = r.boundary.iter().filter(|k| !removed(k)).copied().collect();
+        // A piece starting at such a copy is one only because of it.
+        let counts = |k: &CurveFragmentKey| !matches!(k.start, FragmentStart::Cut { by, .. } if sketch.removed_copy_of(by).is_some());
+        let walls = RegionWalls::new(self, &made, counts);
+        walls.enclosing(r.probe).map(|side| side.regions)
+    }
+
+    /// The regions at the point of a new pick with a closed spline whose cuts got new numbers, as long as its curves and no others enclose them.
+    fn between_renumbered_cuts(&self, r: &RegionRef) -> Option<Vec<&ProfileRegion>> {
+        let renumbered = |key: &CurveFragmentKey| {
+            let FragmentStart::Cut { by, nth } = key.start else {
+                return false;
+            };
+            let numbered = |start: &FragmentStart| matches!(*start, FragmentStart::Cut { by: cutter, nth } if cutter == by && nth >= WAY);
+            let now = || {
+                self.pieces(key.entity)
+                    .any(|f| f.starts.iter().any(numbered))
+            };
+            (nth >= WAY || now()) && !self.fragments.iter().any(|f| self.stands_for(f, key))
+        };
+        if !r.boundary.iter().any(renumbered) {
+            return None;
+        }
+        let walls = RegionWalls::new(self, &r.boundary, |_| true);
+        walls.enclosed_at(r.probe).map(|side| side.regions)
+    }
+
+    fn pieces(&self, entity: Uuid) -> impl Iterator<Item = &CurveFragment> {
+        self.fragments
+            .iter()
+            .filter(move |f| f.key.entity == entity)
+    }
+
+    /// Whether a region with the stored `boundary` held the whole circle `entity`.
+    fn held_whole_circle(&self, boundary: &[CurveFragmentKey], entity: Uuid) -> bool {
+        // A key names the smallest curve cutting where it starts, so starts cut only by curves above every other wall show the region held the whole circle.
+        self.pieces(entity).any(|f| f.of_circle)
+            && boundary
+                .iter()
+                .filter(|s| s.entity == entity)
+                .all(|s| match s.start {
+                    FragmentStart::Own => true,
+                    FragmentStart::Cut { by, .. } => {
+                        boundary.iter().all(|w| w.entity == entity || w.entity < by)
+                    }
+                })
+    }
+
+    /// The current regions `r` picks in `sketch`, [`RegionLookup::pick`] for a single pick.
+    #[must_use]
+    pub fn picked_by(&self, sketch: &Sketch, r: &RegionRef) -> Option<Vec<&ProfileRegion>> {
+        Some(RegionLookup::new(self, sketch).pick(r)?.regions)
+    }
+
     /// The region bounded by the stored pick's fragments, a stored first piece of a curve also counting as a fragment of another curve that runs along it.
     #[must_use]
     pub fn traced_region(&self, sketch: &Sketch, r: &RegionRef) -> Option<&ProfileRegion> {
@@ -1573,6 +2168,79 @@ impl Profile {
                             })
                 })
         })
+    }
+
+    /// The walls a stored `boundary` names, each with the fragments standing for it now. Its pieces along lines lying on each other are one wall, since rounding decides how often those cut each other.
+    fn standing_walls(
+        &self,
+        boundary: &[CurveFragmentKey],
+    ) -> BTreeMap<CurveFragmentKey, Vec<CurveFragmentKey>> {
+        let mut walls: BTreeMap<CurveFragmentKey, Vec<CurveFragmentKey>> = BTreeMap::new();
+        for key in boundary {
+            let line = self.lying_on(key.entity);
+            let first = boundary.iter().find(|k| line.contains(&k.entity));
+            let wall = first.filter(|_| line.len() > 1).unwrap_or(key);
+            let stand = self.fragments.iter().filter(|f| self.stands_for(f, key));
+            let stand = stand.map(|f| f.key);
+            walls.entry(*wall).or_default().extend(stand);
+        }
+        walls
+    }
+
+    /// `entity` and the lines on it, directly or by another one.
+    fn lying_on(&self, entity: Uuid) -> Vec<Uuid> {
+        let mut line = vec![entity];
+        let mut next = 0;
+        while let Some(entity) = line.get(next).copied() {
+            next += 1;
+            let shared = self.fragments.iter().filter(|f| {
+                !f.collapsed.is_empty()
+                    && matches!(f.curve, FragmentCurve::Line { .. })
+                    && f.runs_along(entity)
+            });
+            for key in shared.flat_map(|f| f.collapsed.iter().chain([&f.key])) {
+                if !line.contains(&key.entity) {
+                    line.push(key.entity);
+                }
+            }
+        }
+        line
+    }
+
+    /// Whether `fragment` is the piece a stored key names, or lies on its line when rounding placed the cut the key names.
+    fn stands_for(&self, fragment: &CurveFragment, key: &CurveFragmentKey) -> bool {
+        let line = |entity: Uuid| {
+            self.fragments
+                .iter()
+                .filter(|f| f.runs_along(entity))
+                .all(|f| matches!(f.curve, FragmentCurve::Line { .. }))
+        };
+        // Rounding decides whether two lines lying on each other also cross on the way, so such a cut comes and goes and counts the others anew.
+        let slipped = || {
+            matches!(key.start, FragmentStart::Cut { by, .. }
+                if line(key.entity) && line(by) && self.fragments.iter().any(|f| f.runs_along(key.entity) && f.runs_along(by)))
+        };
+        // The corner that named the first piece of a trimmed circle is gone once it is rounded.
+        let rounded = || {
+            fragment.key.entity == key.entity
+                && matches!(key.start, FragmentStart::Cut { by, .. } if fragment.rounded == Some(by))
+                && !self.fragments.iter().any(|f| f.is_named(key))
+        };
+        fragment.is_named(key) || fragment.runs_along(key.entity) && slipped() || rounded()
+    }
+
+    /// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it, or by another curve lying on them.
+    pub(crate) fn same_outline(&self, stored: &RegionKey, now: &RegionKey) -> bool {
+        let outline = || {
+            self.fragments
+                .iter()
+                .filter(|f| now.boundary.contains(&f.key))
+        };
+        stored.boundary.iter().all(|k| {
+            outline().any(|f| self.stands_for(f, k))
+                || self.held_whole_circle(&stored.boundary, k.entity)
+                    && self.pieces(k.entity).all(|f| now.boundary.contains(&f.key))
+        }) && outline().all(|f| stored.boundary.iter().any(|s| f.runs_along(s.entity)))
     }
 
     /// The other entities whose curves run along fragment `key`, the ones its coincident spans collapsed into it.
@@ -1718,7 +2386,7 @@ impl Profile {
     fn keeping(&self, keep: impl Fn(&CurveFragment) -> bool) -> Self {
         let fragments: Vec<CurveFragment> =
             self.fragments.iter().filter(|f| keep(f)).cloned().collect();
-        Self::of(Uuid::nil(), fragments)
+        Self::of(Uuid::nil(), fragments, &KnownProbes::default())
     }
 
     /// Each closed loop with the sorted entities it runs along.
@@ -1739,12 +2407,15 @@ impl Profile {
             .collect()
     }
 
-    /// The regions of `sketch` lying in a filled region of its drawn curves, or every filled region when those close none.
+    /// The regions of `sketch` lying in a filled region of its drawn curves, or every filled region when those close none, or the letters of its texts when no curve closes any.
     ///
     /// A projected piece counts as drawn when both its ends are ends of drawn curves, so it closes them, and when an Offset copies it, so its copy draws a wall beside it.
     /// Both read Offset copies as [`Profile::offset_filled_regions`] does.
     #[must_use]
     pub fn drawn_filled_regions(&self, sketch: &Sketch) -> Vec<&ProfileRegion> {
+        if self.regions.is_empty() {
+            return self.all_regions().collect();
+        }
         let offset = |id: Uuid| {
             sketch.patterns.iter().any(|(_, pattern)| {
                 matches!(pattern.kind, PatternKind::Offset { .. }) && pattern.sources.contains(&id)
@@ -1773,7 +2444,7 @@ impl Profile {
             })
             .cloned()
             .collect();
-        let drawn_profile = Self::of(Uuid::nil(), fragments);
+        let drawn_profile = Self::of(Uuid::nil(), fragments, &KnownProbes::default());
         let drawn_filled = drawn_profile.offset_filled_regions(sketch);
         if drawn_filled.is_empty() {
             return self.offset_filled_regions(sketch);
@@ -1788,39 +2459,51 @@ impl Profile {
             .collect()
     }
 
-    /// Smallest region containing the point, `None` when the point lies in
-    /// no enclosed area.
+    /// The smallest region of the curves containing the point, `None` when the point lies in no enclosed area.
+    #[must_use]
+    pub fn area_containing(&self, p: Point2D) -> Option<&ProfileRegion> {
+        smallest_containing(self.regions.iter().map(|region| (self, region)), p)
+    }
+
+    /// The smallest region or letter containing the point, which a click there picks.
     #[must_use]
     pub fn region_containing(&self, p: Point2D) -> Option<&ProfileRegion> {
-        let mut best: Option<(&ProfileRegion, f64)> = None;
-        for region in &self.regions {
-            if !region_contains(self, region, p) {
-                continue;
-            }
-            let area = loop_area(self, &region.outer).abs();
-            if best.is_none_or(|(_, a)| area < a) {
-                best = Some((region, area));
-            }
-        }
-        best.map(|(r, _)| r)
+        let areas = self.regions.iter().map(|region| (self, region));
+        let letters = self.texts.iter().flat_map(|text| {
+            let boxed = text.letters.regions.iter().zip(&text.boxes);
+            boxed
+                .filter(|(_, [left, low, right, high])| {
+                    (*left..=*right).contains(&p.x) && (*low..=*high).contains(&p.y)
+                })
+                .map(|(region, _)| (&text.letters, region))
+        });
+        smallest_containing(areas.chain(letters), p)
     }
 }
 
-/// The candidate keeping the most of `target`'s fragments, at least half of
-/// them, the first one on ties. `None` when none keeps half.
-pub(crate) fn best_boundary_overlap<'a, T>(
-    candidates: impl Iterator<Item = (&'a Vec<CurveFragmentKey>, T)>,
-    target: &[CurveFragmentKey],
-) -> Option<T> {
-    let mut best: Option<(usize, T)> = None;
-    for (boundary, value) in candidates {
-        let kept = boundary.iter().filter(|k| target.contains(k)).count();
-        if best.as_ref().is_none_or(|(b, _)| kept > *b) {
-            best = Some((kept, value));
+/// The smallest of the regions containing `p`, each with the profile it is of.
+fn smallest_containing<'a>(
+    regions: impl Iterator<Item = (&'a Profile, &'a ProfileRegion)>,
+    p: Point2D,
+) -> Option<&'a ProfileRegion> {
+    let mut best: Option<(&ProfileRegion, f64)> = None;
+    for (part, region) in regions {
+        if !region_contains(part, region, p) {
+            continue;
+        }
+        let area = loop_area(part, &region.outer).abs();
+        if best.is_none_or(|(_, a)| area < a) {
+            best = Some((region, area));
         }
     }
-    best.filter(|(kept, _)| *kept > 0 && 2 * kept >= target.len())
-        .map(|(_, value)| value)
+    best.map(|(region, _)| region)
+}
+
+/// Whether two straight lines cross away from their ends.
+fn segments_cross((a, b): (Point2D, Point2D), (c, d): (Point2D, Point2D)) -> bool {
+    let side =
+        |a: Point2D, b: Point2D, p: Point2D| cross((b.x - a.x, b.y - a.y), (p.x - a.x, p.y - a.y));
+    side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
 }
 
 /// Union of the selected regions: fragments bounding two selected regions
@@ -1846,7 +2529,7 @@ pub(crate) fn merge_profile_regions(
         .filter(|f| counts.get(&f.key) == Some(&1))
         .cloned()
         .collect();
-    let merged = assemble_regions(sketch_id, &boundary).0;
+    let merged = assemble_regions(sketch_id, &boundary, &KnownProbes::default()).0;
     merged
         .into_iter()
         .filter(|m| {
@@ -1906,6 +2589,20 @@ fn departure_angle(fragments: &[CurveFragment], h: HalfEdge) -> f64 {
             let (a, b) = (piece.at(0.0), piece.at((1e-4 / speed.max(1e-4)).min(0.5)));
             (b.y - a.y).atan2(b.x - a.x)
         }
+        FragmentCurve::Ellipse(part) => {
+            let (from, way) = if h.forward {
+                (0.0, 1.0)
+            } else {
+                (part.sweep, -1.0)
+            };
+            let speed = part
+                .oval
+                .direction(part.start + from)
+                .distance(Point2D::default());
+            let step = (1e-4 / speed.max(1e-3)).min(part.sweep / 2.0);
+            let (a, b) = (part.at(from), part.at(from + step.copysign(way)));
+            (b.y - a.y).atan2(b.x - a.x)
+        }
         FragmentCurve::Arc {
             center,
             radius,
@@ -1935,6 +2632,7 @@ fn departure_angle(fragments: &[CurveFragment], h: HalfEdge) -> f64 {
 fn directed_area(fragment: &CurveFragment, forward: bool) -> f64 {
     let raw = match &fragment.curve {
         FragmentCurve::Spline { pieces } => pieces.iter().map(Cubic::area).sum(),
+        FragmentCurve::Ellipse(part) => part.area(),
         FragmentCurve::Line { from, to } => cross((from.x, from.y), (to.x, to.y)) / 2.0,
         FragmentCurve::Arc {
             center,
@@ -1963,8 +2661,8 @@ fn directed_area(fragment: &CurveFragment, forward: bool) -> f64 {
 /// Polyline approximation of one directed fragment, excluding the end point.
 fn polyline(fragment: &CurveFragment, forward: bool) -> Vec<Point2D> {
     match &fragment.curve {
-        FragmentCurve::Spline { pieces } => {
-            let mut points = sampled(pieces, 256);
+        FragmentCurve::Spline { .. } | FragmentCurve::Ellipse(_) => {
+            let mut points = fragment.curve.points(256);
             if !forward {
                 points.reverse();
             }
@@ -2262,7 +2960,11 @@ fn assign_holes(
 }
 
 /// Assembles loops via half-edge traversal, then groups them into regions. The flag is [`Profile::too_large`].
-fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> (Vec<ProfileRegion>, bool) {
+fn assemble_regions(
+    sketch_id: Uuid,
+    fragments: &[CurveFragment],
+    known: &KnownProbes,
+) -> (Vec<ProfileRegion>, bool) {
     let mut alive = prune_dangles(fragments, vec![true; fragments.len()]);
     // A fragment one loop runs along both ways only bridges two loops, like a ring cut once.
     let mut loops = loop {
@@ -2298,7 +3000,7 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> (Vec<Profil
 
     let mut regions: Vec<ProfileRegion> = Vec::new();
     for (region_idx, outer) in ccw.iter().enumerate() {
-        let directed = |l: &&LoopData| -> Vec<(CurveFragmentKey, bool)> {
+        let directed = |l: &LoopData| -> Vec<(CurveFragmentKey, bool)> {
             l.keys
                 .iter()
                 .zip(&l.half_edges)
@@ -2308,11 +3010,12 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> (Vec<Profil
         let outer_loop = ProfileLoop {
             fragments: directed(outer),
         };
-        let holes: Vec<ProfileLoop> = cw
-            .iter()
-            .enumerate()
-            .filter(|(hole_idx, _)| hole_assignment[*hole_idx] == Some(region_idx))
-            .map(|(_, hole)| ProfileLoop {
+        let hole_loops = || {
+            let assigned = cw.iter().zip(&hole_assignment);
+            assigned.filter_map(|(hole, of)| (*of == Some(region_idx)).then_some(*hole))
+        };
+        let holes: Vec<ProfileLoop> = hole_loops()
+            .map(|hole| ProfileLoop {
                 fragments: directed(hole),
             })
             .collect();
@@ -2330,33 +3033,101 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> (Vec<Profil
         boundary.sort_unstable();
         boundary.dedup();
 
-        let hole_polygons: Vec<Vec<Point2D>> = cw
-            .iter()
-            .enumerate()
-            .filter(|(hole_idx, _)| hole_assignment[*hole_idx] == Some(region_idx))
-            .map(|(_, hole)| hole.polygon.clone())
-            .collect();
-        let Some(probe) = representative_point(&outer.polygon, &hole_polygons) else {
-            continue;
-        };
-
         let ordinal = regions
             .iter()
             .filter(|r: &&ProfileRegion| r.key.boundary == boundary)
             .count();
+        let key = RegionKey {
+            sketch: sketch_id,
+            boundary,
+            ordinal: u32::try_from(ordinal).expect("a sketch has fewer than u32::MAX regions"),
+        };
+        let search = || {
+            let hole_polygons: Vec<_> = hole_loops().map(|hole| hole.polygon.clone()).collect();
+            representative_point(&outer.polygon, &hole_polygons)
+        };
+        let known = known.of(&key, &outer_loop, &holes, fragments);
+        let Some(probe) = known.or_else(search) else {
+            continue;
+        };
         regions.push(ProfileRegion {
-            key: RegionKey {
-                sketch: sketch_id,
-                boundary,
-                ordinal: u32::try_from(ordinal).expect("a sketch has fewer than u32::MAX regions"),
-            },
+            key,
             outer: outer_loop,
             holes,
             probe,
+            text: None,
         });
     }
     regions.sort_by(|a, b| a.key.cmp(&b.key));
     (regions, too_large)
+}
+
+/// The probes of an earlier profile, for the regions whose loops run along the same curves to the bit.
+#[derive(Default)]
+struct KnownProbes<'a> {
+    regions: &'a [ProfileRegion],
+    curves: HashMap<CurveFragmentKey, Vec<u64>>,
+}
+
+impl<'a> KnownProbes<'a> {
+    fn new(last: &'a Profile) -> Self {
+        let curves: HashMap<_, _> = last
+            .fragments
+            .iter()
+            .map(|f| (f.key, curve_bits(&f.curve)))
+            .collect();
+        // A key two curves share doesn't tell which one a region had.
+        let unique = curves.len() == last.fragments.len();
+        Self {
+            regions: if unique { &last.regions } else { &[] },
+            curves,
+        }
+    }
+
+    /// The probe the region with `key` had, `None` unless it has the same loops of the same curves.
+    fn of(
+        &self,
+        key: &RegionKey,
+        outer: &ProfileLoop,
+        holes: &[ProfileLoop],
+        fragments: &[CurveFragment],
+    ) -> Option<Point2D> {
+        let index = self.regions.binary_search_by(|r| r.key.cmp(key)).ok()?;
+        let region = &self.regions[index];
+        let stays = |key: &CurveFragmentKey| {
+            let now = fragments.binary_search_by(|f| f.key.cmp(key));
+            now.is_ok_and(|i| self.curves.get(key) == Some(&curve_bits(&fragments[i].curve)))
+        };
+        let same = region.outer == *outer && region.holes == holes;
+        (same && key.boundary.iter().all(stays)).then_some(region.probe)
+    }
+}
+
+/// The numbers of a curve by their bits, a different count of them for each kind of curve.
+fn curve_bits(curve: &FragmentCurve) -> Vec<u64> {
+    let numbers = match *curve {
+        FragmentCurve::Line { from, to } => vec![from.x, from.y, to.x, to.y],
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => vec![center.x, center.y, radius, start, end],
+        FragmentCurve::Spline { ref pieces } => pieces
+            .iter()
+            .flat_map(|piece| {
+                let [a, b, c, d] = piece.control;
+                [a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, piece.span]
+            })
+            .collect(),
+        FragmentCurve::Ellipse(OvalPart { oval, start, sweep }) => {
+            let [center, first, second] = [oval.center, oval.first, oval.second];
+            vec![
+                center.x, center.y, first.x, first.y, second.x, second.y, start, sweep,
+            ]
+        }
+    };
+    numbers.into_iter().map(f64::to_bits).collect()
 }
 
 /// A point just outside a clockwise loop's enclosed area, inside whatever
@@ -2367,7 +3138,10 @@ fn sample_outside(fragments: &[CurveFragment], hole: &LoopData) -> Option<Point2
     let (a, b) = match (&fragment.curve, h.forward) {
         (FragmentCurve::Line { from, to }, true) => (*from, *to),
         (FragmentCurve::Line { from, to }, false) => (*to, *from),
-        (FragmentCurve::Arc { .. } | FragmentCurve::Spline { .. }, _) => {
+        (
+            FragmentCurve::Arc { .. } | FragmentCurve::Spline { .. } | FragmentCurve::Ellipse(_),
+            _,
+        ) => {
             let polygon = polyline(fragment, h.forward);
             if polygon.len() < 2 {
                 return None;

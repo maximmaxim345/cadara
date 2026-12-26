@@ -519,6 +519,22 @@ fn undo_and_redo_keep_their_place_on_a_phone() {
 }
 
 #[test]
+fn a_tablet_names_the_part_edited_in_place_beside_the_way_back() {
+    let _serial = serial();
+    let mut shell = sized(820.0, 1180.0);
+    assert!(shell.shows_text("Untitled 2"));
+
+    shell.workspace_msg("partinplace:1");
+    shell.settle();
+
+    assert!(shell.shows_text("Untitled 1"), "{:?}", shell.texts());
+    assert!(!shell.shows_text("Untitled 2"));
+    shell.click_text("\u{2039} Untitled 2");
+    shell.settle();
+    assert!(shell.shows_text("Untitled 2"));
+}
+
+#[test]
 fn back_keeps_the_draft_and_editing_in_place_again_shows_it() {
     let _serial = serial();
     let mut shell = assembly();

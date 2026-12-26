@@ -64,6 +64,8 @@ and Construction answer "Finish the move first." while the dialog is open.
 
 - The picked points and curves, a curve with all its points.
 - A polygon moves as a whole when any part of it is picked, or its center.
+- A picked text takes the line it stands on along (`sketch-text.md`). A scale
+  scales its height too, and is refused while that follows an expression.
 - Curves that share a point with the selection stretch, as when the point is
   dragged. An arc between two moved curves goes along. An arc with one moved
   end keeps its shape round and as many of its constraints as it can, which
@@ -107,7 +109,7 @@ and Construction answer "Finish the move first." while the dialog is open.
   breaks them. A driven dimension stays and reads its new value.
 - The dialog names what goes before Accept ("Accept removes Horizontal and
   Distance 12 mm."), at most four and then how many more.
-- A scale multiplies the lengths, radii and labels of the dimensions whose
+- A scale multiplies the lengths, the lengths of spline arms, radii and labels of the dimensions whose
   geometry is all picked. Angles stay. When one of them follows an
   expression, the scale is refused with its name ("Distance 40 mm follows an
   expression. Cancel and type a plain value into it first, or tick Copy."),

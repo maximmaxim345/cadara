@@ -220,6 +220,7 @@ fn placed_in_an_assembly(project: &mut Project, part: DataId) -> DataId {
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
         origin: None,
+        flexible: None,
     };
     data.apply_persistent(AssemblyTransaction::AddInstance(instance), &mut changes);
     project.apply_changes(changes, &reg).unwrap();

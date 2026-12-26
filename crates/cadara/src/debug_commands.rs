@@ -1115,11 +1115,12 @@ impl App {
         }
     }
 
-    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the card of a lesson or goal or the phone's search button to its message.
+    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the card of a lesson or goal, the phone's search button or the unit of new documents to its message.
     fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
             ("drawer", "") => Message::TogglePanels,
+            ("newdocunits", unit) => debug_new_documents_use(unit)?,
             ("recent", "") => Message::Home(HomeMessage::ToggleRecent),
             ("switcher", "") => Message::Tab(TabMessage::ToggleSwitcher),
             ("reopentab", "") => Message::Tab(TabMessage::Reopen),
@@ -1468,4 +1469,12 @@ fn running_message(head: &str, arg: &str) -> Option<Message> {
         ("closing", "close") => Message::AnswerClosing(true),
         _ => return None,
     })
+}
+
+/// The message picking the length unit of suffix `unit` for new documents.
+fn debug_new_documents_use(unit: &str) -> Option<Message> {
+    modeling_module::expression::LengthUnit::ALL
+        .into_iter()
+        .find(|length| length.suffix() == unit)
+        .map(|length| Message::Title(TitleMessage::NewDocumentsUse(length)))
 }

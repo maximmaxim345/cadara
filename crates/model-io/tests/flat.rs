@@ -3,6 +3,7 @@
 
 use model_io::flat::{face_frame, Flat, FlatError, FlatNote};
 use model_io::path2::{bounds, Curve2, CURVE_TOLERANCE};
+use modeling_module::inputs::NoProject;
 use modeling_module::snap::FaceNormal;
 use nalgebra::{Isometry3, Vector3};
 use occara::geom::{Axis, Direction, PlaneAxis, Point, Transformation, Vector};
@@ -1289,7 +1290,7 @@ mod sketches {
             ],
         );
         sketch.construction.push(id(107));
-        let flat = Flat::of_sketch(&sketch);
+        let flat = Flat::of_sketch(&sketch, &NoProject);
         assert_eq!(flat.cut.len(), 2);
         assert!(flat.cut.iter().all(|path| path.closed()));
         assert_eq!(flat.cut[0].curves.len(), 4);
@@ -1306,7 +1307,10 @@ mod sketches {
             start: id(start),
             end: id(end),
         };
-        let flat = Flat::of_sketch(&sketch(&points, vec![arc(1, 2), arc(2, 1), arc(1, 2)]));
+        let flat = Flat::of_sketch(
+            &sketch(&points, vec![arc(1, 2), arc(2, 1), arc(1, 2)]),
+            &NoProject,
+        );
         let [path] = &flat.cut[..] else {
             panic!("one path, not {:?}", flat.cut);
         };
@@ -1318,7 +1322,10 @@ mod sketches {
     #[test]
     fn an_open_chain_starts_at_a_loose_end() {
         let points = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [20.0, 10.0]];
-        let flat = Flat::of_sketch(&sketch(&points, vec![line(1, 2), line(3, 2), line(0, 1)]));
+        let flat = Flat::of_sketch(
+            &sketch(&points, vec![line(1, 2), line(3, 2), line(0, 1)]),
+            &NoProject,
+        );
         let [path] = &flat.cut[..] else {
             panic!("one path, not {:?}", flat.cut);
         };

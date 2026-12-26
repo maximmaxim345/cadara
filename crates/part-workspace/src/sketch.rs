@@ -137,7 +137,7 @@ impl PartWorkspace {
         let input = crate::numbers::Input::Dimension(id);
         if sketch.is_driven(id) {
             format!("({label})")
-        } else if step.is_some_and(|step| step.expressions.iter().any(|(i, _)| *i == input)) {
+        } else if step.is_some_and(|step| step.formula(&input).is_some()) {
             format!("fx: {label}")
         } else {
             label
@@ -156,7 +156,7 @@ impl PartWorkspace {
             pattern: id,
             value: modeling_module::operation::sketch_pattern::PatternValue::Distance,
         };
-        if step.is_some_and(|step| step.expressions.iter().any(|(i, _)| *i == input)) {
+        if step.is_some_and(|step| step.formula(&input).is_some()) {
             format!("fx: {label}")
         } else {
             label
@@ -332,7 +332,7 @@ impl PartWorkspace {
     fn solve_edit(
         cx: &mut Cx<'_>,
         step_id: Uuid,
-        changes: Vec<SketchChange>,
+        mut changes: Vec<SketchChange>,
         keep_shape: bool,
     ) -> Option<Collapse> {
         let step = Self::step(&cx.read(), step_id)?;
@@ -341,6 +341,19 @@ impl PartWorkspace {
         };
         if changes.is_empty() {
             return None;
+        }
+        let shown = Self::model_in_view(&cx.read());
+        let place = shown.placing();
+        for change in &mut changes {
+            if let SketchChange::AddEntity {
+                entity: SketchEntity::Projected { reference },
+                ..
+            } = change
+            {
+                if let Some(placed) = place(reference) {
+                    *reference = Arc::new(placed);
+                }
+            }
         }
         let walked = Self::walked_sketch(&cx.read(), step_id, |built_from, walked| {
             (built_from.clone(), walked.clone())
@@ -378,6 +391,7 @@ impl PartWorkspace {
     }
 
     /// The Draw, Modify, and Constrain groups shown in the header while sketching.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn sketch_toolbar(
         &self,
         cx: &ViewCx<'_>,
@@ -435,6 +449,16 @@ impl PartWorkspace {
         draw.push(slot);
         draw.extend(polygon);
         draw.push(tool(Icon::Point, "Point", "N", SketchTool::Point));
+        draw.push(
+            Tool::new(
+                Icon::Text,
+                "Text",
+                active_tool == SketchTool::Text,
+                Some(Message::Sketch(SketchMessage::ToolButton(SketchTool::Text))),
+            )
+            .search_names(&["label", "letters", "engrave", "font"])
+            .tip(Some("Letters on a line, to engrave or raise")),
+        );
         let draw = ToolGroup::new("Draw", draw);
         let modify = ToolGroup::new(
             "Modify",
@@ -487,12 +511,13 @@ impl PartWorkspace {
         groups
     }
 
-    /// Whether a dialog of the sketch is open: a pattern, an offset, a fillet, a chamfer or a polygon.
+    /// Whether a dialog of the sketch is open: a pattern, an offset, a fillet, a chamfer, a polygon, a move or a text.
     pub(crate) fn sketch_dialog_open(cx: &ViewCx<'_>) -> bool {
         Self::pattern_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some()
     }
 
     /// Whether an open dialog takes back what else changes the sketch, with its Cancel or its next choice.
@@ -702,7 +727,10 @@ impl PartWorkspace {
             })
             .unwrap_or_default();
         let glyph = self.selected_constraint.take();
-        self.delete_from_sketch(cx, step_id, &sketch, picks, glyph, "the selection");
+        self.delete_from_sketch(cx, step_id, &sketch, picks.clone(), glyph, "the selection");
+        if let Some((_, after)) = Self::active_sketch(&cx.read()) {
+            self.notify_deleted_texts(&sketch, &after, &picks);
+        }
     }
 
     /// Sketch mode messages: entering a sketch, its tools, the ruler and the constraint glyphs.

@@ -215,7 +215,7 @@ pub fn of_solids(
 /// The materials of the solids `occurrence` places, in the color an imported file gives it.
 #[must_use]
 pub fn of_occurrence(source: &impl Source, occurrence: &Occurrence) -> Vec<Option<Arc<Resolved>>> {
-    let bodies = of_solids(source, occurrence.data, &occurrence.source);
+    let bodies = of_solids(source, occurrence.data, occurrence.shown_source());
     in_color(&bodies, occurrence.file_color.as_ref())
 }
 

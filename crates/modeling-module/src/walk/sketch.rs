@@ -1,11 +1,13 @@
+use super::projected_curve::fixed_curve;
 use super::{SketchOutput, WalkState};
 use crate::free_curve::Chain;
 use crate::operation::sketch::{
-    compute_regions, projected_point_ids, spline_edge, Point2D, ResolvedFrame, Sketch,
-    SketchEntity, SketchPoint,
+    compute_regions, oval_edge, oval_start_id, projected_axis_id, projected_point_ids, spline_edge,
+    Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
 use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
 use crate::operation::sketch_solve::{apply_solution_from, solve_typed};
+use crate::oval::{squeezed, OvalPart};
 use crate::step_error::{ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
@@ -30,13 +32,16 @@ impl WalkState<'_> {
         let sketch = &self.resolve_projected_edges(step_id, sketch, &frame, solve);
         // A failed region build still outputs the sketch, so the drawn
         // curves stay visible while the user repairs them.
-        let regions = match compute_regions(step_id, sketch, &frame) {
+        let regions = match compute_regions(step_id, sketch, &frame, self.sources) {
             Ok(regions) => regions,
             Err(e) => {
                 self.fail(step_id, SketchError::Regions(e));
                 Vec::new()
             }
         };
+        for error in sketch.font_errors(self.sources) {
+            self.fail(step_id, error);
+        }
         if crate::profile::chain_crosses_itself(sketch) {
             self.warnings.push(StepWarning {
                 step: step_id,
@@ -118,7 +123,7 @@ impl WalkState<'_> {
                 if (reference.name.kind == SubshapeKind::Vertex) != vertices {
                     continue;
                 }
-                let shape = self.names.resolve_single(reference);
+                let shape = self.names.resolve_nearest(reference);
                 if let Some(vertex) = shape.and_then(Shape::as_vertex) {
                     let (pid, pos) = project_vertex(&vertex, frame, *id);
                     ends.push((pid, pos));
@@ -131,21 +136,28 @@ impl WalkState<'_> {
                 };
                 match project_edge(&edge, frame, *id) {
                     Ok(Some((points, mut projected))) => {
-                        let center = projected_point_ids(*id)[2];
+                        let [first, last, _] = projected_point_ids(*id);
                         for (pid, pos) in points {
-                            let is_end = pid != center;
+                            let is_end = pid == first || pid == last;
                             let shared = ends
                                 .iter()
                                 .find(|(_, at)| at.distance(pos) <= SAME_POINT)
                                 .filter(|_| is_end && !used.contains(&pid));
                             if let Some((shared, _)) = shared {
-                                if let SketchEntity::Line { start, end }
-                                | SketchEntity::Arc { start, end, .. } = &mut projected
-                                {
-                                    for point in [start, end] {
-                                        if *point == pid {
-                                            *point = *shared;
-                                        }
+                                let ends = match &mut projected {
+                                    SketchEntity::Line { start, end }
+                                    | SketchEntity::Arc { start, end, .. }
+                                    | SketchEntity::EllipticalArc { start, end, .. } => {
+                                        vec![start, end]
+                                    }
+                                    SketchEntity::Curve(curve) => {
+                                        curve.ends.iter_mut().flatten().collect()
+                                    }
+                                    _ => vec![],
+                                };
+                                for point in ends {
+                                    if *point == pid {
+                                        *point = *shared;
                                     }
                                 }
                                 continue;
@@ -199,7 +211,7 @@ fn solve_moved(sketch: &mut Sketch, stored: &Sketch) -> bool {
 const SAME_POINT: f64 = 1e-9;
 
 /// Fixed points and the entity a projected edge resolves to.
-type Projection = (Vec<(Uuid, Point2D)>, SketchEntity);
+pub(super) type Projection = (Vec<(Uuid, Point2D)>, SketchEntity);
 
 /// The fixed point a model vertex projects to as the projection `id`.
 #[must_use]
@@ -252,7 +264,58 @@ pub fn project_edge(
         return Ok(None);
     };
     let samples: Vec<Point2D> = samples.iter().map(|p| frame.project(world(p))).collect();
-    recognize(&samples, a, b, ids)
+    recognize(&samples, a, b, ids).or_else(|_| {
+        squeezed_edge(edge, frame, &samples, [a, b], id).map_or_else(
+            || fixed_curve(edge, frame, [a, b], id),
+            |projection| Ok(Some(projection)),
+        )
+    })
+}
+
+/// The ellipse a circle or ellipse from `a` to `b` projects to, `None` for another curve.
+fn squeezed_edge(
+    edge: &Edge,
+    frame: &ResolvedFrame,
+    samples: &[Point2D],
+    [a, b]: [Point2D; 2],
+    id: Uuid,
+) -> Option<Projection> {
+    let [center, x, y] = edge
+        .ellipse_axes()?
+        .map(|p| frame.project(Point3::new(p.x(), p.y(), p.z())));
+    let from_center = |p: Point2D| Point2D::new(p.x - center.x, p.y - center.y);
+    let oval = squeezed(center, from_center(x), from_center(y))?;
+    let [start_id, end_id, center_id] = projected_point_ids(id);
+    let major = projected_axis_id(id);
+    let at = oval.at(0.0);
+    let [_, minor] = oval.radii();
+    let mut points = vec![(center_id, center), (major, at)];
+    if a.distance(b) < 1e-9 {
+        // The long axis runs round as the model turns, while the start stays on the same place of the edge.
+        points.push((oval_start_id(major), a));
+        let entity = SketchEntity::Ellipse {
+            center: center_id,
+            major,
+            minor,
+        };
+        return Some((points, entity));
+    }
+    // The middle sample lies between the ends on the way the edge takes.
+    let turn = |p: Point2D| (oval.toward(p) - oval.toward(a)).rem_euclid(TAU);
+    let (start, end) = if turn(samples[samples.len() / 2]) < turn(b) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    points.extend([(start_id, start), (end_id, end)]);
+    let entity = SketchEntity::EllipticalArc {
+        center: center_id,
+        major,
+        minor,
+        start: start_id,
+        end: end_id,
+    };
+    Some((points, entity))
 }
 
 /// Points taken along an edge that is neither a line nor a circle facing the sketch plane.
@@ -496,8 +559,14 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
             }
             Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius).ok()
         }
-        SketchEntity::Spline { .. } => spline_edge(Chain::of(sketch, entity)?.pieces(), frame).ok(),
-        SketchEntity::Projected { .. } => None,
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
+            spline_edge(Chain::of(sketch, entity)?.pieces(), frame).ok()
+        }
+        SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+            oval_edge(&OvalPart::of(sketch, entity)?, frame).ok()
+        }
+        // A text is many edges and no path or guide.
+        SketchEntity::Projected { .. } | SketchEntity::Text(_) => None,
         SketchEntity::Arc { start, end, .. } => {
             let (s, e) = (pos(start)?, pos(end)?);
             let arc = ArcSpan::of(entity, sketch)?;

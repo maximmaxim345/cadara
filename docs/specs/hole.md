@@ -68,7 +68,7 @@ frames (sketch.md).
    0, so the center keeps its side of each edge (`held_center`). The edges
    pick with the preview on and on the model before the hole, like
    Fillet's Edges, and while the dialog is open they draw picked with a
-   line from each to the center (`Inbox::held_edges`,
+   line from each to the center (`Inbox::held_picks`,
    `guide_lines`).
 4. Type: Simple, Counterbore or Countersink, as segment buttons.
    Counterbore adds "Counterbore diameter" and "Counterbore depth",
@@ -229,6 +229,10 @@ frames (sketch.md).
   on References), "A reference edge is not straight. Pick a straight
   edge.", "A reference edge points into the face. Pick an edge along it."
   and "The reference edges are parallel. Pick edges that cross."
+- "The face this step uses is no longer in the model. Pick another plane or
+  face." (Pick again on Plane) when its face is gone, also when a face found
+  near it does not lie under every center, so a hole never starts in the air
+  or inside the material (`naming.md` section 10).
 - "The hole's sketch is gone. Pick a face or other sketch points." and "The
   hole's sketch points are gone. Pick the points again." (Pick again on
   Centers) when none of its points is left.

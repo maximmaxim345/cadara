@@ -8,6 +8,7 @@ use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
 use assembly_module::AssemblyModule;
+use modeling_module::expression::LengthUnit;
 use project::{FolderPath, Path as DocPath};
 use std::path::Path;
 use std::sync::Arc;
@@ -354,7 +355,8 @@ impl App {
         folder: &FolderPath,
         kind: Kind,
     ) -> iced::Task<Message> {
-        let created = self.create_document(path, folder, kind, |n| format!("Untitled {n}"));
+        let length = self.new_document_length;
+        let created = self.create_document(path, folder, kind, length, |n| format!("Untitled {n}"));
         if let FolderPath::Path(folder) = folder {
             self.home
                 .expanded
@@ -366,18 +368,19 @@ impl App {
         iced::Task::none()
     }
 
-    /// Adds a document of `kind` to `folder` of the open project at `path`, with the first free
-    /// name of those `name` gives for 1, 2 and so on.
+    /// Adds a document of `kind` that shows lengths in `length` to `folder` of the open project at
+    /// `path`, with the first free name of those `name` gives for 1, 2 and so on.
     pub(crate) fn create_document(
         &mut self,
         path: &Path,
         folder: &FolderPath,
         kind: Kind,
+        length: LengthUnit,
         name: impl Fn(usize) -> String,
     ) -> Option<project::DocumentId> {
         let mut created = None;
         let result = self.edit_project(path, None, |view, cb| {
-            created = Some(add_document(view, cb, folder, kind, name)?);
+            created = Some(add_document(view, cb, folder, kind, length, name)?);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
@@ -739,7 +742,7 @@ impl App {
             }
             Item::Part(part) => {
                 let (host, _) = workspace_kit::documents::inline_host(view, *part)?;
-                workspace_kit::documents::delete_part_question(view, host, *part)
+                workspace_kit::documents::delete_part_question(view, host, *part, None)
             }
             Item::Folder(folder) => {
                 let inside: Vec<project::DocumentId> = view
@@ -1431,12 +1434,14 @@ impl Tree<'_> {
     }
 }
 
-/// Adds an empty document of `kind` to `folder` with the first `name`, counted from 1, that is free.
+/// Adds an empty document of `kind` that shows lengths in `length` to `folder` with the first
+/// `name`, counted from 1, that is free.
 pub fn add_document(
     view: &project::ProjectView,
     cb: &mut project::ChangeBuilder,
     folder: &FolderPath,
     kind: Kind,
+    length: LengthUnit,
     name: impl Fn(usize) -> String,
 ) -> Result<project::DocumentId, project::PathCreationError> {
     let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
@@ -1445,7 +1450,7 @@ pub fn add_document(
         .find(|n| !taken.contains(n))
         .expect("one more name than documents leaves one free");
     let at = DocPath::in_folder(folder, &name)?;
-    Ok(kind.create(view, cb, at).0)
+    Ok(kind.create(view, cb, at, length).0)
 }
 
 /// Names of the documents outside `doomed` that use one of them, by name.

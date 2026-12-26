@@ -14,6 +14,7 @@ use modeling_module::operation::sketch_pattern::{
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::profile::build_profile;
 use modeling_module::session_data::{PatternDraft, SessionChange};
+use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -98,17 +99,14 @@ const fn slot(kind: PatternType) -> Option<usize> {
     }
 }
 
-/// The distance a new offset starts with, in millimeters.
-const OFFSET_DISTANCE: f64 = 5.0;
-
-const fn default_layouts() -> [PatternKind; 3] {
+const fn default_layouts(rounding: Rounding) -> [PatternKind; 3] {
     [
         PatternKind::Mirror { axis: Uuid::nil() },
         PatternKind::Linear {
             first: PatternRow {
                 direction: X_AXIS,
                 count: 3,
-                spacing: 10.0,
+                spacing: rounding.size(10.0, 0.5),
             },
             second: None,
         },
@@ -208,7 +206,8 @@ impl PartWorkspace {
         let (icon, label) = pattern_symbol(kind);
         let other_dialog = Self::fillet_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
-            || Self::transform_draft(cx).is_some();
+            || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some();
         let fixed = other_dialog
             || open.is_some_and(|(open, existing)| {
                 open != kind
@@ -302,17 +301,20 @@ impl PartWorkspace {
                     Self::set_pattern_value(cx, edit.id, value, -number);
                 }
             }
-            PatternMessage::SecondDirection(on) => Self::change_pattern(cx, |edit| {
-                if let PatternKind::Linear { second, .. } = &mut edit.pattern.kind {
-                    *second = on.then_some(PatternRow {
-                        direction: Y_AXIS,
-                        count: 2,
-                        spacing: 10.0,
-                    });
-                }
-                edit.texts.remove(&PatternValue::SecondCount);
-                edit.texts.remove(&PatternValue::SecondSpacing);
-            }),
+            PatternMessage::SecondDirection(on) => {
+                let spacing = Self::rounding(&cx.read()).size(10.0, 0.5);
+                Self::change_pattern(cx, |edit| {
+                    if let PatternKind::Linear { second, .. } = &mut edit.pattern.kind {
+                        *second = on.then_some(PatternRow {
+                            direction: Y_AXIS,
+                            count: 2,
+                            spacing,
+                        });
+                    }
+                    edit.texts.remove(&PatternValue::SecondCount);
+                    edit.texts.remove(&PatternValue::SecondSpacing);
+                });
+            }
             PatternMessage::Spread(spread) => Self::change_pattern(cx, |edit| {
                 if let PatternKind::Circular { spread: s, .. } = &mut edit.pattern.kind {
                     *s = spread;
@@ -338,7 +340,7 @@ impl PartWorkspace {
         else {
             return;
         };
-        let layouts = default_layouts();
+        let layouts = default_layouts(Self::rounding(&cx.read()));
         let Some(at) = slot(kind) else {
             return;
         };
@@ -401,7 +403,7 @@ impl PartWorkspace {
         let Some(pattern) = sketch.pattern(id).cloned() else {
             return;
         };
-        let mut layouts = default_layouts();
+        let mut layouts = default_layouts(Self::rounding(&cx.read()));
         if let Some(at) = slot(type_of(&pattern.kind)) {
             layouts[at] = pattern.kind.clone();
         }
@@ -441,7 +443,7 @@ impl PartWorkspace {
     }
 
     /// Changes the open dialog, previewing its pattern in the sketch when that changed.
-    fn change_pattern(cx: &mut Cx<'_>, change: impl FnOnce(&mut PatternDraft)) {
+    pub(crate) fn change_pattern(cx: &mut Cx<'_>, change: impl FnOnce(&mut PatternDraft)) {
         let Some(before) = Self::pattern_draft(&cx.read()).cloned() else {
             return;
         };
@@ -667,14 +669,18 @@ impl PartWorkspace {
                     edit.pattern = pattern;
                 }
             });
-            let spline = boundary
+            let grew = Self::pattern_draft(&cx.read()).is_some_and(|edit| {
+                matches!(edit.pattern.kind, PatternKind::Offset { .. })
+                    && before
+                        .as_ref()
+                        .is_some_and(|b| b.sources.len() < edit.pattern.sources.len())
+            });
+            let text = boundary
                 .iter()
                 .map(|key| key.entity)
-                .find(|id| sketch.spline_points(*id).is_some());
-            let offsets = Self::pattern_draft(&cx.read())
-                .is_some_and(|edit| matches!(edit.pattern.kind, PatternKind::Offset { .. }));
-            if let Some(spline) = spline.filter(|_| added && offsets) {
-                self.notify(spline_left_out(&sketch, spline));
+                .find(|id| never_offset(&sketch, *id));
+            if let Some(text) = text.filter(|_| grew) {
+                self.notify(text_left_out(&sketch, text));
             }
             if follows {
                 self.notify(follows_refusal(field));
@@ -746,19 +752,6 @@ impl PartWorkspace {
                     continue;
                 }
             };
-            let spline = match (field, pick) {
-                (PatternField::Curves, SketchPick::Entity(id)) if !boxed => sketch
-                    .connected_chain(id)
-                    .into_iter()
-                    .find(|c| sketch.spline_points(*c).is_some()),
-                _ => None,
-            };
-            if let (Some(spline), Some(PatternKind::Offset { .. })) = (
-                spline,
-                Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern.kind),
-            ) {
-                self.notify(spline_left_out(&sketch, spline));
-            }
             let mut taken = true;
             Self::change_pattern(cx, |edit| match (field, pick) {
                 (PatternField::Curves, SketchPick::Entity(id))
@@ -819,7 +812,7 @@ impl PartWorkspace {
         let mut pattern = SketchPattern::new(
             Vec::new(),
             PatternKind::Offset {
-                distance: OFFSET_DISTANCE,
+                distance: Self::rounding(&cx.read()).size(5.0, 0.25),
                 right: Vec::new(),
             },
         );
@@ -836,7 +829,8 @@ impl PartWorkspace {
         });
         add_curves(&sketch, &mut pattern, entities(selected));
         let field = pattern.sources.is_empty().then_some(PatternField::Curves);
-        self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, default_layouts(), field);
+        let layouts = default_layouts(Self::rounding(&cx.read()));
+        self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, layouts, field);
         if let Some(reason) = refused {
             self.notify(reason);
         }
@@ -987,13 +981,24 @@ impl PartWorkspace {
                 .expressions
                 .iter()
                 .find(|(i, _)| *i == input)
-                .map(|(_, e)| e.text.clone())
+                .map(|(_, e)| Self::formula_text(cx, e, value.number().unit()))
         });
         expression.or_else(|| {
             value
                 .get(&edit.pattern.kind)
                 .map(|v| Self::value_text(cx, value.number().unit(), v))
         })
+    }
+
+    /// `value` of the open dialog when typing into it started and as it is now, in mm or degrees.
+    pub(crate) fn pattern_started_and_now(
+        &self,
+        cx: &ViewCx<'_>,
+        value: PatternValue,
+    ) -> [Option<f64>; 2] {
+        let typing = self.pattern_edit.as_ref().filter(|e| e.value == value);
+        let now = Self::pattern_draft(cx).and_then(|edit| value.get(&edit.pattern.kind));
+        [typing.and_then(|edit| value.get(&edit.kind)), now]
     }
 
     /// Sets `value` of the open pattern `id` to a plain number, in place of what was typed or the expression it read.
@@ -1500,7 +1505,11 @@ fn follows_refusal(field: PatternField) -> String {
 fn toggle_chain(sketch: &Sketch, edit: &mut PatternDraft, id: Uuid) -> bool {
     let coverings = sketch.coverings();
     let id = coverings.of(id).unwrap_or(id);
-    let mut chain = if matches!(sketch.entity(id), Some(SketchEntity::Circle { .. })) {
+    let closed = matches!(
+        sketch.entity(id),
+        Some(SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. })
+    );
+    let mut chain = if closed {
         vec![id]
     } else {
         // A projected edge under another curve would branch the chain of that one.
@@ -1566,31 +1575,32 @@ fn entities(picks: Vec<SketchPick>) -> impl Iterator<Item = Uuid> {
     })
 }
 
-/// Where the lines and arcs among `curves` end.
+/// Where the open ones among `curves` end.
 fn curve_ends(sketch: &Sketch, curves: &[Uuid]) -> Vec<Point2D> {
     curves
         .iter()
-        .filter_map(|id| match sketch.entity(*id)? {
-            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
-                Some([sketch.point_position(start)?, sketch.point_position(end)?])
-            }
-            _ => None,
-        })
+        .filter_map(|id| sketch.end_points(*id))
         .flatten()
+        .filter_map(|end| sketch.point_position(end))
         .collect()
-}
-
-/// That an offset passed over spline `id`.
-fn spline_left_out(sketch: &Sketch, id: Uuid) -> String {
-    format!(
-        "Offset takes lines, arcs and circles. {} is left out.",
-        crate::glyphs::element_name(sketch, SketchPick::Entity(id))
-    )
 }
 
 /// Whether three or more of `ends` lie at `at`.
 fn crowded(ends: &[Point2D], at: Point2D) -> bool {
     ends.iter().filter(|b| at.distance(**b) <= 1e-6).count() > 2
+}
+
+/// Whether `id` is a text, whose letters Offset can't follow.
+fn never_offset(sketch: &Sketch, id: Uuid) -> bool {
+    sketch.text(id).is_some()
+}
+
+/// That an offset passed over text `id`.
+fn text_left_out(sketch: &Sketch, id: Uuid) -> String {
+    format!(
+        "Offset can't follow letters. {} is left out.",
+        crate::glyphs::element_name(sketch, SketchPick::Entity(id))
+    )
 }
 
 /// Whether three or more of an offset's curves share one end, which it cannot join.
@@ -1631,10 +1641,8 @@ fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<S
     if sketch.pattern_copy(id).is_some() {
         return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
     }
-    if sketch.spline_points(id).is_some() && matches!(pattern.kind, PatternKind::Offset { .. }) {
-        return Some(spline_left_out(sketch, id));
-    }
-    None
+    (never_offset(sketch, id) && matches!(pattern.kind, PatternKind::Offset { .. }))
+        .then(|| text_left_out(sketch, id))
 }
 
 /// What a click fills `field` of the dialog `edit` with: curves to copy, or a line or point outside the pattern.

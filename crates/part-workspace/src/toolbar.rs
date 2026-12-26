@@ -30,6 +30,7 @@ pub const CREATE_TOOLS: [(&str, StepKind); 22] = [
     ("Sweep", StepKind::Sweep),
     ("Loft", StepKind::Loft),
     ("Coil", StepKind::Coil),
+    ("Gear", StepKind::Gear),
     ("Rib", StepKind::Rib),
     ("Hole", StepKind::Hole),
     ("Fillet", StepKind::Fillet),
@@ -67,6 +68,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Revolve => &["lathe", "revolution"],
         StepKind::Sweep => &["swept"],
         StepKind::Coil => &["spring", "helix", "spiral"],
+        StepKind::Gear => &["cog", "spur", "pinion", "involute", "cogwheel"],
         StepKind::Hole => &[
             "drill",
             "counterbore",
@@ -155,6 +157,7 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
             &[],
             Some(Message::Drawing(DrawingMessage::Start)),
         )],
+        StepKind::Move => vec![entry("Align", Preset::Align)],
         StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
         _ => Vec::new(),
     }
@@ -310,6 +313,15 @@ impl PartWorkspace {
             measure.search_entries.push(self.material_entry(cx));
         }
         inspecting.push(self.flat_pattern_tool(cx, open_tip));
+        inspecting.push(
+            self.analysis
+                .interference_tool(
+                    Self::parts(cx).len(),
+                    "Make two parts to check them",
+                    open_tip,
+                )
+                .map(Message::Analysis),
+        );
         let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }

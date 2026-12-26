@@ -1,5 +1,6 @@
 //! The vocabulary of topological names, serializable and orderable.
 
+use super::place::Place;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -33,7 +34,7 @@ pub enum FragmentStart {
     Own,
     /// At the `nth` crossing by entity `by`, counted along the one of the two that has a start.
     ///
-    /// Where a closed spline meets a closed curve twice, 0 is the way into `by` and 1 the way out. Where it meets one more often or crosses itself, `nth` has its highest bit set and holds a hash of the spline's points before each crossing along with the count, so the name is gone once a crossing passes a point instead of moving to another crossing.
+    /// Where a closed spline or ellipse meets a closed curve twice, 0 is the way into `by` and 1 the way out. Where it meets one more often or crosses itself, `nth` has its highest bit set and holds a hash of the spline's points or the quarters of the ellipse each crossing lies behind along with the count, so the name is gone once a crossing passes one instead of moving to another crossing.
     Cut { by: Uuid, nth: u32 },
 }
 
@@ -42,8 +43,35 @@ pub enum FragmentStart {
 pub struct RegionKey {
     pub sketch: Uuid,
     pub boundary: Vec<CurveFragmentKey>,
-    /// Disambiguates genuinely identical boundary sets after deterministic sorting.
+    /// Disambiguates genuinely identical boundary sets after deterministic sorting, [`u32::MAX`] for the key of a text.
     pub ordinal: u32,
+}
+
+impl RegionKey {
+    /// The ordinal of a text's key, which no region reaches, so the pick of a deleted text reads as no deleted curve.
+    const TEXT: u32 = u32::MAX;
+
+    /// All letters of a text, whatever it says: the key of the text itself.
+    #[must_use]
+    pub fn of_text(sketch: Uuid, text: Uuid) -> Self {
+        Self {
+            sketch,
+            boundary: vec![CurveFragmentKey {
+                entity: text,
+                start: FragmentStart::Own,
+            }],
+            ordinal: Self::TEXT,
+        }
+    }
+
+    /// The text this key stands for, also one that is gone, `None` for a region.
+    #[must_use]
+    pub fn text(&self) -> Option<Uuid> {
+        match self.boundary[..] {
+            [CurveFragmentKey { entity, .. }] if self.ordinal == Self::TEXT => Some(entity),
+            _ => None,
+        }
+    }
 }
 
 /// Persistent identity of one subshape of the built model.
@@ -160,6 +188,21 @@ pub enum NameTag {
     ThickenSide,
     /// Face of a lid. The parents are the rim it lies on and, for a face along an edge, the face beside that edge.
     Lid { part: LidPart },
+    /// Face of a gear on `tooth`, counted counterclockwise from the one its turn points, seen
+    /// against the way it grows.
+    GearTooth { tooth: u32, face: GearFace },
+    /// Flat end of a gear, the start where it sits.
+    GearEnd { side: CapSide },
+}
+
+/// The faces of one tooth of a gear, seen against the way the gear grows with the tooth pointing up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum GearFace {
+    /// The bottom of the gap on the tooth's right.
+    Gap,
+    Right,
+    Tip,
+    Left,
 }
 
 /// The faces of a lid its names tell apart.
@@ -372,6 +415,63 @@ impl TopoName {
                 true
             })
         })
+    }
+
+    /// The instances holding the subshape, from the one the model places down to the one placing
+    /// its part, none for a subshape of the model's own.
+    pub fn instances(&self) -> impl Iterator<Item = Uuid> + '_ {
+        std::iter::successors(Some(self), |name| name.parents.first())
+            .take_while(|name| name.tag == NameTag::Inserted)
+            .map(|name| name.step)
+    }
+
+    /// The nested instances this name lies on, outermost first, then the step that made it.
+    fn makers(&self) -> Vec<Uuid> {
+        let mut makers = vec![self.step];
+        let mut name = self;
+        while let (NameTag::Inserted, Some(source)) = (&name.tag, name.parents.first()) {
+            makers.push(source.step);
+            name = source;
+        }
+        makers
+    }
+
+    /// Whether the same step of the same instance made this name and `other`.
+    pub(crate) fn made_alike(&self, other: &Self) -> bool {
+        self.makers() == other.makers()
+    }
+
+    /// Whether this name lies on the same instance as `other`, as all do outside an assembly.
+    pub(crate) fn on_same_instance(&self, other: &Self) -> bool {
+        let (own, others) = (self.makers(), other.makers());
+        own.split_last().map(|(_, on)| on) == others.split_last().map(|(_, on)| on)
+    }
+
+    /// Whether this names the face that rounds or chamfers the edge `edge` names, or the copy of
+    /// that face lying on the same copy as `edge`.
+    pub(crate) fn rounds(&self, edge: &Self) -> bool {
+        match (&self.tag, self.parents.as_slice()) {
+            (NameTag::Twin { .. }, [shared]) => shared.rounds(edge),
+            // A corner patch has the edges meeting there as parents, so it rounds none alone.
+            (NameTag::FilletFace | NameTag::ChamferFace, [rounded]) => rounded == edge,
+            (
+                NameTag::Inserted | NameTag::PatternInstance { .. } | NameTag::CombineTool,
+                [source],
+            ) => {
+                self.step == edge.step
+                    && self.tag == edge.tag
+                    && matches!(edge.parents.as_slice(), [own] if source.rounds(own))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the subshape belongs to what the instances of `path` place, each inside the one
+    /// before it.
+    #[must_use]
+    pub fn placed_by(&self, path: &[Uuid]) -> bool {
+        let mut instances = self.instances();
+        !path.is_empty() && path.iter().all(|id| instances.next() == Some(*id))
     }
 
     /// Whether this name or one of its parents is numbered by fingerprint order.
@@ -799,7 +899,7 @@ impl PartialOrd for Fingerprint {
 }
 
 /// How a [`TopoRef`] chooses among the live fragments its name resolves to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum RefSelector {
     /// Select every live subshape currently produced by this semantic name.
     All,
@@ -807,6 +907,18 @@ pub enum RefSelector {
     Single,
     /// Select one fragment by index into the deterministically sorted live list.
     Fragment { index: u32 },
+    /// Like `Single`, but once the name is gone only what lies where the pick lay is taken, every
+    /// piece of it, else what lies on the one line or surface near it between the same neighbors.
+    Near(Box<Place>),
+}
+
+impl RefSelector {
+    /// Whether both choose the same of the subshapes with one name, wherever each was picked.
+    #[must_use]
+    pub fn chooses_like(&self, other: &Self) -> bool {
+        let one = |selector: &Self| matches!(selector, Self::Single | Self::Near(_));
+        self == other || one(self) && one(other)
+    }
 }
 
 /// A user-held reference: semantic name plus enough context to choose a live fragment.

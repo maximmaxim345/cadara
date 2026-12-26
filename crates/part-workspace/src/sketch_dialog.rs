@@ -16,7 +16,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_workspace::viewport::ruler;
-use modeling_workspace::viewport::sketch_mode::tessellate_entity;
+use modeling_workspace::viewport::sketch_mode::entity_strokes;
 use modeling_workspace::viewport::sketch_overlay::FREEDOM_MARK_REACH;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -237,7 +237,7 @@ impl PartWorkspace {
                 .find(|(input, _)| *input == Input::SketchOffset)
                 .map_or_else(
                     || Self::value_text(cx, Unit::Millimeter, sketch.plane.offset()),
-                    |(_, expression)| expression.text.clone(),
+                    |(_, expression)| Self::formula_text(cx, expression, Unit::Millimeter),
                 ),
         )
     }
@@ -402,18 +402,19 @@ impl PartWorkspace {
                 * FREEDOM_MARK_REACH,
         );
         let definition = sketch_definition(&sketch);
-        let free_points = sketch
-            .drawn_points()
-            .filter(|(id, _)| definition.free_points.binary_search(id).is_ok())
-            .flat_map(|(_, p)| {
+        let free_points = definition
+            .free_points
+            .iter()
+            .filter_map(|id| sketch.point_position(*id))
+            .flat_map(|p| {
                 [(reach, 0.0), (-reach, 0.0), (0.0, reach), (0.0, -reach)]
-                    .map(|(x, y)| Point2D::new(p.pos.x + x, p.pos.y + y))
+                    .map(|(x, y)| Point2D::new(p.x + x, p.y + y))
             });
         let free_curves = sketch
             .entities
             .iter()
             .filter(|(id, _)| definition.conflicts.is_empty() && !definition.defined.contains(id))
-            .filter_map(|(id, _)| tessellate_entity(&sketch, *id, &[], &[]))
+            .flat_map(|(id, _)| entity_strokes(&sketch, *id, &[], &[], &**cx.view))
             .flatten();
         #[allow(clippy::cast_possible_truncation)]
         free_points

@@ -1,11 +1,12 @@
 //! The source meshes of a shown model and where its occurrences place them.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use glam::{DAffine3, DQuat, DVec3, Vec3};
-use model_mesh::rich_mesh::{body_count, point, MeshPiece, RichMesh};
-use modeling_module::occurrence::Occurrence as Placed;
+use model_mesh::rich_mesh::{body_count, point, MeshPart, RichMesh};
+use modeling_module::occurrence::Leaf;
 use modeling_module::persistent_data::BuiltModel;
 
 use crate::NO_BODY;
@@ -38,14 +39,15 @@ pub struct SourceMesh {
 enum From {
     /// A run of the world mesh of a Part, which is in the source mesh's frame.
     World { world: Arc<RichMesh>, run: Run },
-    /// The kernel's mesh of a placed part or assembly, which the world mesh places.
+    /// The kernel's mesh of a placed part, which the world mesh places.
     Kernel(Arc<model_mesh::rich_mesh::SourceMesh>),
 }
 
 /// One source mesh where the shown document places it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Occurrence {
-    /// The ids of the instances from the shown document down to it, empty for a Part itself.
+    /// The ids of the instances from the shown document down to the part, one for each assembly
+    /// on the way, empty for a Part itself.
     pub path: Vec<uuid::Uuid>,
     /// Index into [`Geometry::meshes`].
     pub mesh: usize,
@@ -79,19 +81,17 @@ impl Geometry {
             world: Arc::clone(world),
         };
         let model = world.model.as_ref().map(|model| &*model.0);
-        let placed = model.filter(|model| {
-            !model.occurrences.is_empty()
-                && model.occurrences.iter().filter(|o| o.shown).count() == world.pieces.len()
-        });
-        if let Some(model) = placed {
-            geometry.place(model);
+        let parts: Vec<_> = world.pieces.iter().flat_map(|piece| &piece.parts).collect();
+        let leaves = model.map_or_else(Vec::new, BuiltModel::leaves);
+        if !leaves.is_empty() && leaves.iter().filter(|leaf| leaf.shown).count() == parts.len() {
+            geometry.place(&leaves, &parts);
         } else {
             debug_assert!(
-                model.is_some() || world.pieces.len() <= 1,
+                model.is_some() || parts.len() <= 1,
                 "a mesh without its model is a Part's"
             );
-            for piece in &world.pieces {
-                geometry.add_run(piece);
+            for part in parts {
+                geometry.add_run(part);
             }
             geometry.body_count = model.map_or_else(
                 || {
@@ -108,31 +108,28 @@ impl Geometry {
         geometry
     }
 
-    /// Adds the occurrences of `model`, which places others, in the order its mesh holds their pieces.
-    fn place(&mut self, model: &BuiltModel) {
-        let world = Arc::clone(&self.world);
-        let mut pieces = world.pieces.iter();
+    /// Adds an occurrence for each shown one of `leaves`, whose runs are `parts`.
+    fn place(&mut self, leaves: &[Leaf<'_>], parts: &[&MeshPart]) {
+        let mut parts = parts.iter();
         let mut first_body = 0;
-        for occurrence in &model.occurrences {
-            if occurrence.shown {
-                let piece = pieces
-                    .next()
-                    .expect("the mesh holds a piece per shown occurrence");
-                let source = piece
+        for leaf in leaves {
+            if leaf.shown {
+                let part = parts.next().expect("the mesh holds a run per shown part");
+                let source = part
                     .mesh
                     .as_ref()
-                    .expect("a piece of an assembly carries its source mesh");
+                    .expect("a part an assembly places carries its source mesh");
                 let mesh = self.source_mesh(source);
                 self.occurrences.push(Occurrence {
-                    path: vec![occurrence.id],
+                    path: leaf.ids(),
                     mesh,
-                    transform: transform(occurrence),
+                    transform: transform(leaf),
                     first_body,
-                    key: piece.key,
-                    world: piece_run(piece),
+                    key: part.key,
+                    world: run_of(part),
                 });
             }
-            first_body += body_count(&occurrence.source);
+            first_body += body_count(&leaf.occurrence().source);
         }
         self.body_count = first_body;
     }
@@ -163,10 +160,10 @@ impl Geometry {
     }
 
     /// Adds a Part as an occurrence of its own run of the world mesh, at the identity.
-    fn add_run(&mut self, piece: &MeshPiece) {
-        let run = piece_run(piece);
+    fn add_run(&mut self, part: &MeshPart) {
+        let run = run_of(part);
         self.meshes.push(Arc::new(SourceMesh::new(
-            piece.source,
+            part.source,
             From::World {
                 world: Arc::clone(&self.world),
                 run: run.clone(),
@@ -177,7 +174,7 @@ impl Geometry {
             mesh: self.meshes.len() - 1,
             transform: DAffine3::IDENTITY,
             first_body: 0,
-            key: piece.key,
+            key: part.key,
             world: run,
         });
     }
@@ -190,6 +187,27 @@ impl Geometry {
     #[must_use]
     pub fn occurrences(&self) -> &[Occurrence] {
         &self.occurrences
+    }
+
+    /// The key and the run of the world mesh of each instance of the shown document, the parts
+    /// inside a placed assembly in one run, so a renderer of the world mesh draws an instance at
+    /// once. Equal keys hold equal world triangles and bodies.
+    pub fn instances(&self) -> impl Iterator<Item = (u64, Run)> + '_ {
+        let instances = self
+            .occurrences
+            .chunk_by(|a, b| a.path.first() == b.path.first());
+        instances.map(|parts| {
+            let mut key = DefaultHasher::new();
+            for part in parts {
+                part.key.hash(&mut key);
+            }
+            let (first, last) = (&parts[0].world, &parts[parts.len() - 1].world);
+            let run = Run {
+                vertices: first.vertices.start..last.vertices.end,
+                indices: first.indices.start..last.indices.end,
+            };
+            (key.finish(), run)
+        })
     }
 
     /// How many bodies the shown document has, hidden ones included.
@@ -229,16 +247,16 @@ impl Geometry {
     }
 }
 
-fn piece_run(piece: &MeshPiece) -> Run {
+fn run_of(part: &MeshPart) -> Run {
     Run {
-        vertices: piece.vertices.clone(),
-        indices: piece.indices.clone(),
+        vertices: part.vertices.clone(),
+        indices: part.indices.clone(),
     }
 }
 
-fn transform(occurrence: &Placed) -> DAffine3 {
-    let rotation = occurrence.placement.rotation.quaternion();
-    let translation = occurrence.placement.translation.vector;
+fn transform(leaf: &Leaf<'_>) -> DAffine3 {
+    let rotation = leaf.placement.rotation.quaternion();
+    let translation = leaf.placement.translation.vector;
     DAffine3::from_rotation_translation(
         DQuat::from_xyzw(rotation.i, rotation.j, rotation.k, rotation.w),
         DVec3::new(translation.x, translation.y, translation.z),
@@ -256,11 +274,11 @@ impl SourceMesh {
         }
     }
 
-    /// Equal ids hold equal triangles. A placed source mesh, of a part, one body or a nested
-    /// assembly, keeps its id while its built model lives, wherever its occurrences are placed
-    /// and whichever of them are shown. A Part's id stays while the mesh cache keeps its model's
-    /// mesh, also while a build slower than a frame runs, and can change when its model is shown
-    /// again after the cache let that mesh go.
+    /// Equal ids hold equal triangles. A placed part's source mesh keeps its id while its built
+    /// model lives, wherever and however deep its occurrences are placed and whichever of them
+    /// are shown. A Part's id stays while the mesh cache keeps its model's mesh, also while a
+    /// build slower than a frame runs, and can change when its model is shown again after the
+    /// cache let that mesh go.
     #[must_use]
     pub const fn id(&self) -> uuid::Uuid {
         self.id

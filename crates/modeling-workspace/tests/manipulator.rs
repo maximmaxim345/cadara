@@ -3,6 +3,7 @@ use common::shown;
 use glam::Vec3;
 use modeling_module::occurrence::isometry;
 use modeling_module::placement::Placement;
+use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::manipulator::{
     handles, Drag, Handle, Manipulator, Moved, PlaneAxes,
@@ -67,6 +68,30 @@ fn at(x: f64) -> Placement {
         translation: [x, 0.0, 0.0],
         rotation_deg: [0.0; 3],
     }
+}
+
+#[test]
+fn arrow_drags_move_by_twentieths_of_an_inch_in_a_document_in_inches() {
+    let camera = camera(StandardView::Iso);
+    let start = at(0.0);
+    let from = along(&camera, Vec3::ZERO, Vec3::X, 40.0);
+    let mut drag = Drag::new(
+        Handle::Arrow(0),
+        &on_axes(start, None),
+        &camera,
+        bounds(),
+        from,
+    );
+    drag.rounding = Rounding::Inches;
+    let to = along(&camera, Vec3::ZERO, Vec3::X, 140.0);
+    let moved = drag
+        .update(&camera, bounds(), to, false, Uuid::nil(), None)
+        .expect("the view answers the drag");
+    let steps = moved.placement.translation[0] / (0.05 * 25.4);
+    assert!(
+        steps.round() != 0.0 && (steps - steps.round()).abs() < 1e-9,
+        "{steps}"
+    );
 }
 
 #[test]
@@ -354,4 +379,26 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
         .expect("the drag moved the insert");
     assert!(moved.placement.translation[1] > 0.0);
     assert!(state.tools.manipulator_drag.is_none());
+}
+
+#[test]
+fn a_finger_turns_a_ring_only_once_clear_of_its_axis() {
+    // Seen steeply from the side a ring passes close to its axis on screen.
+    let camera = camera(StandardView::Top);
+    let manipulator = on_axes(Placement::default(), None);
+    let at = |right: f32, up: f32| {
+        let unit = camera.world_per_pixel_at(Vec3::ZERO, 800.0);
+        screen(&camera, Vec3::new(right, up, 0.0) * unit)
+    };
+    let press = at(10.0, 0.0);
+    let ring = Drag::new(Handle::Ring(2), &manipulator, &camera, bounds(), press);
+    let turned = |mut drag: Drag| {
+        [(-8.0, -1.0), (-20.0, 0.0), (0.0, -20.0)].map(|(right, up)| {
+            let _ = drag.update(&camera, bounds(), at(right, up), false, Uuid::nil(), None);
+            drag.value
+        })
+    };
+    let finger = ring.clone().by_finger(&camera, bounds(), press);
+    assert_eq!(turned(finger), [0.0, 0.0, 90.0]);
+    assert_eq!(turned(ring), [-180.0, -180.0, -90.0]);
 }

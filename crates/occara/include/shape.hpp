@@ -36,6 +36,7 @@
 #include "make_fillet.hpp"
 #include <atomic>
 #include <string>
+#include <vector>
 
 namespace occara::shape {
 
@@ -184,6 +185,10 @@ struct Shape {
   // `false` without a solution, also once `stop`, when given, ended the search.
   bool distance(const Shape &other, double *out,
                 const StopSignal *stop = nullptr) const;
+  bool has_freeform_face() const;
+  // As distance, but finds the closest spot of freeform faces too and writes last what they are at
+  // least apart. Meshes both shapes.
+  bool closest(const Shape &other, double *out) const;
   ShapeList solids() const;
   ShapeList children() const;
 
@@ -214,6 +219,9 @@ struct Edge {
   // Cubic Bezier pieces joined end to end, 3 * `count` + 1 control points as x, y, z and the
   // parameter length of each piece.
   static Edge from_cubics(const double *controls, const double *spans, size_t count);
+  // The ellipse around a center through the ends of two axes at right angles, nine numbers in `places`,
+  // between two angles before it is squeezed from a circle, 0 at the first end.
+  static Edge from_ellipse(const double *places, double from, double to);
   Edge clone() const;
   static Edge from_2d_curve(const occara::geom::Curve2D &curve,
                             const occara::geom::Surface &surface);
@@ -230,10 +238,15 @@ struct Edge {
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
   bool circle_radius(double &radius) const;
+  // The center and the ends of two axes of a circle or an ellipse in `places`, `false` for other curves.
+  bool ellipse_axes(double *places) const;
   // Curve kind (0 other, 1 line, 2 circle) with its direction or axis and radius in `out`.
   int32_t curve_type(double *out) const;
   // `count` points evenly spaced in the curve's parameter, as x, y, z in `out`.
   bool sample(double *out, size_t count) const;
+  // Cubic Bezier pieces within `gap` of the edge from its curve's first parameter to its last, each as
+  // four control points and the parameter it takes. Empty for an edge without a curve.
+  std::vector<double> cubics(double gap) const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared
@@ -271,6 +284,9 @@ struct Face {
   bool revolution_axis(geom::Axis &axis) const;
   // The axis points at the face's ends along the axis, then 1 when its outward normal points away from the axis.
   bool cylinder_span(double *out) const;
+  // The center of a spherical face, the directions of its surface's own Z and X axes, then 1 when its outward normal
+  // points away from the center.
+  bool sphere_axes(double *out) const;
   bool outer_wire(Wire &wire) const;
   // The centroid of the area inside the outer loop, read without writing into the face.
   bool outer_centroid(geom::Point &centroid) const;

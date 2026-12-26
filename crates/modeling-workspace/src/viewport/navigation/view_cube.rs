@@ -106,6 +106,19 @@ pub fn cube_camera(camera: &Camera) -> Camera {
     }
 }
 
+/// Where the ray under `cursor` enters the cube, and the axis of the face it enters through.
+fn entry(camera: &Camera, rect: iced::Rectangle, cursor: iced::Point) -> Option<(Vec3, usize)> {
+    let ray = screen_ray(&cube_camera(camera), cursor, rect);
+    let inverse = ray.dir.recip();
+    let (t0, t1) = (
+        (Vec3::NEG_ONE - ray.origin) * inverse,
+        (Vec3::ONE - ray.origin) * inverse,
+    );
+    let near = t0.min(t1);
+    let (enter, exit) = (near.max_element(), t0.max(t1).min_element());
+    (enter <= exit).then(|| (ray.origin + ray.dir * enter, near.max_position()))
+}
+
 /// Clip matrix that draws what `cube` sees in its square `rect` at that place of the view
 /// `bounds`, without cutting off what reaches past the square.
 #[must_use]
@@ -130,14 +143,38 @@ pub fn region_at(
     if !rect.contains(cursor) {
         return None;
     }
-    let ray = screen_ray(&cube_camera(camera), cursor, rect);
-    let inverse = ray.dir.recip();
-    let (t0, t1) = (
-        (Vec3::NEG_ONE - ray.origin) * inverse,
-        (Vec3::ONE - ray.origin) * inverse,
-    );
-    let (enter, exit) = (t0.min(t1).max_element(), t0.max(t1).min_element());
-    (enter <= exit).then(|| CubeRegion::at(ray.origin + ray.dir * enter))
+    entry(camera, rect, cursor).map(|(point, _)| CubeRegion::at(point))
+}
+
+/// The cube region a finger's tap at `at` means: the one under it, else, in the cube's square,
+/// the face drawn nearest on the way to the cube's center. The faces are small for a finger.
+#[must_use]
+pub fn region_tapped(
+    camera: &Camera,
+    rect: iced::Rectangle,
+    at: iced::Point,
+) -> Option<CubeRegion> {
+    /// Halvings that find the cube's outline well within a pixel.
+    const STEPS: u8 = 10;
+    if !rect.contains(at) {
+        return None;
+    }
+    region_at(camera, rect, at).or_else(|| {
+        let center = rect.center();
+        let (mut off, mut on) = (at, center);
+        for _ in 0..STEPS {
+            let middle = iced::Point::new(f32::midpoint(off.x, on.x), f32::midpoint(off.y, on.y));
+            if entry(camera, rect, middle).is_some() {
+                on = middle;
+            } else {
+                off = middle;
+            }
+        }
+        let (point, axis) = entry(camera, rect, on)?;
+        let mut face = [0; 3];
+        face[axis] = if point[axis] > 0.0 { 1 } else { -1 };
+        Some(CubeRegion(face))
+    })
 }
 
 /// Screen point inside `region` on a face the camera sees, `None` when the region faces away.

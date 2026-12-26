@@ -32,7 +32,7 @@ pub enum ViewRequest {
     SketchPlace(Point2D),
     /// The boundary of the region a click in the sketch picked.
     RegionClicked(Vec<CurveFragmentKey>),
-    /// The polygon, fillet or pattern a double tap in sketch mode asks to open.
+    /// The polygon, fillet, pattern or text a double tap in sketch mode asks to open.
     OpenShape(OwnedShape),
     /// A Dimension placed by clicking empty canvas, with where its value sits.
     DimensionPlaced(Vec<SketchConstraint>, Point2D),
@@ -52,6 +52,9 @@ pub enum ViewRequest {
     ///
     /// [`Inbox::part_picks`]: super::state::Inbox::part_picks
     PartClicked(TopoName),
+    /// The pick list selected a part or an assembly, maybe the one selected before, for the
+    /// application to show its row.
+    PlacedPicked,
     /// A click of plain selection without Shift or Ctrl/Cmd, on something or on nothing, so the
     /// application drops what it selected itself and the view's selection stays alone. The
     /// Assembly workspace selects nothing of its own and leaves it unread, the outbox keeps one.

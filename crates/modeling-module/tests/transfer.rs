@@ -47,11 +47,13 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
             id: Uuid::new_v4(),
             data: project::DataId::from_uuid(Uuid::nil()),
             source: Arc::clone(&sent),
+            drawn: None,
             placement: Isometry3::identity(),
             grounded: false,
             shown: true,
             file_color: None,
             copy: None,
+            document: None,
         }],
         ..(*sent).clone()
     });
@@ -189,11 +191,13 @@ fn a_source_placed_twice_reads_back_as_one_model() {
         id: Uuid::new_v4(),
         data: project::DataId::from_uuid(Uuid::from_u128(0xda7a)),
         source: Arc::clone(&source),
+        drawn: None,
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
         file_color: None,
         copy: None,
+        document: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0), place(10.0)],
@@ -251,11 +255,13 @@ fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
         id: Uuid::new_v4(),
         data: project::DataId::from_uuid(Uuid::nil()),
         source: Arc::clone(&source),
+        drawn: None,
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown,
         file_color: None,
         copy: None,
+        document: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0, true), place(10.0, true), place(50.0, false)],
@@ -318,11 +324,13 @@ fn placing(source: &Arc<BuiltModel>, x: f64) -> Arc<BuiltModel> {
         id: Uuid::from_u128(1),
         data: project::DataId::from_uuid(Uuid::nil()),
         source: Arc::clone(source),
+        drawn: None,
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
         copy: None,
         file_color: None,
+        document: None,
     };
     let shape = occurrence.placed_shape().unwrap();
     Arc::new(BuiltModel {
@@ -427,6 +435,48 @@ fn a_message_naming_a_model_not_held_is_not_read() {
     assert!(matches!(read, Err(ReadError::NotHeld)));
 }
 
+#[test]
+fn a_placed_assembly_reads_back_with_its_parts_hidden() {
+    let source = two_cubes();
+    let place = |id: u128, source: &Arc<BuiltModel>, x: f64| Occurrence {
+        id: Uuid::from_u128(id),
+        data: project::DataId::from_uuid(Uuid::from_u128(0xda7a)),
+        source: Arc::clone(source),
+        drawn: None,
+        placement: Isometry3::translation(x, 0.0, 0.0),
+        grounded: false,
+        shown: true,
+        copy: None,
+        file_color: None,
+        document: None,
+    };
+    let inner = Arc::new(BuiltModel {
+        bodies: Vec::new(),
+        occurrences: vec![place(1, &source, 0.0), place(2, &source, 10.0)],
+        ..(*source).clone()
+    });
+    let mut placed = place(3, &inner, 0.0);
+    placed.hide_inside(&[vec![Uuid::from_u128(2)]]);
+    let outer = Arc::new(BuiltModel {
+        bodies: Vec::new(),
+        occurrences: vec![placed],
+        ..(*source).clone()
+    });
+
+    let read = round_trip(&outer);
+
+    let placed = &read.occurrences[0];
+    let shown = |model: &BuiltModel| -> Vec<bool> {
+        let leaves = model.leaves();
+        leaves.iter().map(|leaf| leaf.shown).collect()
+    };
+    assert_eq!(shown(&placed.source), [true, true]);
+    assert_eq!(shown(placed.shown_source()), [true, false]);
+    assert_eq!(shown(&read), [true, false]);
+    let sources = [&placed.source, placed.shown_source()].map(|m| &m.occurrences[0].source);
+    assert!(Arc::ptr_eq(sources[0], sources[1]), "sent once");
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Faces(Vec<u8>);
 
@@ -489,11 +539,13 @@ fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
         id: Uuid::new_v4(),
         data: project::DataId::from_uuid(Uuid::from_u128(0xda7a)),
         source: Arc::clone(&source),
+        drawn: None,
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
         file_color: None,
         copy: None,
+        document: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0), place(10.0)],

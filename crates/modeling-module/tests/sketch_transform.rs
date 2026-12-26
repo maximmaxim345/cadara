@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     projected_point_ids, DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchChange,
     SketchConstraint, SketchEntity, SketchPoint, ORIGIN, X_AXIS,
@@ -696,10 +697,12 @@ fn the_middle_of_a_half_circle_is_the_middle_of_its_box() {
         ],
     );
 
-    let middle = sketch.middle_of(&[id(11)]).expect("the arc has a middle");
+    let middle = sketch
+        .middle_of(&[id(11)], &NoProject)
+        .expect("the arc has a middle");
 
     assert!(middle.distance(Point2D::new(0.0, 5.0)) < 1e-9);
-    assert_eq!(sketch.middle_of(&[]), None);
+    assert_eq!(sketch.middle_of(&[], &NoProject), None);
 }
 
 const ROW: Uuid = id(88);

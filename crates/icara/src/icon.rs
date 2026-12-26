@@ -75,6 +75,7 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    Gear,
     /// A bracket seen from the side, a wall across its corner.
     Rib,
     /// A block with one side leaning away from the upright it had.
@@ -92,10 +93,14 @@ pub enum Icon {
     Rigid,
     Revolute,
     Slider,
+    /// A cylinder beside a double arrow, for turning about an axis and sliding along it.
+    Cylindrical,
     /// A plate seen from the side with arrows on it, for a part sliding on a plane.
     Planar,
     /// A ball in its socket with a rod on it, for a part turning every way about a point.
     Ball,
+    /// Two meshing gears, for joints that move together.
+    MotionLink,
     /// A pushpin, for grounding and grounded parts.
     Ground,
     /// A padlock, for parts that can't move.
@@ -126,10 +131,13 @@ pub enum Icon {
     Circle,
     TwoPointCircle,
     ThreePointCircle,
+    Ellipse,
+    EllipticalArc,
     Arc,
     CenterArc,
     TangentArc,
     Spline,
+    Text,
     Slot,
     Polygon,
     CircumscribedPolygon,
@@ -239,6 +247,7 @@ impl Icon {
             Self::Lid => outlines::LID,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::Gear => outlines::GEAR,
             Self::Rib => outlines::RIB,
             Self::DraftFaces => outlines::DRAFT_FACES,
             Self::Hole => outlines::HOLE,
@@ -253,8 +262,10 @@ impl Icon {
             Self::Rigid => outlines::RIGID,
             Self::Revolute => outlines::REVOLUTE,
             Self::Slider => outlines::SLIDER,
+            Self::Cylindrical => outlines::CYLINDRICAL,
             Self::Planar => outlines::PLANAR,
             Self::Ball => outlines::BALL,
+            Self::MotionLink => outlines::MOTION_LINK,
             Self::Ground => outlines::GROUND,
             Self::Lock => outlines::LOCK,
             Self::Section => outlines::SECTION,
@@ -276,10 +287,13 @@ impl Icon {
             Self::Circle => outlines::CIRCLE,
             Self::TwoPointCircle => outlines::TWO_POINT_CIRCLE,
             Self::ThreePointCircle => outlines::THREE_POINT_CIRCLE,
+            Self::Ellipse => outlines::ELLIPSE,
+            Self::EllipticalArc => outlines::ELLIPTICAL_ARC,
             Self::Arc => outlines::ARC,
             Self::CenterArc => outlines::CENTER_ARC,
             Self::TangentArc => outlines::TANGENT_ARC,
             Self::Spline => outlines::SPLINE,
+            Self::Text => outlines::TEXT,
             Self::Slot => outlines::SLOT,
             Self::Polygon => outlines::POLYGON,
             Self::CircumscribedPolygon => outlines::CIRCUMSCRIBED_POLYGON,

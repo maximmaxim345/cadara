@@ -38,6 +38,7 @@ fn named(file: Arc<Attachment>) -> Vec<String> {
         path,
         file,
         FileFormat::Step,
+        modeling_module::expression::LengthUnit::Millimeter,
     )
     .unwrap();
     project.apply_changes(cb, &reg).unwrap();

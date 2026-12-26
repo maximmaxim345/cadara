@@ -188,3 +188,39 @@ fn a_shared_attachment_keeps_what_was_computed_from_it() {
     let kept = held.memo::<usize>(|_| panic!("the length is known"));
     assert!(Arc::ptr_eq(&kept, &length));
 }
+
+#[test]
+fn a_held_file_is_read_but_neither_saved_nor_shared_until_a_change_adds_it() {
+    let reg = registry();
+    let (mut project, first) = with_attachment(b"first", &reg);
+    let id = project.hold_attachment(b"font".to_vec());
+    let listed = |project: &Project| project.attachments().map(|(id, _)| id).collect::<Vec<_>>();
+
+    assert!(project.is_unlogged(id));
+    assert!(project.create_view(&reg).unwrap().attachment(id).is_some());
+    assert_eq!(listed(&project), [first]);
+    assert_eq!(project.attachment_ids(), [first].into());
+    let mut other = project.fork_replica(UserId::new());
+    other.merge_remote(&project, &reg).unwrap();
+    assert_eq!(listed(&other), [first]);
+
+    let mut cb = ChangeBuilder::from(&project);
+    assert_eq!(cb.add_attachment(b"font".to_vec()), id);
+    project.apply_changes(cb, &reg).unwrap();
+    assert!(!project.is_unlogged(id));
+    assert_eq!(listed(&project).len(), 2);
+    assert_eq!(project.attachment_ids(), [first, id].into());
+}
+
+#[test]
+fn a_file_of_the_log_stays_one_when_held_again() {
+    let reg = registry();
+    let (mut project, id) = with_attachment(b"font", &reg);
+    assert_eq!(project.hold_attachment(b"font".to_vec()), id);
+    assert!(!project.is_unlogged(id));
+
+    // Held again before storage gave its bytes back.
+    let mut reloaded = reload(&project, &reg);
+    assert_eq!(reloaded.hold_attachment(b"font".to_vec()), id);
+    assert!(!reloaded.is_unlogged(id) && reloaded.missing_attachments().is_empty());
+}

@@ -49,6 +49,8 @@ mod point_out;
 pub mod pointer;
 mod press_tip;
 mod resting;
+pub mod ring_marks;
+mod rows_in_view;
 pub mod scroll_lock;
 pub mod scrollable;
 pub mod search;
@@ -104,7 +106,7 @@ pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
     RowLead,
 };
-pub use field::{bare_checkbox, checkbox, checkbox_maybe, prompt_line, value_field};
+pub use field::{bare_checkbox, checkbox, checkbox_maybe, prompt_line, text_field, value_field};
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;
 pub use floating::{
@@ -127,9 +129,12 @@ pub use overflow::{anchored, overflow};
 pub use panel::{
     action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,
     error_banner, folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
+    title_panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{point_out, PointOut, Pointed, CONTROL, NO_CONTROL, TOOLS, USER_NAMES};
+pub use ring_marks::ring_marks;
+pub use rows_in_view::rows_in_view;
 pub use scroll_lock::scroll_lock;
 pub use scrollable::{scrollable, Scrollable};
 pub use search::{
@@ -158,7 +163,9 @@ pub use toolbar::{
     captioned_group, fitting_toolbar, hidden_tools, more_id, more_menu, tool_strip, toolbar_group,
     Dropdown, Fit, SearchEntry, Tool, ToolGroup, ToolHelp, STRIP_MORE, TOOL_STRIP_HEIGHT,
 };
-pub use tooltip::{accent_icon_tip, icon_tip, row_tooltip, side_tooltip, tip, tooltip, TipOf};
+pub use tooltip::{
+    accent_icon_tip, icon_tip, row_tooltip, side_tooltip, tip, tip_size, tooltip, TipOf,
+};
 pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};

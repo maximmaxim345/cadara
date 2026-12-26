@@ -529,7 +529,7 @@ impl App {
     }
 
     /// Renders the documents of the project at `path` that import one of
-    /// `attachments`, which a render before their arrival showed without them.
+    /// `attachments` or write with it, which a render before their arrival showed without them.
     pub(crate) fn refresh_importers(
         &mut self,
         path: &Path,
@@ -546,11 +546,22 @@ impl App {
                     .open_data_by_type::<ModelingModule>()
                     .next()
                     .is_some_and(|design| {
-                        design.persistent.steps().iter().any(|step| {
-                            matches!(&step.operation, ModelingOperation::Import(import)
-                                if attachments.contains(&import.attachment)
-                                    || import.names.is_some_and(|names| attachments.contains(&names)))
-                        })
+                        design
+                            .persistent
+                            .steps()
+                            .iter()
+                            .any(|step| match &step.operation {
+                                ModelingOperation::Import(import) => {
+                                    attachments.contains(&import.attachment)
+                                        || import
+                                            .names
+                                            .is_some_and(|names| attachments.contains(&names))
+                                }
+                                ModelingOperation::Sketch(sketch) => {
+                                    sketch.font_files().iter().any(|f| attachments.contains(f))
+                                }
+                                _ => false,
+                            })
                     })
             })
             .map(|document| document.primary())

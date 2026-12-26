@@ -105,6 +105,13 @@ pub fn tip<'a, Message: 'a>(
         .padding([2, 6])
 }
 
+/// The size a [`tip`] reading `label` takes.
+#[must_use]
+pub fn tip_size(label: &str) -> iced::Size {
+    let line = text::LineHeight::default().to_absolute(TEXT_SMALL.into());
+    iced::Size::new(crate::text_width(label, TEXT_SMALL) + 12.0, line.0 + 4.0)
+}
+
 /// A [`tip`] showing `icons` in a row, such as the constraints a click adds, the muted ones in [`DISABLED_INK`] like automatic glyphs.
 pub fn icon_tip<'a, Message: 'a>(
     icons: impl IntoIterator<Item = (Icon, bool)>,

@@ -79,7 +79,8 @@ impl StepTarget {
     }
 }
 
-/// Records the documents `file` becomes in `folder`, returning the one placing or holding all of it.
+/// Records the documents `file` becomes in `folder`, which show lengths in `length`, returning the
+/// one placing or holding all of it.
 fn add_documents(
     view: &ProjectView,
     cb: &mut ChangeBuilder,
@@ -87,12 +88,13 @@ fn add_documents(
     name: &Path,
     file: StepFile,
     as_assembly: bool,
+    length: LengthUnit,
 ) -> Result<(DocumentId, DataId), PathCreationError> {
     let StepFile { contents, outline } = file;
     if as_assembly {
-        step_import::add_assembly(view, cb, folder, name, contents, &outline)
+        step_import::add_assembly(view, cb, folder, name, contents, &outline, length)
     } else {
-        step_import::add_document(view, cb, folder, name, contents, outline.format)
+        step_import::add_document(view, cb, folder, name, contents, outline.format, length)
     }
 }
 
@@ -307,6 +309,7 @@ impl App {
         as_assembly: bool,
     ) {
         let mut created = None;
+        let length = self.new_document_length;
         let result = self.edit_project(&target.project, None, |view, cb| {
             created = Some(add_documents(
                 view,
@@ -315,6 +318,7 @@ impl App {
                 &target.file,
                 file,
                 as_assembly,
+                length,
             )?);
             Ok::<(), PathCreationError>(())
         });

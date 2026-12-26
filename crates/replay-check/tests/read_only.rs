@@ -159,6 +159,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    align: "align",
     ball_arms: "ball-arms",
     body_materials: "body-materials",
     coil: "coil",
@@ -176,7 +177,9 @@ baselines! {
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",
     four_bar: "four-bar",
+    gears: "gears",
     four_bar_together: "four-bar-together",
+    flexible_door: "flexible-door",
     holes: "holes",
     joint_conflict: "joint-conflict",
     lid: "lid",
@@ -187,6 +190,7 @@ baselines! {
     merged_peers: "merged-peers",
     lid_snap: "lid-snap",
     pin_in_hole: "pin-in-hole",
+    ball_in_socket: "ball-in-socket",
     polygons: "polygons",
     settled_angle: "settled-angle",
     settled_copies: "settled-copies",
@@ -194,6 +198,7 @@ baselines! {
     shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
+    sketch_offset_curves: "sketch-offset-curves",
     slider_crank: "slider-crank",
     step_assembly: "step-assembly",
     step_assembly_replaced: "step-assembly-replaced",
@@ -205,4 +210,5 @@ baselines! {
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
     rib: "rib",
+    text_on_curves: "text-on-curves",
 }

@@ -40,7 +40,8 @@ pub mod sizes;
 
 use crate::body::{BodyId, PieceMark};
 use crate::built_model::{BuiltModel, NextSide};
-use crate::expression::{Expression, ExpressionError, Parameter};
+use crate::expression::{Expression, ExpressionError, Parameter, Units};
+use crate::inputs::ProjectInputs;
 use crate::number::{Input, Number};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
@@ -125,6 +126,7 @@ const FILLED_BY_SIZE: [Number; 5] = [
 pub struct StepTool<'a> {
     persistent: &'a PersistentData,
     session: &'a SessionData,
+    units: Units,
 }
 
 impl<'a> StepTool<'a> {
@@ -133,7 +135,14 @@ impl<'a> StepTool<'a> {
         Self {
             persistent,
             session,
+            units: persistent.units(),
         }
+    }
+
+    /// The dialog typing and rounding in `units`, those of the assembly around an inline part.
+    #[must_use]
+    pub const fn with_units(self, units: Units) -> Self {
+        Self { units, ..self }
     }
 
     #[must_use]
@@ -235,6 +244,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Sweep(_)
                 | ModelingOperation::Loft(_)
                 | ModelingOperation::Coil(_)
+                | ModelingOperation::Gear(_)
                 | ModelingOperation::Thicken(_)
                 | ModelingOperation::Lid(_)
                 | ModelingOperation::Pattern(_)
@@ -269,6 +279,7 @@ impl<'a> StepTool<'a> {
     pub fn seed_only_region(
         &self,
         operation: &mut ModelingOperation,
+        inputs: &dyn ProjectInputs,
         shown: impl FnOnce(Uuid, &Sketch) -> Sketch,
     ) -> Option<RegionRef> {
         let (sketch_id, regions) = match operation {
@@ -289,13 +300,13 @@ impl<'a> StepTool<'a> {
         }
         let (sketch, mut region) = steps.iter().find_map(|s| match &s.operation {
             ModelingOperation::Sketch(sketch) if s.id == sketch_id => {
-                Some((sketch, sizes::only_region(sketch_id, sketch)?))
+                Some((sketch, sizes::only_region(sketch_id, sketch, inputs)?))
             }
             _ => None,
         })?;
         let projected = sketch.has_projections();
         if projected {
-            region = with_pieces(region, &shown(sketch_id, sketch));
+            region = with_pieces(region, &shown(sketch_id, sketch), inputs);
         }
         *regions = RegionSelection::Regions(vec![region.clone()]);
         projected.then_some(region)
@@ -305,9 +316,13 @@ impl<'a> StepTool<'a> {
     /// walked, has in the sketch as `walked`, wherever the draft still holds the pick, without an
     /// undo step.
     #[must_use]
-    pub fn settle_only_region(region: &RegionRef, walked: &Sketch) -> Writes {
+    pub fn settle_only_region(
+        region: &RegionRef,
+        walked: &Sketch,
+        inputs: &dyn ProjectInputs,
+    ) -> Writes {
         let mut writes = Writes::new();
-        let settled = with_pieces(region.clone(), walked);
+        let settled = with_pieces(region.clone(), walked, inputs);
         if settled != *region {
             writes.session(SessionChange::SettleRegion {
                 from: region.clone(),
@@ -536,6 +551,10 @@ impl<'a> StepTool<'a> {
                 l.owns_faces = self.owns_faces_as(mode);
             }
             ModelingOperation::Coil(c) => c.mode = mode,
+            // A hole in the shape of a gear is no ring gear, so a gear never subtracts.
+            ModelingOperation::Gear(g) if mode != ExtrudeMode::Subtract => {
+                g.new_body = mode == ExtrudeMode::NewBody;
+            }
             ModelingOperation::Thicken(t) => t.mode = mode,
             _ => {}
         }
@@ -584,17 +603,6 @@ impl<'a> StepTool<'a> {
         writes
     }
 
-    /// Whether `input` of step `step_id` holds `expression`, the draft's version while drafting.
-    #[must_use]
-    pub fn holds_expression(
-        &self,
-        step_id: Uuid,
-        input: Input,
-        expression: Option<&Expression>,
-    ) -> bool {
-        self.expression_of(step_id, input) == expression
-    }
-
     /// The draft's operation with the values its expressions have now, reading `outer`, the
     /// parameters of the assembly around the part.
     #[must_use]
@@ -618,7 +626,7 @@ impl<'a> StepTool<'a> {
     /// [`LENGTH_LIMIT`](crate::number::LENGTH_LIMIT) the draft doesn't hold already.
     pub fn evaluate(&self, number: Number, text: &str, outer: &[Parameter]) -> Result<f64, String> {
         let scope = self.persistent.parameters().scoped(outer);
-        let value = Expression::new(text, self.persistent.units())
+        let value = Expression::new(text, self.units)
             .evaluate(number.unit(), &scope)
             .map_err(|e| match e {
                 ExpressionError::Invalid => number.hint().to_string(),
@@ -784,14 +792,20 @@ impl<'a> StepTool<'a> {
     }
 }
 
-/// `region` with the regions it covers in `shown` accepted, none while it is there as it is.
-fn with_pieces(mut region: RegionRef, shown: &Sketch) -> RegionRef {
-    region.accepted = shown_profile(region.key.sketch, shown).map_or_else(Vec::new, |profile| {
-        let covered = profile.covered_by(&region).into_iter();
-        covered.map(|piece| piece.key.clone()).collect()
-    });
-    if region.accepted == [region.key.clone()] {
-        region.accepted.clear();
+/// `region` with the regions it covers in `shown` accepted, none while it is there as it is. In the
+/// one instance of a pattern it stops following the count once projected edges divide it, as no
+/// copy of it could be found.
+fn with_pieces(mut region: RegionRef, shown: &Sketch, inputs: &dyn ProjectInputs) -> RegionRef {
+    region.accepted.clear();
+    let Some(profile) = shown_profile(region.key.sketch, shown, inputs) else {
+        return region;
+    };
+    if profile.picked_by(shown, &region).is_none() {
+        region.pattern = None;
+    }
+    let picked = profile.picked_by(shown, &region).unwrap_or_default();
+    if picked.iter().all(|piece| piece.key != region.key) {
+        region.accepted = picked.into_iter().map(|piece| piece.key.clone()).collect();
     }
     region
 }

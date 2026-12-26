@@ -5,6 +5,7 @@ flate2 = "flate2"
 UsefullLength = "UsefullLength"
 
 [default.extend-words]
+loca = "loca"
 metalness = "metalness"
 flate = "flate"
 smove = "smove"
@@ -13,4 +14,6 @@ smove = "smove"
 extend-exclude = [
     "crates/cadara/tests/data/baselines/*-mesh.json",
     "crates/replay-check/tests/data/free-curves.json",
+    "crates/replay-check/tests/data/gear-outlines.txt",
+    "crates/replay-check/tests/data/texts.json",
 ]

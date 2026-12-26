@@ -35,8 +35,8 @@ impl PartWorkspace {
         })
     }
 
-    /// Opens the dialog of the polygon, fillet or pattern a double tap in sketch mode asked for.
-    fn open_tapped_shape(&mut self, cx: &mut Cx<'_>) {
+    /// Opens the dialog of the polygon, fillet, pattern or text a double tap in sketch mode asked for.
+    fn open_tapped_shape(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         let shape = cx
             .viewport
             .state
@@ -53,8 +53,10 @@ impl PartWorkspace {
             Some(OwnedShape::Polygon(id)) => self.edit_polygon(cx, id),
             Some(OwnedShape::Fillet(id)) => self.edit_fillet(cx, id),
             Some(OwnedShape::Pattern(id)) => self.edit_pattern(cx, id),
+            Some(OwnedShape::Text(id)) => return self.edit_text(cx, id),
             None => {}
         }
+        iced::Task::none()
     }
 
     /// Drops the Parts row selection a plain click in the view replaced, then selects the Parts row
@@ -111,6 +113,7 @@ impl PartWorkspace {
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        self.follow_units(cx);
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.turn_landed_cut(cx);
         self.poll_new_file(cx);
@@ -190,9 +193,10 @@ impl PartWorkspace {
         if clicked {
             self.selected_constraint = None;
         }
-        self.open_tapped_shape(cx);
+        let opened = self.open_tapped_shape(cx);
         self.catch_up_polygons(cx, &drained, clicked);
         self.catch_up_drawing(cx);
+        let placed_text = self.catch_up_texts(cx, &drained);
         self.sync_ruler_edit(cx, clicked);
         let mut placement = self.apply_dimension_placement(cx);
         let pill_clicked = cx
@@ -212,6 +216,8 @@ impl PartWorkspace {
         }
         placement = iced::Task::batch([
             placement,
+            opened,
+            placed_text,
             self.open_double_tapped(cx),
             self.keep_dimension_keyboard(),
         ]);
@@ -242,6 +248,7 @@ impl PartWorkspace {
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.settle_landed(cx);
+        self.reshow_held_picks(cx);
         self.sync_field(cx);
         self.sync_preview(&cx.read());
         Self::sync_shown_axes(&cx.read());
@@ -257,6 +264,7 @@ impl PartWorkspace {
         self.sync_handle_offer(&cx.read());
         Self::sync_preview_guard(cx);
         self.restore_document(cx);
+        self.sync_interference(&cx.read());
         self.sync_dialog_frame(cx);
         self.request_typed_fit(&cx.read());
         Self::drop_hidden_measured(&cx.read());
@@ -318,7 +326,8 @@ impl PartWorkspace {
             .shown_ready(cx.view, cx.data)
             .is_none_or(|shown| shown.model().errors.iter().any(|e| e.step == step));
         if !failed {
-            cx.shared.last_sizes.remember(&operation);
+            let rounding = Self::rounding(&cx.read());
+            cx.shared.last_sizes.remember(&operation, rounding);
         }
     }
 }
@@ -327,7 +336,7 @@ impl PartWorkspace {
 const fn drawn_curve(change: &SketchChange) -> Option<Uuid> {
     match change {
         SketchChange::AddEntity {
-            entity: SketchEntity::Projected { .. },
+            entity: SketchEntity::Projected { .. } | SketchEntity::Text(_),
             ..
         } => None,
         SketchChange::AddEntity { id, .. } => Some(*id),

@@ -165,6 +165,11 @@ impl Fixture {
         self.block(data, [x0, x1], [-1.0, 2.0], ExtrudeMode::Subtract, step);
     }
 
+    /// Extrudes a bar 1 mm wide and high from `x0` to `x1` as steps `step` and `step + 1`.
+    pub fn bar(&mut self, data: DataId, x: [f64; 2], step: u128, mode: ExtrudeMode) {
+        self.block(data, x, [0.0, 1.0], mode, step);
+    }
+
     fn block(
         &mut self,
         data: DataId,
@@ -390,6 +395,7 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
         origin: None,
+        flexible: None,
     }
 }
 

@@ -7,12 +7,13 @@ use crate::sketch_patterns::PatternMessage;
 use crate::sketch_transforms::TransformMessage;
 use crate::step_kind::StepKind;
 use crate::{
-    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel, pick_list,
+    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel,
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
-use modeling_module::expression::Parameter;
+use modeling_module::expression::{LengthUnit, Parameter};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{
     replace_parameter, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool, TransformDraft,
@@ -132,6 +133,7 @@ pub enum Message {
     Constraint(constraint_tool::ConstraintMessage),
     SketchPattern(sketch_patterns::PatternMessage),
     SketchPolygon(crate::sketch_polygons::PolygonMessage),
+    SketchText(crate::sketch_texts::TextMessage),
     SketchFillet(sketch_fillets::FilletMessage),
     Drawing(crate::drawing_import::DrawingMessage),
     SketchTransform(TransformMessage),
@@ -141,7 +143,7 @@ pub enum Message {
     CloseMenu,
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
-    PickList(pick_list::PickListMessage),
+    PickList(workspace_kit::pick_list::PickListMessage),
     /// A press outside the timeline, which takes the keys and selection from the Design panel.
     Blur,
     /// A press some widget captured.
@@ -161,7 +163,9 @@ pub enum Message {
     AcceptRepair(usize),
     /// The pointer entered or left a status line naming a picked edge.
     HoverNamed(Option<modeling_module::topo::name::TopoName>),
-    DialogResized(iced::Size),
+    /// The dialog's size, with whether the Interference panel was drawn showing the first
+    /// result of its opening.
+    DialogResized(iced::Size, Option<bool>),
     Export(export::ExportMessage),
     FlatPattern(crate::flat_pattern::FlatMessage),
     Material(crate::material_dialog::MaterialMessage),
@@ -246,7 +250,7 @@ impl PartWorkspace {
                     | Message::Analysis(_)
                     | Message::Escape
                     | Message::HoverNamed(_)
-                    | Message::DialogResized(_)
+                    | Message::DialogResized(..)
                     | Message::Export(_)
                     | Message::Select
             ),
@@ -296,11 +300,11 @@ impl PartWorkspace {
                 return task;
             }
             Message::Analysis(message) => {
-                self.update_analysis(&cx.read(), message);
                 if let workspace_kit::analysis::AnalysisMessage::ForceTouchDensity(forced) = message
                 {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
+                self.update_analysis(&cx.read(), message);
             }
             Message::Constraint(message) => return self.update_constraints(cx, &message),
             Message::SketchPattern(PatternMessage::EditBox(value)) => {
@@ -308,13 +312,14 @@ impl PartWorkspace {
             }
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
             Message::SketchPolygon(message) => self.update_sketch_polygon(cx, message),
+            Message::SketchText(message) => return self.update_sketch_text(cx, message),
             Message::SketchFillet(message) => self.update_sketch_fillet(cx, message),
             Message::Drawing(message) => return self.update_drawing(cx, message),
             Message::SketchTransform(message) => self.update_sketch_transform(cx, message),
             Message::Step(message) => return self.update_tree(cx, &message),
             Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
             Message::CloseMenu => self.menu = None,
-            Message::PickList(message) => Self::update_pick_list(cx.viewport, &message),
+            Message::PickList(message) => workspace_kit::pick_list::update(cx.viewport, &message),
             Message::Blur => {
                 // A press anywhere can move focus off the number field being typed into.
                 self.dialog.batch.end();
@@ -341,7 +346,7 @@ impl PartWorkspace {
             Message::Export(message) => self.update_export(cx, message),
             Message::FlatPattern(message) => self.update_flat_pattern(cx, message),
             Message::Material(message) => self.update_material(cx, message),
-            Message::DialogResized(size) => cx.shared.dialog_height = size.height,
+            Message::DialogResized(size, framed) => self.dialog_resized(cx, size, framed),
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
@@ -377,17 +382,22 @@ impl PartWorkspace {
                 let content = self.param_dialog(cx).or_else(side);
                 content.map(workspace::Dialog::unmeasured)
             })
-            .map(|dialog| dialog.measure(&self.dialog_key(cx), Message::DialogResized))
+            .map(|dialog| {
+                dialog.measure(&self.dialog_key(cx), |size| {
+                    Message::DialogResized(size, None)
+                })
+            })
             .or_else(|| {
                 self.analysis
                     .measure_panel(Self::units(cx), |part| match part {
                         workspace_kit::analysis::MeasuredPart::Body(body) => {
                             Self::part_title(cx, &modeling_module::body::PartId::Body(body.clone()))
                         }
-                        workspace_kit::analysis::MeasuredPart::Instance(_) => "Part".into(),
+                        workspace_kit::analysis::MeasuredPart::Placed(_) => "Part".into(),
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             })
+            .or_else(|| self.interference_dialog(cx))
     }
 
     /// The document page's layers of the part on screen.
@@ -399,6 +409,9 @@ impl PartWorkspace {
         let bar = self.suggestion_bar(cx);
         let dialog = self.dialog(cx);
         let exporting = self.export.is_some();
+        let waiting = |side: workspace::SidePanel<'a, Message>| {
+            side.each(|panel| icara::waiting_panel(panel, exporting))
+        };
         let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx).filter(|_| !exporting),
@@ -422,39 +435,19 @@ impl PartWorkspace {
                     .height(Fill)
                     .into(),
                 container(Self::chain_end_mark(cx)).into(),
-                container(
-                    self.analysis
-                        .measure_overlay(cx.viewport, Self::units(cx))
-                        .filter(|_| !exporting)
-                        .map(|overlay| overlay.map(Message::Analysis)),
-                )
-                .into(),
+                container(self.inspect_overlay(cx).filter(|_| !exporting)).into(),
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
             ],
             empty_state: None,
             side: [
-                Some(icara::waiting_panel(self.design_panel(cx), exporting)),
-                self.analysis
-                    .sections_panel(
-                        &Self::user(cx).sections,
-                        Self::draft(cx).is_some(),
-                        cx.shared.sections_collapsed,
-                        Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
-                        Message::Analysis,
-                    )
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                self.views_panel(cx)
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                Some(self.parts_panel(cx)),
-                Some(icara::waiting_panel(self.parameters_panel(cx), exporting)),
+                Some(waiting(self.design_panel(cx).into())),
+                Some(self.parts_panel(cx).into()),
+                self.views_side(cx).map(waiting),
+                Some(waiting(self.parameters_side(cx))),
             ]
             .into_iter()
             .flatten()
             .collect(),
-            side_folded: (!cx.shared.params_collapsed
-                && !cx.shared.params_opened
-                && self.params.edit.is_none())
-            .then(|| icara::waiting_panel(Self::folded_parameters_panel(cx), exporting)),
             view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays
@@ -495,6 +488,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
 
     fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
         crate::export::ExportDialog::take_export(&mut self.export, now)
+    }
+
+    fn start_in(length: LengthUnit) -> Vec<ModelingTransaction> {
+        ModelingTransaction::start_in(length).into_iter().collect()
     }
 
     fn user_changes(
@@ -596,6 +593,12 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_polygon(cx, crate::sketch_polygons::PolygonMessage::Cancel);
             Some("Undid the polygon change".into())
+        } else if Self::text_draft(&cx.read()).is_some() {
+            if redo {
+                return None;
+            }
+            self.cancel_text(cx);
+            Some("Undid the text".into())
         } else if Self::fillet_draft(&cx.read()).is_some() {
             if redo {
                 return None;

@@ -7,6 +7,7 @@ use crate::{App, Message};
 use icara::theme;
 use iced::widget::{column, row, space, text};
 use iced::{Element, Length};
+use modeling_module::expression::LengthUnit;
 use std::path::{Path, PathBuf};
 use workspace_kit::ui::lessons::OpenLesson;
 use workspace_kit::ui::library;
@@ -105,13 +106,15 @@ impl App {
             n => format!("{} {n}", said.title),
         };
         let folder = project::FolderPath::Root;
+        // The texts of the lessons say their sizes in millimeters.
+        let length = LengthUnit::Millimeter;
         let mut created = None;
         // One change, so one Undo takes both documents back.
         let added = self.edit_project(&path, None, |view, cb| {
             if let Some(part) = &said.part {
                 super::leaf::add(view, cb, part)?;
             }
-            created = Some(add_document(view, cb, &folder, lesson.kind, name)?);
+            created = Some(add_document(view, cb, &folder, lesson.kind, length, name)?);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = added {

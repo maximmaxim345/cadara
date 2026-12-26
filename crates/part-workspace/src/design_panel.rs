@@ -1231,8 +1231,11 @@ impl PartWorkspace {
             .iter()
             .find(|e| e.step == step.id)
             .map(|e| {
-                self.builds_with_own_values(cx, step.id)
-                    .map_or_else(|| e.to_string(), |note| format!("{e} {note}"))
+                let text = e.text(Self::units(cx));
+                match self.builds_with_own_values(cx, step.id) {
+                    Some(note) => format!("{text} {note}"),
+                    None => text,
+                }
             });
         let warning = state
             .outbox
@@ -1325,7 +1328,7 @@ impl PartWorkspace {
             .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
             .on_exit(Message::Step(StepMessage::HoverRow(step.id, false)));
         match tip {
-            RowTip::Own => match error.or(warning) {
+            RowTip::Own => match error.or(warning).or_else(|| Self::seat_note(cx, step)) {
                 Some(notice) => icara::row_tooltip(row, notice),
                 None => row.into(),
             },

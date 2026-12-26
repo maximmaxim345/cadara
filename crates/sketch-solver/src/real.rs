@@ -75,7 +75,14 @@ impl Real for f64 {
     }
 
     fn wrapped(self, period: f64) -> Self {
-        self.rem_euclid(period)
+        // Angles within a turn, nearly all of them, skip the slow remainder.
+        if self.abs() >= period {
+            self.rem_euclid(period)
+        } else if self < 0.0 {
+            self + period
+        } else {
+            self
+        }
     }
 }
 
@@ -87,6 +94,10 @@ pub(crate) struct Dual {
 }
 
 impl Dual {
+    pub(crate) const fn new(value: f64, slope: f64) -> Self {
+        Self { value, slope }
+    }
+
     /// The variable the derivatives are by, at `value`.
     pub(crate) const fn variable(value: f64) -> Self {
         Self { value, slope: 1.0 }

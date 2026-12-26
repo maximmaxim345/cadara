@@ -97,7 +97,7 @@ impl PartWorkspace {
         self.menu = None;
         self.close_flat_pattern(&cx.read());
         self.analysis.close_view_menu();
-        Self::close_pick_list(cx.viewport);
+        let _ = workspace_kit::pick_list::close(cx.viewport);
         self.export = Some(dialog);
         cx.request(workspace::Request::ShowView);
     }
@@ -162,7 +162,7 @@ impl PartWorkspace {
             return Err(OutlineError::SketchSuppressed.into());
         }
         let built = workspace_kit::export::landed(Some(built))?;
-        let flat = self.outlines.flat(&built, picked)?;
+        let flat = self.outlines.flat(&built, picked, &**cx.view)?;
         let document = Self::document_name(cx);
         let projected = step
             .as_ref()

@@ -5,7 +5,7 @@ use super::{point3, WalkState};
 use crate::operation::sketch::{Point2D, ResolvedFrame};
 use crate::operation::sketch_chain::{join, JoinError};
 use crate::operation::sweep::{PathCurve, Sweep};
-use crate::step_error::{PathError, ProfileError};
+use crate::step_error::{ListPick, PathError, ProfileError};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, TopoName};
 use nalgebra::{Point3, Vector3};
 use occara::shape::{Edge, EdgeEnd, Shape};
@@ -48,6 +48,24 @@ impl WalkState<'_> {
             self.path_in_sketch(sweep)
         } else {
             self.path_in_space(&sweep.along, sweep.round.is_some())
+        }
+    }
+
+    /// Notes the curves and edges of the path of `sweep` that are gone.
+    pub(super) fn lose_path(&mut self, step: Uuid, sweep: &Sweep) {
+        if sweep.along.is_empty() {
+            self.lose_curves(step, sweep.path_sketch, &sweep.path);
+            return;
+        }
+        for curve in &sweep.along {
+            match curve {
+                PathCurve::Sketch { sketch, curve } => self.lose_curves(step, *sketch, &[*curve]),
+                PathCurve::Edge { reference, .. } => {
+                    if self.names.edge_pieces(reference, |_| Vec::new()).is_empty() {
+                        self.lose(step, ListPick::Subshape(reference.clone()));
+                    }
+                }
+            }
         }
     }
 

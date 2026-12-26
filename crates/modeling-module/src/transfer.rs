@@ -14,13 +14,15 @@
 
 use crate::body::{Body, BodyId, FileColor};
 use crate::built_model::{
-    BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
+    BuiltModel, Derived, HandleAnchor, Lookups, ModelBounds, NextSide, PlacedImage, ToolPreview,
+    WallThread,
 };
+use crate::holes::{HolePoints, ModelHoles, Wall, Walls};
 use crate::model_names::ModelNames;
 use crate::number::Number;
 use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
-use crate::step_error::{StepError, StepNote, StepWarning};
+use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::Isometry3;
@@ -75,7 +77,10 @@ impl Crossed {
             if let Some(id) = self.id_of(model) {
                 held.0.push((id, Arc::clone(model)));
             }
-            waiting.extend(model.occurrences.iter().map(|placed| &placed.source));
+            for placed in &model.occurrences {
+                waiting.push(&placed.source);
+                waiting.extend(placed.drawn.iter().chain(&placed.document));
+            }
         }
         held
     }
@@ -172,11 +177,13 @@ impl Writer {
                 id: occurrence.id,
                 data: occurrence.data,
                 source: self.model(&occurrence.source),
+                drawn: occurrence.drawn.as_ref().map(|drawn| self.model(drawn)),
                 placement: occurrence.placement,
                 grounded: occurrence.grounded,
                 shown: occurrence.shown,
                 file_color: occurrence.file_color.clone(),
                 copy: occurrence.copy,
+                document: occurrence.document.as_ref().map(|m| self.model(m)),
             })
             .collect();
         let derived = model.derived.to_bytes().map(|bytes| {
@@ -194,7 +201,7 @@ impl Writer {
                         .iter()
                         .map(|live| (self.shape(&live.shape), live.fingerprint))
                         .collect();
-                    (name.clone(), live)
+                    (name.as_ref().clone(), live)
                 })
                 .collect(),
         });
@@ -206,10 +213,12 @@ impl Writer {
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
+            lost_picks: model.lost_picks.clone(),
             next_sides: model.next_sides.clone(),
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
+            gears: model.gears.clone(),
             datum_reach: model.datum_reach.clone(),
             datum_axes: model.datum_axes.clone(),
             datum_points: model.datum_points.clone(),
@@ -221,11 +230,21 @@ impl Writer {
                 .as_ref()
                 .map(|bodies| self.bodies(bodies)),
             origins: model.origins.clone(),
+            hole_points: model.holes.points.clone(),
+            holes: model.holes.found().map(|found| {
+                found.map(|found| WrittenHoles {
+                    walls: found.all.clone(),
+                    parts: (found.parts.iter())
+                        .map(|(part, wall)| (self.shape(part), *wall))
+                        .collect(),
+                })
+            }),
             preview: model.preview.as_ref().map(|preview| Preview {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
                 handle: preview.handle,
                 number_handles: preview.number_handles.clone(),
+                align_from: preview.align_from,
                 thread: preview.thread,
             }),
         }
@@ -398,6 +417,7 @@ impl Reader {
         self.models.get(index.0)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn build(&self, model: Model, shapes: &[Shape]) -> Option<BuiltModel> {
         let shape = |index: usize| shapes.get(index).cloned();
         let occurrences = model
@@ -408,11 +428,19 @@ impl Reader {
                     id: placed.id,
                     data: placed.data,
                     source: Arc::clone(self.model(placed.source)?),
+                    drawn: match placed.drawn {
+                        Some(drawn) => Some(Arc::clone(self.model(drawn)?)),
+                        None => None,
+                    },
                     placement: placed.placement,
                     grounded: placed.grounded,
                     shown: placed.shown,
                     file_color: placed.file_color,
                     copy: placed.copy,
+                    document: match placed.document {
+                        Some(index) => Some(Arc::clone(self.model(index)?)),
+                        None => None,
+                    },
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -425,7 +453,7 @@ impl Reader {
             };
             let names = own.names.into_iter().map(|(name, all)| {
                 let all = all.into_iter().map(live).collect::<Option<_>>()?;
-                Some((name, all))
+                Some((Arc::new(name), all))
             });
             let names = NameRegistry::from_entries(names.collect::<Option<_>>()?);
             (shape(own.shape)?, names.into())
@@ -466,6 +494,7 @@ impl Reader {
                     .collect::<Option<_>>()?,
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                align_from: preview.align_from,
                 thread: preview.thread,
             }),
             None => None,
@@ -477,10 +506,12 @@ impl Reader {
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
+            lost_picks: model.lost_picks,
             next_sides: model.next_sides,
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
             datum_frames: model.datum_frames,
+            gears: model.gears,
             datum_reach: model.datum_reach,
             datum_axes: model.datum_axes,
             datum_points: model.datum_points,
@@ -490,10 +521,28 @@ impl Reader {
             unpreviewed_bodies,
             origins: model.origins,
             preview,
+            holes: read_holes(model.hole_points, model.holes, shapes),
+            bounds: ModelBounds::default(),
             derived: Derived::default(),
             lookups: Lookups::default(),
         })
     }
+}
+
+fn read_holes(
+    points: HolePoints,
+    found: [Option<WrittenHoles>; 2],
+    shapes: &[Shape],
+) -> ModelHoles {
+    let read = |found: WrittenHoles| {
+        let parts = found.parts.into_iter();
+        let parts = parts.map(|(part, wall)| Some((shapes.get(part).cloned()?, wall)));
+        Some(Walls::with_parts(
+            found.walls,
+            parts.collect::<Option<_>>()?,
+        ))
+    };
+    ModelHoles::with_found(points, found.map(|found| found.and_then(read)))
 }
 
 /// The shape and names of a model placing `occurrences`, as its build made them.
@@ -533,10 +582,12 @@ struct Model {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    lost_picks: Vec<LostPick>,
     next_sides: Vec<NextSide>,
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    gears: Vec<crate::operation::gear::BuiltGear>,
     datum_reach: Vec<(Uuid, Vec<nalgebra::Point3<f64>>)>,
     datum_axes: Vec<(Uuid, crate::operation::datum_axis::WorldLine)>,
     datum_points: Vec<(Uuid, nalgebra::Point3<f64>)>,
@@ -545,6 +596,8 @@ struct Model {
     bodies: Vec<WrittenBody>,
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,
+    hole_points: HolePoints,
+    holes: [Option<WrittenHoles>; 2],
     preview: Option<Preview>,
 }
 
@@ -577,8 +630,15 @@ fn is_alike(
                 .zip(&built.occurrences)
                 // Sources are written before what places them.
                 .all(|(a, b)| {
-                    a.source.0 < index
-                        && is_alike((read, written), crossed, a.source.0, &b.source, compared)
+                    let mut same = |a: usize, b: &Arc<BuiltModel>| {
+                        a < index && is_alike((read, written), crossed, a, b, compared)
+                    };
+                    same(a.source.0, &b.source)
+                        && match (a.drawn, &b.drawn) {
+                            (None, None) => true,
+                            (Some(a), Some(b)) => same(a.0, b),
+                            _ => false,
+                        }
                 })
     });
     compared.insert(pair, alike);
@@ -592,7 +652,11 @@ impl Model {
         let bodies = |written: &[WrittenBody], bodies: &[Body]| {
             written.len() == bodies.len()
                 && written.iter().zip(bodies).all(|(a, b)| {
-                    a.id == b.id && a.number == b.number && a.label == b.label && a.faces == b.faces
+                    a.id == b.id
+                        && a.number == b.number
+                        && a.label == b.label
+                        && a.file_color == b.file_color
+                        && a.faces == b.faces
                 })
         };
         self.preview.is_none()
@@ -626,6 +690,7 @@ impl Model {
                         && a.placement == b.placement
                         && a.grounded == b.grounded
                         && a.shown == b.shown
+                        && a.file_color == b.file_color
                 })
             // A model placing others has the names of those, which are compared on their own.
             && (!self.occurrences.is_empty() || self.names_as(built))
@@ -639,7 +704,7 @@ impl Model {
                 .iter()
                 .zip(names)
                 .all(|((name, live), (own, own_live))| {
-                    name == own
+                    name == own.as_ref()
                         && live.len() == own_live.len()
                         && live
                             .iter()
@@ -656,15 +721,23 @@ struct OwnShape {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+struct WrittenHoles {
+    walls: Vec<Wall>,
+    parts: Vec<(usize, usize)>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 struct PlacedSource {
     id: Uuid,
     data: DataId,
     source: ModelIndex,
+    drawn: Option<ModelIndex>,
     placement: Isometry3<f64>,
     grounded: bool,
     shown: bool,
     file_color: Option<FileColor>,
     copy: Option<CopyOf>,
+    document: Option<ModelIndex>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -683,6 +756,7 @@ struct Preview {
     removed: Vec<usize>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    align_from: Option<[f64; 3]>,
     thread: Option<WallThread>,
 }
 

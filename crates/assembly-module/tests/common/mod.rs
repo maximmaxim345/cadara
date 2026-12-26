@@ -4,6 +4,7 @@ pub mod exploded;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
@@ -24,6 +25,8 @@ use occara::shape::Shape;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
+
+pub mod documents;
 
 /// A fresh data id of a project nobody keeps.
 pub fn data_id() -> project::DataId {
@@ -54,6 +57,7 @@ pub fn instance(id: u128, source: project::DataId, x: f64, grounded: bool) -> In
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
         origin: None,
+        flexible: None,
     }
 }
 
@@ -87,7 +91,7 @@ impl Sources for Fixed {
     fn built(
         &self,
         data: project::DataId,
-        _overrides: &ParameterOverrides,
+        _with: PlacedWith<'_>,
     ) -> Result<Arc<BuiltModel>, SourceError> {
         self.0
             .get(&data)
@@ -107,7 +111,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
     }));
 }
 
-fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) -> Sketch {
+pub fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) -> Sketch {
     Sketch {
         plane: SketchPlane::World(Plane::XY),
         points: points
@@ -130,7 +134,7 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
     }
 }
 
-fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
+pub fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
@@ -146,8 +150,20 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
 
 /// A unit cube with its corner at (`x0`, 0, 0), built from steps `base` and `base + 1`.
 pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
-    let ids = base * 100;
     let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
+    block(pd, corners, 1.0, base);
+}
+
+/// A block over the rectangle `corners`, `depth` up from the XY plane, built from steps `base` and
+/// `base + 1`.
+pub fn block(pd: &mut PersistentData, corners: [(f64, f64); 4], depth: f64, base: u128) {
+    let outline = polygon(corners, base * 100);
+    add(pd, base, ModelingOperation::Sketch(outline));
+    add(pd, base + 1, extrude(base, depth));
+}
+
+/// The rectangle `corners` with points from the id `ids` on.
+fn polygon(corners: [(f64, f64); 4], ids: u128) -> Sketch {
     let points = (0..4u128)
         .map(|i| (ids + i, corners[i as usize].0, corners[i as usize].1))
         .collect();
@@ -162,8 +178,44 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
             )
         })
         .collect();
-    add(pd, base, ModelingOperation::Sketch(sketch(points, lines)));
-    add(pd, base + 1, extrude(base, 1.0));
+    sketch(points, lines)
+}
+
+/// The corners of a square reaching `half` from the origin each way.
+pub const fn square(half: f64) -> [(f64, f64); 4] {
+    [(-half, -half), (half, -half), (half, half), (-half, half)]
+}
+
+/// Cuts everything between two `heights` in reach of x -25 to 31, built from steps `base` and
+/// `base + 1`.
+pub fn slot(pd: &mut PersistentData, base: u128, heights: [f64; 2]) {
+    let [low, high] = heights;
+    let corners = [(-25.0, low), (31.0, low), (31.0, high), (-25.0, high)];
+    let mut sketch = polygon(corners, base * 100);
+    sketch.plane = SketchPlane::World(Plane::XZ);
+    add(pd, base, ModelingOperation::Sketch(sketch));
+    add(
+        pd,
+        base + 1,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(base),
+            extent: ExtrudeExtent::Symmetric { depth: 80.0 },
+            picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+            taper: 0.0,
+        }),
+    );
+}
+
+/// A plate of 60 x 60 x 5 mm around the origin, standing on the XY plane, as steps 1 and 2.
+pub fn plate() -> PersistentData {
+    let mut plate = PersistentData::default();
+    block(&mut plate, square(30.0), 5.0, 1);
+    plate
 }
 
 pub fn source_cube() -> Arc<BuiltModel> {
@@ -202,12 +254,23 @@ pub fn post(pd: &mut PersistentData, step: u128, radius: f64, depth: f64) {
 
 /// A hole at (0.5, 0.5) drilled up from the XY plane as step `step`.
 pub fn drill(pd: &mut PersistentData, step: u128, kind: HoleKind, extent: ExtrudeExtent) {
+    drill_at(pd, step, &[(0.5, 0.5)], kind, extent);
+}
+
+/// Holes at `centers` drilled up from the XY plane as step `step`.
+pub fn drill_at(
+    pd: &mut PersistentData,
+    step: u128,
+    centers: &[(f64, f64)],
+    kind: HoleKind,
+    extent: ExtrudeExtent,
+) {
     add(
         pd,
         step,
         ModelingOperation::Hole(Hole {
             plane: SketchPlane::World(Plane::XY),
-            centers: vec![Point2D::new(0.5, 0.5)],
+            centers: centers.iter().map(|(x, y)| Point2D::new(*x, *y)).collect(),
             kind,
             extent,
             points: None,
@@ -393,4 +456,70 @@ pub fn edge_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
         })
         .expect("the source has an edge there");
     reference(source, &edge)
+}
+
+/// Turns a half disk of `radius` about `center` on `plane` once around its straight side, which
+/// runs along the plane's Y, the half disk right of it or left of it for a negative `radius`. The
+/// sketch is step `step`, the revolve `step + 1`.
+pub fn ball(
+    pd: &mut PersistentData,
+    step: u128,
+    plane: Plane,
+    center: (f64, f64),
+    radius: f64,
+    mode: ExtrudeMode,
+) {
+    let id = |i| Uuid::from_u128(step * 100 + i);
+    let (x, y) = center;
+    let sketch = Sketch {
+        plane: SketchPlane::World(plane),
+        points: [(x, y), (x, y - radius), (x, y + radius)]
+            .into_iter()
+            .zip(0..)
+            .map(|((x, y), i)| {
+                (
+                    id(i),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Arc {
+                    center: id(0),
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+            (
+                id(11),
+                SketchEntity::Line {
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    add(pd, step, ModelingOperation::Sketch(sketch));
+    add(
+        pd,
+        step + 1,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(step),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(step),
+                entity: id(11),
+            })),
+            angle: std::f64::consts::TAU,
+            mode,
+            regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
+            owns_faces: false,
+        }),
+    );
 }

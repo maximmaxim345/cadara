@@ -46,7 +46,15 @@ fn imported(as_assembly: bool) -> (Project, DataId) {
     let contents = bracket();
     let id = if as_assembly {
         let outline = read_ahead(&contents, &ReadWatch::new()).unwrap().unwrap();
-        add_assembly(&view_before, &mut cb, &root, file, contents, &outline)
+        add_assembly(
+            &view_before,
+            &mut cb,
+            &root,
+            file,
+            contents,
+            &outline,
+            modeling_module::expression::LengthUnit::Millimeter,
+        )
     } else {
         add_document(
             &view_before,
@@ -55,6 +63,7 @@ fn imported(as_assembly: bool) -> (Project, DataId) {
             file,
             contents,
             FileFormat::Step,
+            modeling_module::expression::LengthUnit::Millimeter,
         )
     };
     project.apply_changes(cb, &modules::registry()).unwrap();

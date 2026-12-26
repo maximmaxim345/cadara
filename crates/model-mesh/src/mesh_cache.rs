@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 
 use modeling_module::persistent_data::{BuiltModel, Derive};
 
@@ -34,7 +34,7 @@ struct Kept {
     sources: Sources,
 }
 
-/// The meshes of placed models, which this doesn't keep, each found again while its model lives
+/// The meshes of placed parts, which this doesn't keep, each found again while its model lives
 /// and it fits in the cache.
 #[derive(Debug, Default)]
 pub(crate) struct Sources {
@@ -81,6 +81,31 @@ impl MeshCache {
         let sources = &mut kept.sources.meshes;
         sources.retain(|source| source.model.strong_count() > 0);
         kept
+    }
+
+    /// Drops the meshes of models placing others that nothing else holds. Such a model shown again
+    /// moves the meshes of its sources into place again, which the cache keeps. `false` without
+    /// waiting while the cache makes a mesh.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the cache's lock.
+    #[must_use]
+    pub fn drop_placed(&self) -> bool {
+        let mut kept = match self.kept.try_lock() {
+            Ok(kept) => kept,
+            Err(TryLockError::WouldBlock) => return false,
+            Err(TryLockError::Poisoned(_)) => {
+                panic!("no code panics while holding the mesh cache lock")
+            }
+        };
+        kept.meshes.retain(|(mesh, _)| {
+            Arc::strong_count(mesh) > 1
+                || mesh
+                    .model
+                    .as_ref()
+                    .is_some_and(|shown| shown.0.occurrences.is_empty())
+        });
+        true
     }
 
     /// The mesh of `model`, meshed unless it is among the meshes used last or a part's was sent with it.
@@ -149,7 +174,8 @@ impl Kept {
     /// Dropping one a view still holds would free nothing.
     fn drop_beyond(&mut self, mut bytes: usize) {
         let placed = |mesh: &RichMesh| -> HashMap<uuid::Uuid, usize> {
-            let sources = mesh.pieces.iter().filter_map(|piece| piece.mesh.as_ref());
+            let parts = mesh.pieces.iter().flat_map(|piece| &piece.parts);
+            let sources = parts.filter_map(|part| part.mesh.as_ref());
             sources.map(|source| (source.id(), source.size())).collect()
         };
         let shown = |mesh: &Arc<RichMesh>| Arc::strong_count(mesh) > 1;
@@ -185,8 +211,8 @@ impl Sources {
         }
     }
 
-    /// The mesh of `built`, which places others, made of their meshes moved into place, those
-    /// that did not move copied from the meshes `before`.
+    /// The mesh of `built`, which places others, made of the meshes of the parts it holds at any
+    /// depth, moved into place, those that did not move copied from the meshes `before`.
     pub(crate) fn placed(&mut self, built: &BuiltModel, before: &[&RichMesh]) -> RichMesh {
         placed_mesh(built, before, |model| self.source(model))
     }
@@ -229,12 +255,7 @@ impl Sources {
             found.used = used;
             return Arc::clone(&found.mesh);
         }
-        // Its parts' meshes are at hand, while the kernel would read the whole shape at each move inside.
-        let mesh = Arc::new(if model.occurrences.is_empty() {
-            SourceMesh::of(model)
-        } else {
-            SourceMesh::placing(model, |placed| self.source(placed))
-        });
+        let mesh = Arc::new(SourceMesh::of(model));
         self.meshes.push(Source {
             model: Arc::downgrade(model),
             mesh: Arc::clone(&mesh),

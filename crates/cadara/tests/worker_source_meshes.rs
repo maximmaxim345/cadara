@@ -1,5 +1,6 @@
 //! The source meshes a renderer reads of an assembly built in the Web Worker are the ones the
-//! worker made, bit for bit, and so is the world mesh the page places them in.
+//! worker made, bit for bit, also for the parts inside placed assemblies, and so is the world
+//! mesh the page places them in.
 
 use model_cache::{ModelCache, Remote, Replica};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
@@ -151,8 +152,12 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
             assert_eq!(mesh.bodies, made.bodies);
             assert_same_faces(&mesh.faces, &made.faces);
             assert_eq!(mesh.edges, made.edges);
-            compared += mesh.pieces.len();
+            compared += mesh
+                .pieces
+                .iter()
+                .map(|piece| piece.parts.len())
+                .sum::<usize>();
         }
     }
-    assert!(compared >= 54, "{compared}");
+    assert!(compared >= 100, "{compared}");
 }

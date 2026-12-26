@@ -3,7 +3,8 @@
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::explosion::{Exploded, Explosion};
 use crate::joint::{Joint, JointChange};
-use crate::number::Numbered;
+use crate::motion_link::MotionLink;
+use crate::number::{Expressions, Numbered};
 use crate::pattern::{InstancePattern, InstancePatternChange};
 use modeling_module::expression::{Parameter, ParameterOverrides};
 use module::draft::Drafted;
@@ -19,6 +20,9 @@ pub struct AssemblySession {
     pub draft: Option<AssemblyDraft>,
     /// Instances hidden in the 3D view and left out of picking.
     pub hidden: BTreeSet<Uuid>,
+    /// Parts and assemblies hidden like that inside placed assemblies, each as the instances from
+    /// this assembly down to it.
+    pub hidden_inside: BTreeSet<Vec<Uuid>>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
     /// The instance, joints or pattern a drag in the view changes, as the drag leaves them so far.
@@ -33,16 +37,15 @@ pub struct AssemblySession {
 impl AssemblySession {
     #[must_use]
     pub fn shown(&self) -> ShownSession<'_> {
+        let draft = self.draft.as_ref().filter(|d| d.draft.preview);
         ShownSession {
-            draft: self
-                .draft
-                .as_ref()
-                .filter(|d| d.draft.preview)
-                .map(|d| &d.draft.item),
+            draft: draft.map(|d| &d.draft.item),
+            positions: draft.map_or(&[], AssemblyDraft::positions),
             drag: &self.drag,
             animated: &self.animated,
             hidden: &self.hidden,
             exploded: self.exploded,
+            hidden_inside: &self.hidden_inside,
         }
     }
 }
@@ -52,10 +55,13 @@ impl AssemblySession {
 pub struct ShownSession<'a> {
     /// The draft's item while the build includes it, without the draft's undo history.
     pub draft: Option<&'a DraftItem>,
+    /// What the draft sets of a flexible instance, also a value that it had.
+    pub positions: &'a [AssemblyTransaction],
     pub drag: &'a [DraftItem],
     pub animated: &'a [Joint],
     pub hidden: &'a BTreeSet<Uuid>,
     pub exploded: Option<Exploded>,
+    pub hidden_inside: &'a BTreeSet<Vec<Uuid>>,
 }
 
 /// An item open in its dialog, previewed by the build but not in the assembly until accepted.
@@ -64,7 +70,8 @@ pub struct ShownSession<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AssemblyDraft {
     pub draft: ItemDraft,
-    /// The dialog shows only the placed part's parameters, not the placement.
+    /// The dialog shows only what the instance sets in its source, not the placement: a part's
+    /// parameters or the positions of a flexible assembly.
     pub parameters_only: bool,
 }
 
@@ -75,12 +82,34 @@ pub type DraftOrigin = module::draft::Origin<DraftItem>;
 
 pub type DraftCheckpoint = module::draft::Checkpoint<DraftItem>;
 
+/// What an assembly builds from, with the items of a session in place of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Items {
+    pub instances: Vec<Instance>,
+    pub joints: Vec<Joint>,
+    pub patterns: Vec<InstancePattern>,
+    pub motion_links: Vec<MotionLink>,
+}
+
+impl Items {
+    #[must_use]
+    pub fn of(assembly: &Assembly) -> Self {
+        Self {
+            instances: assembly.instances().to_vec(),
+            joints: assembly.joints().to_vec(),
+            patterns: assembly.patterns().to_vec(),
+            motion_links: assembly.motion_links().to_vec(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DraftItem {
     Instance(Instance),
     Joint(Joint),
     Pattern(InstancePattern),
     Explosion(Explosion),
+    MotionLink(MotionLink),
 }
 
 impl Drafted for DraftItem {
@@ -117,6 +146,18 @@ impl DraftItem {
             Self::Joint(joint) => joint.id,
             Self::Pattern(pattern) => pattern.id,
             Self::Explosion(explosion) => explosion.id,
+            Self::MotionLink(link) => link.id,
+        }
+    }
+
+    /// The expressions typed into its numbers, `None` for an item without such numbers.
+    #[must_use]
+    pub const fn expressions(&self) -> Option<&Expressions> {
+        match self {
+            Self::Instance(instance) => Some(&instance.expressions),
+            Self::Joint(joint) => Some(&joint.expressions),
+            Self::Pattern(pattern) => Some(&pattern.expressions),
+            Self::MotionLink(_) | Self::Explosion(_) => None,
         }
     }
 
@@ -128,17 +169,14 @@ impl DraftItem {
         }
     }
 
-    /// Puts an instance, joint or pattern into its list, replacing the item with its id or appended.
-    pub fn splice_into(
-        &self,
-        instances: &mut Vec<Instance>,
-        joints: &mut Vec<Joint>,
-        patterns: &mut Vec<InstancePattern>,
-    ) {
+    /// Puts an instance, joint, motion link or pattern into its list, replacing the item with its id
+    /// or appended.
+    pub fn splice_into(&self, into: &mut Items) {
         match self {
-            Self::Instance(instance) => splice(instances, instance, |i| i.id),
-            Self::Joint(joint) => splice(joints, joint, |j| j.id),
-            Self::Pattern(pattern) => splice(patterns, pattern, |p| p.id),
+            Self::Instance(instance) => splice(&mut into.instances, instance, |i| i.id),
+            Self::Joint(joint) => splice(&mut into.joints, joint, |j| j.id),
+            Self::MotionLink(link) => splice(&mut into.motion_links, link, |l| l.id),
+            Self::Pattern(pattern) => splice(&mut into.patterns, pattern, |p| p.id),
             Self::Explosion(_) => {}
         }
     }
@@ -153,6 +191,7 @@ impl DraftItem {
                 .explosion(explosion.id)
                 .cloned()
                 .map(Self::Explosion),
+            Self::MotionLink(link) => assembly.motion_link(link.id).cloned().map(Self::MotionLink),
         }
     }
 
@@ -179,6 +218,11 @@ impl DraftItem {
             {
                 explosion.apply_change(change);
             }
+            (Self::MotionLink(link), AssemblyTransaction::EditMotionLink { id, change })
+                if id == link.id =>
+            {
+                link.apply_change(change);
+            }
             _ => {}
         }
     }
@@ -189,7 +233,7 @@ impl DraftItem {
             Self::Instance(instance) => (Some(instance), None, None),
             Self::Joint(joint) => (None, Some(joint), None),
             Self::Pattern(pattern) => (None, None, Some(pattern)),
-            Self::Explosion(_) => (None, None, None),
+            Self::MotionLink(_) | Self::Explosion(_) => (None, None, None),
         };
         let placed = instance.into_iter().flat_map(|instance| {
             let numbers = instance.expressions.iter().map(|(_, e)| e);
@@ -210,7 +254,7 @@ impl DraftItem {
             Self::Instance(instance) => instance.sync(parameters),
             Self::Joint(joint) => joint.sync(parameters),
             Self::Pattern(pattern) => pattern.sync(parameters),
-            Self::Explosion(_) => {}
+            Self::MotionLink(_) | Self::Explosion(_) => {}
         }
     }
 
@@ -231,23 +275,32 @@ impl DraftItem {
                 pattern.expressions.replace_name(from, to);
                 pattern.settle();
             }
-            Self::Explosion(_) => {}
+            Self::MotionLink(_) | Self::Explosion(_) => {}
         }
     }
 }
 
 impl AssemblyDraft {
     /// Puts the draft into the lists as the build sees them: appended when new, replacing its item when edited.
-    pub fn splice_into(
-        &self,
-        instances: &mut Vec<Instance>,
-        joints: &mut Vec<Joint>,
-        patterns: &mut Vec<InstancePattern>,
-    ) {
+    pub fn splice_into(&self, into: &mut Items) {
         if !self.draft.preview {
             return;
         }
-        self.draft.item.splice_into(instances, joints, patterns);
+        self.draft.item.splice_into(into);
+    }
+
+    /// The edits of a flexible instance, which move joints inside it, also back to where they are
+    /// stored, empty for any other item.
+    #[must_use]
+    pub fn positions(&self) -> &[AssemblyTransaction] {
+        match (&self.draft.origin, &self.draft.item) {
+            (DraftOrigin::Edit { edits }, DraftItem::Instance(instance))
+                if instance.flexible.is_some() =>
+            {
+                edits
+            }
+            _ => &[],
+        }
     }
 
     /// The transactions that accept this draft into `assembly` as one entry. An exploded view
@@ -267,6 +320,9 @@ impl AssemblyDraft {
             }
             (DraftOrigin::New(()), DraftItem::Pattern(pattern)) => {
                 vec![AssemblyTransaction::AddPattern(pattern.clone())]
+            }
+            (DraftOrigin::New(()), DraftItem::MotionLink(link)) => {
+                vec![AssemblyTransaction::AddMotionLink(link.clone())]
             }
             (DraftOrigin::New(()), DraftItem::Explosion(explosion)) => {
                 vec![AssemblyTransaction::AddExplosion(explosion.clone())]
@@ -367,11 +423,15 @@ pub enum SessionChange {
     UndoDraft,
     /// Reapplies the newest undone batch.
     RedoDraft,
+    /// Reverts the draft to its newest checkpoint and forgets the batch.
+    DropDraftBatch,
     SetDraftPreview(bool),
     /// Shows a notice in the open draft's dialog until the draft closes, `None` removes it.
     NoteDraft(Option<String>),
     CloseDraft,
     ToggleHidden(Uuid),
+    /// Hides what these instances down from the assembly place inside a placed one, or shows it.
+    ToggleHiddenInside(Vec<Uuid>),
     /// Shows the items a part drag changes as dragged, empty when the drag ends.
     Drag(Vec<DraftItem>),
     /// Shows the joints an animation plays at these values, empty when it stops.
@@ -417,6 +477,11 @@ impl DataSection for AssemblySession {
                     draft.draft.redo();
                 }
             }
+            SessionChange::DropDraftBatch => {
+                if let Some(draft) = &mut self.draft {
+                    draft.draft.drop_batch();
+                }
+            }
             SessionChange::SetDraftPreview(preview) => {
                 if let Some(draft) = &mut self.draft {
                     draft.draft.preview = preview;
@@ -430,6 +495,11 @@ impl DataSection for AssemblySession {
             SessionChange::ToggleHidden(id) => {
                 if !self.hidden.remove(&id) {
                     self.hidden.insert(id);
+                }
+            }
+            SessionChange::ToggleHiddenInside(path) => {
+                if !self.hidden_inside.remove(&path) {
+                    self.hidden_inside.insert(path);
                 }
             }
             SessionChange::Drag(items) => self.drag = items,
@@ -459,10 +529,13 @@ impl DataSection for AssemblySession {
             SessionChange::CheckpointDraft => "Checkpoint dialog",
             SessionChange::UndoDraft => "Undo in dialog",
             SessionChange::RedoDraft => "Redo in dialog",
+            SessionChange::DropDraftBatch => "Put back in dialog",
             SessionChange::SetDraftPreview(_) => "Toggle preview",
             SessionChange::NoteDraft(_) => "Note in dialog",
             SessionChange::CloseDraft => "Close dialog",
-            SessionChange::ToggleHidden(_) => "Toggle part visibility",
+            SessionChange::ToggleHidden(_) | SessionChange::ToggleHiddenInside(_) => {
+                "Toggle part visibility"
+            }
             SessionChange::Drag(_) => "Drag part",
             SessionChange::Animate(_) => "Animate joints",
             SessionChange::Explode(_) => "Show exploded view",

@@ -1,6 +1,5 @@
 //! The materials of the placed parts, which their own documents set (`docs/specs/materials.md`).
 
-use crate::dialogs::UNITS;
 use crate::{AssemblyWorkspace, ViewCx};
 use materials::{DensityUnit, Resolved};
 use modeling_module::persistent_data::BuiltModel;
@@ -19,16 +18,16 @@ const LISTED: usize = 4;
 /// The bodies of an instance in the order of the solids of its shape.
 type Bodies = Arc<[Option<Arc<Resolved>>]>;
 
-/// The materials of the instances, worked out anew once the project or the shown model changed.
+/// The materials of what the shown assembly places, each by the instances down to it, worked out anew once the project or the shown model changed.
 #[derive(Debug, Default)]
 pub struct PlacedMaterials {
     view: Weak<ProjectView>,
     model: Weak<BuiltModel>,
-    instances: HashMap<Uuid, Bodies>,
+    placed: HashMap<Vec<Uuid>, Bodies>,
 }
 
 impl AssemblyWorkspace {
-    fn placed_materials(&self, cx: &ViewCx<'_>, instance: Uuid) -> Option<Bodies> {
+    fn placed_materials(&self, cx: &ViewCx<'_>, path: &[Uuid]) -> Option<Bodies> {
         let model = Self::shown_model(cx)?;
         let mut held = self.placed_materials.borrow_mut();
         if !held.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -37,28 +36,29 @@ impl AssemblyWorkspace {
             *held = PlacedMaterials {
                 view: Arc::downgrade(cx.view),
                 model: Arc::downgrade(&model),
-                instances: HashMap::new(),
+                placed: HashMap::new(),
             };
         }
-        if let Some(bodies) = held.instances.get(&instance) {
+        if let Some(bodies) = held.placed.get(path) {
             return Some(Arc::clone(bodies));
         }
-        let occurrence = model.occurrences.iter().find(|o| o.id == instance)?;
-        let bodies: Bodies = materials::of_occurrence(&**cx.view, occurrence).into();
-        held.instances.insert(instance, Arc::clone(&bodies));
+        let placed = model.placed_at(path)?;
+        let bodies: Bodies = materials::of_occurrence(&**cx.view, placed.occurrence()).into();
+        held.placed.insert(path.to_vec(), Arc::clone(&bodies));
         Some(bodies)
     }
 
-    /// The materials of `instance`, a placement of `source`, and where to set them.
-    pub(crate) fn instance_material_tip(
+    /// The materials of what the instances of `path` place, a placement of `source`, and where to
+    /// set them.
+    pub(crate) fn placed_material_tip(
         &self,
         cx: &ViewCx<'_>,
-        instance: Uuid,
+        path: &[Uuid],
         source: DataId,
     ) -> Option<String> {
-        let bodies = self.placed_materials(cx, instance)?;
+        let bodies = self.placed_materials(cx, path)?;
         let library = materials::library(cx.view, materials::library_id(cx.project));
-        let unit = DensityUnit::for_length(UNITS.length);
+        let unit = DensityUnit::for_length(Self::units(cx).length);
         let mut tips: Vec<String> = Vec::new();
         for body in bodies.iter().flatten() {
             let tip = material_tip(library, body, unit);
@@ -92,7 +92,7 @@ impl AssemblyWorkspace {
         let mut analysis = std::mem::take(&mut self.analysis);
         analysis.sync_densities(|part| {
             let bodies = match part {
-                MeasuredPart::Instance(id) => self.placed_materials(cx, id),
+                MeasuredPart::Placed(path) => self.placed_materials(cx, path),
                 MeasuredPart::Body(_) => None,
             };
             let library = materials::library(cx.view, materials::library_id(cx.project));

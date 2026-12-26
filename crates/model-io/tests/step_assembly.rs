@@ -53,9 +53,17 @@ fn import_as(
     let mut cb = ChangeBuilder::from(&view);
     let file = Path::new(file);
     let root = FolderPath::Root;
-    let id = add_assembly(&view, &mut cb, &root, file, contents, outline)
-        .unwrap()
-        .0;
+    let id = add_assembly(
+        &view,
+        &mut cb,
+        &root,
+        file,
+        contents,
+        outline,
+        modeling_module::expression::LengthUnit::Millimeter,
+    )
+    .unwrap()
+    .0;
     project.apply_changes(cb, &reg).unwrap();
     let view = project.create_view(&reg).unwrap();
     view.open_document(id).unwrap().primary()

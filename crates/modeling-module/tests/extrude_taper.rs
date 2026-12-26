@@ -294,13 +294,7 @@ fn region_at(sketch: &Sketch, probe: Point2D) -> RegionSelection {
         .region_containing(probe)
         .expect("a region lies there")
         .clone();
-    RegionSelection::Regions(vec![RegionRef {
-        boundary: region.key.boundary.clone(),
-        key: region.key,
-        probe,
-        pattern: None,
-        accepted: Vec::new(),
-    }])
+    RegionSelection::Regions(vec![RegionRef::new(region.key, probe)])
 }
 
 /// The volume between z 0 and `height` of a solid whose section at z has the area `area(z)`, a quadratic.

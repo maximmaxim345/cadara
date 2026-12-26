@@ -39,9 +39,22 @@ the saved view in `saved-format.md` section 6.
   and keeping the view direction, when what the view draws reaches under
   the header, the left column, the dialog or the view cube at their
   measured sizes (`view_frame::covers`, `navigation::fit_if_covered`).
-- When the user zoomed since the last automatic framing, it only pans the
-  scene into the free area at that zoom, unless the scene reaches behind
-  the camera or past its far plane.
+- Insert also counts the arrows that move the new part: when one ends under a
+  panel or out of the view, the view pans until the arrows and the scene lie
+  in the free area, zooming out where they don't fit
+  (`FitIfCovered::arrows`).
+- The size is the one the dialog has when the framing happens, also for a
+  sheet that grows to its short height in the frame after it first shows.
+- When the user zoomed since the last automatic framing, it only pans, at
+  that zoom, and only when a panel covers what the step adds or removes or
+  the handle of its number, or they lie out of the view
+  (`navigation::uncover_draft`). It pans the scene into the free area when
+  the scene fits there, else the step with its handle, and of a step too
+  large for the free area, or reaching behind the camera, the handle. A step
+  and a handle that both show leave the view as it is.
+- A dialog that draws no step of its own, like Section or a step without its
+  picks, pans the scene into the free area at the user's zoom, unless the
+  scene reaches behind the camera or past its far plane.
 - A press or wheel scroll drops the framing, a camera turn postpones it
   until the turn ends, and preview rebuilds never frame.
 - Closing the dialog of the first body frames the scene automatically.
@@ -76,24 +89,33 @@ the saved view in `saved-format.md` section 6.
   first result of that opening lands or its check is stopped, beside the
   panel at the size it then has, at once when that result lands in the
   frame the panel opens in. Nothing frames while it says "Checking", later
-  results of the same opening never frame, and it coming back after the
-  Move dialog of a handle drag counts as an opening. Selecting a row brings
-  both of its parts into the free area when one lies under a panel or out
-  of the view (`view_frame::request_moved_fit`, `interference.md`).
+  results of the same opening never frame, and it coming back after a
+  dialog that showed in its place counts as an opening. Selecting a row
+  brings both of its parts into the free area when one lies under a panel
+  or out of the view, and frames the scene when they don't fit there at the
+  user's zoom (`Analysis::bring_pair_into_view`, `interference.md`).
 - A dialog moving between a floating dialog, a bottom sheet and a side
   sheet, and a sheet collapsing, opening, growing or shrinking, frame the
   scene again.
 
 ## A dialog closing
 
-- A dialog that closes (`view_frame::DialogFrame`) pans the scene out from
-  under the panels and the suggestion bar coming back
+- A dialog that closes (`view_frame::DialogFrame`), accepted or cancelled,
+  frames the scene again in the free area it leaves, zooming in too, when
+  the view was framed beside the dialog and still shows what that framing
+  left (`FitIfCovered::closed`,
+  `ModelingViewportState::framed_beside_dialog`). It is a new framing of
+  what the view then draws, in the direction the camera looks, never a
+  camera remembered from before the dialog.
+- After the user panned, zoomed or orbited beside the dialog, and when the
+  dialog opened without moving the view, closing it only pans the scene out
+  from under the panels and the suggestion bar coming back
   (`view_frame::idle_covers`) at the zoom it has, zooming out only when the
   scene is too large for the free area at a zoom framing chose and never in
   (`FitIfCovered::pan_first`).
 - A window moving between the places of a dialog (floating, bottom sheet,
   side sheet) while no dialog shows pans the scene out from under the
-  panels and the suggestion bar the same way.
+  panels and the suggestion bar like the second rule, never zooming in.
 - Leaving a sketch turns back to the view from before it (also for a
   sketch reopened after a relaunch) and frames the scene. While the model
   with the finished sketch still builds, it turns back at once and frames,

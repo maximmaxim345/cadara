@@ -160,6 +160,31 @@ fn a_joint_names_its_part_that_does_not_build() {
 }
 
 #[test]
+fn a_joined_part_without_a_body_says_so_before_its_joint_fails() {
+    let mut placed = placed();
+    placed.tabs.msg("boxselect");
+    placed.tabs.ui_drag(
+        iced::Point::new(330.0, 90.0),
+        iced::Point::new(1270.0, 790.0),
+    );
+    placed.tabs.msg("joint");
+    placed.tabs.msg("accept");
+    placed.tabs.show_tab_of(placed.base);
+    for step in [2, 1, 0] {
+        placed.tabs.msg(&format!("suppress:{step}"));
+    }
+    placed.tabs.show_tab_of(placed.main);
+    let rows = errors(&placed.tabs);
+    let says = "This part has no body. Open it to model one or to bring back a suppressed step.";
+    assert_says(&rows[0], &[says]);
+    assert!(!rows[0].contains("failed"), "{}", rows[0]);
+    assert_says(
+        &rows[1],
+        &["failed: Base has no body, so this joint can't hold it."],
+    );
+}
+
+#[test]
 fn an_inline_part_with_a_suppressed_sketch_says_so_on_its_row() {
     let mut tabs = WorkspaceHarness::assembly();
     let main = tabs.data();
@@ -171,7 +196,7 @@ fn an_inline_part_with_a_suppressed_sketch_says_so_on_its_row() {
             .expect("the assembly is open");
         data.persistent.parts()[0].data
     };
-    assert_says(&errors(&tabs)[0], &["The placed part has no design yet."]);
+    assert_says(&errors(&tabs)[0], &["This part has no body."]);
     tabs.open_tab(inline);
     tabs.msg("add:sketch");
     tabs.msg("plane:xy");

@@ -96,6 +96,8 @@ pub struct Tool<Message> {
     pub inert: bool,
     /// Its place among the tools of its toolbar when they don't all fit: the highest leaves the row first.
     pub place: usize,
+    /// Listed by the tool gallery and the tool search only, with no toolbar button.
+    pub gallery_only: bool,
 }
 
 /// A row only the tool search lists, right after its tool and only running while that can.
@@ -201,6 +203,7 @@ impl<Message> Tool<Message> {
             search_entries: Vec::new(),
             inert: false,
             place: usize::MAX,
+            gallery_only: false,
         }
     }
 
@@ -285,6 +288,12 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
+    pub const fn gallery_only(mut self) -> Self {
+        self.gallery_only = true;
+        self
+    }
+
+    #[must_use]
     pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
         self.search_names = names;
         self
@@ -318,6 +327,7 @@ impl<Message> Tool<Message> {
                 .collect(),
             inert: self.inert,
             place: self.place,
+            gallery_only: self.gallery_only,
         }
     }
 }

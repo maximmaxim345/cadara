@@ -32,7 +32,8 @@
 //!
 //! A [`SourceMesh`] holds triangles in its own frame, with a body per vertex and the triangles
 //! of each face. An [`Occurrence`] draws one source mesh moved by its transform. A part placed
-//! twice in an assembly is one source mesh and two occurrences. A hidden occurrence is not in
+//! twice in an assembly, or in the assemblies it places, is one source mesh and two
+//! occurrences. A hidden occurrence is not in
 //! the scene, and neither is one the kernel could not place.
 //!
 //! A source mesh's positions are the kernel's vertices in the model's own frame, rounded once
@@ -49,10 +50,11 @@
 //!
 //! An occurrence is identified by its [`Occurrence::path`]: the ids of the instances from the
 //! shown document down to it. A Part shows itself as one occurrence with an empty path and
-//! the identity transform. An assembly lists one occurrence per shown instance, its path the
-//! instance's id, which stays the same through rebuilds, moves and other instances being
-//! hidden or removed. An assembly placed inside another is one occurrence today, whose source
-//! mesh holds its parts placed in its own frame.
+//! the identity transform. An assembly lists one occurrence per shown part, also of the
+//! assemblies it places, its path the ids of the instances on the way, which stay the same
+//! through rebuilds, moves and other instances being hidden or removed. The occurrences of one
+//! placed assembly follow one another, and [`Geometry::instances`] gives their run of the world
+//! mesh as one, so a renderer of the world mesh needs no draw call per part inside it.
 //!
 //! # Bodies and materials
 //!
