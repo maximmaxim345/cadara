@@ -290,7 +290,7 @@ fn assembly(f: &mut Fixture) -> (DataId, DataId, DataId) {
 }
 
 /// More than the placements and joints of a few instances take, less than the mesh or shape of a cube.
-const PLACEMENTS: usize = 12_000;
+const PLACEMENTS: usize = 13_000;
 
 #[test]
 fn a_page_sent_only_what_changed_shows_what_a_page_sent_everything_shows() {
