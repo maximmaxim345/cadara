@@ -20,13 +20,13 @@ pub(super) fn value_handle_triangles(
         .tools
         .value_drag
         .as_ref()
-        .map(|drag| (drag.handle, drag.value))
-        .or_else(|| state.tools.value_handle.map(|h| (h, h.value)))
+        .map(|drag| (&drag.handle, drag.value))
+        .or_else(|| state.tools.value_handle.as_ref().map(|h| (h, h.value)))
     else {
         return Vec::new();
     };
     let highlighted = state.tools.value_handle_hover || state.tools.value_drag.is_some();
-    handle_triangles(camera, bounds, state, &handle, value, highlighted)
+    handle_triangles(camera, bounds, state, handle, value, highlighted)
 }
 
 /// Triangles of the handles of the open pattern or Explode dialog at the dialog's values,
@@ -99,7 +99,7 @@ fn handle_triangles(
                     color,
                 );
             }
-            HandleShape::Knob { .. } | HandleShape::Steps { .. } => {
+            HandleShape::Knob { .. } | HandleShape::Steps { .. } | HandleShape::Path(_) => {
                 if let &[start, base, tip] = line.as_slice() {
                     shapes.arrow(
                         [start, base],

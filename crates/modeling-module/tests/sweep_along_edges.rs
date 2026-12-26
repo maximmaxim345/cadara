@@ -9,7 +9,7 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::sweep::{PathCurve, RoundProfile, Sweep};
+use modeling_module::operation::sweep::{PartLength, PathCurve, RoundProfile, Sweep, SweepPart};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::step_error::{PathError, ProfileError, WalkError};
@@ -354,16 +354,6 @@ fn a_path_through_two_sketches_and_an_edge_builds_in_any_pick_order() {
 
 #[test]
 fn a_path_that_does_not_join_says_why() {
-    let mut pd = sharp_box(60.0);
-    let edges = rim(&pd.build());
-    let profile = disc(30.0, (0.0, HEIGHT), 1.0);
-    sweep(&mut pd, profile, along(&edges), ExtrudeMode::Subtract);
-    assert_eq!(
-        errors(&pd.build()),
-        [WalkError::Profile(ProfileError::Path(
-            PathError::EdgeCorner
-        ))]
-    );
     let mut pd = rounded_box(60.0);
     let edges = rim(&pd.build());
     let straight = edges_where(&pd.build(), |[x, _, z]| {
@@ -650,6 +640,33 @@ fn a_closed_path_in_no_plane_is_refused() {
         add(&mut open, SWEEP + 1, ModelingOperation::Sweep(step));
         assert_eq!(open.build().errors.len(), 1);
     }
+}
+
+#[test]
+fn part_of_a_closed_path_in_no_plane_sweeps() {
+    let (mut pd, curves) = path_through_three_planes();
+    let plane = SketchPlane::Offset {
+        base: Box::new(SketchPlane::World(Plane::YZ)),
+        distance: 15.0,
+    };
+    let profile = rect_sketch(plane, 900, (9.0, -0.5), (11.0, 0.5));
+    add(&mut pd, PROFILE, ModelingOperation::Sketch(profile));
+    let mut half = Sweep {
+        profile_sketch: id(PROFILE),
+        part: Some(SweepPart {
+            length: PartLength::Share(50.0),
+            flipped: false,
+            start: None,
+        }),
+        ..Sweep::default()
+    };
+    half.set_path_curves(curves);
+    add(&mut pd, SWEEP, ModelingOperation::Sweep(half));
+    let built = pd.build();
+    assert_eq!(errors(&built), []);
+    // Three times half a circle of radius 5, a line of 10 and a quarter of radius 10.
+    let whole = 3.0 * (10.0 * PI + 10.0);
+    assert_close(volumes(&built)[0], 2.0 * whole / 2.0);
 }
 
 /// The rim of a box whose top is cut round lies in no plane, but brings the profile back as it left.

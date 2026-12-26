@@ -147,10 +147,13 @@ fn resolve_input(
         .map_err(|error| InputError::Expression { label, error })?;
     match (input, operation) {
         (Input::Number(number), operation) => {
-            if !number.accepts(value) {
+            let loose = *number == Number::Play
+                && matches!(operation, ModelingOperation::Thread(_))
+                && number.refusal(operation, value).is_some();
+            if loose || !number.accepts(value) {
                 return Err(InputError::OutOfRange {
                     label,
-                    hint: number.hint(),
+                    hint: number.hint_in(operation),
                 });
             }
             number.set(operation, value);

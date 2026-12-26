@@ -29,6 +29,7 @@ fn create(name: char, before: Option<char>, folder: Option<char>) -> T {
         operation: ModelingOperation::Hole(Hole::default()),
         part_number: None,
         folder: folder.map(id),
+        joins_touching: true,
     })
 }
 

@@ -1,19 +1,30 @@
 use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
+use assembly_module::build::BuiltAssembly;
+use assembly_module::joint::{Joint, Snap};
 use assembly_module::AssemblyModule;
 use model_cache::{Copies, Halt, ModelCache, Remote, Replica, Soon};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, RegionSelection};
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::loft::{Loft, LoftChange};
+use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::snap::SnapGeometry;
 use modeling_module::step_error::WalkError;
+use modeling_module::topo::name::TopoRef;
 use modeling_module::ModelingModule;
 use modeling_module::VIEW_DEFLECTION;
-use occara::shape::Shape;
+use occara::geom::Point;
+use occara::shape::{Shape, Vertex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use uuid::Uuid;
 
 mod common;
 use common::{walked, Fixture};
@@ -916,4 +927,120 @@ fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_aft
     assert_eq!(second_height(&cache, &f), (1.0, false));
     assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
     assert_eq!(second_height(&cache, &f), (4.0, true));
+}
+
+/// Draws a rectangle, a triangle, a rectangle and a hexagon 15 mm above each other in `part` and
+/// lofts them. They differ in their number of corners, so the sides of the loft are numbered.
+fn numbered_loft(f: &mut Fixture, part: project::DataId) {
+    let sections: [&[(f64, f64)]; 4] = [
+        &[(-10.0, -8.0), (10.0, -8.0), (10.0, 8.0), (-10.0, 8.0)],
+        &[(9.55, 2.96), (-7.34, 6.8), (-2.22, -9.75)],
+        &[(-5.0, -7.0), (5.0, -7.0), (5.0, 7.0), (-5.0, 7.0)],
+        &[
+            (8.955, 0.898),
+            (3.699, 8.205),
+            (-5.256, 7.306),
+            (-8.955, -0.898),
+            (-3.699, -8.205),
+            (5.256, -7.306),
+        ],
+    ];
+    for (i, corners) in (1u128..).zip(sections) {
+        let (ids, count) = (i * 1000, corners.len() as u128);
+        let point = |(k, (x, y)): (u128, &(f64, f64))| {
+            let pos = Point2D::new(*x, *y);
+            (Uuid::from_u128(ids + k), SketchPoint { pos, fixed: false })
+        };
+        let line = |k| {
+            let start = Uuid::from_u128(ids + k);
+            let end = Uuid::from_u128(ids + (k + 1) % count);
+            (
+                Uuid::from_u128(ids + 10 + k),
+                SketchEntity::Line { start, end },
+            )
+        };
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY).with_offset(15.0 * (i - 1) as f64),
+            points: (0..).zip(corners).map(point).collect(),
+            entities: (0..count).map(line).collect(),
+            ..Sketch::default()
+        };
+        f.step(part, i, ModelingOperation::Sketch(sketch));
+    }
+    let loft = Loft {
+        sections: [1, 2, 3, 4].map(Uuid::from_u128).to_vec(),
+        ..Loft::new()
+    };
+    f.step(part, LOFT, ModelingOperation::Loft(loft));
+}
+
+const LOFT: u128 = 10;
+
+/// A corner on the front of the bottom, along the seam that rises from it, and a side next to the
+/// seam. Only the number of the seam tells it from others, and another order gives it to another.
+fn on_a_seam(model: &BuiltModel) -> (SnapGeometry, TopoRef) {
+    let corner = Shape::from_vertex(&Vertex::from_point(&Point::new(-5.714, -8.0, 0.0)));
+    let near = |sub: &Shape| sub.distance(&corner).is_some_and(|d| d.value < 0.01);
+    let named = |sub: Shape| model.names.reference(&sub, &model.shape).unwrap();
+    let rises = |named: &TopoRef| named.fingerprint.centroid[2] > 1.0;
+    let mut vertices = model.shape.vertices().map(|v| Shape::from_vertex(&v));
+    let vertex = Box::new(named(vertices.find(near).unwrap()));
+    let edges = model.shape.edges().map(|e| Shape::from_edge(&e));
+    let edge = edges.filter(near).map(named).find(rises).unwrap();
+    let faces = model.shape.faces().map(|f| Shape::from_face(&f));
+    let side = faces.filter(near).map(named).find(rises).unwrap();
+    (SnapGeometry::Vertex { vertex, edge }, side)
+}
+
+#[test]
+fn a_loft_a_replica_rebuilt_in_another_order_warns_on_the_page_and_in_its_assembly() {
+    let mut f = Fixture::new();
+    let part = f.document::<ModelingModule>().1;
+    numbered_loft(&mut f, part);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let (at, side) = on_a_seam(cache.shown_ready(&f.view(), part).unwrap().model());
+    let picks: Vec<TopoRef> = at.references().into_iter().cloned().collect();
+    let table = f.assembly();
+    f.place(table, 1, part, 0.0);
+    f.place(table, 2, part, 100.0);
+    let snap = |instance, at, on| Some(Box::new(Snap::new(Uuid::from_u128(instance), at, on)));
+    let joint = Joint {
+        id: Uuid::from_u128(3),
+        first: snap(1, at, Some(side)),
+        second: snap(2, SnapGeometry::Origin { axis: WorldAxis::Z }, None),
+        ..Joint::default()
+    };
+    f.change(table, AssemblyTransaction::AddJoint(joint));
+    let warned = |f: &Fixture| {
+        let shown = cache.shown_ready(&f.view(), table).unwrap();
+        let built = shown.output::<BuiltAssembly>().unwrap();
+        assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+        built.joint_warnings.clone()
+    };
+    let doubted = |f: &Fixture| {
+        let shown = cache.shown_ready(&f.view(), part).unwrap();
+        let names = &shown.model().names;
+        picks.iter().any(|pick| names.found_by_fingerprint(pick))
+    };
+    let _ = (doubted(&f), warned(&f));
+    serve(&f, &wire, &mut replica, &cache);
+    assert_eq!((doubted(&f), warned(&f)), (false, vec![]));
+
+    let moved = [1, 3, 2, 4].map(Uuid::from_u128).to_vec();
+    f.part_change(
+        part,
+        ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(LOFT),
+            change: ModelingChange::Loft(LoftChange::SetSections(moved)),
+        },
+    );
+    let _ = (doubted(&f), warned(&f));
+    assert!(serve(&f, &wire, &mut replica, &cache) > 0);
+
+    assert!(!cache.building(part) && !cache.building(table));
+    assert_eq!(
+        (doubted(&f), warned(&f)),
+        (true, vec![(Uuid::from_u128(3), 0)])
+    );
 }

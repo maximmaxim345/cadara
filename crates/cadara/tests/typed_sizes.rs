@@ -96,10 +96,10 @@ fn the_offset_box_opened_and_left_keeps_the_offset() {
                 assembly.msg(&format!("units:{unit}"));
                 assembly.msg("editjoint:0");
                 assembly.ui_msg("offsetbox");
-                assert!(assembly.ui_field("joint-offset-box").is_some());
+                assert!(assembly.ui_field("value-box").is_some());
                 assembly.ui_type(typed);
                 assembly.ui_key(key);
-                assert!(assembly.ui_field("joint-offset-box").is_none());
+                assert!(assembly.ui_field("value-box").is_none());
                 assembly.msg("accept");
                 let offset = saved(&assembly).joints()[0].offset[2];
                 assert!((offset - size).abs() < 1e-9, "{offset} {unit} {key}");

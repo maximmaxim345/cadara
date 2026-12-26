@@ -1,0 +1,211 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "1d7fd76e-da86-42e8-8aa1-a76ed4ea63cc",
+      "name": "Nut 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -9.0,
+            -9.0,
+            0.0,
+            9.0,
+            9.0,
+            8.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 2138.039861556275,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -9.0,
+            -9.0,
+            -1.0000000007444787e-7,
+            9.0,
+            9.0,
+            8.0000001
+          ],
+          "edges": 82,
+          "error": null,
+          "faces": 33,
+          "name": "Thread 1",
+          "solids": 1,
+          "vertices": 51,
+          "volume": 2024.9229696346752,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "9ccbfdbe-cffe-41ee-8d18-7ccecb7f86e5",
+      "name": "Rod 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -6.5,
+            -6.5,
+            0.0,
+            6.5,
+            6.5,
+            30.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 3981.968688425063,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -6.5,
+            -6.5,
+            -1.00000000085815e-7,
+            6.5,
+            6.5,
+            30.0
+          ],
+          "edges": 79,
+          "error": null,
+          "faces": 32,
+          "name": "Thread 1",
+          "solids": 1,
+          "vertices": 49,
+          "volume": 3680.8272448847683,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "9509ffa9-2553-4952-8e19-644175795709",
+      "name": "Screw 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.0,
+            -5.0,
+            0.0,
+            5.0,
+            5.0,
+            24.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 1884.9555921538758,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.0,
+            -5.0,
+            0.0,
+            5.0,
+            5.0,
+            24.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 1884.9555921538758,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -8.0,
+            -8.0,
+            0.0,
+            8.0,
+            8.0,
+            24.0
+          ],
+          "edges": 6,
+          "error": null,
+          "faces": 5,
+          "name": "Extrude 2",
+          "solids": 1,
+          "vertices": 4,
+          "volume": 2620.0882730938874,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -8.0,
+            -8.0,
+            0.0,
+            8.0,
+            8.0,
+            24.0000001
+          ],
+          "edges": 144,
+          "error": null,
+          "faces": 59,
+          "name": "Thread 1",
+          "solids": 1,
+          "vertices": 88,
+          "volume": 2300.0312956849725,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

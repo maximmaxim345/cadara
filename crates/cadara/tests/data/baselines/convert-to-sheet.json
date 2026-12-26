@@ -1,0 +1,137 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "a920a77d-5e05-44b9-a5df-a2599e3ee9bd",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            60.0,
+            40.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 240000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            60.0,
+            40.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 11,
+          "name": "Shell 1",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 35712.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            60.0,
+            40.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 11,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 35712.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            60.0,
+            40.0
+          ],
+          "edges": 42,
+          "error": null,
+          "faces": 15,
+          "name": "Extrude 2",
+          "solids": 1,
+          "vertices": 28,
+          "volume": 35152.000000000015,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            60.0,
+            40.0
+          ],
+          "edges": 126,
+          "error": null,
+          "faces": 46,
+          "name": "Convert to sheet 1",
+          "solids": 1,
+          "vertices": 80,
+          "volume": 33437.80749059793,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -10.0,
+            0.0,
+            0.0,
+            100.0,
+            60.0,
+            43.5
+          ],
+          "edges": 138,
+          "error": null,
+          "faces": 50,
+          "name": "Flange 1",
+          "solids": 1,
+          "vertices": 88,
+          "volume": 34812.05604314766,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

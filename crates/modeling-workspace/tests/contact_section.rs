@@ -70,6 +70,7 @@ fn part() -> Arc<RichMesh> {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

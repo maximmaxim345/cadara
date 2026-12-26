@@ -32,6 +32,7 @@ fn add(pd: &mut PersistentData, n: u128, operation: ModelingOperation) {
         name: format!("Step {n}"),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }
@@ -95,6 +96,7 @@ fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
 
 fn pick(name: &TopoName, fingerprint: Fingerprint) -> SelectedPick {
     SelectedPick {
+        thread: None,
         name: name.clone(),
         kind: name.kind,
         fingerprint,
@@ -330,6 +332,7 @@ fn every_pick_taken_before_twins_shows_on_its_own_subshape() {
             {
                 checked += 1;
                 let picked = SelectedPick {
+                    thread: None,
                     adjacency: t.reference.adjacency.clone(),
                     ..pick(&t.reference.name, t.reference.fingerprint)
                 };

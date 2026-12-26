@@ -16,6 +16,7 @@ use crate::model_names::ModelNames;
 use crate::number::Number;
 use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
+use crate::operation::sweep::PathEnd;
 use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
@@ -97,6 +98,11 @@ impl Writer {
             shape: placing.not().then(|| self.shape(&model.shape)),
             occurrences,
             names,
+            lofts: if placing {
+                BTreeSet::new()
+            } else {
+                model.names.lofts().clone()
+            },
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
@@ -129,10 +135,11 @@ impl Writer {
             preview: model.preview.as_ref().map(|preview| Preview {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
                 align_from: preview.align_from,
                 thread: preview.thread,
+                path_start: preview.path_start,
             }),
         };
         self.models.push(written);
@@ -311,7 +318,12 @@ impl Reader {
             })
             .collect::<Option<Vec<_>>>()?;
         let (shape_of_all, names) = match model.shape {
-            Some(index) => (shape(index)?, NameRegistry::from_entries(names).into()),
+            Some(index) => {
+                let pieces = model.origins.split_pieces().clone();
+                let names =
+                    NameRegistry::from_entries(names, model.lofts).with_split_pieces(pieces);
+                (shape(index)?, names.into())
+            }
             None => placed(&occurrences)?,
         };
         let read_bodies = |bodies: Vec<WrittenBody>| {
@@ -349,6 +361,7 @@ impl Reader {
                 number_handles: preview.number_handles,
                 align_from: preview.align_from,
                 thread: preview.thread,
+                path_start: preview.path_start,
             }),
             None => None,
         };
@@ -425,6 +438,7 @@ struct Model {
     shape: Option<usize>,
     occurrences: Vec<PlacedSource>,
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
+    lofts: BTreeSet<Uuid>,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
@@ -582,6 +596,7 @@ struct Preview {
     number_handles: Vec<(Number, HandleAnchor)>,
     align_from: Option<[f64; 3]>,
     thread: Option<WallThread>,
+    path_start: Option<PathEnd>,
 }
 
 /// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.

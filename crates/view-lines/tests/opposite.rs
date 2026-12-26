@@ -13,6 +13,7 @@ mod common;
 
 use common::baselines;
 use common::differences::{missing, Line};
+use occara::geom::{Direction as Axis, Point, Transformation};
 use occara::shape::Shape;
 use view_lines::{view_lines, Direction, Solid};
 
@@ -20,6 +21,10 @@ use view_lines::{view_lines, Direction, Solid};
 const WITHIN: f64 = 0.1;
 /// How much their lengths in all may differ, as a part of the whole and in millimeters.
 const LENGTH: (f64, f64) = (0.03, 15.0);
+
+/// How far a line may go back over itself. An outline ends up to two thousandths of a millimeter past
+/// the place it turns at, since places closer than one count as one and the line leaves out as much.
+const BACK: f64 = 2e-3;
 
 /// The lines of `solids` from `from`, mirrored as the opposite view has them when `turned`.
 fn lines(solids: &[Solid], from: Direction, turned: bool) -> Vec<Line> {
@@ -58,7 +63,7 @@ fn turns_back(line: &Line) -> bool {
         .collect();
     steps.windows(2).any(|pair| {
         let [(a, l), (b, m)] = [pair[0], pair[1]];
-        a[0] * b[0] + a[1] * b[1] < -0.9 * l * m
+        l.min(m) > BACK && a[0] * b[0] + a[1] * b[1] < -0.9 * l * m
     })
 }
 
@@ -100,4 +105,21 @@ fn opposite_views_of_the_projects_draw_the_same_lines() {
         }
     }
     assert!(off.is_empty(), "{off:#?}");
+}
+
+/// Two parts of an outline can overlap a little where they join. Seen at these angles, a line went back up to 0.008 mm there.
+#[test]
+fn parts_of_an_outline_that_overlap_join_without_a_step_back() {
+    let (_, coil) = baselines::models("coil").remove(0);
+    for (degrees, from) in [
+        (54.75, Direction::Back),
+        (58.0, Direction::Right),
+        (62.5, Direction::Back),
+    ] {
+        let around = Point::origin().axis_with(&Axis::z());
+        let turn = Transformation::rotation(&around, f64::to_radians(degrees));
+        let turned = coil.transform_op(&turn).shape().unwrap();
+        let lines = lines(&Solid::read_all(&turned).unwrap(), from, false);
+        assert!(!lines.iter().any(turns_back), "{degrees} {from:?}");
+    }
 }

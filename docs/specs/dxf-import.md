@@ -60,6 +60,9 @@ sketch gets slow to edit above that.
 - Lines, arcs and circles as they are, polylines as their single lines and
   arcs. They are plain sketch geometry without constraints and without a link
   to the file.
+- A drawing comes in at its real size and keeps it. The first dimension of a
+  sketch scales the whole sketch (`sketch.md` section 4), but not once a drawing
+  was imported: it then moves only what it measures.
 - Ends within 0.01 mm of each other share one point, so outlines close as if
   drawn in CADara. An arc whose end moves by that keeps its radius as nearly as
   it can, and one of nearly a whole turn keeps its own ends. Circles and arcs
@@ -81,14 +84,29 @@ sketch gets slow to edit above that.
   A block on a layer that is off takes only its parts on layer `0` along.
 - What is on a paper sheet or marked invisible is left out without a word.
 
+## How long the sketch keeps its size
+
+The sketch keeps a mark for this, not a list of the imported curves:
+
+- It covers the whole sketch, so curves drawn before the import, at whatever
+  size the screen gave, no longer scale either.
+- Undo of the import and Cancel take the mark along, Redo brings it back.
+- Moving, trimming, mirroring or copying curves leaves it. Deleting the imported
+  curves leaves it too while anything else is in the sketch, since what was
+  drawn beside the drawing has its scale.
+- It goes when the last curve and point of the sketch is deleted.
+
+Sketches saved without the mark scale as before.
+
 ## What is refused
 
 A DWG file and a binary DXF file say to save a text DXF file instead. A file
 that breaks off or has something else than a number where one belongs says so,
-with the line. Refused are also a file above 64 MB, a drawing with more than
-100,000 curves, blocks more than 32 deep in one another, and a file with more
-than 10,000 layers or 1,000,000 objects and corners, those in blocks it never
-inserts counted. So reading takes a few hundred megabytes of memory at most.
+with the line. That message ends when a drawing opens after it. Refused are also
+a file above 64 MB, a drawing with more than 100,000 curves, blocks more than 32
+deep in one another, and a file with more than 10,000 layers or 1,000,000
+objects and corners, those in blocks it never inserts counted. So reading takes
+a few hundred megabytes of memory at most.
 
 ## Limits
 

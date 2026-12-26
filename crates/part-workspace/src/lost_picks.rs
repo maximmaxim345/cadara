@@ -10,11 +10,12 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::Draft;
 use modeling_module::step_error::{
-    ChamferError, CombineError, DeleteFaceError, DraftFacesError, FilletError, HoleError, ListPick,
-    LostPick, OffsetFaceError, PatternError, ProfileError, ShellError, ThickenError, WalkError,
+    ChamferError, CombineError, ConvertError, DeleteFaceError, DraftFacesError, FilletError,
+    FlangeError, HoleError, ListPick, LostPick, MoveFaceError, OffsetFaceError, PatternError,
+    ProfileError, ScaleError, ShellError, SplitError, ThickenError, ThreadError, WalkError,
 };
 use modeling_module::topo::name::TopoRef;
-use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
+use modeling_workspace::viewport::state::{ModelingViewportState, PointPick, SelectedPick};
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Read;
@@ -115,6 +116,8 @@ const fn faces_mut(operation: &mut ModelingOperation) -> Option<&mut Vec<TopoRef
         ModelingOperation::DeleteFace(d) => Some(&mut d.faces),
         ModelingOperation::OffsetFace(o) => Some(&mut o.faces),
         ModelingOperation::Thicken(t) => Some(&mut t.faces),
+        ModelingOperation::MoveFace(m) => Some(&mut m.faces),
+        ModelingOperation::Thread(t) => Some(&mut t.faces),
         _ => None,
     }
 }
@@ -142,6 +145,12 @@ impl PickField {
                 | WalkError::DeleteFace(DeleteFaceError::MissingFace)
                 | WalkError::OffsetFace(OffsetFaceError::MissingFace)
                 | WalkError::Thicken(ThickenError::MissingFace)
+                | WalkError::MoveFace(MoveFaceError::MissingFace)
+                | WalkError::Thread(ThreadError::MissingFace)
+                | WalkError::Flange(FlangeError::MissingEdge)
+                | WalkError::ConvertToSheet(ConvertError::MissingEdge)
+                | WalkError::Split(SplitError::MissingBody)
+                | WalkError::Scale(ScaleError::MissingBody)
                 | WalkError::Pattern(
                     PatternError::MissingSource
                         | PatternError::DeletedSource
@@ -184,10 +193,14 @@ impl PickField {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.iter().map(subshape).collect()
             }
+            (Self::Edges, ModelingOperation::Flange(f)) => f.edges.iter().map(subshape).collect(),
+            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
+                c.bends.iter().map(subshape).collect()
+            }
             (Self::SetEdges(set), ModelingOperation::Fillet(f)) => f
                 .set(set)
                 .map_or_default(|set| set.edges.iter().map(subshape).collect()),
-            (Self::OpenFaces, operation) => faces_mut(&mut operation.clone())
+            (Self::Faces, operation) => faces_mut(&mut operation.clone())
                 .map_or_default(|faces| faces.iter().map(subshape).collect()),
             (Self::Features, ModelingOperation::Pattern(p)) => steps(p.source_steps()),
             (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
@@ -196,6 +209,12 @@ impl PickField {
                 }
                 PatternSource::Features(_) => Vec::new(),
             },
+            (Self::Bodies, ModelingOperation::Split(s)) => {
+                s.bodies.iter().cloned().map(ListPick::Body).collect()
+            }
+            (Self::Bodies, ModelingOperation::Scale(s)) => {
+                s.bodies.iter().cloned().map(ListPick::Body).collect()
+            }
             (Self::Tools, ModelingOperation::Combine(c)) => {
                 c.tools.iter().cloned().map(ListPick::Body).collect()
             }
@@ -245,12 +264,14 @@ impl PickField {
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 c.target = ChamferTarget::Edges(subshapes(picks));
             }
+            (Self::Edges, ModelingOperation::Flange(f)) => f.edges = subshapes(picks),
+            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends = subshapes(picks),
             (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
                 if let Some(set) = f.more_sets.iter_mut().find(|set| set.id == id) {
                     set.edges = subshapes(picks);
                 }
             }
-            (Self::OpenFaces, operation) => {
+            (Self::Faces, operation) => {
                 if let Some(faces) = faces_mut(operation) {
                     *faces = subshapes(picks);
                 }
@@ -263,6 +284,8 @@ impl PickField {
                     *held = bodies(picks);
                 }
             }
+            (Self::Bodies, ModelingOperation::Split(s)) => s.bodies = bodies(picks),
+            (Self::Bodies, ModelingOperation::Scale(s)) => s.bodies = bodies(picks),
             (Self::Tools, ModelingOperation::Combine(c)) => c.tools = bodies(picks),
             (Self::Path, ModelingOperation::Sweep(s)) if s.along.is_empty() => s.path = ids(picks),
             (Self::Path, ModelingOperation::Sweep(s)) => {
@@ -276,7 +299,10 @@ impl PickField {
                 }
             }
             (Self::Centerline, ModelingOperation::Loft(l)) => l.centerline.curves = ids(picks),
-            (Self::Sections, ModelingOperation::Loft(l)) => l.sections = ids(picks),
+            (Self::Sections, ModelingOperation::Loft(l)) => {
+                l.sections = ids(picks);
+                l.points.retain(|p| l.sections.contains(&p.sketch));
+            }
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 if let Some(points) = &mut h.points {
                     points.points = ids(picks);
@@ -295,7 +321,7 @@ impl PickField {
             (
                 Self::Edges
                 | Self::SetEdges(_)
-                | Self::OpenFaces
+                | Self::Faces
                 | Self::Features
                 | Self::Bodies
                 | Self::Tools
@@ -391,13 +417,16 @@ impl PickField {
             Self::Path | Self::GuideRail | Self::Centerline | Self::Curve => "a curve",
             Self::Sections => "a sketch",
             Self::Centers | Self::Points | Self::Point => "a point",
+            Self::Center => "a flat face, a round edge or a point",
+            Self::Vertex => "a vertex",
             Self::Bodies | Self::MoveBody | Self::Target | Self::Tools => "a body",
             Self::Profiles => match operation {
                 ModelingOperation::Extrude(e) if !e.faces.is_empty() => "a face",
                 _ => "a region",
             },
-            Self::Center => "a face, round edge or sketch point",
-            Self::OpenFaces
+            Self::Faces
+            | Self::Face
+            | Self::Splitter
             | Self::EndFace
             | Self::Plane
             | Self::SecondPlane
@@ -421,6 +450,9 @@ fn unshow(state: &mut ModelingViewportState, gone: impl Fn(&ListPick) -> bool) {
         .picked_curves
         .retain(|(_, curve)| !gone(&ListPick::SketchItem(*curve)));
     // A Loft holds a section as its sketch.
+    state.view.picked_points.retain(
+        |pick| !matches!(pick, PointPick::Sketch { sketch, .. } if gone(&ListPick::Step(*sketch))),
+    );
     state
         .view
         .picked_regions
