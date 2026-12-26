@@ -1690,6 +1690,30 @@
                         "length": "Centimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": "SecondCount"
+                    },
+                    {
+                      "text": "0dd5302d4184212456871877a2923b8e1e5f1f16cb62bdd489e71e7358f5d96b",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Millimeter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "SecondSpacing"
+                    },
+                    {
+                      "text": "319e0647bd8f7b1b8d39acc158c5a3dd5e0b9645575389b11d4018df5360cf2b",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Centimeter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
