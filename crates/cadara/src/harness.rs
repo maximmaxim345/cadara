@@ -4062,7 +4062,7 @@ impl ShellHarness {
         let Some(search) = &self.app.tool_search else {
             return Vec::new();
         };
-        let rows = self.app.found(&search.text).into_iter().enumerate();
+        let rows = self.app.rows(search).into_iter().enumerate();
         rows.map(|(row, found)| {
             let highlighted = row == search.highlight;
             match found {
@@ -4862,6 +4862,16 @@ impl ShellHarness {
 
     /// Whether the header search has the focus.
     pub fn focused_search(&mut self) -> bool {
+        self.focused(crate::search::SEARCH_ID)
+    }
+
+    /// Whether the field of the tool search has the focus.
+    pub fn focused_tool_search(&mut self) -> bool {
+        self.focused(crate::tool_search::FIELD_ID)
+    }
+
+    /// Whether the widget `id` has the focus.
+    fn focused(&mut self, id: &'static str) -> bool {
         struct Focused(Option<iced::widget::Id>);
         impl iced::advanced::widget::Operation for Focused {
             fn traverse(
@@ -4884,7 +4894,7 @@ impl ShellHarness {
         }
         let mut focused = Focused(None);
         self.with_page(|ui, renderer, _| ui.operate(renderer, &mut focused));
-        focused.0 == Some(iced::widget::Id::new(crate::search::SEARCH_ID))
+        focused.0 == Some(iced::widget::Id::new(id))
     }
 
     /// The document whose picture the card of the project `name` shows, `None` while it shows the

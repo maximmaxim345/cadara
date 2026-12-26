@@ -110,23 +110,26 @@ fn a_sketch_a_step_uses_offers_no_second_extrude() {
 #[test]
 fn a_part_with_nothing_selected_says_how_to_go_on() {
     let mut part = WorkspaceHarness::part();
-    assert_eq!(tiles(&part), ["Sketch"]);
+    assert_eq!(tiles(&part), ["Sketch", "How do I..."]);
 
     let mut drawn = sketching();
     rectangle(&mut drawn);
     drawn.msg("accept");
     drawn.msg("escape");
-    assert_eq!(tiles(&drawn), ["Sketch", "Extrude", "Revolve"]);
+    assert_eq!(
+        tiles(&drawn),
+        ["Sketch", "Extrude", "Revolve", "How do I..."]
+    );
     assert!(bar(&drawn).contains("detail=None"), "there is no face yet");
 
     part = extruded();
-    assert_eq!(tiles(&part), ["Sketch", "Export", "Measure"]);
+    assert_eq!(tiles(&part), ["Sketch", "How do I...", "Export", "Measure"]);
     let line = bar(&part);
     assert!(
         line.contains("Nothing selected") && line.contains("a face or an edge"),
         "{line}"
     );
-    part.msg("suggest:2");
+    part.msg("suggest:3");
     assert!(part.ui_text("STEP").is_some(), "Export is open");
 }
 

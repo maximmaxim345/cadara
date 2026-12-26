@@ -147,6 +147,8 @@ pub enum Suggest {
     Repair(Uuid),
     /// Measures the selected faces and edges.
     Measure,
+    /// Lists what the user may want to make, with how it is done.
+    ShowGoals,
     /// Ends the armed tool the way Esc does.
     Done,
     /// A new datum plane on an origin plane or a datum.
@@ -530,16 +532,24 @@ impl PartWorkspace {
     /// The name and candidates while nothing at all is selected: what the part can take next.
     fn idle_part(cx: &ViewCx<'_>) -> (String, Vec<Candidate>) {
         let mut candidates = vec![Candidate::Start(StepKind::Sketch, "Sketch")];
+        let goals = Candidate::Action(
+            "How do I...".into(),
+            Icon::Book,
+            Message::Suggest(Suggest::ShowGoals),
+        );
         if Self::steps(cx).is_empty() {
+            candidates.push(goals);
             return (EMPTY_PART.into(), candidates);
         }
         if Self::parts(cx).is_empty() {
             candidates.extend([
                 Candidate::Start(StepKind::Extrude, "Extrude"),
                 Candidate::Start(StepKind::Revolve, "Revolve"),
+                goals,
             ]);
         } else {
             candidates.extend([
+                goals,
                 Candidate::Action(
                     "Export".into(),
                     Icon::Export,
@@ -1044,6 +1054,7 @@ impl PartWorkspace {
                     });
                 self.press_constraint(cx, kind);
             }
+            Suggest::ShowGoals => cx.request(workspace::Request::ShowGoals),
             Suggest::Measure => {
                 self.update_analysis(
                     &cx.read(),

@@ -705,3 +705,35 @@ fn the_card_stays_until_closed() {
     assert_eq!(part.goal(), "none");
     assert!(part.lesson_card().is_none());
 }
+
+#[test]
+fn the_bar_lists_goals_while_nothing_is_selected() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut part = open(size, "newdoc");
+        for made in [false, true] {
+            if made {
+                add_box(&mut part);
+                ask(&mut part, &["escape"]);
+            }
+            let tile = part
+                .text_bounds("How do I...")
+                .unwrap_or_else(|| panic!("{size:?}, made {made}: {:?}", part.texts()));
+            if size == PHONE {
+                part.page_tap(tile.center());
+            } else {
+                part.page_click(tile.center());
+            }
+            part.settle_page();
+            // Its keyboard would cover the list.
+            assert_eq!(part.focused_tool_search(), size == DESKTOP, "{size:?}");
+            let rows = part.search_rows();
+            assert_eq!(rows.len(), 8, "{size:?}: {rows:?}");
+            assert!(rows.iter().all(|(_, goal, _)| *goal), "{rows:?}");
+            assert_eq!(rows[0].0, "Turn a drawing into a solid");
+            ask(&mut part, &["toolsearch:type:lid"]);
+            assert_eq!(part.search_rows()[0].0, "Lid", "typing searches as ever");
+            ask(&mut part, &["toolsearch:close"]);
+        }
+    }
+}

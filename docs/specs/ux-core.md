@@ -568,9 +568,9 @@ constraints) have their own checks.
 
 | Selection | Candidates in order |
 |---|---|
-| Nothing, empty part | Sketch (opens the plane picker) |
-| Nothing, a part with sketches but no body | Sketch, Extrude, Revolve |
-| Nothing, a part with bodies | Sketch, Export, Measure |
+| Nothing, empty part | Sketch (opens the plane picker), How do I... (`goals.md`) |
+| Nothing, a part with sketches but no body | Sketch, Extrude, Revolve, How do I... |
+| Nothing, a part with bodies | Sketch, How do I..., Export, Measure |
 | An origin plane | Sketch on it, Datum |
 | A datum in the view (`picking.md`) | Sketch on it, Datum, Section at it, Measure, Hide, Edit |
 | A datum and other picks | Mirror (faces and one datum), Measure (one other pick) |

@@ -166,6 +166,8 @@ struct App {
     step_asked: Option<uuid::Uuid>,
     /// The project and data the workspace on screen asked a file for.
     file_wanted: Option<(std::path::PathBuf, project::DataId)>,
+    /// A workspace asked for the search with the goals listed.
+    goals_wanted: bool,
     /// The document a file was imported into, whose view frames the scene once it is built.
     import_fit: Option<project::DataId>,
     /// Document previews for tabs and the Projects tab.
@@ -479,6 +481,7 @@ impl App {
             step_imports: Vec::new(),
             step_asked: None,
             file_wanted: None,
+            goals_wanted: false,
             import_fit: None,
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
