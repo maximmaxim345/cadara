@@ -67,8 +67,7 @@ fn a_declined_guest_and_an_ended_session_leave_nobody() {
     both.shell.msg("openproject:0");
     until(&mut both.shell, "the service", || (), is_reached);
     let code = Code::parse(&code.unwrap()).unwrap();
-    let (me, reg) = (both.alex.me.clone(), &both.alex.reg);
-    both.guest = GuestSession::join(&both.alex.device, code, me, reg);
+    both.guest = both.alex.join(code);
     both.until("the end", |_, _, guest| {
         matches!(
             guest.stage(),
@@ -119,7 +118,7 @@ fn a_host_hears_once_that_the_version_of_a_guest_does_not_fit() {
     // A build from before there were assemblies.
     alex.reg = project::ModuleRegistry::new();
     alex.reg.register::<modeling_module::ModelingModule>();
-    let guest = GuestSession::join(&alex.device, code, alex.me.clone(), &alex.reg);
+    let guest = alex.join(code);
     let mut hosted = Hosted {
         service,
         shell,

@@ -34,14 +34,14 @@ fn answer(both: &mut Hosted, label: &str) {
 
 /// Kim asks to be let in too, after Alex.
 fn kim_asks(both: &mut Hosted, test: &str) -> (App, GuestSession) {
-    let kim = App::new(test, "Kim", Some(&both.service));
+    let mut kim = App::new(test, "Kim", Some(&both.service));
     let code = code_of(&both.shell);
-    let mut other = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
+    let mut other = kim.join(code);
     until(
         &mut both.shell,
         "both requests",
         || {
-            other.pump(&kim.device, None);
+            kim.pump_guest(&mut other);
             both.alex.pump_guest(&mut both.guest);
         },
         |shell| shell.shows_text("1 of 2"),
@@ -72,8 +72,8 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
     shell.click_text("Copy code");
     assert!(shell.shows_text("Copied"));
 
-    let alex = App::new("boxes-host", "Alex", Some(&service));
-    let guest = GuestSession::join(&alex.device, code_of(&shell), alex.me.clone(), &alex.reg);
+    let mut alex = App::new("boxes-host", "Alex", Some(&service));
+    let guest = alex.join(code_of(&shell));
     let mut both = Hosted {
         service,
         shell,
@@ -118,8 +118,7 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
 fn a_known_user_id_is_let_in_only_once_the_host_said_who_it_is() {
     let mut both = Hosted::joined("boxes-again", "view");
     both.shell.msg("removeguest:0");
-    let (code, me) = (code_of(&both.shell), both.alex.me.clone());
-    both.guest = GuestSession::join(&both.alex.device, code, me, &both.alex.reg);
+    both.guest = both.alex.join(code_of(&both.shell));
     let again = "Alex wants to join Workshop";
     both.until("the request", |shell, _, _| shell.shows_text(again));
     assert!(!says(&both.shell, "with the same user id"));
