@@ -242,7 +242,6 @@ pub mod ffi {
             factor: f64,
         );
 
-
         // CylindricalSurface functions
         #[namespace = "occara::geom"]
         fn CylindricalSurface_create(

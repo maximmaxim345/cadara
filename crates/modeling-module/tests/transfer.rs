@@ -232,6 +232,8 @@ fn the_colors_of_imported_files_read_back_with_the_bodies_and_the_instances() {
         shown: true,
         file_color,
         copy: None,
+        drawn: None,
+        document: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(None), place(color(2))],
@@ -502,6 +504,8 @@ fn an_assembly_places_the_parts_of_the_messages_before_its_own() {
         shown: true,
         copy: None,
         file_color: None,
+        drawn: None,
+        document: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0, 0.0), place(1, 10.0), place(0, 20.0)],

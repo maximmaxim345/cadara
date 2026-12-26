@@ -2,9 +2,9 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use model_mesh::rich_mesh::{rich_mesh, PickableFace, RichMesh};
 use modeling_module::body::BodyId;
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Drill, Hole, HoleKind, HoleTip};
 use modeling_module::operation::hole_size::{HoleFit, HoleSize};
@@ -667,11 +667,7 @@ fn the_preview_of_a_threaded_hole_shows_its_helix() {
 struct Table(Vec<(DataId, Arc<BuiltModel>)>);
 
 impl Sources for Table {
-    fn built(
-        &self,
-        data: DataId,
-        _overrides: &ParameterOverrides,
-    ) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(&self, data: DataId, _with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
         let found = self.0.iter().find(|(listed, _)| *listed == data);
         found
             .map(|(_, built)| Arc::clone(built))
@@ -701,6 +697,7 @@ fn placing(source: &Arc<BuiltModel>, translations: &[[f64; 3]]) -> Arc<BuiltMode
             expressions: Default::default(),
             overrides: Default::default(),
             origin: None,
+            flexible: None,
         }));
     }
     let sources = Table(vec![(data, Arc::clone(source))]);

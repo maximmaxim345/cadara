@@ -905,6 +905,7 @@ fn outer(inner: &Arc<BuiltModel>, post: &(DataId, Arc<BuiltModel>), moved: f64) 
             expressions: Default::default(),
             overrides: Default::default(),
             origin: None,
+            flexible: None,
         }));
     }
     Arc::clone(&outer.build(None, &sources).model)

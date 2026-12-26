@@ -102,6 +102,7 @@ fn drill(shell: &mut ShellHarness, part: DataId, step: u128) {
         }),
         part_number: None,
         folder: None,
+        joins_touching: true,
     };
     change_part(shell, part, ModelingTransaction::Create(create));
 }

@@ -319,11 +319,6 @@ fn a_part_hidden_inside_a_placed_assembly_draws_nothing_but_keeps_its_bodies() {
     assert_eq!(geometry.body_count(), 5);
 }
 
-    assert_eq!(geometry.occurrences().len(), 2);
-    assert_eq!(geometry.meshes().len(), 1);
-    assert_eq!(read(&geometry), read(&Geometry::of(&shown(&built))));
-}
-
 /// One body of a part comes that way, since the worker meshes only what it builds.
 #[test]
 fn a_part_sent_without_its_mesh_is_its_own_run_of_the_world_mesh_at_every_depth() {

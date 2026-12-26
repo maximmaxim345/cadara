@@ -20,7 +20,6 @@ use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use crate::together;
 use modeling_module::body::{BodyId, FileColor};
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::holes::ModelHoles;
 use modeling_module::model_names::ModelNames;
 use modeling_module::number::Unit;
@@ -668,7 +667,7 @@ impl Assembly {
             files: self.files(),
             read: HashMap::new(),
         };
-        let placed: HashMap<Uuid, &Instance> = instances.iter().map(|i| (i.id, i)).collect();
+        let placed: HashMap<Uuid, &Instance> = items.instances.iter().map(|i| (i.id, i)).collect();
         for occurrence in &mut state.occurrences {
             occurrence.file_color = colors.of(placed[&occurrence.id], sources);
         }

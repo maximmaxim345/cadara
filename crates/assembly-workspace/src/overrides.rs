@@ -162,15 +162,13 @@ impl AssemblyWorkspace {
         part.check_override(id, &expression, &instance.overrides, outer)
             .map_err(|e| e.to_string())?;
         if instance.overrides.get(&id) != Some(&expression) {
-            let set = ParameterOverrides::from([(id, expression.clone())]);
-            let mut scope = overridden(part, &instance.overrides);
-            scope.apply_overrides(&set);
-            let refusal = scope.iter().find(|p| p.id == id).and_then(|parameter| {
-                workspace_kit::parameters::size_refusal(
-                    parameter,
-                    &scope.scoped(outer),
-                    &part.parameter_units(&parameter.name, None),
-                )
+            let mut set = instance.overrides.clone();
+            set.insert(id, expression.clone());
+            let part = part.overridden(&set);
+            let reads = part.parameter_reads(outer, None);
+            let mut table = part.parameters().iter();
+            let refusal = table.find(|p| p.id == id).and_then(|parameter| {
+                workspace_kit::parameters::size_refusal(parameter, reads.scope(), &reads)
             });
             if let Some(refusal) = refusal {
                 return Err(refusal.into());

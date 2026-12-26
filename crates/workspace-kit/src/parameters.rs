@@ -248,14 +248,14 @@ fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
     parameters
 }
 
-/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can. The numbers
-/// in `uses` read the edited parameter.
+/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can. `reads`
+/// tells how the parameters of `own` are read.
 #[must_use]
 pub fn edit_error(
     own: &[Parameter],
     outer: &[Parameter],
     edit: &ParamEdit,
-    uses: &[Unit],
+    reads: &ParameterReads,
     units: Units,
 ) -> Option<EditError> {
     let error = |field, unfinished, message: String| {
@@ -297,23 +297,26 @@ pub fn edit_error(
     let kept = own.iter().any(|p| {
         Some(&p.name) == edit.original.as_ref() && p.expression.text == edit.expression.trim()
     });
-    let saved = candidate.iter().find(|p| p.name == name)?;
+    let mut saved = candidate.iter().find(|p| p.name == name)?.clone();
+    // Its readers know it by the name it has now.
+    saved.name = edit.original.clone().unwrap_or(saved.name);
     (!kept)
-        .then(|| size_refusal(saved, &candidate, uses))
+        .then(|| size_refusal(&saved, &candidate, reads))
         .flatten()
         .and_then(|refusal| error(EditField::Value, false, refusal.into()))
 }
 
-/// Why `parameter`, which the numbers in `uses` read, takes no value as long as it has in `scope`,
-/// `None` when it does.
+/// Why `parameter`, read as `reads` says, takes no value as long as it has in `scope`, `None` when
+/// it does.
 #[must_use]
 pub fn size_refusal(
     parameter: &Parameter,
     scope: &[Parameter],
-    uses: &[Unit],
+    reads: &ParameterReads,
 ) -> Option<&'static str> {
-    let unit = shown_unit(parameter, scope, uses)?;
-    unit.size_refusal(parameter.expression.evaluate(unit, scope).ok()?)
+    let unit = reads.unit(parameter)?;
+    let sized = reads.with_unit(parameter).expression;
+    unit.size_refusal(sized.evaluate(unit, scope).ok()?)
 }
 
 /// What saving a valid edit of a row of `own` changes.

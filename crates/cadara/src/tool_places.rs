@@ -45,6 +45,7 @@ pub const TOOL_PLACES: &[(&str, &[&str])] = &[
             "Flange",
             "Contour flange",
             "Convert to sheet",
+            "Interference",
         ],
     ),
     (

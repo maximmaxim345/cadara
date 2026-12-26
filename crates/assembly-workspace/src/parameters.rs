@@ -102,7 +102,7 @@ impl AssemblyWorkspace {
             }
             ParamMessage::NameEntered => {
                 let edit = self.params.edit.as_ref();
-                let error = edit.and_then(|edit| Self::edit_error(&cx.read(), edit));
+                let error = edit.and_then(|edit| self.edit_error(&cx.read(), edit));
                 if error.is_some_and(|e| e.field == EditField::Value) {
                     return self.tab_in_parameter().unwrap_or_else(iced::Task::none);
                 }
@@ -394,17 +394,13 @@ impl AssemblyWorkspace {
     }
 
     /// Why the typed row cannot be saved, `None` when it can.
-    fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
+    fn edit_error(&self, cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
         let assembly = Self::assembly(cx);
-        let uses = edit
-            .original
-            .as_ref()
-            .map_or_else(Vec::new, |name| parameter_units(cx.view, assembly, name));
         workspace_kit::parameters::edit_error(
             assembly.parameters(),
             &[],
             edit,
-            &uses,
+            &self.parameter_reads(cx),
             assembly.units(),
         )
         .or_else(|| Self::rename_refusal(cx, edit))
@@ -450,7 +446,7 @@ impl AssemblyWorkspace {
             self.params.edit = None;
             return;
         }
-        if Self::edit_error(&cx.read(), &edit).is_some() {
+        if self.edit_error(&cx.read(), &edit).is_some() {
             self.params.edit = Some(ParamEdit {
                 refused: true,
                 ..edit
@@ -561,7 +557,7 @@ impl AssemblyWorkspace {
                 .collect(),
             outer: None,
             edit,
-            error: edit.and_then(|edit| Self::edit_error(cx, edit)),
+            error: edit.and_then(|edit| self.edit_error(cx, edit)),
             note: edit.and_then(|edit| Self::edit_note(cx, edit)),
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,

@@ -502,18 +502,20 @@ impl Plan {
             })
             .collect();
 
+        let open = |assembly| {
+            view.open_data_by_id::<AssemblyModule>(assembly)
+                .expect("the plan was made on this view")
+        };
         let mut import = Importer {
             view,
             attachment,
             file_name: name.to_owned(),
             folder: folder_of(view, top.data).unwrap_or(project::FolderPath::Root),
             outline,
+            // New documents show lengths like the Assembly they come into.
+            length: open(top.data).persistent.units().length,
             documents: Documents::of(outline),
             made: self.existing.clone(),
-        };
-        let open = |assembly| {
-            view.open_data_by_id::<AssemblyModule>(assembly)
-                .expect("the plan was made on this view")
         };
         let mut missing_files = outline.missing_files.clone();
         for assembly in &self.assemblies {

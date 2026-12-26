@@ -39,6 +39,7 @@ pub(super) fn add(
             operation,
             part_number: None,
             folder: None,
+            joins_touching: true,
         }));
         id
     };

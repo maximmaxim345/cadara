@@ -120,8 +120,10 @@ pub fn emptied_sentence(patterns: &[String]) -> Option<String> {
     })
 }
 
-/// The confirm before the inline part `part` of `assembly` goes, naming the instances, joints,
-/// motion links and patterns that go with it, and the drawings showing it. `built` is the assembly as built, if it is.
+/// The confirm before the inline part `part` of `assembly` goes.
+///
+/// It names the instances, joints, motion links and patterns that go with it, and the drawings
+/// showing it. `built` is the assembly as built, if it is.
 pub fn delete_part_question(
     view: &ProjectView,
     assembly: DataId,

@@ -577,8 +577,10 @@ fn bottom_band(
 }
 
 /// Asks the viewport to pan the scene out from under the panels and the suggestion bar while no
-/// dialog shows, zooming out only when it is too large to fit at a zoom framing chose. A dialog that
-/// just `closed` frames a view framed beside it again.
+/// dialog shows.
+///
+/// It zooms out only when it is too large to fit at a zoom framing chose. A dialog that just
+/// `closed` frames a view framed beside it again.
 pub fn request_idle_fit(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,

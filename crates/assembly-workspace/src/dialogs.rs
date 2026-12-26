@@ -517,17 +517,16 @@ pub fn value(
     text: &str,
 ) -> Result<f64, String> {
     // A field shows its value rounded, so the shown text stands for the value itself.
-    let value = match shown_value(assembly, item, number, text) {
-        Some(shown) => shown,
-        None => {
-            let bound = number.bound().is_some();
-            let parameters = bound.then(|| assembly.parameters()).unwrap_or_default();
-            let value = read(assembly.units(), number, text, parameters)?;
-            if number.get(item) != Some(value) {
-                evaluate(assembly.units(), number, text, parameters)?;
-            }
-            value
+    let value = if let Some(shown) = shown_value(assembly, item, number, text) {
+        shown
+    } else {
+        let bound = number.bound().is_some();
+        let parameters: &[Parameter] = if bound { assembly.parameters() } else { &[] };
+        let value = read(assembly.units(), number, text, parameters)?;
+        if number.get(item) != Some(value) {
+            evaluate(assembly.units(), number, text, parameters)?;
         }
+        value
     };
     accepted(assembly.units(), item, number, value)
 }

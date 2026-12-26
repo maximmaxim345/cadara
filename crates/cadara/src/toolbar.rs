@@ -214,7 +214,11 @@ impl App {
         );
         Some(icara::bounded_context_menu(
             position,
-            if more { height } else { f32::INFINITY },
+            if more {
+                window.size()
+            } else {
+                iced::Size::INFINITE
+            },
             &items,
             self.menu_submenu,
             Message::HoverMenu,

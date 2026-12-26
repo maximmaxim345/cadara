@@ -1030,7 +1030,7 @@ fn node_bodies(built: &BuiltModel, spans: &[FaceSpan], indices: &[u32], nodes: u
         for face in solid.shape.faces() {
             body_of
                 .entry(Shape::from_face(&face).identity_hash())
-                .or_insert(index);
+                .or_insert(body);
         }
     }
     let mut bodies = vec![LOOSE_FACE; nodes];

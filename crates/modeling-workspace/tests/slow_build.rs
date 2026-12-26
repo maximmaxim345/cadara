@@ -441,6 +441,7 @@ fn the_slots_of_imported_bodies_hold_the_color_of_their_file() {
             name: "bracket.step".into(),
             operation: ModelingOperation::Import(import),
             part_number: None,
+            joins_touching: true,
         };
         let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
         part.apply_persistent(ModelingTransaction::Create(step), cb);

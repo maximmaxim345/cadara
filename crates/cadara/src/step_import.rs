@@ -13,6 +13,7 @@ use crate::{App, Message};
 use assembly_module::AssemblyModule;
 use iced::time::Instant;
 use model_io::step_import;
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::import::Outline;
 use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
@@ -379,13 +380,14 @@ impl App {
         } else {
             self.model_beside(target, data, file.outline.corner)
         };
+        let length = self.new_document_length;
         let result = self.edit_project(&target.project, Some(data), |view, cb| {
             if into_part {
                 let StepFile { contents, outline } = file;
                 step_import::add_step(view, cb, data, &target.file, contents, outline.format);
             } else {
                 let (_, source) =
-                    add_documents(view, cb, &folder, &target.file, file, as_assembly)?;
+                    add_documents(view, cb, &folder, &target.file, file, as_assembly, length)?;
                 step_import::add_instance(view, cb, data, source, placement);
             }
             Ok::<(), PathCreationError>(())
@@ -437,7 +439,7 @@ impl App {
                 return;
             }
             let bar = panels.bar.is_some();
-            view_frame::request_idle_fit(&tab.viewport, &self.page().layout(), bar);
+            view_frame::request_idle_fit(&tab.viewport, &self.page().layout(), bar, false);
         }
         drop(panels);
         self.import_fit = None;

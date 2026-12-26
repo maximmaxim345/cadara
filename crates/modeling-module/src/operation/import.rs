@@ -545,7 +545,8 @@ pub(crate) fn solids(
             let shape = if part.scale.is_one() {
                 solid.shape.clone()
             } else {
-                let scaling = Transformation::scaling(&Point::new(0.0, 0.0, 0.0), part.scale.factor());
+                let scaling =
+                    Transformation::scaling(&Point::new(0.0, 0.0, 0.0), part.scale.factor());
                 solid
                     .shape
                     .transform_op(&scaling)

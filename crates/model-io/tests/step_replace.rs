@@ -463,6 +463,7 @@ fn a_part_that_is_gone_stays_while_the_user_needs_it() {
                             name: second.name,
                             operation: second.operation,
                             part_number: None,
+                            joins_touching: true,
                             folder: None,
                         }),
                         cb,

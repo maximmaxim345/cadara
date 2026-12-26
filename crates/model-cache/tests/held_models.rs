@@ -145,8 +145,11 @@ impl Picture {
         mesh.mesh.id = Uuid::nil();
         let mut sources = Vec::new();
         for piece in &mut mesh.pieces {
-            sources.push(piece.mesh.take().unwrap().nodes().to_vec());
-            piece.source = Uuid::nil();
+            for part in &mut piece.parts {
+                sources.push(part.mesh.take().unwrap().nodes().to_vec());
+                part.source = Uuid::nil();
+                part.key = 0;
+            }
             piece.key = 0;
         }
         let built = shown.output::<BuiltAssembly>().unwrap();

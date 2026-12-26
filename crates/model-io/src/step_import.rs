@@ -31,9 +31,10 @@ use uuid::Uuid;
 
 pub mod replace;
 
-/// Records in `cb` a document named after `file` in `folder`, numbered when
-/// the name is taken, whose Import step holds `contents` of `format`, read ahead or not.
-/// It shows lengths in `length`. Returns the new document and its data.
+/// Records in `cb` a document named after `file` in `folder`, numbered when the name is taken.
+///
+/// Its Import step holds `contents` of `format`, read ahead or not, and it shows lengths in
+/// `length`. Returns the new document and its data.
 ///
 /// # Errors
 /// Returns [`PathCreationError`] when no document path can be made of the
@@ -465,6 +466,7 @@ impl Importer<'_> {
             }),
             part_number: None,
             folder: None,
+            joins_touching: true,
         }));
         Ok(data.into())
     }

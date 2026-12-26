@@ -725,6 +725,7 @@ fn create(id: u128, operation: ModelingOperation) -> ModelingTransaction {
         operation,
         part_number: None,
         folder: None,
+        joins_touching: true,
     })
 }
 

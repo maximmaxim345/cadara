@@ -194,7 +194,12 @@ impl PartWorkspace {
                 Self::transform_draft(cx).map(|e| e.dialog.values.get(transform))
             }
             Field::SectionOffset => self.analysis.section_offset(),
-            Field::Step(_) | Field::Calibration | Field::DrawSize | Field::PolygonSides => None,
+            Field::Step(_)
+            | Field::Calibration
+            | Field::DrawSize
+            | Field::PolygonSides
+            | Field::PartnerTeeth
+            | Field::TextHeight => None,
         };
         let shown = |value| Self::value_text(cx, self.field_unit(field), value);
         held.is_some_and(|held| shown(held) == shown(value))

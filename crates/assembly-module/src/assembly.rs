@@ -585,6 +585,7 @@ impl Assembly {
         });
     }
 
+    #[allow(clippy::too_many_lines)]
     fn apply_change(&mut self, args: AssemblyTransaction) {
         match args {
             AssemblyTransaction::SetLengthUnit(length) => self.units.length = length,

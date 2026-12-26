@@ -144,6 +144,7 @@ fn add(project: &mut Project, part: DataId, id: u128, operation: ModelingOperati
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            joins_touching: true,
         };
         data.apply_persistent(ModelingTransaction::Create(step), cb);
     });
@@ -231,6 +232,7 @@ fn an_assembly_shows_the_same_colors_as_a_part_of_the_file() {
             overrides: ParameterOverrides::default(),
             expressions: Expressions::default(),
             origin: None,
+            flexible: None,
         };
         data.apply_persistent(AssemblyTransaction::AddInstance(instance), cb);
     });

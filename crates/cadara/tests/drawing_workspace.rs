@@ -2181,6 +2181,7 @@ fn with_inline_part() -> (ShellHarness, DataId) {
                 operation: step.operation.clone(),
                 part_number: step.part_number,
                 folder: None,
+                joins_touching: true,
             };
             part_data.apply_persistent(ModelingTransaction::Create(create), cb);
         }

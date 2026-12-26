@@ -43,7 +43,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::{HandleAnchor, ModelingTransaction};
 use modeling_module::placement::Placement;
-use modeling_module::session_data::{DraftOrigin, Rollback, SessionChange};
+use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;

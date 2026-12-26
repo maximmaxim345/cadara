@@ -947,6 +947,10 @@ fn imported(text: String) -> (PersistentData, Files) {
     let import = Import {
         attachment,
         file_name,
+        placed_as_written: true,
+        part: None,
+        names: None,
+        format: modeling_module::operation::import::FileFormat::Step,
     };
     add(&mut pd, 1, ModelingOperation::Import(import));
     (pd, Files(Arc::clone(file)))
