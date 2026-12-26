@@ -601,3 +601,22 @@ fn on_a_phone_the_thread_is_a_sheet_and_waits_behind_a_step_dialog() {
     shell.workspace_msg("cancel");
     assert!(shell.shows_text("Comment 1"));
 }
+
+#[test]
+fn a_comment_being_edited_or_deleted_cancels_with_view_only_access() {
+    let _serial = serial();
+    for (opens, asks) in [("commentedit:1", "Save"), ("commentdelete:1", "Delete")] {
+        let mut part = block();
+        comment_on(&mut part, TOP, "too thin");
+        part.msg("commentopen:1");
+        part.msg(opens);
+        assert!(part.ui_text(asks).is_some(), "{opens}");
+        part.set_access(project::Access::View);
+        part.take_notices();
+        let cancel = part.ui_text("Cancel").unwrap().center();
+        part.ui_click(cancel);
+        assert_eq!(part.take_notices(), [""; 0], "{opens}");
+        assert!(part.ui_text(asks).is_none(), "{opens}");
+        assert_has(&line(&part, "comments"), "threads=1");
+    }
+}

@@ -1821,10 +1821,39 @@ impl WorkspaceHarness {
         &self.project
     }
 
-    /// Lets the project take changes or stops it, as a host raises or lowers a guest.
+    /// Lets the project take changes or stops it, as a host raises or lowers a guest, with what
+    /// writes greyed like in the shell while it takes none.
     pub fn set_access(&mut self, access: project::Access) {
         self.project.set_access(access);
+        let refused = self.project.write_refusal();
+        self.workspace
+            .set_read_only(refused.map(|why| workspace::ReadOnly {
+                text: why.to_string().into(),
+                short: "View only access",
+            }));
         self.refresh();
+    }
+
+    /// The tools of the toolbar that take a press, their variants and what the tool search lists
+    /// beside them, each by its name with what it sends.
+    #[must_use]
+    pub fn tools(&self) -> Vec<(String, WorkspaceMessage)> {
+        let groups = self.workspace.toolbar(self.show());
+        let mut found = Vec::new();
+        for tool in groups.into_iter().flat_map(|group| group.tools) {
+            let label = tool.label;
+            let variants = tool.variants.iter().filter_map(|variant| {
+                let message = variant.message()?.clone();
+                Some((format!("{label}, {}", variant.label), message))
+            });
+            let entries = tool.search_entries.iter().filter_map(|entry| {
+                let message = entry.on_press.clone()?;
+                Some((format!("{label}, {}", entry.label), message))
+            });
+            found.extend(variants.chain(entries));
+            found.extend(tool.on_press.map(|message| (label.clone(), message)));
+        }
+        found
     }
 
     #[must_use]
