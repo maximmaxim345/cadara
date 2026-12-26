@@ -5320,6 +5320,11 @@ impl ShellHarness {
         self.branch_list().into_iter().map(|b| b.name).collect()
     }
 
+    /// Lets the project on screen take changes or stops it, as a host raises or lowers a guest.
+    pub fn set_access(&mut self, access: project::Access) {
+        self.app.project.set_access(access);
+    }
+
     /// The name of the open branch of the project on screen.
     ///
     /// # Panics

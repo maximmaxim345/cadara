@@ -488,6 +488,14 @@ part, its joints and every placement as they were.
   assembly, which it starts building when the confirm opens. Confirmed
   before the assembly was ever built since the project opened, the delete
   moves the joined parts back to their Insert placement.
+- The row of a document that was deleted says "What this row places can't be
+  found." and then what this person can do right now: "Undo its deletion on
+  the Projects page, or delete the row from the Parts panel." while that
+  deletion is the next step Undo takes back there (`projects.md`, Undo on the
+  page), else "Delete the row from the Parts panel, or get it back with Branch
+  from here at an earlier point in History.". With view only access it reads
+  "Someone who can edit this branch can delete the row.", and History, which
+  takes no change, names neither.
 - Known limit: deleting a document an assembly places leaves its rows and
   joints there as failed ones, so the parts joined to it go to their Insert
   placement until the delete is undone.

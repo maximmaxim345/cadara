@@ -5,6 +5,7 @@ use assembly_module::assembly::Instance;
 use assembly_module::build::{Failure, FailureReason, JointError, SourceError};
 use assembly_module::joint::Joint;
 use modeling_module::step_error::StepError;
+use project::{DataId, WayBack, WriteRefusal};
 use uuid::Uuid;
 
 impl AssemblyWorkspace {
@@ -109,8 +110,34 @@ impl AssemblyWorkspace {
                 let assembly = Self::source_name(cx, assembly);
                 format!("{name} isn't placed. Open {assembly} to see why.")
             }
+            (FailureReason::Source(SourceError::Missing), None) => {
+                Self::missing_line(cx, failure.source)
+            }
             (FailureReason::Source(error), None) => error.to_string(),
         }
+    }
+
+    /// Why a row places nothing whose `source` is gone, with only what works right now for this
+    /// user to bring it back.
+    fn missing_line(cx: &ViewCx<'_>, source: DataId) -> String {
+        let help = match cx.project.write_refusal() {
+            Some(WriteRefusal::ViewOnly | WriteRefusal::OtherBranch) => {
+                " Someone who can edit this branch can delete the row."
+            }
+            Some(_) => "",
+            // An earlier state in History takes no change.
+            None if cx.read_only.is_some() => "",
+            None => match cx.project.way_back(source) {
+                Some(WayBack::Undo) => {
+                    " Undo its deletion on the Projects page, or delete the row from the Parts panel."
+                }
+                Some(WayBack::Branch) => {
+                    " Delete the row from the Parts panel, or get it back with Branch from here at an earlier point in History."
+                }
+                None => return SourceError::Missing.to_string(),
+            },
+        };
+        format!("What this row places can't be found.{help}")
     }
 
     /// The failing part, with the placed assembly it lies in.

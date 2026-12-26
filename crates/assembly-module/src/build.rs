@@ -115,7 +115,7 @@ impl FileColors<'_> {
 /// Why an instance places nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum SourceError {
-    #[error("What this row places can't be found. If it was just deleted, undo that on the Projects page. Otherwise delete the row from the Parts panel.")]
+    #[error("What this row places can't be found. Delete the row from the Parts panel.")]
     Missing,
     #[error("Only parts, assemblies and this assembly's own parts can be placed here.")]
     NotInsertable,
