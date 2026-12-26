@@ -91,9 +91,7 @@ crates/cadara/src/refresh.rs
 crates/cadara/src/reopen.rs
 crates/cadara/src/replace_file.rs
 crates/cadara/src/search.rs
-crates/cadara/src/session_boxes.rs
 crates/cadara/src/sessions.rs
-crates/cadara/src/settings.rs
 crates/cadara/src/step_dialog.rs
 crates/cadara/src/step_import.rs
 crates/cadara/src/sync_status.rs

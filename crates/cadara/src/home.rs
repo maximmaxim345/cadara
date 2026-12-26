@@ -4,6 +4,7 @@
 
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
+use crate::settings::words::settings_open;
 use crate::{App, Message};
 use icara::focus::Part;
 use icara::theme::TEXT_LARGE;
@@ -353,7 +354,7 @@ pub fn header_controls(page: Page, pills: usize) -> f32 {
     let settings = if page.class == SizeClass::Compact {
         icon
     } else {
-        pill(crate::settings::LABEL)
+        pill(settings_open())
     };
     let pills = ["Import", JOIN].into_iter().take(pills);
     let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
@@ -1709,7 +1710,7 @@ impl App {
         let settings: iced::Element<'_, Message> = if self.page().class == SizeClass::Compact {
             // The word would leave the search field no room.
             let button = icara::icon_button(icara::Icon::Settings, Some(open_settings()));
-            icara::tooltip(button.name(crate::settings::LABEL), crate::settings::LABEL)
+            icara::tooltip(button.name(settings_open()), settings_open())
         } else {
             settings_button().into()
         };
@@ -2772,7 +2773,7 @@ const fn open_settings() -> Message {
 }
 
 fn settings_button<'a>() -> icara::Button<'a, Message> {
-    icara::pill_button(crate::settings::LABEL, Some(open_settings()))
+    icara::pill_button(settings_open(), Some(open_settings()))
 }
 
 /// The `CADara` wordmark: serif CAD with a small ara.
