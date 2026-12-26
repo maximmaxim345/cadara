@@ -11,6 +11,7 @@
 //! density.
 
 use crate::layout::{Page, SizeClass};
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
@@ -292,7 +293,12 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn create(kinds: Kinds, kind: Kind, path: &str) -> Self {
         Self::open(kinds, |blank, cb| {
-            kind.create(blank, cb, path.try_into().expect("a valid document path"))
+            kind.create(
+                blank,
+                cb,
+                path.try_into().expect("a valid document path"),
+                LengthUnit::default(),
+            )
         })
     }
 
@@ -520,6 +526,7 @@ impl WorkspaceHarness {
             &self.view,
             &mut cb,
             path.try_into().expect("a valid document path"),
+            LengthUnit::default(),
         );
         self.project
             .apply_changes(cb, &self.reg)
@@ -690,7 +697,8 @@ impl WorkspaceHarness {
         self.settle();
     }
 
-    /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
+    /// Presses `key`, a character or a named key like `Enter`, that no widget takes, which runs the
+    /// workspace's shortcut for it.
     pub fn key(&mut self, key: &str) {
         self.letter_key(key, iced::keyboard::Modifiers::empty());
     }
@@ -701,7 +709,7 @@ impl WorkspaceHarness {
     }
 
     fn letter_key(&mut self, key: &str, modifiers: iced::keyboard::Modifiers) {
-        let key = iced::keyboard::Key::Character(key.into());
+        let key = crate::debug_driver::key_named(key);
         let message = self.workspace.shortcut(self.show(), &key, modifiers);
         if let Some(message) = message {
             self.send(message);
@@ -1139,11 +1147,14 @@ impl WorkspaceHarness {
 
     /// The bounds of the first text on the page reading `text`, while it shows.
     pub fn ui_text(&mut self, text: &str) -> Option<iced::Rectangle> {
-        struct Find<'a> {
-            text: &'a str,
-            found: Option<iced::Rectangle>,
-        }
-        impl iced::advanced::widget::Operation for Find<'_> {
+        let mut texts = self.ui_texts().into_iter();
+        texts.find_map(|(shown, bounds)| (shown == text).then_some(bounds))
+    }
+
+    /// Every text on the page with its bounds, in the order the page holds them.
+    pub fn ui_texts(&mut self) -> Vec<(String, iced::Rectangle)> {
+        struct Read(Vec<(String, iced::Rectangle)>);
+        impl iced::advanced::widget::Operation for Read {
             fn traverse(
                 &mut self,
                 operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
@@ -1157,14 +1168,12 @@ impl WorkspaceHarness {
                 bounds: iced::Rectangle,
                 text: &str,
             ) {
-                if self.found.is_none() && text == self.text {
-                    self.found = Some(bounds);
-                }
+                self.0.push((text.to_owned(), bounds));
             }
         }
-        let mut find = Find { text, found: None };
-        self.operate(&mut find);
-        find.found
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
     }
 
     /// The bounds of every element on the page whose hover tip reads `tip`, in the order the
@@ -1202,31 +1211,6 @@ impl WorkspaceHarness {
         };
         self.operate(&mut find);
         find.found
-    }
-
-    /// Every text on the page with its bounds, in the order the page holds them.
-    pub fn ui_texts(&mut self) -> Vec<(String, iced::Rectangle)> {
-        struct Read(Vec<(String, iced::Rectangle)>);
-        impl iced::advanced::widget::Operation for Read {
-            fn traverse(
-                &mut self,
-                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
-            ) {
-                operate(self);
-            }
-
-            fn text(
-                &mut self,
-                _id: Option<&iced::widget::Id>,
-                bounds: iced::Rectangle,
-                text: &str,
-            ) {
-                self.0.push((text.to_owned(), bounds));
-            }
-        }
-        let mut read = Read(Vec::new());
-        self.operate(&mut read);
-        read.0
     }
 
     /// Whether a list on the page shows all of a row reading `text`, scrolled to where it is.
@@ -1344,7 +1328,7 @@ impl WorkspaceHarness {
         if let Some(column) = self.layout.column.filter(|_| self.side_panels) {
             layers.push(
                 iced::widget::container(
-                    iced::widget::column(panels.side)
+                    iced::widget::column(panels.side.into_iter().map(|side| side.panel))
                         .spacing(workspace_kit::view_frame::COLUMN_MARGIN)
                         .width(column.width),
                 )
@@ -1615,6 +1599,14 @@ impl WorkspaceHarness {
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
             at,
         );
+        self.settle();
+    }
+
+    /// Turns the mouse wheel by `lines` where the pointer rests, which zooms there.
+    pub fn scroll(&mut self, lines: f32) {
+        let at = self.cursor();
+        let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y: lines };
+        self.pointer(iced::mouse::Event::WheelScrolled { delta }, at);
         self.settle();
     }
 
@@ -2337,6 +2329,29 @@ impl ShellHarness {
                 (low.min(min[2]), high.max(max[2]))
             });
         (low <= high).then_some(high - low)
+    }
+
+    /// The part of the window the scene of the tab on screen fills, `None` before the view has one.
+    #[must_use]
+    pub fn scene_on_screen(&self) -> Option<iced::Rectangle> {
+        let state = self
+            .app
+            .tab()?
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?;
+        let (min, max) = state.view.scene_bounds?;
+        let corners: Vec<glam::Vec3> = (0..8)
+            .map(|i| {
+                glam::Vec3::select(
+                    glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
+                    max,
+                    min,
+                )
+            })
+            .collect();
+        let window = iced::Rectangle::with_size(self.app.window);
+        state.view.camera.screen_box(&corners, window)
     }
 
     /// The mesh the view of the tab on screen draws. `None` without a tab.

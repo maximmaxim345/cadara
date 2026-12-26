@@ -622,14 +622,12 @@ impl WalkState<'_> {
         let (refs, resolved): (&[TopoRef], _) = match target {
             FilletTarget::WholeBody => (&[], ResolvedPicks::unpicked(self.body.edges())),
             FilletTarget::Face(r) => {
-                let face = self.names.resolve_single(r).and_then(Shape::as_face);
-                let resolved = face.map_or_else(
-                    || ResolvedPicks {
-                        unresolved: true,
-                        ..ResolvedPicks::default()
-                    },
-                    |face| ResolvedPicks::unpicked(face.edges()),
-                );
+                let (faces, unresolved) =
+                    (self.names).resolve_each(std::slice::from_ref(r), Shape::as_face);
+                let resolved = ResolvedPicks {
+                    unresolved,
+                    ..ResolvedPicks::unpicked(faces.iter().flat_map(Face::edges))
+                };
                 (&[], resolved)
             }
             FilletTarget::Edges(refs) => (refs, resolve_picks(&self.names, refs, elsewhere)),

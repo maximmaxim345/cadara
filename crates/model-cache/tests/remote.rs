@@ -332,13 +332,21 @@ fn an_older_assembly_whose_sent_mesh_is_gone_draws_as_it_was_sent() {
     let model = landed(&f, &before, assembly, &mut replica, &page);
     let mesh = || MeshCache::default().mesh(&SharedModel(Arc::clone(&model), true));
     let sent = mesh();
-    assert!(sent.pieces.iter().all(|piece| piece.mesh.is_none()));
+    assert!(sent
+        .pieces
+        .iter()
+        .flat_map(|piece| &piece.parts)
+        .all(|part| part.mesh.is_none()));
     let _ = landed(&f, &f.view(), assembly, &mut replica, &page);
     assert!(model.derived.is_empty());
     let placed = mesh();
 
     assert_eq!(placed.pieces.len(), 3);
-    assert!(placed.pieces.iter().all(|piece| piece.mesh.is_some()));
+    assert!(placed
+        .pieces
+        .iter()
+        .flat_map(|piece| &piece.parts)
+        .all(|part| part.mesh.is_some()));
     assert_eq!(placed.mesh.vertices, sent.mesh.vertices);
     assert_eq!(placed.mesh.indices, sent.mesh.indices);
     assert_eq!(placed.normals, sent.normals);

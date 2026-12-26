@@ -3,7 +3,7 @@ use crate::built_model::HandleAnchor;
 use crate::gear_rack::RackTooth;
 use crate::gear_ring::RingTooth;
 use crate::gear_tooth::{GearTooth, OutlineCurve};
-use crate::operation::gear::{Gear, GearCenter, GearType};
+use crate::operation::gear::{BuiltGear, Gear, GearCenter, GearType};
 use crate::operation::sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame};
 use crate::snap::{face_center, upward, FaceNormal};
 use crate::step_error::{GearError, ProfileError, ProfileFeature, StepNote};
@@ -77,13 +77,22 @@ impl WalkState<'_> {
             );
             self.note(step, message);
         }
+        let samples = teeth.samples(gear, &frame, 384);
+        // A motion link only reads teeth outside.
+        if gear.kind == GearType::Outside {
+            self.gears.push(BuiltGear {
+                step,
+                gear: gear.clone(),
+                frame,
+            });
+        }
         self.merge_feature_tool(
             step,
             vec![part],
             gear.mode(),
             ProfileFeature::Gear,
             None,
-            Some(teeth.samples(gear, &frame, 384)),
+            Some(samples),
         );
     }
 

@@ -84,6 +84,19 @@ pub struct Body {
 }
 
 impl Body {
+    /// Whether it has a face of the gear `step`.
+    #[must_use]
+    pub fn has_gear(&self, step: Uuid) -> bool {
+        use crate::topo::name::NameTag;
+        self.faces.iter().any(|face| {
+            face.step == step
+                && matches!(
+                    face.tag,
+                    NameTag::GearTooth { .. } | NameTag::GearEnd { .. }
+                )
+        })
+    }
+
     /// The name shown until the user names the body: its label, else `Part N`.
     #[must_use]
     pub fn default_name(&self) -> String {

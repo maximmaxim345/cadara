@@ -33,6 +33,8 @@ impl StepError {
     #[must_use]
     pub fn text(&self, units: Units) -> String {
         match (&self.suppressed, &self.error) {
+            (None, WalkError::Fillet(error)) => error.text(units.length),
+            (None, WalkError::Chamfer(error)) => error.text(units.length),
             (None, WalkError::ContourFlange(error)) => error.text(units.length),
             (None, WalkError::Flange(error)) => error.text(units.length),
             _ => self.to_string(),
@@ -659,7 +661,7 @@ pub enum ProfileError {
     MissingFlangeCurve,
 }
 
-/// A length the user can type, held in whole nanometres and shown rounded to two significant digits.
+/// A length the user can type, held in whole nanometres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Length(u64);
 
@@ -675,9 +677,7 @@ impl Length {
     pub fn to_mm(self) -> f64 {
         self.0 as f64 / 1e6
     }
-}
 
-impl Length {
     /// The length in `unit`, rounded to two significant digits.
     fn about(self, unit: LengthUnit) -> String {
         self.rounded(unit, f64::round)
@@ -687,6 +687,13 @@ impl Length {
     fn enough(self, unit: LengthUnit) -> String {
         // The nudge keeps a value already on two digits from rising a step through float division.
         self.rounded(unit, |scaled| (scaled - 1e-6).ceil())
+    }
+
+    /// The length in `unit`, rounded down to two significant digits, so a size that builds in
+    /// millimeters still does.
+    fn text(self, unit: LengthUnit) -> String {
+        // The nudge keeps a value already on two digits from dropping a step through float division.
+        self.rounded(unit, |scaled| (scaled + 1e-6).floor())
     }
 
     fn rounded(self, unit: LengthUnit, round: impl Fn(f64) -> f64) -> String {
@@ -712,6 +719,55 @@ impl std::fmt::Display for Length {
     }
 }
 
+/// The texts of a fillet that name a size, and of a chamfer where they are the same.
+struct SizeTexts {
+    feature: &'static str,
+    size: &'static str,
+    /// What the feature does to an edge.
+    verb: &'static str,
+}
+
+const FILLET: SizeTexts = SizeTexts {
+    feature: "fillet",
+    size: "radius",
+    verb: "round",
+};
+
+const CHAMFER: SizeTexts = SizeTexts {
+    feature: "chamfer",
+    size: "distance",
+    verb: "cut",
+};
+
+impl SizeTexts {
+    fn too_large(&self, edge: PickedEdge, builds: Length, unit: LengthUnit) -> String {
+        let Self { feature, size, .. } = self;
+        let builds = builds.text(unit);
+        format!("The {feature} is larger than the face beside {edge} allows. Try a {size} of {builds} or less.")
+    }
+
+    fn narrow_face(&self, edge: PickedEdge, width: Length, unit: LengthUnit) -> String {
+        let verb = self.verb;
+        let width = width.text(unit);
+        format!("The face beside {edge} is only {width} wide, too narrow to {verb}. Change the steps that made that face so it goes away, or pick other edges.")
+    }
+
+    fn meets(&self, edges: [PickedEdge; 2], builds: Length, unit: LengthUnit) -> String {
+        let Self { feature, size, .. } = self;
+        let [edge, other] = edges;
+        let builds = builds.text(unit);
+        format!("The {feature}s on {edge} and {other} meet across the face between them. Try a {size} of {builds} or less.")
+    }
+
+    fn smaller(&self, builds: Length, unit: LengthUnit) -> String {
+        let Self { feature, size, .. } = self;
+        let builds = builds.text(unit);
+        format!(
+            "The {feature} could not be built with this {size}. Try a {size} of {builds} or less."
+        )
+    }
+}
+
 /// The picked edge a failure names, `None` when the edges were not picked one by one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickedEdge(pub Option<usize>);
@@ -723,6 +779,14 @@ impl std::fmt::Display for PickedEdge {
             None => f.write_str("a picked edge"),
         }
     }
+}
+
+/// The text for the fillets of two sets meeting, `set` the place of the one holding the other edge.
+fn meets_set(edges: [PickedEdge; 2], set: usize, builds: Length, unit: LengthUnit) -> String {
+    let [edge, other] = edges;
+    let set = set + 1;
+    let builds = builds.text(unit);
+    format!("The fillets on {edge} and {other} of set {set} meet across the face between them. Try a radius of {builds} or less in this set, or a smaller one in set {set}.")
 }
 
 /// Where a fillet or chamfer that reaches a corner it can't end at runs into it.
@@ -751,11 +815,12 @@ impl Corner {
         )
     }
 
-    fn describe(&self, feature: &str) -> String {
+    fn describe(&self, feature: &str, unit: LengthUnit) -> String {
         let place = self.place();
         let advice = self.radius.map_or_else(
             || "Pick the edges that meet it there too.".into(),
             |radius| {
+                let radius = radius.text(unit);
                 format!("Use Add another radius to round the edges that meet it there too. A radius of {radius} builds.")
             },
         );
@@ -773,33 +838,23 @@ pub enum FilletError {
         "Every picked edge joins its faces smoothly, so there is no corner to round. Pick a sharp edge instead."
     )]
     SmoothEdge,
-    #[error(
-        "The fillet is larger than the face beside {edge} allows. Try a radius of {builds} or less."
-    )]
+    #[error("{}", FILLET.too_large(*edge, *builds, LengthUnit::Millimeter))]
     TooLarge { edge: PickedEdge, builds: Length },
-    #[error(
-        "The face beside {edge} is only {width} wide, too narrow to round. Change the steps that made that face so it goes away, or pick other edges."
-    )]
+    #[error("{}", FILLET.narrow_face(*edge, *width, LengthUnit::Millimeter))]
     NarrowFace { edge: PickedEdge, width: Length },
-    #[error("{}", .0.describe("fillet"))]
+    #[error("{}", .0.describe("fillet", LengthUnit::Millimeter))]
     Corner(Corner),
     /// Another edge of a face beside the edge touches it in a point.
     #[error("{}", .0.describe_touched("fillet", "radius"))]
     Touched(Corner),
-    #[error(
-        "The fillets on {edge} and {other} meet across the face between them. Try a radius of {builds} or less."
-    )]
+    #[error("{}", FILLET.meets([*edge, *other], *builds, LengthUnit::Millimeter))]
     Meets {
         edge: PickedEdge,
         other: PickedEdge,
         builds: Length,
     },
     /// The fillet of one set meeting the one of another.
-    #[error(
-        "The fillets on {edge} and {other} of set {} meet across the face between them. Try a radius of {builds} or less in this set, or a smaller one in set {}.",
-        .set + 1,
-        .set + 1
-    )]
+    #[error("{}", meets_set([*edge, *other], *set, *builds, LengthUnit::Millimeter))]
     MeetsSet {
         edge: PickedEdge,
         other: PickedEdge,
@@ -807,7 +862,7 @@ pub enum FilletError {
         set: usize,
         builds: Length,
     },
-    #[error("The fillet could not be built with this radius. Try a radius of {builds} or less.")]
+    #[error("{}", FILLET.smaller(*builds, LengthUnit::Millimeter))]
     Smaller { builds: Length },
     /// A changing radius on edges that form no single chain.
     #[error("A radius changes along one edge and the edges that continue it smoothly. Give the other edges a radius of their own.")]
@@ -831,6 +886,28 @@ pub enum FilletError {
 }
 
 impl FilletError {
+    /// The message with its size in `unit`.
+    fn text(self, unit: LengthUnit) -> String {
+        match self {
+            Self::TooLarge { edge, builds } => FILLET.too_large(edge, builds, unit),
+            Self::NarrowFace { edge, width } => FILLET.narrow_face(edge, width, unit),
+            Self::Meets {
+                edge,
+                other,
+                builds,
+            } => FILLET.meets([edge, other], builds, unit),
+            Self::MeetsSet {
+                edge,
+                other,
+                set,
+                builds,
+            } => meets_set([edge, other], set, builds, unit),
+            Self::Corner(corner) => corner.describe("fillet", unit),
+            Self::Smaller { builds } => FILLET.smaller(builds, unit),
+            error => error.to_string(),
+        }
+    }
+
     /// The place among the picked edges of its set of the edge the error names.
     const fn named_edge(&self) -> Option<usize> {
         match self {
@@ -857,7 +934,8 @@ pub enum Distances {
 }
 
 impl Distances {
-    fn advice(self, builds: Length) -> String {
+    fn advice(self, builds: Length, unit: LengthUnit) -> String {
+        let builds = builds.text(unit);
         match self {
             Self::Only => format!("Try a distance of {builds} or less."),
             Self::First => format!("Try {builds} or less for Distance."),
@@ -866,11 +944,24 @@ impl Distances {
         }
     }
 
-    const fn these(self) -> &'static str {
-        match self {
+    fn too_large(self, edge: PickedEdge, builds: Length, unit: LengthUnit) -> String {
+        let advice = self.advice(builds, unit);
+        format!("The chamfer is larger than the face beside {edge} allows. {advice}")
+    }
+
+    fn meets(self, edges: [PickedEdge; 2], builds: Length, unit: LengthUnit) -> String {
+        let [edge, other] = edges;
+        let advice = self.advice(builds, unit);
+        format!("The chamfers on {edge} and {other} meet across the face between them. {advice}")
+    }
+
+    fn smaller(self, builds: Length, unit: LengthUnit) -> String {
+        let these = match self {
             Self::Only => "this distance",
             Self::First | Self::Second | Self::Both => "these distances",
-        }
+        };
+        let advice = self.advice(builds, unit);
+        format!("The chamfer could not be built with {these}. {advice}")
     }
 }
 
@@ -886,29 +977,27 @@ pub enum ChamferError {
         "Every picked edge joins its faces smoothly, so there is no corner to cut. Pick a sharp edge instead."
     )]
     SmoothEdge,
-    #[error("The chamfer is larger than the face beside {edge} allows. {}", .lower.advice(*.builds))]
+    #[error("{}", .lower.too_large(*edge, *builds, LengthUnit::Millimeter))]
     TooLarge {
         edge: PickedEdge,
         lower: Distances,
         builds: Length,
     },
-    #[error(
-        "The face beside {edge} is only {width} wide, too narrow to cut. Change the steps that made that face so it goes away, or pick other edges."
-    )]
+    #[error("{}", CHAMFER.narrow_face(*edge, *width, LengthUnit::Millimeter))]
     NarrowFace { edge: PickedEdge, width: Length },
-    #[error("{}", .0.describe("chamfer"))]
+    #[error("{}", .0.describe("chamfer", LengthUnit::Millimeter))]
     Corner(Corner),
     /// Another edge of a face beside the edge touches it in a point.
     #[error("{}", .0.describe_touched("chamfer", "distance"))]
     Touched(Corner),
-    #[error("The chamfers on {edge} and {other} meet across the face between them. {}", .lower.advice(*.builds))]
+    #[error("{}", .lower.meets([*edge, *other], *builds, LengthUnit::Millimeter))]
     Meets {
         edge: PickedEdge,
         other: PickedEdge,
         lower: Distances,
         builds: Length,
     },
-    #[error("The chamfer could not be built with {}. {}", .lower.these(), .lower.advice(*.builds))]
+    #[error("{}", .lower.smaller(*builds, LengthUnit::Millimeter))]
     Smaller { lower: Distances, builds: Length },
     /// The face the distance lies on is gone, no longer beside the edge or named like the other face there.
     #[error(
@@ -933,6 +1022,29 @@ pub enum ChamferError {
         "The chamfer could not be built with a smaller distance either, and {edge} ends in a corner that is not exact, as the Gap of a Combine can leave one. Leave that edge out, or set that Gap to 0."
     )]
     LooseCorner { edge: PickedEdge },
+}
+
+impl ChamferError {
+    /// The message with its size in `unit`.
+    fn text(self, unit: LengthUnit) -> String {
+        match self {
+            Self::TooLarge {
+                edge,
+                lower,
+                builds,
+            } => lower.too_large(edge, builds, unit),
+            Self::NarrowFace { edge, width } => CHAMFER.narrow_face(edge, width, unit),
+            Self::Meets {
+                edge,
+                other,
+                lower,
+                builds,
+            } => lower.meets([edge, other], builds, unit),
+            Self::Corner(corner) => corner.describe("chamfer", unit),
+            Self::Smaller { lower, builds } => lower.smaller(builds, unit),
+            error => error.to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

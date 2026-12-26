@@ -229,7 +229,7 @@ impl WalkState<'_> {
             }
             AxisRef::Edge(reference) => Some(vec![self
                 .names
-                .resolve_single(reference)
+                .resolve_axis_edge(reference)
                 .ok_or(AxisError::MissingEdge)?
                 .clone()]),
             _ => None,

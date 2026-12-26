@@ -319,8 +319,6 @@ fn a_menu_is_told_alone_with_what_is_on() {
     let menu = told(&mut shell);
     assert_eq!(menu.focused(), (Role::MenuItem, "Home view"));
     assert!(menu.all(Role::Toolbar, "Tools").is_empty());
-    let (_, perspective) = menu.one(Role::MenuItemCheckBox, "Perspective");
-    assert_eq!(perspective.toggled(), Some(Toggled::True));
     let (orthographic, node) = menu.one(Role::MenuItemCheckBox, "Orthographic");
     assert_eq!(node.toggled(), Some(Toggled::False));
     menu.one(Role::MenuItem, "Fit");

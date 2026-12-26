@@ -462,6 +462,8 @@ fn an_edge_without_a_stored_side_takes_the_one_the_app_would_give_it_and_warns()
         sides.iter().map(|side| side.face.name.clone()).collect()
     };
     assert_eq!(names(chamfer.sides()), names(&sides));
+    let chosen = &chamfer.sides()[1].face;
+    assert!(matches!(chosen.selector, RefSelector::Near(_)));
     let after = pd.build();
     assert_eq!(after.warnings, []);
     assert_near(&[after.shape.volume()], &[built.shape.volume()]);

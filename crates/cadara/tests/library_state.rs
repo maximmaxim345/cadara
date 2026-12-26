@@ -1,3 +1,4 @@
+use modeling_module::expression::LengthUnit;
 use std::path::{Path, PathBuf};
 use storage::layout::library_dir;
 use workspace_kit::ui::library::{load_state, open_state, record_opened, StateReset};
@@ -27,7 +28,8 @@ const WRITTEN_BY_THE_TIP: &str = r#"{
   "draw_variants": ["Rectangle", "Circle", "Arc"],
   "joint_intro_dismissed": true,
   "scroll_input": "Touchpad",
-  "touch_density": true
+  "touch_density": true,
+  "new_document_length": "Inch"
 }"#;
 
 #[test]
@@ -42,6 +44,7 @@ fn a_state_file_of_today_reads_without_a_reset() {
     assert_eq!(state.recent_documents.len(), 1);
     assert_eq!(state.collections["Work"].description, "Client parts");
     assert!(state.show_constraints && state.joint_intro_dismissed && state.touch_density);
+    assert_eq!(state.new_document_length, LengthUnit::Inch);
     assert!(!library_dir(&root).join("state.unreadable.json").exists());
 }
 

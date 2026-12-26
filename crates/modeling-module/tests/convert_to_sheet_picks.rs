@@ -7,6 +7,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::convert_to_sheet::{size_to_walls, start};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::topo::name::TopoRef;
 use occara::shape::Shape;
 
@@ -216,11 +217,11 @@ fn a_new_conversion_takes_its_sizes_from_the_walls_and_the_last_sheet() {
     let mut convert = ConvertToSheet::default();
     start(&mut convert, Some(last));
     assert!((convert.bend_radius - 1.5).abs() < 1e-12);
-    size_to_walls(&mut convert, 3.0, None);
+    size_to_walls(&mut convert, 3.0, None, Rounding::Millimeters);
     let sizes = [convert.bend_radius, convert.relief];
     assert_eq!(sizes, [3.0, 3.0]);
     assert!(convert.gap > 0.0 && convert.gap <= 1.0);
-    size_to_walls(&mut convert, 3.0, Some(last));
+    size_to_walls(&mut convert, 3.0, Some(last), Rounding::Millimeters);
     assert!((convert.bend_radius - 1.5).abs() < 1e-12);
 }
 

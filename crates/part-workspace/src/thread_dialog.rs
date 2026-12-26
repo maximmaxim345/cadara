@@ -76,7 +76,11 @@ impl PartWorkspace {
                 fitted.extend([Number::Diameter, Number::Pitch]);
                 if !by_hand.play {
                     fitted.push(Number::Play);
-                    thread.play = cx.shared.last_sizes.play(kind);
+                    thread.play = cx
+                        .shared
+                        .last_sizes
+                        .of(Self::rounding(&cx.read()))
+                        .play(kind);
                 }
                 if !by_hand.length {
                     fitted.push(Number::ThreadLength);
@@ -307,7 +311,8 @@ impl PartWorkspace {
             return;
         }
         let by_hand = self.thread_by_hand(&cx.read());
-        fit_thread(model, &mut thread, by_hand, &cx.shared.last_sizes);
+        let last = cx.shared.last_sizes.of(Self::rounding(&cx.read()));
+        fit_thread(model, &mut thread, by_hand, last);
         self.write_printable(cx, thread);
     }
 

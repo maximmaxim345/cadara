@@ -1,5 +1,6 @@
 //! The vocabulary of topological names, serializable and orderable.
 
+use super::place::Place;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashSet};
@@ -660,6 +661,63 @@ impl TopoName {
         })
     }
 
+    /// The instances holding the subshape, from the one the model places down to the one placing
+    /// its part, none for a subshape of the model's own.
+    pub fn instances(&self) -> impl Iterator<Item = Uuid> + '_ {
+        std::iter::successors(Some(self), |name| name.parents.first())
+            .take_while(|name| name.tag == NameTag::Inserted)
+            .map(|name| name.step)
+    }
+
+    /// The nested instances this name lies on, outermost first, then the step that made it.
+    fn makers(&self) -> Vec<Uuid> {
+        let mut makers = vec![self.step];
+        let mut name = self;
+        while let (NameTag::Inserted, Some(source)) = (&name.tag, name.parents.first()) {
+            makers.push(source.step);
+            name = source;
+        }
+        makers
+    }
+
+    /// Whether the same step of the same instance made this name and `other`.
+    pub(crate) fn made_alike(&self, other: &Self) -> bool {
+        self.makers() == other.makers()
+    }
+
+    /// Whether this name lies on the same instance as `other`, as all do outside an assembly.
+    pub(crate) fn on_same_instance(&self, other: &Self) -> bool {
+        let (own, others) = (self.makers(), other.makers());
+        own.split_last().map(|(_, on)| on) == others.split_last().map(|(_, on)| on)
+    }
+
+    /// Whether this names the face that rounds or chamfers the edge `edge` names, or the copy of
+    /// that face lying on the same copy as `edge`.
+    pub(crate) fn rounds(&self, edge: &Self) -> bool {
+        match (&self.tag, self.parents.as_slice()) {
+            (NameTag::Twin { .. }, [shared]) => shared.rounds(edge),
+            // A corner patch has the edges meeting there as parents, so it rounds none alone.
+            (NameTag::FilletFace | NameTag::ChamferFace, [rounded]) => rounded == edge,
+            (
+                NameTag::Inserted | NameTag::PatternInstance { .. } | NameTag::CombineTool,
+                [source],
+            ) => {
+                self.step == edge.step
+                    && self.tag == edge.tag
+                    && matches!(edge.parents.as_slice(), [own] if source.rounds(own))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the subshape belongs to what the instances of `path` place, each inside the one
+    /// before it.
+    #[must_use]
+    pub fn placed_by(&self, path: &[Uuid]) -> bool {
+        let mut instances = self.instances();
+        !path.is_empty() && path.iter().all(|id| instances.next() == Some(*id))
+    }
+
     /// Whether this name or one of its parents is numbered by its place among others.
     #[must_use]
     pub fn holds_order_index(&self) -> bool {
@@ -1060,7 +1118,7 @@ impl PartialOrd for Fingerprint {
 }
 
 /// How a [`TopoRef`] chooses among the live fragments its name resolves to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum RefSelector {
     /// Select every live subshape currently produced by this semantic name.
     All,
@@ -1068,6 +1126,18 @@ pub enum RefSelector {
     Single,
     /// Select one fragment by index into the deterministically sorted live list.
     Fragment { index: u32 },
+    /// Like `Single`, but once the name is gone only what lies where the pick lay is taken, every
+    /// piece of it, else what lies on the one line or surface near it between the same neighbors.
+    Near(Box<Place>),
+}
+
+impl RefSelector {
+    /// Whether both choose the same of the subshapes with one name, wherever each was picked.
+    #[must_use]
+    pub fn chooses_like(&self, other: &Self) -> bool {
+        let one = |selector: &Self| matches!(selector, Self::Single | Self::Near(_));
+        self == other || one(self) && one(other)
+    }
 }
 
 /// A user-held reference: semantic name plus enough context to choose a live fragment.

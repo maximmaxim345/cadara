@@ -67,6 +67,10 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - A whole body is a pick too: its Parts row pressed while Measure is
   open or selected before it opened, and in a Part the pick list's body
   entry. Two picks measure a body's minimum distance like a face's.
+- In an Assembly the pick list has an entry for the part under the press and
+  for each placed Assembly around it, and the row of a part inside a placed
+  Assembly picks it too (`assembly.md` section 16). Such a part measures where
+  the open Assembly places it, with the materials its own document sets.
 - A press on a picked part's row, or its body entry, drops it, unless it
   is the only pick, which Esc or a click on empty space drops.
 - A picked body draws its edges in the selection color, like a part
@@ -124,8 +128,8 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 
 - Sections are saved per user in `PersistentUserData`, outside undo like
   the camera.
-- Each one is a row with an eye in the Sections panel, between Design and
-  Parts in a Part and after Joints in an Assembly, shown once one exists.
+- Each one is a row with an eye in the Views panel, above the named views
+  (`ux-core.md` section 5.1), which shows once one exists.
 - Shown sections cut together: the view keeps what every plane keeps. At
   most six cut at once, the open draft first, and the rows of the others
   say so.

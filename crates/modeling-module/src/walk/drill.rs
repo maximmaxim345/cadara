@@ -15,7 +15,7 @@ use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{ModelingTransaction, Step, StepWarning};
 use crate::step_error::{HoleError, ListPick, StepNote};
-use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
+use crate::topo::name::{hole_section, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector2, Vector3};
 use occara::geom;
@@ -40,6 +40,7 @@ impl WalkState<'_> {
         let Placed {
             frame,
             centers,
+            points,
             feet,
             lost,
             strayed,
@@ -47,15 +48,8 @@ impl WalkState<'_> {
         } = match self.hole_centers(hole) {
             Ok(placed) => placed,
             Err(e) => {
-                if e == HoleError::MissingEdge {
-                    self.lose_references(step, hole);
-                }
-                if let (HoleError::MissingPoint, Some(points)) = (&e, &hole.points) {
-                    for point in &points.points {
-                        self.lose(step, ListPick::SketchItem(*point));
-                    }
-                }
-                self.fail(step, e);
+                self.lose_picks(step, hole, e);
+                self.fail_hole(step, hole, e);
                 return;
             }
         };
@@ -65,6 +59,9 @@ impl WalkState<'_> {
             self.warn_of_lost_edge(step, hole);
         }
         let hole = lined_up.as_ref();
+        if !points.is_empty() {
+            self.hole_points.insert(step, points);
+        }
         let direction = self.drill_direction(hole, drill, &frame);
         let seated = seat
             .map(|seat| self.reach_of(hole, &seat, direction).map(|r| (seat, r)))
@@ -464,6 +461,19 @@ impl WalkState<'_> {
         })
     }
 
+    /// Notes the picks of `hole` that `error` misses.
+    fn lose_picks(&mut self, step: Uuid, hole: &Hole, error: HoleError) {
+        match (error, &hole.points) {
+            (HoleError::MissingEdge, _) => self.lose_references(step, hole),
+            (HoleError::MissingPoint, Some(points)) => {
+                for point in &points.points {
+                    self.lose(step, ListPick::SketchItem(*point));
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Notes the reference edges of `hole` that are gone.
     fn lose_references(&mut self, step: Uuid, hole: &Hole) {
         let Ok(frame) = self.resolve_sketch_plane(&hole.plane) else {
@@ -484,10 +494,14 @@ impl WalkState<'_> {
                 .get(&points.sketch)
                 .ok_or(HoleError::MissingSketch)?;
             let mut centers: Vec<Point2D> = Vec::new();
+            let mut left: Vec<Uuid> = Vec::new();
             let mut lost: Vec<Uuid> = Vec::new();
             for id in &points.points {
                 match output.sketch.points.iter().find(|(point, _)| point == id) {
-                    Some((_, p)) => centers.push(p.pos),
+                    Some((_, p)) => {
+                        left.push(*id);
+                        centers.push(p.pos);
+                    }
                     None => lost.push(*id),
                 }
             }
@@ -498,6 +512,7 @@ impl WalkState<'_> {
                 frame: output.frame.clone(),
                 lost,
                 centers,
+                points: left,
                 feet: Vec::new(),
                 strayed: None,
                 seat: None,
@@ -508,6 +523,7 @@ impl WalkState<'_> {
             return Ok(Placed {
                 frame: seat.frame(),
                 centers: vec![Point2D::new(0.0, 0.0)],
+                points: Vec::new(),
                 feet: Vec::new(),
                 lost: Vec::new(),
                 strayed: None,
@@ -531,9 +547,11 @@ impl WalkState<'_> {
         } else {
             Vec::new()
         };
+        self.check_found_face(hole, &frame, &centers)?;
         Ok(Placed {
             frame,
             centers,
+            points: Vec::new(),
             feet,
             lost: Vec::new(),
             strayed: followed.err(),
@@ -821,11 +839,13 @@ fn shares_area(face: &Shape, solid: &Shape) -> bool {
         .is_some_and(|area| area > 1e-9)
 }
 
-/// Where a hole drills: its plane, its centers, the feet of its reference edges, the sketch
-/// points that are gone, why it lost the round edge it follows and the place on a cylinder it has.
+/// Where a hole drills: its plane, its centers, the sketch points they lie on, the feet of its
+/// reference edges, the sketch points that are gone, why it lost the round edge it follows and the
+/// place on a cylinder it has.
 struct Placed {
     frame: ResolvedFrame,
     centers: Vec<Point2D>,
+    points: Vec<Uuid>,
     feet: Vec<Point2D>,
     lost: Vec<Uuid>,
     strayed: Option<HoleError>,
@@ -1262,7 +1282,7 @@ pub fn edge_line(
     frame: &ResolvedFrame,
 ) -> Result<EdgeLine, HoleError> {
     let edge = names
-        .resolve_single(edge)
+        .resolve_nearest(edge)
         .and_then(Shape::as_edge)
         .ok_or(HoleError::MissingEdge)?;
     if !edge.is_line() {
@@ -1290,7 +1310,7 @@ pub fn plane_turned(names: &NameRegistry, plane: &SketchPlane, frame: &ResolvedF
 
 /// The direction out of the material at `at` on `face`.
 pub fn outward(names: &NameRegistry, face: &TopoRef, at: &Point3<f64>) -> Option<Vector3<f64>> {
-    let face = names.resolve_single(face)?.as_face()?;
+    let face = names.resolve_nearest(face)?.as_face()?;
     let (x, y, z) = face.normal_at(&kernel_point(at))?.get_components();
     Some(Vector3::new(x, y, z))
 }
@@ -1346,7 +1366,7 @@ fn round_center(
     let mut centers = pieces.iter().map(|piece| axis_foot(piece, frame));
     let first = centers.next().ok_or(HoleError::MissingRound)??;
     let one_circle = |center| matches!(center, Ok(c) if first.distance(c) < SAME_CENTER);
-    if centers.all(one_circle) {
+    if centers.all(one_circle) || matches!(edge.selector, RefSelector::Near(_)) {
         Ok(first)
     } else {
         Err(HoleError::MissingRound)

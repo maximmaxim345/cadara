@@ -113,6 +113,7 @@ impl PartWorkspace {
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        self.follow_units(cx);
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.turn_landed_cut(cx);
         self.accept_landed(cx);
@@ -324,7 +325,8 @@ impl PartWorkspace {
             .shown_ready(cx.view, cx.data)
             .is_none_or(|shown| shown.model().errors.iter().any(|e| e.step == step));
         if !failed {
-            cx.shared.last_sizes.remember(&operation);
+            let rounding = Self::rounding(&cx.read());
+            cx.shared.last_sizes.remember(&operation, rounding);
         }
     }
 }

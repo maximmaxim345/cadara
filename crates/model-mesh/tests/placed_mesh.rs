@@ -1,11 +1,11 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use assembly_module::session::AssemblySession;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::pick_index::boxed;
 use model_mesh::rich_mesh::{body_count, mesh_with, rich_mesh, RichMesh};
 use modeling_module::body::PartId;
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -185,11 +185,7 @@ fn threaded_post() -> Arc<BuiltModel> {
 struct Table(Vec<(DataId, Arc<BuiltModel>)>);
 
 impl Sources for Table {
-    fn built(
-        &self,
-        data: DataId,
-        _overrides: &ParameterOverrides,
-    ) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(&self, data: DataId, _with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
         self.0
             .iter()
             .find(|(d, _)| *d == data)
@@ -229,6 +225,7 @@ fn assembly(sources: &Table, moved: f64, hidden: u128) -> Arc<BuiltModel> {
             grounded: id == 1,
             expressions: Default::default(),
             overrides: Default::default(),
+            flexible: None,
         }));
     }
     let session = AssemblySession {
@@ -295,18 +292,19 @@ fn assert_same(placed: &RichMesh, meshed: &RichMesh) {
 
 #[test]
 fn placed_meshes_match_meshing_the_placed_shapes() {
-    let built = assembly(&sources(), 0.0, HIDDEN);
-    let compound = BuiltModel {
-        occurrences: Vec::new(),
-        ..(*built).clone()
-    };
+    for built in [assembly(&sources(), 0.0, HIDDEN), nested(HIDDEN)] {
+        let compound = BuiltModel {
+            occurrences: Vec::new(),
+            ..(*built).clone()
+        };
 
-    let placed = rich_mesh(&built);
-    let meshed = rich_mesh(&compound);
+        let placed = rich_mesh(&built);
+        let meshed = rich_mesh(&compound);
 
-    assert_eq!(placed.pieces.len(), 3);
-    assert!(!placed.faces.is_empty());
-    assert_same(&placed, &meshed);
+        assert_eq!(placed.pieces.len(), 3, "one for each shown instance");
+        assert!(!placed.faces.is_empty());
+        assert_same(&placed, &meshed);
+    }
 }
 
 /// Gearbox places two plates, a post and a hidden third plate, and the outer assembly places it
@@ -334,6 +332,7 @@ fn nested(hidden: u128) -> Arc<BuiltModel> {
             grounded: id == 11,
             expressions: Default::default(),
             overrides: Default::default(),
+            flexible: None,
         }));
     }
     Arc::clone(&outer.build(None, &sources).model)
@@ -396,6 +395,79 @@ fn a_part_of_a_nested_assembly_has_the_path_of_the_instances_placing_it() {
         .map(|(path, shown)| (ids(&path), shown))
         .collect();
     assert_eq!(paths, expected);
+}
+
+#[test]
+fn a_part_hidden_inside_a_placed_assembly_leaves_its_mesh_and_renumbers_no_body() {
+    let whole = nested(HIDDEN);
+    let hide = |outer: u128, inner: u128| {
+        let mut occurrences = whole.occurrences.clone();
+        let placed = (occurrences.iter_mut()).find(|o| o.id == Uuid::from_u128(outer));
+        placed.unwrap().hide_inside(&[vec![Uuid::from_u128(inner)]]);
+        rich_mesh(&BuiltModel {
+            occurrences,
+            ..(*whole).clone()
+        })
+    };
+    let drawn = |mesh: &RichMesh| mesh.bodies.iter().copied().collect::<BTreeSet<u32>>();
+    assert_eq!(drawn(&rich_mesh(&whole)), [0, 1, 2, 4, 5, 6, 7].into());
+    assert_eq!(drawn(&hide(11, 2)), [0, 2, 4, 5, 6, 7].into());
+    assert_eq!(drawn(&hide(13, 1)), [0, 1, 2, 4, 6, 7].into());
+}
+
+#[test]
+fn a_path_reaches_a_placed_part_and_the_assembly_between() {
+    let built = nested(HIDDEN);
+    let ids = |path: &[u128]| {
+        path.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    for leaf in built.leaves() {
+        let found = built.placed_at(&leaf.ids()).unwrap();
+        assert_eq!(found.ids(), leaf.ids());
+        assert_eq!(found.shown, leaf.shown);
+        let apart = found.placement.to_homogeneous() - leaf.placement.to_homogeneous();
+        assert!(apart.abs().max() < 1e-12);
+    }
+    let gearbox = built.placed_at(&ids(&[13])).unwrap();
+    assert_eq!(gearbox.occurrence().source.occurrences.len(), 4);
+    for gone in [&[][..], &[14], &[12, 1], &[13, 12]] {
+        assert!(built.placed_at(&ids(gone)).is_none(), "{gone:?}");
+    }
+}
+
+#[test]
+fn a_name_inside_a_nested_assembly_tells_the_instances_holding_it() {
+    let built = nested(HIDDEN);
+    let mesh = rich_mesh(&built);
+    let ids = |path: &[u128]| {
+        path.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    for face in &mesh.faces {
+        let path: Vec<Uuid> = face.name.instances().collect();
+        assert!(built.placed_at(&path).unwrap().shown);
+        assert!(!face.name.placed_by(&[]));
+        assert!(face.name.placed_by(&path[..1]) && face.name.placed_by(&path));
+        let mut deeper = path.clone();
+        deeper.push(Uuid::from_u128(1));
+        assert!(!face.name.placed_by(&deeper));
+    }
+    let faces = |path: &[u128]| {
+        let path = ids(path);
+        mesh.faces
+            .iter()
+            .filter(|f| f.name.placed_by(&path))
+            .count()
+    };
+    assert!(faces(&[13, 1]) > 0);
+    assert_eq!(faces(&[13, HIDDEN]), 0);
+    assert_eq!(
+        faces(&[13]),
+        (1..=4).map(|inner| faces(&[13, inner])).sum::<usize>()
+    );
 }
 
 #[test]
@@ -546,7 +618,11 @@ fn the_boxes_of_turned_instances_hold_their_triangles_and_edges() {
     assert_boxed(&rich_mesh(&built.occurrences[0].source));
     // Read back from a worker's bytes, the pieces have no source mesh at hand.
     let read = MeshCache::default().mesh(&SharedModel(sent(&built), true));
-    assert!(read.pieces.iter().all(|piece| piece.mesh.is_none()));
+    assert!(read
+        .pieces
+        .iter()
+        .flat_map(|piece| &piece.parts)
+        .all(|part| part.mesh.is_none()));
     assert_boxed(&read);
 }
 
@@ -605,7 +681,11 @@ fn the_size_of_placed_parts_is_counted_once_per_source() {
         let size = mesh.size();
         // Read back without its sources, it counts every face and edge it holds.
         let read = MeshCache::default().mesh(&SharedModel(sent(&built), true));
-        assert!(read.pieces.iter().all(|piece| piece.mesh.is_none()));
+        assert!(read
+            .pieces
+            .iter()
+            .flat_map(|piece| &piece.parts)
+            .all(|part| part.mesh.is_none()));
         assert_eq!(size, read.size());
 
         // Moving one part of many must not read the names of all.
@@ -680,6 +760,7 @@ fn assert_equal(a: &RichMesh, b: &RichMesh) {
     let runs = |mesh: &RichMesh| {
         mesh.pieces
             .iter()
+            .flat_map(|piece| &piece.parts)
             .map(|p| {
                 let mesh = p.mesh.as_ref().map(|mesh| mesh.nodes().to_vec());
                 let faces = (p.faces.clone(), p.edges.clone(), p.unnamed_edges.clone());
@@ -690,13 +771,14 @@ fn assert_equal(a: &RichMesh, b: &RichMesh) {
     assert_eq!(runs(a), runs(b));
 }
 
-/// Whether each piece of `after` shares its names with a piece of `before`.
+/// Whether each placed part of `after` shares its names with one of `before`.
 fn copied(before: &RichMesh, after: &RichMesh) -> Vec<bool> {
     after
         .pieces
         .iter()
-        .map(|piece| {
-            let names = &after.faces[piece.faces.start].names;
+        .flat_map(|piece| &piece.parts)
+        .map(|part| {
+            let names = &after.faces[part.faces.start].names;
             before.faces.iter().any(|f| Arc::ptr_eq(&f.names, names))
         })
         .collect()
@@ -734,7 +816,7 @@ fn a_copied_thread_points_at_its_face_in_the_new_mesh() {
     let after = mesh(Arc::clone(&built));
 
     assert_eq!(copied(&before, &after), [true, true, false]);
-    let post = &after.pieces[1].faces;
+    let post = &after.pieces[1].parts[0].faces;
     let mut threads = after.faces.iter().filter_map(|face| face.thread).peekable();
     assert!(threads.peek().is_some() && threads.all(|of| post.contains(&of.stands)));
     assert_equal(&after, &rich_mesh(&built));
@@ -753,13 +835,14 @@ fn a_mesh_copies_from_the_one_shown_before_its_model_was_let_go() {
 }
 
 #[test]
-fn a_nested_assembly_that_did_not_move_is_copied_whole() {
+fn each_part_of_a_nested_assembly_that_did_not_move_is_copied() {
     let inner = sources();
-    let sources = Table(vec![
-        (data_id(), assembly(&inner, 1.0, HIDDEN)),
-        inner.0[1].clone(),
-    ]);
-    let nested = |moved: f64| {
+    let nested_id = data_id();
+    let nested = |moved: f64, moved_inside: f64| {
+        let sources = Table(vec![
+            (nested_id, assembly(&inner, moved_inside, HIDDEN)),
+            inner.0[1].clone(),
+        ]);
         let mut table = Assembly::default();
         for (id, source, x) in [(1, 0, 0.0), (2, 1, 90.0 + moved), (3, 0, 200.0)] {
             table.apply(AssemblyTransaction::AddInstance(Instance {
@@ -775,18 +858,25 @@ fn a_nested_assembly_that_did_not_move_is_copied_whole() {
                 grounded: id == 1,
                 expressions: Default::default(),
                 overrides: Default::default(),
+                flexible: None,
             }));
         }
         Arc::clone(&table.build(None, &sources).model)
     };
-    let cache = MeshCache::default();
-    let before = cache.mesh(&SharedModel(nested(0.0), true));
-    let built = nested(4.0);
+    let first = nested(0.0, 1.0);
+    for (moved, moved_inside, expected) in [
+        (4.0, 1.0, [true, true, true, false, true, true, true]),
+        (0.0, 2.0, [true, true, false, true, true, true, false]),
+    ] {
+        let cache = MeshCache::default();
+        let before = cache.mesh(&SharedModel(Arc::clone(&first), true));
+        let built = nested(moved, moved_inside);
 
-    let after = cache.mesh(&SharedModel(Arc::clone(&built), true));
+        let after = cache.mesh(&SharedModel(Arc::clone(&built), true));
 
-    assert_eq!(copied(&before, &after), [true, false, true]);
-    assert_equal(&after, &rich_mesh(&built));
+        assert_eq!(copied(&before, &after), expected);
+        assert_equal(&after, &rich_mesh(&built));
+    }
 }
 
 /// `built` meshed in a worker and read back on the page.

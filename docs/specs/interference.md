@@ -47,8 +47,10 @@ Assembly its instances, in a Part the rows of its Parts panel.
 - Hidden instances are left out, also when they were selected, and so are
   instances the kernel can't place. A part whose own build has errors is
   checked as far as it builds, as the view shows it.
-- A sub-assembly counts as one part, all of its parts together. Overlaps
-  among its own parts show when it is opened and checked itself.
+- A sub-assembly counts as one part, all of its parts together but those
+  hidden inside it (`assembly.md`, section 16), and is left out with all of
+  them hidden. Overlaps among its own parts show when it is opened and
+  checked itself.
 - In an Assembly a part with several bodies counts as one part. Overlaps
   and gaps among its own bodies show when the part is opened and checked
   itself.

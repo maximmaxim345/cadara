@@ -283,6 +283,17 @@ impl ResolvedFrame {
         }
     }
 
+    /// The frame moved along with the model by `placement`.
+    #[must_use]
+    pub fn moved(&self, placement: &Isometry3<f64>) -> Self {
+        Self {
+            origin: placement * self.origin,
+            x_axis: placement * self.x_axis,
+            y_axis: placement * self.y_axis,
+            normal: placement * self.normal,
+        }
+    }
+
     /// A frame on a planar face, oriented like the standard view facing it.
     ///
     /// Saved sketches and gears are placed by it, so its bits never change.

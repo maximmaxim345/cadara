@@ -102,7 +102,7 @@ impl Placed {
             let edges = shape.edges().map(|e| Shape::from_edge(&e));
             faces.chain(edges).collect::<Vec<_>>()
         };
-        let source = &self.occurrence.source;
+        let source = self.occurrence.shown_source();
         names.note_lofts_of(&source.names);
         // Moving a shape keeps the order of its subshapes.
         for (own, shape) in subshapes(&source.shape).iter().zip(subshapes(&self.shape)) {

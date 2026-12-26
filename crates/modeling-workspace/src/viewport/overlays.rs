@@ -169,7 +169,12 @@ impl Highlights {
             .view
             .hovered
             .as_ref()
+            // The open pick list names the part beside its face.
+            .filter(|_| state.tools.pick_list.is_none())
             .and_then(|name| state.part_click_target(name));
+        let inside = |name: &TopoName, paths: &[Vec<uuid::Uuid>]| {
+            paths.iter().any(|path| name.placed_by(path))
+        };
         let (selected_body, hovered_body) = (
             body_index(mesh, state.inbox.selected_body.as_ref()),
             body_index(mesh, state.inbox.hovered_body.as_ref()),
@@ -234,6 +239,7 @@ impl Highlights {
                     EdgeLook::Hovered
                 } else if state.is_selected(&edge.name, &edge.fingerprint, edge_model)
                     || placed_part(&edge.name).is_some_and(|part| selected_parts.contains(&part))
+                    || inside(&edge.name, &state.view.selected_inside)
                     || edge
                         .adjacency
                         .iter()
@@ -251,6 +257,7 @@ impl Highlights {
                     EdgeLook::Outline
                 } else if is_hovered(&edge.name, &edge.fingerprint)
                     || (hovered_part.is_some() && placed_part(&edge.name) == hovered_part)
+                    || inside(&edge.name, state.view.hovered_inside.as_slice())
                     || edge
                         .adjacency
                         .iter()

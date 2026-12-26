@@ -15,6 +15,7 @@ use crate::step_error::{
     lowercased, Corner, FilletError, Length, PickedEdge, StepWarning, WalkError,
 };
 use crate::topo::name::TopoRef;
+use crate::topo::registry::Neighbors;
 use occara::shape::{Edge, Face, Shape};
 use uuid::Uuid;
 
@@ -166,7 +167,17 @@ impl WalkState<'_> {
             self.keep_corner_of_repair(step, &end.start, &chain, start.at);
         } else {
             let edge = Shape::from_edge(&set.edges[0]);
-            let kept = chain.end(&self.names, &self.body, &edge, start.at);
+            let refer = Neighbors::placed_reference;
+            let mut kept = chain.end(&self.names, &self.body, &edge, start.at, refer);
+            // A later repair of the pick finds the end by the same reference.
+            let same = |end: &ChainEnd, pick: &TopoRef| {
+                pick.name == end.edge.name && pick.fingerprint == end.edge.fingerprint
+            };
+            if let Some(end) = &mut kept {
+                if let Some(pick) = fillet.edges().find(|pick| same(end, pick)) {
+                    end.edge = pick.clone();
+                }
+            }
             self.warn_of_start(step, at, end.radius, kept);
         }
         let [first, last] = chain.ends;
@@ -224,10 +235,10 @@ impl WalkState<'_> {
         let Some(replacements) = repair else {
             return;
         };
-        let found = self
-            .names
-            .resolve_single(&start.edge)
-            .and_then(|edge| chain.end(&self.names, &self.body, edge, at));
+        let found = self.names.resolve_single(&start.edge).and_then(|edge| {
+            let refer = Neighbors::placed_reference;
+            chain.end(&self.names, &self.body, edge, at, refer)
+        });
         // A corner stored as told by its name needs a name that tells it now too.
         if let Some(found) = found.filter(|found| found.named || !start.named) {
             replacements.push((start.corner.clone(), found.corner));

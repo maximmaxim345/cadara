@@ -1,6 +1,7 @@
 //! Gear steps: a gear, ring or rack with straight teeth on a point of the model.
 
 use super::extrude::ExtrudeMode;
+use super::sketch::ResolvedFrame;
 use crate::gear_rack::RackTooth;
 use crate::gear_ring::RingTooth;
 use crate::gear_tooth::{GearTooth, DEDENDUM};
@@ -187,6 +188,15 @@ impl Gear {
             turn: up_to_a_tooth(turn, pitch),
         }
     }
+}
+
+/// A gear of a built part, its numbers as the walk used them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BuiltGear {
+    pub step: Uuid,
+    pub gear: Gear,
+    /// Its center, the way its first tooth points at no turn, and the way it grows.
+    pub frame: ResolvedFrame,
 }
 
 /// `turn` without whole teeth `pitch` apart.

@@ -11,6 +11,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionData};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -674,7 +675,13 @@ fn fitted_linear_spreads_copies_to_the_far_margin() {
     let body = built.shape.bounding_box().unwrap();
     let hole = built.steps_bounds(&[Uuid::from_u128(HOLE)]).unwrap();
     assert_eq!(
-        modeling_module::operation::pattern::fitted_linear(body, hole, Some([0.0, 0.0, 1.0]), 3),
+        modeling_module::operation::pattern::fitted_linear(
+            body,
+            hole,
+            Some([0.0, 0.0, 1.0]),
+            3,
+            Rounding::Millimeters
+        ),
         (Axis::world(WorldAxis::X), 10.0)
     );
 }
@@ -684,7 +691,13 @@ fn fitted_linear_keeps_copies_on_the_placement_plane() {
     let body = ([0.0, 0.0, 0.0], [30.0, 10.0, 100.0]);
     let pocket = ([4.0, 4.0, 95.0], [6.0, 6.0, 100.0]);
     assert_eq!(
-        modeling_module::operation::pattern::fitted_linear(body, pocket, Some([0.0, 0.0, 1.0]), 3),
+        modeling_module::operation::pattern::fitted_linear(
+            body,
+            pocket,
+            Some([0.0, 0.0, 1.0]),
+            3,
+            Rounding::Millimeters
+        ),
         (Axis::world(WorldAxis::X), 10.0)
     );
 }

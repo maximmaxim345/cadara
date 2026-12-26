@@ -395,6 +395,8 @@ fn a_copy_of_a_loft_warns_as_the_loft_itself() {
             grounded: false,
             shown: true,
             copy: None,
+            document: None,
+            drawn: None,
         };
         let shape = occurrence.placed_shape().expect("the kernel places it");
         (shape.clone(), ModelNames::placed([(occurrence, shape)]))

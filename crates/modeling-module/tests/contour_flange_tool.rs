@@ -10,6 +10,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::session_data::SessionData;
 use modeling_module::tool::contour_flange::{size_to_curve, start, take_curve, Sheet};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::StepTool;
 use module::DataSection;
 use uuid::Uuid;
@@ -136,7 +137,12 @@ fn a_first_flange_is_half_as_wide_as_its_curve_and_thin_along_a_small_one() {
     for (length, width, thickness) in [(110.0, 50.0, 2.0), (8.0, 2.0, 0.2)] {
         let sketch = lines(&[(0.0, 0.0), (length, 0.0)]);
         let mut flange = ContourFlange::default();
-        size_to_curve(&mut flange, &open(&sketch, &chain(&[0])), None);
+        size_to_curve(
+            &mut flange,
+            &open(&sketch, &chain(&[0])),
+            None,
+            Rounding::Millimeters,
+        );
         assert_eq!(
             (flange.width, flange.thickness, flange.bend_radius),
             (width, thickness, thickness)
@@ -153,7 +159,12 @@ fn a_later_flange_keeps_the_sheet_of_the_part_along_a_small_curve() {
     let sketch = lines(&[(0.0, 0.0), (8.0, 0.0)]);
     let mut flange = ContourFlange::default();
     start(&mut flange, last);
-    size_to_curve(&mut flange, &open(&sketch, &chain(&[0])), last);
+    size_to_curve(
+        &mut flange,
+        &open(&sketch, &chain(&[0])),
+        last,
+        Rounding::Millimeters,
+    );
     assert_eq!((flange.thickness, flange.bend_radius), (3.0, 4.0));
 }
 

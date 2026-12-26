@@ -150,11 +150,12 @@ impl WalkState<'_> {
     fn apply_face_extrude(&mut self, step: Uuid, e: &Extrude) {
         // A pick saved before faces named alike had names of their own can stand for several of
         // them, and an extrude takes none of those.
-        let (alike, picks): (Vec<TopoRef>, Vec<TopoRef>) = e
-            .faces
-            .iter()
-            .cloned()
-            .partition(|pick| self.names.resolve_all(pick).len() > 1);
+        let (alike, picks): (Vec<TopoRef>, Vec<TopoRef>) =
+            e.faces.iter().cloned().partition(|pick| {
+                // A lost pick found again in several pieces takes them all.
+                let several = self.names.resolve_all(pick).len() > 1;
+                several && self.names.resolve_nearest(pick).is_none()
+            });
         let picked = self.picked_faces(&picks);
         let profiles: Vec<FaceProfile> = picked
             .faces

@@ -559,7 +559,7 @@ impl PartWorkspace {
         let input = Input::TextHeight(edit.id);
         let formula = Self::draft(cx).and_then(|d| {
             let (_, e) = d.item.expressions.iter().find(|(i, _)| *i == input)?;
-            Some(e.text.clone())
+            Some(Self::formula_text(cx, e, Unit::Millimeter))
         });
         Some(formula.unwrap_or_else(|| Self::value_text(cx, Unit::Millimeter, edit.text.height)))
     }

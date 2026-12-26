@@ -6,6 +6,7 @@ pub enum SnapKind {
     CylinderAxis,
     /// A cylinder's end at one of its closed rims, picked as the rim's center from the cylinder.
     CylinderEnd,
+    SphereCenter,
     EdgeMidpoint,
     /// One end of an edge that isn't closed, 0 for its first vertex.
     EdgeEnd(u8),
@@ -20,6 +21,7 @@ impl SnapKind {
             Self::CircleCenter => "Circle center",
             Self::CylinderAxis => "Cylinder axis",
             Self::CylinderEnd => "Cylinder end",
+            Self::SphereCenter => "Sphere center",
             Self::EdgeMidpoint => "Edge midpoint",
             Self::EdgeEnd(_) => "Corner",
         }

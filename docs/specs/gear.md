@@ -6,8 +6,9 @@ Scope: the Gear step of a Part. A gear with straight teeth is one dialog:
 pick a center, type the number of teeth, accept. Its Type is a gear with
 teeth outside, a ring with teeth inside or a rack, the straight bar a gear
 rolls along. Any two of the same Module run together, and the dialog says
-where to put the second one. Slanted teeth and an assembly command that
-turns two gears into each other are left out here ("Later").
+where to put the second one. In an Assembly a motion link reads the teeth of
+two gears with teeth outside and turns them into each other (`assembly.md`
+section 13). Slanted teeth are left out here ("Later").
 
 Builds on: the step dialogs (`steps.md`), value boxes and drag handles
 (`ux-core.md` section 2.4), what a click picks (`picking.md`), face and
@@ -170,8 +171,8 @@ most 0.00002 mm off at Module 2, the root of a gear one of 9 and at most
 ## What is stored
 
 A new step kind, so nothing saved before changes. It raises the modeling
-module to version 31 (`saved-format.md` section 2), the Type and Back to
-version 32. A file without them holds an Outside gear.
+module to version 45 (`saved-format.md` section 2), the Type and Back to
+version 64. A file without them holds an Outside gear.
 
 ```rust
 ModelingOperation::Gear(Gear)
@@ -227,6 +228,5 @@ a tooth lies on the mirrored one, as the two count opposite ways round.
 
 ## Later
 
-- In an assembly, a motion link that reads the teeth of both gears, and a
-  command that turns the second gear into the first.
+- A motion link that reads the teeth of a ring or a rack.
 - Slanted teeth. Shifted teeth for small gears, as a number that starts at 0.

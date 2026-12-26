@@ -247,7 +247,15 @@ fn halved_hole() -> WorkspaceHarness {
     let mut cb = project::ChangeBuilder::from(&view);
     let root = project::FolderPath::Root;
     let path = std::path::Path::new("box.step");
-    model_io::step_import::add_document(&view, &mut cb, &root, path, file.unwrap()).unwrap();
+    model_io::step_import::add_document(
+        &view,
+        &mut cb,
+        &root,
+        path,
+        file.unwrap(),
+        modeling_module::expression::LengthUnit::Millimeter,
+    )
+    .unwrap();
     project.apply_changes(cb, &reg).unwrap();
     let view = project.create_view(&reg).unwrap();
     let data = view.documents().next().unwrap().data()[0];

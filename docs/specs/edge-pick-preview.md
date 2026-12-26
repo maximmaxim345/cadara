@@ -18,7 +18,10 @@ picking on the original edges.
 - This holds on freeform bodies (a loft, a sweep) too. Where the kernel can't
   work out what the step removes, only the rounded or cut faces are tinted
   (`docs/specs/steps.md`, Previews).
-- A click on a picked edge removes it, and the preview follows. Picking and
+- A click on a picked edge removes it, and the preview follows. An edge found
+  again for a lost pick draws as picked too, and a click on it removes it.
+  Where the picked edge was cut in two, the click removes only the clicked
+  piece. Picking and
   removing edges is one undo step each in the dialog's own history, as
   today.
 - An edge a step before the Fillet has cut is picked and lit on all the pieces
@@ -205,6 +208,8 @@ stored as before, as references to the body before the step.
 - Picking stays on after each edge and the preview updates per pick.
 - Picks land on the original edges, the preview's own edges never pick.
 - Picked edges stay highlighted where they were.
+- Of a pick the step found again, every piece it uses is highlighted, also
+  after Esc and for the edges a Hole keeps its distances to.
 - Only the picked piece of an edge a slot or rib splits is highlighted, also
   once the preview rounds it away, and a click on the other piece adds it
   (`SelectedPick::stands_for` compares on the model the picks land on).

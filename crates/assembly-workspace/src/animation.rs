@@ -155,15 +155,10 @@ pub fn playable(built: &BuiltAssembly, joint: &Joint) -> Result<(Uuid, Freedom),
         })
     };
     let (moved, freedom) = built
-        .joint_moves
-        .iter()
-        .filter(|(id, _)| *id == joint.id)
-        .find_map(|(_, moved)| {
-            let moved = (*moved)?;
-            let freedom = built.freedom(moved);
-            matches!(freedom, Freedom::Joint { joint: id, .. } if id == joint.id)
-                .then_some((moved, freedom))
-        })
+        .moved_by(joint.id)
+        .filter(
+            |(_, freedom)| matches!(freedom, Freedom::Joint { joint: id, .. } if *id == joint.id),
+        )
         .ok_or_else(|| {
             if grounded(joint.first.as_ref()) && grounded(joint.second.as_ref()) {
                 "Both parts are grounded"
@@ -183,7 +178,7 @@ pub fn playable(built: &BuiltAssembly, joint: &Joint) -> Result<(Uuid, Freedom),
 /// The length of `instance` along the direction `along`, `None` without its shape.
 fn length_along(built: &BuiltAssembly, instance: Uuid, along: &Vector3<f64>) -> Option<f64> {
     let occurrence = built.model.occurrences.iter().find(|o| o.id == instance)?;
-    let (min, max) = occurrence.source.bounds()?;
+    let (min, max) = occurrence.source.bounding_box()?;
     let (low, high) = (0..8).fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), corner| {
         let pick = |i: usize| {
             if corner & (1 << i) == 0 {

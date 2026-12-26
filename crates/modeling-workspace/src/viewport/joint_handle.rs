@@ -195,7 +195,7 @@ pub(super) fn grab_joint_handle(
         return false;
     };
     let mut drag = PartDrag::new(
-        handles.instance,
+        vec![handles.instance],
         handles.motion,
         grab,
         &state.view.camera,

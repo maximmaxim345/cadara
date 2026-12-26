@@ -1746,7 +1746,10 @@ fn a_fillet_seeded_from_a_selected_edge_keeps_the_name_of_its_round_after_a_rebu
     let FilletTarget::Edges(seeded) = &fillet.target else {
         panic!("the fillet takes edges, not {:?}", fillet.target);
     };
-    assert_eq!(seeded, &[edge.reference()]);
+    let [seeded] = seeded.as_slice() else {
+        panic!("one edge, not {seeded:?}");
+    };
+    assert!(edge.stores(seeded));
     let fillet_id = draft(&part).expect("a dialog is open").item.id;
     part.msg("value:3");
     part.msg("accept");
@@ -1897,6 +1900,28 @@ fn no_dialog_accepts_an_empty_field_it_needs() {
         }
         part.msg("cancel");
     }
+}
+
+#[test]
+fn a_press_held_on_an_arrow_of_a_move_step_drags_it_and_opens_no_pick_list() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("view:top");
+    part.msg("fit");
+    part.msg("add:move");
+    part.click_world([30.0, 10.0, 10.0]);
+    let start = (part.view_state().inbox.manipulator).expect("Move shows its arrows");
+    let origin = start.origin().as_dvec3().to_array();
+    let arrow = part.on_screen(origin) + iced::Vector::new(30.0, 0.0);
+    part.move_to(arrow);
+    part.press();
+    part.wait(600);
+    part.move_to(arrow);
+    assert_eq!(part.view_state().tools.pick_list, None);
+    part.move_to(arrow + iced::Vector::new(80.0, 0.0));
+    part.release();
+    let moved = (part.view_state().inbox.manipulator).expect("Move stays open");
+    assert!(moved.placement.translation[0] > start.placement.translation[0] + 1.0);
 }
 
 #[test]

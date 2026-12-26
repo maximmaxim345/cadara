@@ -1,6 +1,7 @@
 use glam::Vec3;
 use modeling_module::persistent_user_data::SavedView;
 use modeling_workspace::viewport::camera::{Camera, Projection, StandardView};
+use modeling_workspace::viewport::manipulator::{handles, Handle, Manipulator};
 use modeling_workspace::viewport::navigation::{fit_if_covered, unrolled};
 use modeling_workspace::viewport::picking::screen_ray;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
@@ -1006,6 +1007,75 @@ fn a_closed_dialog_pans_the_scene_out_from_under_a_panel_without_zooming_in() {
     assert!(screen.y + screen.height <= 480.0 + 1.0, "{screen:?}");
 }
 
+type Place = fn(&mut ModelingViewportState);
+
+/// The ways a user places the view.
+const PLACES: [(&str, Place); 3] = [
+    ("pan", |state| {
+        state.view.camera.pan(0.5, 0.0);
+    }),
+    ("zoom", |state| {
+        let target = state.view.camera.target;
+        state.view.camera.zoom_at(0.9, target);
+    }),
+    ("orbit", |state| state.orbit(0.2, 0.0)),
+];
+
+/// The box framed beside a dialog that then closes, leaving the whole view free.
+fn closed_beside_box() -> (ModelingViewportState, Vec<Vec3>) {
+    let (mut state, points) = dialog_over_box();
+    frame_for_dialog(&mut state, &points);
+    state.inbox.free_frame = None;
+    state.inbox.fit_if_covered = Some(FitIfCovered {
+        pan_first: true,
+        closed: true,
+        ..FitIfCovered::default()
+    });
+    (state, points)
+}
+
+#[test]
+fn a_closed_dialog_frames_the_view_it_framed_again() {
+    let (mut state, points) = closed_beside_box();
+    let mut fitted = state.clone();
+    fitted.fit_all();
+    let beside = state.view.camera.view_height();
+
+    frame_for_dialog(&mut state, &points);
+
+    assert!(state.view.camera.view_height() < 0.9 * beside);
+    assert_eq!(state.view.camera, fitted.view.camera);
+}
+
+#[test]
+fn a_closed_dialog_keeps_a_view_the_user_placed_beside_it() {
+    for (name, place) in PLACES {
+        let (mut state, points) = closed_beside_box();
+        place(&mut state);
+        let placed = state.view.camera.clone();
+
+        frame_for_dialog(&mut state, &points);
+
+        assert_eq!(state.view.camera, placed, "{name}");
+    }
+}
+
+#[test]
+fn a_closed_dialog_that_framed_nothing_keeps_the_view() {
+    let (mut state, points) = dialog_over_box();
+    state.fit_all();
+    state.view.scene_bounds = Some((Vec3::splat(-5.0), Vec3::splat(5.0)));
+    if let Some(request) = &mut state.inbox.fit_if_covered {
+        request.covers.clear();
+        request.closed = true;
+    }
+    let before = state.view.camera.clone();
+
+    frame_for_dialog(&mut state, &points);
+
+    assert_eq!(state.view.camera, before);
+}
+
 #[test]
 fn a_zoom_out_request_fits_a_scene_too_large_for_the_free_area() {
     let (mut state, points) = dialog_over_box();
@@ -1070,6 +1140,142 @@ fn a_zoom_out_request_keeps_a_zoom_the_scene_fits_at() {
 
     assert!((state.view.camera.view_height() - height).abs() < 1e-4);
     assert!(state.view.camera.screen_box(&points, bounds()).unwrap().y > moved.y + 1.0);
+}
+
+/// The box on screen around the arrows of the placement manipulator.
+fn arrows(state: &ModelingViewportState) -> iced::Rectangle {
+    let manipulator = state.inbox.manipulator.expect("a manipulator shows");
+    let scale = state.manipulator_scale(&manipulator);
+    let ends: Vec<_> = handles(&state.view.camera, bounds(), &manipulator, scale)
+        .into_iter()
+        .filter(|(handle, _)| matches!(handle, Handle::Arrow(_)))
+        .flat_map(|(_, line)| line)
+        .collect();
+    let on_screen = state.view.camera.screen_box(&ends, bounds());
+    on_screen.expect("the arrows lie before the camera")
+}
+
+/// A box without panels over it and a manipulator on its corner, the box panned `x` of the view's
+/// height to the right.
+fn arrows_beside_box(x: f32) -> (ModelingViewportState, Vec<Vec3>) {
+    let (mut state, points) = dialog_over_box();
+    let height = state.view.camera.view_height();
+    state.view.camera.pan(-x * height, 0.0);
+    state.inbox.free_frame = Some(iced::Rectangle::with_size(iced::Size::UNIT));
+    state.inbox.manipulator = Some(Manipulator {
+        step: uuid::Uuid::nil(),
+        placement: modeling_module::placement::Placement::default(),
+        pivot: [10.0, 10.0, 0.0],
+        plane: None,
+        touch_sized: false,
+    });
+    state.inbox.fit_if_covered = Some(FitIfCovered {
+        zoom_out: true,
+        arrows: true,
+        ..FitIfCovered::default()
+    });
+    (state, points)
+}
+
+fn is_seen(screen: iced::Rectangle) -> bool {
+    screen.is_within(&bounds().expand(1.0))
+}
+
+#[test]
+fn an_insert_pans_arrows_running_out_of_the_view_into_it() {
+    let (mut state, points) = arrows_beside_box(0.35);
+    let target = state.view.camera.target;
+    state.view.camera.zoom_at(1.3, target);
+    let shown = |state: &ModelingViewportState| {
+        let screen = state.view.camera.screen_box(&points, bounds());
+        screen.expect("the box lies before the camera")
+    };
+    while is_seen(arrows(&state)) {
+        state.view.camera.pan(-0.5, 0.0);
+    }
+    assert!(
+        is_seen(shown(&state)),
+        "only the arrows run out of the view"
+    );
+    let height = state.view.camera.view_height();
+
+    frame_for_dialog(&mut state, &points);
+
+    assert!(is_seen(arrows(&state)), "{:?}", arrows(&state));
+    assert!(is_seen(shown(&state)), "{:?}", shown(&state));
+    assert!((state.view.camera.view_height() - height).abs() < 1e-4);
+}
+
+#[test]
+fn an_insert_zooms_out_until_the_scene_and_the_arrows_fit() {
+    let (mut state, points) = arrows_beside_box(0.0);
+    let free = iced::Rectangle {
+        x: 0.4,
+        y: 0.0,
+        width: 0.2,
+        height: 1.0,
+    };
+    state.inbox.free_frame = Some(free);
+    state.fit_all();
+    let height = state.view.camera.view_height();
+    if let Some(request) = &mut state.inbox.fit_if_covered {
+        request.covers = vec![iced::Rectangle {
+            x: 0.6,
+            y: 0.0,
+            width: 0.4,
+            height: 1.0,
+        }];
+    }
+
+    frame_for_dialog(&mut state, &points);
+
+    let all = state.view.camera.screen_box(&points, bounds());
+    let all = all.expect("the box shows").union(&arrows(&state));
+    let free = state.free_rect(bounds()).expand(1.0);
+    assert!(all.is_within(&free), "{all:?} runs out of {free:?}");
+    assert!(state.view.camera.view_height() > height);
+    assert!(state.zoom_is_framed(), "a dialog closing may zoom out");
+}
+
+/// The box framed on its own, then a window so much narrower that a panel covers it.
+fn resized_over_box() -> (ModelingViewportState, Vec<Vec3>) {
+    let (mut state, points) = dialog_over_box();
+    if let Some(request) = &mut state.inbox.fit_if_covered {
+        request.zoom_out = true;
+        request.pan_first = true;
+        request.resized = true;
+    }
+    (state, points)
+}
+
+#[test]
+fn a_resized_window_frames_a_covered_view_again() {
+    let (mut state, points) = resized_over_box();
+
+    frame_for_dialog(&mut state, &points);
+
+    let free = state.free_screen_rect(bounds());
+    let screen = state.view.camera.screen_box(&points, bounds()).unwrap();
+    assert!(
+        screen.x >= free.x - 1.0 && screen.y >= free.y - 1.0,
+        "{screen:?} outside {free:?}"
+    );
+    assert!(state.view_is_framed(), "the next resize may move it again");
+}
+
+#[test]
+fn a_resized_window_keeps_a_view_the_user_placed() {
+    for (name, place) in PLACES {
+        let (mut state, points) = resized_over_box();
+        place(&mut state);
+        assert!(!state.view_is_framed(), "{name}");
+        let placed = state.view.camera.clone();
+
+        frame_for_dialog(&mut state, &points);
+
+        assert_eq!(state.view.camera, placed, "{name}");
+        assert_eq!(state.inbox.fit_if_covered, None, "{name}");
+    }
 }
 
 #[test]

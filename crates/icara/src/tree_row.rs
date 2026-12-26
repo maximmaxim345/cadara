@@ -420,6 +420,13 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
+    /// Starts the row where the name of the row it belongs to does.
+    #[must_use]
+    pub const fn child(mut self) -> Self {
+        self.inset += NAME_INSET - ICON_INSET;
+        self
+    }
+
     #[must_use]
     pub fn on_press(mut self, message: Message) -> Self {
         self.on_press = Some(message);

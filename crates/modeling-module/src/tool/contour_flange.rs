@@ -1,6 +1,6 @@
 //! The inputs of the Contour flange dialog: how a new one starts from the part and what it takes from its curve.
 
-use super::sizes::round_nice;
+use super::sizes::Rounding;
 use super::StepTool;
 use crate::expression::Parameter;
 use crate::operation::contour_flange::ContourFlange;
@@ -67,11 +67,16 @@ pub const fn start(flange: &mut ContourFlange, last: Option<Sheet>) {
 
 /// Makes a new contour flange half as wide as its curve is long, and what no
 /// `last` sheet before it says thin enough for a small curve.
-pub fn size_to_curve(flange: &mut ContourFlange, curve: &OpenChain, last: Option<Sheet>) {
+pub fn size_to_curve(
+    flange: &mut ContourFlange,
+    curve: &OpenChain,
+    last: Option<Sheet>,
+    rounding: Rounding,
+) {
     let length = curve.length();
-    flange.width = round_nice(length / 2.0);
+    flange.width = rounding.nice(length / 2.0);
     let start = ContourFlange::default();
-    let most = round_nice(length / 20.0);
+    let most = rounding.nice(length / 20.0);
     if last.is_none_or(|last| last.thickness.is_none()) {
         flange.thickness = start.thickness.min(most);
     }

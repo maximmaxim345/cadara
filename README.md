@@ -92,7 +92,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - Sketches with lines, rectangles, circles, arcs, slots and polygons, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
 - Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Gear (gears, rings and racks with straight teeth), Rib, Contour flange (bent sheet), Flange (walls bent up from its edges), Convert to sheet (a hollow body bent and ripped open), Fillet, Chamfer, Hole (with ISO metric screw sizes and threads), Thread (real screw and jar lid threads for printing), Shell, Draft (faces tilted for a mold), Lid (a plate with a lip for an open box, which can snap in), Combine (join, cut with a gap for printed fits, intersect), Split, Delete face, Offset face, Move face and Thicken (also on imported bodies), Pattern (mirror, linear, circular), Move, Scale, datum planes, axes and points and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
-- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, ground them and model parts inline
+- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, link two joints to move together like gears, ground them, move the joints of a placed assembly for one placement alone and model parts inline
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
 - A material for each body, built in or your own, which colors it in the view and in STEP and 3MF files and gives its mass in Measure
@@ -107,7 +107,6 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 
 - Collaboration: the project log is built for it, but projects are single user and nothing syncs between devices
 - Branching and merging in the app
-- Assembly features beyond joints, such as flexible sub-assemblies
 - Dimensions and a title block in drawings and their PDF, bills of materials and scripting
 
 ## 🔨 Building and Running

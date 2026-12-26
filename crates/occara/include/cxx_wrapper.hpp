@@ -1497,6 +1497,10 @@ inline std::unique_ptr<Face> Face_whole_surface(const Face& f, const Shape& arou
     return std::make_unique<Face>(whole);
 }
 
+inline bool Face_sphere_axes(const Face& f, rust::Slice<double> out) {
+    return out.size() == 10 && f.sphere_axes(out.data());
+}
+
 inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {
     return out.size() == 3 && f.edge_tangent(edge, vertex, out.data());
 }

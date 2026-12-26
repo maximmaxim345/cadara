@@ -43,7 +43,7 @@ pub mod sizes;
 
 use crate::body::{BodyId, PieceMark};
 use crate::built_model::{BuiltModel, NextSide};
-use crate::expression::{Expression, ExpressionError, Parameter};
+use crate::expression::{Expression, ExpressionError, Parameter, Units};
 use crate::inputs::ProjectInputs;
 use crate::number::{Input, Number};
 use crate::operation::extrude::{
@@ -201,6 +201,7 @@ impl<'a> HeldShapes<'a> {
 pub struct StepTool<'a> {
     persistent: &'a PersistentData,
     session: &'a SessionData,
+    units: Units,
 }
 
 impl<'a> StepTool<'a> {
@@ -209,7 +210,14 @@ impl<'a> StepTool<'a> {
         Self {
             persistent,
             session,
+            units: persistent.units(),
         }
+    }
+
+    /// The dialog typing and rounding in `units`, those of the assembly around an inline part.
+    #[must_use]
+    pub const fn with_units(self, units: Units) -> Self {
+        Self { units, ..self }
     }
 
     #[must_use]
@@ -901,17 +909,6 @@ impl<'a> StepTool<'a> {
         writes
     }
 
-    /// Whether `input` of step `step_id` holds `expression`, the draft's version while drafting.
-    #[must_use]
-    pub fn holds_expression(
-        &self,
-        step_id: Uuid,
-        input: Input,
-        expression: Option<&Expression>,
-    ) -> bool {
-        self.expression_of(step_id, input) == expression
-    }
-
     /// The draft's operation with the values its expressions have now, reading `outer`, the
     /// parameters of the assembly around the part.
     #[must_use]
@@ -939,7 +936,7 @@ impl<'a> StepTool<'a> {
             let operation = operation.as_ref();
             operation.map_or_else(|| number.hint(), |operation| number.hint_in(operation))
         };
-        let value = Expression::new(text, self.persistent.units())
+        let value = Expression::new(text, self.units)
             .evaluate(number.unit(), &scope)
             .map_err(|e| match e {
                 ExpressionError::Invalid => hint().to_string(),

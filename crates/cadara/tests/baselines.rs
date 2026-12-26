@@ -12,8 +12,8 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built `thread` and the four projects with joint loops and `drawing`, and
-//! the ones that built `flat-loft` and the gears.
+//! scripts that built `thread`, the four projects with joint loops, `drawing` and
+//! `ball-in-socket`, and the ones that built `flat-loft` and the gears.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -523,6 +523,11 @@ fn pin_seated_by_cylinder_ends_builds_as_recorded() {
 }
 
 #[test]
+fn ball_held_in_a_socket_by_sphere_centers_builds_as_recorded() {
+    check("ball-in-socket");
+}
+
+#[test]
 fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
     check("four-bar");
 }
@@ -535,6 +540,12 @@ fn gears_on_every_kind_of_center_build_as_recorded() {
 #[test]
 fn four_bar_solved_together_closes_within_a_limit_as_recorded() {
     check("four-bar-together");
+}
+
+/// One door assembly placed twice, shut as in its document and open for a flexible placement.
+#[test]
+fn a_flexible_door_stands_open_beside_a_shut_one_as_recorded() {
+    check("flexible-door");
 }
 
 #[test]

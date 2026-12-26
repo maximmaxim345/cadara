@@ -125,6 +125,10 @@ pub struct PartWorkspace {
     face_clicks: Vec<crate::chamfer_sizes::FaceClick>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
+    /// How the assembly around an inline part reads its parameters.
+    host_reads: workspace_kit::documents::HostReads,
+    /// The units the texts being typed are in, `None` before the first update.
+    typed_in: Option<modeling_module::expression::Units>,
     /// The number fields typed into since the dialog opened.
     numbers_edited: std::collections::BTreeSet<crate::numbers::Number>,
     /// The draft's step when the view left, which tells a view coming back that another view of
@@ -243,6 +247,8 @@ pub struct PartWorkspace {
     lesson_shapes: std::cell::RefCell<Vec<(Uuid, crate::facts::Shapes)>>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
+    /// The rows the Parameters panel last showed.
+    parameter_rows: std::cell::RefCell<Option<crate::parameters::ShownRows>>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
     /// The walls the end model leaves without the real thread of a Hole step.
@@ -303,7 +309,7 @@ pub struct PartWorkspace {
 
 impl PartWorkspace {
     /// The workspace of the part `data`, building its models in `cache`.
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, reason = "one line per field")]
     pub fn new(data: project::DataId, cache: Arc<model_cache::ModelCache>) -> Self {
         Self {
             data,
@@ -326,6 +332,8 @@ impl PartWorkspace {
             picks_shown_in: None,
             face_clicks: Vec::new(),
             numbers: std::collections::BTreeMap::new(),
+            host_reads: workspace_kit::documents::HostReads::default(),
+            typed_in: None,
             numbers_edited: std::collections::BTreeSet::new(),
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
@@ -376,6 +384,7 @@ impl PartWorkspace {
             glyph_rows: std::cell::RefCell::default(),
             lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
+            parameter_rows: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
             unthreaded: std::cell::RefCell::default(),
             judged_pattern: std::cell::RefCell::default(),
@@ -416,14 +425,10 @@ impl PartWorkspace {
 pub struct PartSession {
     /// Design tree collapsed to its heading.
     pub design_collapsed: bool,
-    /// Sections panel collapsed to its heading.
-    pub sections_collapsed: bool,
     /// Parts panel collapsed to its heading.
     pub parts_collapsed: bool,
-    /// Parameters panel collapsed to its heading.
-    pub params_collapsed: bool,
-    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
-    pub params_opened: bool,
+    /// The Views and Parameters panels folded or opened.
+    pub look_ups: workspace_kit::look_up::LookUps,
     /// Height of the open parameter dialog, for the free part of the view.
     pub dialog_height: f32,
     pub last_sizes: crate::draft::LastSizes,
@@ -452,10 +457,8 @@ impl PartSession {
     ) -> Self {
         Self {
             design_collapsed: false,
-            sections_collapsed: false,
             parts_collapsed: false,
-            params_collapsed: false,
-            params_opened: false,
+            look_ups: workspace_kit::look_up::LookUps::default(),
             dialog_height: 0.0,
             last_sizes: draft::LastSizes::default(),
             show_constraints: library.show_constraints,

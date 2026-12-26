@@ -580,7 +580,15 @@ fn parts_that_take_too_long_to_check_lie_apart_and_the_dialog_says_so() {
     let mut cb = project::ChangeBuilder::from(&view);
     let root = project::FolderPath::Root;
     let lamp = std::path::Path::new("Lamp.step");
-    let document = model_io::step_import::add_document(&view, &mut cb, &root, lamp, file).unwrap();
+    let document = model_io::step_import::add_document(
+        &view,
+        &mut cb,
+        &root,
+        lamp,
+        file,
+        modeling_module::expression::LengthUnit::Millimeter,
+    )
+    .unwrap();
     project.apply_changes(cb, &reg).unwrap();
     let view = project.create_view(&reg).unwrap();
     let document = view.documents().find(|d| d.id == document).unwrap();

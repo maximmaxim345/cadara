@@ -9,6 +9,7 @@ use crate::session::{DraftItem, SessionChange};
 use crate::swing::Swing;
 use crate::tool::{ItemTool, Writes};
 use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use uuid::Uuid;
 
@@ -17,6 +18,10 @@ use uuid::Uuid;
 pub struct JointDialog {
     /// The user chose the motion axis, which no longer follows the second snap.
     pub axis_chosen: bool,
+    /// The user chose `flip`, which picks leave alone from then on.
+    pub flip_chosen: bool,
+    /// The last pick set `flip` for a ball in a socket.
+    pub flip_as_drawn: bool,
 }
 
 /// Why the Joint dialog refuses a picked snap.
@@ -24,8 +29,8 @@ pub struct JointDialog {
 pub enum SnapRefusal {
     /// The other snap is on the instance `instance` too.
     SamePart { instance: Uuid },
-    /// The snap is on the copy `copy`.
-    Copy { copy: Uuid },
+    /// The snap is on the copy `copy`, and the other one on a copy as well.
+    BothCopies { copy: Uuid },
 }
 
 impl SnapRefusal {
@@ -36,9 +41,9 @@ impl SnapRefusal {
             Self::SamePart { .. } => {
                 format!("Both snaps would be on {name}. Pick this one on another part.")
             }
-            Self::Copy { .. } => {
-                format!("{name} is a copy, which can't be joined. Pick this one on another part.")
-            }
+            Self::BothCopies { .. } => format!(
+                "{name} is a copy like the other part, and copies hold still. Pick this one on another part."
+            ),
         }
     }
 }
@@ -67,8 +72,8 @@ impl JointBlocker {
     }
 }
 
-/// A snap input of the Joint dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A snap input of the Joint dialog, or a joint input of the Motion link dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SnapField {
     First,
     Second,
@@ -82,6 +87,15 @@ impl SnapField {
             Self::First
         } else {
             Self::Second
+        }
+    }
+
+    /// Its place, 0 for the first.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::First => 0,
+            Self::Second => 1,
         }
     }
 
@@ -240,11 +254,12 @@ impl ItemTool<'_> {
     /// Whether a joint can be added: no dialog is open and there are two instances to join.
     #[must_use]
     pub fn can_add_joint(&self) -> bool {
-        self.draft().is_none() && self.assembly.instances().len() >= 2
+        self.draft().is_none()
+            && self.assembly.instances().len() + self.assembly.patterns().len() >= 2
     }
 
-    /// A new Rigid joint, joining the origins of the two instances `selected` holds, a grounded
-    /// one second so the other moves onto it. `None` unless [`Self::can_add_joint`].
+    /// A new Rigid joint, joining the origins of the two parts `selected` holds, a grounded one or
+    /// a copy second so the other moves onto it. `None` unless [`Self::can_add_joint`].
     #[must_use]
     pub fn new_joint(&self, selected: &[Uuid]) -> Option<Joint> {
         if !self.can_add_joint() {
@@ -267,15 +282,15 @@ impl ItemTool<'_> {
         let [a, b] = selected[..] else {
             return None;
         };
-        let (a_grounded, b_grounded) = (
-            self.assembly.instance(a)?.grounded,
-            self.assembly.instance(b)?.grounded,
-        );
-        let (first, second) = if a_grounded && !b_grounded {
-            (b, a)
-        } else {
-            (a, b)
-        };
+        // A copy holds still like a grounded part.
+        let held = [a, b].map(|id| self.assembly.instance(id).is_none_or(|i| i.grounded));
+        if [a, b]
+            .iter()
+            .all(|id| self.assembly.instance(*id).is_none())
+        {
+            return None;
+        }
+        let (first, second) = if held[0] && !held[1] { (b, a) } else { (a, b) };
         let origin =
             |instance| Snap::new(instance, SnapGeometry::Origin { axis: WorldAxis::Z }, None);
         Some((origin(first), origin(second)))
@@ -305,35 +320,53 @@ impl ItemTool<'_> {
         Some(writes)
     }
 
+    /// Why `field` of the drafted joint takes no snap on `instance`: the other snap is on it too, or
+    /// both would be on copies.
+    #[must_use]
+    pub fn snap_refusal(&self, field: SnapField, instance: Uuid) -> Option<SnapRefusal> {
+        let other = field.other().snap(self.joint()?)?.instance;
+        let copy = |id| self.assembly.instance(id).is_none();
+        if other == instance {
+            Some(SnapRefusal::SamePart { instance })
+        } else {
+            (copy(instance) && copy(other)).then_some(SnapRefusal::BothCopies { copy: instance })
+        }
+    }
+
     /// The edits putting `snap` into `field` of the drafted joint. The motion axis follows the
-    /// second snap until the user chooses one.
+    /// second snap until the user chooses one, and so does `flip` for a ball in a socket, `model`
+    /// being the one the snap was picked on.
     ///
     /// # Errors
     ///
-    /// Refuses a snap on the part of the other snap and one on a copy.
+    /// Refuses a snap as [`Self::snap_refusal`] says.
     pub fn pick_snap(
         &self,
-        dialog: &JointDialog,
+        dialog: &mut JointDialog,
+        model: Option<&BuiltModel>,
         field: SnapField,
         snap: Snap,
     ) -> Result<Vec<AssemblyTransaction>, SnapRefusal> {
         let Some(joint) = self.joint() else {
             return Ok(Vec::new());
         };
-        if field.other().snap(joint).map(|s| s.instance) == Some(snap.instance) {
-            return Err(SnapRefusal::SamePart {
-                instance: snap.instance,
-            });
-        }
-        if self.assembly.instance(snap.instance).is_none() {
-            return Err(SnapRefusal::Copy {
-                copy: snap.instance,
-            });
+        if let Some(refusal) = self.snap_refusal(field, snap.instance) {
+            return Err(refusal);
         }
         let axis = default_axis(&snap);
         let mut changes = vec![field.change(Some(snap))];
         if field == SnapField::Second && !dialog.axis_chosen && joint.axis != axis {
             changes.extend(switch_axis(joint, axis));
+        }
+        if !dialog.flip_chosen {
+            let mut picked = joint.clone();
+            picked.apply_change(changes[0].clone());
+            let drawn = model.and_then(|m| picked.flip_as_drawn(&m.occurrences));
+            let flip = drawn.unwrap_or(joint.flip && !dialog.flip_as_drawn);
+            dialog.flip_as_drawn = drawn == Some(true);
+            if flip != joint.flip {
+                changes.push(JointChange::SetFlip(flip));
+            }
         }
         Ok(edits(joint, changes))
     }
@@ -382,9 +415,10 @@ impl ItemTool<'_> {
         edits(joint, switch_axis(joint, axis))
     }
 
-    /// The edit turning the drafted joint's first part around.
+    /// The edit turning the drafted joint's first part around, from now on the user's choice.
     #[must_use]
-    pub fn flipped(&self) -> Vec<AssemblyTransaction> {
+    pub fn flipped(&self, dialog: &mut JointDialog) -> Vec<AssemblyTransaction> {
+        dialog.flip_chosen = true;
         self.joint().map_or_else(Vec::new, |joint| {
             edits(joint, [JointChange::SetFlip(!joint.flip)])
         })

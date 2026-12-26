@@ -2382,6 +2382,18 @@ pub struct CylinderSpan {
     pub boss: bool,
 }
 
+/// The center of a spherical face and the axes of its surface, which move and turn with it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SphereAxes {
+    pub center: [f64; 3],
+    /// The axis through the sphere's poles, of unit length.
+    pub z: [f64; 3],
+    /// Across `z`, of unit length.
+    pub x: [f64; 3],
+    /// Whether the material lies inside the sphere, like a ball and unlike a socket.
+    pub boss: bool,
+}
+
 pub struct Face(pub(crate) cxx::UniquePtr<ffi::Face>);
 
 impl Face {
@@ -2520,6 +2532,19 @@ impl Face {
     pub fn whole_surface(&self, around: &Shape) -> Option<Self> {
         let face = logged(ffi::Face_whole_surface(&self.0, &around.0))?;
         (!face.is_null()).then(|| Self(face))
+    }
+
+    /// The center and own axes of a spherical face, `None` for other surfaces or when the kernel
+    /// can't tell.
+    #[must_use]
+    pub fn sphere_axes(&self) -> Option<SphereAxes> {
+        let mut out = [0.0; 10];
+        logged(ffi::Face_sphere_axes(&self.0, &mut out))?.then(|| SphereAxes {
+            center: [out[0], out[1], out[2]],
+            z: [out[3], out[4], out[5]],
+            x: [out[6], out[7], out[8]],
+            boss: out[9] > 0.5,
+        })
     }
 
     /// The loop bounding the face from outside, `None` for a face without wires.

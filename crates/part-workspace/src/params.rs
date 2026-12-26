@@ -7,7 +7,7 @@ use crate::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::align::MoveType;
-use crate::draft::{round_nice, DraftBatch};
+use crate::draft::DraftBatch;
 use crate::numbers::{Input, Number};
 use crate::selection::PickField;
 use crate::selection::Preselection;
@@ -483,7 +483,7 @@ impl PartWorkspace {
                 if let ModelingOperation::Coil(c) = &mut operation {
                     c.section = *section;
                     if resize {
-                        c.set_pitch(Coil::default().pitch());
+                        c.set_pitch(Self::rounding(&cx.read()).size(Coil::default().pitch(), 0.25));
                         let model = Self::model_in_view(&cx.read());
                         Self::size_to_first_pick(&cx.read(), &model, &mut operation);
                     }
@@ -1020,7 +1020,7 @@ impl PartWorkspace {
                 Some(PartLength::Share(hundredths(end / path * 100.0)))
             }
             (SweepExtentKind::Distance, None) => {
-                let half = path.map_or(10.0, |path| round_nice(path / 2.0));
+                let half = path.map_or(10.0, |path| Self::rounding(&cx.read()).nice(path / 2.0));
                 let typed = before(|length| matches!(length, PartLength::Distance(_)));
                 Some(typed.unwrap_or(PartLength::Distance(half)))
             }
@@ -1543,12 +1543,14 @@ impl PartWorkspace {
             .iter()
             .rev()
             .find_map(|s| match &s.operation {
-                ModelingOperation::Sketch(sketch) => {
-                    Some(crate::draft::default_depth(sketch, &**cx.view))
-                }
+                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(
+                    sketch,
+                    &**cx.view,
+                    Self::rounding(cx),
+                )),
                 _ => None,
             })
-            .map_or(1.0, |half| half * 4.0);
+            .map_or_else(|| Self::rounding(cx).radius(), |half| half * 4.0);
         Pattern::Linear {
             source,
             direction: Axis::world(WorldAxis::X),

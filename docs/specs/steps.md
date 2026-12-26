@@ -215,9 +215,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   smooth edges (`Shape::is_smooth_edge`), which stay as they are while the
   sharp ones build.
 - Looks right accepts a pick repaired from its neighbors, its position or
-  its profile, and that warning stays while a pick field turns the preview
+  its profile, or the piece used of a cut edge or face, and that warning stays while a pick field turns the preview
   off. Each Looks right keeps the picks of its own warning, and further
-  picks into the field leave them as confirmed. On an Extrude that turned to the other side of its profile it stores that side
+  picks into the field leave them as confirmed. A new pick is only repaired
+  to something near it that faces alike, else it is lost (`naming.md`
+  section 10). On an Extrude that turned to the other side of its profile it stores that side
   (`sketch.md` section 7).
 - A step that picked one piece of a cut body keeps to it when a line of the
   body or of the cut is drawn again, and warns when it had to find it under
@@ -313,7 +315,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   edge across the face, it names both edges as meeting there. Else the
   text says what to try. When smaller sizes were tried and failed too and an
   edge ends in a corner more than 0.01 mm off its faces (`combine.md`), it
-  names that edge and says to leave it out.
+  names that edge and says to leave it out
+- The size in such a text reads in the unit of the document that shows it,
+  rounded down to two digits there as well ("Try a radius of 0.031 in or
+  less." for 0.8 mm), so typing it builds. The build keeps the size in
+  millimeters whatever the unit is, so the text follows a switch of the
+  unit. An Assembly shows millimeters.
 - A fillet or chamfer on an edge that another edge of the same face touches
   in one point, like the rim of a plate and a round boss that just reaches
   it, is refused before the kernel gets it, which built none of those tried
@@ -808,6 +815,30 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the view before a tool opens, Project of one into a sketch and a Hole on
   a datum point.
 
+## Start sizes
+
+A new step starts with a size that fits what it was opened on: half the
+sketch or face for an Extrude, a tenth of the shortest edge for a Fillet or
+Chamfer. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
+the document, inches in a document in inches and millimeters in all others.
+Where nothing gives a scale it is fixed:
+
+| Size | mm, cm, m | in |
+|---|---|---|
+| Extrude depth | 10 mm | 0.5 in |
+| Fillet radius, Chamfer distance | 1 mm | 0.05 in |
+| Shell thickness | 0.1 mm | 0.005 in |
+| Hole diameter, half its depth | 5 mm | 0.25 in |
+| Coil diameter, pitch, section | 20, 5 and 2 mm | 1, 0.25 and 0.1 in |
+| Distance of a sketch Offset | 5 mm | 0.25 in |
+| Spacing of a sketch pattern | 10 mm | 0.5 in |
+| Sketch fillet and chamfer | 2 mm | 0.1 in |
+
+Fillet, Chamfer, Shell and Hole start with the size last accepted since the
+app started. Documents in inches and all others remember their own, as a
+round size of one is none in the other. A linear pattern spreads its copies
+in whole millimeters or twentieths of an inch.
+
 ## Undo
 
 - Undo inside a draft steps the draft's own history, Accept (Finish for a
@@ -839,7 +870,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   move in an Assembly, and a selection handle drag released at zero in a
   Part, close their draft without keeping it.
 - The history group is labeled `Document` in model mode and in an
-  Assembly, with Export (in an Assembly only while no dialog is open), and
+  Assembly, with Export (in an Assembly greyed while a dialog is open), and
   `Sketch` with the sketch's own history in sketch mode.
   `History::undo_name` and `redo_name` name what the tips of Undo and Redo
   reach, and the tips read plain while a draft is open.

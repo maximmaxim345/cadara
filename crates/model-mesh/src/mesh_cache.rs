@@ -32,7 +32,7 @@ struct Kept {
     sources: Sources,
 }
 
-/// The meshes of the models the meshes made last place, each meshed once.
+/// The meshes of the parts the meshes made last place, each meshed once.
 #[derive(Debug, Default)]
 pub(crate) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
 
@@ -162,8 +162,8 @@ impl Sources {
         Self(Vec::new())
     }
 
-    /// The mesh of `built`, which places others, made of their meshes moved into place, those
-    /// that did not move copied from the meshes `before`.
+    /// The mesh of `built`, which places others, made of the meshes of the parts it holds at any
+    /// depth, moved into place, those that did not move copied from the meshes `before`.
     pub(crate) fn placed(&mut self, built: &BuiltModel, before: &[&RichMesh]) -> RichMesh {
         // A source only this holds can never be placed again.
         self.0.retain(|(source, _)| Arc::strong_count(source) > 1);

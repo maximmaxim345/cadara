@@ -37,7 +37,7 @@ the browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
-| `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
+| `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
 | `drawing-workspace` | The Drawing workspace: views of parts and assemblies on a sheet of paper, the Sheets panel, its own view of the sheet |
@@ -725,7 +725,8 @@ sheets and views. What the other two keep where:
   (`Library`, `crates/materials/src/library.rs`).
 - `PersistentUserData`: the camera, the sections, and the shown steps and
   hidden parts of a part (`persistent_user_data.rs`), or the hidden
-  instances of an assembly (`AssemblyUserData`, `user_data.rs`).
+  instances of an assembly and parts hidden inside them
+  (`AssemblyUserData`, `user_data.rs`).
 - `SessionData`: the draft and the sketch pattern, polygon, fillet and text
   drafts, the rollback bar, the active sketch and tool and the session's
   copy of the visibility of a part (`session_data.rs`), the draft, the live
@@ -794,7 +795,7 @@ what a deleted view held, so a choice in the review can bring it back.
 `kind_view` reads the views ever saved from the project's log, so what a
 recall copied into the user's data is stored as what it copies.
 Both workspaces show the views through `workspace_kit::views::Views` (the
-`View ▾` entries, the Views panel and its row menu), which writes the
+`Save view` entry, their rows in the Views panel and the row menu), which writes the
 changes into the tab's scope and hands a recall's user changes back to the
 workspace, since a Part also mirrors shown steps and parts in its session.
 The camera of a view is `ModelingViewportState::named_view`, whose frame
@@ -995,7 +996,8 @@ neighbors. Names never hold B-Rep indices or coordinates. `NameRegistry`
 follows kernel history (`apply_history`), names what no rule names
 (`name_unnamed`) and resolves stored refs, repairing by neighbors or
 fingerprint and reporting when it did (`repaired_by_neighbors`,
-`found_by_fingerprint`). A picked body is stored as a `BodyId`, and a piece
+`found_by_fingerprint`). A new pick's selector also holds where it lay
+(`RefSelector::Near`, `src/topo/place.rs`), which keeps its repair there. A picked body is stored as a `BodyId`, and a piece
 of a cut body with a `PieceMark` on its step (`src/body.rs`), which tells it
 from the other pieces. A front end gets the marks with the edits of a draft
 from `StepTool::marked_edits` and for a new step from
@@ -1079,29 +1081,38 @@ instance may hold overrides of its part's parameters, by
 `Parameter::id`, which `Sources::built` passes to the build of its part.
 When that build has errors, the assembly build also asks for the part
 with its own values and records in `BuiltAssembly::override_failures`
-the first step that fails only with the overrides, which the Parts panel
-and the dialog show without building.
+the first step that fails only with the overrides, and in
+`position_failures` the joints that fail only with the positions of a
+flexible instance, also inside one placed in it, which the Parts panel and
+the dialog show without building.
 Instances, joints and patterns keep the numbers typed as expressions beside their
 values (`src/number.rs`, `Numbered`), and the build resolves them against
 the table before it places and joins, recording what can't resolve in
 `input_errors`.
 `AssemblySession` (`src/session.rs`) holds the assembly draft (Insert,
-Move, Joint, Pattern dialogs), the engine of section 3.2 over a `DraftItem` with
+Move, Joint, Pattern, Motion link dialogs), the engine of section 3.2 over a `DraftItem` with
 whether only the part's parameters show (`AssemblyDraft`, serialized
 through `src/saved_draft.rs`), the live drag, the animated
-joints and hidden instances. `ItemTool` (`src/tool.rs`, section 3.2) is
-the Insert, Move, Joint and Pattern dialogs without UI: opening, edits as undo
+joints, the hidden instances and the parts hidden inside them. `ItemTool` (`src/tool.rs`, section 3.2) is
+the Insert, Move, Joint, Pattern and Motion link dialogs without UI: opening, edits as undo
 batches, Accept, Cancel, Undo inside the draft and what the build said
 about the drafted item. `src/tool/joint.rs` holds the Joint's inputs
 beside its caller's `JointDialog`: a new joint seeded from two selected
 parts, snap picks with the refusal of a second snap on the same part, the
 axis following the second snap until chosen, the type with its default
-name, Flip and what blocks Accept. The numbers of the dialogs and their
+name, Flip and what blocks Accept, and `src/tool/motion_link.rs` those of
+the Motion link. The numbers of the dialogs and their
 limits still live in `crates/assembly-workspace/src/dialogs.rs`, and so does
 refusing a typed one (an offset or angle that does not read, a limit past
 the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
-`tests/joint_tool.rs`. `src/tool/pattern.rs` holds the same for a pattern
-beside its caller's `PatternDialog` (`tests/pattern_tool.rs`).
+`tests/joint_tool.rs` and `tests/motion_link_tool.rs`. `src/tool/pattern.rs` holds the same for a
+pattern beside its caller's `PatternDialog` (`tests/pattern_tool.rs`), and
+`src/tool/copies.rs` the edits leaving copies out, taking them out as
+instances under their own ids and breaking a pattern up
+(`tests/copies.rs`). `src/removal.rs` finds what goes with a deleted part or
+pattern, for the question and for the edits. A joint names only the id of
+its copy, so it computes the ids the patterns could give at any count to
+find joints whose copy is not placed now (`tests/removal.rs`).
 `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
@@ -1117,16 +1128,30 @@ the loop never folds over to its other side, and `src/build.rs` remembers
 the last loops that stayed open (`OPEN`), so a drag elsewhere doesn't search
 them again. That needs every joint to have `Joint::together`. One joint
 saved without it leaves the assembly to the Levenberg-Marquardt pose solver
-of before (`src/joint_solver.rs`), so saved parts stay where they were. A
+of before (`src/joint_solver.rs`), so saved parts stay where they were.
+Motion links (`src/motion_link.rs`) are applied after all joints, in list
+order. Each adds one equation (`mechanism::Tie`) between two joint values, and
+the joints it links count as one loop, so drags, limits and freedoms take
+them in without a case of their own. An applied joint keeps the angle a link
+gave it, since a part's place doesn't tell whole turns.
+`src/gears.rs` reads the gears two linked joints turn from
+`BuiltModel::gears`, where a part's walk lists each Gear step with its
+resolved numbers and frame, and works out the ratio, the direction, the
+turn that interlocks the teeth and what keeps them from meshing. The
+Motion link's tool stores the result in the link alone, so nothing past
+Accept knows of gears. A
 joint that fails is recorded as an error and
 moves nothing, so its part stays at its stored placement. Accept of a joint
 stores the placements and joint values its build shows, and Accept of a move
 and the drop of a drag the placements of the parts they took along
 (`src/kept.rs`).
 `src/freedom.rs`
-says what a part may still do and `src/held.rs` which expressions the other
-joints of a loop hold off their value, each found once per build when a view
-asks. A part on a loop drags
+says what a part may still do, where a part a loop over a copy holds to
+another one counts as fixed, and a copy the same about the axis where it
+lies, so a drag of a copy edits the joint of its part, whose point it pulls
+(`BuiltAssembly::pulled`). `src/held.rs` says which expressions the other
+joints of a loop hold off their value. Each is found once per build when a
+view asks. A part on a loop drags
 by `LinkageDrag` (`src/linkage.rs`): the mechanism moves the values
 toward the cursor and closes the loop after each small step. The drag stores the
 values, so the build has no loop left to solve. After the joints
@@ -1135,8 +1160,21 @@ list order from where the copied parts lie. A copy is an occurrence no
 instance stands for: its id is a UUID v5 of the pattern, its place and the
 copied part (`copy_id`), so hidden parts and selections keep naming it, its
 `Occurrence::copy` names the instance and its number, and
-`BuiltAssembly::copies` lists it with its pattern. The joints never see
-copies. Sources are read through the `Sources`
+`BuiltAssembly::copies` lists it with its pattern. A pattern filling holes
+asks `like_holes` (`crates/modeling-module/src/holes.rs`) which walls of the
+part share the step, size and side of the one its joint's snap lies in, by
+their names without the index telling siblings apart, and names each copy
+by its wall and the sketch point it is drilled at. The search runs once per
+model, in the assembly build when a joint sits on something round, and is
+kept in `BuiltModel::holes`, which a web worker sends along. A joint on a
+copy waits until the pattern placing it is filled. From then on the parts
+the pattern read (`BuildState::followed`) hold still like grounded ones, so
+no later joint moves a part from under its copies, and the loop solver gets
+them as grounded. What the session hides inside a placed assembly the build leaves
+out last, after joints and patterns read the whole source: `Occurrence::drawn`
+holds the source without it (`crates/modeling-module/src/occurrence.rs`),
+shared between builds while something shows it, and everything that draws,
+measures or exports reads `Occurrence::shown_source`. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
 
@@ -1162,6 +1200,40 @@ view shows, up to a step in the dialog or an amount from the slider, which
 and frame of a play, so each position is a build of its own.
 `BuiltAssembly::trails` holds the way the parts took in that build, so the
 trail lines always end at the parts the view shows.
+
+A flexible instance (`src/flexible.rs`) holds values for joints of the
+assembly it places. `Assembly::flexed` puts them into a copy of that
+assembly, and `Assembly::build_flexed`, with which the cache builds it, holds
+these values while loops and motion links close, so joints without one
+follow. Nothing past the build knows of it. `BuiltAssembly::inside` keeps the inner `BuiltAssembly` for
+the drag, which moves inner joints with the same `freedom` and
+`LinkageDrag`, in the inner assembly's coordinates
+(`crates/assembly-workspace/src/placed.rs`). A value typed in the Positions
+dialog goes through `Assembly::settled`, which solves the inner assembly as
+the Joint dialog does, with the parts of the build at hand, once per typed
+text on the UI thread, so the draft holds the values of the whole loop.
+
+Joints around a flexible instance move its joints where they connect two
+of its bodies (`src/opened.rs`). `BuildState::open_flexible` then adds the
+parts its joints move as stands of their own (`Stand` in `src/linkage.rs`,
+a placement without a shape), beside the instance, which stands for its
+frame, and its joints and motion links to those of the outer assembly, the
+links before any outer joint applies. Their ids derive from the instance's (`id_inside`), and `BuiltAssembly::part_at` and `joint_path`
+translate between an id and the way of instances to it. Everything that
+solves or drags works on stands, so it needs no case for them. After
+solving, `pose_opened` places the parts of the inner build again where they
+moved and gives its joints the angles the links counted. An instance held by one body only is not opened and stays one part.
+A drag inside belongs to the outermost assembly that opens the instance
+(`moving_part` in `crates/assembly-workspace/src/placed.rs`), and
+`src/kept.rs` stores an inner joint as a position of the instance.
+
+`Occurrence::document` keeps the
+model as the document has it. `Occurrence::stored_reference` and
+`placed_reference` carry the fingerprint of a snap between the two.
+`Snap::frame_on` is the only reader of a stored snap's frame: it fixes the
+frame to the inner part in a flexible instance and applies `Snap::turned`,
+which `Assembly::switched` computes when an instance becomes flexible or
+rigid.
 
 A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same
@@ -1217,9 +1289,10 @@ the kind built beside it, `BuiltAssembly` for an assembly, read with
 `Shown::output`. Three builds per data: `Built` (to the
 end, ignoring the session), `Shown` (as the session shows it) and
 `BeforeDraft` (the steps before an open draft, for edge picks), plus
-`Overridden` for a part placed with parameter overrides, keyed by an id
-of the overrides that change it, so instances with equal values share
-one build. Two more serve a part edited in its assembly
+`Overridden` for a part placed with parameter overrides or an assembly
+placed with positions of its own, keyed by an id of the values that change
+it, so instances with equal values share one build. Two more serve a part
+edited in its assembly
 (`ModelCache::hosting_tracked`): `Drafted` builds a part with its open
 draft spliced in and every step to the end
 (`PersistentData::build_drafted`), and `Hosting { instance, edited }`
@@ -1467,22 +1540,25 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   and the values placed so far under the cells they touch, so a spot is
   checked only against what lies near it and along its dimension line.
 - **Scene.** `SceneGeometryNode` gathers the shown mesh into a
-  `scene::Geometry` once per mesh (`Geometry::of`, `crates/scene/src/geometry.rs`):
-  one occurrence per shown instance with its path, transform and first body,
-  instances of one source sharing a source mesh, and the `RichMesh` itself as
-  the world mesh. A source mesh is the kernel's mesh of the placed model
-  (`model_mesh::rich_mesh::SourceMesh`), which each `MeshPiece` names by id
-  and carries where it is at hand. On the page it is the mesh the Web Worker
-  sent with the placed part. A Part's source mesh is its world mesh. An
-  assembly placed in another, or one body of a part, from the worker has
-  the occurrence's run of the world mesh as its source mesh, at the
-  identity. `SceneMaterialsNode` resolves the material of each body of the
-  shown mesh in the project as it is now, so an edited color shows while a
-  build still runs. `RenderNode` adds the clip planes (`state.clip`, through
-  `scene::clip`) and the camera as a `scene::View` (`Camera::view`) into the
-  `scene::Scene` of the frame. The crate docs (`crates/scene/src/lib.rs`) are
-  the contract: units, what identifies an occurrence, what the revision
-  promises and the depth convention of the overlays (`scene::depth`).
+  `scene::Geometry` once per mesh (`Geometry::of`,
+  `crates/scene/src/geometry.rs`): one occurrence per shown part, also
+  one inside a placed assembly (`BuiltModel::leaves`), with its path,
+  transform and first body, the occurrences of one part sharing a source
+  mesh however deep they sit, and the `RichMesh` itself as the world
+  mesh. A source mesh is the kernel's mesh of the placed part
+  (`model_mesh::rich_mesh::SourceMesh`), which each `MeshPart` names by
+  id and carries where it is at hand. On the page it is the mesh the Web
+  Worker sent with the part. A Part's source mesh is its world mesh. One
+  body of a part, from the worker, has the occurrence's run of the world
+  mesh as its source mesh, at the identity. `SceneMaterialsNode`
+  resolves the material of each body of the shown mesh in the project as
+  it is now, so an edited color shows while a build still runs.
+  `RenderNode` adds the clip planes (`state.clip`, through
+  `scene::clip`) and the camera as a `scene::View` (`Camera::view`) into
+  the `scene::Scene` of the frame. The crate docs
+  (`crates/scene/src/lib.rs`) are the contract: units, what identifies
+  an occurrence, what the revision promises and the depth convention of
+  the overlays (`scene::depth`).
 - **Host backdrop.** With `DrawMode::Dimmed` the plugin is a host chain:
   its scene graph names its `scene::Geometry` as the backdrop. With an
   `Embedding.hosting` set, `ModelNode` asks the cache for the `Hosting`
@@ -1501,8 +1577,10 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
   the depth of the visible surface by the convention of `scene::depth`.
   Modeling uses the rasterizer (`rendering/rasterizer.rs`). `MeshBuffers`
-  (`rendering/rasterizer/mesh_buffers.rs`) uploads each occurrence's run
-  of the world mesh once, with the body and the shading normal of each
+  (`rendering/rasterizer/mesh_buffers.rs`) uploads the run of the
+  world mesh of each instance of the shown document once
+  (`Geometry::instances`), so the parts inside a placed assembly add no
+  draw calls, with the body and the shading normal of each
   vertex, the normal packed into 32 bits (`rendering/normals.rs`). A
   `Scene::backdrop` gets buffers of its own with its positions and normals
   moved on the CPU (`MeshBuffers::moved`), drawn after the surface in the
@@ -1610,7 +1688,8 @@ timeline. Spec: `docs/specs/document-kinds.md` section 4.
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
-detail, icon, how a tab opens it and its `Shared` state), implemented in
+detail, icon, how a tab opens it, its `Shared` state and what a new document
+records to start in a length unit, `start_in`), implemented in
 the `src/boundary.rs` of each workspace. `Kind::of_workspace` turns
 it into a `Kind` (`PART`, `ASSEMBLY`, `DRAWING` in
 `crates/cadara/src/workspaces.rs`),
@@ -1633,8 +1712,18 @@ state goes through `Kinds::copy_user_state`, which writes the changes
 **Part workspace** (`crates/part-workspace`).
 `PartWorkspace` is one struct implemented across most files of the crate.
 The Parameters panel and the name completions it shares with the
-Assembly workspace live in `crates/workspace-kit/src/parameters.rs`. It
-owns dialogs, the Design tree, Parts and Parameters panels,
+Assembly workspace live in `crates/workspace-kit/src/parameters.rs`. What
+the formulas take a parameter without a unit as is
+`PersistentData::parameter_reads` in the modeling module, and the panel
+keeps it with its rows until something they show changes.
+`PersistentData::fitting` builds every formula reading a typed row to
+choose the text to store and the line under the field. Both work on
+`Formulas`, a table with all that reads it. For an Assembly
+`workspace_kit::documents::formulas` adds the inline parts, and `HostReads`
+keeps the result for one view of the project. An inline part has the units
+of the Assembly around it (`PartWorkspace::units`), and both workspaces
+rewrite the texts being typed when they find other units than on their last
+update (`follow_units`). It owns dialogs, the Design tree, Parts and Parameters panels,
 sketch tools, typing into numbers, pick fields, tool fit
 (`tool_fit.rs`) and suggestions (`suggestions.rs`).
 `selection.rs` (the largest file of the app) fills dialog inputs from viewport picks per operation kind and imports
@@ -1649,6 +1738,9 @@ state, and caches sit in `RefCell`s so drawing can fill them.
 **Assembly workspace** (`crates/assembly-workspace`). Insert, Move, Joint and Pattern
 (`patterns.rs`) drafts, the Parts,
 Joints and Parameters panels, the part drag (`drag.rs`) and joint handles.
+The open Pattern dialog hands the view where its copies go
+(`pattern_handles.rs`, `Inbox::part_pattern`), and the view makes the same
+handles from it as for a sketch pattern (`viewport/pattern_handles.rs`).
 Animate (`animation.rs`) subscribes to `iced::window::frames` while
 it plays and commits each frame's joint values as `SessionChange::Animate`,
 so the assembly rebuilds with the played joints in place of the stored ones
@@ -2144,7 +2236,9 @@ types into one of them. `pointer.rs` and `system_keyboard.rs` keep
 thread locals. `one_line.rs` keeps the characters that end a paragraph out
 of every text field: the fields build their input with its `line_input`,
 and `system_keyboard.rs`, which wraps each of them, cleans what is typed and
-pasted. Few tests cover it.
+pasted. `rows_in_view.rs` builds only the rows of a long list that its
+scrollable shows, as the unfolded rows of a placed assembly need, which may
+hold a thousand parts. Few tests cover the crate.
 
 `focus.rs` is the keyboard's ring. A control is a stop with a name and a role
 (`focus/stop.rs`), an area is a part of the page, a dialog or a menu
@@ -2297,12 +2391,12 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   made, stay whatever their size. A dropped placed mesh made again moves the
   kept source meshes into place, a dropped mesh of a part is meshed and named
   again from its shape. A model that only starts or stops standing in for a
-  build keeps its mesh and its ids. The pieces of a placed mesh share those
-  source meshes (`MeshPiece::mesh`), so the scene reads them without a copy. A
+  build keeps its mesh and its ids. The parts of a placed mesh share those
+  source meshes (`MeshPart::mesh`), so the scene reads them without a copy. A
   mesh from the Web Worker arrives with their ids only, and the page reads each
-  part's source mesh from the mesh the worker sent with that part. An
-  instance that lies where one of the kept meshes shows it, found by
-  `MeshPiece::key`, is copied from there (`RichMesh::copy`) and shares its
+  part's source mesh from the mesh the worker sent with that part. A
+  part that lies where one of the kept meshes shows it, found by
+  `MeshPart::key`, is copied from there (`RichMesh::copy`) and shares its
   edges and the names of its faces (`FaceNames`), so a drag places only the
   parts it moves.
 - **Meshes kept with a model** (`BuiltModel::derived`), only on the web: the
@@ -2388,7 +2482,7 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   tracer. The pipeline also releases it in `trim` after a frame without a
   viewport, for example on the Projects page.
 - **Source meshes** (`scene::SourceMesh`, `crates/scene/src/geometry.rs`):
-  the `f32` positions, normals and face spans of a placed source mesh, made from the
+  the `f32` positions, normals and face spans of a placed part's mesh, made from the
   kernel's mesh on first read, and on the page the mesh the Web Worker sent
   with the part, parsed whole on first use by the thread that asks. Kept
   while a `Geometry` holds them, which is while the scene graph holds a
@@ -2827,7 +2921,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     state changes. Typing into a value box keeps where it started and puts
     it back on Esc in one way per kind of number, each tied to its draft's
     undo (`NumberEdit` in `part-workspace`'s `value_box.rs`, `PatternEdit`
-    in `sketch_patterns.rs`, `AssemblyWorkspace::offset_box`).
+    in `sketch_patterns.rs`, `AssemblyWorkspace::typed_box`).
 11. **The shell's structure.** (maintainer) Each kind registers once per
     side (`modules::kinds` for the model cache, `workspaces::kinds` for the
     shell, section 3.8), but shell files still name Part or Assembly where
@@ -3300,7 +3394,8 @@ with wgpu (`ShaderPrimitive`).
 
 **Tests.** `crates/scene/tests/` reads scenes without iced: a sectioned
 assembly with a repeated part and a hidden instance, a source mesh that
-stays the same while its first instance moves or hides, an edge preview,
+stays the same while its first instance moves or hides, a part placed at
+three depths, an edge preview,
 and overlays placed on stub and ray cast depth images (`clipping.rs`,
 `occurrences.rs`, `overlay_depth.rs`, `revision.rs`).
 `crates/cadara/tests/worker_source_meshes.rs` builds the Desk lamp in a
@@ -3334,9 +3429,10 @@ Pictures are checked with the debug driver's `shot`.
   within a few `f32` steps of them, which can pass the two depth steps
   face tints allow today (the `Surface` docs).
 - A placed part's source mesh id and positions depend only on its built
-  model, so a renderer keys its per mesh work on `SourceMesh::id`. A Part's
-  id, and the world mesh's, stay while a build slower than a frame runs,
-  and change when a model is meshed again.
+  model, however deep in the assembly it sits, so a renderer keys its
+  per mesh work on `SourceMesh::id`. A Part's id, and the world mesh's,
+  stay while a build slower than a frame runs, and change when a model
+  is meshed again.
 - `scene` reads no UI crate, and nothing it is made from reads it
   (`ci/check-layers.sh`).
 - The overlay layer and the surface stage do not name each other (Rust

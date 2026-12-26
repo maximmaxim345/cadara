@@ -297,6 +297,9 @@ struct Face {
   // The surface of this face as far as it can pass through `around`, false
   // for an empty `around`.
   bool whole_surface(const Shape &around, Face &whole) const;
+  // The center of a spherical face, the directions of its surface's own Z and X axes, then 1 when its outward normal
+  // points away from the center.
+  bool sphere_axes(double *out) const;
   bool outer_wire(Wire &wire) const;
   // The centroid of the area inside the outer loop, read without writing into the face.
   bool outer_centroid(geom::Point &centroid) const;

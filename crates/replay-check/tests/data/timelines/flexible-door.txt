@@ -1,0 +1,29 @@
+Case (Part)
+     1  +  0:00:00  other  ● Create Untitled 1
+     2  +  0:00:00  other  ● Rename to Case
+     3  +  0:00:01  other  ● Create
+     4  +  0:00:01  other  ● Create
+Door (Assembly)
+     9  +  0:00:03  other  ● Create Untitled 1
+    10  +  0:00:03  other  ● Rename to Door
+    11  +  0:00:03  other  ● Insert
+    12  +  0:00:04  other  ● Insert
+    13  +  0:00:07  other  ● Add joint
+Flat (Assembly)
+    20  +  0:00:14  other  ● Create Untitled 1
+    22  +  0:00:14  other  ● Rename to Flat
+    23  +  0:00:15  other  ● Insert
+    24  +  0:00:15  other  ● Make flexible
+    25  +  0:00:15  other  ● Set position
+Kitchen (Assembly)
+    14  +  0:00:09  other  ● Create Untitled 1
+    15  +  0:00:09  other  ● Rename to Kitchen
+    16  +  0:00:11  other  ● Insert
+    17  +  0:00:12  other  ● Insert
+    18  +  0:00:13  other  ● Make flexible
+    19  +  0:00:14  other  ● Set position
+Leaf (Part)
+     5  +  0:00:02  other  ● Create Untitled 1
+     6  +  0:00:02  other  ● Rename to Leaf
+     7  +  0:00:02  other  ● Create
+     8  +  0:00:03  other  ● Create

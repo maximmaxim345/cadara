@@ -10,7 +10,6 @@ use crate::params::{
     RevolveExtentKind, SweepExtentKind,
 };
 use crate::parts_panel::PanelMessage;
-use crate::pick_list::PickListMessage;
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -48,6 +47,8 @@ use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+use workspace_kit::look_up::LookUp;
+use workspace_kit::pick_list::PickListMessage;
 
 /// The designation of the metric screw `name` names, in any case.
 fn metric_size(name: &str) -> Option<&'static str> {
@@ -170,8 +171,12 @@ impl PartWorkspace {
                     .camera
                     .world_to_screen(p.to_array().map(f64::from), bounds)
             });
-        let local = crate::value_box::local(bounds);
-        let step = handle.step_at(handle.value, handle.floor(&s.view.camera, local, false));
+        let local = workspace_kit::value_box::local(bounds);
+        let step = handle.step_at(
+            handle.value,
+            handle.floor(&s.view.camera, local, false, s.inbox.rounding),
+            s.inbox.rounding,
+        );
         let (number, value) = handle.shown(handle.value);
         lines.push(format!(
             "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
@@ -510,8 +515,8 @@ impl PartWorkspace {
                     let error = Self::ungrown_tool(cx, error)
                         .unwrap_or_else(|| error.text(Self::units(cx)));
                     lines.push(format!(
-                        "debug dump step: {row} {} error: {error}",
-                        step.name
+                        "debug dump step: {row} {} error: {}",
+                        step.name, error
                     ));
                 }
                 if let Some(warning) = s
@@ -872,11 +877,11 @@ impl PartWorkspace {
                 ));
             }
         }
-        for parameter in part.parameters().iter() {
-            for note in Self::parameter_notes(cx, parameter) {
+        for row in self.parameter_rows(cx) {
+            for note in &row.notes {
                 lines.push(format!(
                     "debug dump in place parameter: {}: {note}",
-                    parameter.name
+                    row.name
                 ));
             }
         }
@@ -944,13 +949,7 @@ impl PartWorkspace {
         match name {
             "addparam" | "image" | "dxf" | "openfont" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
-            "picklist" => {
-                cx.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.inbox.pick_list_at = Some(s.view.cursor_position);
-                    });
-            }
+            "picklist" => workspace_kit::pick_list::open_at_cursor(cx.viewport),
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
             "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
             "openfont" => self.open_font_file(cx, std::path::Path::new(arg)),
@@ -1460,29 +1459,13 @@ impl PartWorkspace {
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
-            "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
+            "openparams" => Message::Panel(PanelMessage::Open(LookUp::Parameters)),
+            "openviews" => Message::Panel(PanelMessage::Open(LookUp::Views)),
             "tabkey" => Message::Number(NumberMessage::TabKey(icara::focus::Direction::Forward)),
-            "units" => {
-                let units = Self::units(cx);
-                let length = modeling_module::expression::LengthUnit::ALL
-                    .into_iter()
-                    .find(|l| l.suffix() == arg);
-                let angle = modeling_module::expression::AngleUnit::ALL
-                    .into_iter()
-                    .find(|a| {
-                        matches!(
-                            (a, arg),
-                            (modeling_module::expression::AngleUnit::Degree, "deg")
-                                | (modeling_module::expression::AngleUnit::Radian, "rad")
-                        )
-                    });
-                Message::Number(NumberMessage::SetUnits(
-                    modeling_module::expression::Units {
-                        length: length.unwrap_or(units.length),
-                        angle: angle.unwrap_or(units.angle),
-                    },
-                ))
-            }
+            "units" => Message::Number(NumberMessage::SetUnits(workspace_kit::units::named(
+                Self::units(cx),
+                arg,
+            ))),
             "part" | "partrename" | "parthide" | "partisolate" | "partmenu" => {
                 let parts = cx
                     .viewport

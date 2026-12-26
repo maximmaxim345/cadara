@@ -1,4 +1,5 @@
 use crate::body::Marked;
+use crate::holes::ModelHoles;
 use crate::inputs::ProjectInputs;
 use crate::model_names::ModelNames;
 use crate::occurrence::{Leaf, Occurrence};
@@ -25,7 +26,7 @@ use crate::step_error::{
     AxisError, LostPick, PointError, ProjectionError, StepError, StepNote, StepWarning,
 };
 use crate::topo::name::{GeometryKey, LidPart, TopoName, TopoRef};
-use crate::topo::registry::{Neighbors, Surroundings};
+use crate::topo::registry::{LiveSubshape, Neighbors, Surroundings};
 use crate::walk::{
     axis_line, face_frame, face_normal_line, point_at, project_edge, project_vertex, ChainEdges,
     CylinderSeat,
@@ -70,6 +71,8 @@ pub struct BuiltModel {
     pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Every gear with teeth outside a body still has, in step order.
+    pub gears: Vec<crate::operation::gear::BuiltGear>,
     /// Points on the datum planes made through some or along a cylinder and on the datum axes,
     /// which a view draws them out to.
     pub datum_reach: Vec<(Uuid, Vec<Point3<f64>>)>,
@@ -90,22 +93,14 @@ pub struct BuiltModel {
     pub origins: crate::body::Origins,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
+    /// Its holes, for copies of a part to fill.
+    pub holes: ModelHoles,
+    /// The box around it.
+    pub bounds: ModelBounds,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
-    /// The box [`Self::bounds`] measured.
-    pub bounds: ModelBounds,
     /// What picks look up in `shape`, made on first use.
     pub lookups: Lookups,
-}
-
-/// The box around a model, measured once. A clone starts empty, like [`Derived`].
-#[derive(Debug, Default)]
-pub struct ModelBounds(OnceLock<Option<([f64; 3], [f64; 3])>>);
-
-impl Clone for ModelBounds {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
 }
 
 /// The side of the profile a To next extrude landed on, in a build where all its profiles run
@@ -140,6 +135,18 @@ pub enum RoundSeat {
     SketchPoint { sketch: Uuid, point: Uuid },
     /// Where the edge is now. Its name counts the sketch points of a hole, so it can't be followed.
     Place,
+}
+
+/// The box around the shape of a model, measured once and kept with it.
+///
+/// A clone measures anew, since a model copied to change it may have another one.
+#[derive(Debug, Default)]
+pub struct ModelBounds(OnceLock<Option<([f64; 3], [f64; 3])>>);
+
+impl Clone for ModelBounds {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 /// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
@@ -431,6 +438,12 @@ impl BuiltModel {
             .get_or_init(|| self.shape.enclosing_box())
     }
 
+    /// The minimum and maximum corner of the box around `shape`, `None` for an empty shape.
+    #[must_use]
+    pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        *(self.bounds.0).get_or_init(|| self.shape.bounding_box())
+    }
+
     /// The bodies `shape` holds, oldest first, hidden ones included.
     #[must_use]
     pub fn shape_bodies(&self) -> &[crate::body::Body] {
@@ -444,6 +457,33 @@ impl BuiltModel {
             .iter()
             .flat_map(Occurrence::leaves)
             .collect()
+    }
+
+    /// What the instances of `path` place, each inside the one before it: a part or an assembly,
+    /// hidden or not, `None` for an empty path and once one of them is gone.
+    #[must_use]
+    pub fn placed_at(&self, path: &[Uuid]) -> Option<Leaf<'_>> {
+        let mut placed: Option<Leaf<'_>> = None;
+        for id in path {
+            let occurrences = placed.as_ref().map_or(&self.occurrences, |p| {
+                &p.occurrence().shown_source().occurrences
+            });
+            let occurrence = occurrences.iter().find(|o| o.id == *id)?;
+            placed = Some(match placed {
+                None => Leaf {
+                    path: vec![occurrence],
+                    placement: occurrence.placement,
+                    shown: occurrence.shown,
+                },
+                Some(mut within) => {
+                    within.path.push(occurrence);
+                    within.placement *= occurrence.placement;
+                    within.shown &= occurrence.shown;
+                    within
+                }
+            });
+        }
+        placed
     }
 
     /// How many bodies its mesh and materials number: those of [`Self::shape_bodies`], or those
@@ -479,7 +519,7 @@ impl BuiltModel {
         for placed in &self.occurrences {
             // The shape holds what it shows one after another, moving a shape keeps its solids.
             if placed.shown {
-                let bodies = placed.source.solid_bodies();
+                let bodies = placed.shown_source().solid_bodies();
                 solids.extend(bodies.into_iter().map(|body| Some(first + body?)));
             }
             first += placed.source.body_count();
@@ -1492,6 +1532,17 @@ impl BuiltModel {
             }
         }
         refs
+    }
+
+    /// Gives a reference just picked in this model the place it lies at, which its later repair
+    /// holds to, `None` when the model lacks it.
+    pub fn placing(&self) -> impl Fn(&TopoRef) -> Option<TopoRef> + '_ {
+        move |reference| {
+            let apart = |l: &&LiveSubshape| l.fingerprint.distance(&reference.fingerprint);
+            let live = self.names.resolve(&reference.name).iter();
+            let picked = live.min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+            Some((self.neighbors()).placed(reference.clone(), &picked.shape))
+        }
     }
 
     /// A semantic reference to one face made by `step`, `None` when none is left.

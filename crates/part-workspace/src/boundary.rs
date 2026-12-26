@@ -7,12 +7,13 @@ use crate::sketch_patterns::PatternMessage;
 use crate::sketch_transforms::TransformMessage;
 use crate::step_kind::StepKind;
 use crate::{
-    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel, pick_list,
+    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel,
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
-use modeling_module::expression::Parameter;
+use modeling_module::expression::{LengthUnit, Parameter};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{
     replace_parameter, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool, TransformDraft,
@@ -142,7 +143,7 @@ pub enum Message {
     CloseMenu,
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
-    PickList(pick_list::PickListMessage),
+    PickList(workspace_kit::pick_list::PickListMessage),
     /// A press outside the timeline, which takes the keys and selection from the Design panel.
     Blur,
     /// A press some widget captured.
@@ -320,7 +321,7 @@ impl PartWorkspace {
             Message::Step(message) => return self.update_tree(cx, &message),
             Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
             Message::CloseMenu => self.menu = None,
-            Message::PickList(message) => Self::update_pick_list(cx.viewport, &message),
+            Message::PickList(message) => workspace_kit::pick_list::update(cx.viewport, &message),
             Message::Blur => {
                 // A press anywhere can move focus off the number field being typed into.
                 self.dialog.batch.end();
@@ -408,7 +409,7 @@ impl PartWorkspace {
                         workspace_kit::analysis::MeasuredPart::Body(body) => {
                             Self::part_title(cx, &modeling_module::body::PartId::Body(body.clone()))
                         }
-                        workspace_kit::analysis::MeasuredPart::Instance(_) => "Part".into(),
+                        workspace_kit::analysis::MeasuredPart::Placed(_) => "Part".into(),
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             })
@@ -423,6 +424,9 @@ impl PartWorkspace {
         let bar = self.suggestion_bar(cx);
         let dialog = self.dialog(cx);
         let exporting = self.export.is_some();
+        let waiting = |side: workspace::SidePanel<'a, Message>| {
+            side.each(|panel| icara::waiting_panel(panel, exporting))
+        };
         let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx).filter(|_| !exporting),
@@ -443,28 +447,14 @@ impl PartWorkspace {
             annotations: self.annotations(cx),
             empty_state: None,
             side: [
-                Some(icara::waiting_panel(self.design_panel(cx), exporting)),
-                self.analysis
-                    .sections_panel(
-                        &Self::user(cx).sections,
-                        Self::draft(cx).is_some(),
-                        cx.shared.sections_collapsed,
-                        Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
-                        Message::Analysis,
-                    )
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                self.views_panel(cx)
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                Some(self.parts_panel(cx)),
-                Some(icara::waiting_panel(self.parameters_panel(cx), exporting)),
+                Some(waiting(self.design_panel(cx).into())),
+                Some(self.parts_panel(cx).into()),
+                self.views_side(cx).map(waiting),
+                Some(waiting(self.parameters_side(cx))),
             ]
             .into_iter()
             .flatten()
             .collect(),
-            side_folded: (!cx.shared.params_collapsed
-                && !cx.shared.params_opened
-                && self.params.edit.is_none())
-            .then(|| icara::waiting_panel(Self::folded_parameters_panel(cx), exporting)),
             view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays
@@ -500,6 +490,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
 
     fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
         crate::export::ExportDialog::take_export(&mut self.export, now)
+    }
+
+    fn start_in(length: LengthUnit) -> Vec<ModelingTransaction> {
+        ModelingTransaction::start_in(length).into_iter().collect()
     }
 
     fn user_changes(

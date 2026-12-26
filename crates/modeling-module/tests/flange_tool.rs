@@ -8,6 +8,7 @@ use modeling_module::persistent_data::PersistentData;
 use modeling_module::session_data::SessionData;
 use modeling_module::tool::contour_flange::{self, Sheet};
 use modeling_module::tool::flange::{size_to_sheet, start};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::StepTool;
 use modeling_module::topo::name::{
     Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -73,13 +74,18 @@ fn a_new_contour_flange_takes_the_radius_of_a_flange_and_keeps_its_own_thickness
 fn the_first_edge_sizes_a_new_flange_to_its_sheet() {
     for (thickness, length, gap) in [(0.5, 5.0, 0.1), (2.0, 20.0, 0.5), (3.0, 20.0, 0.5)] {
         let mut flange = Flange::default();
-        size_to_sheet(&mut flange, thickness, None);
+        size_to_sheet(&mut flange, thickness, None, Rounding::Millimeters);
         assert_eq!(flange.length, length);
         assert_eq!(flange.bend_radius, thickness);
         assert_eq!(flange.relief_width, thickness);
         assert_eq!(flange.relief_depth, thickness);
         assert_eq!(flange.gap, gap);
-        size_to_sheet(&mut flange, thickness, Some(sheet(None, 7.0)));
+        size_to_sheet(
+            &mut flange,
+            thickness,
+            Some(sheet(None, 7.0)),
+            Rounding::Millimeters,
+        );
         assert_eq!(flange.bend_radius, 7.0);
     }
 }

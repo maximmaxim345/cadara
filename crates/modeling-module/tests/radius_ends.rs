@@ -10,6 +10,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{FilletError, WalkError};
+use modeling_module::topo::name::RefSelector;
 use module::DataSection;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -298,6 +299,13 @@ fn looks_right_keeps_the_ends_and_stops_the_warning() {
     let accept = pd.build().warnings.pop().expect("the ends warn").accept;
     assert!(!accept.is_empty(), "Looks right keeps the ends");
     accept.into_iter().for_each(|tx| pd.apply(tx));
+    let ModelingOperation::Fillet(fillet) = &pd.steps()[4].operation else {
+        panic!("the last step is the fillet");
+    };
+    let start = &fillet.end.as_ref().expect("the radius changes").start;
+    for held in [&start.face, &start.corner] {
+        assert!(matches!(held.selector, RefSelector::Near(_)));
+    }
     let built = pd.build();
     assert_eq!(built.warnings, []);
     assert_radii(&built, turned, [1.0, 3.0]);
