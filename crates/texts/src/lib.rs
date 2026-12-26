@@ -22,7 +22,8 @@ extern crate self as texts;
 
 pub use texts_macros::area;
 
-use std::sync::{OnceLock, PoisonError, RwLock};
+use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 
 area!(pub common, "common");
 
@@ -98,6 +99,21 @@ pub fn language() -> Language {
 /// Lets every text made from now on be in `language`.
 pub fn set_language(language: Language) {
     *IN_USE.write().unwrap_or_else(PoisonError::into_inner) = language;
+}
+
+/// The function of a text without gaps. A table holds it in place of the words, which change with the
+/// language.
+pub type Text = fn() -> &'static str;
+
+/// The words of a text that is a list with commas, such as what else a tool is found by.
+#[must_use]
+pub fn list(words: &'static str) -> &'static [&'static str] {
+    static LISTS: Mutex<BTreeMap<&str, &[&str]>> = Mutex::new(BTreeMap::new());
+    let mut lists = LISTS.lock().unwrap_or_else(PoisonError::into_inner);
+    // Each text of the catalog is split once, so what is kept for good stays small.
+    lists
+        .entry(words)
+        .or_insert_with(|| Vec::leak(words.split(',').map(str::trim).collect()))
 }
 
 /// Marks words in code that are no text of the catalog, as the name of a font: no user sees them,
