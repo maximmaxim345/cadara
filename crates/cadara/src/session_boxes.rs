@@ -33,6 +33,7 @@ const MARGIN: f32 = 16.0;
 const MAX_SETTING: usize = 512;
 
 const CODE_ID: &str = "session-code";
+const HOST_SERVICE_ID: &str = "session-host-service";
 const NAME_ID: &str = "session-name";
 const SERVICE_ID: &str = "session-service";
 const RELAY_ID: &str = "session-relay";
@@ -61,7 +62,10 @@ impl std::fmt::Debug for Typed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Code,
+    /// The signaling service of the host, for this session only.
+    HostService,
     Name,
+    /// The one of the connection settings.
     Service,
     Relay,
     RelayUser,
@@ -82,6 +86,8 @@ pub enum BoxMessage {
     /// Does what the button at the bottom right of the box does.
     Submit,
     CopyCode,
+    /// Shows the field for the signaling service of the host.
+    OtherService,
     /// Whether the browser put the code on the clipboard.
     #[cfg(target_arch = "wasm32")]
     Copied(bool),
@@ -121,6 +127,8 @@ enum Shown {
 #[derive(Default)]
 struct Form {
     code: String,
+    /// `None` while the Join box has no field for it.
+    host_service: Option<String>,
     name: String,
     service: String,
     relay: String,
@@ -252,6 +260,7 @@ impl Boxes {
         self.changing = None;
         // The next person at this device joins another session.
         self.form.code.clear();
+        self.form.host_service = None;
     }
 
     /// Shows why something did not happen in the open box.
@@ -314,7 +323,7 @@ fn field<'a>(
     placeholder: &str,
 ) -> Element<'a, Message> {
     let max = match kind {
-        // It may come with the address of the signaling service.
+        // A pasted one may come with the address of the signaling service.
         Field::Code => 64 + MAX_SETTING,
         // A character has at most four bytes.
         Field::Name => 4 * 60,
@@ -332,7 +341,7 @@ fn field<'a>(
     icara::caption(label, icara::system_keyboard(input, value))
 }
 
-/// A pasted code, and the address of the signaling service that was copied with it.
+/// A code as it was pasted, and the address of the signaling service that was copied with it.
 fn pasted(text: &str) -> (&str, Option<&str>) {
     text.split_once(FOUND_OVER)
         .map_or((text, None), |(code, address)| (code, Some(address.trim())))
@@ -343,20 +352,6 @@ fn shown_address(address: &ServiceAddress) -> &str {
     address.as_str().trim_end_matches('/')
 }
 
-/// How to use the signaling service at `address`, when `settings` name another one.
-fn other_service(address: &str, settings: &Settings) -> Option<String> {
-    match ServiceAddress::parse(address) {
-        Ok(wanted) if settings.service.as_ref() == Some(&wanted) => None,
-        Ok(wanted) => Some(format!(
-            "The host uses another signaling service, {}. Press Save in Connection settings to use it, then request to join again.",
-            shown_address(&wanted)
-        )),
-        Err(_) => Some(format!(
-            "The host uses the signaling service {address}, which this CADara can't use. Ask them for a code over another one."
-        )),
-    }
-}
-
 /// How the person at the other side is called within a sentence and at its start.
 fn called(host: Option<&Name>) -> (&str, &str) {
     host.map_or(("the host", "The host"), |host| {
@@ -364,22 +359,18 @@ fn called(host: Option<&Name>) -> (&str, &str) {
     })
 }
 
-/// Why a guest is not in a session. `address` is that of the signaling service pasted with the
-/// code.
-pub fn not_joined(
-    why: NotJoined,
-    host: Option<&Name>,
-    other_version: Option<Refusal>,
-    address: Option<&str>,
-    settings: &Settings,
-) -> String {
+/// Why `guest` is not in a session.
+pub fn not_joined(why: NotJoined, guest: &GuestSession, settings: &Settings) -> String {
+    let host = guest.host();
     let (within, first) = called(host);
-    let elsewhere = address.and_then(|address| other_service(address, settings));
-    let elsewhere =
-        elsewhere.map(|why| format!("Nobody on your local network has this code. {why}"));
     let refusal = match why {
         NotJoined::NoService => {
-            return elsewhere.unwrap_or_else(|| "The signaling service can't be reached. Check your internet connection, or the address in Connection settings.".into());
+            let other = guest.service();
+            let other = other.filter(|other| settings.service.as_ref() != Some(other));
+            return other.map_or_else(
+                || "The signaling service can't be reached. Check your internet connection, or the address in Connection settings.".into(),
+                |other| format!("{first}'s signaling service, {}, can't be reached. Check your internet connection, and ask {within} whether the address is right.", shown_address(other)),
+            );
         }
         NotJoined::NoWay if settings.relay.is_some() => {
             return format!("No connection to {within} works, also not over the relay. Check the relay address in Connection settings.");
@@ -390,7 +381,7 @@ pub fn not_joined(
         NotJoined::Refused(refusal) => refusal,
     };
     let told = match refusal {
-        Refusal::Absent => elsewhere.unwrap_or_else(|| "Nobody hosts a session with this code now. Check the code, and ask the host whether the session is open.".into()),
+        Refusal::Absent => "Nobody hosts a session with this code now. Check the code, and ask the host whether the session is open.".into(),
         Refusal::Wrong => "This code is not right. Check it and try again.".into(),
         Refusal::Ended => "This code is no longer valid. Ask the host for a new one.".into(),
         Refusal::Busy => "Too many people ask to join at once. Try again in a moment.".into(),
@@ -405,7 +396,7 @@ pub fn not_joined(
         ),
     };
     // Said by anybody nearby, so it may have nothing to do with the session.
-    match other_version {
+    match guest.other_version() {
         Some(Refusal::Update) => format!("{told} A CADara on your local network is newer than this one. If it is the host's, update yours."),
         Some(_) => format!("{told} A CADara on your local network is older than this one. If it is the host's, the host needs to update."),
         None => told,
@@ -501,13 +492,9 @@ impl App {
             BoxMessage::Join => return self.open_session_box(Shown::Join),
             BoxMessage::Settings => {
                 let settings = self.sessions.settings();
-                let from_code = self.service_from_code();
                 let form = &mut self.boxes.form;
-                form.service = match (&from_code, &settings.service) {
-                    (Some(address), _) => shown_address(address).into(),
-                    (None, Some(address)) => address.as_str().into(),
-                    (None, None) => String::new(),
-                };
+                let service = settings.service.as_ref();
+                form.service = service.map_or("", ServiceAddress::as_str).into();
                 let relay = settings.relay.as_ref();
                 form.relay = relay.map_or("", Relay::address).into();
                 form.relay_user = relay.map_or("", Relay::user).into();
@@ -521,14 +508,24 @@ impl App {
             BoxMessage::Type(field, Typed(typed)) => {
                 self.boxes.error = None;
                 let form = &mut self.boxes.form;
+                if let (Field::Code, (code, Some(address))) = (field, pasted(&typed)) {
+                    form.code = code.trim().into();
+                    form.host_service = Some(address.into());
+                    return iced::Task::none();
+                }
                 *match field {
                     Field::Code => &mut form.code,
+                    Field::HostService => form.host_service.get_or_insert_default(),
                     Field::Name => &mut form.name,
                     Field::Service => &mut form.service,
                     Field::Relay => &mut form.relay,
                     Field::RelayUser => &mut form.relay_user,
                     Field::RelayPassword => &mut form.relay_password,
                 } = typed;
+            }
+            BoxMessage::OtherService => {
+                self.boxes.form.host_service.get_or_insert_default();
+                return icara::system_keyboard::focus(HOST_SERVICE_ID);
             }
             BoxMessage::LocalNetwork(on) => self.boxes.form.local_network = on,
             BoxMessage::Submit => return self.submit_session_box(),
@@ -706,29 +703,16 @@ impl App {
                 Ok(Some(SessionMessage::Start(path.clone(), name()?)))
             }
             Some(Shown::Join) if self.asks_for_code() => {
-                let (code, address) = pasted(&form.code);
-                let code = Code::parse(code)
+                let code = Code::parse(&form.code)
                     .map_err(|_| "A session code has 8 letters and digits, such as 4K7P WQ2M.")?;
-                let settings = self.sessions.settings();
-                let other = address.and_then(|address| other_service(address, &settings));
-                // Without the signaling service of the host, only a host nearby can be found.
-                if let Some(why) = other.filter(|_| !self.boxes.finds_nearby(&settings)) {
-                    return Err(why);
-                }
-                let address = address.map(String::from);
-                Ok(Some(SessionMessage::Join(code, name()?, address)))
+                let service = form.host_service.as_deref().map(str::trim);
+                let service = service.filter(|address| !address.is_empty());
+                let service = service.map(ServiceAddress::parse).transpose();
+                let service = service.map_err(|e| e.to_string())?;
+                Ok(Some(SessionMessage::Join(code, name()?, service)))
             }
             _ => Ok(None),
         }
-    }
-
-    /// The signaling service pasted with the code in the Join box, when the settings name another
-    /// one.
-    fn service_from_code(&self) -> Option<ServiceAddress> {
-        let joins = matches!(self.boxes.shown, Some(Shown::Join));
-        let (_, address) = pasted(&self.boxes.form.code);
-        let address = ServiceAddress::parse(address.filter(|_| joins)?).ok()?;
-        (self.sessions.settings().service.as_ref() != Some(&address)).then_some(address)
     }
 
     /// Whether the box of the project at `path` offers to start a session.
@@ -764,6 +748,13 @@ impl App {
             Some(service) => format!("{code}{FOUND_OVER}{}", shown_address(service)),
             None => code,
         })
+    }
+
+    /// What the fields of the Join box hold for the code and the signaling service of the host.
+    #[cfg(debug_driver)]
+    pub(crate) fn debug_join_fields(&self) -> (String, Option<String>) {
+        let form = &self.boxes.form;
+        (form.code.clone(), form.host_service.clone())
     }
 
     fn keep_open_line(&self) -> Option<Element<'_, Message>> {
@@ -908,9 +899,12 @@ impl App {
     fn hosted_box<'a>(&'a self, path: &Path, host: &'a HostSession) -> Element<'a, Message> {
         let title = workspace_kit::ui::library::project_name(path);
         let shown = host.code();
+        let settings = self.sessions.settings();
+        let service = settings.own_service().filter(|_| shown.is_some());
         let copy = shown.map(|_| {
             let label = match self.boxes.copied {
                 Some(true) => "Copied",
+                _ if service.is_some() => "Copy both",
                 _ => "Copy code",
             };
             icara::pill_button(label, Some(boxed(BoxMessage::CopyCode)))
@@ -937,15 +931,15 @@ impl App {
                 "The browser did not let CADara copy the code. Type it off or read it out.",
             ));
         }
-        let settings = self.sessions.settings();
         let nearby = self.boxes.finds_nearby(&settings);
         lines.extend((host.services()).filter_map(|service| service_line(service, nearby)));
-        let service = settings.own_service().filter(|_| shown.is_some());
         let service = service.map(|service| {
-            hint(format!(
-                "Guests find you over your signaling service, {}. Copy code copies its address too.",
-                shown_address(service)
-            ))
+            let address = said(shown_address(service).to_owned());
+            column![
+                icara::caption("Signaling service", address),
+                hint("Guests need it together with the code."),
+            ]
+            .spacing(4)
         });
         if let Some(why) = host.not_stored() {
             lines.push(StatusLine::error(format!(
@@ -1072,9 +1066,7 @@ impl App {
                     Trouble::Host(NotJoined::Refused(Refusal::Absent)) => {
                         format!("{host} is not there now.")
                     }
-                    Trouble::Host(why) => {
-                        not_joined(*why, guest.host(), None, None, &self.sessions.settings())
-                    }
+                    Trouble::Host(why) => not_joined(*why, guest, &self.sessions.settings()),
                     Trouble::Exchange(error) => error.to_string(),
                 };
                 let content = column![
@@ -1136,14 +1128,7 @@ impl App {
             let Stage::NotJoined(why) = joining.stage() else {
                 return None;
             };
-            let settings = self.sessions.settings();
-            Some(not_joined(
-                *why,
-                joining.host(),
-                joining.other_version(),
-                self.sessions.joining_address(),
-                &settings,
-            ))
+            Some(not_joined(*why, joining, &self.sessions.settings()))
         });
         let error = self.boxes.error.clone().or(failed);
         let error = error.map(|error| icara::status_block([StatusLine::error(error)]));
@@ -1154,17 +1139,43 @@ impl App {
             &form.code,
             "4K7P WQ2M",
         );
+        let service = form.host_service.as_ref().map(|address| {
+            let label = "Host's signaling service";
+            column![
+                field(
+                    label,
+                    HOST_SERVICE_ID,
+                    Field::HostService,
+                    address,
+                    "wss://"
+                ),
+                hint("Used for this session only. Your connection settings stay as they are."),
+            ]
+            .spacing(4)
+        });
+        let link = service.is_none().then(|| {
+            let shows = Some(boxed(BoxMessage::OtherService));
+            icara::link_button("The host uses another service", shows)
+        });
         let ready = !form.code.trim().is_empty() && !form.name.trim().is_empty();
-        let fields = column![code, self.name_field()].spacing(12);
+        let own = form.host_service.as_deref().unwrap_or_default();
+        let reach = own.trim().is_empty().then(|| self.reach_line()).flatten();
+        let has_service = service.is_some();
+        let fields = column![column![code].push(link).spacing(4)]
+            .push(service)
+            .push(self.name_field())
+            .spacing(12);
+        let fields = if has_service {
+            icara::tab_along(fields, [CODE_ID, HOST_SERVICE_ID, NAME_ID].map(Id::new))
+        } else {
+            icara::tab_along(fields, [CODE_ID, NAME_ID].map(Id::new))
+        };
         modal(
             title,
-            column![
-                said(JOIN),
-                icara::tab_along(fields, [CODE_ID, NAME_ID].map(Id::new))
-            ]
-            .push(error)
-            .push(self.reach_line())
-            .push(settings_link()),
+            column![said(JOIN), fields]
+                .push(error)
+                .push(reach)
+                .push(settings_link()),
             icara::dialog_footer(
                 ("Cancel", Some(boxed(BoxMessage::Close))),
                 (
@@ -1215,23 +1226,6 @@ impl App {
             &form.service,
             "wss://",
         );
-        let from_code = self.service_from_code();
-        let from_code = from_code.filter(|address| form.service.trim() == shown_address(address));
-        let from_code = from_code.map(|_| {
-            let own = self.sessions.settings().service;
-            let saves = own.map_or_else(
-                || "Once you save it, your own sessions use it too.".into(),
-                |own| {
-                    format!(
-                        "Save puts it in place of {}, also for your own sessions.",
-                        shown_address(&own)
-                    )
-                },
-            );
-            icara::status_block([StatusLine::info(format!(
-                "This address comes from the code you pasted. {saves}"
-            ))])
-        });
         let relay = field(
             "Relay address",
             RELAY_ID,
@@ -1254,9 +1248,7 @@ impl App {
             "",
         );
         let fields = column![
-            column![service, hint("Helps devices find each other. It sees session codes and network addresses, and passes no project data.")]
-                .push(from_code)
-                .spacing(4),
+            column![service, hint("Helps devices find each other. It sees session codes and network addresses, and passes no project data.")].spacing(4),
             column![relay, hint("Only for networks that let no direct connection through. It passes all of the session's traffic, encrypted.")].spacing(4),
             user,
             password,

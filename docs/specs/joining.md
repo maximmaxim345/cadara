@@ -39,7 +39,7 @@ works.
 | The host's app can't reach the service | In the Session box: "The signaling service can't be reached, retrying. Until it is, only people on your local network can join." In a browser, or with the local network turned off: "The signaling service can't be reached, retrying. Until it is, nobody can join or come back. Check your internet connection, or the address in Connection settings." |
 | The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "The signaling service is older than this CADara and can't be used until it is updated." |
 | The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session, retrying." |
-| The guest's app can't reach the service | In the Join box, after `Request to join`: "The signaling service can't be reached. Check your internet connection, or the address in Connection settings." |
+| The guest's app can't reach the service | In the Join box, after `Request to join`: "The signaling service can't be reached. Check your internet connection, or the address in Connection settings." Over a service of the host: "The host's signaling service, wss://meet.example.com, can't be reached. Check your internet connection, and ask the host whether the address is right." |
 
 ## 2. The code
 
@@ -90,24 +90,19 @@ project, and are never part of a project's files.
 
 - `Signaling service`: the address of the service. It starts with the one the
   app was built with, or empty, and emptied it means none. Host and guest need
-  the same one. When the host uses their own, the Session box says under
-  the code "Guests find you over your signaling service,
-  wss://meet.example.com. Copy code copies its address too.", and the copied
-  text is "4K7P WQ2M, signaling service wss://meet.example.com".
-- A guest pastes that text into the code field as it is. When they use another
-  service, the desktop app looks for the host on the local network first. In a
-  browser, with the local network turned off or when nobody there has the code,
-  the Join box says "The host uses another signaling service,
-  wss://meet.example.com. Press Save in Connection settings to use it, then
-  request to join again.", after "Nobody on your local network has this code."
-  where it looked. For an address the guest can't use it says "The host uses
-  the signaling service ws://meet.example.com, which this CADara can't use. Ask
-  them for a code over another one."
-- Connection settings then opens with the address of the code filled in, and
-  says under it "This address comes from the code you pasted. Save puts it in
-  place of wss://own.example.com, also for your own sessions.", or, for a guest
-  without a service, "Once you save it, your own sessions use it too." Nothing
-  changes until they save it.
+  the same one for a session. When the host uses their own, the Session box
+  names it under the code as `Signaling service`, wss://meet.example.com, with
+  "Guests need it together with the code." `Copy code` then reads `Copy both`,
+  and the copied text is "4K7P WQ2M, signaling service
+  wss://meet.example.com".
+- A guest pastes that text into `Session code` as it is. The code stays there,
+  and the address goes into a field of its own under it, `Host's signaling
+  service`. Without such a text the field shows after a press of `The host uses
+  another service`, for an address the host reads out. The guest's app looks
+  for the host over that service, and on the local network as always, for this
+  session only, also when it comes back to it. The connection settings stay as
+  they are, which the field says: "Used for this session only. Your connection
+  settings stay as they are." Left empty, the guest's own service counts.
 - `Relay address`, `Relay user` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One

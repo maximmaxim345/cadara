@@ -172,6 +172,40 @@ fn both_go_on_after_a_restart() {
     assert_eq!(table.host.participants(), participants);
 }
 
+/// The settings of Kim name no service, so nothing else tells the two of each other.
+#[test]
+fn a_guest_joins_and_comes_back_over_the_service_of_the_host() {
+    let mut table = Table::new("hosts-service");
+    let theirs = table.service.address();
+    table.alex = App::new("hosts-service", "Kim", None);
+    let (kim, code) = (&table.alex, table.code());
+    let guest = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
+    assert_eq!(guest.service(), None);
+    table.guest = guest.over(theirs.clone());
+    let asks = |table: &Table| {
+        let mut requests = table.host.requests().iter();
+        let request = requests.find(|request| request.person.name.as_str() == "Kim")?;
+        Some(request.caller)
+    };
+    table.until("the request", |table| asks(table).is_some());
+    let caller = asks(&table).unwrap();
+    let host = &mut table.host;
+    let admitted = table
+        .robin
+        .lend(|_, local| host.admit(caller, Access::Edit, false, "Workshop", local.unwrap()));
+    admitted.unwrap();
+    table.until("the project", |table| table.guest.has_arrived());
+
+    table.alex.restart();
+    let me = table.alex.me.clone();
+    let resumed = GuestSession::resume(&table.alex.folder, me, &table.alex.reg);
+    table.guest = resumed.unwrap().unwrap();
+    assert_eq!(table.guest.service(), Some(&theirs));
+    table.until("the way back", |table| {
+        matches!(table.guest.stage(), Stage::In)
+    });
+}
+
 #[test]
 fn a_removed_guest_keeps_the_project_and_stays_out() {
     let mut table = Table::joined("removed", Access::Edit);

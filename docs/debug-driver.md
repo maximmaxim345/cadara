@@ -1451,8 +1451,8 @@ and requests count from 0 as `dump` lists them.
   `:off` the local network. The projects folder keeps them.
 - `msg invite`, `msg join` and `msg connection` open the Invite or session box
   of the project, the Join box and the connection settings. `msg
-  boxtype:<field>:<text>` fills a field of the open box: `code`, `name`,
-  `service`, `relay`, `relayuser` or `relaypassword`. Its buttons take `ui*`
+  boxtype:<field>:<text>` fills a field of the open box: `code`,
+  `hostservice`, `name`, `service`, `relay`, `relayuser` or `relaypassword`. Its buttons take `ui*`
   clicks, and `key Escape` closes it. After `msg browserboxes` the boxes say
   what they say in a browser.
 - `msg invite:<name>` hosts a session of the project under this name of the

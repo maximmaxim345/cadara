@@ -67,6 +67,7 @@ impl App {
                 let field = match field {
                     "code" => Field::Code,
                     "name" => Field::Name,
+                    "hostservice" => Field::HostService,
                     "service" => Field::Service,
                     "relay" => Field::Relay,
                     "relayuser" => Field::RelayUser,
