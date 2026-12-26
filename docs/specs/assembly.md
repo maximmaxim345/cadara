@@ -64,7 +64,8 @@ under the Parts panel's rows):
 3. Single click selects a row and shows a larger preview on the right side of
    the dialog, except on Compact and Phone, where the dialog takes the
    window's width and the list all of it. In a short window the list gives
-   up height so `Insert` stays on screen. Double-click, Enter, or `Insert`
+   up height so `Insert` stays on screen. When the filter leaves one document
+   that can be placed, that one is selected. Double-click, Enter, or `Insert`
    places it (step 4). With the keyboard Tab leads into the list, Up and Down
    select, Right and Left open and close a folder and Enter places the row. A
    document is placed whole, with all its bodies.

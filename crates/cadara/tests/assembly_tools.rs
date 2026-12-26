@@ -123,3 +123,35 @@ fn the_joint_dialog_speaks_of_a_hole_only_for_a_pin_in_it() {
         assert!(!shell.shows_text(note), "{note}");
     }
 }
+
+#[test]
+fn enter_places_the_only_document_the_filter_leaves() {
+    let _serial = serial();
+    let mut shell = pinned(1440.0, 900.0);
+    let before = model(&shell).instances().len();
+    let view = shell.project_view().expect("a tab is on screen");
+    let part = model(&shell).instances()[0].source;
+    let name = (view.documents())
+        .find(|document| document.primary() == part)
+        .expect("the part is in the project")
+        .name()
+        .to_lowercase();
+    let enter = |shell: &mut ShellHarness, filter: &str| {
+        shell.workspace_msg("add:insert");
+        shell.workspace_msg(&format!("insertfilter:{filter}"));
+        shell.key_in_field("insert-filter", "Enter");
+        shell.settle();
+    };
+    enter(&mut shell, "");
+    assert!(
+        shell.shows_text("From file\u{2026}"),
+        "Enter picks none of several"
+    );
+    shell.key("Escape");
+    enter(&mut shell, &name);
+    assert!(!shell.shows_text("From file\u{2026}"), "the picker closed");
+    shell.workspace_msg("accept");
+    let placed = model(&shell);
+    assert_eq!(placed.instances().len(), before + 1);
+    assert_eq!(placed.instances()[before].source, part);
+}
