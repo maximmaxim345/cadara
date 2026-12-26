@@ -392,6 +392,12 @@ impl PartWorkspace {
                     picked.chain(next).collect(),
                 ))
             }
+            tool if Self::line_needs_direction(cx) => Some((
+                tool_name(tool).into(),
+                Some(tap("Click where the line goes")),
+                done,
+                Vec::new(),
+            )),
             tool => Some((
                 tool_name(tool).into(),
                 modeling_workspace::viewport::sketch_mode::next_click(

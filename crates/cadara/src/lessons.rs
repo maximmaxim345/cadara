@@ -25,7 +25,7 @@ const USUAL_SIZE: iced::Size = iced::Size::new(260.0, 205.0);
 /// again at the end can be a line or two taller.
 const OPENED_SIZE: iced::Size = iced::Size::new(260.0, 225.0);
 /// Degrees the camera turns before the user has looked around.
-const TURN: f32 = 20.0;
+const TURN: f32 = 8.0;
 /// Thousandths a number moves before it counts as another one.
 const CHANGED: u64 = 10;
 

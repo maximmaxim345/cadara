@@ -1244,6 +1244,9 @@ show no size yet, and the line shows no angle yet.
   with less room between the two than both need, the side count sits beside the
   diameter on the bar (`ValueRoom::stack`). Right after the first click, before the
   cursor moves, they read 0 x 0 beside that point.
+- In a chain the pill also takes typing right after a click, on the chain's
+  check dot (section 8), which hides the length only while nothing is typed
+  into it.
 - A finger's tap leaves no cursor to follow, so the next corner may land
   anywhere around the first point. Until a finger draws the shape, the sizes
   sit with their names in a row (`Length 0 mm`, `Width 0 mm` `Height 0 mm`)
@@ -1285,7 +1288,12 @@ show no size yet, and the line shows no angle yet.
   (its chain goes on with the next length live), the width on a horizontal side, the
   height on a vertical one, the circle's diameter, the polygon circle's
   diameter (its side count only sets the count). Untyped sizes stay
-  free. When the placed shape reaches outside the free part of the
+  free. While the pointer still rests where it placed the last point, as after a
+  finger's tap or after Enter, a typed length has no direction yet: the bar's
+  prompt reads `Click where the line goes`, Enter keeps the length, and the next
+  click or tap gives the direction, also where the pointer rests once that is off
+  the line's start. A rectangle or
+  ellipse goes right and up from there. When the placed shape reaches outside the free part of the
   view, the view zooms out until it fits, its first point held still on
   screen (unless it lies near the edge), like after a typed dimension
   (section 4). While a size reads 0 a click places nothing and Enter moves typing

@@ -5,6 +5,7 @@ use crate::numbers::{Field, Unit};
 use crate::{Message, PartWorkspace, ViewCx};
 use icara::focus::Direction;
 use modeling_module::operation::sketch::Point2D;
+use modeling_module::session_data::SketchTool;
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::ruler::Measure;
@@ -243,6 +244,20 @@ impl PartWorkspace {
             .map_or_default(|s| s.tools.tool_state.typed)
     }
 
+    /// Whether the drawn line has a typed length above 0 and no direction, as the pointer still rests on its first point.
+    pub(crate) fn line_needs_direction(cx: &ViewCx<'_>) -> bool {
+        Self::session(cx).active_tool == SketchTool::Line
+            && Self::held_sizes(cx)[0].is_some_and(|length| length > 0.0)
+            && cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| {
+                    let state = &s.tools.tool_state;
+                    state.cursor.is_some_and(|cursor| state.undirected(cursor))
+                })
+    }
+
     /// Enter while a size is held: places the shape, or types into a size still at 0. `None` while none is held.
     pub(crate) fn place_drawn(&mut self, cx: &ViewCx<'_>) -> Option<iced::Task<Message>> {
         let sizes = Self::live_sizes(cx);
@@ -263,6 +278,10 @@ impl PartWorkspace {
         }
         let (step_id, sketch) = Self::active_sketch(cx)?;
         let tool = Self::session(cx).active_tool;
+        if Self::line_needs_direction(cx) {
+            self.draw_size.text = None;
+            return Some(crate::value_box::unfocus());
+        }
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
