@@ -49,7 +49,7 @@ impl TitleMessage {
 fn settings_item() -> icara::MenuItem<Message> {
     let open = Message::Settings(crate::settings::SettingsMessage::Open);
     menu_item(
-        format!("{}\u{2026}", crate::settings::APP_LABEL),
+        crate::settings::words::settings_app_open(),
         Some(Message::MenuPick(Box::new(open))),
     )
 }

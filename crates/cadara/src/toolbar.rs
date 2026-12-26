@@ -2,7 +2,7 @@
 
 use crate::history_mode::HistoryMessage;
 use crate::layout::{Gallery, SizeClass, STRIP_GAP};
-use crate::settings::{SettingsMessage, APP_LABEL, SEARCH_NAMES};
+use crate::settings::{words, SettingsMessage};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
@@ -227,8 +227,14 @@ impl App {
         }
         if gallery {
             let open = Message::Settings(SettingsMessage::Open);
-            let settings = Tool::new(icara::Icon::Settings, APP_LABEL, false, Some(open));
-            tools.push(settings.search_names(SEARCH_NAMES).help(Some(SETTINGS)));
+            let settings = Tool::new(
+                icara::Icon::Settings,
+                words::settings_app(),
+                false,
+                Some(open),
+            );
+            let found_by = texts::list(words::settings_search());
+            tools.push(settings.search_names(found_by).help(Some(SETTINGS)));
         }
         let mut groups = workspace.toolbar(show);
         crate::tool_places::set(&mut groups);

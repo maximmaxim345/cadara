@@ -62,6 +62,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `sketch-text` | The outlines of letters in the fonts a sketch text may have and in font files, and the files of the four built in fonts |
+| `texts` (+ `texts_macros`, `text-catalog`) | The language in use and the texts the user sees, as functions made from the files in `texts/` while compiling (`docs/specs/texts.md`), without a UI |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget, and the recognizer that turns pointer input into gestures |
 | `workspace` | The `Workspace` trait between shell and workspaces |
@@ -86,6 +87,7 @@ flowchart TD
     cadara --> assembly-workspace
     cadara --> drawing-workspace
     cadara --> workspace-kit
+    cadara --> texts
     cadara --> modeling-workspace
     cadara --> workspace
     cadara --> merge-review
@@ -157,6 +159,7 @@ flowchart TD
     drawing-workspace --> computegraph
     drawing-workspace --> project
     drawing-workspace --> module
+    workspace-kit --> texts
     workspace-kit --> modeling-workspace
     workspace-kit --> workspace
     workspace-kit --> model-cache
@@ -216,6 +219,7 @@ flowchart TD
     storage --> project
     sync --> project
     joining --> signaling
+    joining --> texts
     connection --> joining
     connection --> signaling
     connection --> sync
@@ -266,6 +270,7 @@ flowchart TD
     project --> module
     project-info --> project
     project-info --> module
+    texts -. build .-> text-catalog
     occara -. build .-> opencascade-sys
 ```
 
@@ -3523,6 +3528,7 @@ that moves what a recipe names updates the recipe in the same PR.
 | A change to a saved type | "Determinism of `apply`" in section 4, `docs/specs/saved-format.md` sections 3 and 11, "Saved formats" in `CLAUDE.md` | Rules of 7.1 |
 | A sketch or solver change | "Sketches and the solver" in section 3.3, `docs/specs/sketch.md`, `docs/specs/drag-constrain.md`, the drag tests `crates/modeling-module/tests/sketch_drag.rs`, `crates/modeling-workspace/tests/point_drag.rs` and `curve_drag.rs` | Rules of 7.1 |
 | A kernel call | Section 3.11, "Thread safety" in section 4, "Working with OpenCASCADE" in `CLAUDE.md` | The `crates/occara` files of 7.2 |
+| A text the user sees | `docs/specs/texts.md` | Rules of 7.1 |
 | A build or cache change | Sections 3.5 and 3.13, `docs/specs/background-rebuild.md`, `docs/specs/pending-nodes.md` | Rules of 7.1 |
 
 ### 7.1 A bug fix
