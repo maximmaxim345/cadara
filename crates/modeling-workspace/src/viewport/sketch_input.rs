@@ -205,6 +205,11 @@ pub(super) fn drag_to(
                         for change in output.changes {
                             state.outbox.push(ViewRequest::SketchChange(sid, change));
                         }
+                        for (id, formula) in output.formulas {
+                            state
+                                .outbox
+                                .push(ViewRequest::DimensionFormula(sid, id, formula));
+                        }
                     }
                 }
             }
@@ -775,6 +780,11 @@ pub(super) fn handle_left_release(
                     for change in output.changes {
                         state.outbox.push(ViewRequest::SketchChange(sid, change));
                     }
+                    for (id, formula) in output.formulas {
+                        state
+                            .outbox
+                            .push(ViewRequest::DimensionFormula(sid, id, formula));
+                    }
                 }
             }
             if session.active_tool == SketchTool::Line {
@@ -897,6 +907,11 @@ pub(super) fn handle_left_release(
                         state
                             .outbox
                             .push(ViewRequest::SketchChange(step_id, change));
+                    }
+                    for (id, formula) in output.formulas {
+                        state
+                            .outbox
+                            .push(ViewRequest::DimensionFormula(step_id, id, formula));
                     }
                 }
             }

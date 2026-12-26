@@ -6,6 +6,7 @@ use super::part_drag::PartDrag;
 use super::plane_pick::PlaneCandidate;
 use super::state::SelectedPick;
 use super::value_handle::ValueDragged;
+use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{OwnedShape, Point2D, SketchChange, SketchConstraint};
 use modeling_module::persistent_data::{StepError, StepNote, StepWarning};
 use modeling_module::topo::name::{CurveFragmentKey, TopoName};
@@ -16,6 +17,8 @@ use uuid::Uuid;
 pub enum ViewRequest {
     /// A sketch transaction a gesture produced, stamped with the sketch step it is for.
     SketchChange(Uuid, SketchChange),
+    /// The formula typed for the size this new dimension of the sketch step holds.
+    DimensionFormula(Uuid, Uuid, Expression),
     /// The drawing tool completed its shape, so the application returns to selection.
     ToolDone,
     /// Constraints completed by picking. The application clears `constraint_picks` and disarms once it writes them.

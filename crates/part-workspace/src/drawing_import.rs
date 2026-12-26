@@ -428,6 +428,7 @@ impl PartWorkspace {
                     matches!(
                         request,
                         ViewRequest::SketchChange(..)
+                            | ViewRequest::DimensionFormula(..)
                             | ViewRequest::ToolDone
                             | ViewRequest::Constraints(_)
                             | ViewRequest::Projection(_)

@@ -4,6 +4,7 @@ use crate::dimension::pill_offset;
 use crate::numbers::{Field, Unit};
 use crate::{Message, PartWorkspace, ViewCx};
 use icara::focus::Direction;
+use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -11,6 +12,7 @@ use modeling_workspace::viewport::ruler::Measure;
 use modeling_workspace::viewport::sketch_mode::{self, size_names, LiveSize};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_floor::{self, ValueRoom, STACK_GAP_PX};
+use workspace_kit::parameters::{typed_name, Suggestion};
 
 /// The text field of the size being typed into.
 const DRAW_SIZE_FIELD: &str = "draw-size";
@@ -131,7 +133,17 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// A digit no field takes while a shape follows the cursor types into its size, `None` while no size shows.
+    /// Whether a size is typed into.
+    pub(crate) const fn typing_draw_size(&self) -> bool {
+        self.draw_size.text.is_some()
+    }
+
+    /// Whether a shape follows the cursor with sizes that take typing.
+    pub(crate) fn draws_sized(cx: &ViewCx<'_>) -> bool {
+        !Self::live_sizes(cx).is_empty()
+    }
+
+    /// A character no field takes while a shape follows the cursor types into its size, `None` while no size shows.
     pub(crate) fn type_draw_size(
         &mut self,
         cx: &ViewCx<'_>,
@@ -150,11 +162,13 @@ impl PartWorkspace {
 
     /// Holds the target size at what `text` gives, at 0 when it gives none so no click places, free while it is empty.
     pub(crate) fn set_draw_size_text(&mut self, cx: &ViewCx<'_>, text: String) {
+        let text = workspace_kit::ui::numbers::formula_text(text);
         let field = Self::size_field(cx, self.draw_size.target);
         let value =
             (!text.trim().is_empty()).then(|| self.parse_field(cx, field, &text).unwrap_or(0.0));
+        let formula = value.and_then(|_| Self::typed_expression(cx, &text));
         self.draw_size.text = Some(text);
-        Self::hold_draw_size(cx, self.draw_size.target, value);
+        Self::hold_draw_size(cx, self.draw_size.target, value, formula);
     }
 
     /// Why the text typed into a size gives no size, `None` while it gives one or is empty.
@@ -180,7 +194,12 @@ impl PartWorkspace {
         }
     }
 
-    fn hold_draw_size(cx: &ViewCx<'_>, index: usize, value: Option<f64>) {
+    fn hold_draw_size(
+        cx: &ViewCx<'_>,
+        index: usize,
+        value: Option<f64>,
+        formula: Option<Expression>,
+    ) {
         let Some((_, sketch)) = Self::active_sketch(cx) else {
             return;
         };
@@ -188,6 +207,9 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if let Some(held) = s.tools.tool_state.formulas.get_mut(index) {
+                    *held = formula;
+                }
                 if let Some(at) =
                     sketch_mode::type_size(tool, &mut s.tools.tool_state, index, value, &sketch)
                 {
@@ -207,6 +229,9 @@ impl PartWorkspace {
         if count == 0 {
             return None;
         }
+        if direction == Direction::Forward && self.complete_draw_size(cx) {
+            return Some(iced::Task::none());
+        }
         self.draw_size.target = match direction {
             Direction::Forward => (self.draw_size.target + 1) % count,
             Direction::Back if self.draw_size.target == 0 => return Some(iced::Task::none()),
@@ -219,10 +244,33 @@ impl PartWorkspace {
         })
     }
 
+    /// Completes the parameter name begun at the end of a size that reads as no value yet.
+    fn complete_draw_size(&mut self, cx: &ViewCx<'_>) -> bool {
+        let Some(text) = self.draw_size.text.clone() else {
+            return false;
+        };
+        let field = Self::size_field(cx, self.draw_size.target);
+        if self.parse_field(cx, field, &text).is_some() {
+            return false;
+        }
+        let name = Self::suggestions(cx, field, &text)
+            .into_iter()
+            .find_map(|suggestion| match suggestion {
+                Suggestion::Use(name) => Some(name),
+                Suggestion::Create(_) => None,
+            });
+        let Some(name) = name else {
+            return false;
+        };
+        let stem = &text[..text.len() - typed_name(&text).len()];
+        self.set_draw_size_text(cx, format!("{stem}{name}"));
+        true
+    }
+
     /// Esc: lets the cursor set the size typed into again, else every held size. Returns whether it freed one.
     pub(crate) fn cancel_draw_size(&mut self, cx: &ViewCx<'_>) -> bool {
         if self.draw_size.text.take().is_some() {
-            Self::hold_draw_size(cx, self.draw_size.target, None);
+            Self::hold_draw_size(cx, self.draw_size.target, None, None);
             return true;
         }
         let held: Vec<usize> = Self::held_sizes(cx)
@@ -231,7 +279,7 @@ impl PartWorkspace {
             .filter_map(|(i, typed)| typed.map(|_| i))
             .collect();
         for &index in &held {
-            Self::hold_draw_size(cx, index, None);
+            Self::hold_draw_size(cx, index, None, None);
         }
         !held.is_empty()
     }
@@ -274,6 +322,10 @@ impl PartWorkspace {
                     }
                     for change in out.changes {
                         s.outbox.push(ViewRequest::SketchChange(step_id, change));
+                    }
+                    for (id, formula) in out.formulas {
+                        s.outbox
+                            .push(ViewRequest::DimensionFormula(step_id, id, formula));
                     }
                 }
                 s.follow_typed_placement(step_id, &sketch);

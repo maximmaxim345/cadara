@@ -1,6 +1,7 @@
 //! Work after every message: drains viewport gestures and syncs the viewport with the part.
 
 use crate::design_panel::StepMessage;
+use crate::numbers::Input;
 use crate::parts_panel::PanelMessage;
 use crate::selection::PickField;
 use crate::sketch_losses::{changed, deleted_curves};
@@ -9,6 +10,7 @@ use crate::sketch_transforms::TransformField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{OwnedShape, SketchChange, SketchEntity};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -110,6 +112,32 @@ impl PartWorkspace {
         self.name_losses(cx, sketch_id, [&sketch, &after], &trimmed, "Trim");
     }
 
+    /// Stores the formulas typed for the sizes of a placed shape in its dimensions, in the undo step that placed it.
+    fn keep_drawn_formulas(cx: &mut Cx<'_>) {
+        let formulas = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox.take(|request| match request {
+                    ViewRequest::DimensionFormula(sketch, dimension, formula) => {
+                        Some((*sketch, *dimension, formula.clone()))
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or_default();
+        for (step_id, dimension, formula) in formulas {
+            let holds = Self::step(&cx.read(), step_id).is_some_and(|step| {
+                matches!(&step.operation, ModelingOperation::Sketch(sketch)
+                    if sketch.constraints.iter().any(|(id, _)| *id == dimension))
+            });
+            if holds {
+                let input = Input::Dimension(dimension);
+                Self::set_step_expression(cx, step_id, input, Some(formula));
+            }
+        }
+    }
+
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
@@ -157,6 +185,7 @@ impl PartWorkspace {
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
+        Self::keep_drawn_formulas(cx);
         Self::forget_missing_points(&cx.read());
         let refused = cx
             .viewport

@@ -565,6 +565,7 @@ pub fn spline_point_changes(
     })
 }
 
+use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{
     projection_points, SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -741,6 +742,8 @@ pub struct ToolState {
     sweep: f64,
     /// Sizes typed for the shape the next click completes, in the order of [`size_names`].
     pub typed: [Option<f64>; 2],
+    /// The formulas typed for those sizes, kept until the shape is placed.
+    pub formulas: [Option<Expression>; 2],
     /// The typed sizes of an ellipse whose arc still takes clicks.
     settled: [Option<f64>; 2],
     /// The sizes of the shape the next click completes, for their value pills.
@@ -856,6 +859,7 @@ impl ToolState {
         self.chain_start = None;
         self.carried = ModelSnaps::default();
         self.typed = [None; 2];
+        self.formulas = [None, None];
         self.settled = [None; 2];
         self.sizes.clear();
         self.size_side = None;
@@ -867,6 +871,8 @@ impl ToolState {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolOutput {
     pub changes: Vec<SketchChange>,
+    /// The formulas typed for the dimensions among `changes`, by their ids.
+    pub formulas: Vec<(Uuid, Expression)>,
     /// Constraints of `changes` that inference added, as opposed to the shape's own, and what snapped.
     pub inferred: Vec<(Uuid, Uuid)>,
     /// True when the shape completed and pending was reset.
@@ -1256,6 +1262,7 @@ fn draw(
                 inferred,
                 committed: true,
                 finished: closes,
+                formulas: Vec::new(),
             };
         }
         SketchTool::Rectangle => {
@@ -1310,6 +1317,7 @@ fn point(
         changes: placed.changes,
         inferred: placed.inferred,
         finished: false,
+        formulas: Vec::new(),
     };
 }
 
@@ -1375,6 +1383,7 @@ fn rectangle(first: &Placed, corner: &Placed, ids: &mut Ids) -> Option<(ToolOutp
             inferred,
             committed: true,
             finished: false,
+            formulas: Vec::new(),
         },
         [p0, p1, p2, p3],
     ))
@@ -1484,6 +1493,7 @@ fn complete_position_only(
         inferred,
         committed: true,
         finished: false,
+        formulas: Vec::new(),
     };
 }
 
@@ -1638,8 +1648,12 @@ pub fn tool_click(
     out.changes = state.model.stored_in(out.changes);
     out.changes.extend(mark_automatic(&out.inferred));
     if out.committed {
-        out.changes
-            .extend(sizes::typed_dimensions(tool, state, &proposal.sizes));
+        let formulas = std::mem::take(&mut state.formulas);
+        for (index, id, change) in sizes::typed_dimensions(tool, state, &proposal.sizes) {
+            out.changes.push(change);
+            out.formulas
+                .extend(formulas[index].clone().map(|f| (id, f)));
+        }
         state.preview.clear();
         state.settled = [None; 2];
     }
