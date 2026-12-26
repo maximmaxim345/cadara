@@ -658,7 +658,7 @@ impl App {
         let Some((project, _)) = self.project_of(path).filter(|_| holds_changes) else {
             return Ok(None);
         };
-        let target = storage::files::create_project_folder(path, project, &self.reg)?;
+        let target = storage::files::create_deleted_again(path, project, &self.reg)?;
         self.follow_project_copy(path, &target);
         Ok(Some(target))
     }

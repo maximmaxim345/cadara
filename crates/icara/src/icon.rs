@@ -135,8 +135,6 @@ pub enum Icon {
     LookAt,
     /// A box with parallel edges, for the orthographic projection.
     Orthographic,
-    /// A box narrowing into the distance, for the perspective projection.
-    Perspective,
     Line,
     Rectangle,
     CenterRectangle,
@@ -163,8 +161,6 @@ pub enum Icon {
     LinearPattern,
     CircularPattern,
     Dimension,
-    /// A corner held square, for constraining in general.
-    Constrain,
     Coincident,
     Concentric,
     Horizontal,
@@ -301,7 +297,6 @@ impl Icon {
             Self::Fit => outlines::FIT,
             Self::LookAt => outlines::LOOK_AT,
             Self::Orthographic => outlines::ORTHOGRAPHIC,
-            Self::Perspective => outlines::PERSPECTIVE,
             Self::Line => outlines::LINE,
             Self::Rectangle => outlines::RECTANGLE,
             Self::CenterRectangle => outlines::CENTER_RECTANGLE,
@@ -328,7 +323,6 @@ impl Icon {
             Self::LinearPattern => outlines::LINEAR_PATTERN,
             Self::CircularPattern => outlines::CIRCULAR_PATTERN,
             Self::Dimension => outlines::DIMENSION,
-            Self::Constrain => outlines::CONSTRAIN,
             Self::Coincident => outlines::COINCIDENT,
             Self::Concentric => outlines::CONCENTRIC,
             Self::Horizontal => outlines::HORIZONTAL,
