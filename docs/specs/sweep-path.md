@@ -203,14 +203,15 @@ A sweep saved without `along` builds as before.
 - Round corners in place of mitres, and picking past a corner with one click.
 - Edges in the Guide rail field and in the Loft's Centerline, which still
   take curves of one sketch.
-- A closed path in no plane for a drawn profile, which would need the profile turned back along
-  the way.
+- A closed path in no plane for a drawn profile, which would need the
+  profile turned back along the way.
 - Adding a second chain to the path while chain selection is on (Fusion
   adds connected chains). A click on another curve still replaces the path.
 - Chain selection anywhere else: the Sweep path and guide rail and the Loft
   centerline (sweep-loft.md) are the only fields that pick tangent chains.
-  Loft sections pick one region per sketch, and the sketch Offset tool
-  picks joined chains of its own (sketch-offset.md).
+  Loft sections pick one region per sketch. The Curve of a Rib or a Contour
+  flange and the sketch Offset tool pick joined chains of their own, corners
+  included (rib.md, contour-flange.md, sketch-offset.md).
 
 ## Debug driver
 

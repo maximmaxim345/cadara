@@ -298,8 +298,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
     value, drops no pick from a list: one it takes away stays as lost, one
     it brings back shows as picked again, and one repaired from its position
     stays. A feature or body whose picked face is gone stays picked by the
-    faces it has now, and a chain keeps the curves it had. Only a Rib's
-    Curve drops a curve that is gone.
+    faces it has now, and a chain keeps the curves it had. Only the Curve of
+    a Rib or a Contour flange drops a curve that is gone.
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).
