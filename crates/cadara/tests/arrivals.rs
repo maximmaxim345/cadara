@@ -485,3 +485,48 @@ fn what_arrived_shows_after_a_look_at_another_project() {
     assert_eq!(shell.tab_data(), Some(part));
     assert_eq!(other.shown(&shell), 1, "it was replayed meanwhile");
 }
+
+#[test]
+fn a_deleted_document_closes_with_a_word_and_its_dialog_comes_back_with_it() {
+    for dialog in [false, true] {
+        let (mut shell, part) = part();
+        if dialog {
+            shell.driver_msg("add:extrude");
+            shell.driver_msg("value:77");
+        }
+        let mut other = Other::joins(&shell, part);
+        let reg = modules::registry();
+        let held = other.project.log_len();
+        let view = other.project.create_view(&reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let document = view.owner_of(part).expect("the document of the part");
+        view.open_document(document).unwrap().delete(&mut cb);
+        other.project.apply_changes(cb, &reg).unwrap();
+        shell.entries_arrive(&other.project.log()[held..]);
+        let start = Instant::now();
+        while shell.tab_data().is_some() {
+            assert!(start.elapsed() < Duration::from_secs(30), "the tab closes");
+            std::thread::sleep(Duration::from_millis(5));
+            shell.poll();
+        }
+        let kept = if dialog {
+            " Your open dialog comes back if they undo that before you close CADara."
+        } else {
+            ""
+        };
+        let told = format!("Untitled 1 was deleted by another person.{kept}");
+        assert_eq!(shell.file_banner(), Some(told.as_str()));
+
+        let held = other.project.log_len();
+        other.project.undo();
+        shell.entries_arrive(&other.project.log()[held..]);
+        while !shell.shows_text("Untitled 1") {
+            assert!(start.elapsed() < Duration::from_secs(60), "it is back");
+            std::thread::sleep(Duration::from_millis(5));
+            shell.poll();
+        }
+        shell.msg("opendoc:0");
+        shell.settle_builds();
+        assert_eq!(shell.shows_text("Accept"), dialog, "{:?}", shell.texts());
+    }
+}

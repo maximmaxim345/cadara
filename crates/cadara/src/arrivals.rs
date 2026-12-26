@@ -7,7 +7,7 @@
 
 use crate::App;
 use iced::time::{Duration, Instant};
-use project::{CatchUpError, CaughtUp, Follower, News, NotCaughtUp, Project};
+use project::{CatchUpError, CaughtUp, DataId, Follower, News, NotCaughtUp, Project};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use workspace_kit::kinds::WorkspaceState;
@@ -254,6 +254,8 @@ impl App {
             }
         };
         let reg = self.reg.clone();
+        let shown = self.shown_of(path);
+        let drafted = self.drafted_tabs(path);
         let Some((project, view, _)) = self.open_project_mut(path) else {
             return;
         };
@@ -277,12 +279,44 @@ impl App {
             let missing = project.missing_attachments();
             self.request_attachments(missing);
         }
+        self.close_vanished_tabs();
         if self.active_tab == crate::home::ActiveTab::Projects {
             self.rescan();
         }
+        self.tell_deleted(path, shown, &drafted);
         if crashed {
             self.say_unreadable(path);
         }
+    }
+
+    /// The data of the tabs of the project at `path` that have a draft open.
+    fn drafted_tabs(&self, path: &Path) -> Vec<DataId> {
+        let kinds = crate::workspaces::kinds();
+        let has_draft = |data: &DataId| {
+            let view = self.project_view_of(path);
+            view.is_some_and(|view| kinds.has_draft(view, *data))
+        };
+        let tabs = self.tabs.iter().filter(|tab| tab.path == path);
+        tabs.map(|tab| tab.home().1).filter(has_draft).collect()
+    }
+
+    /// Says which of what the tabs of the project at `path` had `shown` another person deleted,
+    /// and how a draft that was open there comes back.
+    fn tell_deleted(&mut self, path: &Path, shown: Vec<(DataId, String)>, drafted: &[DataId]) {
+        let Some(deleted) = self.deleted_of(path, shown) else {
+            return;
+        };
+        let view = self.project_view_of(path);
+        let gone = |data: &&DataId| view.is_some_and(|view| view.owner_of(**data).is_none());
+        let kept = match drafted.iter().filter(gone).count() {
+            0 => "",
+            1 => " Your open dialog comes back if they undo that before you close CADara.",
+            _ => " Your open dialogs come back if they undo that before you close CADara.",
+        };
+        self.report_error_on(
+            format!("{deleted} by another person.{kept}"),
+            crate::project_io::ErrorOn::Notice,
+        );
     }
 
     /// Says that a replay crashed on what another person wrote in the project at `path`.
