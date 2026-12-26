@@ -494,12 +494,8 @@ fn inline_part() -> (ShellHarness, DataId) {
     shell.msg("newassembly");
     shell.workspace_msg("newpart");
     shell.settle();
-    let part = shell.tab_data().expect("the part opens in its own tab");
-    shell.msg("closetab:2");
-    shell.workspace_msg("partinplace:0");
-    shell.settle();
     assert!(shell.in_place().is_some());
-    assert_eq!(shell.tab_data(), Some(part));
+    let part = shell.tab_data().expect("the part is edited in place");
     (shell, part)
 }
 
