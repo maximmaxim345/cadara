@@ -73,6 +73,41 @@ fn a_new_drawing_of_a_part_shows_its_front_in_the_middle_of_a_sheet() {
     assert!(!view.is_some_and(|view| view.documents().any(|d| d.name() == "Plate drawing 2")));
 }
 
+#[test]
+fn a_new_drawing_is_numbered_by_what_lies_beside_its_document() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    let names = |shell: &ShellHarness| {
+        let view = shell.project_view().unwrap();
+        let paths = view.documents().filter_map(|d| Some(d.path()?.to_string()));
+        paths.collect::<std::collections::BTreeSet<_>>()
+    };
+    shell.msg("home");
+    shell.msg("newfolder:Plate_drawing_2");
+    let before = names(&shell);
+    open(&mut shell, "Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let after = names(&shell);
+    let made: Vec<_> = after.difference(&before).collect();
+    assert_eq!(made, ["/Plate drawing 3"], "a folder has the second name");
+
+    // The first drawing leaves, and its name is free here.
+    shell.msg("home");
+    shell.msg("movedoc:1:Plate_drawing_2");
+    let before = names(&shell);
+    assert!(
+        before.contains("/Plate drawing 2/Plate drawing"),
+        "{before:?}"
+    );
+    open(&mut shell, "Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let after = names(&shell);
+    let made: Vec<_> = after.difference(&before).collect();
+    assert_eq!(made, ["/Plate drawing"]);
+}
+
 /// What stands in the title block and beside the border.
 fn texts(shell: &ShellHarness) -> String {
     let dump = shell.dump();

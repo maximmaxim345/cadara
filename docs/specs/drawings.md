@@ -13,8 +13,8 @@ yet" lists the rest.
   named "Bracket drawing" beside its document, in the same folder, and opens
   it in a tab. A part modeled inside an assembly has the entry too, also while
   it is edited in place. Its drawing is named after the part and lies beside
-  the assembly. A name that is taken gets the next number ("Bracket
-  drawing 2"). One undo entry holds the sheet and its first view.
+  the assembly. A name that a document or folder beside it has gets the next
+  number ("Bracket drawing 2"). One undo entry holds the sheet and its first view.
 - The sheet is A4, landscape, in first angle, with one Front view in the
   middle of the room above the title block. Its scale is the largest of 10:1,
   5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20, 1:50 and 1:100 at which this view, with

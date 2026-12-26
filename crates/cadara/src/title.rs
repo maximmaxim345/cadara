@@ -166,12 +166,12 @@ impl App {
                 .and_then(|document| Some(document.path()?.parent()))
                 .unwrap_or(project::FolderPath::Root);
             let name = workspace_kit::documents::source_name(view, source);
-            let taken: Vec<_> = view.documents().map(|d| d.name().into_owned()).collect();
-            let name = std::iter::once(format!("{name} drawing"))
-                .chain((2..=taken.len() + 1).map(|n| format!("{name} drawing {n}")))
-                .find(|name| !taken.contains(name))
-                .expect("one more name than documents leaves one free");
-            let at = project::Path::in_folder(&folder, &name)?;
+            let mut at = project::Path::in_folder(&folder, &format!("{name} drawing"))?;
+            let mut number = 2;
+            while view.path_taken(&at) {
+                at = project::Path::in_folder(&folder, &format!("{name} drawing {number}"))?;
+                number += 1;
+            }
             drawing = Some(drawing_workspace::start(view, cb, at, source, &model)?);
             Ok::<(), NewDrawingError>(())
         });
