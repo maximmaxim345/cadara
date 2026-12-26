@@ -158,7 +158,7 @@ pub use search::{
     SearchResult,
 };
 pub use select_on_focus::select_on_focus;
-pub use selection_field::{selection_field, SelectionField};
+pub use selection_field::{selection_field, PickMark, SelectionField};
 pub use share_column::share_column;
 pub use shield::{backdrop, inert, shield, waiting_button, waiting_panel};
 pub use show_field::{show_field, show_field_operation};

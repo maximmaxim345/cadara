@@ -54,11 +54,18 @@ use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{
-    ModelingViewportState, PickMode, Picks, PointPick, SelectedPick, ShownAxis, SnapPick, ViewState,
+    BodyRole, ModelingViewportState, PickMode, Picks, PointPick, SelectedPick, ShownAxis, SnapPick,
+    ViewState,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
 use uuid::Uuid;
+
+fn picked_whole<'a>(bodies: impl IntoIterator<Item = &'a BodyId>) -> Vec<(BodyId, BodyRole)> {
+    (bodies.into_iter())
+        .map(|body| (body.clone(), BodyRole::Picked))
+        .collect()
+}
 
 /// A step input picked in the viewport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -553,6 +560,21 @@ impl PickField {
             self,
             Self::Bodies | Self::MoveBody | Self::Target | Self::Tools
         )
+    }
+
+    /// How the view marks the bodies of this field, for the two of a Combine.
+    pub(crate) const fn mark(self) -> Option<icara::PickMark> {
+        match self {
+            Self::Target => Some(icara::PickMark {
+                color: icara::theme::ACCENT,
+                filled: false,
+            }),
+            Self::Tools => Some(icara::PickMark {
+                color: icara::theme::PICKED,
+                filled: true,
+            }),
+            _ => None,
+        }
     }
 
     /// The bodies the field holds in `operation`.
@@ -4931,7 +4953,7 @@ impl PartWorkspace {
 
     /// Draws the edges of the open Fillet, Chamfer, Flange, Convert to sheet or Sweep as picked while the
     /// field holding them does not pick, the round edge the open Hole follows and its reference edges,
-    /// and the bodies of a Combine's Target or Tools while the other one picks,
+    /// and the whole bodies of the step while a field takes bodies,
     /// and tells the view which pieces of cut edges stay with other picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
@@ -4985,14 +5007,18 @@ impl PartWorkspace {
         let holds_pieces = later.is_some();
         let later = later.unwrap_or_default();
         // Without a picking field the preview shows, whose colors a tint would cover.
-        let held_bodies = Self::draft(cx).map_or_else(Vec::new, |d| match &d.item.operation {
-            ModelingOperation::Combine(c) => match self.active_field {
-                Some(PickField::Target) => c.tools.clone(),
-                Some(PickField::Tools) => c.target.iter().cloned().collect(),
-                _ => Vec::new(),
-            },
-            _ => Vec::new(),
-        });
+        let step_bodies = Self::draft(cx)
+            .filter(|_| self.active_field.is_some_and(PickField::picks_bodies))
+            .map_or_else(Vec::new, |d| match &d.item.operation {
+                ModelingOperation::Combine(c) => {
+                    let kept = c.target.iter().map(|body| (body.clone(), BodyRole::Kept));
+                    let others = c.tools.iter().map(|body| (body.clone(), BodyRole::Picked));
+                    kept.chain(others).collect()
+                }
+                ModelingOperation::Split(Split { bodies, .. })
+                | ModelingOperation::Scale(Scale { bodies, .. }) => picked_whole(bodies),
+                operation => picked_whole(operation.bodies()),
+            });
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -5003,8 +5029,8 @@ impl PartWorkspace {
                 if s.inbox.held_picks != held {
                     s.inbox.held_picks = held;
                 }
-                if s.inbox.held_bodies != held_bodies {
-                    s.inbox.held_bodies = held_bodies;
+                if s.inbox.step_bodies != step_bodies {
+                    s.inbox.step_bodies = step_bodies;
                 }
             });
     }

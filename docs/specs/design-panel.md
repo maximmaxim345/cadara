@@ -476,8 +476,8 @@ Row: 32 px, cube glyph (outline isometric cube, as in the mockup), name, eye.
 Same separators and hover/selected fills as the Design rows. No rail.
 
 Rules:
-- Click row: select the part (whole body highlights in the viewport, faces of
-  it get the selection tint, its edges keep their line). One row at a time,
+- Click row: select the part (whole body lights in the viewport,
+  its faces softly so their shading stays, inside the selection's outline). One row at a time,
   Ctrl/Cmd and Shift change nothing. Esc, a click on empty space in the view or a
   click on a face or edge there ends the selection, the face or edge taking
   its place. A click with Shift or Ctrl/Cmd held adds the face or edge to

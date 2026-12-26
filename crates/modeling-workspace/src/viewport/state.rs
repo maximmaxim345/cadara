@@ -469,6 +469,14 @@ pub struct Tools {
     pub touch_lift: Option<[Point2D; 2]>,
 }
 
+/// What a whole body is to the open step, which sets how it lights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyRole {
+    Picked,
+    /// Lives on while the step works the picked bodies into it.
+    Kept,
+}
+
 /// What the application tells the view, set by the application and read by the view.
 #[derive(Default, Clone, Debug, PartialEq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -566,9 +574,9 @@ pub struct Inbox {
     pub held_points: Vec<glam::Vec3>,
     /// The picked edges of the open Fillet, Chamfer, Flange, Convert to sheet or Sweep while its field is idle and the edges the open Hole follows or refers to, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
-    /// The bodies the idle Target or Tools field of an open Combine holds while the other one
-    /// picks, drawn picked, set by the application.
-    pub held_bodies: Vec<modeling_module::body::BodyId>,
+    /// The bodies the open step holds while a field takes whole bodies, with what each is to the
+    /// step, set by the application.
+    pub step_bodies: Vec<(modeling_module::body::BodyId, BodyRole)>,
     /// Lines from those reference edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
