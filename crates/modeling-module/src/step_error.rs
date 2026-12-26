@@ -557,7 +557,7 @@ pub enum ProfileError {
     )]
     ZeroPart,
     #[error(
-        "The sweep needs a share above 0 %. Enter a larger one, or sweep along the whole path."
+        "The sweep needs a percentage above 0. Enter a larger one, or sweep along the whole path."
     )]
     ZeroShare,
     #[error("The sweep ends before the path reaches the profile. Sweep a larger part of it, flip it, or draw the profile at the start of the path.")]

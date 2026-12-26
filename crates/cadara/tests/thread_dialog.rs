@@ -276,7 +276,7 @@ fn another_kind_fits_its_own_numbers() {
         &mut part,
         "The other half: an 8.5 mm hole with an inside thread, M10."
     ));
-    let lid = part.ui_text("Jar lid").expect("the Kind shows");
+    let lid = part.ui_text("Jar lid").expect("the Type shows");
     part.ui_tap(lid.center());
     assert_eq!(numbers(&part), "Pitch=\"3\" Length=\"6\" Play=\"0.2\"");
     part.msg("tkind:screw");

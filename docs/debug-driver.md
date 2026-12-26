@@ -625,7 +625,7 @@ numbers type by label, such as `msg value:counterbore_depth=3` or
 `msg sweepprofile:<sketch|round>` sets the Sweep's Profile, and `msg hollow`
 toggles Hollow of a round one, whose sizes type as `msg value:diameter=<mm>`
 and `msg value:thickness=<mm>`.
-`msg tkind:<screw|jarlid>` picks a Thread's Kind,
+`msg tkind:<screw|jarlid>` picks a Thread's Type,
 `msg tsize:<m5|...|custom>` its Size and `msg tsize:list` opens or closes
 its list, `msg tlength:<whole|distance>` sets its Extent, `msg tleft`
 presses Left hand and `msg flip` its Flip. `msg field:faces` takes the
@@ -639,7 +639,7 @@ Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
 sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
 into its Taper and Twist angles.
 `msg sweepextent:<whole|distance|share>` sets the Sweep's Extent, `msg flip`
-presses its Flip, and `msg value:distance=<mm>` or `msg value:share=<percent>`
+presses its Flip, and `msg value:distance=<mm>` or `msg value:percent=<percent>`
 types its number.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve,
 Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.

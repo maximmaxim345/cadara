@@ -21,7 +21,7 @@ Fusion's:
 1. Type: `Path` or `Path + guide rail` (segment buttons, `Path` for a new
    sweep).
 2. Profiles, Path and `Chain selection`, as before.
-3. Extent: `Whole path`, `Distance` or `Share`, with the number below it and
+3. Extent: `Whole path`, `Distance` or `Percent`, with the number below it and
    `Flip` beside the number (Extent below).
 4. With `Path + guide rail`: a Guide rail field. It picks sketch curves like
    Path does and follows the same `Chain selection` checkbox: checked, a
@@ -76,10 +76,10 @@ Fusion's:
 
 The sweep runs along the whole path, or along part of it from its start:
 
-- `Distance` takes a length along the path in the document's unit, `Share`
+- `Distance` takes a length along the path in the document's unit, `Percent`
   a percentage of the path's length, above 0 and up to 100. Both are step
   numbers with expressions. A distance stays as typed when the path gets
-  longer, a share grows with it.
+  longer, a percentage grows with it.
 - The start of the path is its end nearest the profile. For a round profile
   it is the end the rod starts at. `Flip` measures from the other end.
 - That end is saved with the part. A Fillet before the sweep on a corner the
@@ -95,7 +95,7 @@ The sweep runs along the whole path, or along part of it from its start:
   counterclockwise as seen from above, from the front when upright and from
   the right when across the front. `Flip` runs the other way.
 - Choosing `Distance` starts at a round length up to half the path,
-  `Share` at 50 %. Switching
+  `Percent` at 50 %. Switching
   between the two keeps the end of the sweep, and `Whole path` and back
   brings back what was typed.
 - While the number takes typing a knob with an arrow sits on the path where
@@ -108,11 +108,11 @@ The sweep runs along the whole path, or along part of it from its start:
 - A distance past the path's end sweeps the whole path and warns on the
   step: "The path ends after 101 mm, so the sweep does too. Enter a smaller
   distance, or sweep along the whole path."
-  A share above 100 warns "The path ends after 100 %, so the sweep does
-  too. Enter a smaller share, or sweep along the whole path."
+  A percentage above 100 warns "The path ends after 100 %, so the sweep does
+  too. Enter a smaller percentage, or sweep along the whole path."
 - An expression that comes to 0 says "The sweep needs a distance above 0.
-  Enter a larger one, or sweep along the whole path.", for a share "The
-  sweep needs a share above 0 %. Enter a larger one, or sweep along the
+  Enter a larger one, or sweep along the whole path.", for a percentage "The
+  sweep needs a percentage above 0. Enter a larger one, or sweep along the
   whole path."
 - The part has to reach the place nearest the profile where the path meets
   the profile's plane, else "The sweep ends before the path reaches the
@@ -195,7 +195,7 @@ for its section, like Fusion's Pipe. The dialog then reads:
   not depend on their sketches,
 - `part: Option<SweepPart>`, where `SweepPart { length: PartLength, flipped:
   bool, start: Option<PathEnd> }` and `PartLength` is `Distance` in
-  millimeters or `Share` in percent. `PathEnd` names the end the part runs
+  millimeters or `PartLength::Share` in percent. `PathEnd` names the end the part runs
   from unless `flipped`, by its curve and which end of it. `None` is the
   whole path.
 

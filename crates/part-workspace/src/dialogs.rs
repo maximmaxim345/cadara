@@ -1361,7 +1361,7 @@ impl PartWorkspace {
                 row![
                     extent("Whole path", SweepExtentKind::WholePath),
                     extent("Distance", SweepExtentKind::Distance),
-                    extent("Share", SweepExtentKind::Share),
+                    extent("Percent", SweepExtentKind::Share),
                 ],
             ),
             row![
