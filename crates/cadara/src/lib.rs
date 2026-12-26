@@ -428,6 +428,7 @@ impl App {
         native_pinch::install();
         #[cfg(target_os = "macos")]
         native_quit::install();
+        texts::ask_for_finger(icara::pointer::words_for_finger);
         let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
         let root = storage::layout::projects_root();

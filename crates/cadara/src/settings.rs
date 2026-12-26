@@ -54,6 +54,9 @@ pub enum SettingsMessage {
     Name(Typed),
     /// Enter in the field of the name.
     NameTyped,
+    /// Has the app speak this language until it quits.
+    #[cfg(debug_driver)]
+    Language(texts::Language),
 }
 
 const fn send(message: SettingsMessage) -> Message {
@@ -146,6 +149,11 @@ impl App {
                 Ok(())
             }
             SettingsMessage::NameTyped => self.keep_typed_name(),
+            #[cfg(debug_driver)]
+            SettingsMessage::Language(language) => {
+                texts::set_language(language);
+                Ok(())
+            }
         };
         let error = stored.err().map(|why| {
             if printer {
@@ -308,6 +316,10 @@ impl App {
                 "touchpad" => ScrollInput::Touchpad,
                 _ => return None,
             }),
+            ("language", code) => {
+                let mut known = [texts::ENGLISH, texts::TEST].into_iter();
+                SettingsMessage::Language(known.find(|language| language.code() == code)?)
+            }
             ("settingsname", name) => SettingsMessage::Name(Typed(name.replace('_', " "))),
             ("printsizes", _) if self.settings.is_some() => {
                 SettingsMessage::Toggle(PrinterList::Sizes)
