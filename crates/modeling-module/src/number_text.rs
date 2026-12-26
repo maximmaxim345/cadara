@@ -102,6 +102,12 @@ pub fn size_text(unit: LengthUnit, value: f64) -> String {
     }
 }
 
+/// Whether `text` is only the start of a number so far, like the minus of -39.
+#[must_use]
+pub fn unfinished(text: &str) -> bool {
+    matches!(text.trim(), "" | "-" | "+" | "." | "-." | "+.")
+}
+
 /// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.
 #[must_use]
 pub fn starts_number(text: &str) -> bool {

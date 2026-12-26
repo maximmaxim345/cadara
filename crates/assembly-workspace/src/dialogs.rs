@@ -7,7 +7,7 @@ use crate::joints::SnapField;
 use crate::links::link_prompt;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
-use workspace_kit::ui::numbers::value_text;
+use workspace_kit::ui::numbers::{unfinished, value_text};
 use workspace_kit::units::with_unit;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
@@ -1023,7 +1023,9 @@ impl AssemblyWorkspace {
         let typed = (self.numbers.contains_key(&number) || typed_expression(units, text).is_some())
             .then(|| Self::draft(cx).map(|d| value(assembly, &d.draft.item, number, text)))
             .flatten();
-        let error = typed.clone().and_then(Result::err);
+        // While a number is only begun nothing is wrong with it yet.
+        let begun = self.focused_number == Some(number) && unfinished(text);
+        let error = typed.clone().and_then(Result::err).filter(|_| !begun);
         let held = typed
             .filter(|_| {
                 matches!(
