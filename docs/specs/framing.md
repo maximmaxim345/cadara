@@ -34,6 +34,12 @@ the saved view in `saved-format.md` section 6.
   lies under, except in a sketch and on a phone (`lessons.md` section 4, `Layout::card`).
   So does the card of a goal, also in a sketch (`goals.md` section 3).
 
+## A document opening
+
+- A document opens in its saved view (`saved-format.md` section 6). Without
+  one it opens with the scene framed from the default direction, also when
+  that is a sketch without a body.
+
 ## A dialog opening
 
 - A dialog that opens (a step's, the sketch's or its pattern's, Section,

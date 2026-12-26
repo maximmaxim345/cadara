@@ -36,12 +36,13 @@ fn is_fit_key(event: &iced::Event) -> bool {
 }
 
 /// Frames the first body to appear in an empty scene, unless an undo or redo
-/// brought it back. A step still being edited in its dialog waits for its
-/// final size, and every fit waits until the application reports the free
-/// part of the view.
+/// brought it back, and a scene of sketches alone when it opens. A step still
+/// being edited in its dialog waits for its final size, and every fit waits
+/// until the application reports the free part of the view.
 pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, in_sketch: bool) {
     if state.inbox.preview.is_some() {
         state.inbox.body_from_history = false;
+        state.view.opened = true;
         return;
     }
     if state.inbox.free_frame.is_none() {
@@ -52,7 +53,10 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
         return;
     }
     let has_body = !mesh.mesh.indices.is_empty();
-    if has_body && !state.view.had_body && !in_sketch && !state.inbox.body_from_history {
+    let opens = !std::mem::replace(&mut state.view.opened, true);
+    let appears = has_body && !state.inbox.body_from_history;
+    // A saved view shown on opening counts as one that had a body.
+    if (appears || opens) && !state.view.had_body && !in_sketch {
         state.fit_all();
     }
     state.inbox.body_from_history &= !has_body;

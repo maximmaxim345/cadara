@@ -330,6 +330,8 @@ pub struct ViewState {
     /// Whether the model had a body on the previous update, so the first
     /// body to appear gets framed.
     pub had_body: bool,
+    /// The view drew the model it opened with, so a scene without a body frames no more.
+    pub opened: bool,
     /// Plane or planar face under the cursor while choosing a sketch plane, the datum a click picks in plain selection and Measure.
     pub plane_hover: Option<PlaneCandidate>,
     /// Datum steps the user hid, which never pick.
