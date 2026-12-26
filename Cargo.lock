@@ -7641,6 +7641,7 @@ dependencies = [
  "serde",
  "serde_json",
  "storage",
+ "texts",
  "thiserror 2.0.21",
  "unicode-normalization",
  "uuid",

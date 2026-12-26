@@ -422,7 +422,6 @@ crates/workspace-kit/src/export/files.rs
 crates/workspace-kit/src/export/job.rs
 crates/workspace-kit/src/export/objects.rs
 crates/workspace-kit/src/export/outline.rs
-crates/workspace-kit/src/export/printer.rs
 crates/workspace-kit/src/export/print.rs
 crates/workspace-kit/src/export/remote.rs
 crates/workspace-kit/src/export.rs
