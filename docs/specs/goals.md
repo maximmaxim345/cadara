@@ -43,8 +43,9 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   Space, a tool's name and Enter still run the tool.
 - While a tab shows an earlier state in History no goal is listed, since
   nothing can be built there.
-- `Print a part` leads to `3D print` (`print.md`) and names Export for
-  a slicer that reads only STL.
+- `Print a part` leads to `3D print` (`print.md`). Its last step is for
+  people without a printer: Export, with an STL or 3MF file for a print
+  service. It names STL for older slicers too.
 
 ## 3. The card
 

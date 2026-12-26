@@ -422,19 +422,47 @@ fn the_lines_above_the_text_name_what_is_on_screen() {
 }
 
 #[test]
-fn the_end_names_the_way_to_print() {
+fn the_end_names_the_ways_to_a_file_and_to_a_printer() {
     let _serial = serial();
     for size in [DESKTOP, PHONE] {
-        let mut player = Player::started(size);
-        player.plays(7);
-        if player.touch {
-            player.shell.msg("drawer");
-            player.shell.settle_page();
-            player.press_text("Untitled 1");
-        } else {
-            player.shows("3D print");
+        for tool in ["Export", "3D print"] {
+            let mut player = Player::started(size);
+            player.plays(7);
+            if player.touch {
+                player.shell.msg("drawer");
+                player.shell.settle_page();
+                player.press_text("Untitled 1");
+            }
+            player.press_named(tool);
         }
-        player.press_named("3D print");
+    }
+}
+
+/// Every text below `value`.
+fn texts_in(value: &serde_json::Value) -> Vec<&str> {
+    match value {
+        serde_json::Value::String(text) => vec![text],
+        serde_json::Value::Object(of) => of.values().flat_map(texts_in).collect(),
+        _ => vec![],
+    }
+}
+
+#[test]
+fn the_end_of_a_part_starts_with_what_needs_no_printer() {
+    let lessons = include_str!("../assets/lessons/en.json");
+    let lessons: serde_json::Value = serde_json::from_str(lessons).expect("the lessons are JSON");
+    let lessons = lessons["lessons"].as_object().expect("lessons by name");
+    let ends = lessons.values().flat_map(|lesson| texts_in(&lesson["end"]));
+    let ends: Vec<_> = ends.filter(|end| end.contains("[3D print]")).collect();
+    assert_eq!(
+        ends.len(),
+        16,
+        "four parts, by mouse and finger, large and small"
+    );
+    for end in ends {
+        let export = end.find("[Export]").expect("Export suits everybody");
+        let printer = end.find("If you have a 3D printer, [3D print]");
+        assert!(printer.is_some_and(|printer| export < printer), "{end}");
     }
 }
 

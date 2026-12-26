@@ -696,7 +696,7 @@
         "Click [3D print]. It lays the parts flat on the plate.",
         "Pick your printer's size in [Printer]. To lay a part on another side, click that side.",
         "Click the right button at the bottom. Your slicer opens the file, or your browser downloads it.",
-        "If your slicer needs STL, click [Export] and pick it in [Format]."
+        "No printer of your own? Click [Export], pick STL or 3MF in [Format] and send the file to a print service. STL also suits older slicers."
       ]
     },
     {

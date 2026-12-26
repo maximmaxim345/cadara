@@ -303,11 +303,12 @@ fn every_name_gets_a_ring(size: (f32, f32)) {
 }
 
 #[test]
-fn printing_leads_to_the_tool_that_lays_parts_flat() {
+fn printing_leads_to_3d_print_and_without_a_printer_to_export() {
     let goals = ShellHarness::goals();
     let print = goals.iter().find(|goal| goal.title == "Print a part");
     let tools = &print.expect("the goal is there").tools;
     assert_eq!(tools[0], "3D print", "{tools:?}");
+    assert!(tools.iter().any(|tool| tool == "Export"), "{tools:?}");
 }
 
 #[test]
