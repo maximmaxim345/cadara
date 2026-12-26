@@ -19,9 +19,9 @@ fn code_of(shell: &ShellHarness) -> session::Code {
     session::Code::parse(&shell.session_code().unwrap()).unwrap()
 }
 
-/// `code` as the Join box holds it, without the space.
+/// `code` as the Join box holds it, without the dash.
 fn signs(code: &session::Code) -> String {
-    code.text().replace(' ', "")
+    code.text().replace('-', "")
 }
 
 /// Whether a text the window shows holds `part`.
@@ -671,6 +671,7 @@ fn a_service_of_the_host_that_cannot_be_reached_is_named() {
     both.shell.msg(&format!(
         "boxtype:code:4K7P_WQ2M,_signaling_service_{NOBODY}"
     ));
+    assert_eq!(both.shell.join_fields().0, "4K7PWQ2M", "a space is fine");
     both.shell.click_text("Request to join");
     let why = format!("Can't reach the host's signaling service ({NOBODY}).");
     both.until("the answer", |shell, _, _| says(shell, &why));
@@ -759,7 +760,7 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
     ] {
         let mut both = Joining::new("boxes-guest");
         both.shell.msg("canceljoin");
-        let code = both.host.code().unwrap().text().replace(' ', "_");
+        let code = both.host.code().unwrap().text();
         both.shell.click_text("Join with a code");
         assert!(says(&both.shell, "The host chooses what you can edit."));
         both.shell.msg(&format!("boxtype:code:{code}"));
@@ -817,7 +818,7 @@ fn a_guest_who_is_not_let_in_reads_why() {
     both.shell.dismiss_file_banner();
     assert!(!both.shell.shows_text(declined));
 
-    let code = both.host.code().unwrap().text().replace(' ', "_");
+    let code = both.host.code().unwrap().text();
     both.host.replace_code();
     let host = &mut both.host;
     both.robin.until_found(host);

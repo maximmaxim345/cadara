@@ -477,7 +477,7 @@ fn joining_again_goes_on_in_the_same_folder() {
     let host = &mut both.host;
     both.robin.lend(|_, local| host.remove(who, local.unwrap()));
     both.until("the end", |shell, _, _| dumped(shell, "Over(Removed)") == 1);
-    let code = both.host.code().unwrap().text().replace(' ', "_");
+    let code = both.host.code().unwrap().text();
     both.shell.msg(&format!("join:{code}:Alex"));
     both.until("the request", |_, _, host| !host.requests().is_empty());
     let host = &mut both.host;
@@ -570,7 +570,7 @@ fn a_project_this_device_hosts_is_not_joined_as_well() {
     both.shell.dismiss_file_banner();
 
     both.host.replace_code();
-    let code = both.host.code().unwrap().text().replace(' ', "_");
+    let code = both.host.code().unwrap().text();
     both.ask(&format!("join:{code}:Alex"));
     let host = &mut both.host;
     let caller = host.requests()[0].caller;
@@ -649,7 +649,7 @@ fn neither_the_code_nor_a_secret_reaches_the_log_of_the_app() {
     let state: serde_json::Value = serde_json::from_slice(&std::fs::read(state).unwrap()).unwrap();
     let mut secrets = vec![
         code.clone(),
-        code.replace(' ', ""),
+        code.replace('-', ""),
         "relay-password".to_owned(),
         state["admission"].as_str().unwrap().to_owned(),
     ];

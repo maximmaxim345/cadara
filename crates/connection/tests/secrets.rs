@@ -85,7 +85,7 @@ fn no_secret_reaches_the_log() {
     // The libraries log here too.
     assert!(log.contains("rtc") && log.contains("tungstenite"), "{log}");
     let text = code.text();
-    let (room, ending) = text.split_once(' ').unwrap();
+    let (room, ending) = text.split_once('-').unwrap();
     let secret = String::from(pass.secret.clone());
     let numbers = format!("{:?}", &pass.secret.as_bytes()[..8]);
     let numbers = numbers.trim_matches(['[', ']']);

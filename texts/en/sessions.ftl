@@ -110,7 +110,7 @@ sessions-person = { $role }, { $presence }
 # State of a guest in the list of the host, below the name, with the code they asked to join with.
 # Small letters, separated by commas, no sentence.
 # $state: what they may do and whether they are there, for example "View only, connected".
-# $code: the code, for example "4K7P WQ2M".
+# $code: the code, for example "7KP-W2M".
 sessions-person-code = { $state }, request code { $code }
 
 # State of a guest whose access the host ended. It stands where else "View only, connected" is. One
@@ -235,7 +235,7 @@ sessions-waiting-unnamed = Waiting for the host to let you in
 
 # Label in large letters: the code by which the host tells the user's request from others. The host
 # sees the same code beside the request.
-# $code: the code, for example "4K7P WQ2M".
+# $code: the code, for example "7KP-W2M".
 sessions-request-code = Request code { $code }
 
 # Sentence below the request code.
@@ -378,8 +378,8 @@ sessions-no-way = This network needs a relay to reach { $host }. Add a relay add
 sessions-no-way-unnamed = This network needs a relay to reach the host. Add a relay address in { sessions-connection }.
 
 # Error after the user pressed Enter before the code had all its signs. A code is written in two
-# groups of four, as in the example.
-sessions-no-code = Session codes have 8 letters and numbers, such as 4K7P WQ2M.
+# groups of four with a dash between, as in the example.
+sessions-no-code = Session codes have 8 letters and numbers, such as 4K7P-WQ2M.
 
 # Error after the user typed a code.
 sessions-absent = No active session matches this code. Check the code and ask the host if the session is open.
