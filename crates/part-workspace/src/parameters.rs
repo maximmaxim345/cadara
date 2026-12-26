@@ -12,7 +12,9 @@ use assembly_module::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::session_data::SessionChange;
+use modeling_module::session_data::{ReadParameters, SessionChange};
+use modeling_module::ModelingModule;
+use project::{DataId, ProjectView};
 use uuid::Uuid;
 
 pub use workspace_kit::parameters::ParamMessage;
@@ -28,6 +30,8 @@ pub struct ParamsUi {
     pub confirm_delete: Option<String>,
     /// The number field last typed into, which shows completions.
     pub typing: Option<Field>,
+    /// The own parameters and those of the assembly around the part, as the dialogs last read them.
+    seen: ReadParameters,
 }
 
 impl PartWorkspace {
@@ -44,9 +48,9 @@ impl PartWorkspace {
                 cx.shared.params_opened = true;
                 return icara::system_keyboard::focus(NAME_FIELD);
             }
-            ParamMessage::Edit(name) => return self.edit_parameter(cx, name, NAME_FIELD),
+            ParamMessage::Edit(name) => return self.edit_parameter(cx, &name, NAME_FIELD),
             ParamMessage::EditValue(name) => {
-                return self.edit_parameter(cx, name, EXPRESSION_FIELD);
+                return self.edit_parameter(cx, &name, EXPRESSION_FIELD);
             }
             ParamMessage::Select(name) => {
                 if self.params.selected.as_ref() != Some(&name) {
@@ -104,7 +108,7 @@ impl PartWorkspace {
     fn edit_parameter(
         &mut self,
         cx: &mut Cx<'_>,
-        name: String,
+        name: &str,
         field: &'static str,
     ) -> iced::Task<Message> {
         self.menu = None;
@@ -115,12 +119,7 @@ impl PartWorkspace {
         else {
             return iced::Task::none();
         };
-        self.params.edit = Some(ParamEdit {
-            original: Some(name),
-            name: parameter.name.clone(),
-            expression: parameter.expression.text.clone(),
-            refused: false,
-        });
+        self.params.edit = Some(ParamEdit::of(parameter));
         cx.shared.params_opened = true;
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
@@ -144,19 +143,8 @@ impl PartWorkspace {
                 ));
                 return;
             }
-            self.replace_in_typed(&name, value);
         }
-        let drafting = Self::draft(&cx.read()).is_some();
         Self::commit(cx, |data, cb| {
-            if let (Some(to), true) = (&value, drafting) {
-                data.apply_session(
-                    SessionChange::ReplaceParameter {
-                        from: name.clone(),
-                        to: to.clone(),
-                    },
-                    cb,
-                );
-            }
             crate::draft::record_persistent(
                 data,
                 cb,
@@ -167,7 +155,80 @@ impl PartWorkspace {
                 }],
             );
         });
+        self.follow_parameters(cx);
         self.clear_parameter_selection();
+    }
+
+    /// Puts the new name of a parameter renamed since the last call, or the value of one deleted,
+    /// into the open dialog and the text typed into number fields, by whomever it was changed.
+    pub(crate) fn follow_parameters(&mut self, cx: &mut Cx<'_>) -> bool {
+        if cx.read_only.is_some() {
+            return false;
+        }
+        let now = Self::read_parameters(cx.view, cx.data).expect("the tab's part is open");
+        if now == self.params.seen {
+            return false;
+        }
+        let was = std::mem::replace(&mut self.params.seen, now);
+        let replaced = Self::stand_ins(&was, &self.params.seen);
+        for (from, to) in &replaced {
+            self.replace_in_typed(from, to);
+            if let Some((edited, _)) = &mut self.edited {
+                edited.replace_parameter(from, to);
+            }
+            if Self::draft(&cx.read()).is_some() {
+                let (from, to) = (from.clone(), to.clone());
+                Self::commit_session(cx, SessionChange::ReplaceParameter { from, to });
+            }
+        }
+        !replaced.is_empty()
+    }
+
+    /// Has a dialog left open by a tab that closed or went to the background follow from the
+    /// parameters it read there.
+    pub(crate) fn enter_parameters(&mut self, cx: &Cx<'_>) {
+        if cx.read_only.is_some() {
+            return;
+        }
+        if let Some(seen) = &Self::session(&cx.read()).draft_parameters {
+            self.params.seen.clone_from(seen);
+        }
+    }
+
+    /// Keeps the parameters the open dialog read for the tab that shows it next.
+    pub(crate) fn leave_parameters(&self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        // Without parameters there is nothing to keep.
+        let kept = Self::session(&read).draft_parameters.clone();
+        let changed = kept.unwrap_or_default() != self.params.seen;
+        if cx.read_only.is_none() && Self::draft(&read).is_some() && changed {
+            let seen = self.params.seen.clone();
+            Self::commit_session(cx, SessionChange::SetDraftParameters(seen));
+        }
+    }
+
+    /// The own parameters of the part `data` in `view` and those of the assembly around it.
+    pub(crate) fn read_parameters(view: &ProjectView, data: DataId) -> Option<ReadParameters> {
+        let part = view.open_data_by_id::<ModelingModule>(data)?;
+        let outer = model_cache::outer_parameters(view, data);
+        Some((part.persistent.parameters().clone(), outer))
+    }
+
+    /// What stands in for each parameter of `was` that `now` holds under another name or no more,
+    /// to be put in place in this order.
+    pub(crate) fn stand_ins(
+        (own, outer): &ReadParameters,
+        (own_now, outer_now): &ReadParameters,
+    ) -> Vec<(String, String)> {
+        let scope = own.scoped(outer);
+        let hidden = |name: &str| own.iter().any(|p| p.name == name);
+        let mut replaced = workspace_kit::parameters::replaced(own, own_now, &scope);
+        replaced.extend(
+            workspace_kit::parameters::replaced(outer, outer_now, &scope)
+                .into_iter()
+                .filter(|(from, _)| !hidden(from)),
+        );
+        replaced
     }
 
     /// Puts `to` in place of parameter `from` in the text typed into number fields.
@@ -212,6 +273,22 @@ impl PartWorkspace {
             && Self::draft(cx).is_none_or(|draft| draft.item.may_replace_parameter(from, to))
     }
 
+    /// Gives the row being typed what changed of its parameter outside it, a parameter deleted
+    /// there leaving a new row with what was typed.
+    pub(crate) fn follow_edited_parameter(&mut self, cx: &Cx<'_>) -> iced::Task<Message> {
+        if cx.read_only.is_some() {
+            return iced::Task::none();
+        }
+        let gone = workspace_kit::parameters::follow(
+            &mut self.params.edit,
+            Self::persistent(&cx.read()).parameters(),
+        );
+        gone.map_or_else(iced::Task::none, |notice| {
+            self.notify(notice);
+            icara::system_keyboard::focus(EXPRESSION_FIELD)
+        })
+    }
+
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {
         let Some(edit) = self.params.edit.clone() else {
             return;
@@ -234,15 +311,14 @@ impl PartWorkspace {
             Self::units(&cx.read()),
         );
         let name = saved.name;
-        let renamed = saved.renamed;
         let mut transactions: Vec<ModelingTransaction> = saved
             .set
             .into_iter()
             .map(ModelingTransaction::SetParameter)
             .collect();
-        if let Some(original) = &renamed {
+        if let Some(from) = saved.renamed {
             transactions.push(ModelingTransaction::RenameParameter {
-                from: original.clone(),
+                from,
                 to: name.clone(),
             });
         }
@@ -250,19 +326,7 @@ impl PartWorkspace {
             crate::draft::record_persistent(data, cb, transactions);
         });
         self.drop_vanished_picks(&cx.read());
-        let parameters = Self::persistent(&cx.read()).parameters();
-        if let Some(from) = renamed.filter(|o| parameters.iter().all(|p| p.name != *o)) {
-            self.replace_in_typed(&from, &name);
-            if Self::draft(&cx.read()).is_some() {
-                Self::commit_session(
-                    cx,
-                    SessionChange::ReplaceParameter {
-                        from,
-                        to: name.clone(),
-                    },
-                );
-            }
-        }
+        self.follow_parameters(cx);
         self.apply_typed_numbers(cx);
         self.params.selected = Some(name);
     }

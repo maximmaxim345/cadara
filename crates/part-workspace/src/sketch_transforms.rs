@@ -417,7 +417,7 @@ impl PartWorkspace {
 
     /// Starts the open dialog over from its sketch with the values the expressions have now, which a
     /// changed parameter gives the previews of the other dialogs by itself.
-    pub(crate) fn follow_parameters(&mut self, cx: &mut Cx<'_>) {
+    pub(crate) fn restart_transform(&mut self, cx: &mut Cx<'_>) {
         let read = cx.read();
         let (Some(edit), Some(draft)) = (Self::transform_draft(&read), Self::draft(&read)) else {
             return;

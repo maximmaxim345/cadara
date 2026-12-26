@@ -337,8 +337,9 @@ impl PartWorkspace {
             _ => None,
         };
         let scale = typed
-            && Self::draft(&cx.read())
-                .is_some_and(|draft| !part_fixes_size(draft, &Self::steps(&cx.read())));
+            && Self::session(&cx.read())
+                .placed_draft()
+                .is_some_and(|draft| !part_fixes_size(&draft, &Self::steps(&cx.read())));
         match add_constraints(&sketch, kind, constraints, placement, scale) {
             Ok(Adding::Constrains { changes, added }) => {
                 if let Some(collapse) =

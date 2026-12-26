@@ -1,7 +1,8 @@
 //! What the shell lends a workspace for one call.
 
 use project::{
-    ApplyError, ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView,
+    ApplyError, Change, ChangeBuilder, DataId, DocumentId, LogKey, LogPayload, ModuleRegistry,
+    Project, ProjectView,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -198,6 +199,39 @@ pub struct ViewContext<'a, S> {
 }
 
 impl<S> ViewContext<'_, S> {
+    /// The project right before the changes `removes` names, as those who made them had it,
+    /// with everything the heads `seen` reach. `None` when the log holds no such change or only
+    /// ones that don't record what their writer had.
+    ///
+    /// Replays that history from the start, so call it once per removal, not on every refresh.
+    #[must_use]
+    pub fn view_before(
+        &self,
+        seen: &[LogKey],
+        removes: impl Fn(&Change) -> bool,
+    ) -> Option<ProjectView> {
+        let mut heads: Vec<LogKey> = self
+            .project
+            .log()
+            .iter()
+            .filter(|entry| match entry.payload() {
+                LogPayload::Changes(changes) => changes.iter().any(&removes),
+                _ => false,
+            })
+            .filter_map(project::LogEntry::seen)
+            .flatten()
+            .copied()
+            .collect();
+        if heads.is_empty() {
+            return None;
+        }
+        heads.extend_from_slice(seen);
+        let branch = self.project.current_branch();
+        self.project
+            .view_at_history(self.reg, branch, &heads, self.project.user())
+            .ok()
+    }
+
     /// The `message` a control that writes sends on a press, `None` while
     /// [`ViewContext::read_only`], which greys the control.
     ///

@@ -493,7 +493,7 @@ impl PartWorkspace {
                 self.fillet_number_input(cx, value, text);
             }
         }
-        self.follow_parameters(cx);
+        self.restart_transform(cx);
         if let Some(edit) = Self::transform_draft(&cx.read()).cloned() {
             for (value, text) in edit.texts {
                 self.transform_number_input(cx, value, text);

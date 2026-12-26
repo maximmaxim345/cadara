@@ -28,7 +28,7 @@ use modeling_module::operation::{
     sweep::SweepOrientation,
     ModelingOperation,
 };
-use modeling_module::session_data::{Rollback, SketchTool, StepDraft};
+use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
@@ -430,7 +430,7 @@ impl PartWorkspace {
         if let Some(s) = &state {
             let saved = Self::steps(cx);
             let mut steps = saved.clone();
-            if let Some(draft) = &Self::session(cx).draft {
+            if let Some(draft) = Self::session(cx).shown().draft {
                 draft.splice_into(&mut steps);
             }
             for step in &steps {
@@ -1568,6 +1568,7 @@ impl PartWorkspace {
                 ))
             }
             "delete" => Message::Step(StepMessage::DeleteStep),
+            "confirmstep" => Message::Step(StepMessage::ConfirmDeleteStep),
             _ => return None,
         })
     }

@@ -15,7 +15,8 @@ use modeling_module::expression::Parameter;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{
-    replace_parameter, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool, TransformDraft,
+    replace_parameter, DeletedStep, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool,
+    TransformDraft,
 };
 use modeling_module::{shared_data, ModelingModule};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -39,10 +40,20 @@ pub struct KeptDraft {
     /// The sketch move dialog open over the sketch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transform: Option<TransformDraft>,
+    /// The step the draft edits, once it was deleted under the dialog. The recovery file leaves
+    /// it out.
+    #[serde(skip)]
+    deleted: Option<DeletedStep>,
     /// The parameters in reach when the recovery file was written, to follow one renamed or
     /// deleted since. Empty when the draft names none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     parameters: Vec<Parameter>,
+}
+
+/// What the dialog of a step deleted since it opened says, that of a sketch or another step.
+pub fn step_gone(sketch: bool) -> String {
+    let accept = if sketch { "Finish" } else { "Accept" };
+    format!("The step this dialog edited was deleted since. {accept} adds it again as a new step.")
 }
 
 impl KeptDraft {
@@ -55,6 +66,7 @@ impl KeptDraft {
             pattern: data.session_data.sketch_pattern.clone(),
             fillet: data.session_data.sketch_fillet.clone(),
             transform: data.session_data.sketch_transform.clone(),
+            deleted: data.session_data.draft_deleted.clone(),
             parameters: Vec::new(),
         })
     }
@@ -93,15 +105,20 @@ impl KeptDraft {
 
     /// Opens the draft in `data` again, with its preview off while `held`.
     pub fn reopen(self, data: &DataView<ModelingModule>, held: bool, cb: &mut ChangeBuilder) {
-        let (mut draft, fits) = self.draft.rebased(data.persistent.steps());
+        let mut steps = data.persistent.steps().to_vec();
+        let deleted = self
+            .deleted
+            .filter(|deleted| steps.iter().all(|s| s.id != deleted.step.id));
+        steps.extend(deleted.iter().map(|deleted| deleted.step.clone()));
+        let (mut draft, fits) = self.draft.rebased(&steps);
         draft.preview = !held;
         let sketch =
             matches!(draft.item.operation, ModelingOperation::Sketch(_)).then_some(draft.item.id);
         data.apply_session(SessionChange::OpenDraft(draft), cb);
-        let accept = if sketch.is_some() { "Finish" } else { "Accept" };
-        let gone = format!(
-            "The step this dialog edited was deleted since. {accept} adds it again as a new step."
-        );
+        if deleted.is_some() {
+            data.apply_session(SessionChange::SetDraftDeleted(deleted), cb);
+        }
+        let gone = step_gone(sketch.is_some());
         let notice = match (fits, held) {
             (true, false) => None,
             (false, false) => Some(gone),
@@ -670,6 +687,7 @@ impl Workspace for PartWorkspace {
         if Self::draft(&cx.read()).is_some_and(|d| d.preview) {
             Self::arm_preview_guard(cx);
         }
+        self.enter_parameters(cx);
         // The part's own tab and editing it in place show one draft: a dialog the other view
         // changed takes its numbers, expressions and picks from the draft again.
         let left = self.left_draft.take();
@@ -703,6 +721,7 @@ impl Workspace for PartWorkspace {
         self.forget_hovered_rows();
         self.end_typing(cx);
         self.left_draft = Self::draft(&cx.read()).map(|d| d.item.clone());
+        self.leave_parameters(cx);
         Self::disarm_preview_guard(cx);
         Self::hover_named(&cx.read(), None);
         // In place the camera belongs to the assembly, which keeps its own.

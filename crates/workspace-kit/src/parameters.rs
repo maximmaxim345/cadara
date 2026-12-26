@@ -25,9 +25,23 @@ pub struct ParamEdit {
     pub expression: String,
     /// Saving what the fields hold now was refused.
     pub refused: bool,
+    /// The parameter as the fields last took it, `None` for a new row.
+    taken: Option<Parameter>,
 }
 
 impl ParamEdit {
+    /// The row of `parameter`, opened for typing.
+    #[must_use]
+    pub fn of(parameter: &Parameter) -> Self {
+        Self {
+            original: Some(parameter.name.clone()),
+            name: parameter.name.clone(),
+            expression: parameter.expression.text.clone(),
+            refused: false,
+            taken: Some(parameter.clone()),
+        }
+    }
+
     pub fn set_name(&mut self, text: String) {
         self.name = text;
         self.refused = false;
@@ -53,6 +67,40 @@ pub struct EditError {
     pub message: String,
     /// More typing can mend it, so it shows only once saving was refused.
     pub unfinished: bool,
+}
+
+/// Gives the row `edit` types into what changed of its parameter in `own` meanwhile, keeping
+/// what was typed.
+///
+/// Once the parameter was deleted, a row without anything typed closes, any other becomes a new
+/// row, with the notice that says so.
+pub fn follow(edit: &mut Option<ParamEdit>, own: &[Parameter]) -> Option<String> {
+    let open = edit.as_mut()?;
+    let taken = open.taken.as_ref()?;
+    let typed_name = open.name != taken.name;
+    let typed_expression = open.expression != taken.expression.text;
+    if let Some(now) = own.iter().find(|p| p.id == taken.id) {
+        if now != taken {
+            let mut row = ParamEdit::of(now);
+            row.refused = open.refused;
+            if typed_name {
+                row.name = std::mem::take(&mut open.name);
+            }
+            if typed_expression {
+                row.expression = std::mem::take(&mut open.expression);
+            }
+            *open = row;
+        }
+        return None;
+    }
+    let notice = format!("{} was deleted since. Enter adds it again.", taken.name);
+    if !typed_name && !typed_expression {
+        *edit = None;
+        return None;
+    }
+    open.original = None;
+    open.taken = None;
+    Some(notice)
 }
 
 /// What stands in for each parameter of `was` that `now` holds under another name or no more:

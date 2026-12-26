@@ -66,7 +66,7 @@ fn what_it_does(
 /// Why the toolbar greys out while a dialog is open.
 pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 /// Notice in the dialog of a kept draft whose edited item was deleted.
-const ITEM_GONE: &str =
+pub const ITEM_GONE: &str =
     "What this dialog edited was deleted since. Accept adds it again as a new one.";
 
 #[derive(Debug, Clone)]
@@ -244,6 +244,10 @@ pub struct KeptDraft {
     /// What the view showed apart when the Explode dialog opened, which the tab alone keeps.
     #[serde(skip)]
     pub before: Option<assembly_module::explosion::Exploded>,
+    /// The item the draft edits, once it was deleted under the dialog. The recovery file leaves
+    /// it out.
+    #[serde(skip)]
+    deleted: Option<DraftItem>,
 }
 
 impl KeptDraft {
@@ -253,6 +257,7 @@ impl KeptDraft {
             draft,
             before: None,
             parameters: Vec::new(),
+            deleted: data.session_data.draft_deleted.clone(),
         })
     }
 
@@ -277,13 +282,19 @@ impl KeptDraft {
 
     /// Opens the draft in `data` again, with its preview off while `held`.
     pub fn reopen(self, data: &DataView<AssemblyModule>, held: bool, cb: &mut ChangeBuilder) {
-        let (mut draft, fits) = self.draft.rebased(data.persistent);
+        let deleted = self
+            .deleted
+            .filter(|item| item.committed(data.persistent).is_none());
+        let (mut draft, fits) = self.draft.rebased(data.persistent, deleted.as_ref());
         draft.draft.preview = !held;
         let exploded = crate::explode::shown_with(&draft.draft.item);
         if exploded != data.session_data.exploded {
             data.apply_session(SessionChange::Explode(exploded), cb);
         }
         data.apply_session(SessionChange::OpenDraft(draft), cb);
+        if deleted.is_some() {
+            data.apply_session(SessionChange::SetDraftDeleted(deleted), cb);
+        }
         let notice = match (fits, held) {
             (true, false) => None,
             (false, false) => Some(ITEM_GONE.to_string()),
@@ -1632,7 +1643,13 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
-        self.catch_up(cx)
+        let renamed = self.follow_parameters(cx);
+        self.follow_edited_item(cx);
+        if renamed {
+            self.apply_typed_numbers(cx);
+        }
+        let row = self.follow_edited_parameter(cx);
+        iced::Task::batch([row, self.catch_up(cx)])
     }
 
     fn shortcut(
@@ -1765,6 +1782,7 @@ impl Workspace for AssemblyWorkspace {
         if Self::draft(&cx.read()).is_some_and(|d| d.draft.preview) {
             Self::arm_preview_guard(cx);
         }
+        self.enter_parameters(cx);
     }
 
     fn point_changed(&mut self, cx: &mut Cx<'_>) {
@@ -1801,6 +1819,7 @@ impl Workspace for AssemblyWorkspace {
         self.params.typing = None;
         self.apply_typed_numbers(cx);
         self.stop_animation(cx);
+        self.leave_parameters(cx);
         cx.shared.preview_guards.disarm(cx.path, cx.data);
         Self::save_view(cx);
         self.hovered_joint = None;

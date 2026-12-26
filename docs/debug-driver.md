@@ -729,8 +729,8 @@ or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
 mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
 `msg renamecommit` rename it, and
 `msg treekey:<up|down|shiftup|shiftdown|left|right|enter|f2|delete|h|group|ungroup>`
-sends a tree key. `msg delete` deletes the selected rows. `msg rollback:<n>`
-puts the rollback marker below step `n` and `msg rollback:end` at the end.
+sends a tree key. `msg delete` deletes the selected rows, `msg confirmstep`
+answers its question. `msg rollback:<n>` puts the rollback marker below step `n` and `msg rollback:end` at the end.
 `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
 and `dump` lists the suppressed steps.

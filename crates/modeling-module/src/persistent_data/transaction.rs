@@ -215,6 +215,7 @@ impl ModelingTransaction {
                     ..
                 },
             ) => step_id == earlier_step,
+            (Self::Rename(rename), Self::Rename(earlier)) => rename.id == earlier.id,
             _ => false,
         }
     }

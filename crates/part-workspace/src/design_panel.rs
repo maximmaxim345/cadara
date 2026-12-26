@@ -2,7 +2,6 @@
 //! inline rename.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::export::ExportMessage;
@@ -1073,7 +1072,7 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| picked_steps(&s));
         let mut steps = Self::steps(cx);
-        if let Some(draft) = &draft {
+        if let Some(draft) = session.shown().draft {
             draft.splice_into(&mut steps);
         }
         let draft_index = draft

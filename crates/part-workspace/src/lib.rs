@@ -206,6 +206,14 @@ pub struct PartWorkspace {
     >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<modeling_module::session_data::Draft>,
+    /// The step the open dialog edits, as this window last saw it, and the heads of the history
+    /// it had then.
+    edited: Option<(
+        modeling_module::session_data::DeletedStep,
+        Vec<project::LogKey>,
+    )>,
+    /// The step of the open dialog whose deletion was looked up in the history.
+    looked_up: Option<Uuid>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
     /// The new step whose sketch was not read as walked yet, with the region it picked by itself.
@@ -293,6 +301,8 @@ impl PartWorkspace {
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
+            edited: None,
+            looked_up: None,
             value_input: String::new(),
             active_field: None,
             picks_again: false,

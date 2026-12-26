@@ -1679,6 +1679,70 @@ impl WorkspaceHarness {
         self.workspace.panels(self.show()).notice
     }
 
+    /// Applies `changes` to the data `data` past the workspace, as another person's changes
+    /// arrive while a dialog is open, then runs what follows them.
+    ///
+    /// # Panics
+    /// Panics when the project holds no such data of the module `M`.
+    pub fn change_elsewhere<M: module::Module>(
+        &mut self,
+        data: DataId,
+        changes: impl IntoIterator<Item = <M::PersistentData as module::DataSection>::Args>,
+    ) {
+        let mut cb = project::ChangeBuilder::from(&*self.view);
+        let of = self
+            .view
+            .open_data_by_id::<M>(data)
+            .expect("the project holds the data");
+        for change in changes {
+            of.apply_persistent(change, &mut cb);
+        }
+        self.apply_elsewhere(cb);
+    }
+
+    /// Applies `changes` like [`Self::change_elsewhere`].
+    ///
+    /// # Panics
+    /// Panics when the changes don't apply.
+    pub fn apply_elsewhere(&mut self, changes: project::ChangeBuilder) {
+        self.project
+            .apply_changes(changes, &self.reg)
+            .expect("the changes apply");
+        self.show_project();
+    }
+
+    /// The tab in another window on this project, which learns of changes only by [`Self::take_in`].
+    #[must_use]
+    pub fn another_window(&self) -> Self {
+        Self::open_project(Kinds::default(), |_, user| {
+            let mut project = self.project.fork_replica(project::UserId::new());
+            user.write_as(&mut project);
+            (project, self.document, self.data)
+        })
+    }
+
+    /// Takes in what the window `other` changed, as saving does once another window saved.
+    ///
+    /// # Panics
+    /// Panics when `other` shows another project.
+    pub fn take_in(&mut self, other: &Self) {
+        self.project
+            .merge_remote(&other.project, &self.reg)
+            .expect("both windows show one project");
+        self.show_project();
+    }
+
+    /// Runs what follows a change of the project past the workspace.
+    fn show_project(&mut self) {
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
     #[must_use]
     pub const fn project(&self) -> &Project {
         &self.project

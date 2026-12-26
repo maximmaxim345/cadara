@@ -457,7 +457,7 @@ fn a_kept_draft_reads_the_same_on_the_committed_pattern() {
         );
         assy.read(|tool, _| {
             let draft = tool.draft().expect("the dialog is open");
-            let (rebased, fits) = draft.clone().rebased(tool.assembly());
+            let (rebased, fits) = draft.clone().rebased(tool.assembly(), None);
             assert!(fits);
             assert_eq!(rebased.draft.item, draft.draft.item);
         });

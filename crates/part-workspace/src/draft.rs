@@ -19,7 +19,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
-use modeling_module::session_data::{Draft, SessionChange};
+use modeling_module::session_data::{DeletedStep, Draft, DraftOrigin, SessionChange, StepDraft};
 pub use modeling_module::tool::sizes::{default_depth, default_radius, round_nice, DEFAULT_RADIUS};
 use modeling_module::tool::{StepDialog, StepTool};
 use modeling_module::ModelingModule;
@@ -511,6 +511,78 @@ impl PartWorkspace {
         if Self::draft(&cx.read()).is_none() {
             self.selected_step = None;
         }
+    }
+
+    /// Follows what happened outside the dialog to the step it edits: another name, or its
+    /// deletion, which leaves the dialog open to add the step again where it was.
+    pub(crate) fn follow_edited_step(&mut self, cx: &mut Cx<'_>) {
+        // An earlier state in History may hold neither the step nor its name of today.
+        if cx.read_only.is_some() {
+            return;
+        }
+        let read = cx.read();
+        let Some(draft) =
+            Self::draft(&read).filter(|d| matches!(d.origin, DraftOrigin::Edit { .. }))
+        else {
+            self.edited = None;
+            self.looked_up = None;
+            return;
+        };
+        let steps = Self::persistent(&read).steps();
+        let was_deleted = Self::session(&read).draft_deleted.as_ref();
+        let id = draft.item.id;
+        let deleted = if let Some(seen) = DeletedStep::of(steps, id) {
+            self.edited = Some((seen, cx.project.heads()));
+            self.looked_up = None;
+            None
+        } else if was_deleted.is_none() && self.looked_up != Some(id) {
+            self.looked_up = Some(id);
+            let (seen, heads) = self
+                .edited
+                .take()
+                .filter(|(seen, _)| seen.step.id == id)
+                .unzip();
+            Self::step_before_deletion(&read, id, &heads.unwrap_or_default()).or(seen)
+        } else {
+            was_deleted.cloned()
+        };
+        let deleted = deleted.map(|deleted| deleted.placed(steps));
+        let taken = steps
+            .iter()
+            .find(|s| s.id == id)
+            .or_else(|| deleted.as_ref().map(|deleted| &deleted.step))
+            .filter(|step| step.name != draft.item.name && !draft.renamed())
+            .map(|step| step.name.clone());
+        if deleted.as_ref() != was_deleted {
+            Self::commit_session(cx, SessionChange::SetDraftDeleted(deleted));
+        }
+        if let Some(name) = taken {
+            self.rename_draft.clone_from(&name);
+            Self::commit_session(cx, SessionChange::TakeName(name));
+        }
+    }
+
+    /// The step `id`, which the part no longer holds, as it was right before it was deleted, with
+    /// all this window had at the heads `seen` and the names its parameters have now.
+    fn step_before_deletion(
+        cx: &ViewCx<'_>,
+        id: Uuid,
+        seen: &[project::LogKey],
+    ) -> Option<DeletedStep> {
+        let before = cx.view_before(seen, |change| {
+            matches!(
+                change.transaction::<ModelingModule>(),
+                Some((data, ModelingTransaction::Delete(delete)))
+                    if data == cx.data && delete.id == id
+            )
+        })?;
+        let part = before.open_data_by_id::<ModelingModule>(cx.data)?;
+        let mut deleted = DeletedStep::of(part.persistent.steps(), id)?;
+        let was = Self::read_parameters(&before, cx.data)?;
+        for (from, to) in Self::stand_ins(&was, &Self::read_parameters(cx.view, cx.data)?) {
+            deleted.replace_parameter(&from, &to);
+        }
+        Some(deleted)
     }
 
     /// Closes the dialog like [`Self::cancel_draft`], keeping its draft for Undo.

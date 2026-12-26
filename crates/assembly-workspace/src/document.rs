@@ -14,7 +14,9 @@ use assembly_module::build::BuiltAssembly;
 use assembly_module::explosion::ExplosionChange;
 use assembly_module::joint::{Joint, JointChange};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, SessionChange,
+};
 use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::pattern::{PatternDialog, PatternField};
 use assembly_module::tool::ItemTool;
@@ -373,7 +375,10 @@ impl AssemblyWorkspace {
             return Some(String::new());
         }
         match &Self::draft(cx)?.draft.item {
-            DraftItem::Instance(_) => None,
+            // Nothing shows a part deleted with its instances, as the status says.
+            DraftItem::Instance(instance) => (Self::tool(cx).deleted()
+                && cx.view.owner_of(instance.source).is_none())
+            .then(String::new),
             DraftItem::Joint(_) => self.joint_blocker(cx),
             DraftItem::Pattern(_) => Self::tool(cx)
                 .pattern_blocker(self.built(cx).as_deref())
@@ -382,6 +387,83 @@ impl AssemblyWorkspace {
                 .explode_blocker()
                 .map(|blocker| icara::pointer::tap_word(blocker.message()).into()),
         }
+    }
+
+    /// Follows a deletion outside the dialog of the item it edits, which leaves the dialog open
+    /// to add the item again as it was, with the dialog's edits.
+    pub(crate) fn follow_edited_item(&mut self, cx: &mut Cx<'_>) {
+        // An earlier state in History may not hold the item.
+        if cx.read_only.is_some() {
+            return;
+        }
+        let read = cx.read();
+        let Some(draft) =
+            Self::draft(&read).filter(|d| matches!(d.draft.origin, DraftOrigin::Edit { .. }))
+        else {
+            self.edited = None;
+            self.looked_up = None;
+            return;
+        };
+        let item = &draft.draft.item;
+        let was_deleted = Self::session(&read).draft_deleted.as_ref();
+        let deleted = if let Some(committed) = item.committed(Self::assembly(&read)) {
+            self.edited = Some((committed, cx.project.heads()));
+            self.looked_up = None;
+            None
+        } else if was_deleted.is_none() && self.looked_up != Some(item.id()) {
+            self.looked_up = Some(item.id());
+            let (seen, heads) = self
+                .edited
+                .take()
+                .filter(|(seen, _)| seen.id() == item.id())
+                .unzip();
+            Self::item_before_deletion(&read, item, &heads.unwrap_or_default()).or(seen)
+        } else {
+            was_deleted.cloned()
+        };
+        if deleted.as_ref() != was_deleted {
+            Self::commit_session(cx, SessionChange::SetDraftDeleted(deleted));
+        }
+    }
+
+    /// The item with the id of `item`, which the assembly no longer holds, as it was right before
+    /// it was deleted, with all this window had at the heads `seen` and the names its parameters
+    /// have now.
+    fn item_before_deletion(
+        cx: &ViewCx<'_>,
+        item: &DraftItem,
+        seen: &[project::LogKey],
+    ) -> Option<DraftItem> {
+        let before = cx.view_before(seen, |change| {
+            match change.transaction::<AssemblyModule>() {
+                Some((data, _)) if data != cx.data => false,
+                Some((
+                    _,
+                    AssemblyTransaction::RemoveJoint(id) | AssemblyTransaction::RemoveExplosion(id),
+                )) => *id == item.id(),
+                Some((_, AssemblyTransaction::RemoveInstance(id))) => match item {
+                    DraftItem::Instance(instance) => instance.id == *id,
+                    DraftItem::Joint(joint) => joint.uses(*id),
+                    DraftItem::Pattern(pattern) => pattern.parts.contains(id),
+                    DraftItem::Explosion(_) => false,
+                },
+                Some((_, AssemblyTransaction::RemovePattern(id))) => match item {
+                    DraftItem::Pattern(pattern) => pattern.id == *id || pattern.parts.contains(id),
+                    _ => false,
+                },
+                _ => false,
+            }
+        })?;
+        let assembly = before
+            .open_data_by_id::<AssemblyModule>(cx.data)?
+            .persistent;
+        let mut deleted = item.committed(assembly)?;
+        let was = assembly.parameters();
+        let now = Self::assembly(cx).parameters();
+        for (from, to) in workspace_kit::parameters::replaced(was, now, was) {
+            Self::replace_in_item(cx, &mut deleted, &from, &to);
+        }
+        Some(deleted)
     }
 
     /// The build of the assembly as it is now, `None` while it is not built yet. Stops an
@@ -434,11 +516,9 @@ impl AssemblyWorkspace {
     /// The open draft as Undo after Cancel opens it again, when Cancel keeps it.
     fn keep_cancelled(&self, cx: &ViewCx<'_>) -> Option<Cancelled<KeptDraft, KeptFields>> {
         let data = cx.view.open_data_by_id::<AssemblyModule>(cx.data)?;
-        let kept = KeptDraft {
-            before: self.explode.before,
-            ..KeptDraft::of(&data)
-                .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?
-        };
+        let mut kept = KeptDraft::of(&data)
+            .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?;
+        kept.before = self.explode.before;
         let fields = KeptFields {
             numbers: self.numbers.clone(),
             pattern: self.pattern_dialog.clone(),

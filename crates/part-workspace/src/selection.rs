@@ -3949,7 +3949,7 @@ impl PartWorkspace {
         let Some(field) = self.active_field else {
             return;
         };
-        let Some(draft) = Self::draft(&cx.read()).cloned() else {
+        let Some(draft) = Self::session(&cx.read()).placed_draft() else {
             self.release_fields(&cx.read());
             return;
         };

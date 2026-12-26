@@ -57,7 +57,7 @@ fn a_new_draft_accepts_as_one_added_instance() {
         parameters_only: false,
     };
     assert_eq!(
-        draft.accept(&assembly),
+        draft.accept(&assembly, None),
         [AssemblyTransaction::AddInstance(new)]
     );
 }
@@ -68,7 +68,7 @@ fn a_drag_stores_only_its_last_placement() {
     for x in [1.0, 2.0, 3.0] {
         session.apply(SessionChange::EditDraft(moved(x)));
     }
-    assert_eq!(draft(&session).accept(&assembly), [moved(3.0)]);
+    assert_eq!(draft(&session).accept(&assembly, None), [moved(3.0)]);
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn moving_back_to_where_it_was_stores_nothing() {
     let (assembly, mut session) = move_draft();
     session.apply(SessionChange::EditDraft(moved(5.0)));
     session.apply(SessionChange::EditDraft(moved(0.0)));
-    assert!(draft(&session).accept(&assembly).is_empty());
+    assert!(draft(&session).accept(&assembly, None).is_empty());
 }
 
 /// A move of the leg to the given numbers, the others left alone.
@@ -149,7 +149,7 @@ fn rebasing_keeps_a_concurrent_change_of_another_field() {
         id: Uuid::from_u128(LEG),
         change: InstanceChange::SetGrounded(false),
     });
-    let (rebased, kept) = draft(&session).clone().rebased(&assembly);
+    let (rebased, kept) = draft(&session).clone().rebased(&assembly, None);
     assert!(kept);
     let DraftItem::Instance(instance) = rebased.draft.item else {
         panic!("the draft holds an instance");
@@ -162,10 +162,10 @@ fn rebasing_keeps_a_concurrent_change_of_another_field() {
 fn an_edit_draft_of_a_removed_instance_becomes_a_new_one() {
     let (mut assembly, session) = move_draft();
     assembly.apply(AssemblyTransaction::RemoveInstance(Uuid::from_u128(LEG)));
-    let (rebased, kept) = draft(&session).clone().rebased(&assembly);
+    let (rebased, kept) = draft(&session).clone().rebased(&assembly, None);
     assert!(!kept);
     assert!(matches!(
-        rebased.accept(&assembly).as_slice(),
+        rebased.accept(&assembly, None).as_slice(),
         [AssemblyTransaction::AddInstance(_)]
     ));
 }
@@ -177,9 +177,9 @@ fn undo_in_a_draft_restores_the_item_and_its_edits() {
     session.apply(SessionChange::CheckpointDraft);
     session.apply(SessionChange::EditDraft(moved(2.0)));
     session.apply(SessionChange::UndoDraft);
-    assert_eq!(draft(&session).accept(&assembly), [moved(1.0)]);
+    assert_eq!(draft(&session).accept(&assembly, None), [moved(1.0)]);
     session.apply(SessionChange::RedoDraft);
-    assert_eq!(draft(&session).accept(&assembly), [moved(2.0)]);
+    assert_eq!(draft(&session).accept(&assembly, None), [moved(2.0)]);
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn renaming_a_parameter_rewrites_the_open_draft_its_checkpoints_and_its_override
     let overridden = item.overrides[&Uuid::from_u128(9)].text.clone();
     session.apply(SessionChange::UndoDraft);
     assert_eq!(
-        (overridden.as_str(), draft(&session).accept(&assembly)),
+        (overridden.as_str(), draft(&session).accept(&assembly, None)),
         (
             "g",
             vec![AssemblyTransaction::EditInstance {
@@ -332,4 +332,60 @@ fn an_open_draft_takes_the_values_its_expressions_have_now() {
         "without its parameter it keeps the value"
     );
     assert_eq!(draft(&session).draft.origin, edited, "no edit was recorded");
+}
+
+/// The Move draft of an instance moved to `x`, whose instance was removed under the dialog.
+fn moved_and_removed(x: f64) -> (Assembly, AssemblySession) {
+    let (mut assembly, mut session) = move_draft();
+    session.apply(SessionChange::EditDraft(moved(x)));
+    let last = DraftItem::Instance(assembly.instances()[0].clone());
+    assembly.apply(AssemblyTransaction::RemoveInstance(Uuid::from_u128(LEG)));
+    session.apply(SessionChange::SetDraftDeleted(Some(last)));
+    (assembly, session)
+}
+
+fn accepted(assembly: &Assembly, session: &AssemblySession) -> Vec<AssemblyTransaction> {
+    draft(session).accept(assembly, session.draft_deleted.as_ref())
+}
+
+#[test]
+fn accepting_an_edit_of_a_removed_instance_adds_it_as_it_was_and_edits_it() {
+    let (mut assembly, session) = moved_and_removed(5.0);
+
+    let accepted = accepted(&assembly, &session);
+
+    assert!(matches!(
+        &accepted[..],
+        [AssemblyTransaction::AddInstance(_), edit] if *edit == moved(5.0)
+    ));
+    for tx in accepted {
+        assembly.apply(tx);
+    }
+    assert_eq!(assembly.instances().len(), 1);
+    assert_eq!(assembly.instances()[0].placement, at(5.0));
+}
+
+#[test]
+fn an_accepted_edit_stays_where_the_removal_is_undone() {
+    let (removed, session) = moved_and_removed(5.0);
+    let (mut assembly, _) = move_draft();
+
+    for tx in accepted(&removed, &session) {
+        assembly.apply(tx);
+    }
+
+    assert_eq!(assembly.instances().len(), 1);
+    assert_eq!(assembly.instances()[0].placement, at(5.0));
+}
+
+#[test]
+fn a_draft_opened_again_stays_an_edit_of_its_removed_instance() {
+    let (assembly, session) = moved_and_removed(5.0);
+
+    let (rebased, kept) = draft(&session)
+        .clone()
+        .rebased(&assembly, session.draft_deleted.as_ref());
+
+    assert!(kept);
+    assert!(matches!(rebased.draft.origin, DraftOrigin::Edit { .. }));
 }
