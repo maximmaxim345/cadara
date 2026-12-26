@@ -313,8 +313,14 @@ fn a_letter_types_nothing_under_an_open_menu() {
 fn a_letter_with_the_primary_modifier_stays_a_shortcut() {
     let mut part = datum();
     let before = line(&part, "debug dump numbers:");
-    for modifier in ["ctrl", "cmd"] {
-        part.ui_key_with("w", &[modifier]);
+    // Cmd is the primary modifier on macOS alone, where Ctrl keeps a letter from typing too.
+    let primary: &[&str] = if cfg!(target_os = "macos") {
+        &["ctrl", "cmd"]
+    } else {
+        &["ctrl"]
+    };
+    for modifier in primary {
+        part.ui_key_with("w", &[*modifier]);
         assert_eq!(line(&part, "debug dump numbers:"), before, "{modifier}");
     }
 }
