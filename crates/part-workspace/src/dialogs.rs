@@ -480,7 +480,10 @@ impl PartWorkspace {
             return None;
         };
         let folded = hole.face_plane().is_some() && self.more_folded(cx, step);
-        Some(if folded {
+        let picks = self.active_field == Some(PickField::References);
+        Some(if folded && picks {
+            "Set the size. Pick straight edges to place it."
+        } else if folded {
             "Set the size. More options places it from edges."
         } else {
             " "

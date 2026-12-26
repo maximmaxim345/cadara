@@ -62,8 +62,9 @@ frames (sketch.md).
    on a face". Selected sketch circles or arcs place a hole at each of
    their centers (`Preselection`).
 3. A hole on a face has a From edges field under More options (`steps.md`),
-   and its dialog says "Set the size. More options places it from edges."
-   while that is closed. The field reads
+   and while that is closed its dialog says "Set the size. Pick straight edges
+   to place it.", or "Set the size. More options places it from edges." once
+   the field doesn't pick. The field reads
    "Optional, pick straight edges" while empty. It takes up to
    two straight edges, picked in the view, and each adds a number, "From
    edge 1" and "From edge 2": the distance from the edge to the hole
