@@ -26,7 +26,7 @@ use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 pub use super::others_drafts::OthersGhost;
 use super::reference_images::ImageDrawData;
 use super::sketch_overlay::SketchDrawData;
-use super::state::{BodyRole, ModelingViewportState};
+use super::state::{ModelingViewportState, PickRole};
 
 /// What draws over the surface: highlights, edges, the sketch, handles, ghosts and the rest,
 /// made from the view state and the mesh picking tests.
@@ -72,8 +72,17 @@ impl<'a> OverlayInput<'a> {
 pub enum EdgeLook {
     Hovered,
     Selected,
-    /// A whole part the application marks.
+    /// A whole part the application marks, or what the open step keeps or follows.
     Outline,
+}
+
+impl EdgeLook {
+    const fn of(role: PickRole) -> Self {
+        match role {
+            PickRole::Picked => Self::Selected,
+            PickRole::Kept => Self::Outline,
+        }
+    }
 }
 
 /// The color of a selected face as sRGB.
@@ -81,7 +90,7 @@ pub(super) const SELECTED_TINT: [f32; 3] = [0.95, 0.60, 0.15];
 /// The color of a hovered face as sRGB.
 pub(super) const HOVER_TINT: [f32; 3] = [0.35, 0.55, 0.85];
 
-/// How the faces of a whole body light, softly enough that their shading stays.
+/// How the faces of a whole body or a kept face light, softly enough that their shading stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyWash {
     Picked,
@@ -90,6 +99,8 @@ pub enum BodyWash {
     Kept,
     /// On a body so close to the hover tint that a paler one marks it.
     PaleKept,
+    /// A face kept on its own, stronger than a whole body.
+    KeptFace,
 }
 
 /// Whether `tint` could pass for a lit or shaded face of `material`, by their distance as sRGB.
@@ -114,7 +125,7 @@ pub struct Highlights {
     pub pale_hovered_faces: Vec<Range<u32>>,
     /// Selected faces of bodies so close to the selected tint that a paler one marks them.
     pub pale_selected_faces: Vec<Range<u32>>,
-    /// The faces of whole bodies, which are in none of the lists above.
+    /// The faces of whole bodies and the kept faces, which are in none of the lists above.
     pub body_faces: Vec<(Range<u32>, BodyWash)>,
     /// The faces of the previewed step, unless preview volumes show its material.
     pub previewed_faces: Vec<Range<u32>>,
@@ -151,7 +162,9 @@ impl Highlights {
         for (faces, wash) in &mut highlights.body_faces {
             *wash = match *wash {
                 BodyWash::Picked if blends_in(SELECTED_TINT, faces) => BodyWash::PalePicked,
-                BodyWash::Kept if blends_in(HOVER_TINT, faces) => BodyWash::PaleKept,
+                BodyWash::Kept | BodyWash::KeptFace if blends_in(HOVER_TINT, faces) => {
+                    BodyWash::PaleKept
+                }
                 wash => wash,
             };
         }
@@ -200,39 +213,57 @@ impl Highlights {
         };
         let hovered_body = body_index(mesh, state.inbox.hovered_body.as_ref());
         let selected_body = body_index(mesh, state.inbox.selected_body.as_ref());
-        let step_bodies: Vec<(u32, BodyRole)> = (state.inbox.step_bodies.iter())
+        let step_bodies: Vec<(u32, PickRole)> = (state.inbox.step_bodies.iter())
             .filter_map(|(body, role)| Some((body_index(mesh, Some(body))?, *role)))
             .collect();
         let step_role = |face: &PickableFace| {
             let of = face_body(mesh, face)?;
             (step_bodies.iter()).find_map(|(body, role)| (*body == of).then_some(*role))
         };
+        let step_pick = |name: &TopoName, fingerprint: &Fingerprint, model: Option<&_>| {
+            (state.inbox.step_picks.on_model.iter()).find_map(|(pick, role)| {
+                state.uses(pick, name, fingerprint, model).then_some(*role)
+            })
+        };
+        let pick_role = |face: &PickableFace| {
+            let of = lit_as(content, face);
+            step_pick(&of.name, &of.fingerprint, mesh.model.as_ref())
+        };
         let role = |face: &PickableFace| {
-            step_role(face).or_else(|| {
+            let kept = pick_role(face).filter(|role| *role == PickRole::Kept);
+            kept.or_else(|| step_role(face)).or_else(|| {
                 (selected_body.is_some() && face_body(mesh, face) == selected_body)
-                    .then_some(BodyRole::Picked)
+                    .then_some(PickRole::Picked)
             })
         };
         // A thread lights as a whole, except while a preview shows what a draft makes of it.
         let drafting = content.before_draft.is_some();
         let face_selected = |face: &PickableFace| {
             let of = lit_as(content, face);
-            // The selection holds every face of a body the step holds.
-            step_role(face).is_none()
-                && (state.is_selected(&of.name, &of.fingerprint, mesh.model.as_ref())
-                    // The preview may have cut the picked wall into several strips.
-                    || drafting && state.view.selected.iter().any(|p| p.name == face.name))
+            pick_role(face).map_or_else(
+                || {
+                    // The selection holds every face of a body the step holds.
+                    step_role(face).is_none()
+                        && (state.is_selected(&of.name, &of.fingerprint, mesh.model.as_ref())
+                            // The preview may have cut the picked wall into several strips.
+                            || drafting
+                                && state.view.selected.iter().any(|p| p.name == face.name))
+                },
+                |role| role == PickRole::Picked,
+            )
+        };
+        let kept_faces: Vec<&PickableFace> = (mesh.faces.iter())
+            .filter(|face| pick_role(face) == Some(PickRole::Kept))
+            .collect();
+        // The faces around an edge include those it only meets at a corner.
+        let bounds_kept = |edge: &PickableEdge| {
+            (kept_faces.iter())
+                .any(|face| face.edges.contains(&edge.name) && edge.adjacency.contains(&face.name))
         };
         let outlined_bodies = (state.inbox.outlined_bodies.iter())
             .filter_map(|body| Some((body_index(mesh, Some(body))?, EdgeLook::Outline)));
         let lit_bodies: Vec<(HashSet<&TopoName>, EdgeLook)> = (step_bodies.iter())
-            .map(|(body, role)| {
-                let look = match role {
-                    BodyRole::Picked => EdgeLook::Selected,
-                    BodyRole::Kept => EdgeLook::Outline,
-                };
-                (*body, look)
-            })
+            .map(|(body, role)| (*body, EdgeLook::of(*role)))
             .chain(selected_body.map(|body| (body, EdgeLook::Selected)))
             .chain(outlined_bodies)
             .map(|(body, look)| {
@@ -281,6 +312,10 @@ impl Highlights {
                 // A whole part shows as its outline so its shading stays readable.
                 let look = if state.inbox.named.as_ref() == Some(&edge.name) {
                     EdgeLook::Hovered
+                } else if let Some(role) = step_pick(&edge.name, &edge.fingerprint, edge_model) {
+                    EdgeLook::of(role)
+                } else if bounds_kept(edge) {
+                    EdgeLook::Outline
                 } else if state.is_selected(&edge.name, &edge.fingerprint, edge_model)
                     || placed_part(&edge.name).is_some_and(|part| selected_parts.contains(&part))
                     || inside(&edge.name, &state.view.selected_inside)
@@ -313,22 +348,25 @@ impl Highlights {
                 Some((index, look))
             })
             .collect();
+        let over_wash = state.inbox.pick_mode.picks_on_lit_bodies();
+        let face_hovered = |face: &PickableFace| {
+            let of = lit_as(content, face);
+            (is_hovered(&of.name, &of.fingerprint)
+                || state.inbox.step_highlight.contains(&face.name.step)
+                || hovered_body.is_some_and(|body| face_body(mesh, face) == Some(body)))
+                && !face_selected(face)
+                && (role(face).is_none() || over_wash && pick_role(face).is_none())
+        };
         Self {
             selected_faces: spans(&face_selected),
-            hovered_faces: spans(&|face| {
-                let of = lit_as(content, face);
-                (is_hovered(&of.name, &of.fingerprint)
-                    || state.inbox.step_highlight.contains(&face.name.step)
-                    || hovered_body.is_some_and(|body| face_body(mesh, face) == Some(body)))
-                    && !face_selected(face)
-                    && role(face).is_none()
-            }),
+            hovered_faces: spans(&face_hovered),
             body_faces: (mesh.faces.iter())
-                .filter(|face| !face_selected(face))
+                .filter(|face| !face_selected(face) && !face_hovered(face))
                 .filter_map(|face| {
                     let wash = match role(face)? {
-                        BodyRole::Picked => BodyWash::Picked,
-                        BodyRole::Kept => BodyWash::Kept,
+                        PickRole::Picked => BodyWash::Picked,
+                        PickRole::Kept if pick_role(face).is_some() => BodyWash::KeptFace,
+                        PickRole::Kept => BodyWash::Kept,
                     };
                     let span = face.start as u32..(face.start + face.count) as u32;
                     Some((span, wash))

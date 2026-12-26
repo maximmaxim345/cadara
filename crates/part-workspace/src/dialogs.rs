@@ -1132,7 +1132,7 @@ impl PartWorkspace {
             .hint(more)
             .error((deleted && !active).then_some("This axis is no longer in the model."))
             .active(active)
-            .mark(field.mark())
+            .mark(field.mark(operation))
             .on_activate(Message::Draft(DraftMessage::ActivateField(field)));
         // A name on two lines keeps its height when a pick shortens it, so the rows below stay.
         icara::held_height_top(

@@ -62,10 +62,29 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Scale, Combine) or as the selected Parts row, draws in a light orange that
   keeps its shading, inside an orange outline. A face picked beside the
   selected Parts row stays strong, so both show.
-- The one body a step keeps while it works others into it, the body to keep
-  of a Combine, draws the same way in light blue inside a blue outline.
-  Orange and blue also stay apart for people who don't see red and green
-  well.
+- Where two fields of a step hold picks of different roles, one rule tells
+  them apart. Blue is what stays or is followed, orange what the step works
+  on or moves:
+
+  | Step | Blue | Orange |
+  |---|---|---|
+  | Combine | Body to keep | Other bodies |
+  | Split | Split with | Bodies |
+  | Move, Align | To | Body and From |
+  | Sweep | Path, Guide rail | Profile |
+
+  Both show while either field picks. A dot in each field has its color, a
+  ring for blue and a filled one for orange, once the field holds a pick.
+- In blue a body draws in a light blue that keeps its shading, inside a
+  blue outline, a face on its own in a stronger one inside the same outline,
+  an edge or curve as a blue line and a plane in a stronger blue than the
+  offered ones, inside a thick blue border. This also holds for a face of
+  the very body that is orange. Without a field that picks the preview shows
+  and the colors go, except for the path of a Sweep. Orange and blue also
+  stay apart for people who don't see red and green well.
+- Joints of an Assembly don't follow this rule.
+- A face or snap field lights the face under the cursor also on a body that
+  is lit whole.
 - On a body whose color nearly is that of the tint a paler one takes its
   place.
 
