@@ -1,11 +1,10 @@
 # Duplicating a document
 
 Status: built on format version 2 (section 6), except what needs parts
-of the app not built yet: several selected rows, greying on an old state
-or a branch, materials, named views and the session notices of section
-6.2. Each is named where it applies.
+of the app not built yet: several selected rows and the session notices
+of section 6.2. Each is named where it applies.
 
-Scope: `Duplicate` on a Part or Assembly document, from the Projects page
+Scope: `Duplicate` on a document of any kind, from the Projects page
 and from the open document's title menu: where the copy appears, its
 name, what it holds and what it leaves behind, how an Assembly's inline
 parts and placed documents are copied, and why later changes of the
@@ -36,8 +35,8 @@ title menu, no shortcut and the name.
 ## Today
 
 - The row menu reads `Open`, `Rename`, `Duplicate`, `Move to`, `Delete`,
-  and the title menu of a Part or Assembly `Rename`, `Duplicate`, the
-  workspace's own entries, `Export` and `Show in project`.
+  and the title menu starts with `Rename` and `Duplicate`
+  (`design-panel.md`).
 - Rows are selected one at a time, so Duplicate always copies one
   document.
 
@@ -46,8 +45,7 @@ title menu, no shortcut and the name.
 - The document row menu on the project page gets `Duplicate` after
   `Rename`: `Open`, `Rename`, `Duplicate`, `Move to`, `Delete`. The menu
   opens as before, by a right press or a long press on the row.
-- The title menu of an open Part or Assembly document gets `Duplicate`
-  after `Rename`.
+- The title menu of an open document gets `Duplicate` after `Rename`.
 - No dialog opens: the copy is made at once.
 - No shortcut copies a document.
 - With several rows selected, once rows can be selected together,
@@ -57,8 +55,7 @@ title menu, no shortcut and the name.
   `Move to own document` and then Duplicate copies an inline part. A
   document whose content is lost keeps only `Delete` (`projects.md`).
 - Greyed with its reason where this person can't write to what is on
-  screen: an old state in the history, or a branch they may not edit.
-  Neither can be shown yet, so it is never greyed today.
+  screen, like an old state in the history ("Read only in History").
 
 ## 2. Where the copy appears
 
@@ -111,12 +108,11 @@ separately.
   sketch, suppressed steps and steps that fail included, their names and
   numbers, the parameters with their expressions, the body names, how a
   body is laid flat, the material of each body from the same project library
-  (`materials.md` section 3, once materials exist), reference images with
+  (`materials.md` section 3), reference images with
   their calibration and imported STEP
   steps. An Assembly as in section 5.
 - Its own render setup with copies of the original's named views
-  (`named-views.md` section 3), once named views exist, under the id
-  section 6.3 gives it.
+  (`named-views.md` section 3), under the id section 6.3 gives it.
 - Its own comments, a copy of each thread pinned to the copy's own part and
   inline parts (`comments.md` section 3), under the id section 6.3 gives
   them. A thread about a part that moved to its own document is left out.
@@ -185,7 +181,7 @@ page and opening as "Leg (in Table (2))".
 - Two people duplicating the same document at the same time both keep
   their copy. When both copies took the same name, the one with the
   higher log key shows with the next free number, by the merge rule for
-  two documents created with one name (planned, plan step 22).
+  two documents created with one name.
 - The copy is stored as one change, `DuplicateDocument`, naming the
   exact history of the original it was copied from, in format version 2
   (`saved-format.md` section 14.8, 2.3A). Duplicate is built on it, never
@@ -339,9 +335,8 @@ and whether the tab was opened by Duplicate (`docs/debug-driver.md`).
 The checks of section 8 are `crates/cadara/tests/duplicate.rs` (1, 7 and
 10), `crates/cadara/tests/duplicate_part.rs` (2, 3, 5 and 9) and
 `crates/assembly-module/tests/duplicate.rs` (4, 6 and 8 between two
-peers in the project). Not checked yet: the material of 3, all of 11,
-and the notices and `Keep in a separate project` of 8, since none of
-them is built.
+peers in the project). Not checked yet: the material of 3 and all of 11.
+The notices and `Keep in a separate project` of 8 are not built.
 
 ## Chosen in the implementation
 
