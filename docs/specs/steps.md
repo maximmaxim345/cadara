@@ -1064,6 +1064,11 @@ in whole millimeters or twentieths of an inch.
   Pattern opens it on that body. Copied bodies fuse into the model unless
   New body is on. Switching the pattern type keeps the Steps or Bodies
   field picking.
+- The first step picked into a new Linear pattern chooses its Direction and
+  Spacing so the copies fit on the body (`size_to_first_pick`). A
+  Direction the user chose or flipped stays, and only the Spacing is fitted
+  along it (`space_along_direction`). Once the user typed a number, a picked
+  step changes neither. Another pattern type starts over.
 - A Pattern whose picked step was deleted fails with "A picked step
   was deleted. Pick the steps again.", one whose step now comes after
   it with "A picked step is no longer before the pattern. Pick the

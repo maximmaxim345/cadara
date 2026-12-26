@@ -1561,14 +1561,14 @@ impl PickField {
 
     /// Keeps the picks a click into the field could make. Faces stand for their
     /// edges in an edge field, the selected body row for its faces in a body field
-    /// and the selected Design tree row for its face `row_face` in the Features field.
+    /// and the selected Design tree rows for their faces `row_faces` in the Features field.
     #[allow(clippy::too_many_lines)]
     fn admit(
         self,
         operation: &ModelingOperation,
         picks: &mut ModelingViewportState,
         body: Option<&BodyId>,
-        row_face: Option<&TopoRef>,
+        row_faces: &[TopoRef],
         context: &ReadContext,
         boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<Vec<TopoRef>>,
     ) {
@@ -1668,11 +1668,12 @@ impl PickField {
                     .map(|face| to_pick(face, SubshapeKind::Face)),
             );
         }
-        if let (Self::Features, Some(face)) = (self, row_face) {
+        if self == Self::Features {
+            let faces = row_faces.iter();
             picks
                 .view
                 .selected
-                .insert(to_pick(face, SubshapeKind::Face));
+                .extend(faces.map(|face| to_pick(face, SubshapeKind::Face)));
         }
         picks.view.selected.retain(|p| match mode {
             PickMode::Edges | PickMode::CurvesAndEdges => p.kind == SubshapeKind::Edge,
@@ -2140,8 +2141,8 @@ pub struct Preselection {
     picks: ModelingViewportState,
     /// The body whose Parts row is selected.
     body: Option<BodyId>,
-    /// The step whose Design tree row is selected.
-    row: Option<Uuid>,
+    /// The steps whose Design tree rows are selected.
+    rows: Vec<Uuid>,
 }
 
 impl Preselection {
@@ -2196,7 +2197,7 @@ impl Preselection {
                 ..ModelingViewportState::default()
             },
             body,
-            row: None,
+            rows: Vec::new(),
         }
     }
 
@@ -2271,10 +2272,10 @@ impl Preselection {
         }
     }
 
-    /// Adds the step of the selected Design tree row, whose feature seeds the Features field.
+    /// Adds the steps of the selected Design tree rows, whose features seed the Features field.
     #[must_use]
-    pub const fn with_row(mut self, row: Option<Uuid>) -> Self {
-        self.row = row;
+    pub fn with_rows(mut self, rows: Vec<Uuid>) -> Self {
+        self.rows = rows;
         self
     }
 
@@ -2304,13 +2305,13 @@ impl Preselection {
         Self {
             picks,
             body: self.body.clone(),
-            row: self.row,
+            rows: self.rows.clone(),
         }
     }
 
     /// Fills the pick fields of `operation` in dialog order, each with the picks
-    /// it holds that no earlier field took. `row_face` is a face of the selected
-    /// Design tree row's step. `true` when a field took one. A Datum without a `typed` type first
+    /// it holds that no earlier field took. `row_faces` holds a face of the step of each selected
+    /// Design tree row. `true` when a field took one. A Datum without a `typed` type first
     /// takes the one its picks ask for, an Extrude with profiles ends on a picked datum.
     #[allow(clippy::too_many_lines)]
     fn fill(
@@ -2319,7 +2320,7 @@ impl Preselection {
         typed: bool,
         context: &ReadContext,
         boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<Vec<TopoRef>>,
-        mut row_face: Option<&TopoRef>,
+        mut row_faces: &[TopoRef],
     ) -> Filled {
         if let ModelingOperation::Datum(datum) = operation {
             if let Some(kind) = self.datum_kind(context).filter(|_| !typed) {
@@ -2357,7 +2358,7 @@ impl Preselection {
                 operation,
                 &mut picks,
                 body.as_ref(),
-                row_face,
+                row_faces,
                 context,
                 boundary_edges,
             );
@@ -2438,7 +2439,7 @@ impl Preselection {
                 body = None;
             }
             if field == PickField::Features {
-                row_face = None;
+                row_faces = &[];
             }
         }
         Filled {
@@ -2474,6 +2475,17 @@ pub struct Filled {
     pub only_region: Option<RegionRef>,
     /// The picked faces that stand for edges of a Fillet or Chamfer, one for each of those edges.
     pub faces: Vec<ChamferSide>,
+}
+
+/// Whether a pick into `field` sets the direction of a linear pattern.
+pub const fn sets_direction(field: PickField, operation: &ModelingOperation) -> bool {
+    matches!(
+        (field, operation),
+        (
+            PickField::Axis,
+            ModelingOperation::Pattern(Pattern::Linear { .. })
+        )
+    )
 }
 
 /// The picks of `state`, and a selected body row when `body`, counted by kind.
@@ -4105,14 +4117,18 @@ impl PartWorkspace {
         id: Uuid,
         typed: bool,
     ) -> Filled {
-        if preselection.no_picks() && preselection.body().is_none() && preselection.row.is_none() {
+        if preselection.no_picks() && preselection.body().is_none() && preselection.rows.is_empty()
+        {
             return Filled::default();
         }
         let model = Self::model_in_view(cx);
         let threaded = matches!(operation, ModelingOperation::Pattern(_))
             .then(|| preselection.with_threads(&model));
         let preselection = threaded.as_ref().unwrap_or(preselection);
-        let row_face = preselection.row.and_then(|step| model.face_of_step(step));
+        // A sketch or a suppressed step makes nothing to copy and has no face.
+        let row_faces: Vec<TopoRef> = (preselection.rows.iter())
+            .filter_map(|step| model.face_of_step(*step))
+            .collect();
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
         let cylinder_place = |face: &TopoRef, at: [f64; 3]| model.place_on_cylinder(face, at);
@@ -4168,7 +4184,7 @@ impl PartWorkspace {
                 vertex_of: &vertex_of,
             },
             &|faces| model.face_boundary_edges(faces),
-            row_face.as_ref(),
+            &row_faces,
         );
         if matches!(
             operation,
@@ -4634,6 +4650,7 @@ impl PartWorkspace {
             let model = Self::model_in_view(&cx.read());
             Self::size_to_first_pick(&cx.read(), &model, &mut operation);
         }
+        self.direction_set |= sets_direction(field, &operation);
         self.edit_draft(cx, |op| *op = operation);
         if wraps {
             self.load_numbers();
@@ -5305,7 +5322,11 @@ impl PartWorkspace {
                     cx.shared.last_sizes.of(Self::rounding(&cx.read())),
                 );
             } else {
-                Self::size_to_first_pick(&cx.read(), &built, &mut operation);
+                if self.direction_set {
+                    Self::space_along_direction(&cx.read(), &built, &mut operation);
+                } else {
+                    Self::size_to_first_pick(&cx.read(), &built, &mut operation);
+                }
                 for number in &self.numbers_edited {
                     if let Some(typed) = number.get(&draft.item.operation) {
                         number.set(&mut operation, typed);
@@ -5325,6 +5346,7 @@ impl PartWorkspace {
                         pick_snapshot(s)
                     });
         }
+        self.direction_set |= sets_direction(field, &operation);
         let edits = Self::tool(&cx.read()).picked_edits(&operation, &built, &found);
         self.write_draft_edits(cx, None, edits);
         if first_pick {
@@ -5475,6 +5497,39 @@ impl PartWorkspace {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Spaces the copies of a new linear pattern to fit on the body along the direction it keeps.
+    fn space_along_direction(
+        cx: &ViewCx<'_>,
+        model: &BuiltModel,
+        operation: &mut ModelingOperation,
+    ) {
+        let ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(steps),
+            direction,
+            count,
+            spacing,
+            ..
+        }) = operation
+        else {
+            // Bodies only take a spacing along the direction they have.
+            Self::size_to_first_pick(cx, model, operation);
+            return;
+        };
+        let body = model.body_of_steps(steps).unwrap_or(&model.shape);
+        if let Some(((body, feature), (_, along))) = (body.exact_box())
+            .zip(model.steps_bounds(steps))
+            .zip(model.axis_line(direction))
+        {
+            *spacing = modeling_module::operation::pattern::fitted_spacing(
+                body,
+                feature,
+                along,
+                *count,
+                Self::rounding(cx),
+            );
         }
     }
 

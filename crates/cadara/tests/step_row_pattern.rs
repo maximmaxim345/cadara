@@ -1,8 +1,9 @@
-//! The `Pattern` tile the suggestion bar offers for a step selected in the Design tree.
+//! What a new Pattern takes from steps selected in the Design tree, and what of it a feature picked
+//! later leaves alone.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::pattern::PatternSource;
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 
@@ -73,4 +74,104 @@ fn a_suppressed_step_greys_its_pattern_tile() {
 fn a_sketch_offers_no_pattern() {
     let mut part = box_with_a_pin();
     assert!(!tiles(&mut part, 2).contains("Pattern"));
+}
+
+/// The pattern of the open dialog.
+fn drafted(part: &WorkspaceHarness) -> Pattern {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let draft = data.session_data.draft.as_ref().expect("a dialog is open");
+    let ModelingOperation::Pattern(pattern) = &draft.item.operation else {
+        panic!("a pattern, got {:?}", draft.item.operation);
+    };
+    pattern.clone()
+}
+
+/// The direction and the spacing of the open Linear pattern.
+fn direction_and_spacing(part: &WorkspaceHarness) -> (Axis, f64) {
+    let Pattern::Linear {
+        direction, spacing, ..
+    } = drafted(part)
+    else {
+        panic!("a linear pattern");
+    };
+    (direction, spacing)
+}
+
+/// The box with an open Linear pattern of nothing.
+fn empty_pattern() -> WorkspaceHarness {
+    let mut part = box_with_a_pin();
+    part.msg("add:pattern");
+    part.msg("ptype:linear");
+    part
+}
+
+#[test]
+fn a_pattern_copies_every_selected_step_that_makes_something() {
+    let mut part = box_with_a_pin();
+    let steps: Vec<_> = {
+        let view = part.view();
+        let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+        data.persistent.steps().iter().map(|s| s.id).collect()
+    };
+    part.msg("row:0");
+    part.msg("rowsto:3");
+    part.msg("add:pattern");
+    let mut sources = drafted(&part).source_steps().to_vec();
+    sources.sort();
+    let mut extrudes = vec![steps[1], steps[3]];
+    extrudes.sort();
+    assert_eq!(sources, extrudes, "both extrudes and neither sketch");
+}
+
+#[test]
+fn the_first_feature_fits_a_pattern_nobody_changed() {
+    let mut part = empty_pattern();
+    let before = direction_and_spacing(&part);
+    part.msg("row:3");
+    assert_eq!(drafted(&part).source_steps().len(), 1);
+    assert_ne!(direction_and_spacing(&part), before);
+}
+
+#[test]
+fn a_chosen_direction_stays_and_a_picked_feature_fits_the_spacing_along_it() {
+    // The pin is 6 wide and its center lies 10 from two sides of the box of 40 x 30.
+    for (direction, apart) in [("axis:y", 9.0), ("axis:x", 10.0), ("Flip", 9.0)] {
+        let mut part = empty_pattern();
+        if direction == "Flip" {
+            let flip = part.ui_text(direction).expect("the Direction flips");
+            part.ui_click(flip.center());
+        } else {
+            part.msg(direction);
+        }
+        let (chosen, _) = direction_and_spacing(&part);
+        part.msg("row:3");
+        assert_eq!(drafted(&part).source_steps().len(), 1, "{direction}");
+        let (kept, spacing) = direction_and_spacing(&part);
+        assert_eq!(kept, chosen, "{direction}");
+        assert!((spacing - apart).abs() < 1e-9, "{direction}: {spacing}");
+    }
+}
+
+#[test]
+fn a_body_picked_after_the_direction_keeps_its_copies_apart() {
+    let mut part = empty_pattern();
+    part.msg("psource:bodies");
+    part.msg("axis:z");
+    part.click_world([30.0, 0.0, 5.0]);
+    let (direction, spacing) = direction_and_spacing(&part);
+    assert_eq!(direction, Axis::world(WorldAxis::Z));
+    // The body with its pin is 20 high.
+    assert!((spacing - 30.0).abs() < 1e-9, "{spacing}");
+}
+
+#[test]
+fn a_typed_spacing_stays_when_a_feature_is_picked() {
+    let mut part = empty_pattern();
+    part.msg("value:spacing=7");
+    let before = direction_and_spacing(&part);
+    part.msg("row:3");
+    assert_eq!(drafted(&part).source_steps().len(), 1);
+    assert_eq!(direction_and_spacing(&part), before);
+    assert!((before.1 - 7.0).abs() < 1e-9);
 }

@@ -511,11 +511,16 @@ impl PartWorkspace {
             DraftMessage::SetSecondAxis(world) => {
                 self.set_axis_field(cx, PickField::SecondAxis, AxisRef::World(*world));
             }
-            DraftMessage::FlipAxis => self.edit_draft(cx, |op| {
-                if let Some(axis) = crate::selection::axis_of_mut(op) {
-                    axis.flip = !axis.flip;
-                }
-            }),
+            DraftMessage::FlipAxis => {
+                let mut direction = false;
+                self.edit_draft(cx, |op| {
+                    direction = crate::selection::sets_direction(PickField::Axis, op);
+                    if let Some(axis) = crate::selection::axis_of_mut(op) {
+                        axis.flip = !axis.flip;
+                    }
+                });
+                self.direction_set |= direction;
+            }
             DraftMessage::FlipDatum => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Datum(datum) = op {
                     if let Some(flip) = flip_mut(&mut datum.kind) {
@@ -1602,6 +1607,7 @@ impl PartWorkspace {
             _ => PatternSource::default(),
         };
         let linear = Self::default_linear(&cx.read(), source);
+        self.direction_set &= kind == PatternKind::Linear;
         self.edit_draft(cx, |op| {
             let ModelingOperation::Pattern(pattern) = op else {
                 return;
@@ -1728,7 +1734,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| Preselection::of(&s, self.body_selected.clone()))
-            .with_row(self.selected_row(cx))
+            .with_rows(self.rows.ids(&Self::steps(cx)))
     }
 
     /// A pattern copies the selected body row's body while no face is picked.

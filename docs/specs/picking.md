@@ -337,9 +337,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   takes selected faces with the other pieces of a round one, and starts with
   a direction for the first (`move-face.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
-  Bodies) and Move, a selected Design tree row for its step in
-  Pattern's Steps (a press on the toolbar keeps the row selected, a
-  press elsewhere or Esc ends it).
+  Bodies) and Move, selected Design tree rows for their steps
+  in Pattern's Steps, leaving out a sketch and a suppressed or failed step
+  (a press on the toolbar keeps the rows selected, a press elsewhere or Esc
+  ends it).
 - Selected faces choose the bodies of a Split. Beside a selected Parts row,
   or while the part has one body, the face is what it cuts with instead
   (`split.md`).
