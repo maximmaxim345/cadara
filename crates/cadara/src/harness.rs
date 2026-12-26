@@ -4069,6 +4069,17 @@ impl ShellHarness {
             .collect()
     }
 
+    /// The tools of the toolbar group `caption` under the headings the gallery lists them under.
+    #[must_use]
+    pub fn tool_headings(&self, caption: &str) -> Vec<(Option<&'static str>, Vec<String>)> {
+        let groups = self.app.toolbar_groups(true);
+        let group = groups.iter().find(|group| group.caption == caption);
+        let headings = group.map_or_else(Vec::new, icara::ToolGroup::headings);
+        (headings.into_iter())
+            .map(|(heading, tools)| (heading, tools.into_iter().map(String::from).collect()))
+            .collect()
+    }
+
     /// What the tip of each tool and variant the gallery shows explains, by its name, without Undo
     /// and Redo, whose tips name the change.
     #[must_use]

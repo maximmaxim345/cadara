@@ -108,10 +108,21 @@ fn a_newcomers_words_find_the_goal_first() {
         ("change a size later", "Change a size later"),
         ("How do I make a spring?", "Make a spring"),
         ("holes in a circle", "Repeat a hole around a circle"),
+        ("engrave", "Put text on a part"),
+        ("raised letters", "Put text on a part"),
+        ("blueprint sheet", "Make a drawing with sizes on paper"),
     ] {
         let found = part.found_goals(words);
         assert_eq!(titles(&found).first(), Some(&title), "{words}: {found:?}");
     }
+    let assembly = open(DESKTOP, "newassembly");
+    let found = assembly.found_goals("sheet");
+    assert_eq!(
+        titles(&found).first(),
+        Some(&"Make a drawing with sizes on paper")
+    );
+    let found = part.found_goals("planar");
+    assert!(!titles(&found).contains(&"Make a drawing with sizes on paper"));
     assert_eq!(part.found_goals("xyzzy"), Vec::<String>::new());
     assert_eq!(part.found_goals(""), Vec::<String>::new());
 }

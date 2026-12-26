@@ -296,12 +296,24 @@ fn a_sketch_exports_from_its_row_before_any_body_is_made() {
     assert!(part.ui_text(line).is_some());
 }
 
+/// Presses the tile `label` of the suggestion bar.
+fn press_tile(part: &mut WorkspaceHarness, label: &str) {
+    let dump = part.dump();
+    let mut lines = dump.iter();
+    let bar = lines.find(|line| line.starts_with("debug dump suggestions:"));
+    let bar = bar.expect("the suggestion bar shows");
+    let tiles = bar.split(" [").nth(1).expect("the bar lists its tiles");
+    let mut names = tiles.split('"').skip(1).step_by(2);
+    let place = names.position(|name| name == label);
+    let place = place.unwrap_or_else(|| panic!("no tile {label} in {bar}"));
+    part.msg(&format!("suggest:{}", place + 1));
+}
+
 #[test]
 fn the_suggestion_of_one_flat_face_opens_the_dialog_on_dxf() {
     let mut part = plate();
     part.click_world([50.0, 15.0, 10.0]);
-    // Extrude, Sketch on face, Shell, Comment, Delete face, Measure and Fillet edges come first.
-    part.msg("suggest:8");
+    press_tile(&mut part, "Export DXF");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
 }
 

@@ -6,8 +6,8 @@ use crate::help_tip::HelpTip;
 use crate::icon::{icon, Icon};
 use crate::resting::resting;
 use crate::theme::{
-    ghost_button_style, panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR, TEXT_BODY,
-    TEXT_SMALL,
+    ghost_button_style, panel_style, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, SEPARATOR,
+    TEXT_BODY, TEXT_SMALL,
 };
 use crate::toolbar::ToolHelp;
 use iced::keyboard::{key::Named, Key, Modifiers};
@@ -20,6 +20,8 @@ pub const ROW_HEIGHT: f32 = 28.0;
 pub const MENU_WIDTH: f32 = 210.0;
 /// Height of a separator between groups of rows.
 const SEPARATOR_HEIGHT: f32 = 9.0;
+/// Height of a heading over a group of rows.
+const HEADING_HEIGHT: f32 = 24.0;
 /// Size of an entry's icon.
 const MENU_ICON: f32 = 16.0;
 /// Size of the arrow of an entry with a submenu.
@@ -47,6 +49,7 @@ pub struct MenuItem<Message> {
     pub(crate) on_press: Option<Message>,
     submenu: Vec<Self>,
     separator: bool,
+    heading: bool,
     highlighted: bool,
     pub(crate) checked: Option<bool>,
     pub(crate) icon: Option<Icon>,
@@ -66,6 +69,7 @@ pub fn menu_item<Message>(
         on_press,
         submenu: Vec::new(),
         separator: false,
+        heading: false,
         highlighted: false,
         checked: None,
         icon: None,
@@ -80,6 +84,14 @@ pub fn menu_separator<Message>() -> MenuItem<Message> {
     MenuItem {
         separator: true,
         ..menu_item("", None)
+    }
+}
+
+/// `label` in small grey text over the entries after it.
+pub fn menu_heading<Message>(label: impl Into<String>) -> MenuItem<Message> {
+    MenuItem {
+        heading: true,
+        ..menu_item(label, None)
     }
 }
 
@@ -150,6 +162,7 @@ impl<Message> MenuItem<Message> {
             on_press: self.on_press.map(f),
             submenu: self.submenu.into_iter().map(|item| item.map(f)).collect(),
             separator: self.separator,
+            heading: self.heading,
             highlighted: self.highlighted,
             checked: self.checked,
             icon: self.icon,
@@ -211,6 +224,8 @@ impl<Message> MenuItem<Message> {
     fn height(&self, lead: f32) -> f32 {
         if self.separator {
             SEPARATOR_HEIGHT
+        } else if self.heading {
+            HEADING_HEIGHT
         } else if let Some(detail) = &self.detail {
             let lines = crate::ellipsized::text_height(detail, TEXT_SMALL, detail_room(self, lead));
             DETAIL_ROW_HEIGHT + lines.round() - crate::density::line(TEXT_SMALL)
@@ -278,6 +293,25 @@ fn list<'a, Message: Clone + 'a>(
     }
 }
 
+/// The line or heading `item` stands for between the entries, `None` for an entry.
+fn between<'a, Message: 'a>(item: &MenuItem<Message>) -> Option<Element<'a, Message>> {
+    if item.separator {
+        return Some(
+            container(crate::hairline(SEPARATOR))
+                .padding([4, 6])
+                .height(SEPARATOR_HEIGHT)
+                .into(),
+        );
+    }
+    let label = text(item.label.clone()).size(TEXT_SMALL).color(DIMMED_INK);
+    item.heading.then(|| {
+        container(label)
+            .align_bottom(HEADING_HEIGHT)
+            .padding([2.0, ROW_PADDING])
+            .into()
+    })
+}
+
 fn rows<'a, Message: Clone + 'a>(
     items: &[MenuItem<Message>],
     open_submenu: Option<usize>,
@@ -316,11 +350,8 @@ fn entries<'a, Message: Clone + 'a>(
     let icons = items.iter().any(|item| item.icon.is_some());
     let lead = lead(items);
     let rows = items.iter().enumerate().map(|(index, item)| {
-        if item.separator {
-            return container(crate::hairline(SEPARATOR))
-                .padding([4, 6])
-                .height(SEPARATOR_HEIGHT)
-                .into();
+        if let Some(between) = between(item) {
+            return between;
         }
         let enabled = item.is_enabled();
         let ink = if enabled { INK } else { DISABLED_INK };

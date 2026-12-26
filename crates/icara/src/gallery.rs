@@ -134,8 +134,8 @@ fn tile<'a, Message: Clone + 'a>(
 pub fn tool_gallery<'a, Message: Clone + 'a>(
     groups: &[ToolGroup<Message>],
 ) -> Element<'a, Message> {
-    let group = |group: &ToolGroup<Message>| {
-        let tiles = group.tools.iter().flat_map(|tool| {
+    let list = |caption: String, tools: Vec<&Tool<Message>>| {
+        let tiles = tools.into_iter().flat_map(|tool| {
             tiles_of(tool).into_iter().map(move |shown| {
                 let look = Look::from_flags(shown.armed, shown.pressed);
                 if shown.variant {
@@ -204,15 +204,24 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
             })
         });
         column![
-            text(group.caption.clone()).size(TEXT_CAPTION),
+            text(caption).size(TEXT_CAPTION),
             crate::tile_grid::tile_grid(tiles.collect(), TILE_WIDTH, 6.0),
         ]
         .spacing(4)
     };
-    column(groups.iter().map(|g| group(g).into()))
-        .spacing(12)
-        .width(Length::Fill)
-        .into()
+    let lists = groups.iter().flat_map(|group| {
+        let all: Vec<_> = (0..group.tools.len()).collect();
+        let sections = group.by_section(&all).into_iter();
+        sections.map(|(heading, tools)| {
+            let caption = heading.map_or_else(|| group.caption.clone(), String::from);
+            list(
+                caption,
+                tools.iter().map(|&tool| &group.tools[tool]).collect(),
+            )
+            .into()
+        })
+    });
+    column(lists).spacing(12).width(Length::Fill).into()
 }
 
 /// The button at the end of the toolbar opening the tool gallery.

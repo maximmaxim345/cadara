@@ -985,7 +985,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   with the selection, the tool that runs or what was used before. A test fails for a tool that is in no list. The constraints of a
   sketch leave early, as the suggestion bar offers those that fit the
   selection, and Dimension stays longest after Select.
-- The menu lists the tools in toolbar order, each with its icon and key, a
+- The menu lists the tools in toolbar order, those of a Part's Create group
+  under the headings of the gallery (below), each with its icon and key, a
   greyed one with its reason below its name. In every menu such a reason
   shows whole, on as many lines as it takes, and a press on the entry leaves
   the menu open. A tool with other kinds opens them in a submenu. A
@@ -1004,7 +1005,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export, 3D print), so a desktop user finds Export where the toolbar
   has it. `History` (`history.md`) and `App settings` (`settings.md`) end that group,
-  in the gallery and the search only. Every tile has one size.
+  in the gallery and the search only. Every tile has one size. The many tools of a Part's Create group
+  stand under headings instead, which keep alike tools side by side: Shapes,
+  Holes and edges, Faces, Bodies, Sheet metal and Helpers (`CREATE_SECTIONS`),
+  after Select under Create itself. A test fails for a Create tool under no heading. The row of the toolbar keeps its own order.
   `Invalid` tools are greyed with their reason under them, on up to two
   lines, and the whole reason on a press, the armed tool's tile draws armed
   and a pressed one pressed (Select while no tool is armed), a tap on the

@@ -54,6 +54,18 @@ fn every_tool_of_every_workspace_explains_itself() {
 }
 
 #[test]
+fn every_create_tool_but_select_is_listed_under_a_heading() {
+    let headings = shell("newdoc").tool_headings("Create");
+    let (none, sections) = headings.split_first().expect("a Part has a Create group");
+    assert_eq!(
+        none,
+        &(None, vec!["Select".to_owned()]),
+        "add them to `CREATE_SECTIONS`"
+    );
+    assert!(sections.len() > 1, "{sections:?}");
+}
+
+#[test]
 fn every_create_tool_shows_what_it_does_also_while_a_dialog_greys_it() {
     let mut part = WorkspaceHarness::part();
     let tools = part.tool_help("Create");
