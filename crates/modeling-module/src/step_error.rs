@@ -1453,6 +1453,8 @@ pub enum PatternError {
         "The pattern copies could not be combined with the body. Try another spacing or count."
     )]
     Boolean,
+    #[error("Instance {instance} would be a closed hollow, as the body reaches further out there than at the original. Pattern only the cut, without the other steps.")]
+    Hollow { instance: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

@@ -129,8 +129,6 @@ struct State {
     /// When the pointer came to the content.
     since: Option<Instant>,
     grown: bool,
-    /// A press closed the tip until the pointer comes back.
-    closed: bool,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Widgets<'_, Message> {
@@ -223,19 +221,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Widgets<'_, Messa
     ) {
         let state = tree.state.downcast_mut::<State>();
         let before = (state.since.is_some(), state.grown);
-        match (event, cursor.is_over(layout.bounds())) {
+        let hovered = cursor.is_over(layout.bounds()) && !crate::pointer::rests_after_press();
+        match (event, hovered) {
             (_, false) => *state = State::default(),
-            (Event::Mouse(mouse::Event::ButtonPressed(_)), true) => {
-                *state = State {
-                    closed: true,
-                    ..State::default()
-                };
-            }
-            (Event::Window(window::Event::RedrawRequested(now)), true) if !state.closed => {
+            (Event::Window(window::Event::RedrawRequested(now)), true) => {
                 let since = *state.since.get_or_insert(*now);
                 state.grown = now.duration_since(since) >= GROWS_AFTER;
             }
-            _ if state.since.is_none() && !state.closed => shell.request_redraw(),
+            _ if state.since.is_none() => shell.request_redraw(),
             _ => {}
         }
         if let Some(since) = state.since.filter(|_| !state.grown) {

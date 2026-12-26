@@ -222,7 +222,7 @@ impl Drop for State {
 
 type InputState = text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 
-fn input_state(tree: &mut Tree) -> Option<&mut InputState> {
+pub(crate) fn input_state(tree: &mut Tree) -> Option<&mut InputState> {
     if tree.tag == tree::Tag::of::<InputState>() {
         Some(tree.state.downcast_mut::<InputState>())
     } else {
@@ -255,7 +255,7 @@ fn grapheme_index(value: &str, offset: usize) -> usize {
     Value::new(&value[..offset]).len()
 }
 
-fn selection(state: &InputState, value: &str) -> Range<usize> {
+pub(crate) fn selection(state: &InputState, value: &str) -> Range<usize> {
     let graphemes = Value::new(value);
     let (start, end) = match state.cursor().state(&graphemes) {
         text_input::cursor::State::Index(index) => (index, index),
@@ -265,7 +265,7 @@ fn selection(state: &InputState, value: &str) -> Range<usize> {
 }
 
 /// Puts the caret or selection of `input`, holding `value`, at the byte offsets `selection`.
-fn select(input: &mut InputState, value: &str, selection: &Range<usize>) {
+pub(crate) fn select(input: &mut InputState, value: &str, selection: &Range<usize>) {
     let (start, end) = (
         grapheme_index(value, selection.start),
         grapheme_index(value, selection.end),

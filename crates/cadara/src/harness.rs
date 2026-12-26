@@ -2143,8 +2143,6 @@ pub struct GoalText {
     pub title: String,
     /// The kind of document its first step starts in, `None` for either.
     pub kind: Option<Kind>,
-    /// The web app leaves it out.
-    pub desktop: bool,
     pub steps: usize,
     /// The names that are tools of the toolbar.
     pub tools: Vec<String>,
@@ -2159,7 +2157,6 @@ impl GoalText {
         Self {
             title: goal.title.clone(),
             kind: goal.start.kind(),
-            desktop: goal.desktop,
             steps: goal.step_count(),
             tools: tools.into_iter().map(String::from).collect(),
             others: others.into_iter().map(String::from).collect(),
@@ -2237,6 +2234,40 @@ impl ShellHarness {
         self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
             now,
         )));
+    }
+
+    /// Moves the mouse to `at` over the widgets that keep their state and draws a frame there.
+    pub fn ui_move(&mut self, at: iced::Point) {
+        self.ui.cursor = at;
+        self.ui_event(&iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        }));
+        self.ui_frame();
+    }
+
+    /// Whether a text of the window, one of an open tip too, reads `text`.
+    pub fn ui_shows(&mut self, text: &str) -> bool {
+        struct Find<'a>(&'a str, bool);
+        impl iced::advanced::widget::Operation for Find<'_> {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                self.1 |= text == self.0;
+            }
+        }
+        let mut find = Find(text, false);
+        self.ui_operate(&mut find);
+        find.1
     }
 
     /// The name of the control with the keyboard's ring.
@@ -5138,8 +5169,13 @@ impl ShellHarness {
     /// Hands the project on screen the `entries` another person wrote, as a session does. They
     /// show once a replay on another thread landed.
     pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {
-        self.app.project.defer_arrivals(true);
-        self.app.project.receive(entries, &self.app.reg);
+        let reg = self.app.reg.clone();
+        let shown = self.app.tab().map(|tab| tab.path.clone());
+        let path = shown.or_else(|| self.app.home_view.project_path().map(Into::into));
+        let open = path.and_then(|path| self.app.open_project_mut(&path));
+        let (project, ..) = open.expect("a project is on screen");
+        project.defer_arrivals(true);
+        project.receive(entries, &reg);
         self.run(crate::Message::Poll);
     }
 
@@ -5243,6 +5279,19 @@ impl ShellHarness {
     #[must_use]
     pub fn session_ticks(&self) -> bool {
         self.app.session_ticks().is_some()
+    }
+
+    /// What `Copy code` copies in the session box of the shown project.
+    #[must_use]
+    pub fn session_invitation(&self) -> Option<String> {
+        self.app.debug_session_invitation()
+    }
+
+    /// What the Join box holds as the code and, where its field shows, as the signaling service
+    /// of the host.
+    #[must_use]
+    pub fn join_fields(&self) -> (String, Option<String>) {
+        self.app.debug_join_fields()
     }
 
     /// The code of the session the shown project hosts.
@@ -5550,6 +5599,11 @@ impl ShellHarness {
     #[must_use]
     pub fn branches(&self) -> Vec<String> {
         self.branch_list().into_iter().map(|b| b.name).collect()
+    }
+
+    /// Lets the project on screen take changes or stops it, as a host raises or lowers a guest.
+    pub fn set_access(&mut self, access: project::Access) {
+        self.app.project.set_access(access);
     }
 
     /// The name of the open branch of the project on screen.

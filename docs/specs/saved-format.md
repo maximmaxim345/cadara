@@ -481,7 +481,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   and the original stays as it was. An open draft that its recovery file
   doesn't hold as it is now (section 7), or whose project's folder is gone,
   counts as such a change, also with nothing else to write. A dialog that
-  was cancelled does not. While such changes wait, the banner of the failed write adds
+  was cancelled does not. The copy lists first under Recent projects. While
+  such changes wait, the banner of the failed write adds
   "Closing CADara now tries to keep your changes as a copy of the project
   beside it." When the copy fails too, the window stays open and the banner
   says "Keeping your changes as a copy failed too. If neither works by then,
@@ -1044,6 +1045,16 @@ promise covers more than the bytes:
   that gives the same body as copying without the wall, so a copied cut can
   now cut a body it left whole before. A build from before the flag refuses
   the file (modeling version 60).
+- Copied cuts: a Pattern copies what the cut removed, and names the faces of a
+  copy after it. Only a copy that would end inside the body cuts with the whole
+  tool, unless the tool stuck out sideways at the original or would itself end
+  inside the body (`steps.md`). So a saved part whose copied holes ended inside
+  a curved wall gets holes that go through, and its other copies keep their
+  shape and names. A copied cut in a freeform face counts only once the body
+  lost all of the copy and nothing else, so a saved part whose copies left
+  plugs or lost more gets the right shape. Where no try passes that, the copies
+  are cut as before, and the step fails only when the volume of the body can't
+  come from them or the body is no longer valid.
 - Bodies sharing a face: an Extrude with New body from a flat face or up to
   a side with its own outline, and an Extrude, a Revolve short of a full
   turn or a Loft with New body from a sketch region another body was made
@@ -1697,7 +1708,8 @@ window renames, moves or deletes what another has open),
 `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy, also of nothing but an open draft, closing
-while another window saves keeps none), `crates/cadara/tests/running_saves.rs` (deleting a project while it
+while another window saves keeps none),
+`crates/cadara/tests/running_saves.rs` (deleting a project while it
 is saved, a save that takes long), `crates/storage/tests/save_on_thread.rs`
 (a dialog accepted while another writer's log waits to be joined) and
 `crates/storage/tests/browser_store.rs`

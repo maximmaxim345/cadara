@@ -160,3 +160,64 @@ fn a_patch_writes_nothing_into_the_solid_it_is_given() {
         assert!(solid.write_binary().unwrap() == before);
     }
 }
+
+/// A boss of radius 6 on a plate with a rib of 1 mm that runs out from its axis.
+fn ribbed_boss() -> Shape {
+    let boss = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let plate = block([-20.0, -20.0, 0.0], [30.0, 20.0, 3.0]);
+    let boss = plate.fuse(&Shape::cylinder(&boss, 6.0, 19.0).unwrap());
+    let rib = block([0.0, -0.5, 3.0], [19.0, 0.5, 17.0]);
+    boss.unwrap().fuse(&rib).unwrap().solids().remove(0)
+}
+
+fn block(min: [f64; 3], max: [f64; 3]) -> Shape {
+    let corners = [
+        (min[0], min[1]),
+        (max[0], min[1]),
+        (max[0], max[1]),
+        (min[0], max[1]),
+    ]
+    .map(|(x, y)| Point::new(x, y, min[2]));
+    let edges: Vec<Edge> = (0..4)
+        .map(|i| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap())
+        .collect();
+    let edges: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as _).collect();
+    let outline = Wire::new(&edges).unwrap().face().unwrap();
+    outline
+        .extrude(&Vector::new(0.0, 0.0, max[2] - min[2]))
+        .unwrap()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_round_wall_a_rib_stands_against_moves_in_pieces() {
+    wasm_libc::init();
+    let solid = ribbed_boss();
+    let wall = hole(&solid);
+    for distance in [1.0, 0.2, -0.5] {
+        let offset = solid.offset_split_op(std::slice::from_ref(&wall), distance);
+        let made = offset.shape().unwrap();
+        assert!(made.is_valid() && made.shells_are_closed());
+        let radius: f64 = 6.0 + distance;
+        // How far the wall reaches out on average over the thickness of the rib.
+        let half = (0.5 / radius).asin();
+        let reach = radius * radius * (half + half.sin() * half.cos());
+        let boss = std::f64::consts::PI * radius * radius * 16.0;
+        let volume = 50.0 * 40.0 * 3.0 + boss + 14.0 * (19.0 - reach);
+        assert!((made.volume() - volume).abs() < 1e-3);
+        let faces: Vec<Shape> = made.faces().map(|f| Shape::from_face(&f)).collect();
+        assert_eq!(faces.len(), solid.faces().count());
+        for face in solid.faces() {
+            let images = offset.modified(&Shape::from_face(&face));
+            assert_eq!(images.len(), 1);
+            assert!(faces.iter().any(|f| f.is_same(&images[0])));
+        }
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_solid_without_a_round_wall_to_split_is_an_error() {
+    wasm_libc::init();
+    let plate = block([0.0; 3], [10.0, 10.0, 2.0]);
+    let side = Shape::from_face(&plate.faces().next().unwrap());
+    assert!(plate.offset_split_op(&[side], 1.0).shape().is_err());
+}

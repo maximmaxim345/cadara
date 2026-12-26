@@ -89,6 +89,30 @@ impl Toolbar {
         self.event(&Event::Window(window::Event::RedrawRequested(now)), cursor);
     }
 
+    /// Shows `tool` in place of the one so far, like the page after a message.
+    fn show(&mut self, tool: Tool<()>) {
+        let group = ToolGroup::new("Create", vec![tool]);
+        let end = iced::widget::space().into();
+        self.element = icara::fitting_toolbar(vec![group], end, |_, _| ());
+        self.tree.diff(&self.element);
+        let limits = layout::Limits::new(Size::ZERO, WINDOW);
+        self.node = self
+            .element
+            .as_widget_mut()
+            .layout(&mut self.tree, &self.renderer, &limits);
+    }
+
+    /// Moves the mouse off the tool.
+    fn leave(&mut self, after: u64) {
+        let position = Point::new(300.0, 200.0);
+        let cursor = mouse::Cursor::Available(position);
+        self.event(
+            &Event::Mouse(mouse::Event::CursorMoved { position }),
+            cursor,
+        );
+        self.frame(after, cursor);
+    }
+
     fn rest(&mut self, after: u64) {
         self.frame(after, mouse::Cursor::Available(ON_THE_TOOL));
     }
@@ -201,9 +225,33 @@ fn a_press_closes_the_tip_until_the_pointer_comes_back() {
     );
     toolbar.rest(1500);
     assert!(toolbar.tip().is_empty());
-    toolbar.frame(1600, mouse::Cursor::Unavailable);
+    toolbar.leave(1600);
     toolbar.rest(1700);
     assert_eq!(toolbar.tip(), ["Extrude (E)"]);
+}
+
+#[test]
+fn a_press_that_greys_its_tool_opens_no_tip_either() {
+    let mut toolbar = Toolbar::new(extrude(Some(())));
+    toolbar.rest(100);
+    let over = mouse::Cursor::Available(ON_THE_TOOL);
+    toolbar.event(
+        &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        over,
+    );
+    toolbar.show(extrude(None).tip(Some("Press Accept or Cancel first")));
+    toolbar.event(
+        &Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        over,
+    );
+    // A frame without a pointer is no pointer that left.
+    toolbar.frame(150, mouse::Cursor::Unavailable);
+    toolbar.rest(200);
+    toolbar.rest(1500);
+    assert!(toolbar.tip().is_empty());
+    toolbar.leave(1600);
+    toolbar.rest(1700);
+    assert_eq!(toolbar.tip(), ["Press Accept or Cancel first"]);
 }
 
 #[test]

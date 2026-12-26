@@ -139,3 +139,40 @@ fn a_project_read_while_the_user_works_elsewhere_does_not_take_the_page() {
         Some("Bench was imported. You find it under Projects.")
     );
 }
+
+#[test]
+fn a_damaged_project_says_so_without_the_words_of_a_parser() {
+    let (mut shell, pipe, _) = reading();
+    let before = files(&shell);
+    let project = shell.projects_dir().join("Workshop/New project");
+    let log = std::fs::read(storage::layout::log_path(&project)).unwrap();
+    let nonsense = project::format::encode(br#"{"modules":{},"uuid":1,"log":[]}"#);
+    for (again, damaged) in [&log[..log.len() / 2], &nonsense].into_iter().enumerate() {
+        if again > 0 {
+            shell.close_banner();
+            shell.import_archive(&pipe.0);
+        }
+        let archive = storage::files::archive_project(damaged, []).unwrap();
+        end_read(&pipe, &archive);
+        shell.settle();
+        assert_eq!(
+            shell.file_banner(),
+            Some("Import failed. The file is damaged, so nothing was imported.")
+        );
+        assert_eq!(files(&shell), before);
+    }
+}
+
+#[test]
+fn a_project_file_that_is_gone_says_so_in_words() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    let gone = shell.projects_dir().join("Gone.cadara");
+    shell.import_archive(&gone);
+    workspace_kit::background::finish();
+    shell.settle();
+    assert_eq!(
+        shell.file_banner(),
+        Some("Import failed. The file could not be read.")
+    );
+}

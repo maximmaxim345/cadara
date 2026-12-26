@@ -27,6 +27,8 @@ const NOTE_GAP: f32 = 8.0;
 const ICON_GAP: f32 = 6.0;
 /// How far the rows inside a folder are indented, which is also the room its triangle takes.
 pub const FOLDER_INDENT: f32 = 14.0;
+/// Width of the button of [`TreeRow::menu_button`], at the end of the name.
+const MENU_WIDTH: f32 = 20.0;
 /// From a row's left edge to where its name starts.
 pub const NAME_INSET: f32 = ICON_INSET + ICON_SIZE + ICON_GAP;
 
@@ -112,6 +114,7 @@ pub fn tree_row<'a, Message>(
         toggles: false,
         on_double_click: None,
         on_right_press: None,
+        menu_button: false,
         on_key: None,
     }
 }
@@ -347,6 +350,7 @@ pub struct TreeRow<'a, Message> {
     toggles: bool,
     on_double_click: Option<Message>,
     on_right_press: Option<OnRightPress<'a, Message>>,
+    menu_button: bool,
     on_key: Option<OnKey<'a, Message>>,
 }
 
@@ -461,6 +465,16 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
+    /// Shows a `⋮` over the end of the name while the mouse is on the row, whose click opens the
+    /// menu of a right press below it. It takes no room, a long name ends before it that long.
+    ///
+    /// A row without a menu, one that [`picks`](Self::picks) and one whose name is typed show none.
+    #[must_use]
+    pub const fn menu_button(mut self) -> Self {
+        self.menu_button = true;
+        self
+    }
+
     /// Whether a press adds the row to what is picked, which the keyboard then does on Space and
     /// Enter and not by moving the ring.
     #[must_use]
@@ -500,11 +514,57 @@ struct Row<'a, Message> {
     toggles: bool,
     on_double_click: Option<Message>,
     on_right_press: Option<OnRightPress<'a, Message>>,
+    menu_button: bool,
 }
 
 impl<Message> Row<'_, Message> {
     const fn interactive(&self) -> bool {
         self.on_press.is_some() || self.on_double_click.is_some() || self.on_right_press.is_some()
+    }
+
+    /// Where the `⋮` shows while the mouse is on the row.
+    fn menu_button(&self, layout: Layout<'_>, cursor: mouse::Cursor) -> Option<Rectangle> {
+        let bounds = layout.bounds();
+        let mouse = crate::pointer::last_kind() == crate::pointer::Kind::Mouse;
+        if !(self.menu_button && mouse && cursor.is_over(bounds)) {
+            return None;
+        }
+        // The padded line of `row_content`, whose second cell is the name.
+        let line = layout.children().next()?.children().next()?;
+        let name = line.children().nth(1)?.bounds();
+        let width = MENU_WIDTH.min(name.width);
+        Some(Rectangle {
+            x: name.x + name.width - width,
+            width,
+            ..bounds
+        })
+    }
+}
+
+/// Three dots above each other in the middle of `bounds`, darker under the pointer.
+fn draw_menu_dots(renderer: &mut iced::Renderer, bounds: Rectangle, hovered: bool) {
+    use iced::advanced::Renderer as _;
+
+    const DOT: f32 = 3.0;
+    const STEP: f32 = 5.0;
+    let ink = if hovered { INK } else { DIMMED_INK };
+    for step in [-STEP, 0.0, STEP] {
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: Rectangle {
+                    x: bounds.center_x() - DOT / 2.0,
+                    y: bounds.center_y() + step - DOT / 2.0,
+                    width: DOT,
+                    height: DOT,
+                },
+                border: Border {
+                    radius: (DOT / 2.0).into(),
+                    ..Border::default()
+                },
+                ..renderer::Quad::default()
+            },
+            Background::Color(ink),
+        );
     }
 }
 
@@ -611,15 +671,41 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
             },
             Background::Color(SEPARATOR),
         );
-        self.content.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout.children().next().expect("a row has one child"),
-            cursor,
-            viewport,
-        );
+        let content = layout.children().next().expect("a row has one child");
+        let draw = |renderer: &mut iced::Renderer, viewport: &Rectangle| {
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                content,
+                cursor,
+                viewport,
+            );
+        };
+        let Some(button) = self.menu_button(layout, cursor) else {
+            draw(renderer, viewport);
+            return;
+        };
+        // What the row shows left and right of the button, so a long name ends before it.
+        let end = button.x + button.width;
+        let sides = [
+            Rectangle {
+                width: button.x - bounds.x,
+                ..bounds
+            },
+            Rectangle {
+                x: end,
+                width: bounds.x + bounds.width - end,
+                ..bounds
+            },
+        ];
+        for side in sides {
+            if let Some(side) = side.intersection(viewport) {
+                renderer.with_layer(side, |renderer| draw(renderer, &side));
+            }
+        }
+        draw_menu_dots(renderer, button, cursor.is_over(button));
     }
 
     fn operate(
@@ -701,8 +787,22 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
         let Some(position) = cursor.position_over(layout.bounds()) else {
             return;
         };
+        let window = |tree: &Tree| tree.state.downcast_ref::<State>().window_cursor;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let button = self.menu_button(layout, cursor);
+                if let (Some(button), Some(on_press)) = (
+                    button.filter(|button| button.contains(position)),
+                    &self.on_right_press,
+                ) {
+                    // A list that scrolls moves the row from where it is laid out.
+                    let scrolled = window(tree).map_or(Vector::ZERO, |at| at - position);
+                    let below = Point::new(button.x, button.y + button.height);
+                    tree.state.downcast_mut::<State>().previous_click = None;
+                    shell.publish(on_press(below + scrolled));
+                    shell.capture_event();
+                    return;
+                }
                 let state = tree.state.downcast_mut::<State>();
                 let held = self.on_held_press.as_ref();
                 if let Some(message) = held.and_then(|on_press| on_press(state.modifiers)) {
@@ -727,8 +827,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
                 if let Some(on_press) = &self.on_right_press {
-                    let window_cursor = tree.state.downcast_ref::<State>().window_cursor;
-                    shell.publish(on_press(window_cursor.unwrap_or(position)));
+                    shell.publish(on_press(window(tree).unwrap_or(position)));
                     shell.capture_event();
                 }
             }
@@ -744,6 +843,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
+        let button = self.menu_button(layout, cursor);
+        if button.is_some_and(|button| cursor.is_over(button)) {
+            return mouse::Interaction::Pointer;
+        }
         self.content.as_widget().mouse_interaction(
             &tree.children[0],
             layout.children().next().expect("a row has one child"),
@@ -792,6 +895,8 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             (send(&row.on_press), send(&open.cloned()))
         };
         let menu = row.on_right_press.clone().filter(|_| !row.picks);
+        let typed = matches!(row.name, NameCell::Editor(_));
+        let menu_button = row.menu_button && menu.is_some() && !typed;
         let on_key = row.on_key;
         let mark = if row.error {
             Some(crate::focus::said(
@@ -829,6 +934,7 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             toggles: row.toggles,
             on_double_click: row.on_double_click,
             on_right_press: row.on_right_press,
+            menu_button,
         });
         let content = (row.says.into_iter().rev())
             .fold(content, |content, word| crate::focus::said(word, content));

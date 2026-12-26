@@ -979,6 +979,18 @@ impl Shape {
         ))
     }
 
+    /// Like [`offset_faces_op`](Self::offset_faces_op), but with every face that spans more than half a turn in pieces
+    /// until the faces moved. The kernel fails on such a face where another one, like the side of a rib, meets it twice.
+    /// Fails when the solid has no such face.
+    #[must_use]
+    pub fn offset_split_op(&self, faces: &[Self], distance: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_offset_split_op(
+            &self.0,
+            &shape_list(faces),
+            distance,
+        ))
+    }
+
     /// The solid between `faces`, which share edges, and the same faces moved by `thickness` along their outward normals.
     /// It holds copies of `faces` turned around. Its history modifies each face and edge of `faces` into its copy,
     /// and each face generates the moved one.

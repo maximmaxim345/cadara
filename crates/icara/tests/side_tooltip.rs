@@ -17,10 +17,18 @@ fn tip_at(at: Point, window: Size) -> Rectangle {
 }
 
 /// The bounds of the overlay `element` at `at` opens under the `cursor`, then those of its last child, that one's last child and so on.
-fn overlay_of(
+fn overlay_of(element: Element<'_, ()>, at: Point, cursor: Point, window: Size) -> Vec<Rectangle> {
+    let moved = Event::Mouse(mouse::Event::CursorMoved { position: cursor });
+    let shown = overlay_after(element, at, &[(moved, cursor)], window);
+    assert!(!shown.is_empty(), "the tip opens under the cursor");
+    shown
+}
+
+/// Like [`overlay_of`] after `events`, each with where the cursor is, empty without an overlay.
+fn overlay_after(
     mut element: Element<'_, ()>,
     at: Point,
-    cursor: Point,
+    events: &[(Event, Point)],
     window: Size,
 ) -> Vec<Rectangle> {
     let renderer = iced::futures::executor::block_on(iced::Renderer::new(
@@ -38,27 +46,28 @@ fn overlay_of(
     let layout = Layout::new(&node);
     let viewport = Rectangle::with_size(window);
     let mut messages = vec![];
-    for event in [
-        Event::Mouse(mouse::Event::CursorMoved { position: cursor }),
-        Event::Window(iced::window::Event::RedrawRequested(
-            iced::time::Instant::now(),
-        )),
-    ] {
-        element.as_widget_mut().update(
-            &mut tree,
-            &event,
-            layout,
-            mouse::Cursor::Available(cursor),
-            &renderer,
-            &mut clipboard::Null,
-            &mut Shell::new(&mut messages),
-            &viewport,
-        );
+    let frame = Event::Window(iced::window::Event::RedrawRequested(
+        iced::time::Instant::now(),
+    ));
+    for (event, cursor) in events {
+        for event in [event, &frame] {
+            element.as_widget_mut().update(
+                &mut tree,
+                event,
+                layout,
+                mouse::Cursor::Available(*cursor),
+                &renderer,
+                &mut clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &viewport,
+            );
+        }
     }
-    let mut overlay = element
-        .as_widget_mut()
-        .overlay(&mut tree, layout, &renderer, &viewport, Vector::ZERO)
-        .expect("the tip opens under the cursor");
+    let overlay =
+        (element.as_widget_mut()).overlay(&mut tree, layout, &renderer, &viewport, Vector::ZERO);
+    let Some(mut overlay) = overlay else {
+        return Vec::new();
+    };
     let node = overlay.as_overlay_mut().layout(&renderer, window);
     std::iter::successors(Some(Layout::new(&node)), |shown| shown.children().last())
         .map(|shown| shown.bounds())
@@ -142,4 +151,31 @@ fn the_tip_of_a_panel_row_opens_clear_of_the_panel_or_close_above_the_row() {
     let above = tip_in(Size::new(390.0, 844.0));
     let gap = at.y - (above.y + above.height);
     assert!((0.0..8.0).contains(&gap), "{above:?}");
+}
+
+#[test]
+fn a_press_on_a_row_closes_its_tip_until_the_mouse_has_left_it() {
+    let at = Point::new(16.0, 300.0);
+    let moved = |position| {
+        (
+            Event::Mouse(mouse::Event::CursorMoved { position }),
+            position,
+        )
+    };
+    let on = at + Vector::new(100.0, 12.0);
+    let button = mouse::Button::Left;
+    let rests = [
+        moved(on),
+        (Event::Mouse(mouse::Event::ButtonPressed(button)), on),
+        (Event::Mouse(mouse::Event::ButtonReleased(button)), on),
+        moved(on + Vector::new(3.0, 1.0)),
+    ];
+    let comes_back = [moved(at + Vector::new(100.0, 80.0)), moved(on)];
+    let shown = |events: &[(Event, Point)]| {
+        let row = iced::widget::space().width(ROW.width).height(ROW.height);
+        let tip = icara::row_tooltip(row, TIP);
+        overlay_after(tip, at, events, Size::new(1440.0, 900.0))
+    };
+    assert!(shown(&rests).is_empty());
+    assert!(!shown(&[&rests[..], &comes_back[..]].concat()).is_empty());
 }

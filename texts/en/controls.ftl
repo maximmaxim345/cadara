@@ -105,6 +105,11 @@ controls-close-tab = Close { $tab }
 # $tag: the tag, for example "Gift".
 controls-remove-tag = Remove { $tag }
 
+# Tip of the small button "fx" at the end of a number field, while somebody types into the field.
+# It lists the parameters of the document, which are numbers with a name such as "width", and a
+# click on one puts its name into the field. A few words.
+controls-use-parameter = Use a parameter
+
 # Name of the cross in a field that holds what was picked in the 3D view, which a screen reader
 # reads aloud. It empties the field.
 # $field: the label of the field, for example "Bodies" or "Axis".

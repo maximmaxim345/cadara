@@ -145,12 +145,12 @@
       },
       "end": {
         "title": "You made a real part",
-        "mouse": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, click [Export] in the toolbar.",
-        "touch": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, tap [Export] in the toolbar.",
+        "mouse": "Most parts are made this way: draw, extrude, round, change. It is already saved. Click [Export] in the toolbar for a file to share, to open in another program or to send to a print service. If you have a 3D printer, [3D print] gets the part ready for it.",
+        "touch": "Most parts are made this way: draw, extrude, round, change. It is already saved. Tap [Export] in the toolbar for a file to share, to open in another program or to send to a print service. If you have a 3D printer, [3D print] gets the part ready for it.",
         "when": {
           "small": {
-            "mouse": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, open the panel with the button at the bottom left, click the name at its top and pick [Export].",
-            "touch": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
+            "mouse": "Most parts are made this way: draw, extrude, round, change. It is already saved. For a file to share, to open in another program or to send to a print service, open the panel with the button at the bottom left, click the name at its top and pick [Export]. If you have a 3D printer, [3D print] is there too.",
+            "touch": "Most parts are made this way: draw, extrude, round, change. It is already saved. For a file to share, to open in another program or to send to a print service, open the panel with the button at the bottom left, tap the name at its top and pick [Export]. If you have a 3D printer, [3D print] is there too."
           }
         }
       }
@@ -218,12 +218,12 @@
       },
       "end": {
         "title": "It holds its shape",
-        "mouse": "Rules and names keep a part right while its numbers change. It is already saved. To print it, click [Export] in the toolbar.",
-        "touch": "Rules and names keep a part right while its numbers change. It is already saved. To print it, tap [Export] in the toolbar.",
+        "mouse": "Rules and names keep a part right while its numbers change. It is already saved. Click [Export] in the toolbar for a file to share, to open in another program or to send to a print service. If you have a 3D printer, [3D print] gets the part ready for it.",
+        "touch": "Rules and names keep a part right while its numbers change. It is already saved. Tap [Export] in the toolbar for a file to share, to open in another program or to send to a print service. If you have a 3D printer, [3D print] gets the part ready for it.",
         "when": {
           "small": {
-            "mouse": "Rules and names keep a part right while its numbers change. It is already saved. To print it, open the panel with the button at the bottom left, click the name at its top and pick [Export].",
-            "touch": "Rules and names keep a part right while its numbers change. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
+            "mouse": "Rules and names keep a part right while its numbers change. It is already saved. For a file to share, to open in another program or to send to a print service, open the panel with the button at the bottom left, click the name at its top and pick [Export]. If you have a 3D printer, [3D print] is there too.",
+            "touch": "Rules and names keep a part right while its numbers change. It is already saved. For a file to share, to open in another program or to send to a print service, open the panel with the button at the bottom left, tap the name at its top and pick [Export]. If you have a 3D printer, [3D print] is there too."
           }
         }
       }
@@ -310,12 +310,12 @@
       },
       "end": {
         "title": "Ready for the wall",
-        "mouse": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. To print it, click [Export] in the toolbar.",
-        "touch": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. To print it, tap [Export] in the toolbar.",
+        "mouse": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. Click [Export] in the toolbar for a file to share, to open in another program or to send to a print service. If you have a 3D printer, [3D print] gets the part ready for it.",
+        "touch": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. Tap [Export] in the toolbar for a file to share, to open in another program or to send to a print service. If you have a 3D printer, [3D print] gets the part ready for it.",
         "when": {
           "small": {
-            "mouse": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. To print it, open the panel with the button at the bottom left, click the name at its top and pick [Export].",
-            "touch": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
+            "mouse": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. For a file to share, to open in another program or to send to a print service, open the panel with the button at the bottom left, click the name at its top and pick [Export]. If you have a 3D printer, [3D print] is there too.",
+            "touch": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. For a file to share, to open in another program or to send to a print service, open the panel with the button at the bottom left, tap the name at its top and pick [Export]. If you have a 3D printer, [3D print] is there too."
           }
         }
       }
@@ -373,12 +373,12 @@
       },
       "end": {
         "title": "Round and ready",
-        "mouse": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, click [Export] in the toolbar.",
-        "touch": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, tap [Export] in the toolbar.",
+        "mouse": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. Click [Export] in the toolbar for a file to share, to open in another program or to send to a print service. If you have a 3D printer, [3D print] gets the part ready for it.",
+        "touch": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. Tap [Export] in the toolbar for a file to share, to open in another program or to send to a print service. If you have a 3D printer, [3D print] gets the part ready for it.",
         "when": {
           "small": {
-            "mouse": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, open the panel with the button at the bottom left, click the name at its top and pick [Export].",
-            "touch": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
+            "mouse": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. For a file to share, to open in another program or to send to a print service, open the panel with the button at the bottom left, click the name at its top and pick [Export]. If you have a 3D printer, [3D print] is there too.",
+            "touch": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. For a file to share, to open in another program or to send to a print service, open the panel with the button at the bottom left, tap the name at its top and pick [Export]. If you have a 3D printer, [3D print] is there too."
           }
         }
       }

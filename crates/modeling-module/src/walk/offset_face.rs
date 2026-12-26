@@ -69,10 +69,16 @@ fn offset(
         let check = |operation| moved(solid, picks, operation, along, check_crossing);
         // The kernel moves every face it sees, the others by 0, and fails when one of those does
         // not come back, so then it only sees the ones around `picks`.
-        match check(solid.offset_faces_op(picks, distance)) {
-            Err(Flaw::Unsound) => check(solid.offset_patch_op(picks, distance)),
-            whole => whole,
-        }
+        // It also fails where a face, like the side of a rib, meets a round one twice, unless that one is in pieces.
+        [
+            Shape::offset_faces_op,
+            Shape::offset_patch_op,
+            Shape::offset_split_op,
+        ]
+        .into_iter()
+        .map(|offset| check(offset(solid, picks, distance)))
+        .find(|made| !matches!(made, Err(Flaw::Unsound)))
+        .unwrap_or(Err(Flaw::Unsound))
     };
     by(distance, check_crossing).map_err(|flaw| match flaw {
         Flaw::InsideOut => OffsetFaceError::RadiusGone,

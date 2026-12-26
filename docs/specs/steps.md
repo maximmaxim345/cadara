@@ -370,9 +370,10 @@ none, since a card would only repeat its label.
 - Mouse: the card opens once the pointer rested on the label, on one choice or
   on a checkbox for 0.8 s. On a label it lists every choice that has words of
   its own. An open card goes on to the next option at once. A press closes it
-  until the pointer rests on something else. The box of a number and a pick
-  field open none, only their labels, so nothing covers the view while the
-  user types or picks.
+  until the pointer rests on something else, and opens none for an option it
+  put under the resting pointer. The box of a number and a pick field open
+  none, only their labels, so nothing covers the view while the user types or
+  picks.
 - Finger: under touch density a small `?` stands after such a label. The
   whole label takes the tap, and the choices above and below it keep their
   44 px. A tap on it opens the card and the next tap anywhere closes it. A long
@@ -1109,6 +1110,36 @@ in whole millimeters or twentieths of an inch.
   until edges are picked.
 - A Pattern copy that lies wholly inside the body adds nothing, without a
   line, since the body already fills its place.
+- A Pattern copies the material a cut or Hole removed. Where the body reaches
+  further out at the end of a copy than at the original, as beside a hole
+  through a curved wall, that would end inside the body. Such a copy cuts with
+  the whole tool instead, as long as an Extrude, Revolve, Sweep, Loft or Hole
+  made it, so a hole that goes through goes through there too. The other
+  copies stay copies of what was removed, and a body that rests on the one
+  that was cut stays whole. Where a later step closed the original, as a layer
+  joined over it does, its copies end there too.
+- The whole tool stays out of it when it stuck out sideways at the original.
+  So a notch drawn over the rim of a plate stays as narrow as the notch when
+  it is copied inward, also on a plate with a Chamfer, a Fillet or a slanted
+  side. It also stays out where it would end inside the body, so a hole to a
+  depth copied in front of a post ends at the post. `All` goes through the
+  post.
+- A copy that still opens nowhere or only partly, like a pocket copied under a
+  raised step or that notch behind a chamfer, warns "Instance 3 stays covered
+  in places, as the body reaches further out there than at the original.". A
+  cut copied together with a Fillet, a Chamfer or another step has no tool
+  for all of it. It gets the same warning, and the Pattern fails when a copy
+  would be a closed hollow: "Instance 2 would be a closed hollow, as the body
+  reaches further out there than at the original. Pattern only the cut,
+  without the other steps.".
+- A copy of a cut whose faces are freeform, like a cut with a Fillet in a wall
+  revolved from a spline, counts only once the body lost all of the copy and
+  nothing else. The kernel tries again with faces up to 0.001 mm apart taken
+  as touching. When that doesn't help either, the copies are cut without the
+  look, since the kernel measures a tiny change on a large body badly. Where
+  the volume of the body then can't come from the copies, the Pattern fails
+  and leaves the body as it was: "The pattern copies could not be combined
+  with the body. Try another spacing or count.".
 - A Pattern copy that lands on its original adds nothing and shows an info
   line: "The mirrored copy lands on the original, so this adds nothing.",
   "Every copy lands on the original, so this adds nothing." when all copies

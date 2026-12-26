@@ -157,6 +157,11 @@ pub enum DraftMessage {
     NumberBlurred(Number),
     /// Takes a completion offered under a number.
     Suggest(Number, workspace_kit::parameters::Suggestion),
+    /// The `fx` of a number: lists the parameters for its text before the caret, `None` closes
+    /// the list.
+    Names(Number, Option<String>),
+    /// Puts a listed name at the caret of the number being typed into.
+    PutName(Number, String),
     /// Enter in a number field: keeps a typed value, else accepts the dialog.
     Submit,
     /// A click on the value box of a number beside its handle in the view.
@@ -672,7 +677,19 @@ impl AssemblyWorkspace {
                     iced::advanced::widget::operation::focusable::unfocus(),
                 );
             }
+            DraftMessage::Names(number, before) => {
+                self.params.names = before.map(|before| (number, before));
+            }
+            DraftMessage::PutName(number, name) => {
+                self.params.names = None;
+                let put = icara::type_in_place(move |text, selection| {
+                    workspace_kit::parameters::put_name(text, selection, &name)
+                });
+                return iced::advanced::widget::operate(put)
+                    .map(move |text| Message::Draft(DraftMessage::Number(number, text)));
+            }
             DraftMessage::NumberFocused(number) => {
+                self.params.names = None;
                 if self.params.typing != Some(number) {
                     self.params.typing = None;
                 }
@@ -682,6 +699,7 @@ impl AssemblyWorkspace {
                 self.typed_number = self.typed_number.filter(|n| *n == number);
             }
             DraftMessage::NumberBlurred(number) => {
+                self.params.names = None;
                 if self.focused_number == Some(number) {
                     self.focused_number = None;
                 }
