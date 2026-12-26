@@ -75,6 +75,10 @@ pub enum Batch {
 /// How far off, in degrees and millimeters, a joint still counts as standing at its value.
 pub const FOLLOWED: f64 = 1e-6;
 
+/// The line under which the limits of the Joint dialog are folded away.
+const LIMITS_FOLDED: &str = "Limits: how far the joint can go";
+/// That line while the limits show.
+pub const LIMITS_OPEN: &str = "Limits";
 /// The joint limits in dialog order.
 pub const LIMITS: [Number; 9] = [
     Number::MaxTilt,
@@ -1558,9 +1562,11 @@ impl AssemblyWorkspace {
             fields = fields.push(self.number_field(cx, *number));
         }
         let fields = fields
-            .push(self.limit_fields(cx, joint))
-            .push(self.flip_row(cx, joint));
-        icara::option_help(fields, crate::option_help::JOINT).into()
+            .push(self.flip_row(cx, joint))
+            .push(self.limit_fields(cx, joint));
+        icara::option_help(fields, crate::option_help::JOINT)
+            .greyed(LIMITS_OPEN, "Stays open while a limit is set")
+            .into()
     }
 
     /// Flip and Animate, and beside them that the joint seats a boss in a hole.
@@ -1581,7 +1587,8 @@ impl AssemblyWorkspace {
         .into()
     }
 
-    /// A checkbox per limit of the joint's motion, with its number once checked. In an assembly
+    /// The Limits line, which shows a checkbox per limit of the joint's motion under it once it is
+    /// pressed or one is set, with the limit's number once checked. In an assembly
     /// whose loops close without limits, a joint closing one shows only those it had before,
     /// which still stop a drag.
     fn limit_fields<'a>(
@@ -1618,6 +1625,15 @@ impl AssemblyWorkspace {
                 .align_y(iced::Alignment::Center)
             });
         }
-        any.then(|| icara::caption("Limits", rows))
+        if !any {
+            return None;
+        }
+        let set = LIMITS
+            .into_iter()
+            .any(|number| shown(&number) && number.get(&item).is_some());
+        let open = set || cx.shared.limits_open;
+        let line = if open { LIMITS_OPEN } else { LIMITS_FOLDED };
+        let line = icara::fold_line(line, open, (!set).then_some(Message::ToggleLimits));
+        Some(column![line].push(open.then_some(rows)).spacing(4).into())
     }
 }

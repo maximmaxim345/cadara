@@ -204,7 +204,7 @@ impl PartWorkspace {
         {
             return None;
         }
-        let numbers = Number::of(operation);
+        let numbers = self.shown_numbers(cx, &Self::draft(cx)?.item);
         self.number_target
             .filter(|n| numbers.contains(n))
             .or_else(|| numbers.first().copied())
@@ -539,8 +539,8 @@ impl PartWorkspace {
                 self.transform_target = at.map(|at| values[next(at, values.len())]);
             }
             Some(Field::Step(number)) => {
-                let numbers =
-                    Self::draft(&cx.read()).map_or_default(|d| Number::of(&d.item.operation));
+                let numbers = Self::draft(&cx.read())
+                    .map_or_default(|draft| self.shown_numbers(&cx.read(), &draft.item));
                 if let Some(at) = numbers.iter().position(|n| *n == number) {
                     self.target_number(cx, numbers[next(at, numbers.len())]);
                 }

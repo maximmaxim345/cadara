@@ -86,13 +86,14 @@ pub mod touch_hover;
 mod touch_tip;
 pub mod tree_row;
 pub mod two_finger_tap;
+mod unfold;
 pub mod value_box;
 
 pub use button::{
-    alert_pill_button, button, colored_segment_button, glyph_button, glyph_reach, icon_button,
-    icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button, link_button,
-    menu_button, passive_pill, pill_button, pill_menu_button, quiet_pill_button, row_icon_button,
-    segment_button, steady_pill_button, Button, GlyphButton, ICON_PILL_WIDTH,
+    alert_pill_button, button, colored_segment_button, fold_line, glyph_button, glyph_reach,
+    icon_button, icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button,
+    link_button, menu_button, passive_pill, pill_button, pill_menu_button, quiet_pill_button,
+    row_icon_button, segment_button, steady_pill_button, Button, GlyphButton, ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
@@ -185,4 +186,5 @@ pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
 pub use two_finger_tap::two_finger_tap;
+pub use unfold::show_unfolded;
 pub use value_box::{ValueBox, VALUE_BOX_HEIGHT, VALUE_BOX_WIDTH};

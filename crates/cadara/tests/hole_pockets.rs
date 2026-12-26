@@ -213,6 +213,7 @@ fn greyed_rows_say_what_they_are_for() {
     let mut part = plate_with_hole(40.0, 25.0);
     part.msg("hsize:m3nut");
     assert!(part.ui_text("Fit, for metric screws").is_some());
+    part.msg("moreoptions");
     assert!(part
         .ui_text("Bottom, always flat for a hexagon or D")
         .is_some());

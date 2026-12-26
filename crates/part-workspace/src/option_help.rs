@@ -393,6 +393,7 @@ pub fn explained<'a>(
         .greyed("Hexagon", "It needs a flat face")
         .greyed("D shaft", "It needs a flat face")
         .greyed("Gap", "Only Subtract leaves a gap")
+        .greyed(crate::more_options::OPEN, crate::more_options::HELD)
         .greyed("Add another radius", "Pick edges for the first radius")
         .into()
 }

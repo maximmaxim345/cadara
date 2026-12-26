@@ -621,7 +621,8 @@ options (`toface` then picks its End face), `msg flip` presses its Flip,
 `msg field:references` its edges and `msg field:endface` the face it drills
 to. `msg hsize:<m5|m3x5.7|4mm|m3nut|5x4.5mm|...|custom>` picks its Size, `msg hsize:list`
 opens or closes the list of sizes, `msg hsizes:<screw|insert|wood|nut>` presses
-one of its tabs, and `msg hfit:<close|normal|loose|tap>` sets its
+one of its tabs, `msg moreoptions` presses the More options line of the
+Hole, Sweep and Coil dialogs, and `msg hfit:<close|normal|loose|tap>` sets its
 Fit, `msg hthread:<on|off>` its Threaded and `msg hprint` presses its
 Make printable. `dump` logs the first two
 (`debug dump size: M5 Normal`, `M3 x 5.7 Normal`, `M3 nut`,
@@ -1171,7 +1172,8 @@ grab=Some((740.0, 402.0))`).
 `msg jlimit:<minimum_angle|maximum_angle|minimum_offset|maximum_offset>`
 turns a limit of the motion on at the current value or off, and
 `msg value:maximum_angle=<deg>` (or `minimum_offset=<mm>`, ...) types into
-a limit that is on. A Planar joint also takes `value:x_offset=<mm>` and
+a limit that is on. `msg limits` presses the Limits line they stand under.
+A Planar joint also takes `value:x_offset=<mm>` and
 `jlimit:minimum_x_offset`, named after the two axes across its own, a Ball
 joint `value:tilt=<deg>`, `value:direction=<deg>` and `jlimit:maximum_tilt`.
 `msg editjoint:<n>` opens the n-th joint, `msg hoverjoint:<n>` hovers its

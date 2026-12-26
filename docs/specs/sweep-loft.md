@@ -18,28 +18,32 @@ The Sweep dialog starts with Profile, `Sketch` or `Round` (segment buttons,
 `Sketch` for a new sweep). With `Sketch` it then reads, top to bottom, like
 Fusion's:
 
-1. Type: `Path` or `Path + guide rail` (segment buttons, `Path` for a new
-   sweep).
-2. Profiles, Path and `Chain selection`, as before.
-3. Extent: `Whole path`, `Distance` or `Percent`, with the number below it and
+1. Profiles and Path.
+2. Extent: `Whole path`, `Distance` or `Percent`, with the number below it and
    `Flip` beside the number (Extent below).
-4. With `Path + guide rail`: a Guide rail field. It picks sketch curves like
+3. Operation.
+
+The line `More options` under them (`steps.md`) holds the rest:
+
+4. Type: `Path` or `Path + guide rail` (segment buttons, `Path` for a new
+   sweep).
+5. With `Path + guide rail`: a Guide rail field. It picks sketch curves like
    Path does and follows the same `Chain selection` checkbox: checked, a
    click picks a tangent chain, unchecked, single curves. The walk joins the
    rail's curves end to end like the path's. The rail may lie in the path's
    sketch or in another one.
-5. With `Path`: Orientation, `Perpendicular` (the profile turns with the
+6. With `Path + guide rail`: Profile scaling, `None` (the rail only turns
+   the profile about the path) or `Scale` (the profile also grows or shrinks
+   so it keeps touching the rail).
+7. With `Path`: Orientation, `Perpendicular` (the profile turns with the
    path, as every sweep did so far) or `Parallel` (the profile keeps the
    orientation it was drawn in and only moves along the path, like
    Fusion's Parallel).
-6. With `Path`: Taper angle and, while Perpendicular, Twist angle, both
+8. With `Path`: Taper angle and, while Perpendicular, Twist angle, both
    numbers in degrees with labels and units, typed like any step number
-   (expressions and parameters included). The first number of the dialog
-   takes typing as soon as it opens.
-7. With `Path + guide rail`: Profile scaling, `None` (the rail only turns
-   the profile about the path) or `Scale` (the profile also grows or shrinks
-   so it keeps touching the rail).
-8. Operation, as before.
+   (expressions and parameters included). The first number in sight takes
+   typing.
+9. `Chain selection`, for the path and the rail.
 
 - Twist turns the profile about the path from its start to the path's far
   end by the angle, counter-clockwise when looking back along the path at

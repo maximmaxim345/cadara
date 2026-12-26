@@ -34,6 +34,7 @@ fn a_hole_without_a_bottom_shows_no_bottom_as_chosen() {
     let mut part = WorkspaceHarness::part();
     plate(&mut part);
     part.msg("add:hole");
+    part.msg("moreoptions");
     part.click_world([10.0, 5.0, 10.0]);
     let bottom = |part: &mut WorkspaceHarness| choices(part, &["Flat", "Pointed"]);
     let shown = |flat, pointed, greyed| {

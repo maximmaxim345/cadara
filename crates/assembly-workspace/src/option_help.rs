@@ -34,8 +34,4 @@ pub const JOINT: &[OptionHelp] = &[
             .frame(drawings::JOINT_BALL),
         ],
     ),
-    OptionHelp::new(
-        "Limits",
-        "How far the joint can go. Without a limit it moves freely.",
-    ),
 ];

@@ -354,6 +354,8 @@ impl AssemblyWorkspace {
         let Some(bound) = number.limit(&mut limits) else {
             return;
         };
+        // Unchecking the last one folds no row away.
+        cx.shared.limits_open = true;
         self.numbers.retain(|n, _| {
             *n != number.limited() && (!LIMITS.contains(n) || n.limited() != number.limited())
         });

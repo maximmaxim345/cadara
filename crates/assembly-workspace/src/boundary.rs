@@ -118,6 +118,8 @@ pub enum Message {
     FoldLookUp(LookUp),
     OpenLookUp(LookUp),
     DismissJointIntro,
+    /// Shows the limits of the Joint dialog or folds them away.
+    ToggleLimits,
     /// Enter outside text fields: inserts the picked document, else accepts the dialog.
     Confirm,
     /// Esc in one of the workspace's text fields.
@@ -479,6 +481,7 @@ impl AssemblyWorkspace {
             | Message::OpenLookUp(_)
             // The user's hint state in the library, not the project.
             | Message::DismissJointIntro
+            | Message::ToggleLimits
             // Enter refuses itself where it would accept something.
             | Message::Confirm
             | Message::Escape
@@ -580,6 +583,12 @@ impl AssemblyWorkspace {
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
+            Message::ToggleLimits => {
+                cx.shared.limits_open = !cx.shared.limits_open;
+                if cx.shared.limits_open {
+                    return icara::show_unfolded(crate::dialogs::LIMITS_OPEN);
+                }
+            }
             Message::Confirm => self.confirm(cx),
             Message::Escape => _ = self.escape_key(cx),
             Message::Select => {

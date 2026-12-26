@@ -321,6 +321,7 @@ fn up_and_down_step_through_the_slicers_of_print_and_never_ask_for_another() {
 #[test]
 fn space_checks_and_unchecks_a_limit_and_keeps_the_ring() {
     let mut slider = joint("slider");
+    slider.msg("limits");
     let mut before = Vec::new();
     while slider.ui_ring().as_deref() != Some("Minimum offset") {
         assert!(before.len() < 30, "Tab never reaches the limit: {before:?}");

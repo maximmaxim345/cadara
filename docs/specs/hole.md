@@ -52,7 +52,9 @@ frames (sketch.md).
    hole, the hole is placed at the center and stays there, reading "1 point
    on a face". Selected sketch circles or arcs place a hole at each of
    their centers (`Preselection`).
-3. A hole on a face shows a From edges field under Centers, reading
+3. A hole on a face has a From edges field under More options (`steps.md`),
+   and its dialog says "Set the size. More options places it from edges."
+   while that is closed. The field reads
    "Optional, pick straight edges" while empty. It takes up to
    two straight edges, picked in the view, and each adds a number, "From
    edge 1" and "From edge 2": the distance from the edge to the hole
@@ -64,8 +66,7 @@ frames (sketch.md).
    hole is. A new click elsewhere on the same face keeps the references at
    the distances the new point has. A click that takes a round edge drops
    them, also on the same face, and so does a click on another face. A
-   sketch point as the center takes the field away, and its place stays
-   free so Type and the rows below keep theirs. A distance typed as an
+   sketch point as the center takes the field away. A distance typed as an
    expression stays with its edge: when edge 1 is removed, edge 2's
    expression moves to "From edge 1", and the expression of a removed or
    replaced edge is dropped. Distances are above
@@ -113,19 +114,21 @@ frames (sketch.md).
    every body in the drilling direction and greys the Bottom row, Depth
    reading "Through all" and Tip angle "No tip", so the rows below keep
    their place.
-6. Bottom: Flat or Pointed, for Distance. For To face and All both are
-   greyed and neither shows as pressed. A new hole starts Pointed with a tip
+6. Bottom, under More options: Flat or Pointed, for Distance. For To face and
+   All both are greyed and neither shows as pressed. A new hole starts Pointed with a tip
    of 118 degrees, like Fusion's default drill point. Pointed adds
    "Tip angle", typed, and Flat ends the hole on a flat floor. Switching
    Type, Extent or Bottom away and back keeps what the draft held
    (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
-   Flip drills the other way, along the face normal (`Hole::drill`).
+   Flip, under Direction in More options, drills the other way, along the
+   face normal (`Hole::drill`).
 8. Size, between Type and Diameter, sizes the hole for something bought. The
-   rows run Type, Size, Fit, Threaded, Diameter, Extent, Bottom and the other
-   numbers, with Threaded beside Fit on an upright phone, so it shows Size and
-   Diameter without scrolling, held sideways the upper half of Size. A hexagon
-   has Across flats in the place of Diameter. The
+   rows run Type, Size, Fit, Threaded, Diameter, Extent, Depth, the numbers of
+   the counterbore or countersink and More options, with Threaded beside Fit on
+   an upright phone, so it shows Size and Diameter without scrolling, held
+   sideways the upper half of Size. A hexagon has Across flats in the place of
+   Diameter. The
    list of Size opens under the field at the size the hole has, with Custom
    first and then the sizes of one group, each with the diameter it gives.
    The tabs over the

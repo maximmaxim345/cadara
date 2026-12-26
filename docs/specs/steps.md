@@ -172,11 +172,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   is, greyed. Leaving the field like that shows the line.
 - A pick field of a step dialog never gets shorter while the dialog shows
   the step, so the rows below it stay when a short name replaces one that
-  took two lines, and a Hole keeps the place of its From edges field when a
-  sketch point takes it away (`icara::held_height_top`). A pick still moves
-  the rows below it down by what it adds: the second line of a long name,
-  the From edges field a Hole on a sketch point gets with a flat face, or the
-  "From edge 1" of the first edge picked into them.
+  took two lines (`icara::held_height_top`). A pick still moves
+  the rows below it down by what it adds: the second line of a long name or
+  the "From edge 1" of the first edge picked for a Hole.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.
@@ -208,9 +206,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   preview follows, Accept keeps the expression, and a change that makes no
   refused text valid applies nothing.
 - An Extrude or Hole with All keeps a greyed Depth row reading "Through
-  all" (a Hole its Bottom rows too), an Extrude with To next one reading "To
-  next", a Hole with To face its End face field in
-  the Depth row and its Bottom rows greyed, so pressing an Extent button moves
+  all" (a Hole its Bottom rows under More options too), an Extrude with To next
+  one reading "To next", a Hole with To face its End face field in the Depth
+  row and its Bottom rows greyed, so pressing an Extent button moves
   neither it nor the rows below. Leaving To face picks into the field the
   dialog opens with.
 - The tip of a greyed dialog number opens right of its row, so it covers
@@ -393,6 +391,34 @@ workspace, and one line, `icara::option_help(rows, HELP)`, gives them to the
 rows of a dialog, found by their labels. `crates/cadara/tests/option_help.rs`
 opens the step dialogs and the Joint dialog and fails for an option that has
 neither a card nor a place on its list of plain labels.
+
+## More options
+
+The Hole, Sweep and Coil dialogs show the rows everybody needs first and fold
+the others under one line, the last one above the footer. Closed, it names
+what is inside, like "More options: edges, bottom, direction".
+
+| Dialog | Under More options |
+|---|---|
+| Hole | From edges with its numbers, Bottom, Tip angle, Direction with Flip |
+| Sweep of a sketched profile | Type with Guide rail and Profile scaling, Orientation, Taper angle, Twist angle, Chain selection |
+| Coil | Size by, Height, Direction with Flip |
+
+- Only a press opens it, and since its rows are the last ones, nothing but the
+  footer moves. Where they don't fit, as on a phone, the inputs scroll until the
+  rows show, at most until the line is at the top. It then stays open for every step of that kind until the app
+  closes, and another press closes it.
+- An option that differs from what a new step starts with is never hidden: a
+  step edited with one opens with the rows in sight, and a pick or a drag in
+  the view that changes one opens them. An expression and a text the number
+  doesn't take count as changed too. An error or a warning that names one of
+  them, like "Press Flip to drill the other way", also opens them, so a message
+  never asks for a row out of sight. The line is then greyed and says "Stays
+  open while one of these is changed or needs a look". Changed back or fixed,
+  the rows stay until the dialog closes, so none leaves on its own.
+- Closing the line ends picking into From edges.
+- Digits and Tab go only to the numbers in sight.
+- In the Joint dialog the same line folds the limits (`assembly.md` section 9).
 
 ## Why a step fails
 

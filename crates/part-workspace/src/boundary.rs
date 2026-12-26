@@ -170,6 +170,8 @@ pub enum Message {
     Draft(params::DraftMessage),
     /// Opens or closes the list of the Hole or Thread dialog's Size field.
     ToggleSizeList,
+    /// Shows the rows under the More options line of the open step dialog or folds them away.
+    ToggleMoreOptions,
     Loft(crate::loft_sections::LoftMessage),
     /// Lists the sizes of one group in the open list of the Size field.
     ListSizes(modeling_module::operation::hole_size::HoleStandard),
@@ -391,6 +393,7 @@ impl PartWorkspace {
                 return self.pick_reference_image(cx);
             }
             Message::ToggleSizeList => return self.toggle_size_list(cx),
+            Message::ToggleMoreOptions => return self.toggle_more_options(cx),
             Message::Draft(DraftMessage::AddStep(StepKind::Import)) => {
                 cx.request(workspace::Request::ImportFile { data: cx.data });
             }

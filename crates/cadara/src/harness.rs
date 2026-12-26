@@ -1311,6 +1311,36 @@ impl WorkspaceHarness {
         read.0
     }
 
+    /// Where the inputs of the open dialog or sheet show, and how far they are scrolled down.
+    pub fn ui_inputs(&mut self) -> Option<(iced::Rectangle, f32)> {
+        struct Find(Option<(iced::Rectangle, f32)>);
+        impl iced::advanced::widget::Operation for Find {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _content_bounds: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                let inputs = [icara::DIALOG_INPUTS, icara::SHEET_INPUTS.into()];
+                if id.is_some_and(|id| inputs.contains(id)) {
+                    self.0 = Some((bounds, translation.y));
+                }
+            }
+        }
+        let mut find = Find(None);
+        self.operate(&mut find);
+        find.0
+    }
+
     fn find_fields(&mut self, id: Option<iced::widget::Id>) -> Vec<iced::Rectangle> {
         let mut find = FindFields {
             id,
