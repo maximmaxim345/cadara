@@ -284,6 +284,7 @@ fn a_press_held_on_an_arrow_of_a_placed_part_drags_it_and_opens_no_pick_list() {
 fn exported(harness: &mut WorkspaceHarness) -> Option<usize> {
     let file = std::env::temp_dir().join(format!("cadara-inside-{}.step", Uuid::new_v4()));
     harness.msg(&format!("export:step:{}", file.display()));
+    harness.finish_export();
     let text = std::fs::read_to_string(&file).ok()?;
     std::fs::remove_file(&file).expect("the export was written");
     Some(text.matches("MANIFOLD_SOLID_BREP(").count())
@@ -379,12 +380,14 @@ fn a_hidden_inner_part_takes_part_in_no_interference() {
     let overlaps = |table: &mut WorkspaceHarness| {
         table.msg("interference");
         for _ in 0..500 {
-            table.wait(10);
+            // Any message runs a frame, which takes over what the check found.
+            table.msg("fit");
             if line(table, "interference").is_some_and(|l| !l.contains("running=true")) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        table.msg("fit");
         let found = line(table, "interference").expect("the panel is open");
         table.msg("interference");
         found

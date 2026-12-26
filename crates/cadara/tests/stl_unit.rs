@@ -19,6 +19,7 @@ fn the_dialog_says_millimeters_only_while_stl_is_chosen_whatever_unit_the_part_s
 
     let note = "STL has no unit. The numbers are millimeters.";
     for (format, shown) in [("STEP", false), ("STL", true), ("3MF", false)] {
+        part.msg("exportformats");
         let button = part.ui_text(format).expect("the dialog offers the format");
         part.ui_click(button.center());
         assert_eq!(part.ui_text(note).is_some(), shown, "{format}");

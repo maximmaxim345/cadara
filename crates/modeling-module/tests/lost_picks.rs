@@ -1240,7 +1240,12 @@ fn two_picks_of_the_halves_of_an_edge_drawn_whole_again_lose_nothing() {
     let corners = [
         PLATE[0], NOTCH[0], NOTCH[1], NOTCH[2], NOTCH[3], PLATE[1], PLATE[2], PLATE[3],
     ];
-    let pd = prism(Plane::XY, &corners, HIGH);
+    let mut pd = prism(Plane::XY, &corners, HIGH);
+    // Redrawing most of the outline at once would lose the picked region.
+    pd.apply(ModelingTransaction::Edit {
+        step_id: id(EXTRUDE),
+        change: ModelingChange::Extrude(ExtrudeChange::SetRegions(RegionSelection::All)),
+    });
     let mut changes: Vec<SketchChange> = (1..5)
         .map(|corner| SketchChange::DeletePoint {
             id: id(CORNERS + corner),
