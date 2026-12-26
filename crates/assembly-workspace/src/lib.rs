@@ -33,6 +33,7 @@ mod pattern_handles;
 mod patterns;
 mod picker;
 mod placed;
+mod placing;
 mod positions;
 mod slide;
 mod suggestions;
@@ -147,6 +148,8 @@ pub struct AssemblyWorkspace {
     selected_joint: Option<Uuid>,
     /// The part Insert placed last, until something else is selected or a dialog opens.
     inserted: Option<Uuid>,
+    /// The part Insert placed last, while its place waits for the models that decide it.
+    placing: Option<placing::Placing>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
     /// The draft Cancel closed last, which Undo opens again.
@@ -230,6 +233,7 @@ impl AssemblyWorkspace {
             hovered_joint: None,
             selected_joint: None,
             inserted: None,
+            placing: None,
             restore_pending: true,
             cancelled: None,
             reopened: None,

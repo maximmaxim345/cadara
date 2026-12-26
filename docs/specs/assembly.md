@@ -70,7 +70,10 @@ under the Parts panel's rows):
    document is placed whole, with all its bodies.
 4. Placing from the dialog: the part appears so its bounding box sits at the
    origin for the first insert, or right next to the existing parts (+X side,
-   10 mm gap) for later ones, so parts never start inside each other.
+   10 mm gap) for later ones, so parts never start inside each other. A part
+   whose model still builds takes that place once it is built, also after
+   `Accept` and still as one undo step. It stays where it is once the user
+   moved it, typed a position, joined it or changed anything else.
 5. `From file…` under the list imports a STEP or STL file and places it in one step
    (`attachments-and-step-import.md`, Part 3).
 
