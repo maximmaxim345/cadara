@@ -165,6 +165,19 @@ Mouse:
   `Suppress` "Leaves it out without deleting it".
 - Right-click row: select it alone (if not already in the selection) and open
   the context menu.
+- A step or folder row and a row of the Parts panel show a small grey `⋮`
+  while the mouse is on them. A click on it opens the menu of a right click on
+  that row, below the button. The press itself is no click on the row and
+  starts no drag, and the menu selects the row as a right click does, because
+  its actions work on the selected rows.
+  - It stands at the end of the name, left of the error or warning sign and of
+    the eye or a folder's count, which all stay where they are. It takes no
+    room while the mouse is elsewhere. A long name ends before it as long as
+    it shows, and nothing in the row moves.
+  - A row shows none while its name is typed, while a dialog keeps it from
+    opening a menu and while a click on it picks it for a field.
+  - Tab doesn't stop at it, as Space opens the menu of the row with the ring.
+    A finger gets no button, it has the long press.
 - Press on a row and move more than 4 px vertically: start a reorder drag (see
   below). Less than 4 px is a click.
 - Press on the grip `⠿` or the arrow and drag: move the cursor. It snaps to the
@@ -513,8 +526,8 @@ Rules:
   (`icara::row_tooltip`). Where the window has no room there, as on a phone,
   it opens above its row.
 - Context menu: `Rename` (F2), `Material and color…`, `Show`/`Hide` (H), `Isolate`,
-  `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click or a long press also selects the row, so F2 and H
-  act on it. `Material and color…` opens the Material dialog (`materials.md` section
+  `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click, a click on the row's `⋮` or a long press also
+  selects the row, so F2 and H act on it. `Material and color…` opens the Material dialog (`materials.md` section
   1) for the parts picked with this one, or for this one alone when it is
   not among the picked ones. It is greyed while a step or sketch is open.
   `Isolate` hides every other part and shows this one, kept like the eye.

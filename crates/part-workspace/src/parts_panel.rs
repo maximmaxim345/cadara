@@ -369,6 +369,7 @@ impl PartWorkspace {
                     let part = part.clone();
                     move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)
                 })
+                .menu_button()
                 .on_key({
                     let part = part.clone();
                     move |key| part_key(&part, key)
