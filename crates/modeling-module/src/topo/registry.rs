@@ -1023,8 +1023,8 @@ impl NameRegistry {
         let named = by_name.get(&name.without_order()).into_iter().flatten();
         let named = named.map(|&index| &self.entries[index]);
         let named: Vec<_> = named.filter(|(_, live)| !live.is_empty()).collect();
-        let before = named.iter().filter(|(other, _)| other < name);
-        let after = named.iter().filter(|(other, _)| other > name);
+        let before = named.iter().filter(|(other, _)| **other < *name);
+        let after = named.iter().filter(|(other, _)| **other > *name);
         [
             before.max_by(|(a, _), (b, _)| a.cmp(b)),
             after.min_by(|(a, _), (b, _)| a.cmp(b)),
@@ -1128,7 +1128,7 @@ impl NameRegistry {
     pub fn pieces_of(&self, name: &TopoName) -> Vec<&LiveSubshape> {
         let mut pieces = self.resolve_or_twins(name);
         let split = self.entries.iter().filter(|(piece, _)| {
-            piece.before_split().is_some() && piece != name && piece.is_piece_of(name)
+            piece.before_split().is_some() && **piece != *name && piece.is_piece_of(name)
         });
         for piece in split.flat_map(|(_, live)| live) {
             if pieces.iter().all(|p| !p.shape.is_same(&piece.shape)) {

@@ -270,7 +270,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
 }
 
 /// A field for one line of text as wide as its dialog, with its label above it. Esc sends `on_escape` before it lets go of the focus.
-pub fn text_field<'a, Message: Clone + 'a>(
+pub fn wide_text_field<'a, Message: Clone + 'a>(
     label: &'a str,
     id: impl Into<iced::widget::Id>,
     value: &'a str,
