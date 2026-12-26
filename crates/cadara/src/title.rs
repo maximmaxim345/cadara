@@ -1,10 +1,11 @@
 //! The document title box above the Design panel and its menu.
 
 use crate::explorer::{Item, DOC_TITLE_ID};
-use crate::history_mode::HistoryMessage;
+use crate::history_mode::{words as past, HistoryMessage};
 use crate::step_import::Place;
 use crate::sync_status::SyncStatus;
 use crate::tabs::{inline_in, ShellMenu, Tab};
+use crate::toolbar::words as tools;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
 use iced::keyboard::{key::Named, Key};
@@ -393,8 +394,8 @@ impl App {
                 })
             };
             [
-                entry("Export", history.export, history.export_tip),
-                entry("3D print", history.print, history.print_tip),
+                entry(tools::toolbar_export(), history.export, history.export_tip),
+                entry(tools::toolbar_print(), history.print, history.print_tip),
             ]
         });
         let writes = |item: icara::MenuItem<Message>| match self.read_only() {
@@ -412,8 +413,8 @@ impl App {
                 menu_item(shown.leave_label(), None).detail("Close the review first")
             }
             (Some(shown), _) => history_item(shown.leave_label(), HistoryMessage::Close),
-            (None, None) => history_item("History", HistoryMessage::Open),
-            (None, Some(reason)) => menu_item("History", None).detail(reason),
+            (None, None) => history_item(past::history_open(), HistoryMessage::Open),
+            (None, Some(reason)) => menu_item(past::history_open(), None).detail(reason),
         };
         let inline_entries = inline
             .then(|| {

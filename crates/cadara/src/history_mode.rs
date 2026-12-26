@@ -10,6 +10,8 @@ mod follow;
 mod review;
 mod timeline;
 
+texts::area!(pub(crate) words, "history");
+
 #[cfg(debug_driver)]
 use crate::branch_dialog::DialogMessage;
 use crate::layout::{Page, SizeClass};
@@ -38,12 +40,6 @@ use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Which per user state an earlier point shows, open point 7 of the spec.
 const USER_STATE: UserStateAt = UserStateAt::Present;
-/// Why History stays closed while a sketch is open, open point 17 of the spec.
-const SKETCH_OPEN: &str = "Finish the sketch first";
-/// Why History stays closed while the tab edits a part in place: the tab is the assembly's.
-const IN_PLACE: &str = "Go back to the assembly first";
-/// What a tab says whose review closed as the project left the branch it showed.
-const REVIEW_CLOSED: &str = "The review closed, since the project switched to another branch.";
 /// Inner padding of the timeline.
 const PAD: f32 = 12.0;
 /// Height of the timeline's top row.
@@ -58,8 +54,6 @@ const WORDS_LEAST: f32 = 160.0;
 const STEP_GAP: f32 = 6.0;
 /// Most width the button that leaves History takes.
 const LEAVE: f32 = 126.0;
-/// The labels of the button that leaves History, at an earlier point and at `Present`.
-const LEAVE_LABELS: [&str; 2] = ["Back to present", "Close History"];
 /// Width the tag takes beside the view cube at least, else it goes below it.
 const TAG_ROOM: f32 = 160.0;
 
@@ -273,9 +267,9 @@ impl HistoryMode {
     /// What a separate `Present` holds beyond the newest mark.
     fn later_changes(&self) -> &'static str {
         if self.points[self.present()].others_changed {
-            "Includes later changes of other documents"
+            words::history_others()
         } else {
-            "Includes later changes without a mark here"
+            words::history_unmarked()
         }
     }
 
@@ -398,11 +392,12 @@ impl HistoryMode {
     /// The label of `point`'s time, like "17 Dec, 10:38" or "Present".
     fn when(&self, point: usize) -> String {
         if point == present_of(&self.rows[self.points[point].row]) {
-            return "Present".into();
+            return words::history_present().into();
         }
-        self.points[point]
-            .time
-            .map_or_else(|| "Present".into(), |time| Local::of(time).label())
+        self.points[point].time.map_or_else(
+            || words::history_present().into(),
+            |time| Local::of(time).label(),
+        )
     }
 
     /// Whether the view shows or waits for another state than the project's present.
@@ -415,7 +410,11 @@ impl HistoryMode {
 
     /// What leaving History is called: at `Present` it leads nowhere back.
     pub fn leave_label(&self) -> &'static str {
-        LEAVE_LABELS[usize::from(!self.in_past())]
+        if self.in_past() {
+            words::history_back()
+        } else {
+            words::history_close()
+        }
     }
 
     /// The tag naming the point on screen, then the selected one while its model is not.
@@ -432,17 +431,17 @@ impl HistoryMode {
             }
         };
         if self.absent() {
-            return format!("Read only · {}", when(self.selected));
+            return words::history_read_only(when(self.selected));
         }
-        let shown = format!("Read only · {}", when(self.follow.on_screen));
+        let shown = words::history_read_only(when(self.follow.on_screen));
         if self.follow.on_screen == self.selected {
             return shown;
         }
         let selected = when(self.selected);
         if matches!(self.follow.landing, Landing::Missing(_)) {
-            format!("{shown} · {selected} did not build")
+            words::history_failed(shown, selected)
         } else {
-            format!("{shown} · Building {selected}")
+            words::history_building(shown, selected)
         }
     }
 
@@ -490,7 +489,9 @@ impl<'a> Names<'a> {
     }
 
     fn branch_name(&self, branch: BranchId) -> &str {
-        self.list.name(branch).unwrap_or("a deleted branch")
+        self.list
+            .name(branch)
+            .unwrap_or_else(|| words::history_deleted())
     }
 
     /// What `call` gives for the workspace of `data`, which `view` holds, shown in that view.
@@ -628,8 +629,8 @@ impl<'a> Names<'a> {
             .and_then(|last| self.point(entries, *last, row))
             .map_or_else(
                 || Words {
-                    label: "No changes".into(),
-                    short: "No changes".into(),
+                    label: words::history_empty().into(),
+                    short: words::history_empty().into(),
                 },
                 |last| last.words,
             );
@@ -1128,9 +1129,13 @@ fn line_width(page: Page) -> f32 {
 fn step_button(history: &HistoryMode, next: bool) -> iced::Element<'_, Message> {
     let (glyph, tip, enabled) = if next {
         let enabled = history.selected != history.present();
-        (icara::Icon::Forward, "Next change", enabled)
+        (icara::Icon::Forward, words::history_next(), enabled)
     } else {
-        (icara::Icon::Back, "Previous change", history.place() > 0)
+        (
+            icara::Icon::Back,
+            words::history_previous(),
+            history.place() > 0,
+        )
     };
     let step = Message::History(HistoryMessage::Step(next));
     icara::tooltip(
@@ -1139,10 +1144,7 @@ fn step_button(history: &HistoryMode, next: bool) -> iced::Element<'_, Message> 
     )
 }
 
-/// What History is for, below the newest change while the view shows the present.
-const SEE: &str = "See how the design looked before.";
-const SEE_AND_LEAVE: &str = "See how the design looked before. To change it, close History.";
-/// Width [`SEE_AND_LEAVE`] takes.
+/// Room for the longer hint under the latest change.
 const PURPOSE: f32 = 380.0;
 
 /// The button that leaves History.
@@ -1150,7 +1152,7 @@ fn leave_button(history: &HistoryMode) -> icara::Button<'_, Message> {
     // As wide at `Present`, so the arrows beside it stay under the pointer.
     icara::steady_pill_button(
         history.leave_label(),
-        &LEAVE_LABELS,
+        &[words::history_back(), words::history_close()],
         Some(Message::History(HistoryMessage::Close)),
     )
 }
@@ -1173,14 +1175,14 @@ impl App {
     /// Why the title menu's `History` takes no press, `None` while it does.
     pub(crate) fn history_blocked(&self) -> Option<&'static str> {
         if self.tab()?.host.is_some() {
-            return Some(IN_PLACE);
+            return Some(words::history_in_place());
         }
         let (workspace, show) = self.shown_workspace()?;
         workspace
             .history(show)
             .finish
             .is_some()
-            .then_some(SKETCH_OPEN)
+            .then(words::history_sketch)
     }
 
     /// The date and time an export from the tab on screen adds to its file name.
@@ -1436,12 +1438,12 @@ impl App {
             .state
             .with_plugin_state_mut(ModelingViewportState::release_pointer);
         if let Some(review) = &history.review {
-            let more = if review.merges() {
-                " Nothing was merged."
+            let notice = if review.merges() {
+                words::history_merge_closed()
             } else {
-                ""
+                words::history_review_closed()
             };
-            tab.notice = Some(format!("{REVIEW_CLOSED}{more}"));
+            tab.notice = Some(notice.to_owned());
         }
         if let Some(present) = history.present.take() {
             tab.document = present.document;
@@ -1843,10 +1845,9 @@ impl App {
                 // Collapsed there is no width for both, and the tag in the view says the time.
                 place.clear();
             }
-            place.push(format!(
-                "Change {} of {}",
+            place.push(words::history_position(
                 history.place() + 1,
-                history.changes()
+                history.changes(),
             ));
         } else if history.separate_present() && history.changes() > 0 {
             place.push(history.later_changes().into());
@@ -1874,7 +1875,12 @@ impl App {
         // The end of another branch is not what closing History leads to.
         let present = history.selected == history.present() && history.preview().is_none();
         let place = if whole && !sideways(page) && present {
-            place[0] = if room < PURPOSE { SEE } else { SEE_AND_LEAVE }.into();
+            place[0] = if room < PURPOSE {
+                words::history_hint()
+            } else {
+                words::history_hint_wide()
+            }
+            .into();
             place.join(" ")
         } else {
             place.join(" · ")
