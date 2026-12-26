@@ -128,7 +128,7 @@ fn a_known_user_id_is_let_in_only_once_the_host_said_who_it_is() {
     both.shell.settle_requests_for(LONG);
     both.shell.double_click_text("Admit Alex");
     assert!(both.shell.shows_text(again));
-    let warning = "Someone called Alex was in this project with the same user id";
+    let warning = "Someone named Alex was in this project with the same user ID";
     assert!(says(&both.shell, warning));
     assert_eq!(both.shell.file_banner(), None);
     // A second click right after the first one reads nothing.
@@ -485,8 +485,8 @@ fn a_window_that_lost_the_session_says_so_and_takes_it_back() {
     let banner = both.shell.file_banner().unwrap_or_default();
     assert!(banner.contains("Another window of CADara has"), "{banner}");
     both.shell.msg("invite");
-    assert!(says(&both.shell, "took this session over"));
-    both.shell.click_text("Take it back here");
+    assert!(says(&both.shell, "took over this session"));
+    both.shell.click_text("Move session here");
     both.until("the guest", |shell, _, _| {
         dumped(shell, "connected=true") == 1
     });
@@ -512,7 +512,7 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
         assert!(says(&both.shell, "The host chooses what you can edit."));
         both.shell.msg("boxtype:code:4K7P");
         both.shell.click_text("Request to join");
-        assert!(says(&both.shell, "A session code has 8 letters"));
+        assert!(says(&both.shell, "Session codes have 8 letters"));
         both.shell.msg(&format!("boxtype:code:{code}"));
         both.shell.msg("boxtype:name:Alex");
         both.shell.click_text("Request to join");
@@ -608,7 +608,7 @@ fn the_menus_of_a_project_and_a_document_open_its_session() {
     shell.click_text("CAD");
     shell.right_click_text("Workshop");
     shell.click_text("Session\u{2026}");
-    assert!(shell.shows_text("Session of Workshop"));
+    assert!(shell.shows_text("Session for Workshop"));
 }
 
 #[test]

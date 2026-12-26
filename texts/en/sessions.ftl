@@ -20,7 +20,7 @@ sessions-invite = Invite to { $project }
 # Sentence at the top of the box that starts a session. It has to say clearly what the user gives
 # away. To admit somebody is to let them into the session. A branch is another line of changes in
 # the project, a draft is a dialog that is open and not accepted yet.
-sessions-invite-explained = Everyone you admit receives the whole project, including every branch, past change and attached file. Ending their access can't take those back. Even viewers can keep a copy after the session ends. People in the session see your name and the drafts you have open.
+sessions-invite-explained = Everyone you admit receives the whole project, including every branch, past change and attachment. Ending their access can't take those back. Even viewers can keep a copy after the session ends. People in the session see your display name and your open drafts.
 
 # Label over the text field for the name other people in a session see.
 sessions-name = Your display name
@@ -36,7 +36,7 @@ sessions-starting = Starting…
 
 # Heading of the box about a running session.
 # $project: the name of the project, for example "Desk lamp".
-sessions-session = Session of { $project }
+sessions-session = Session for { $project }
 
 # Button beside the code of the session. It puts the code on the clipboard. Two short words.
 sessions-copy-code = Copy code
@@ -48,16 +48,17 @@ sessions-code-copied = Copied
 # short words.
 sessions-replace-code = Replace code
 
-# Notice in the box of the host. "Wrong tries" are people who typed wrong codes. "It" is the code.
-sessions-code-closed = This code was closed after many wrong tries. Replace it to let others join.
+# Notice in the box of the host, in the place of the code. An attempt is somebody who typed a wrong
+# code. "It" is the code.
+sessions-code-closed = This code was disabled after too many wrong attempts. Replace it to let others join.
 
 # Notice in the box of the host, in a browser that refused to copy.
-sessions-copy-refused = The browser did not let CADara copy the code. Type it off or read it out.
+sessions-copy-refused = Your browser blocked copying the code. Type it out or read it aloud.
 
 # Error in the box of the host. The app tries again by itself, and the session goes on once that
 # works.
 # $why: a sentence with the reason, for example "The disk is full."
-sessions-not-stored = The session could not be stored, retrying. It goes on once it is. { $why }
+sessions-not-stored = The session could not be saved. CADara is retrying, and the session will continue once saved. { $why }
 
 # Hint in the box of the host, in the place of the list of guests while it is empty.
 sessions-nobody = Nobody has joined yet.
@@ -70,17 +71,17 @@ sessions-end = End session
 
 # Notice in the box of the host: guests on the same local network can't find the session. The app
 # tries again by itself.
-sessions-network-unreachable = People on your local network can't find this session, retrying.
+sessions-network-unreachable = People on your local network can't find this session. Retrying.
 
 # Notice in the box of the host. The signaling service is a server in the internet through which the
 # devices of a session find each other. The app tries again by itself.
-sessions-service-unreachable = The signaling service can't be reached, retrying. Until it is, only people on your local network can join.
+sessions-service-unreachable = Can't reach the signaling service. Retrying. Until it responds, only people on your local network can join.
 
 # Notice in the box of the host: the signaling service is newer than this app.
 sessions-service-newer = Update CADara to reach people over the signaling service.
 
 # Notice in the box of the host: the signaling service is older than this app.
-sessions-service-older = The signaling service is older than this CADara and can't be used until it is updated.
+sessions-service-older = The signaling service is older than this version of CADara and can't be used until the service is updated.
 
 ## A guest in the list of the host
 
@@ -108,8 +109,8 @@ sessions-person-connected = connected
 sessions-person-away = not connected
 
 # State of a guest who is not there and has to be let in anew to come back. It stands after a comma,
-# as in "View only, has to ask again".
-sessions-person-asks-again = has to ask again
+# as in "View only, needs to ask again".
+sessions-person-asks-again = needs to ask again
 
 # Button below a guest. It shows the buttons for what the guest may do. Two short words.
 sessions-change-access = Change access
@@ -135,20 +136,21 @@ sessions-role-shared-branches = Edit shared branches
 # Sentence that explains "View only" to the host. To orbit is to turn the view around the model, and
 # to section is to cut the shown model open with a plane.
 # $name: the guest, for example "Robin".
-sessions-role-view-explained = { $name } can orbit, measure, section and export, and keep a local copy. Nothing they do changes the shared project.
+sessions-role-view-explained = { $name } can orbit, measure, section, export and keep a local copy. Nothing they do changes the shared project.
 
 # Sentence that explains "Edit own branch" to the host. It stands alone, and "also" adds to what a
 # guest with "View only" can do.
 # $name: the guest, for example "Robin".
-sessions-role-own-branch-explained = { $name } also gets a branch of their own to edit, which everyone in the session receives. Only someone who may edit another branch can merge it there.
+sessions-role-own-branch-explained = { $name } also gets their own branch to edit, which everyone in the session receives. Only someone who can edit another branch can merge their work into it.
 
 # Sentence that explains "Edit shared branches" to the host. Main is the name of the first branch of
 # every project and stays as it is.
 # $name: the guest, for example "Robin".
-sessions-role-shared-branches-explained = { $name } can edit and merge into every shared branch, Main included. Admitting guests and giving roles stays with you.
+sessions-role-shared-branches-explained = { $name } can edit and merge into every shared branch, including Main. Only you can admit guests and set their access.
 
-# Hint below the three buttons with the roles, in the box that asks the host to let somebody in.
-sessions-roles-all = All roles receive every branch, past change and attachment. Ending access can't take those back.
+# Hint below the three buttons for what a guest may do, in the box that asks the host to let somebody
+# in. Each button is an access level.
+sessions-roles-all = Every access level receives every branch, past change and attachment. Ending access can't take those back.
 
 ## What the user may do in the session of somebody else
 
@@ -164,10 +166,10 @@ sessions-access-view-unnamed = You can view { $project }. The host decides who c
 # Sentence for a guest with the role "Edit own branch". Main is the name of the first branch of every
 # project and stays as it is.
 # $branch: the name of the guest's branch, for example "Robin's changes".
-sessions-access-own-branch = You edit the branch { $branch }. Main changes only when someone who may edit it merges your work.
+sessions-access-own-branch = You can edit the branch { $branch }. Main changes only when someone who can edit it merges your work.
 
 # Sentence for a guest with the role "Edit own branch", where the name of the branch is not known.
-sessions-access-own-branch-unnamed = You edit the branch. Main changes only when someone who may edit it merges your work.
+sessions-access-own-branch-unnamed = You can edit your own branch. Main changes only when someone who can edit it merges your work.
 
 # Sentence for a guest with the role "Edit shared branches".
 # $project: the name of the project, for example "Desk lamp".
@@ -180,7 +182,7 @@ sessions-join = Join a session
 
 # Sentence at the top of the box in which the user joins. "Drafts" are dialogs that are open and not
 # accepted yet.
-sessions-join-explained = The host chooses what you can edit. Joining downloads a local copy with all branches, history and attachments. Everyone in the session sees your display name and the drafts you have open, and your changes keep your name in the project's history.
+sessions-join-explained = The host chooses what you can edit. Joining downloads a local copy with all branches, history and attachments. Everyone in the session sees your display name and your open drafts, and your name stays with your changes in the project's history.
 
 # Label over the text field for the code the host tells the user.
 sessions-code = Session code
@@ -234,19 +236,19 @@ sessions-receiving = Receiving { $project }
 # $all-files (number): how many attached files it has, for example 4.
 sessions-receiving-progress = Receiving { $project }: { $changes } of { $all-changes } changes, { $files } of { $all-files } files
 
-# Hint below "Receiving". "It" is the project.
-sessions-receiving-hint = The project opens once all of it is here.
+# Hint below "Receiving Desk lamp", while the project comes from the host.
+sessions-receiving-hint = The project will open once the download finishes.
 
 # Notice while the project comes from the host and the connection broke. The app tries again by
 # itself.
 # $host: the host, for example "Robin".
 # $project: the name of the project, for example "Desk lamp".
-sessions-receiving-lost = The connection to { $host } is lost. { $project } goes on arriving once { $host } is back.
+sessions-receiving-lost = Lost connection to { $host }. CADara will resume downloading { $project } once the connection returns.
 
 # Notice while the project comes from the host and the connection broke, where the name of the host is
 # not known. The app tries again by itself.
 # $project: the name of the project, for example "Desk lamp".
-sessions-receiving-lost-unnamed = The connection to the host is lost. { $project } goes on arriving once the host is back.
+sessions-receiving-lost-unnamed = Lost connection to the host. CADara will resume downloading { $project } once the connection returns.
 
 # Link below that notice. It opens the box for a code again.
 sessions-join-another = Join another session
@@ -275,32 +277,33 @@ sessions-disconnected-unnamed = You are not connected to the host. Your copy sta
 # Button that goes back into the session. One word.
 sessions-connect = Connect
 
-# Notice: the host is offline or closed the project.
+# Notice: the app of the host is closed or has no connection. The session goes on once it is back. A
+# host who only closed the project is still there.
 # $host: the host, for example "Robin".
-sessions-host-away = { $host } is not there now.
+sessions-host-away = { $host } isn't available right now.
 
-# Notice: the host is offline or closed the project, where the name of the host is not known.
-sessions-host-away-unnamed = the host is not there now.
+# Notice: the app of the host is closed or has no connection, where the name of the host is not known.
+sessions-host-away-unnamed = The host isn't available right now.
 
 # Sentence below a notice that says why the connection broke. "Your copy" is the one of the project.
-sessions-retries = CADara tries again by itself. Your copy stays on this device.
+sessions-retries = CADara will try again automatically. Your copy stays on this device.
 
 # Button that tries to connect at once and does not wait. A few short words.
 sessions-retry = Try again now
 
 # Sentence: the user has the app open twice, and the other window is in the session.
 # $host: the host, for example "Robin".
-sessions-other-window = Another window of CADara has the session with { $host } now.
+sessions-other-window = Another CADara window is currently in the session with { $host }.
 
 # Sentence: the user has the app open twice, and the other window is in the session. The name of the
 # host is not known.
-sessions-other-window-unnamed = Another window of CADara has the session with the host now.
+sessions-other-window-unnamed = Another CADara window is currently in the session with the host.
 
 # Sentence for a host who has the app open twice: the other window runs the session now.
-sessions-other-window-hosts = Another window of CADara took this session over, so guests are connected to that one.
+sessions-other-window-hosts = Another CADara window took over this session, so guests are connected there.
 
 # Button that moves the session from the other window into this one. A few short words.
-sessions-take-back = Take it back here
+sessions-take-back = Move session here
 
 # Sentence while the app looks for the host. Three dots at the end.
 # $host: the host, for example "Robin".
@@ -312,16 +315,16 @@ sessions-looking-for-host-unnamed = Looking for the host…
 ## Why the user is not in the session
 
 # Error: no server in the internet through which the devices find each other answers.
-sessions-no-service = The signaling service can't be reached. Check your internet connection, or the address in { sessions-connection }.
+sessions-no-service = Can't reach the signaling service. Check your internet connection or the address in { sessions-connection }.
 
 # Error: the two devices can't reach each other. A relay is a server that passes data on between
 # devices which can't connect directly.
 # $host: the host, for example "Robin".
-sessions-no-way-over-relay = No connection to { $host } works, also not over the relay. Check the relay address in { sessions-connection }.
+sessions-no-way-over-relay = Can't connect to { $host }, even through the relay. Check the relay address in { sessions-connection }.
 
 # Error: the two devices can't reach each other, and the name of the host is not known. A relay is a
 # server that passes data on between devices which can't connect directly.
-sessions-no-way-over-relay-unnamed = No connection to the host works, also not over the relay. Check the relay address in { sessions-connection }.
+sessions-no-way-over-relay-unnamed = Can't connect to the host, even through the relay. Check the relay address in { sessions-connection }.
 
 # Error: the two devices can't connect directly. A relay is a server that passes data on between
 # them.
@@ -334,19 +337,19 @@ sessions-no-way-unnamed = This network needs a relay to reach the host. Add a re
 
 # Error after the user typed something that can't be a code. Both sides write a code in two groups of
 # four, as in the example.
-sessions-no-code = A session code has 8 letters and digits, such as 4K7P WQ2M.
+sessions-no-code = Session codes have 8 letters and numbers, such as 4K7P WQ2M.
 
 # Error after the user typed a code.
-sessions-absent = Nobody hosts a session with this code now. Check the code, and ask the host whether the session is open.
+sessions-absent = No active session matches this code. Check the code and ask the host if the session is open.
 
 # Error after the user typed a code.
-sessions-wrong-code = This code is not right. Check it and try again.
+sessions-wrong-code = This code isn't right. Check it and try again.
 
 # Error after the user typed a code that the host replaced or that is too old.
 sessions-ended = This code is no longer valid. Ask the host for a new one.
 
 # Error after the user typed a code.
-sessions-busy = Too many people ask to join at once. Try again in a moment.
+sessions-busy = Too many people are trying to join at once. Try again in a moment.
 
 # Error: the host said no to the user's request.
 # $host: the host, for example "Robin".
@@ -364,36 +367,36 @@ sessions-removed = { $host } ended your access to this project.
 sessions-removed-unnamed = The host ended your access to this project.
 
 # Error: the user has the app open twice, and the other window went into the session.
-sessions-elsewhere = Another window of CADara has this session now.
+sessions-elsewhere = Another CADara window is now in this session.
 
 # Error: the connection broke while the user joined.
 # $host: the host, for example "Robin".
-sessions-broke = The connection to { $host } broke. Try again.
+sessions-broke = Lost connection to { $host }. Try again.
 
 # Error: the connection broke while the user joined. The name of the host is not known.
-sessions-broke-unnamed = The connection to the host broke. Try again.
+sessions-broke-unnamed = Lost connection to the host. Try again.
 
 # Error: the app of the host is newer than the one of the user.
 sessions-update = Update CADara to join this session.
 
 # Error: the app of the host is older than the one of the user.
 # $host: the host, for example "Robin".
-sessions-host-older = { $host }'s CADara is older than yours. { $host } needs to update before you can join.
+sessions-host-older = { $host } is using an older version of CADara. { $host } needs to update before you can join.
 
 # Error: the app of the host is older than the one of the user. The name of the host is not known.
-sessions-host-older-unnamed = The host's CADara is older than yours. The host needs to update before you can join.
+sessions-host-older-unnamed = The host is using an older version of CADara. The host needs to update before you can join.
 
 # Error with a guess after it: somebody on the same local network has a newer app, which may be the
 # host.
-# $why: the error before, one or two sentences, for example "This code is not right. Check it and
+# $why: the error before, one or two sentences, for example "This code isn't right. Check it and
 # try again."
-sessions-nearby-newer = { $why } A CADara on your local network is newer than this one. If it is the host's, update yours.
+sessions-nearby-newer = { $why } Someone on your local network is running a newer version of CADara. If that is the host, update CADara.
 
 # Error with a guess after it: somebody on the same local network has an older app, which may be the
 # host.
-# $why: the error before, one or two sentences, for example "This code is not right. Check it and
+# $why: the error before, one or two sentences, for example "This code isn't right. Check it and
 # try again."
-sessions-nearby-older = { $why } A CADara on your local network is older than this one. If it is the host's, the host needs to update.
+sessions-nearby-older = { $why } Someone on your local network is running an older version of CADara. If that is the host, they need to update.
 
 ## The box "Connection settings"
 
@@ -409,17 +412,17 @@ sessions-open-connection = { sessions-connection }…
 sessions-service = Signaling service
 
 # Hint below the address of the signaling service. "It" is the service.
-sessions-service-hint = Helps devices find each other. It sees session codes and network addresses, and passes no project data.
+sessions-service-hint = Helps devices find each other. It sees session codes and network addresses, but does not carry project data.
 
 # Label over the text field for the address of the relay, a server that passes data on between
 # devices which can't connect directly.
 sessions-relay = Relay address
 
 # Hint below the address of the relay. "It" is the relay.
-sessions-relay-hint = Only for networks that let no direct connection through. It passes all of the session's traffic, encrypted.
+sessions-relay-hint = Only needed on networks that block direct connections. All session traffic passes through it, encrypted.
 
 # Label over the text field for the user name the relay asks for.
-sessions-relay-user = Relay user
+sessions-relay-user = Relay username
 
 # Label over the text field for the password the relay asks for.
 sessions-relay-password = Relay password
@@ -431,17 +434,17 @@ sessions-find-nearby = Find people on the local network
 # Notice at the top of the box: the file with these settings is damaged, so the box shows the ones a
 # new app has.
 # $why: a sentence with the reason, for example "The file is damaged."
-sessions-connection-unread = Your saved connection settings could not be read, so these are the ones CADara starts with. { $why }
+sessions-connection-unread = Your saved connection settings could not be read, so the defaults are shown. { $why }
 
 # Button that keeps what the user typed. One word.
 sessions-save = Save
 
 # Notice in the boxes that start and join a session, while no server is set in Connection settings.
-sessions-only-nearby = No signaling service is set, so only people on your local network can meet. Add one in { sessions-connection } to reach others.
+sessions-only-nearby = No signaling service is set, so only people on your local network can connect. Add one in { sessions-connection } to reach others.
 
 # Notice in the boxes that start and join a session, while no server is set in Connection settings and
 # people on the local network can't be found either.
-sessions-no-reach = No signaling service is set, so no session can be found. Add one in { sessions-connection }.
+sessions-no-reach = No signaling service is set, so sessions can't be found. Add one in { sessions-connection }.
 
 ## The box that asks the host to let somebody in
 
@@ -454,24 +457,25 @@ sessions-wants-to-join = { $name } wants to join { $project }
 # asks. Anybody can type any name, so the code tells who it is.
 # $name: who asks, for example "Robin".
 # $project: the name of the project, for example "Desk lamp".
-sessions-check = Check who is asking before sharing { $project }. { $name } is a display name. Ask { $name } which request code their screen shows.
+sessions-check = Confirm who is asking before sharing { $project }. { $name } is just a display name, so ask { $name } which request code is on their screen.
 
 # Label over the three buttons for what the person may do.
 # $name: who asks, for example "Robin".
 sessions-access-for = Access for { $name }
 
-# Notice: the person has the user id of a former guest and another name, so it may be somebody who
-# only pretends to be the same.
+# Notice: the person has the user ID of somebody who was in the project before, but could not prove to
+# be the same. It may be the same person on another device, or somebody who only pretends to be. The
+# two names can be the same.
 # $before: the name of the former guest, for example "Kim".
 # $name: who asks now, for example "Robin".
-sessions-same-id = Someone called { $before } was in this project with the same user id. Everyone who had the project knows that id, so admit { $name } only when you are sure that it is the same person. Their earlier access ends then.
+sessions-same-id = Someone named { $before } was in this project with the same user ID. Everyone who had this project knows that ID, so admit { $name } only if you're sure it is the same person. Their previous access will end.
 
 # Button that lets the person in.
 # $name: who asks, cut after 24 letters, for example "Robin".
 sessions-admit = Admit { $name }
 
-# Button that lets the person in although their user id is the one of somebody else, after the notice
-# that warns of it.
+# Button that lets the person in although they have the user ID of somebody who was in the project
+# before, after the notice that warns of it.
 # $name: who asks, cut after 24 letters, for example "Robin".
 sessions-admit-anyway = Yes, admit { $name }
 

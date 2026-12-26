@@ -1651,7 +1651,7 @@ field to count.
 `msg printflat` presses `Lay flat`, `msg printapart:<bodies>` and
 `msg printtogether:<bodies>` lay bodies that hold each other side by side or
 as one again (`printapart:0,1`), `msg printsize:<width|depth|height>:<text>`
-types a size, which shows the fields of `Other size`, and `msg printtyped`
+types a size, which shows the fields of `Custom size`, and `msg printtyped`
 leaves the field, `msg printsizes` and `msg printslicers` open or close the
 lists of printers and slicers, `msg exportpart:<n>`
 and `msg exportparts:<all|none>` pick parts, and `msg printopen` presses

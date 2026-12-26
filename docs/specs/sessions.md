@@ -53,9 +53,9 @@ word.
   `Invite…`, which opens the Invite box (open point 3).
 - The Invite box says, before any code shows: "Everyone you admit
   receives the whole project, including every branch, past change and
-  attached file. Ending their access can't take those back. Even viewers
+  attachment. Ending their access can't take those back. Even viewers
   can keep a copy after the session ends. People in the session see your
-  name and the drafts you have open."
+  display name and your open drafts."
 - It has a `Your display name` field, which guests see in every message
   about the host (open point 5). The settings of the app show the same name
   (`settings.md`).
@@ -90,7 +90,7 @@ word.
   guests to it. That one doesn't take them back by itself: once the newer
   tab is closed, guests have no host until `Invite…` is pressed in the
   older one or the page is opened again. The window that lost the session
-  says so in a notice, and its `Session…` box offers `Take it back here`.
+  says so in a notice, and its `Session…` box offers `Move session here`.
 - A session goes on by itself only for the install that started it. In a
   project folder that was copied or synced to somebody else, `Invite…`
   starts a new session. Of a project and copies of its folder on one device
@@ -111,8 +111,8 @@ word.
   two fields: `Session code` and `Your display name` (open point 5).
 - The Join box says: "The host chooses what you can edit. Joining
   downloads a local copy with all branches, history and attachments.
-  Everyone in the session sees your display name and the drafts you have
-  open, and your changes keep your name in the project's history."
+  Everyone in the session sees your display name and your open drafts,
+  and your name stays with your changes in the project's history."
   `Request to join` sends the request. The code only finds the session,
   it grants nothing.
 - The guest waits with "Waiting for Robin to let you in", the request
@@ -124,9 +124,9 @@ word.
   agree on versions.
 - The host sees "Alex wants to join Workshop", whichever page or tab is
   on screen (open point 4), with the request's code ("Request code 7KP
-  W2M"), "Check who is asking before sharing Workshop. Alex is a display
-  name. Ask Alex which request code their screen shows.", an `Access for
-  Alex` choice and `Decline` and `Admit Alex`. Several waiting guests each
+  W2M"), "Confirm who is asking before sharing Workshop. Alex is just a
+  display name, so ask Alex which request code is on their screen.", an
+  `Access for Alex` choice and `Decline` and `Admit Alex`. Several waiting guests each
   get their own request, shown one after the other ("1 of 2", `Next
   request`). The box lies at the bottom right, on Compact and Phone at the
   bottom, over any open box. Esc doesn't close it, and the page beside it
@@ -139,14 +139,14 @@ word.
   person or the warning below, so the second press of a double click answers
   nothing.
 - When somebody with the same user id was in the project before, `Admit Alex`
-  first warns: "Someone called Alex was in this project with the same user id.
-  Everyone who had the project knows that id, so admit Alex only when you are
-  sure that it is the same person. Their earlier access ends then." `Yes,
+  first warns: "Someone named Alex was in this project with the same user ID.
+  Everyone who had this project knows that ID, so admit Alex only if you're sure
+  it is the same person. Their previous access will end." `Yes,
   admit Alex` lets them in.
 - `Access for Alex` starts on `View only` (5.2A), so editing is always
   granted on purpose. Beside the choice the box says what the chosen role
-  permits (section 3) and repeats "All roles receive every branch, past
-  change and attachment. Ending access can't take those back."
+  permits (section 3) and repeats "Every access level receives every branch,
+  past change and attachment. Ending access can't take those back."
 - `Decline` sends "Robin declined your request." and the guest's device
   receives no project data. The session stays open for others.
 - The host approves each guest (5.1A). A display name is what the guest
@@ -201,7 +201,7 @@ word.
 - A network that needs a relay while none is set says "This network needs
   a relay to reach Robin. Add a relay address in Connection settings.",
   with `Connection settings…` in the box (open point 9). It has the
-  `Signaling service`, `Relay address`, `Relay user`, `Relay password` and,
+  `Signaling service`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by
   default. Sessions on one local network need no relay. Saved settings count
   at once, also in a session that runs: people who are connected stay on the
@@ -222,8 +222,8 @@ word.
   connects, also after a restart. A change that arrives twice is stored
   once.
 - On arrival a notice says what the guest can do: "You can view Workshop.
-  Robin decides who can edit.", "You edit the branch Alex. Main changes
-  only when someone who may edit it merges your work." or "You can edit
+  Robin decides who can edit.", "You can edit the branch Alex. Main
+  changes only when someone who can edit it merges your work." or "You can edit
   every shared branch of Workshop, including Main."
 
 ## 3. Roles
@@ -647,8 +647,8 @@ plan step 32) needs.
    card reconnects to the host when it is reachable. Alternative: typing
    the code again.
 8. A host on an older version. Blocks step 32. Proposal: the guest sees
-   "Robin's CADara is older than yours. Robin needs to update before you
-   can join." and the host's request box says "Alex can't open Workshop yet,
+   "Robin is using an older version of CADara. Robin needs to update before
+   you can join." and the host's request box says "Alex can't open Workshop yet,
    since their CADara is newer than yours. Update CADara to let them in.".
    Alternative: only the guest is told.
 9. The relay setting. Blocks step 32. Proposal: `Connection settings…` in

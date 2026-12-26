@@ -30,9 +30,9 @@ settings-close = Close
 # $project: the name of the project, for example "Desk lamp".
 # $count (number): how many documents are in it, for example 3.
 projects-delete-project = { $count ->
-    [0] Delete the project { $project }? It moves to the Trash.
-    [one] Delete the project { $project } and the document inside it? It moves to the Trash.
-   *[other] Delete the project { $project } and the { $count } documents inside it? It moves to the Trash.
+    [0] Delete the project { $project }? It will be moved to the Trash.
+    [one] Delete the project { $project } and the document inside it? It will be moved to the Trash.
+   *[other] Delete the project { $project } and the { $count } documents inside it? It will be moved to the Trash.
 }
 ```
 
@@ -59,7 +59,7 @@ somebody has who never saw the code, so they say:
   every language. `[...]` stays the mark that draws a small button in lessons and
   goals. The named text can be of any area, but has no gaps of its own.
 - A gap may hold a whole sentence, such as the reason after "The setting could
-  not be stored." It never holds a part of one that a translator would have to
+  not be saved." It never holds a part of one that a translator would have to
   bend, such as "the host" or a verb. Such a text exists once for each case.
 
 ### Click and tap

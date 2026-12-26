@@ -880,7 +880,7 @@ impl App {
 
     fn say_session_taken(&mut self, path: &Path) {
         let name = workspace_kit::ui::library::project_name(path);
-        self.tell(format!("Another window of CADara has the session of {name} now. Take it back under Session\u{2026} in the project's menu."));
+        self.tell(format!("Another window of CADara has the session of {name} now. Press Move session here under Session\u{2026} in the project's menu."));
     }
 
     fn say_file_not_stored(&mut self, error: &std::io::Error) {

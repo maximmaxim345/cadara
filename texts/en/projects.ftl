@@ -13,9 +13,9 @@ projects-delete = Delete
 # $project: the name of the project, for example "Desk lamp".
 # $count (number): how many documents are in the project, for example 3.
 projects-delete-project = { $count ->
-    [0] Delete the project { $project }? It moves to the Trash.
-    [one] Delete the project { $project } and the document inside it? It moves to the Trash.
-   *[other] Delete the project { $project } and the { $count } documents inside it? It moves to the Trash.
+    [0] Delete the project { $project }? It will be moved to the Trash.
+    [one] Delete the project { $project } and the document inside it? It will be moved to the Trash.
+   *[other] Delete the project { $project } and the { $count } documents inside it? It will be moved to the Trash.
 }
 
 # Question in a small box over the page, before a project is deleted in the browser, which has no
@@ -33,9 +33,9 @@ projects-delete-project-for-good = { $count ->
 # $collection: the name of the collection, for example "Workshop".
 # $count (number): how many projects are in the collection, for example 3.
 projects-delete-collection = { $count ->
-    [0] Delete the collection { $collection }? It moves to the Trash.
-    [one] Delete the collection { $collection } and the project inside it? The collection and its projects move to the Trash.
-   *[other] Delete the collection { $collection } and the { $count } projects inside it? The collection and its projects move to the Trash.
+    [0] Delete the collection { $collection }? It will be moved to the Trash.
+    [one] Delete the collection { $collection } and the project inside it? Both will be moved to the Trash.
+   *[other] Delete the collection { $collection } and the { $count } projects inside it? The collection and its projects will be moved to the Trash.
 }
 
 # Question in a small box over the page, before a collection is deleted in the browser, which has no

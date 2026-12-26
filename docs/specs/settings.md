@@ -36,8 +36,7 @@ document, and the box never shows it.
 - The name counts on Enter or when the box closes, also by quitting the app, and
   a session that runs takes it over for whoever connects next. An empty one, or one no
   session takes, leaves the name as it was, and the line under the field says so
-  while it is typed: "A name has 1 to 60 characters on one line. You keep the
-  name Alex."
+  while it is typed: "Use 1 to 60 characters on one line. Your name stays Alex."
 - A choice that could not be stored counts until the app quits, and the box
   says so. The printer and the slicer count only once they are stored.
 
