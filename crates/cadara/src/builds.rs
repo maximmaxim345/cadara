@@ -125,8 +125,6 @@ mod noted {
             }
             let all: Vec<PartStep> = building.values().flatten().map(|(step, _)| *step).collect();
             self.window.note.write(&all);
-            #[cfg(debug_driver)]
-            super::crash::reached(&all);
             // Held until here, so no other build's older list is written over this one.
             drop(building);
         }
@@ -135,30 +133,6 @@ mod noted {
             self.window
                 .note
                 .forget(|noted: &PartStep| noted.part == part && noted.step.step == step);
-        }
-    }
-}
-
-/// Ends the process on a step a test names, so testing the start after a crash needs no step the kernel crashes on.
-#[cfg(all(debug_driver, not(target_arch = "wasm32")))]
-pub mod crash {
-    use model_cache::PartStep;
-    use std::sync::OnceLock;
-    use uuid::Uuid;
-
-    static STEP: OnceLock<Uuid> = OnceLock::new();
-
-    /// Crashes this process as soon as it starts to build `step`.
-    pub fn on(step: Uuid) {
-        STEP.set(step).expect("a process crashes on one step");
-    }
-
-    pub(super) fn reached(building: &[PartStep]) {
-        if STEP
-            .get()
-            .is_some_and(|step| building.iter().any(|b| b.step.step == *step))
-        {
-            std::process::abort();
         }
     }
 }

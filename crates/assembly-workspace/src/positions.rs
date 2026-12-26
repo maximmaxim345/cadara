@@ -678,6 +678,7 @@ impl AssemblyWorkspace {
     }
 
     /// What the row of `position` says of the text typed in the open dialog.
+    #[cfg(debug_driver)]
     pub(crate) fn position_note(
         &self,
         cx: &ViewCx<'_>,

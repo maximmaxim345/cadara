@@ -2213,12 +2213,6 @@ impl ShellHarness {
         }
     }
 
-    /// Crashes this process as soon as it starts to build `step`, as the kernel does on some steps.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn crash_on(step: uuid::Uuid) {
-        crate::builds::crash::on(step);
-    }
-
     /// Makes and stores the thumbnails the shell asked for, as its worker does.
     pub fn make_thumbnails(&mut self) {
         while let Some(made) = self.app.run_thumbnail_job() {

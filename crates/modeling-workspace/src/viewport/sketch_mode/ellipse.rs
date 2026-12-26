@@ -10,12 +10,12 @@ use modeling_module::profile::oval_crossings;
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
-use super::variants::{along, committed, dot, left, line, push_point, unit};
+use super::variants::{along, committed, dot, left, line, push_point};
 use super::{
     add_inferred, add_point, dist2d, infer_drawn, materialize, placed_changes, Classified, Cursor,
     Ids, Placed, Proposal, ToolState,
 };
-use crate::viewport::inference::ENTITY_SNAP_PX;
+use crate::viewport::inference::{unit, ENTITY_SNAP_PX};
 
 /// Points along the outline that follows the cursor.
 const OUTLINE: usize = 64;
