@@ -15,7 +15,7 @@ use modeling_module::operation::hole_size::{
 };
 use modeling_module::operation::thread_step::{ThreadSize, ThreadStep};
 use modeling_module::operation::ModelingOperation;
-use workspace::Read;
+use workspace::{DialogPlace, Read};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 
 const LIST: iced::widget::Id = iced::widget::Id::new("hole-sizes");
@@ -83,31 +83,40 @@ impl PartWorkspace {
                 fit.map(|_| Message::Draft(DraftMessage::SetHoleFit(value))),
             )
         };
-        iced::widget::column![
-            self.size_list_field(cx, operation),
-            caption(
-                if fit.is_some() {
-                    "Fit"
-                } else {
-                    "Fit and thread, for metric screws"
-                },
-                iced::widget::row![
-                    segment("Close", HoleFit::Close),
-                    segment("Normal", HoleFit::Normal),
-                    segment("Loose", HoleFit::Loose),
-                    segment("Tap drill", HoleFit::TapDrill),
-                ],
-            ),
-            icara::checkbox_maybe(
-                "Threaded",
-                hole.thread.is_some(),
-                (fit.is_some() || hole.thread.is_some())
-                    .then_some(|on| Message::Draft(DraftMessage::SetHoleThreaded(on))),
-            ),
-        ]
-        .extend(self.printable_rows(cx, operation, hole))
-        .spacing(3)
-        .into()
+        let fits = caption(
+            if fit.is_some() {
+                "Fit"
+            } else {
+                "Fit and thread, for metric screws"
+            },
+            iced::widget::row![
+                segment("Close", HoleFit::Close),
+                segment("Normal", HoleFit::Normal),
+                segment("Loose", HoleFit::Loose),
+                segment("Tap drill", HoleFit::TapDrill),
+            ],
+        );
+        let threaded = icara::checkbox_maybe(
+            "Threaded",
+            hole.thread.is_some(),
+            (fit.is_some() || hole.thread.is_some())
+                .then_some(|on| Message::Draft(DraftMessage::SetHoleThreaded(on))),
+        );
+        // Side by side and closer on a phone, so Diameter shows without scrolling.
+        let on_phone = matches!(cx.layout.dialog, DialogPlace::Bottom { .. });
+        let fit_and_thread: iced::Element<'a, Message> = if on_phone {
+            iced::widget::row![fits, threaded]
+                .spacing(12)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .wrap()
+                .into()
+        } else {
+            iced::widget::column![fits, threaded].spacing(3).into()
+        };
+        iced::widget::column![self.size_list_field(cx, operation), fit_and_thread]
+            .extend(self.printable_rows(cx, operation, hole))
+            .spacing(if on_phone { 1 } else { 3 })
+            .into()
     }
 
     /// The Size field of a hole or a thread, listing what each size gives it.
