@@ -228,6 +228,7 @@ impl App {
                 hint(words::settings_length_unit_hint()),
             ],
         );
+        let small = icara::density::small_window();
         let input = group(
             words::settings_input(),
             column![
@@ -238,12 +239,13 @@ impl App {
                     SettingsMessage::ScrollInput
                 ),
                 hint(words::settings_scroll_hint()),
-                icara::checkbox(
+                icara::checkbox_maybe(
                     words::settings_touch_sized(),
-                    icara::density::forced(),
-                    |on| send(SettingsMessage::TouchSized(on))
+                    small || icara::density::forced(),
+                    (!small).then_some(|on| send(SettingsMessage::TouchSized(on))),
                 ),
-            ],
+            ]
+            .push(small.then(|| hint(words::settings_touch_sized_always()))),
         );
         let printer = shown.printer.view(
             shown.open,

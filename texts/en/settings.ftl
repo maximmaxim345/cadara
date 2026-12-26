@@ -25,8 +25,9 @@ settings-documents = New documents
 # Label over the buttons Millimeters, Centimeters, Meters and Inches.
 settings-length-unit = Length unit
 
-# Hint below the units. "The menu of its title" opens with a press on the document's name.
-settings-length-unit-hint = A document you already have keeps its unit, which is in the menu of its title.
+# Hint below the units. The menu of a document's title opens with a press on its name, which lies at
+# the top of the panels on the left. "Length" is an entry there, such as "Length: Millimeters".
+settings-length-unit-hint = A document you already have keeps its unit. To change it, open the menu of its title at the top of the side panels and pick Length.
 
 # Heading of the second group: the devices the user points with.
 settings-input = Mouse and touch
@@ -49,6 +50,10 @@ settings-scroll-hint = A mouse wheel zooms, two fingers on a touchpad move the v
 # Label of a checkbox. It makes buttons and rows as large as on a phone, for screens the user
 # touches.
 settings-touch-sized = Touch-sized controls
+
+# Hint below "Touch-sized controls" while the window is as small as a phone or a small tablet. The box
+# is then checked and grey, since the controls are always large there.
+settings-touch-sized-always = Always on at this window size.
 
 # Heading of the third group: the rows for the 3D printer and the slicer.
 settings-printing = 3D printing

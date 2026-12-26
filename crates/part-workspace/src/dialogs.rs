@@ -454,7 +454,7 @@ impl PartWorkspace {
         // A Hole keeps its hint line, so the End face prompt of To face moves no row.
         let hint = drafting
             .then(|| {
-                self.pick_hint(&step.operation)
+                self.pick_hint(cx, &step)
                     .or_else(|| self.hole_hint(cx, &step).map(Into::into))
             })
             .flatten();
@@ -2021,10 +2021,15 @@ impl PartWorkspace {
         Self::tool(cx).awaits_end_face(step, &self.dialog)
     }
 
-    /// What a click picks now while the draft can't be accepted: the active field's picks, else the missing ones.
-    fn pick_hint(&self, operation: &ModelingOperation) -> Option<std::borrow::Cow<'static, str>> {
-        let missing = self.missing_field(operation)?;
-        Some(self.active_field.unwrap_or(missing).hint(operation))
+    /// What a click picks now while the draft can't be accepted: the active field's picks, else the
+    /// missing ones. Nothing while the status block says that no closed shape is there to pick.
+    fn pick_hint(&self, cx: &ViewCx<'_>, step: &Step) -> Option<std::borrow::Cow<'static, str>> {
+        let missing = self.missing_field(&step.operation)?;
+        let field = self.active_field.unwrap_or(missing);
+        if field == PickField::Profiles && self.no_profile_line(cx, step).is_some() {
+            return None;
+        }
+        Some(field.hint(&step.operation))
     }
 }
 

@@ -39,6 +39,7 @@ pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
 pub mod keep_focus;
+mod let_through;
 pub mod menu;
 pub mod modifiers;
 mod mouse_enter;
@@ -104,7 +105,7 @@ pub use color_picker::{color_picker, Hsv};
 pub use covered::covered;
 pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
-pub use drop_below::drop_below;
+pub use drop_below::{drop_below, open_above};
 pub use ellipsized::{
     cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle,
     ellipsized_name, text_width, TEXT_FONT,
@@ -134,6 +135,7 @@ pub use inline_text::{
     commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,
 };
 pub use keep_focus::keep_focus;
+pub use let_through::let_through;
 pub use menu::{
     bounded_context_menu, context_menu, menu_heading, menu_item, menu_separator, MenuItem,
 };

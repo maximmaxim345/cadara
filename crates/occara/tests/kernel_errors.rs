@@ -180,6 +180,26 @@ fn shell_whose_offset_faces_meet_without_an_edge_is_an_error() {
     assert!(shell.offset(3.0).build().is_err());
 }
 
+// An entry another person writes can hold any thickness, and its squares overflow.
+#[wasm_bindgen_test(unsupported = test)]
+fn shell_with_an_endless_wall_is_an_error() {
+    wasm_libc::init();
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let rod = Shape::cylinder(&axis, 20.0, 30.0).unwrap();
+    for end in rod.faces() {
+        for wall in [1.1e199, f64::MAX, f64::INFINITY, f64::NAN] {
+            for offset in [wall, -wall] {
+                let mut shell = rod.shell();
+                assert!(shell
+                    .faces_to_remove(&[&end])
+                    .offset(offset)
+                    .build()
+                    .is_err());
+            }
+        }
+    }
+}
+
 #[wasm_bindgen_test(unsupported = test)]
 fn shell_of_a_loft_whose_sides_meet_smooth_does_not_crash() {
     wasm_libc::init();

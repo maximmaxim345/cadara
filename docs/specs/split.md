@@ -127,7 +127,9 @@ step dialogs (`steps.md`).
   place of the first and cuts off the same end. One that cuts off another
   end makes a new part.
 - Suppressing or deleting the Split makes one body again. Picks later steps
-  made on a new part then fail with their usual message and Pick again.
+  made on a new part then fail with their usual message and Pick again. A
+  step that picked the piece that stayed the part takes the whole body then,
+  with a warning (`naming.md` section 16), also when the Split fails.
 
 ## What the user sees, in errors and warnings
 

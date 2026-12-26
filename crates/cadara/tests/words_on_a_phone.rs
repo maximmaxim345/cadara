@@ -232,3 +232,18 @@ fn the_name_of_a_document_is_typed_with_keys_once_the_mouse_is_used() {
         assert!(shell.shows_text(hint), "{hint}: {:?}", shell.texts());
     }
 }
+
+#[test]
+fn a_new_window_forgets_what_the_one_before_was_used_with() {
+    let _serial = serial();
+    for kind in [icara::pointer::Kind::Mouse, icara::pointer::Kind::Touch] {
+        icara::pointer::note_kind(kind);
+        let mut shell = ShellHarness::new();
+        shell.resize(390.0, 844.0);
+        assert!(icara::pointer::words_for_finger(), "a phone, {kind:?}");
+        icara::pointer::note_kind(kind);
+        let mut shell = ShellHarness::new();
+        shell.resize(1440.0, 900.0);
+        assert!(!icara::pointer::words_for_finger(), "a desktop, {kind:?}");
+    }
+}

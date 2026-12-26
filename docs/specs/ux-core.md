@@ -553,7 +553,8 @@ suggestion bar can never disagree with the toolbar.
   the top of the window, clear of the buttons. In a wide window it sits
   left of the open gallery.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
-  selection` holding every candidate.
+  selection` holding every candidate, called `Next` while nothing is
+  selected.
 - A message of the file banner ends when the user goes to another page (a
   page of the Projects tab, or another document tab), when a later file
   action works or the project it is about is deleted, or with its close
@@ -1209,7 +1210,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   (`edit-in-place.md` section 6). It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
   Projects at the top and `Reopen closed document` at the end
-  (`projects.md`, Document tabs).
+  (`projects.md`, Document tabs). The list opens right above the floating
+  buttons wherever they ride (5.5), on the edge of a dialog's sheet of any
+  height too, or below them where the window has more room there. A press
+  beside it only closes it.
 - A swipe sideways on the switcher switches to the neighbour document.
 
 ### 5.5 Floating buttons

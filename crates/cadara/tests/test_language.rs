@@ -73,7 +73,12 @@ fn a_running_app_changes_its_language_and_longer_texts_fit() {
             !shell.shows_text("Working with others"),
             "the open box changes with the language"
         );
-        shell.click_text(sessions::sessions_open_connection());
+        assert_eq!(
+            shell.shows_text(settings::settings_touch_sized_always()),
+            width < 1000.0
+        );
+        // On a phone the box scrolls with the longer texts, so its link is out of sight.
+        shell.msg("connection");
         all_show(&shell, &CONNECTION, width);
 
         shell.msg("language:en");

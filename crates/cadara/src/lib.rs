@@ -441,6 +441,7 @@ impl App {
         let (library_state, state_reset) = workspace_kit::ui::library::open_state(&root);
         let preview_guards = workspace_kit::ui::recovery::PreviewGuards::default();
         icara::density::start(library_state.touch_density);
+        icara::pointer::start();
         let mut app = Self {
             project,
             project_view,
