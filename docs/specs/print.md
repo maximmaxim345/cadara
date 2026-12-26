@@ -136,17 +136,26 @@ How it is found:
 - A side can go down when it is flat and nothing of the part lies past it.
   Several faces at one height that look the same way are one side, like the
   feet of a table.
-- The part starts on a side it can stand on: its center of mass lies over
-  the area the side spans, the feet of a table with the space between them.
-  Of those it takes the one with the least area hanging over, then the
-  largest. So a hook does not lie on its back, where its lip would hang in the
+- The part starts on the largest side it can stand on: its center of mass
+  lies over the area the side spans, the feet of a table with the space
+  between them. A smaller side takes its place when clearly less hangs over
+  on it, so a hook does not lie on its back, where its lip would hang in the
   air, and a cup stands with its opening up.
   - Hanging over is what looks down more than about 45 degrees and does not
-    touch the plate. It is measured on the triangles the view shows.
-  - Sides on which it differs by less than 1 % of the part's surface count as
-    equal, so the larger one wins and a plate with a counterbore lies flat.
-  - A side smaller than a tenth of the largest one is not taken, since a
-    plate on its edge falls over while it prints.
+    touch the plate. It is measured on the triangles the view shows. Free
+    faces do not count, neither flat nor round, cone or ring. The flanks of a
+    printable thread are such faces, so a nut lies flat with its thread
+    upright, but a loft or a sweep may hang over unseen.
+  - The smaller side has to save at least 3 % of the part's surface from
+    hanging over. The lip of a hook is about 4 %, the lower half of the
+    rounded edges of a flat box about 2 %, which is not worth a turn.
+  - On the smaller side the part is at most twice as tall as its footprint is
+    wide where that is narrowest. A plate with pockets in both sides and a
+    shaft with a flat so stay lying, since on an edge or an end they are
+    easily knocked over and break between the layers.
+  - The smaller side has at least a tenth of the area of the largest.
+  - Of several smaller sides the one that leaves the least hanging over
+    counts, then the larger.
   - Of sides equal within 0.1 % it takes the one that turns the part least,
     so a cube stays as it is, then the one at the back, so the front looks
     up.
@@ -266,10 +275,11 @@ Lamp.3mf. Open it in your slicer."
   someone who looks. Its selection, camera, sections and hidden parts are
   untouched, so there is nothing to put back. On a phone the picture stays
   beside the choices, where the sheet would cover the view.
-- **What hangs over counts before the area, and only when it matters.**
-  Supports cost more than a smaller foot, and a beginner trusts the first
-  picture. The largest area sticks best, so a small counterbore does not beat
-  it. Whether a part stands depends on where its outermost points are.
+- **A side counts by its area unless much hangs over on it.** The largest
+  area sticks best and keeps a long part lying, and a little support is
+  better than a part on its edge. A lip in the air is different, and a
+  beginner trusts the first picture. Whether a part stands depends on where
+  its outermost points are.
 - **Every body is one object unless others hold it.** The program that slices
   can then move, drop or repeat each. Bodies that hold each other can't be
   put together after printing, so laid apart they are worth nothing.

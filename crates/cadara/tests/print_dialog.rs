@@ -375,6 +375,34 @@ fn lay_flat_comes_without_moving_the_rows_below() {
     }
 }
 
+#[test]
+fn a_nut_lies_flat_with_its_printable_thread_upright() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("snap:off");
+    part.msg("tool:polygon");
+    // 16 mm across the flats.
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(16.0 / 3.0_f64.sqrt(), 0.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:8");
+    part.msg("accept");
+    part.msg("add:hole");
+    part.msg("value:diameter=8.5");
+    part.click_world([0.0, 0.0, 8.0]);
+    part.msg("accept");
+    part.msg("add:thread");
+    part.click_world([-3.005, 3.005, 7.3]);
+    part.msg("tsize:m10");
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    part.msg("print");
+    let size = size(&part, "Part 1");
+    assert!(size.ends_with(" x 8"), "{size}");
+}
+
 /// Models a bar through a block, which no pull takes apart, and a box beside them.
 fn add_held(part: &mut WorkspaceHarness) {
     add_body(part, [0.0, 0.0], [20.0, 20.0], 10);

@@ -12,11 +12,14 @@ const EQUAL_AREA: f64 = 1e-3;
 /// How straight down a triangle looks that hangs over without support, just past 45 degrees so that
 /// a chamfer of 45 degrees prints without any.
 const HANGS: f64 = 0.72;
-/// Sides count as hanging over alike within this share of the body's surface, so a counterbore
-/// stands no plate on its edge.
-const EQUAL_OVERHANG: f64 = 0.01;
+/// Least share of the body's surface that lying on a smaller side has to save from hanging over.
+/// The lip of a hook is about 4 %, the rounded edges of a flat box about 2 %.
+const SAVES: f64 = 0.03;
 /// Least area of a side a body starts on, as a share of the largest it can stand on.
-const NARROW: f64 = 0.1;
+const SMALL: f64 = 0.1;
+/// How many times as tall as its footprint is wide a body may stand on a side that is not its
+/// largest.
+const TALL: f64 = 2.0;
 /// Least share of the box around a footprint that turning it has to save.
 const STRAIGHTENS: f64 = 0.01;
 /// How far inside the area a side spans the center of mass lies at least, as a share of its size.
@@ -237,9 +240,9 @@ impl Printable {
         })
     }
 
-    /// The flat side to print the body on, as one of its faces: of those it can stand on the one
-    /// with the least hanging over, then the largest. Of equal ones the side that turns the body
-    /// `placed` this way the least, then the back one.
+    /// The flat side to print the body on, as one of its faces: the largest it can stand on, or a
+    /// smaller one that leaves clearly less hanging over without the body standing tall on it. Of
+    /// equal ones the side that turns the body `placed` this way the least, then the back one.
     #[must_use]
     pub fn best_side(&self, placed: &Matrix3<f64>) -> Option<usize> {
         let mut order: Vec<(usize, Flat)> = self
@@ -255,7 +258,7 @@ impl Printable {
         let mut sides: Vec<(usize, f64)> = Vec::new();
         for (face, flat) in order {
             // A side seen later has only faces not seen yet.
-            if left < largest * NARROW {
+            if left < largest * SMALL {
                 break;
             }
             if seen[face] {
@@ -278,7 +281,11 @@ impl Printable {
                 sides.push((face, area));
             }
         }
-        sides.retain(|(_, area)| *area >= largest * NARROW);
+        sides.retain(|(face, area)| {
+            *area >= largest * (1.0 - EQUAL_AREA)
+                || *area >= largest * SMALL
+                    && self.flats[*face].is_some_and(|flat| self.is_low(&flat))
+        });
         self.keep_least_overhang(&mut sides);
         let largest = sides.iter().map(|(_, area)| *area).fold(0.0, f64::max);
         // Coarse, so noise in the last digits decides nothing. The faces are numbered differently
@@ -296,33 +303,41 @@ impl Printable {
     }
 
     /// Keeps the `sides`, each a face with an area, on which about the least of the body hangs over.
+    /// Free faces like the flanks of a thread are left out: a printable thread is made to be
+    /// printed upright, where half of them look down.
     fn keep_least_overhang(&self, sides: &mut Vec<(usize, f64)>) {
         if sides.len() < 2 {
             return;
         }
         // The middle of each triangle and its normal, as long as its area.
-        let triangles: Vec<_> = (self.triangles.iter())
-            .map(|triangle| {
+        let triangles: Vec<_> = (self.triangles.iter().zip(&self.faces))
+            .map(|(triangle, face)| {
                 let [a, b, c] = triangle.map(|corner| self.vertices[corner]);
-                ((a + b + c) / 3.0, (b - a).cross(&(c - a)) / 2.0)
+                let along = (b - a).cross(&(c - a)) / 2.0;
+                (
+                    (a + b + c) / 3.0,
+                    along,
+                    along.norm(),
+                    self.bends[*face].free,
+                )
             })
-            .map(|(middle, along)| (middle, along, along.norm()))
             .collect();
         let overhang = |flat: Flat| -> f64 {
             (triangles.iter())
-                .filter(|(middle, along, area)| {
-                    flat.normal.dot(along) > HANGS * area
+                .filter(|(middle, along, area, free)| {
+                    !free
+                        && flat.normal.dot(along) > HANGS * area
                         && flat.normal.dot(middle) < flat.offset - TOUCHES
                 })
-                .map(|(.., area)| area)
+                .map(|(_, _, area, _)| area)
                 .sum()
         };
         let hanging: Vec<f64> = (sides.iter())
             .map(|(face, _)| self.flats[*face].map_or(f64::INFINITY, overhang))
             .collect();
-        let surface: f64 = triangles.iter().map(|(.., area)| area).sum();
+        let surface: f64 = triangles.iter().map(|(_, _, area, _)| area).sum();
         let least = hanging.iter().copied().fold(f64::INFINITY, f64::min);
-        let most = EQUAL_OVERHANG.mul_add(surface, least);
+        let most = SAVES.mul_add(surface, least);
         let mut hanging = hanging.into_iter();
         sides.retain(|_| hanging.next().is_some_and(|hangs| hangs <= most));
     }
@@ -382,22 +397,27 @@ impl Printable {
         (0..inside.len()).filter(|face| inside[*face]).collect()
     }
 
-    /// Whether the center of mass lies over what touches the plate with `normal` down.
-    fn stands_on(&self, normal: &Vector3<f64>) -> bool {
+    /// The outline of what touches the plate with `normal` down, seen in the frame [`down`] gives.
+    fn footprint(&self, normal: &Vector3<f64>) -> Vec<Vector2<f64>> {
         let turn = down(normal);
         let lowest = self
             .vertices
             .iter()
             .map(|v| normal.dot(v))
             .fold(f64::NEG_INFINITY, f64::max);
-        let touching = hull(
+        hull(
             self.vertices
                 .iter()
                 .filter(|v| normal.dot(v) > lowest - TOUCHES)
                 .map(|v| (turn * *v).xy())
                 .collect(),
-        );
-        let center = (turn * self.center).xy();
+        )
+    }
+
+    /// Whether the center of mass lies over what touches the plate with `normal` down.
+    fn stands_on(&self, normal: &Vector3<f64>) -> bool {
+        let touching = self.footprint(normal);
+        let center = (down(normal) * self.center).xy();
         let area: f64 = edges(&touching).map(|(a, b)| a.perp(&b)).sum::<f64>() / 2.0;
         let margin = STEADY * area.max(0.0).sqrt();
         touching.len() > 2
@@ -405,6 +425,23 @@ impl Printable {
                 let along = b - a;
                 along.perp(&(center - a)) > margin * along.norm()
             })
+    }
+
+    /// Whether the body on `flat` is at most [`TALL`] times as tall as its footprint is wide where
+    /// that is narrowest.
+    fn is_low(&self, flat: &Flat) -> bool {
+        let top = (self.vertices.iter())
+            .map(|v| flat.normal.dot(v))
+            .fold(f64::INFINITY, f64::min);
+        let footprint = self.footprint(&flat.normal);
+        let width = edges(&footprint)
+            .filter_map(|(a, b)| {
+                let along = (b - a).try_normalize(1e-9)?;
+                let across = footprint.iter().map(|p| along.perp(&(p - a)));
+                Some(across.fold(0.0, f64::max))
+            })
+            .fold(f64::INFINITY, f64::min);
+        flat.offset - top <= TALL.mul_add(width, TOUCHES)
     }
 }
 
