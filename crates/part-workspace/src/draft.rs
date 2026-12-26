@@ -501,6 +501,18 @@ impl PartWorkspace {
                 })
     }
 
+    /// The draft as the other of Add and Subtract, once its build landed and says that it changes
+    /// nothing as it is.
+    pub(crate) fn mode_turned(&self, cx: &ViewCx<'_>) -> Option<ModelingOperation> {
+        let tool = Self::tool(cx);
+        if !tool.may_turn_mode(&self.dialog) {
+            return None;
+        }
+        let shown = self.cache.landed(cx.view, cx.data, Self::placed(cx))?;
+        let mut warnings = shown.model().warnings.iter();
+        warnings.find_map(|w| tool.mode_turned(&self.dialog, w))
+    }
+
     /// Accepts the draft whose Accept waited for its build once that landed, unless the draft
     /// changed meanwhile.
     pub(crate) fn accept_landed(&mut self, cx: &mut Cx<'_>) {
@@ -524,14 +536,19 @@ impl PartWorkspace {
     pub(crate) fn hides_warning(&self, cx: &ViewCx<'_>, warning: &StepWarning) -> bool {
         Self::prompts_warning(cx, &warning.message)
             || Self::tool(cx).chooses_side(warning, &self.dialog)
-            // The model from before the cut turned around stands in for the build that lands next.
+            // The model from before the cut turned around, or from before the mode changed, stands
+            // in for the build that lands next.
             || (self.dialog.cut_turned
                 && Self::tool(cx).cuts_flipped(warning)
+                && self.awaits_build(cx))
+            || (Self::tool(cx).may_turn_mode(&self.dialog)
+                && Self::tool(cx).changes_nothing(warning)
                 && self.awaits_build(cx))
     }
 
     /// Commits the draft as one change batch and closes its dialog. A To next extrude waits for
-    /// its build, which says the side to store, and a new Subtract for the one that may turn it around.
+    /// its build, which says the side to store, and a new Extrude for the one that may turn its cut
+    /// around or change its mode.
     pub(crate) fn accept_draft(&mut self, cx: &mut Cx<'_>) {
         if !self.finish_dimension_edit(cx) {
             return;
@@ -552,9 +569,9 @@ impl PartWorkspace {
             return;
         }
         let to_next = matches!(&draft.item.operation, ModelingOperation::Extrude(e) if e.extent.ends_on_next());
-        if (to_next || Self::tool(&cx.read()).may_turn_cut(&self.dialog))
-            && self.awaits_build(&cx.read())
-        {
+        let tool = Self::tool(&cx.read());
+        let may_turn = tool.may_turn_cut(&self.dialog) || tool.may_turn_mode(&self.dialog);
+        if (to_next || may_turn) && self.awaits_build(&cx.read()) {
             self.accept_on_land = Some(draft.item.operation);
             return;
         }

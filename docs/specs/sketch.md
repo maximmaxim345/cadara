@@ -913,7 +913,13 @@ Extrude flow B, tool first:
 - An extrude's depth is signed along the profile normal: outward for
   faces, the sketch plane's normal for sketches. Until Add, Subtract or New
   body is picked, a negative depth subtracts and a positive one adds
-  (`Extrude::mode`). A picked mode stays. A negative depth adds while the
+  (`Extrude::mode`). A picked mode stays. In the dialog of a new Distance
+  extrude the body decides too: a negative depth whose cut removes nothing
+  becomes an Add, and after a Flip or a drag of the depth an add that lies in
+  the body becomes a Subtract (`StepTool::mode_turned`), so a sketch below a
+  body, whose normal runs into it, adds downward and cuts upward. That is
+  part of the same undo step, and an Accept pressed before the build that
+  decides it waits for it. A negative depth adds while the
   part has no body yet, and a depth that leaves Distance or Symmetric or
   reads a parameter keeps the mode it has then.
 - Flip (beside Depth, for Distance and To next, greyed for Symmetric and
@@ -1040,10 +1046,9 @@ Extrude flow B, tool first:
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip once a mode is picked, for a cut only when it removes something the
-  other way. While the depth's sign sets the mode, an add
-  points to Subtract and a Distance cut to Flip, then Subtract, since the
-  flipped depth adds. A To next that adds nothing points to Flip when it
-  adds something the other way.
+  other way. While the depth's sign sets the mode, an add points to Subtract
+  and a Distance cut to Add. A To next that adds nothing points to Flip when
+  it adds something the other way.
 - A cut that would remove the whole body fails with "This cut would remove
   the whole body. Make it smaller, or delete the body instead." and the
   body stays.

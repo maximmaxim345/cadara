@@ -301,10 +301,7 @@ fn an_add_that_stays_inside_the_body_warns() {
 fn an_extrude_its_depth_sign_sets_names_the_mode_to_pick() {
     for (depth, warning) in [
         (0.5, "This adds nothing. Pick Subtract to cut it."),
-        (
-            -0.5,
-            "This cut removes nothing. Press Flip, then pick Subtract, to cut the other way.",
-        ),
+        (-0.5, "This cut removes nothing. Pick Add to add it."),
     ] {
         let mut pd = cube();
         add(

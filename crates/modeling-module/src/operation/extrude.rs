@@ -231,6 +231,11 @@ impl Extrude {
     }
 }
 
+/// How the warning of an extrude that adds nothing starts.
+pub const ADDS_NOTHING: &str = "This adds nothing.";
+/// How the warning of an extrude that cuts nothing starts.
+pub const REMOVES_NOTHING: &str = "This cut removes nothing.";
+
 /// The warning of a Subtract that removes nothing while Flip would run it into the body.
 pub const CUTS_FLIPPED: &str = "This cut removes nothing. Press Flip to cut the other way.";
 

@@ -56,6 +56,15 @@ use uuid::Uuid;
 
 pub use modeling_module::tool::extrude::ExtentKind;
 
+/// The open draft as a handle drag found it, for Esc to put back.
+#[derive(Debug, Clone, Copy)]
+pub struct ValueDragStart {
+    /// How many undo steps it had.
+    history: usize,
+    aimed: bool,
+    side_picked: bool,
+}
+
 /// Extents the revolve dialog can switch to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevolveExtentKind {
@@ -445,6 +454,7 @@ impl PartWorkspace {
             DraftMessage::SetRevolveExtent(kind) => self.set_revolve_extent(cx, *kind),
             DraftMessage::SetExtrudeMode(mode) => {
                 let turn_back = Self::tool(&cx.read()).turns_back(&self.dialog, *mode);
+                self.dialog.mode_turned = None;
                 if let Some(operation) = Self::tool(&cx.read()).with_mode(*mode) {
                     self.edit_draft(cx, |op| *op = operation);
                 }
@@ -1432,7 +1442,11 @@ impl PartWorkspace {
                 if dragged.first {
                     self.dialog.batch.end();
                     self.load_numbers();
-                    self.value_drag_history = Self::draft(&cx.read()).map(|d| d.history.len());
+                    self.value_drag_start = Self::draft(&cx.read()).map(|d| ValueDragStart {
+                        history: d.history.len(),
+                        aimed: self.dialog.aimed,
+                        side_picked: self.dialog.side_picked,
+                    });
                 }
                 let fits = Self::resolved_draft(&cx.read()).is_some_and(|operation| {
                     dragged.number.refusal(&operation, dragged.value).is_none()
@@ -1440,6 +1454,7 @@ impl PartWorkspace {
                 if dragged.signed {
                     self.set_edge_size(cx, dragged.value);
                 } else if fits {
+                    self.dialog.aimed |= dragged.number == Number::Depth;
                     self.dialog.side_picked |= dragged.number == Number::Depth
                         && Self::draft(&cx.read()).is_some_and(|d| {
                             matches!(&d.item.operation, ModelingOperation::Extrude(e)
@@ -1454,7 +1469,7 @@ impl PartWorkspace {
             _ => {}
         }
         if !dragging {
-            self.value_drag_history = None;
+            self.value_drag_start = None;
             self.pattern_fit_pending |= self.pattern_drag_start.take().is_some();
             self.end_selection_drag(cx);
             self.leave_zero(cx);
@@ -1475,10 +1490,12 @@ impl PartWorkspace {
             drag.cancel();
         } else if let Some(start) = self.pattern_drag_start.take() {
             Self::restore_pattern(cx, start);
-        } else if let Some(history) = self.value_drag_history {
-            if Self::draft(&cx.read()).is_some_and(|d| d.history.len() > history) {
-                Self::commit_session(cx, SessionChange::RevertDraft(history));
+        } else if let Some(start) = self.value_drag_start {
+            if Self::draft(&cx.read()).is_some_and(|d| d.history.len() > start.history) {
+                Self::commit_session(cx, SessionChange::RevertDraft(start.history));
             }
+            self.dialog.aimed = start.aimed;
+            self.dialog.side_picked = start.side_picked;
             if let Some(draft) = Self::draft(&cx.read()) {
                 self.rename_draft.clone_from(&draft.item.name);
             }
@@ -1797,6 +1814,7 @@ impl PartWorkspace {
         };
         self.dialog.flipped = Some(extrude.clone());
         self.dialog.side_picked = true;
+        self.dialog.aimed = true;
         self.edit_draft(cx, |op| *op = ModelingOperation::Extrude(extrude));
         if negated.is_some() {
             Self::set_step_expression(cx, step_id, Input::Number(Number::Depth), negated);
@@ -1825,6 +1843,27 @@ impl PartWorkspace {
                 data.apply_session(SessionChange::EditDraft(edit), cb);
             }
         });
+    }
+
+    /// Changes Add to Subtract, or back, for a new Extrude whose mode the user has not picked, once
+    /// its build says that it changes nothing as it is. Part of the newest undo step.
+    pub(crate) fn turn_landed_mode(&mut self, cx: &mut Cx<'_>) {
+        let Some(operation) = self.mode_turned(&cx.read()) else {
+            return;
+        };
+        let before = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
+        if let Some(ModelingOperation::Extrude(before)) = before {
+            self.dialog.mode_turned = Some(before);
+        }
+        let edits = Self::tool(&cx.read()).edits(&operation);
+        Self::commit(cx, |data, cb| {
+            for edit in edits {
+                data.apply_session(SessionChange::EditDraft(edit), cb);
+            }
+        });
+        if self.accept_on_land.is_some() {
+            self.accept_on_land = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
+        }
     }
 
     /// Turns a new Subtract that runs away from the body around once its build says so.

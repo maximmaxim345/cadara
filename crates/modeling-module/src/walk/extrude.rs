@@ -12,7 +12,8 @@ use super::{
 use crate::built_model::{NextSide, Turned};
 use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
-    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, CUTS_FLIPPED,
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, ADDS_NOTHING,
+    CUTS_FLIPPED, REMOVES_NOTHING,
 };
 use crate::operation::revolve::RevolveChange;
 use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
@@ -634,7 +635,7 @@ impl WalkState<'_> {
                             }
                             Some(Turn::Inside) | None => "",
                         };
-                        warn(&mut self.warnings, format!("This adds nothing.{hint}"));
+                        warn(&mut self.warnings, format!("{ADDS_NOTHING}{hint}"));
                     } else if fused.solids().len() > solids.len() && self.last_fuse != LastFuse::SteppedAside
                     {
                         self.notes.push(StepNote {
@@ -652,16 +653,18 @@ impl WalkState<'_> {
             ExtrudeMode::Subtract => {
                 let removes_nothing = |state: &Self| {
                     match turn {
-                    Some(Turn::Flip(e)) if state.cuts_flipped(step, e) => CUTS_FLIPPED.to_owned(),
-                    Some(Turn::SignedMode { flips: true }) => {
-                        "This cut removes nothing. Press Flip, then pick Subtract, to cut the other way."
-                            .into()
+                        Some(Turn::Flip(e)) if state.cuts_flipped(step, e) => {
+                            CUTS_FLIPPED.to_owned()
+                        }
+                        // Flip would make it an add.
+                        Some(Turn::SignedMode { flips: true }) => {
+                            format!("{REMOVES_NOTHING} Pick Add to add it.")
+                        }
+                        Some(Turn::Inside) => {
+                            format!("{REMOVES_NOTHING} Pick Inside to cut into the body.")
+                        }
+                        _ => REMOVES_NOTHING.into(),
                     }
-                    Some(Turn::Inside) => {
-                        "This cut removes nothing. Pick Inside to cut into the body.".into()
-                    }
-                    _ => "This cut removes nothing.".into(),
-                }
                 };
                 // A checked cut tells from the volume it removed, since the overlap test is a boolean that can fail on its own.
                 let before = check.is_some().then(|| self.volume_of(&self.body.clone()));
