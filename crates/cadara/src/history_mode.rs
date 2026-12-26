@@ -18,7 +18,7 @@ use crate::{home, App, Message};
 pub use branch_rows::ROWS_ID as BRANCH_ROWS;
 pub use branch_rows::{Shape, BUTTON as BRANCH_BUTTON};
 use follow::{Follow, Landing};
-use icara::theme::{INK, INVERSE_INK, TEXT_HEADING, TEXT_SMALL};
+use icara::theme::{ACCENT, DIMMED_INK, INK, TEXT_ROW, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -1139,19 +1139,20 @@ fn step_button(history: &HistoryMode, next: bool) -> iced::Element<'_, Message> 
     )
 }
 
-/// The button that leaves History, in ink while an earlier state shows.
+/// What History is for, below the newest change while the view shows the present.
+const SEE: &str = "See how the design looked before.";
+const SEE_AND_LEAVE: &str = "See how the design looked before. To change it, close History.";
+/// Width [`SEE_AND_LEAVE`] takes.
+const PURPOSE: f32 = 380.0;
+
+/// The button that leaves History.
 fn leave_button(history: &HistoryMode) -> icara::Button<'_, Message> {
     // As wide at `Present`, so the arrows beside it stay under the pointer.
-    let leave = icara::steady_pill_button(
+    icara::steady_pill_button(
         history.leave_label(),
         &LEAVE_LABELS,
         Some(Message::History(HistoryMessage::Close)),
-    );
-    if history.in_past() {
-        leave.style(|_theme, status| icara::theme::ink_style(status, icara::theme::RADIUS_MD))
-    } else {
-        leave
-    }
+    )
 }
 
 impl App {
@@ -1869,9 +1870,19 @@ impl App {
             || point.words.label.clone(),
             |row| format!("{} · {}", row.name, point.words.label),
         );
+        // At the present what the row names is on screen, so this says what History is for instead.
+        let place = if whole && !sideways(page) && history.selected == history.present() {
+            place[0] = if room < PURPOSE { SEE } else { SEE_AND_LEAVE }.into();
+            place.join(" ")
+        } else {
+            place.join(" · ")
+        };
         let words = column![
-            icara::ellipsized_heading(label, TEXT_HEADING, room),
-            icara::ellipsized(place.join(" · "), TEXT_SMALL, room),
+            icara::ellipsized(label, TEXT_ROW, room),
+            container(icara::ellipsized(place, TEXT_SMALL, room)).style(|_| container::Style {
+                text_color: Some(DIMMED_INK),
+                ..container::Style::default()
+            }),
         ]
         .width(Fill);
         let steps = steps.then(|| {
@@ -1940,26 +1951,19 @@ impl App {
         dialog: Option<workspace::DialogPlace>,
     ) -> Option<iced::Element<'_, Message>> {
         let history = self.shown_history()?;
-        // In ink like `Back to present`, which leaves what it names.
-        let past = history.in_past();
-        let ink = if past { INVERSE_INK } else { INK };
+        // Blue like the selected mark while an earlier state shows.
+        let clock = if history.in_past() { ACCENT } else { INK };
         let tag = icara::shield(
             container(
                 row![
-                    icara::icon(icara::Icon::Recent, 14.0, ink),
-                    text(history.tag()).size(TEXT_SMALL).color(ink),
+                    icara::icon(icara::Icon::Recent, 14.0, clock),
+                    text(history.tag()).size(TEXT_SMALL),
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center),
             )
             .padding([4, 10])
-            .style(move |theme| {
-                let style = icara::theme::panel_style(theme);
-                container::Style {
-                    background: past.then_some(INK.into()).or(style.background),
-                    ..style
-                }
-            }),
+            .style(icara::theme::panel_style),
         );
         let at = if page.small() {
             let below_chip = matches!(dialog, Some(workspace::DialogPlace::Chip { .. }));

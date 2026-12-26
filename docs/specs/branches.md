@@ -252,7 +252,7 @@ keeps the source frozen while the review is open (section 5).
 ## 3. Previewing and switching
 
 - A point of another branch is a preview: the other tabs stay on the open
-  branch, the heading starts with the branch's name ("Tall · Added
+  branch, the description starts with the branch's name ("Tall · Added
   Datum 3"), History's tag does too ("Read only · Tall · 18 Dec"), and
   under the top row a line reads "Preview only. The project is still on
   Main."

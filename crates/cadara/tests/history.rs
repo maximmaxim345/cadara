@@ -622,6 +622,26 @@ fn the_tool_search_lists_only_what_history_allows() {
 }
 
 #[test]
+fn history_says_what_it_is_for_when_it_opens() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.resize(1280.0, 800.0);
+    shell.msg("history");
+    let says = |shell: &ShellHarness, start: &str| {
+        let texts = shell.texts();
+        texts.into_iter().find(|text| text.starts_with(start))
+    };
+    let whole = "See how the design looked before. To change it, close History.";
+    assert_eq!(says(&shell, "See how").as_deref(), Some(whole));
+    shell.resize(390.0, 844.0);
+    let short = "See how the design looked before.";
+    assert_eq!(says(&shell, "See how").as_deref(), Some(short));
+    assert!(shell.text_bounds(short).expect("it shows").width < 240.0);
+    shell.msg("historyprev");
+    assert_eq!(says(&shell, "See how"), None, "at an earlier point");
+}
+
+#[test]
 fn hiding_the_page_in_history_saves_the_camera_from_before_it() {
     let _serial = serial();
     let mut shell = part_with_a_draft();

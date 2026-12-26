@@ -102,8 +102,8 @@ pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{
-    cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_heading, ellipsized_lines,
-    ellipsized_middle, ellipsized_name, text_width, TEXT_FONT,
+    cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle,
+    ellipsized_name, text_width, TEXT_FONT,
 };
 pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
