@@ -22,8 +22,6 @@ pub enum Request {
     FileOpened,
     /// Renders the missing thumbnails of the project.
     Thumbnails,
-    /// Turns the touch density setting on or off.
-    ForceTouchDensity(bool),
     /// Shows a short notice at the bottom of the document page in place of the file error banner.
     Notice(String),
     /// Opens the dialog's sheet to its short height when it shows only its title row.

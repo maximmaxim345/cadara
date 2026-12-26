@@ -1,6 +1,7 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
 use crate::layout::{Gallery, SizeClass, STRIP_GAP};
+use crate::settings::{SettingsMessage, APP_LABEL, SEARCH_NAMES};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
@@ -180,6 +181,11 @@ impl App {
                 .search_names(&["printer", "slicer", "3mf", "plate"])
                 .tip(history.print_tip.or(Some(PRINT_TIP))),
             );
+        }
+        if gallery {
+            let open = Message::Settings(SettingsMessage::Open);
+            let settings = Tool::new(icara::Icon::Settings, APP_LABEL, false, Some(open));
+            tools.push(settings.search_names(SEARCH_NAMES));
         }
         let mut groups = workspace.toolbar(show);
         crate::tool_places::set(&mut groups);

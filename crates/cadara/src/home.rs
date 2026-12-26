@@ -342,13 +342,18 @@ pub const HEADER_SPACING: f32 = 10.0;
 /// Width of the logo, which opens the first Projects page.
 const LOGO_WIDTH: f32 = 93.0;
 
-/// Width of the navigation header without the names of its path and the search field.
-pub fn header_controls() -> f32 {
+/// Width of the navigation header on `page` without the names of its path and the search field.
+pub fn header_controls(page: Page) -> f32 {
     let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
     let pill =
         |label| icara::density::width(icara::text_width(label, icara::theme::TEXT_BODY) + 20.0);
-    let pills = pill(JOIN) + pill("Import");
-    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 6.0 * HEADER_SPACING);
+    let settings = if page.class == SizeClass::Compact {
+        icon
+    } else {
+        pill(crate::settings::LABEL)
+    };
+    let pills = pill(JOIN) + pill("Import") + settings;
+    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 7.0 * HEADER_SPACING);
     3.0f32.mul_add(icon, pills + LOGO_WIDTH + gaps)
 }
 
@@ -1724,6 +1729,13 @@ impl App {
             ),
             join_button(),
             icara::pill_button("Import", Some(Message::ImportProject)),
+            if self.page().class == SizeClass::Compact {
+                // The word would leave the search field no room.
+                let button = icara::icon_button(icara::Icon::Settings, Some(open_settings()));
+                icara::tooltip(button.name(crate::settings::LABEL), crate::settings::LABEL)
+            } else {
+                settings_button().into()
+            },
             self.recent_button(),
             self.search_field().width(self.search_width()),
         ]
@@ -1787,6 +1799,7 @@ impl App {
             iced::widget::row![
                 join_button(),
                 icara::pill_button("Import", Some(Message::ImportProject)),
+                settings_button(),
             ]
             .spacing(8)
         });
@@ -2755,6 +2768,14 @@ const JOIN: &str = "Join with a code";
 fn join_button<'a>() -> icara::Button<'a, Message> {
     let join = Message::SessionBox(crate::session_boxes::BoxMessage::Join);
     icara::pill_button(JOIN, Some(join))
+}
+
+const fn open_settings() -> Message {
+    Message::Settings(crate::settings::SettingsMessage::Open)
+}
+
+fn settings_button<'a>() -> icara::Button<'a, Message> {
+    icara::pill_button(crate::settings::LABEL, Some(open_settings()))
 }
 
 /// The `CADara` wordmark: serif CAD with a small ara.

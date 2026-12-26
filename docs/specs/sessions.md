@@ -57,7 +57,8 @@ word.
   can keep a copy after the session ends. People in the session see your
   name and the drafts you have open."
 - It has a `Your display name` field, which guests see in every message
-  about the host (open point 5).
+  about the host (open point 5). The settings of the app show the same name
+  (`settings.md`).
 - `Start session` starts it. The box then shows the session code, large, with
   `Copy code`, and "You approve each person before sharing starts." It says
   when the signaling service can't be reached or none is set, and when the
@@ -645,8 +646,8 @@ plan step 32) needs.
    since their CADara is newer than yours. Update CADara to let them in.".
    Alternative: only the guest is told.
 9. The relay setting. Blocks step 32. Proposal: `Connection settings…` in
-   the Join and Invite boxes. Alternative: a settings page, which the app
-   doesn't have yet.
+   the Join and Invite boxes, and in the settings of the app (`settings.md`).
+   Alternative: only there.
 10. `Replace code` beside `End session`. Blocks step 32. Proposal: both.
     Alternative: only `End session`, with a new session for a new code.
 11. An editor's waiting changes after `End session`. Proposal: they become

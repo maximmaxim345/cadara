@@ -353,8 +353,8 @@ NameTag::Imported { body: u32, index: u32 }
   file stem (numbered when taken) in the folder shown when it was picked, its
   Design data and the Import step (`model_io::step_import::add_document`,
   which the shell's `crates/cadara/src/step_import.rs` calls). Like
-  `+ New document`, it opens in a tab, starts in the unit `New documents use`
-  names (`design-panel.md`) and the camera fits the bodies, unless
+  `+ New document`, it opens in a tab, starts in the unit of new
+  documents (`design-panel.md`) and the camera fits the bodies, unless
   the user went to another page meanwhile, where a banner says "gearbox.step
   was imported into Winch."
 - The file is not read again for the first build:

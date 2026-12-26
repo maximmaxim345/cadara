@@ -123,8 +123,8 @@ Shift.
 
 Touchpads send pixel scroll deltas, wheels send line deltas. That is a
 heuristic: some mice send pixel deltas (high resolution wheels on macOS,
-every wheel in some browsers). A setting `Scroll input: Automatic, Mouse
-wheel, Touchpad` overrides it. Automatic reads pixel deltas as a wheel
+every wheel in some browsers). `Scroll input: Automatic, Mouse wheel,
+Touchpad` in the settings of the app (`settings.md`) overrides it. Automatic reads pixel deltas as a wheel
 and switches to Touchpad on the first one without modifiers that moves
 along both axes at once, which a shifted or tilted wheel never sends.
 
@@ -721,7 +721,7 @@ One `tool_fits` answer drives four things, so they never disagree:
   and the handles in the view. Straight ones that run along the pixels, as
   in the straight views, are sharp. The letters of its axes show whole.
 - One small button under it (`View ▾`, a toolbar group of one) opens a
-  menu of seven rows, which fits a phone held upright without scrolling:
+  menu of six rows, which fits a phone held upright without scrolling:
   - Home view, Look at sketch in its place in sketch mode
   - Fit (F)
   - Look from, a submenu of the standard views Top, Bottom, Front, Back,
@@ -732,12 +732,9 @@ One `tool_fits` answer drives four things, so they never disagree:
     [the live view](ray-traced-view.md))
   - Save view, greyed in sketch mode and left out in an inline part's tab
     ([named views](named-views.md) section 1)
-  - Mouse and touch, a submenu of settings saved for the user in the
-    library state and applied to every tab: the Scroll input choices
-    (Automatic, Mouse wheel, Touchpad, 1.3) and Touch-sized controls (6.2)
 - The menu holds what changes the picture. The directions are on the cube
-  and in Look from, the named views in the Views panel (5.1), and a setting
-  goes into the submenu Mouse and touch.
+  and in Look from, the named views in the Views panel (5.1), and the
+  settings of the app in a box of their own (`settings.md`).
 - A submenu opens to the right of its menu, to the left where the right
   has no room, and moves to stay inside the window.
 - Home view animates back to the iso view.
@@ -982,7 +979,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export, 3D print), so a desktop user finds Export where the toolbar
-  has it. Every tile has one size.
+  has it. `App settings` (`settings.md`) ends that group, in the gallery and the
+  search only. Every tile has one size.
   `Invalid` tools are greyed with their reason under them, on up to two
   lines, and the whole reason on a press, the armed tool's tile draws armed
   and a pressed one pressed (Select while no tool is armed), a tap on the
@@ -1087,6 +1085,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     clearance, fit. Comment by note, annotation, remark, review. Export by
     step, stl, 3mf, obj, save as, download. 3D print by printer, slicer, 3mf,
     plate.
+  - App settings by settings, preferences, options, default units, inches,
+    mouse, touchpad, scroll, slicer, display name.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
   way, found by their own names and search names, here those of the tool,
   each right after the tool: `Offset datum` (offset plane, parallel plane),
@@ -1160,7 +1160,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 ### 5.4 Document menu and switcher
 
 - The title box keeps its document menu on every size (Rename, the
-  workspace's entries, Show in project) and gets Export, 3D print and History
+  workspace's entries, Show in project, App settings) and gets Export, 3D print and History
   (`history.md`). In History the timeline takes the suggestion bar's place,
   which hides, floating at the bottom on Wide and Medium and as a bottom
   sheet carrying the floating buttons on Compact and Phone, collapsed to
@@ -1226,8 +1226,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   Compact and Phone, opened by the floating panel button as in a document.
 - On Compact and Phone the document switcher floats at the bottom left as
   in a document. Phone has no top bar: the breadcrumb, collapsed to the
-  parent (`‹ Personal`), heads the content, `Join with a code` and `Import` sit under
-  Recent projects, and Search is a round button at the bottom right that opens its
+  parent (`‹ Personal`), heads the content, `Join with a code`, `Import` and `Settings`
+  sit under Recent projects, and Search is a round button at the bottom right that opens its
   field above the keyboard.
 - Document rows in the explorer get 44 px height on touch, drag to move
   starts after a long press (a plain drag scrolls).
@@ -1286,7 +1286,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Touch density (`icara::density`) turns on once the first finger of the
   session lifts, so that tap lands where it pressed, and stays on. It also
   turns on for Compact and Phone windows, and the `Touch-sized controls`
-  setting of the `View` menu, saved in the library state, forces it.
+  setting of the app (`settings.md`), saved in the library state, forces it.
 - It raises rows, buttons, menu rows and pick chips to 44 px both ways, the
   edge pick radius to 20 px and the handle grab radius to 22 px. Eye toggles
   and tabs take fingers within 44 px (`icara::hit_area`) while they draw

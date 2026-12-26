@@ -138,7 +138,7 @@ yet" lists the rest.
 | Esc | Drops a drag, closes the menu or the dialog, clears the selection |
 | Tap with two fingers | Undo, with a notice naming what it undid or "Nothing to undo" |
 
-- `Scroll input` in the View menu of a Part or an Assembly counts for drawings
+- `Scroll input` in the settings of the app (`settings.md`) counts for drawings
   too, and so does a touchpad seen anywhere in the app (`ux-core.md`).
 - Esc during the drag of a view puts it back, and the rest of the drag moves
   nothing. A pan stops when the middle of the window reaches the edge of the

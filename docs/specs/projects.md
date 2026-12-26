@@ -47,6 +47,8 @@ Header on every Projects page (`collection.png`):
 - `⟲` Recent: dropdown of the 10 most recently opened documents across all
   projects, with thumbnail, name and `in Project` secondary text. A deleted
   document leaves it, and is back in its place when Undo brings it back.
+- `Import` and `Settings`, the settings of the app (`settings.md`). On Phone,
+  which has no header, they sit under Recent projects.
 - Search: see below.
 
 ## Home page

@@ -96,8 +96,6 @@ pub struct Outbox {
     pub regions_hidden: Vec<Uuid>,
     /// The edited sketch once the regions found last for it are any.
     pub closed_sketch: Option<Uuid>,
-    /// A Scroll input the user chose here, for the application to apply to every tab.
-    pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
 }
 
 impl Outbox {

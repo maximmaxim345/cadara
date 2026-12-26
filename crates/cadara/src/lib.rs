@@ -56,6 +56,7 @@ mod replace_file;
 mod search;
 mod session_boxes;
 mod sessions;
+mod settings;
 mod step_dialog;
 mod step_import;
 mod sync_status;
@@ -137,6 +138,8 @@ struct App {
     sessions: sessions::Sessions,
     others_drafts: others_drafts::OthersDrafts,
     boxes: session_boxes::Boxes,
+    /// The settings of the app while their box is open.
+    settings: Option<settings::SettingsBox>,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -355,6 +358,7 @@ enum Message {
     /// Hides the draft of somebody else in the tab on screen, or shows it again.
     ToggleOthersDraft(uuid::Uuid),
     SessionBox(session_boxes::BoxMessage),
+    Settings(settings::SettingsMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
     DebugAimShot(iced::window::Id),
@@ -466,6 +470,7 @@ impl App {
             sessions: sessions::Sessions::default(),
             others_drafts: others_drafts::OthersDrafts::default(),
             boxes: session_boxes::Boxes::default(),
+            settings: None,
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
@@ -754,6 +759,7 @@ impl App {
             Message::Session(message) => return self.update_sessions(message),
             Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
             Message::SessionBox(message) => return self.update_session_boxes(message),
+            Message::Settings(message) => self.update_settings(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));

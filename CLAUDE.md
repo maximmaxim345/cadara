@@ -446,6 +446,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `scale.md`: the Scale step making bodies larger or smaller
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
+- `settings.md`: the settings of the app and where a document keeps its own
 - `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude
 - `sketch-fillets.md`: fillets and chamfers inside a sketch
 - `sketch-offset.md`: offset copies of sketch curves
