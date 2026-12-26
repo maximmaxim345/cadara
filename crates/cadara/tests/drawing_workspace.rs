@@ -9,12 +9,11 @@ use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTar
 use assembly_module::explosion::ExplosionChange;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
-    at, drawing, explode, lifted, line, number, on_screen, open, pair, pick, serial, sheet_point,
-    showing, source_of, with_exploded_view, Written, LID_OFF,
+    at, change_drawing, drawing, explode, lifted, line, number, on_screen, open, pair, pick,
+    serial, sheet_point, showing, source_of, with_exploded_view, Written, LID_OFF,
 };
 use drawing_module::{
-    Direction, DrawingModule, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows, Side,
-    ViewChange,
+    Direction, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows, Side, ViewChange,
 };
 use iced::{mouse, touch, Point};
 use modeling_module::expression::Parameter;
@@ -920,7 +919,7 @@ fn dialog_edge(shell: &ShellHarness) -> f64 {
 }
 
 #[test]
-fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
+fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_goes_back() {
     let _serial = serial();
     let mut shell = new_drawing();
     // Low enough that the view would lie under the dialog.
@@ -943,9 +942,16 @@ fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
     assert_near([0.0, moved.y], [0.0, front.y], "only as far as needed");
     assert!((number(&shell.dump()[0], "zoom=") - zoom).abs() < 1e-9);
 
-    shell.workspace_msg("accept");
+    // Another side moves it on, and closing the dialog takes all of it back.
+    shell.workspace_msg("viewside:left");
     lay_out(&mut shell);
-    assert_near(travel(&shell, "Front", moved), [0.0, 0.0], "Accept");
+    for close in ["accept", "cancel"] {
+        shell.workspace_msg(close);
+        lay_out(&mut shell);
+        assert_near(travel(&shell, "Front", front), [0.0, 0.0], close);
+        shell.workspace_msg("sideview");
+        lay_out(&mut shell);
+    }
 }
 
 #[test]
@@ -975,6 +981,11 @@ fn a_sheet_moved_or_a_view_dragged_beside_the_dialog_stays_where_it_was_put() {
     swipe(&mut shell, false, beside, [-120.0, 0.0], false);
     lay_out(&mut shell);
     assert_near(travel(&shell, "Front", front), [-120.0, 0.0], "the sheet");
+    let mut closed = side_dialog();
+    swipe(&mut closed, false, beside, [-120.0, 0.0], false);
+    closed.workspace_msg("accept");
+    lay_out(&mut closed);
+    assert_near(travel(&closed, "Front", front), [-120.0, 0.0], "Accept");
     // The view goes elsewhere and back, both times placed by the dialog.
     for side in ["above", "right"] {
         shell.workspace_msg(&format!("viewside:{side}"));
@@ -1205,17 +1216,6 @@ fn a_short_sheet_offers_the_side_and_the_direction_of_a_view() {
             .collect();
         assert_eq!(shown, ["Above", "Bottom"], "{width} x {height}");
     }
-}
-
-/// Applies `change` to the drawing on screen as another person's.
-fn change_drawing(shell: &mut ShellHarness, change: DrawingTransaction) {
-    let data = shell.tab_data().expect("a tab is on screen");
-    shell.change_project(|view, cb| {
-        let drawing = view.open_data_by_id::<DrawingModule>(data);
-        let drawing = drawing.expect("the tab shows a drawing");
-        drawing.apply_persistent(change, cb);
-    });
-    shell.settle();
 }
 
 #[test]
@@ -1641,6 +1641,57 @@ fn a_new_side_view_moves_its_view_up_from_the_title_block() {
     shell.settle();
     assert_eq!(drawing(&shell).sheets()[0].views().len(), 1);
     assert_eq!(at(&shell, "Front"), low, "one undo takes both back");
+}
+
+#[test]
+fn the_dialog_warns_while_a_view_lies_on_another() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let says = "Iso lies on Front. Choose a smaller scale or drag it.";
+    shell.workspace_msg("baseview");
+    shell.workspace_msg("viewfrom:iso");
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says), "it has a place of its own");
+    // No place is free for one this large.
+    shell.workspace_msg("scale:2:1");
+    lay_out(&mut shell);
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    shell.workspace_msg("scale:1:2");
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says));
+
+    // Dropped on the front view, and beside it again.
+    let [from, front] = ["draft", "Front"].map(|name| on_screen(&shell, name));
+    let by = [front.x - from.x, front.y - from.y];
+    swipe(&mut shell, false, from, by, false);
+    lay_out(&mut shell);
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    let on_front = on_screen(&shell, "draft");
+    swipe(&mut shell, false, on_front, by.map(|by| -by), false);
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says));
+}
+
+#[test]
+fn on_a_phone_the_warning_stands_above_the_suggestion_bar() {
+    let _serial = serial();
+    let (mut shell, widen) = with_growing_side();
+    widen(&mut shell, 280.0);
+    let says =
+        "There is no room for Right next to Front. Choose a smaller scale or a larger sheet.";
+    shell.resize(390.0, 844.0);
+    shell.key("Escape");
+    lay_out(&mut shell);
+    let note = shell.text_bounds(says).expect("the sheet says it");
+    let bar = shell.text_bounds("Nothing selected").expect("the bar");
+    let zoom = number(&shell.dump()[0], "zoom=");
+    let views = ["Front", "Right"]
+        .map(|name| f64::from(on_screen(&shell, name).y) + size(&shell, name)[1] / 2.0 * zoom);
+    for bottom in views {
+        assert!(f64::from(note.y) > bottom, "{note:?} covers {bottom}");
+    }
+    let below = bar.y - (note.y + note.height);
+    assert!((0.0..60.0).contains(&below), "{note:?} over {bar:?}");
 }
 
 #[test]
