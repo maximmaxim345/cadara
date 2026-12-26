@@ -288,8 +288,9 @@ document explorer.
 What was done on the page in this session is undone there, step by step:
 creating, renaming, moving and deleting documents and folders,
 duplicating documents (`duplicate.md` section 6.1), and renaming,
-deleting and moving out inline parts. Changes inside a document
-belong to that document's own Undo.
+deleting and moving out inline parts. So is a merge of a branch into the
+open one (`branches.md` section 8), which reads `Undo merge of Tall`.
+Changes inside a document belong to that document's own Undo.
 
 - Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
 - A tap of two fingers anywhere on the page undoes, as on the view of a
