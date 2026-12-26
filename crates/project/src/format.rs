@@ -160,17 +160,17 @@ fn shrinks(bytes: &[u8]) -> bool {
 /// # Errors
 /// Returns the [`std::io::Error`] of a damaged stream.
 pub fn inflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(bytes.len() * 4);
-    flate2::read::ZlibDecoder::new(bytes).read_to_end(&mut out)?;
-    Ok(out)
+    inflate_within(bytes, isize::MAX as usize)
 }
 
-/// The bytes of a zlib stream another peer sent, which may hold no more than `max` bytes.
+/// The bytes of a zlib stream that may hold no more than `max` bytes.
 ///
 /// # Errors
 /// Returns the [`std::io::Error`] of a damaged stream or one holding more.
 pub fn inflate_within(bytes: &[u8], max: usize) -> std::io::Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(bytes.len().saturating_mul(4).min(max));
+    // Let read_to_end grow the buffer fallibly. Even a small body may have a large input,
+    // and reserving a multiple of that up front can overflow on the web.
+    let mut out = Vec::new();
     let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
     flate2::read::ZlibDecoder::new(bytes)
         .take(limit)

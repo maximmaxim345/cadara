@@ -535,3 +535,27 @@ fn the_id_of_a_project_reads_from_its_log_whatever_version_saved_it() {
         assert_eq!(format::project_id(other), None);
     }
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn an_inflated_body_must_fit_and_reach_the_end_of_its_stream() {
+    let json = vec![b' '; 64 * 1024];
+    let stream = format::deflate(&json);
+    assert_eq!(format::inflate_within(&stream, json.len()).unwrap(), json);
+    assert!(format::inflate_within(&stream, json.len() - 1).is_err());
+    assert!(format::inflate_within(&format::deflate(&[]), 0)
+        .unwrap()
+        .is_empty());
+    let file = format::encode(&json);
+    assert_eq!(format::decode(&file).unwrap(), json);
+    assert!(format::decode(&file[..file.len() - 1]).is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn empty_blocks_do_not_reserve_space_for_a_large_log() {
+    let mut stream = format::deflate(b"{}");
+    // A series of empty, non-final stored blocks after the two-byte zlib header.
+    stream.splice(2..2, [0, 0, 0, 0xff, 0xff].repeat(8192));
+    let json = format::inflate(&stream).unwrap();
+    assert_eq!(json, b"{}");
+    assert!(json.capacity() < stream.len());
+}

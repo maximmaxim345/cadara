@@ -108,8 +108,10 @@ How projects were stored and read before, with the names of that time.
   is deflated already) and `attachments/<hash>` (deflated), also for a
   project without attachments, so
   export has one format. STEP text compresses well, and the archive opens
-  with any zip tool. Import accepts that zip, or a plain project file copied
-  out of a projects root, and stores its blobs. Natively a thread reads,
+  with any zip tool. Import reads only `project.log` and files named
+  `attachments/<hash>` from the zip. It skips other entries without
+  unpacking them. Each file it reads must have the length the zip gives
+  and pass its checksum before any blobs are stored. Natively a thread reads,
   unpacks and compresses it. After 0.3 s a notice says "Reading
   Winch.cadara" with `Cancel`, and Esc on the Projects page cancels it too.
   Nothing is written before all of the file is read, so a canceled import or
