@@ -12,8 +12,11 @@ use workspace_kit::view_frame::FLOAT_MARGIN;
 /// Gap between the toolbar and the Search and `All tools` buttons at its end.
 const TOOLBAR_SPACING: f32 = 10.0;
 /// What 3D print does and Export doesn't.
-const PRINT_TIP: &str =
-    "Lays parts flat for a 3D printer and hands them to your slicer. Export saves files as modeled.";
+const PRINT_TIP: &str = if cfg!(target_arch = "wasm32") {
+    "Lays parts flat for a 3D printer and downloads them for your slicer. Export saves files as modeled."
+} else {
+    "Lays parts flat for a 3D printer and hands them to your slicer. Export saves files as modeled."
+};
 /// Least height the branch menu takes, over its button where there is no room above it.
 const LEAST_MENU: f32 = 220.0;
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";

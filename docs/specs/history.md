@@ -360,7 +360,7 @@ proposal: where the text below depends on one, it names the open point.
   is open point 13. `Export project…` on the project page always writes
   the whole project with its history, whatever a tab shows.
 - Where the toolbar shows (Wide, Medium, Compact), it holds only the tools
-  that work here: Export and Print, then Select, Section and Measure, and in a
+  that work here: Export and 3D print, then Select, Section and Measure, and in a
   document with two parts Interference. Export stays in the toolbar while
   there is nothing to export or the model still builds, greyed with its
   reason. `All tools` has nothing to add and goes, Search stays. On Phone,

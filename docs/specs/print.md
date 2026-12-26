@@ -14,7 +14,8 @@ and arranging is `crates/model-io/src/print.rs`, the dialog
    the document menu on every size and in the tool gallery. The tool search
    also finds it by "printer", "slicer", "3mf" and "plate". Its tip says how
    the two differ: "Lays parts flat for a 3D printer and hands them to your
-   slicer. Export saves files as modeled." It is greyed while there is no
+   slicer. Export saves files as modeled.", in a browser "downloads them for
+   your slicer". It is greyed while there is no
    body ("Make a body first", in an Assembly "Insert a part first" or "Model
    a placed part first"), which its tip says then.
 2. The dialog starts with what it does, "Lays parts flat on the plate of
@@ -149,7 +150,7 @@ How it is found:
   this face, so the face does not touch the plate." Both are warnings, a
   slicer can add supports. The line under the picture says "Click a face to
   lay the part on it", after a click on a curved face, which changes nothing,
-  "Click a flat face to put it down".
+  "Click a flat face to lay the part on it".
 - A choice lasts while the dialog is open, also while the part is not picked,
   and ends when an Undo or Redo changes the shape of that body.
   `Lay flat` at the end of that line takes every choice back and shows

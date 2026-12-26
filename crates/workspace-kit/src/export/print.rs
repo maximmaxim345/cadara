@@ -1228,7 +1228,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
                 });
         let (tip, ink) = if self.missed {
             (
-                "Click a flat face to put it down",
+                "Click a flat face to lay the part on it",
                 icara::theme::WARNING_INK,
             )
         } else {
