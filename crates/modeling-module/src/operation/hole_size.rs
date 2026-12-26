@@ -288,6 +288,15 @@ impl HoleStandard {
         Self::DShaft,
     ];
 
+    /// The table row of the metric screw `designation`, `None` for the other standards and for one
+    /// this version doesn't list.
+    pub(super) fn metric_row(self, designation: &str) -> Option<&'static MetricSize> {
+        ISO_METRIC
+            .iter()
+            .filter(|_| self == Self::IsoMetric)
+            .find(|row| row.designation == designation)
+    }
+
     /// The designations of the sizes, smallest first.
     #[must_use]
     pub fn designations(self) -> Vec<&'static str> {
@@ -381,10 +390,7 @@ impl HoleSize {
     /// The table row of a metric screw, `None` for anything else and for one this version doesn't list.
     #[must_use]
     pub fn row(&self) -> Option<&'static MetricSize> {
-        ISO_METRIC
-            .iter()
-            .filter(|_| self.standard == HoleStandard::IsoMetric)
-            .find(|row| row.designation == self.designation)
+        self.standard.metric_row(&self.designation)
     }
 
     /// The numbers of the size, `None` for one this version doesn't list.
