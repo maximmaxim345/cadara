@@ -85,8 +85,7 @@
     "Counterbore",
     "Cut",
     "Keep tools",
-    "3MF",
-    "STL",
+    "Format",
     "Rigid",
     "Revolute",
     "Slider",
@@ -241,7 +240,7 @@
       "start": "solid",
       "steps": [
         "Click [Sketch], then the face the nut goes into.",
-        "Click the arrow of [Polygon], then [Circumscribed polygon] and the middle of the nut.",
+        "Click [Circumscribed polygon], a kind of Polygon, then the middle of the nut.",
         "Type the width of the nut and 0.4 mm more into the ⌀ number, such as 5.9 mm for M3. Press Enter.",
         "Click [Finish and extrude] and set the Depth a little over the height of the nut, such as 2.6 mm for M3.",
         "Click [Flip], so it cuts into the part, then [Accept]."
@@ -694,7 +693,7 @@
       "start": "any",
       "steps": [
         "Click [Export].",
-        "Click [3MF], or [STL] for an older slicer.",
+        "Pick 3MF in [Format], or STL for an older slicer.",
         "Click the right button at the bottom to save the file, then open it in your slicer."
       ]
     },

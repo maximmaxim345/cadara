@@ -5,6 +5,8 @@
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
 
+mod common;
+
 use cadara_lib::harness::ShellHarness;
 use cadara_lib::tool_places::{places, TOOL_PLACES};
 use iced::{Point, Rectangle};
@@ -33,10 +35,11 @@ fn sketch(width: f32) -> ShellHarness {
     shell
 }
 
-/// A drawing of an empty Part.
 fn drawing(width: f32) -> ShellHarness {
-    let mut shell = shell(width, "newdoc");
+    let mut shell = common::drawing::showing("Plate");
     shell.msg("newdrawing");
+    shell.settle();
+    shell.resize(width, 900.0);
     shell
 }
 
@@ -147,7 +150,7 @@ fn a_sketch_keeps_dimension_in_the_row_on_a_tablet() {
     let mores = more_buttons(&mut shell).into_iter().map(|(more, _)| more);
     assert_eq!(
         mores.collect::<Vec<_>>(),
-        ["5 more", "8 tools", "3 tools", "12 more"]
+        ["5 more", "9 tools", "3 tools", "12 more"]
     );
 }
 

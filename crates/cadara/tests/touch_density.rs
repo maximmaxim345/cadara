@@ -199,10 +199,12 @@ fn a_swipe_from_the_title_opens_no_menu_and_a_tap_does() {
         if width < 1000.0 {
             shell.msg("drawer");
         }
-        let title = shell
-            .text_bounds("Untitled 1")
-            .expect("the title box shows the name")
-            .center();
+        // The tab above it has the same name.
+        let named = shell.texts_beside_card().into_iter();
+        let title = named
+            .filter_map(|(text, bounds)| (text == "Untitled 1").then(|| bounds.center()))
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("the title box shows the name");
 
         shell.swipe(title, Point::new(title.x, title.y + 120.0));
         assert!(
