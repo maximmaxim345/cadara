@@ -636,7 +636,7 @@ pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str>
         (SketchTool::CenterArc, 0) => "Click the arc's center",
         (SketchTool::TangentArc, 0) => "Click the end of a line or arc",
         (SketchTool::Slot, 0) => "Click the first center",
-        (SketchTool::Text, _) => "Click where the text starts, or an arc or spline to follow",
+        (SketchTool::Text, _) => "Click its start, or a curve to follow",
         (SketchTool::Point, _) => "Click to place a point",
         (SketchTool::Trim, _) => "Click the piece to trim",
         (SketchTool::Extend, _) => "Click near the end to extend",

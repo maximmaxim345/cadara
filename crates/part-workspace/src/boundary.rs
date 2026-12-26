@@ -481,7 +481,13 @@ impl PartWorkspace {
                         }
                         workspace_kit::analysis::MeasuredPart::Placed(_) => "Part".into(),
                     })
-                    .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+                    .map(|panel| {
+                        workspace::Dialog::measured(
+                            panel.map(Message::Analysis),
+                            &self.dialog_key(cx),
+                            |size| Message::DialogResized(size, None),
+                        )
+                    })
             })
             .or_else(|| self.comment_sheet(cx))
             .or_else(|| self.interference_dialog(cx))

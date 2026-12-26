@@ -38,8 +38,9 @@ Header on every Projects page (`collection.png`):
   instead.
 - The search field is 340 px wide. Where the window has no room for about 12
   letters of each name beside it, as on a tablet held upright, it narrows
-  down to 200 px first. The width depends on the window and how deep the page
-  is, not on the names (`App::search_width`).
+  down to 200 px first, then `Join with a code` and after it `Import` leave
+  the header, which the first page always shows. The width depends on the
+  window and how deep the page is, not on the names (`App::search_width`).
 - `‹` `›`: history back and forward within the Projects tab (Alt+Left,
   Alt+Right, mouse buttons 4 and 5). Greyed at the ends.
 - Breadcrumb segments are clickable, the last one is the current page and is

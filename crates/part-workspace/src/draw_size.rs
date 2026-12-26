@@ -536,7 +536,14 @@ impl PartWorkspace {
             return ends.into();
         };
         let taken = layout.safe_area.top + chip.y + cx.shared.dialog_height + cx.layout.under_chip;
-        let below = row_at(layout.safe_area.left + chip.x, taken + PARKED_GAP_PX);
+        let mut below = row_at(layout.safe_area.left + chip.x, taken + PARKED_GAP_PX);
+        // The card of a lesson may lie there.
+        let card = layout
+            .card
+            .map(|card| card.at + iced::Vector::new(layout.safe_area.left, layout.safe_area.top));
+        if let Some(card) = card.filter(|card| card.intersects(&below)) {
+            below.y = card.y + card.height + PARKED_GAP_PX;
+        }
         // Between the floating buttons the bar leaves the space beside it free.
         let beside =
             layout.bar_between && below.x + below.width <= (bounds.width - layout.bar.width) / 2.0;
@@ -547,7 +554,9 @@ impl PartWorkspace {
         };
         let covers = workspace_kit::view_frame::covers(cx.viewport, &layout, 0.0);
         let free = |row: &iced::Rectangle| {
-            row.y >= taken && !covers.iter().any(|cover| row.intersects(&in_view(*cover)))
+            row.y >= taken
+                && !card.is_some_and(|card| row.intersects(&card))
+                && !covers.iter().any(|cover| row.intersects(&in_view(*cover)))
         };
         let mut places: Vec<_> = ends.into_iter().filter(|(_, row)| free(row)).collect();
         if below.y + below.height <= end {

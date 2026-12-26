@@ -1281,8 +1281,8 @@ show no size yet, and the line shows no angle yet.
   the first point lies within 100 px of the left one, and on Phone at the
   left under the sketch's chip while the point is close to both or level
   with them, as where the system keyboard leaves a low view. Under the chip
-  it goes below the chip's note or its open popover, and a popover that
-  leaves no room hides it until it closes. The first point and the window
+  it goes below the chip's note, its open popover or the card of a lesson,
+  and a popover that leaves no room hides it until it closes. The first point and the window
   choose the place (`PartWorkspace::parked_row`), so typing never moves it.
   It moves only when the window or what shows under the chip changes, as
   when the keyboard opens or closes, and never while a finger is down.

@@ -81,7 +81,7 @@
         "outline": {
           "title": "Draw the outline",
           "mouse": "Click [Rect] in the toolbar. Click in the lower left of the view, then move up and to the right. Type 60, press Tab, type 30 and press Enter. The numbers are millimeters.",
-          "touch": "Tap [Rect], then tap in the lower left of the view. Tap the first 0 beside the corner, type 60 and press Enter. Type 30 and press Enter. The numbers are millimeters."
+          "touch": "Tap [Rect], then tap in the lower left of the view. Tap Width, type 60 and press Enter. Type 30 and press Enter. The numbers are millimeters."
         },
         "hole": {
           "title": "Add a hole",
@@ -241,7 +241,7 @@
         "outline": {
           "title": "Draw the plate",
           "mouse": "Click [Rect] in the toolbar. Click in the lower left of the view, then move up and to the right. Type 80, press Tab, type 40 and press Enter.",
-          "touch": "Tap [Rect], then tap in the lower left of the view. Tap the first 0 beside the corner, type 80 and press Enter. Type 40 and press Enter."
+          "touch": "Tap [Rect], then tap in the lower left of the view. Tap Width, type 80 and press Enter. Type 40 and press Enter."
         },
         "solid": {
           "title": "Make it solid",

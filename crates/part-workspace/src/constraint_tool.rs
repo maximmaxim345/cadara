@@ -645,17 +645,22 @@ impl PartWorkspace {
         *open.or_else(|| clear.first()).unwrap_or(&corners[0])
     }
 
-    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover,
-    /// those of the shape being drawn too, like the constraint glyphs.
+    /// Where the cursor tip of `size` sits at `at`, inside the view and stepped below the value
+    /// pills it would cover, those of the shape being drawn too, like the constraint glyphs.
     fn below_pills(&self, cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
         let mut pills = Self::dimension_boxes(cx);
         pills.extend(self.live_size_boxes(cx));
+        let view = cx.viewport.bounds().size();
+        at.x =
+            at.x.min(view.width - size.width - TIP_OFFSET.x - TIP_MARGIN);
         while let Some(pill) = pills
             .iter()
             .find(|pill| pill.intersects(&iced::Rectangle::new(at + TIP_OFFSET, size)))
         {
             at.y = pill.y + pill.height - 16.0;
         }
+        at.y =
+            at.y.min(view.height - size.height - TIP_OFFSET.y - TIP_MARGIN);
         at
     }
 
@@ -821,6 +826,8 @@ impl PartWorkspace {
 
 /// Where a cursor tip sits from the cursor.
 const TIP_OFFSET: iced::Vector = iced::Vector::new(14.0, 18.0);
+/// Space between the cursor tip and the edge of the view.
+const TIP_MARGIN: f32 = 4.0;
 
 /// The size of a cursor tip of `glyphs` glyphs.
 #[allow(clippy::cast_precision_loss)]

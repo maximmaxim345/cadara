@@ -342,8 +342,9 @@ pub const HEADER_SPACING: f32 = 10.0;
 /// Width of the logo, which opens the first Projects page.
 const LOGO_WIDTH: f32 = 93.0;
 
-/// Width of the navigation header on `page` without the names of its path and the search field.
-pub fn header_controls(page: Page) -> f32 {
+/// Width of the navigation header on `page` without the names of its path and the search field,
+/// with the first `pills` of Import and Join.
+pub fn header_controls(page: Page, pills: usize) -> f32 {
     let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
     let pill =
         |label| icara::density::width(icara::text_width(label, icara::theme::TEXT_BODY) + 20.0);
@@ -352,8 +353,10 @@ pub fn header_controls(page: Page) -> f32 {
     } else {
         pill(crate::settings::LABEL)
     };
-    let pills = pill(JOIN) + pill("Import") + settings;
-    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 7.0 * HEADER_SPACING);
+    let pills = ["Import", JOIN].into_iter().take(pills);
+    let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
+    let pills = pills + settings;
+    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 5.0 * HEADER_SPACING);
     3.0f32.mul_add(icon, pills + LOGO_WIDTH + gaps)
 }
 
@@ -1711,6 +1714,14 @@ impl App {
             )),
             HomeView::Overview => None,
         };
+        let pills = self.header_pills();
+        let settings: iced::Element<'_, Message> = if self.page().class == SizeClass::Compact {
+            // The word would leave the search field no room.
+            let button = icara::icon_button(icara::Icon::Settings, Some(open_settings()));
+            icara::tooltip(button.name(crate::settings::LABEL), crate::settings::LABEL)
+        } else {
+            settings_button().into()
+        };
         row![
             icara::icon_button(
                 icara::Icon::Back,
@@ -1727,18 +1738,12 @@ impl App {
                 segments,
                 menu
             ),
-            join_button(),
-            icara::pill_button("Import", Some(Message::ImportProject)),
-            if self.page().class == SizeClass::Compact {
-                // The word would leave the search field no room.
-                let button = icara::icon_button(icara::Icon::Settings, Some(open_settings()));
-                icara::tooltip(button.name(crate::settings::LABEL), crate::settings::LABEL)
-            } else {
-                settings_button().into()
-            },
-            self.recent_button(),
-            self.search_field().width(self.search_width()),
         ]
+        .push((pills > 1).then(join_button))
+        .push((pills > 0).then(|| icara::pill_button("Import", Some(Message::ImportProject))))
+        .push(settings)
+        .push(self.recent_button())
+        .push(self.search_field().width(self.search_width()))
         .spacing(HEADER_SPACING)
         .padding([HEADER_PADDING.height, HEADER_PADDING.width])
         .height(HEADER_HEIGHT)

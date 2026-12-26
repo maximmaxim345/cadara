@@ -251,10 +251,7 @@ fn a_tablet_held_upright_shows_the_name_of_a_project() {
         .filter(|t| *t == "Bench vise 2")
         .count();
     assert_eq!(whole, 2, "the header and the heading");
-    let import = shell.text_bounds("Import").expect("the button shows");
-    assert!(name.x + name.width < import.x, "{name:?} under {import:?}");
-    assert!(
-        import.x + import.width < 820.0 - 200.0,
-        "the search keeps 200 px: {import:?}"
-    );
+    // The search keeps 200 px at the right edge.
+    let search = 820.0 - 16.0 - 200.0;
+    assert!(name.x + name.width < search, "{name:?} under the search");
 }

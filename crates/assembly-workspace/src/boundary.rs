@@ -37,6 +37,7 @@ use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::look_up::LookUp;
 use workspace_kit::pick_list::PickListMessage;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
+use workspace_kit::view_frame::Framing;
 use workspace_kit::views::OPEN_DIALOG_TIP;
 
 /// What the draft of `item` does to `assembly`, like "Moving Bracket".
@@ -1082,6 +1083,7 @@ impl AssemblyWorkspace {
         let insets = if Self::draft(cx).is_some()
             || self.export.is_some()
             || self.analysis.section_shown()
+            || self.analysis.measuring()
             || self.analysis.interfering()
             || self.comment_sheet_shown(cx)
         {
@@ -1410,7 +1412,13 @@ impl AssemblyWorkspace {
                             }
                             workspace_kit::analysis::MeasuredPart::Body(_) => "Part".into(),
                         })
-                        .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+                        .map(|panel| {
+                            workspace::Dialog::measured(
+                                panel.map(Message::Analysis),
+                                &"measure",
+                                |size| Message::DialogResized(size, None),
+                            )
+                        })
                 })
                 .or_else(|| {
                     self.analysis
@@ -1570,13 +1578,17 @@ impl AssemblyWorkspace {
             self.export.is_some(),
             self.comment_sheet_shown(&cx.read())
                 .then(|| self.comments.card_key()),
+            self.analysis.measuring(),
         );
-        self.dialog_frame.show(
-            key,
-            &cx.layout,
-            key.0.is_some() || key.1.is_some() || key.2 == Some(true) || key.3,
-            &mut self.dialog_height,
-        );
+        let framing = if key.0.is_some() || key.1.is_some() || key.2 == Some(true) || key.3 {
+            Framing::Scene
+        } else if key.5 {
+            Framing::KeepCloseUp
+        } else {
+            Framing::None
+        };
+        self.dialog_frame
+            .show(key, &cx.layout, framing, &mut self.dialog_height);
         if key.2 == Some(false) && !key.3 {
             self.dialog_frame.shows_unframed();
         }
