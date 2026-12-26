@@ -36,7 +36,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 
 | Crate | Owns |
 |---|---|
-| `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
+| `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
@@ -97,11 +97,9 @@ flowchart TD
     cadara --> sync
     cadara --> scene
     cadara --> modules
-    cadara --> render-setup
     cadara --> annotations
     cadara --> assembly-module
     cadara --> modeling-module
-    cadara --> drawing-module
     cadara --> materials
     cadara --> icara
     cadara --> viewport
@@ -1742,7 +1740,7 @@ it takes and loses today. No node of a scene graph can fail yet.
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
 `BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`,
-`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
+`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `AroundClickNode`, `InitStateNode`, plus sketch overlay and definition
 nodes (`sketch_overlay.rs`), the drafts of others as one more translucent
 volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch regions
 (`sketch_regions.rs`) and reference images.
@@ -1858,6 +1856,10 @@ volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch reg
   as the part was lit in the Assembly. The tracer lays its floor under
   the backdrop's positions too (`tracer::geometry::ground`), so the floor
   and its shadows lie where the Assembly has them.
+  A click that hits nothing of the part leaves `UpdateStateNode` as
+  `ViewRequest::Missed`, and `AroundClickNode` after it, the only node that
+  tries a click on the backdrop, names the instance hit, for the shell's
+  notice.
 - **Rendering.** `RenderPipeline` (`rendering.rs`) draws a frame in two
   stages sharing one render pass and its depth texture. The surface stage
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
@@ -3107,7 +3109,7 @@ through the recovery file's `KeptDraft::reopen` while
 Undo and Redo are log entries of the session that made them
 (`LogPayload::Undo`, `Redo`), so a reopened project shows the undone state.
 A loaded project has no session (`Project::from_bytes`), and undo looks only
-at the current session's entries, so undo
+at the current session's entries (`SessionHistory` in `lib.rs`), so undo
 history starts empty after a reopen.
 
 **Determinism of `apply`.** The file stores changes, not results, so
@@ -3545,7 +3547,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
   the web worker's path, `held_models.rs` for what it leaves out). The start after a crash: `notes.rs` there and
   `crates/cadara/tests/after_a_crash.rs`, which kills one building process and
-  has the kernel crash another.
+  has another abort in the middle of a build.
 - The view and picking: `crates/modeling-workspace/tests/`, gestures:
   `crates/viewport/tests/gesture.rs`.
 - The mesh, its names, the bytes the worker sends and the mesh cache:
@@ -3591,7 +3593,11 @@ and compile without the new kind, doing nothing for it:
 and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
 `read_sketches`, `pick_again`, `material_mode` and `creates_body` in
 `dependencies.rs`, and `judge_with` and `missing` in
-`crates/part-workspace/src/tool_fit.rs`. The Coil step
+`crates/part-workspace/src/tool_fit.rs`. So do `body_fields` and
+`replace_bodies` in `dependencies.rs` for a step that holds bodies, which
+keep it on its piece of a cut body, `picks_mut` there and
+`PickField::bodies` in `crates/part-workspace/src/selection.rs`, and
+`WalkError::lost_reference` in `step_error.rs` for a pick that is gone. The Coil step
 (`operation/coil.rs`, `walk/coil.rs`) is the latest complete example.
 
 **Files in `crates/modeling-module/src`:**
@@ -3638,7 +3644,9 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
   `docs/debug-driver.md`.
 - An icon in `crates/icara/icons/` and `Icon` (`crates/icara/src/icon.rs`).
 - One to three drawings in `crates/icara/drawings/` and the text of its tip in
-  `tool_help.rs` (`step_help`).
+  `tool_help.rs` (`step_help`). The tools of a sketch have theirs in
+  `sketch_help.rs`, those of the Assembly, the Drawing and the tools several
+  workspaces share in the `tool_help.rs` of their crate.
 
 **Files in `crates/occara`**, when the step needs a kernel call `occara`
 lacks: the C++ wrapper in `cpp/` and `include/`, its declaration in

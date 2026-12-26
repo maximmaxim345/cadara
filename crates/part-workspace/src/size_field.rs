@@ -87,7 +87,7 @@ impl PartWorkspace {
             if fit.is_some() {
                 "Fit"
             } else {
-                "Fit and thread, for metric screws"
+                "Fit, for metric screws"
             },
             iced::widget::row![
                 segment("Close", HoleFit::Close),

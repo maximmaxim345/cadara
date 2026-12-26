@@ -148,21 +148,35 @@ pub enum CommentMessage {
 }
 
 impl CommentMessage {
-    /// Whether it writes nothing, so it works while the tab shows an earlier state in History.
+    /// Whether it writes nothing, so it works while the tab shows an earlier state in History or
+    /// belongs to somebody who may only view the project.
     #[must_use]
     pub const fn reads(&self) -> bool {
-        matches!(
-            self,
+        match self {
             Self::Open(_)
-                | Self::OpenNext(_)
-                | Self::Close
-                | Self::LookAt
-                | Self::ShowPins(_)
-                | Self::Filter(_)
-                | Self::TogglePanel
-                | Self::ToggleResolved
-                | Self::CardSize(_)
-        )
+            | Self::OpenNext(_)
+            | Self::Close
+            | Self::LookAt
+            | Self::CancelEdit
+            | Self::CancelDelete
+            | Self::ShowPins(_)
+            | Self::Filter(_)
+            | Self::TogglePanel
+            | Self::ToggleResolved
+            | Self::CardSize(_) => true,
+            Self::Tool
+            | Self::Whole
+            | Self::Write(_)
+            | Self::Post
+            | Self::Resolve
+            | Self::Reopen
+            | Self::PickAgain
+            | Self::LooksRight
+            | Self::Menu(_)
+            | Self::Edit(_)
+            | Self::AskDelete(_)
+            | Self::Delete => false,
+        }
     }
 }
 
@@ -235,6 +249,7 @@ impl Comments {
             self.waiting == Some(Waiting::New),
             blocker.is_none().then_some(CommentMessage::Tool),
         )
+        .help(Some(crate::tool_help::COMMENT))
         .tip(blocker)
         .search_names(&["note", "annotation", "remark", "review"])
         .fit(icara::Fit::Partial)

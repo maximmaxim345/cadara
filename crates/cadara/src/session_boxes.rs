@@ -29,6 +29,10 @@ impl Default for Settles {
 }
 
 const MARGIN: f32 = 16.0;
+/// Between what scrolls in a box and its bar.
+const SCROLLBAR_GAP: f32 = 8.0;
+/// The most bytes of a name, whose characters have at most four each.
+pub const MAX_NAME: usize = 4 * 60;
 /// The most bytes of an address, a user or a password.
 const MAX_SETTING: usize = 512;
 
@@ -289,8 +293,7 @@ fn field<'a>(
 ) -> Element<'a, Message> {
     let max = match kind {
         Field::Code => 64,
-        // A character has at most four bytes.
-        Field::Name => 4 * 60,
+        Field::Name => MAX_NAME,
         _ => MAX_SETTING,
     };
     let input = icara::inline_text_hint(
@@ -396,16 +399,28 @@ fn roles<'a>(chosen: Role, message: impl Fn(Role) -> Message) -> Element<'a, Mes
 }
 
 /// A box in the middle of the window that keeps presses from the page behind it.
-fn modal<'a>(
+pub fn modal<'a>(
+    title: String,
+    content: iced::widget::Column<'a, Message>,
+    footer: Element<'a, Message>,
+    close: Message,
+) -> Element<'a, Message> {
+    // Where it scrolls the bar stands beside the content, not over it.
+    let content = scrollable(content.width(Fill)).spacing(SCROLLBAR_GAP);
+    let panel = icara::footed_panel(title, content, footer);
+    let panel = panel.width(Fill).max_width(BOX_WIDTH);
+    let covering = icara::shield(container(panel).padding(MARGIN).center(Fill));
+    // Else the first Esc in a field only leaves the field.
+    icara::on_escape(covering, close)
+}
+
+/// A [`modal`] about sessions.
+fn session_modal<'a>(
     title: String,
     content: iced::widget::Column<'a, Message>,
     footer: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let panel = icara::footed_panel(title, scrollable(content.spacing(12).width(Fill)), footer);
-    let panel = panel.width(Fill).max_width(BOX_WIDTH);
-    let covering = icara::shield(container(panel).padding(MARGIN).center(Fill));
-    // Else the first Esc in a field only leaves the field.
-    icara::on_escape(covering, boxed(BoxMessage::Close))
+    modal(title, content.spacing(12), footer, boxed(BoxMessage::Close))
 }
 
 fn close_footer<'a>() -> Element<'a, Message> {
@@ -518,12 +533,7 @@ impl App {
 
     fn open_session_box(&mut self, shown: Shown) -> iced::Task<Message> {
         self.boxes.close();
-        self.home.menu = None;
-        self.gallery = None;
-        self.tool_search = None;
-        if let Some(tab) = self.tab_mut() {
-            tab.menu = None;
-        }
+        self.close_menus();
         let known = self.user.user().name.clone();
         self.boxes.form.name = known.unwrap_or_default();
         let first = if shown == Shown::Join {
@@ -533,6 +543,16 @@ impl App {
         };
         self.boxes.shown = Some(shown);
         icara::system_keyboard::focus(first)
+    }
+
+    /// Closes every menu and search a box would lie over.
+    pub(crate) fn close_menus(&mut self) {
+        self.home.menu = None;
+        self.gallery = None;
+        self.tool_search = None;
+        if let Some(tab) = self.tab_mut() {
+            tab.menu = None;
+        }
     }
 
     fn close_session_box(&mut self) {
@@ -558,13 +578,13 @@ impl App {
         }
     }
 
-    /// What becomes of a key, page or tab message that must not reach what an open box covers. Esc
-    /// closes the box, and Tab goes on in it.
+    /// What becomes of a key, page or tab message that must not reach what an open box covers, the
+    /// settings of the app among them. Esc closes the box, and Tab goes on in it.
     pub(crate) fn session_box_takes(&mut self, message: &Message) -> Option<iced::Task<Message>> {
         use crate::home::HomeMessage;
         use crate::tabs::TabMessage;
         use iced::keyboard::{key::Named, Key};
-        if !self.boxes.is_open() {
+        if !self.boxes.is_open() && self.settings.is_none() {
             return None;
         }
         match message {
@@ -573,7 +593,11 @@ impl App {
                 direction.map(|to| icara::focus::step(to, None, true).discard())
             }
             Message::Escape | Message::Key(Key::Named(Named::Escape), _) => {
-                self.close_session_box();
+                if self.boxes.is_open() {
+                    self.close_session_box();
+                } else if !self.close_settings_list() {
+                    self.close_settings();
+                }
                 Some(iced::Task::none())
             }
             Message::Key(..)
@@ -758,7 +782,7 @@ impl App {
     /// The box that covers the page.
     pub(crate) fn session_box(&self) -> Option<Element<'_, Message>> {
         if self.boxes.settings {
-            return Some(self.settings_box());
+            return Some(self.connection_box());
         }
         Some(match self.boxes.shown.as_ref()? {
             Shown::Session(path) => match (self.joined(path), self.sessions.host(path)) {
@@ -795,7 +819,7 @@ impl App {
             "Start session"
         };
         let ready = !starts && !self.boxes.form.name.trim().is_empty();
-        modal(
+        session_modal(
             format!("Invite to {title}"),
             column![said(INVITE), self.name_field()]
                 .push(self.error_line())
@@ -853,7 +877,7 @@ impl App {
             let rows = people.iter().map(|person| self.person_row(path, person));
             column(rows).spacing(10)
         };
-        modal(
+        session_modal(
             format!("Session of {title}"),
             column![]
                 .push(code)
@@ -929,7 +953,7 @@ impl App {
                 self.take_back(path),
             )
         };
-        modal(
+        session_modal(
             format!("Session of {title}"),
             column![content].push(self.error_line()),
             footer,
@@ -986,7 +1010,7 @@ impl App {
                 close_footer(),
             ),
         };
-        modal(
+        session_modal(
             format!("Session of {title}"),
             content.push(self.error_line()).push(settings_link()),
             footer,
@@ -1012,7 +1036,7 @@ impl App {
             _ => column![said("Looking for the session\u{2026}")],
         };
         let cancel = Message::Session(SessionMessage::CancelJoin);
-        modal(
+        session_modal(
             title,
             content.push(self.error_line()),
             icara::dialog_footer(
@@ -1047,7 +1071,7 @@ impl App {
         );
         let ready = !form.code.trim().is_empty() && !form.name.trim().is_empty();
         let fields = column![code, self.name_field()].spacing(12);
-        modal(
+        session_modal(
             title,
             column![
                 said(JOIN),
@@ -1094,10 +1118,10 @@ impl App {
                 icara::link_button("Join another session", Some(boxed(BoxMessage::JoinAnother))),
             ]
         };
-        modal(title, content, close_footer())
+        session_modal(title, content, close_footer())
     }
 
-    fn settings_box(&self) -> Element<'_, Message> {
+    fn connection_box(&self) -> Element<'_, Message> {
         let form = &self.boxes.form;
         let service = field(
             "Signaling service",
@@ -1151,7 +1175,7 @@ impl App {
                 "Your saved connection settings could not be read, so these are the ones CADara starts with. {why}"
             ))])
         });
-        modal(
+        session_modal(
             "Connection settings".into(),
             column![]
                 .push(unread)
@@ -1278,6 +1302,13 @@ impl App {
             let key = icara::dialog::key_of(&(self.boxes.settings, &self.boxes.shown));
             let area = icara::focus::Area::Modal;
             self.in_safe_area(icara::focus::area(shown, area, key))
+        });
+        // The connection settings open over the ones of the app.
+        let covered = covered.or_else(|| {
+            let key = icara::dialog::key_of(&crate::settings::APP_LABEL);
+            let area = icara::focus::Area::Modal;
+            let shown = self.settings_box()?;
+            Some(self.in_safe_area(icara::focus::area(shown, area, key)))
         });
         let asked = self.request_box().map(|shown| {
             // It is no dialog: Tab goes on where the user works, and F6 gets here.

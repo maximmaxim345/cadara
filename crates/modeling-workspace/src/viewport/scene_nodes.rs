@@ -182,7 +182,9 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
             | ModelingOperation::Sweep(_)
             | ModelingOperation::Thread(_)
     );
-    if !draft.preview || !picks_before {
+    // A Scale marks its bodies on that model, while its picks stay on the preview.
+    let marks_before = matches!(draft.item.operation, ModelingOperation::Scale(_));
+    if !draft.preview || !(picks_before || marks_before) {
         return None;
     }
     let model = self.cache.0.before_draft_placed_tracked(
@@ -190,7 +192,7 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
         self.data_uuid,
         self.in_place.map(placed),
     )?;
-    Some(SharedModel(model, true))
+    picks_before.then_some(SharedModel(model, true))
 }
 
 /// Where the model cache finds the overrides of a part edited in place.
@@ -378,6 +380,48 @@ pub fn run(&self, backdrop: &viewport::Backdrop) -> Option<scene::Backdrop> {
     })
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AroundClickNode;
+
+#[node(AroundClickNode)]
+/// Tells a click that hit only the assembly around the part edited in place from one on nothing.
+#[must_use]
+pub fn run(
+    &self,
+    state: &ModelingViewportState,
+    backdrop: &Option<scene::Backdrop>,
+) -> ModelingViewportState {
+    let mut state = state.clone();
+    let missed = state.outbox.take(|request| match request {
+        ViewRequest::Missed(ray) => Some(*ray),
+        _ => None,
+    });
+    let Some((ray, around)) = missed.last().zip(backdrop.as_ref()) else {
+        return state;
+    };
+    let into = around.transform.inverse();
+    let ray = super::picking::Ray {
+        origin: into.transform_point3(ray.origin.as_dvec3()).as_vec3(),
+        dir: into.transform_vector3(ray.dir.as_dvec3()).as_vec3(),
+    };
+    let hit = super::picking::face_hit(around.geometry.world(), &ray, scene::Clip::default());
+    if let Some(instance) = hit.and_then(|hit| hit.name.instances().next()) {
+        state.outbox.replace(ViewRequest::AroundClicked(instance));
+    }
+    state
+}
+
+/// Whether `request` also comes from a click that picked nothing.
+const fn answers_nothing(request: &ViewRequest) -> bool {
+    matches!(
+        request,
+        ViewRequest::SketchClick
+            | ViewRequest::SelectionReplaced
+            | ViewRequest::PlaneMissed
+            | ViewRequest::AroundClicked(_)
+    )
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderNode {
     /// Where this plugin's model sits in its host, whose light it is lit by.
@@ -502,6 +546,18 @@ pub fn run(
     state.outbox.closed_sketch = session
         .active_sketch
         .filter(|step| sketch.regions.of(*step).is_some_and(SketchRegions::closed));
+    let shown: Vec<uuid::Uuid> = session.active_sketch.map_or_else(
+        || {
+            let mut steps: Vec<_> = sketch.idle_curve_ids.iter().map(|(id, _)| *id).collect();
+            steps.dedup();
+            steps
+        },
+        |active| vec![active],
+    );
+    let outlines = sketch.regions.outlines(|step| shown.contains(&step));
+    if state.outbox.outlines != outlines {
+        state.outbox.outlines = outlines;
+    }
     let conflicts = sketch
         .sketch
         .as_ref()
@@ -640,6 +696,7 @@ pub fn run(
         pick_list::open(&mut state, &sketches, picks, at, event.bounds);
     }
     if state.tools.pick_list.is_none() {
+        state.forget_moved_view();
         navigate(&mut state, &event.event);
         fit_after_sketch(&mut state, &event.event, settled);
         // The flat pattern is framed with the scene.
@@ -666,6 +723,15 @@ pub fn run(
             event.bounds,
             now,
         );
+        super::keyboard_view::after_keyboard(
+            &mut state,
+            active_sketch.as_ref().map(|(id, sketch, _)| (*id, sketch)),
+            settled,
+            [&scene.points, &scene.points[scene.changed.clone()]],
+            event.bounds,
+            now,
+        );
+        state.note_left_view();
     }
     let tool = session.active_tool;
     let free_left = sketch.sketch.as_ref().is_some_and(|active| {
@@ -928,6 +994,7 @@ pub fn run(
                 state.view.dragging = false;
                 state.tools.tool_drag = false;
                 state.view.press_position = None;
+                let selected = !state.tools.sketch_selection.is_empty();
                 handle_left_release(
                     &mut state,
                     session,
@@ -937,6 +1004,17 @@ pub fn run(
                     event.bounds,
                     now,
                 );
+                let ray = super::picking::screen_ray(&state.view.camera, at, event.bounds);
+                if matches!(tool, SketchTool::Select | SketchTool::Project)
+                    && !selected
+                    && state.tools.sketch_selection.is_empty()
+                    && state.inbox.pick_mode != super::state::PickMode::Calibrate
+                    && state.outbox.iter().all(answers_nothing)
+                    && pick_list::candidates(&state, &sketches, picks, at, event.bounds).is_empty()
+                    && super::picking::face_hit(picks, &ray, state.clip(picks)).is_none()
+                {
+                    state.outbox.replace(ViewRequest::Missed(ray));
+                }
             }
             GestureKind::LongPress => {
                 // A press held on a handle drags it once it moves.

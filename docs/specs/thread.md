@@ -25,7 +25,7 @@ boolean of `coil.md`.
 2. The dialog shows, top to bottom:
    - Faces, picking round faces only: the side of a rod or the wall of a
      hole. A click on another face picks nothing.
-   - Kind, segment buttons Screw and Jar lid. A jar lid takes the size of
+   - Type, segment buttons Screw and Jar lid. A jar lid takes the size of
      its wall, so it shows no Size and no Diameter.
    - Size, the list of `hole.md` from M1.6 to M36 with Custom first. Each
      entry shows its pitch.
@@ -60,7 +60,7 @@ boolean of `coil.md`.
      gets Whole face.
    A kind, size, diameter or pitch chosen by hand before that stays, and
    so does an extent or length. The rest still follows the face.
-   Choosing the other Kind fits the numbers anew for that kind, but for
+   Choosing the other Type fits the numbers anew for that kind, but for
    an extent, length or play chosen by hand, and an expression in a number
    it fits goes. Undo takes back a choice by hand with its number.
 5. Play starts at 0.15 mm for a screw and 0.2 mm for a jar lid, and after
@@ -149,7 +149,8 @@ stay faces of their own.
 | The play of a jar lid is above a tenth of the pitch | With this much play a lid barely holds. Enter less play. |
 | 30 turns or more | This thread has 40 turns, so every change takes some seconds. |
 
-These are info lines: they don't mark the step.
+These are info lines: they don't mark the step. The widths in them follow the
+document's length unit.
 
 A hole as wide as a screw takes a larger one, so while the size is the one
 it was fitted to, the line under Size reads "A 10 mm hole fits M12. M10

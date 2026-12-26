@@ -172,6 +172,8 @@ fn table_copy_with_its_part_open() -> ShellHarness {
     shell.msg("docname:Table");
     shell.msg("doccommit");
     shell.workspace_msg("newpart");
+    shell.msg("backtohost");
+    shell.workspace_msg("partopen:0");
     shell.workspace_msg("add:sketch");
     shell.workspace_msg("plane:xy");
     shell.workspace_msg("tool:rect");

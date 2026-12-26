@@ -8,12 +8,13 @@ use crate::expression::{Expression, Parameter};
 use crate::inputs::ProjectInputs;
 use crate::number::{Input, Number};
 use crate::operation::extrude::{
-    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, CUTS_FLIPPED,
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, ADDS_NOTHING,
+    CUTS_FLIPPED, REMOVES_NOTHING,
 };
 use crate::operation::sketch::Sketch;
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{ModelingTransaction, Step};
-use crate::session_data::DraftOrigin;
+use crate::session_data::{Draft, DraftOrigin};
 use crate::step_error::StepWarning;
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -274,6 +275,7 @@ impl StepTool<'_> {
     #[must_use]
     pub fn may_turn_cut(&self, dialog: &StepDialog) -> bool {
         !dialog.side_picked
+            && dialog.mode_turned.is_none()
             && self
                 .draft()
                 .is_some_and(|d| matches!(d.origin, DraftOrigin::New(_)))
@@ -287,6 +289,61 @@ impl StepTool<'_> {
     #[must_use]
     pub fn cuts_flipped(&self, warning: &StepWarning) -> bool {
         warning.message == CUTS_FLIPPED && self.draft().is_some_and(|d| d.item.id == warning.step)
+    }
+
+    /// Whether the dialog may change Add or Subtract for the draft: a new Distance extrude whose
+    /// mode the user has not picked, once its depth was flipped, dragged or negative.
+    #[must_use]
+    pub fn may_turn_mode(&self, dialog: &StepDialog) -> bool {
+        let new = |d: &Draft| matches!(d.origin, DraftOrigin::New(_));
+        self.draft().is_some_and(new)
+            && self.drafted_extrude().is_some_and(|e| {
+                let ExtrudeExtent::Blind { depth } = e.extent else {
+                    return false;
+                };
+                if e.picked_mode.is_none() {
+                    dialog.aimed || depth < 0.0
+                } else {
+                    dialog.mode_turned.is_some()
+                }
+            })
+    }
+
+    /// Whether `warning` says that the draft changes nothing as an add or as a cut.
+    #[must_use]
+    pub fn changes_nothing(&self, warning: &StepWarning) -> bool {
+        [ADDS_NOTHING, REMOVES_NOTHING]
+            .iter()
+            .any(|text| warning.message.starts_with(text))
+            && self.draft().is_some_and(|d| d.item.id == warning.step)
+    }
+
+    /// The draft as an add where `warning` says it cuts nothing, and as a cut where it says it
+    /// adds nothing. `None` when the dialog leaves its mode alone.
+    #[must_use]
+    pub fn mode_turned(
+        &self,
+        dialog: &StepDialog,
+        warning: &StepWarning,
+    ) -> Option<ModelingOperation> {
+        if !self.may_turn_mode(dialog) || !self.changes_nothing(warning) {
+            return None;
+        }
+        let mode = if warning.message.starts_with(REMOVES_NOTHING) {
+            ExtrudeMode::Add
+        } else {
+            ExtrudeMode::Subtract
+        };
+        let now = self.drafted_extrude()?;
+        // One that changes nothing either way would go to and fro.
+        let went_back = dialog.mode_turned.as_ref().is_some_and(|before| {
+            before.mode() == mode
+                && (&before.extent, &before.regions, &before.faces)
+                    == (&now.extent, &now.regions, &now.faces)
+        });
+        (now.mode() != mode && !went_back)
+            .then(|| self.with_mode(mode))
+            .flatten()
     }
 
     /// Whether Subtract turned the drafted Extrude around and still runs it that way.

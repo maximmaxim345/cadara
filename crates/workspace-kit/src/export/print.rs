@@ -1,11 +1,11 @@
 //! The Print dialog: the bodies on the plate, the side each lies on, the printer and the slicer.
 
-use super::dialog::{hint_row, List};
+use super::dialog::hint_row;
 use super::picture::{Picture, Standing};
+use super::printer::{PrinterChoice, PrinterList, PrinterMessage};
 use super::ExportError;
-use crate::ui::library::{self, PrintSettings};
 use model_io::interlock::{held, Snap, WORK};
-use model_io::print::{arrange, Direction, Laid, Plate, Printable, Printer};
+use model_io::print::{arrange, Direction, Laid, Plate, Printable};
 use modeling_module::persistent_data::Snapped;
 use nalgebra::Matrix3;
 use occara::shape::Shape;
@@ -17,56 +17,6 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Weak};
-
-/// The sizes a printer can have, in millimetres.
-const SIZES: std::ops::RangeInclusive<f64> = 10.0..=2000.0;
-
-/// A common size of printers.
-struct Common {
-    size: Printer,
-    label: &'static str,
-    /// Printers that have it.
-    printers: &'static str,
-}
-
-const fn common(size: [f64; 3], label: &'static str, printers: &'static str) -> Common {
-    let [width, depth, height] = size;
-    let size = Printer {
-        width,
-        depth,
-        height,
-    };
-    Common {
-        size,
-        label,
-        printers,
-    }
-}
-
-/// Sizes to pick from.
-const COMMON: [Common; 6] = [
-    common([180.0; 3], "180 x 180 x 180 mm", "Bambu Lab A1 mini"),
-    common(
-        [220.0, 220.0, 250.0],
-        "220 x 220 x 250 mm",
-        "Creality Ender-3 V3",
-    ),
-    common([250.0, 210.0, 220.0], "250 x 210 x 220 mm", "Prusa MK4"),
-    common(
-        [250.0, 220.0, 270.0],
-        "250 x 220 x 270 mm",
-        "Prusa CORE One",
-    ),
-    common([256.0; 3], "256 x 256 x 256 mm", "Bambu Lab A1, P1, X1"),
-    common([300.0; 3], "300 x 300 x 300 mm", "Creality K1 Max"),
-];
-
-/// The directions of a printer in the order its fields show.
-const DIRECTIONS: [(Direction, &str); 3] = [
-    (Direction::Width, "Width"),
-    (Direction::Depth, "Depth"),
-    (Direction::Height, "Height"),
-];
 
 /// Height of the picture of the plate, leaving a finger room to scroll beside it in a side sheet
 /// and a bottom sheet room for the rows below it.
@@ -106,20 +56,8 @@ pub enum PrintMessage {
     /// Has the kernel make no triangles of this body, like a broken one.
     #[cfg(debug_driver)]
     Break(usize),
-    /// The field of a direction holds this text.
-    Type(Direction, String),
-    /// Enter in a field, or it lost the focus.
-    Typed,
-    /// Has the printer a size of its own, typed in.
-    OtherSize,
-    Printer(Printer),
-    /// Asks for a program.
-    ChooseSlicer,
-    /// Opens files in this program, `None` in the system's.
-    Slicer(Option<PathBuf>),
-    /// Has this program stand in for the system's, `None` for a system without one.
-    #[cfg(debug_driver)]
-    System(Option<PathBuf>),
+    /// Chooses the printer or the slicer.
+    Printer(PrinterMessage),
 }
 
 /// The parts Print lists, with their solids.
@@ -350,15 +288,7 @@ impl<Id> Body<Id> {
 /// The state of an open Print dialog besides its parts.
 #[derive(Debug)]
 pub struct Print<Id> {
-    printer: Printer,
-    slicer: Option<PathBuf>,
-    /// The program chosen last and its name, listed until the dialog closes.
-    #[cfg(not(target_arch = "wasm32"))]
-    listed_slicer: Option<(PathBuf, String)>,
-    /// The field typed into and its text, until it loses the focus.
-    typing: Option<(Direction, String)>,
-    /// The printer's size is typed in, also while it equals a common one.
-    other_size: bool,
+    printer: PrinterChoice,
     shown: Parts<Id>,
     /// The bodies of a changed document, until the checked ones are laid and take the place of the
     /// ones on show.
@@ -453,20 +383,13 @@ struct Set<'a, Id> {
     broken: Vec<String>,
 }
 
-/// The program at `slicer` with its name.
-#[cfg(not(target_arch = "wasm32"))]
-fn named(slicer: PathBuf) -> (PathBuf, String) {
-    let name = super::slicer::name(&slicer);
-    (slicer, name)
-}
-
 /// The rotation of `location`.
 fn rotation(location: &Location) -> Matrix3<f64> {
     Matrix3::from_fn(|row, column| location[row][column])
 }
 
 /// `value` as a size reads, at most one decimal.
-fn millimeters(value: f64) -> String {
+pub(super) fn millimeters(value: f64) -> String {
     let rounded = (value * 10.0).round() / 10.0;
     format!("{rounded}")
 }
@@ -595,21 +518,8 @@ fn start<T>(work: impl FnOnce() -> T) -> Landing<T> {
 impl<Id: Clone + PartialEq> Print<Id> {
     /// The dialog of a document whose project lies in `project`, with the user's settings.
     pub(super) fn new(project: &std::path::Path) -> Self {
-        let settings = library::load_state(&storage::layout::projects_root()).print;
-        let usual = PrintSettings::default();
-        let size = |kept: f64, usual| if SIZES.contains(&kept) { kept } else { usual };
-        let printer = Printer {
-            width: size(settings.width, usual.width),
-            depth: size(settings.depth, usual.depth),
-            height: size(settings.height, usual.height),
-        };
         Self {
-            printer,
-            #[cfg(not(target_arch = "wasm32"))]
-            listed_slicer: settings.slicer.clone().map(named),
-            slicer: settings.slicer,
-            typing: None,
-            other_size: !COMMON.iter().any(|common| common.size == printer),
+            printer: PrinterChoice::load(),
             shown: Parts::default(),
             next: None,
             read: Weak::new(),
@@ -663,87 +573,14 @@ impl<Id: Clone + PartialEq> Print<Id> {
                 body.shape = occara::shape::Compound::builder().build();
                 body.read = Read::Waits;
             }
-            PrintMessage::Type(direction, text) => {
-                let other = matches!(&self.typing, Some((typed, _)) if *typed != direction);
-                let error = other.then(|| self.commit_size()).flatten();
-                self.typing = Some((direction, text));
-                self.other_size = true;
-                return error;
-            }
-            PrintMessage::Typed => return self.commit_size(),
-            PrintMessage::OtherSize => self.other_size = true,
-            PrintMessage::Printer(printer) => {
-                self.typing = None;
-                self.other_size = false;
-                self.printer = printer;
-                return self.keep_settings();
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            PrintMessage::ChooseSlicer => {
-                let slicer = super::slicer::choose()?;
-                return self.update(PrintMessage::Slicer(Some(slicer)));
-            }
-            #[cfg(target_arch = "wasm32")]
-            PrintMessage::ChooseSlicer => {}
-            #[cfg(debug_driver)]
-            PrintMessage::System(program) => super::slicer::stand_in(program),
-            PrintMessage::Slicer(slicer) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(slicer) = &slicer {
-                    self.listed_slicer = Some(named(slicer.clone()));
-                }
-                self.slicer = slicer;
-                return self.keep_settings();
-            }
+            PrintMessage::Printer(message) => return self.printer.update(message),
         }
         None
     }
 
     /// Ends typing into a size, which stays as it was unless the text is one.
     pub(super) fn commit_size(&mut self) -> Option<String> {
-        let printer = self.printer();
-        self.typing = None;
-        if printer == self.printer {
-            return None;
-        }
-        self.printer = printer;
-        self.keep_settings()
-    }
-
-    fn keep_settings(&self) -> Option<String> {
-        let Printer {
-            width,
-            depth,
-            height,
-        } = self.printer;
-        let settings = PrintSettings {
-            width,
-            depth,
-            height,
-            slicer: self.slicer.clone(),
-        };
-        library::set_print(&storage::layout::projects_root(), settings)
-            .err()
-            .map(|e| e.to_string())
-    }
-
-    /// The printer with the size being typed once that is one.
-    fn printer(&self) -> Printer {
-        let mut printer = self.printer;
-        if let Some((direction, size)) = self.typed() {
-            match direction {
-                Direction::Width => printer.width = size,
-                Direction::Depth => printer.depth = size,
-                Direction::Height => printer.height = size,
-            }
-        }
-        printer
-    }
-
-    fn typed(&self) -> Option<(Direction, f64)> {
-        let (direction, text) = self.typing.as_ref()?;
-        let size: f64 = text.trim().replace(',', ".").parse().ok()?;
-        SIZES.contains(&size).then_some((*direction, size))
+        self.printer.commit_size()
     }
 
     /// Follows the document `view`, whose listed `parts` hold their solids in place, and lays the
@@ -755,6 +592,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         prints: impl Fn(&Id) -> bool,
         parts: impl FnOnce() -> Result<Solids<Id>, ExportError>,
     ) {
+        self.printer.follow();
         if !std::ptr::eq(self.read.as_ptr(), Arc::as_ptr(view)) {
             match parts() {
                 // The landing build asks again.
@@ -995,7 +833,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         let sizes: Vec<_> = lying.iter().map(|lying| lying.sides.laid.size).collect();
         let broken = checked().filter(|(_, body)| matches!(body.read, Read::Broken));
         Set {
-            plate: arrange(&sizes, &self.printer()),
+            plate: arrange(&sizes, &self.printer.printer()),
             waits: waits || checked().any(|(_, body)| matches!(body.read, Read::Waits)),
             broken: broken.map(|(_, body)| body.name.clone()).collect(),
             lying,
@@ -1054,7 +892,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
     }
 
     pub(super) fn slicer(&self) -> Option<&std::path::Path> {
-        self.slicer.as_deref()
+        self.printer.slicer()
     }
 
     /// Whether the file of the parts `prints` can be made, else why not once that is known.
@@ -1074,7 +912,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
 
     /// What the printer or a slicer may stumble over, the most important first.
     fn warnings(&self, set: &Set<'_, Id>) -> Vec<String> {
-        let printer = self.printer();
+        let printer = self.printer.printer();
         let left_out = match set.broken.as_slice() {
             [] => None,
             [name] => Some(format!(
@@ -1160,7 +998,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
     }
 
     fn picture(&self, set: &Set<'_, Id>) -> Picture {
-        let printer = self.printer();
+        let printer = self.printer.printer();
         let lying = set.lying.iter().zip(&set.plate.places);
         Picture {
             revision: self.revision,
@@ -1199,7 +1037,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         place: workspace::DialogPlace,
         send: Option<impl Fn(PrintMessage) -> M + Copy + 'a>,
     ) -> iced::Element<'a, M> {
-        use iced::widget::{column, container, stack, text};
+        use iced::widget::{column, container, row, space, stack, text};
         let set = self.set(&prints);
         // The picture's faces count within the bodies that show.
         let bodies = set.lying.iter().flat_map(|lying| &lying.bodies);
@@ -1261,97 +1099,35 @@ impl<Id: Clone + PartialEq> Print<Id> {
                         icara::StatusLine::info(line).action(label, lay)
                     }),
             );
-        let picture = column![picture, hint_row(tip, ink, again)].spacing(2);
+        // As tall without the link, so the rows below keep their place when it comes.
+        let hint = row![
+            space().height(icara::link_height()),
+            hint_row(tip, ink, again)
+        ]
+        .align_y(iced::Alignment::Center);
+        let picture = column![picture, hint].spacing(2);
         column![picture, icara::status_block(lines)]
             .spacing(4)
             .into()
     }
 
-    /// The printer's size and on the desktop the slicer, with the `open` one of their lists.
+    /// The printer and slicer below the plate, with the `open` one of their lists.
     pub(super) fn settings_view<'a, M: Clone + 'a>(
         &'a self,
-        open: Option<List>,
-        toggle: impl Fn(List) -> M,
+        open: Option<PrinterList>,
+        toggle: impl Fn(PrinterList) -> M,
         send: Option<impl Fn(PrintMessage) -> M + Copy + 'a>,
     ) -> iced::widget::Column<'a, M> {
-        let choice = |label, detail, active, message| icara::RowChoice {
-            label,
-            detail,
-            active,
-            on_press: send.map(|send| send(message)),
-        };
-        let common = COMMON.iter().map(|common| {
-            let active = !self.other_size && common.size == self.printer;
-            let message = PrintMessage::Printer(common.size);
-            choice(common.label, Some(common.printers), active, message)
-        });
-        let other = choice(
-            "Other size",
-            Some("typed in below"),
-            self.other_size,
-            PrintMessage::OtherSize,
-        );
-        let printer = icara::menu_row(
-            "Printer",
-            common.chain([other]).collect(),
-            open == Some(List::Printers),
-            toggle(List::Printers),
-        );
-        let mut rows = iced::widget::column![printer].spacing(8);
-        for (direction, label) in DIRECTIONS.into_iter().filter(|_| self.other_size) {
-            let typing = (self.typing.as_ref()).filter(|(typed, _)| *typed == direction);
-            let value = typing.map_or_else(
-                || millimeters(self.printer.along(direction)),
-                |(_, text)| text.clone(),
-            );
-            let mut field = icara::value_field(label, value, "mm")
-                .invalid(typing.is_some() && self.typed().is_none());
-            if let Some(send) = send {
-                field = field
-                    .on_input(move |text| send(PrintMessage::Type(direction, text)))
-                    .on_submit(send(PrintMessage::Typed))
-                    .on_blur(send(PrintMessage::Typed));
-            }
-            rows = rows.push(field);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        let rows = {
-            let system = choice(
-                "System default",
-                Some("for 3MF files"),
-                self.slicer.is_none(),
-                PrintMessage::Slicer(None),
-            );
-            let listed = self.listed_slicer.as_ref().map(|(path, name)| {
-                let active = self.slicer.is_some();
-                let message = PrintMessage::Slicer(Some(path.clone()));
-                choice(name, None, active, message)
-            });
-            let another = choice(
-                "Choose…",
-                Some("another program"),
-                false,
-                PrintMessage::ChooseSlicer,
-            );
-            rows.push(icara::menu_row_with(
-                "Slicer",
-                std::iter::once(system).chain(listed).collect(),
-                Some(another),
-                open == Some(List::Slicers),
-                toggle(List::Slicers),
-            ))
-        };
-        rows
+        let send = send.map(|send| move |message| send(PrintMessage::Printer(message)));
+        self.printer.view(open, toggle, send)
     }
 
     /// The message of `msg printface:<body>:<face>` and the other debug commands of the dialog.
     #[cfg(debug_driver)]
     pub(super) fn debug_message(head: &str, arg: &str) -> Option<PrintMessage> {
-        let direction = |label: &str| {
-            let mut found = DIRECTIONS.into_iter();
-            found.find(|(_, name)| name.eq_ignore_ascii_case(label))
-        };
-        let path = || (!arg.is_empty()).then(|| arg.into());
+        if let Some(message) = PrinterChoice::debug_message(head, arg) {
+            return Some(PrintMessage::Printer(message));
+        }
         Some(match head {
             "printface" => {
                 let (body, face) = arg.split_once(':')?;
@@ -1363,13 +1139,6 @@ impl<Id: Clone + PartialEq> Print<Id> {
                 PrintMessage::LayApart(bodies.ok()?, head == "printapart")
             }
             "printbreak" => PrintMessage::Break(arg.parse().ok()?),
-            "printsize" => {
-                let (label, text) = arg.split_once(':')?;
-                PrintMessage::Type(direction(label)?.0, text.into())
-            }
-            "printtyped" => PrintMessage::Typed,
-            "printslicer" => PrintMessage::Slicer(path()),
-            "printsystem" => PrintMessage::System(path()),
             _ => return None,
         })
     }
@@ -1377,13 +1146,13 @@ impl<Id: Clone + PartialEq> Print<Id> {
     /// What the debug driver's `dump` says of the plate with the parts `prints`.
     #[cfg(debug_driver)]
     pub(super) fn debug_lines(&self, prints: impl Fn(&Id) -> bool) -> Vec<String> {
-        let printer = self.printer();
+        let printer = self.printer.printer();
         let mut lines = vec![format!(
             "debug dump print: printer={} x {} x {} slicer={:?}",
             millimeters(printer.width),
             millimeters(printer.depth),
             millimeters(printer.height),
-            self.slicer
+            self.slicer()
         )];
         let set = self.set(prints);
         if set.waits {

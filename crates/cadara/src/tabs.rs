@@ -65,6 +65,8 @@ pub struct Host {
     pub names: (String, String),
     /// The part had an open draft when last seen, which an undo of its deletion brings back.
     pub drafted: bool,
+    /// The parts around it a notice already said are only shown.
+    pub explained: std::collections::BTreeSet<uuid::Uuid>,
 }
 
 /// The camera of an assembly, and whether it is orthographic.

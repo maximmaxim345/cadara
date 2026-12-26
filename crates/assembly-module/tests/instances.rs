@@ -1,5 +1,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceTarget};
-use assembly_module::build::{placement_beside, BuiltAssembly, SourceError};
+use assembly_module::build::{
+    placement_beside, placement_beside_others, BuiltAssembly, SourceError,
+};
 use assembly_module::session::AssemblySession;
 use modeling_module::body::Body;
 use modeling_module::operation::datum::DatumPlane;
@@ -528,4 +530,23 @@ fn new_instances_sit_beside_earlier_parts() {
     assert_eq!(beside.translation, [13.0, 0.0, 0.0]);
     let empty_part = placement_beside(&placed, None);
     assert_eq!(empty_part.translation, [13.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_placed_instance_goes_beside_the_others() {
+    let source = data_id();
+    let sources = Fixed::of(&[(source, source_cube())]);
+    let both = assembly_of(source, &[(LEG, 2.0, true), (TOP, 40.0, false)])
+        .build(None, &sources)
+        .model;
+    let beside = placement_beside_others(&both, Uuid::from_u128(TOP), Some(&source_cube()));
+    assert_eq!(beside.translation, [13.0, 0.0, 0.0]);
+
+    let alone = assembly_of(source, &[(LEG, 2.0, true)])
+        .build(None, &sources)
+        .model;
+    let first = placement_beside_others(&alone, Uuid::from_u128(LEG), Some(&source_cube()));
+    assert_eq!(first, Placement::default());
+    let missing = placement_beside_others(&alone, Uuid::from_u128(TOP), Some(&source_cube()));
+    assert_eq!(missing.translation, [13.0, 0.0, 0.0]);
 }

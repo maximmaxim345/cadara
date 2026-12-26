@@ -4,7 +4,7 @@
 use crate::focus::{EndOfTip, Tip};
 use crate::pointer::Tracker;
 use crate::theme::{panel_style, TEXT_SMALL};
-use crate::tip_overlay::TipOverlay;
+use crate::tip_overlay::{Place, TipOverlay};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
@@ -64,6 +64,7 @@ fn opened_by<'a, Message: 'a>(
         reach,
         content: content.into(),
         tip: tip_panel(tip),
+        place: Place::Below,
         opens: Opens::Press,
         told: None,
     })
@@ -76,10 +77,22 @@ pub fn ring_tip<'a, Message: 'a>(
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
     let tip = tip.into_fragment();
+    ring_card(content, tip.to_string(), tip_panel(tip), Place::Below)
+}
+
+/// A [`ring_tip`] of any `card` at `place`, which a screen reader is told as `told`. Beside its
+/// content it also shows for a ring in a menu.
+pub fn ring_card<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    told: String,
+    card: Element<'a, Message>,
+    place: Place,
+) -> Element<'a, Message> {
     Element::new(PressTip {
         content: content.into(),
-        told: Some(Tip(tip.to_string())),
-        tip: tip_panel(tip),
+        told: Some(Tip(told)),
+        tip: card,
+        place,
         opens: Opens::Ring,
         reach: None,
     })
@@ -104,6 +117,7 @@ struct PressTip<'a, Message> {
     reach: Option<Padding>,
     content: Element<'a, Message>,
     tip: Element<'a, Message>,
+    place: Place,
     opens: Opens,
     /// What a screen reader is told of the tip.
     told: Option<Tip>,
@@ -350,9 +364,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
         let [content_tree, tip_tree] = tree.children.as_mut_slice() else {
             return None;
         };
+        let place = self.place;
         let in_page = || {
-            crate::focus::shown()
-                .is_some_and(|ring| matches!(ring.area, crate::focus::Area::Part(_)))
+            crate::focus::shown().is_some_and(|ring| match ring.area {
+                crate::focus::Area::Part(_) => true,
+                crate::focus::Area::Menu => place == Place::Beside,
+                _ => false,
+            })
         };
         let shown = match self.opens {
             Opens::Press => pressed,
@@ -375,6 +393,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
         );
         let tip = (shown && content.is_none()).then(|| {
             overlay::Element::new(Box::new(TipOverlay {
+                place,
                 tip: &mut self.tip,
                 tree: tip_tree,
                 anchor: layout.bounds() + translation,

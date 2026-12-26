@@ -113,6 +113,7 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         | "Coil.SetMode"
         | "Thicken.SetMode"
         | "Gear.SetNewBody"
+        | "Combine.SetMode"
         | "ContourFlange.SetMode" => "Operation",
         "Gear.SetType" | "Thread.SetKind" => "Type",
         "Loft.SetPoints" => "Points",
@@ -124,17 +125,17 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         "Hole.SetAlong" => "Direction",
         "Hole.SetCylinder" => "Place on the cylinder",
         "Split.SetBodies" | "Scale.SetBodies" => "Bodies",
-        "Split.SetTool" => "Split by",
+        "Split.SetTool" => "Split with",
         "Scale.SetCenter" => "Center",
         "Import.ReplaceFile" => "File",
         "MoveFace.SetFaces" | "Thread.SetFaces" => "Faces",
         "MoveFace.SetAxis" => "Axis",
-        "MoveFace.SetKind" => "Move",
+        "MoveFace.SetKind" => "Type",
         "Flange.SetEdges" => "Edges",
         "Flange.SetPosition" => "Position",
         "Flange.SetRelief" => "Relief",
         "ContourFlange.SetCurve" | "ContourFlange.SetRightOf" => "Curve",
-        "ContourFlange.SetSide" => "Side",
+        "ContourFlange.SetSide" => "Width goes",
         "ConvertToSheet.SetFace" => "Face",
         "ConvertToSheet.SetBends" => "Bends",
         "Thread.SetSize" => "Size",
@@ -167,11 +168,12 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         "Datum.SetKind" | "Hole.SetKind" | "Pattern.Set" => "Type",
         "Hole.SetCenters" | "Hole.SetPoints" => "Centers",
         "Hole.SetReferences" => "From edges",
-        "Hole.SetDrill" => "Tip",
+        "Hole.SetDrill" => "Bottom",
         "Hole.SetSize" => "Size",
         "Hole.SetThread" => "Thread",
         "Hole.SetConcentric" => "Round edge",
-        "Shell.SetThickness" | "Thicken.SetThickness" | "Rib.SetSide" => "Side",
+        "Shell.SetThickness" | "Thicken.SetThickness" => "Side",
+        "Rib.SetSide" => "Thickness goes",
         "Revolve.SetAxis" | "Coil.SetAxis" => "Axis",
         "Sweep.SetPathSketch" | "Sweep.SetPath" | "Sweep.SetAlong" => "Path",
         "Sweep.SetChain" => "Chain selection",
@@ -192,10 +194,9 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         "Rib.SetCurve" => "Curve",
         "Lid.SetRim" => "Rim",
         "Lid.SetSnap" => "Snap fit",
-        "Combine.SetTarget" => "Target",
-        "Combine.SetTools" => "Tools",
-        "Combine.SetMode" => "Mode",
-        "Combine.SetKeepTools" => "Keep tools",
+        "Combine.SetTarget" => "Body to keep",
+        "Combine.SetTools" => "Other bodies",
+        "Combine.SetKeepTools" => "Keep the other bodies too",
         "Coil.SetSize" => "Size by",
         "Coil.SetSection" => "Section",
         _ => return None,
@@ -339,7 +340,8 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
         },
         ModelingChange::Pattern(PatternChange::Set(pattern)) => match pattern {
             Pattern::Mirror { .. } => "Mirror",
-            Pattern::Linear { .. } => "Linear",
+            Pattern::Linear { second: None, .. } => "Linear",
+            Pattern::Linear { .. } => "Linear in two directions",
             Pattern::Circular { .. } => "Circular",
         },
         ModelingChange::Move(change) => match change {
@@ -376,7 +378,7 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
         }
         ModelingChange::MoveFace(change) => match change {
             MoveFaceChange::SetFaces(faces) => return Some(counted(faces.len(), "face")),
-            MoveFaceChange::SetKind(MoveFaceKind::Along) => "Along",
+            MoveFaceChange::SetKind(MoveFaceKind::Along) => "Move",
             MoveFaceChange::SetKind(MoveFaceKind::Turn) => "Turn",
             MoveFaceChange::SetAxis(_)
             | MoveFaceChange::SetDistance(_)
@@ -469,9 +471,9 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             | ReferenceImageChange::SetOpacity(_) => return None,
         },
         ModelingChange::Combine(change) => match change {
-            CombineChange::SetTools(tools) => return Some(counted(tools.len(), "tool")),
-            CombineChange::SetMode(CombineMode::Join) => "Join",
-            CombineChange::SetMode(CombineMode::Cut) => "Cut",
+            CombineChange::SetTools(tools) => return Some(counted_bodies(tools.len())),
+            CombineChange::SetMode(CombineMode::Join) => "Add",
+            CombineChange::SetMode(CombineMode::Cut) => "Subtract",
             CombineChange::SetMode(CombineMode::Intersect) => "Intersect",
             CombineChange::SetKeepTools(keep) => yes(*keep),
             CombineChange::SetTarget(_) | CombineChange::SetGap(_) => return None,
@@ -493,7 +495,7 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
         ModelingChange::Rib(change) => match change {
             RibChange::SetCurve(line) => return Some(curves(line)),
             RibChange::SetFlipped(flipped) => yes(*flipped),
-            RibChange::SetSide(RibSide::Both) => "Both sides",
+            RibChange::SetSide(RibSide::Both) => "Symmetric",
             RibChange::SetSide(RibSide::One) => "One side",
             RibChange::SetSide(RibSide::Other) => "Other side",
             RibChange::SetThickness(_) => return None,
@@ -560,8 +562,8 @@ fn fillet_text(change: &FilletChange) -> Option<String> {
 
 fn chamfer_text(change: &ChamferChange) -> Option<String> {
     let of = |size: &SecondSize| match size {
-        SecondSize::Distance(_) => "Two",
-        SecondSize::Angle(_) => "Angle",
+        SecondSize::Distance(_) => "Two sizes",
+        SecondSize::Angle(_) => "Size + angle",
     };
     let text = match change {
         ChamferChange::SetTarget(ChamferTarget::Edges(edges)) => {
@@ -591,7 +593,7 @@ fn sweep_text(data: &PersistentData, change: &SweepChange) -> Option<String> {
         SweepChange::SetPart(None) => "The whole path",
         SweepChange::SetPart(Some(part)) => match part.length {
             PartLength::Distance(_) => "Distance",
-            PartLength::Share(_) => "Share",
+            PartLength::Share(_) => "Percent",
         },
         SweepChange::SetRound(None) => "Sketch",
         SweepChange::SetRound(Some(RoundProfile { wall: None, .. })) => "Round",
@@ -622,8 +624,8 @@ fn hole_text(data: &PersistentData, change: &HoleChange) -> Option<String> {
         HoleChange::SetDrill(drill) => match drill.map(|drill| (drill.tip, drill.flipped)) {
             Some((HoleTip::Flat, false)) => "Flat",
             Some((HoleTip::Flat, true)) => "Flat, flipped",
-            Some((HoleTip::Angle { .. }, false)) => "Angle",
-            Some((HoleTip::Angle { .. }, true)) => "Angle, flipped",
+            Some((HoleTip::Angle { .. }, false)) => "Pointed",
+            Some((HoleTip::Angle { .. }, true)) => "Pointed, flipped",
             None => return None,
         },
         HoleChange::SetSize(Some(size)) => return Some(size.designation.clone()),

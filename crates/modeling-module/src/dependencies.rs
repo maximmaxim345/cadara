@@ -107,6 +107,7 @@ impl ModelingOperation {
             Self::Revolve(revolve) => revolve.axis.as_ref(),
             Self::Datum(datum) => datum.kind.line(),
             Self::MoveFace(m) => m.axis.as_ref(),
+            Self::Coil(coil) => coil.axis.as_ref(),
             Self::Pattern(
                 Pattern::Linear {
                     direction: axis, ..
@@ -126,6 +127,13 @@ impl ModelingOperation {
         }) = self
         {
             sketches.push(*sketch);
+        }
+        if let Self::Pattern(pattern) = self {
+            if let Some(AxisRef::SketchLine { sketch, .. }) =
+                pattern.second().map(|second| &second.direction.reference)
+            {
+                sketches.push(*sketch);
+            }
         }
         if let Self::Datum(datum) = self {
             if let Some(AxisRef::SketchLine { sketch, .. }) =
@@ -230,6 +238,9 @@ impl ModelingOperation {
                         direction: axis, ..
                     }
                     | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
+                }
+                if let Some(second) = pattern.second() {
+                    axis_refs(&second.direction.reference, &mut refs);
                 }
             }
             Self::Lid(lid) => {
@@ -485,6 +496,15 @@ impl ModelingOperation {
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
+            Self::Pattern(Pattern::Linear {
+                direction,
+                second: Some(second),
+                ..
+            }) if direction.reference.topology() != Some(reference)
+                && second.direction.reference.topology() == Some(reference) =>
+            {
+                PatternError::SecondAxis(AxisError::MissingEdge).into()
+            }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
             Self::Split(_) => SplitError::Tool(PlaneError::MissingFace).into(),
             Self::Scale(_) => ScaleError::MissingVertex.into(),
@@ -626,8 +646,10 @@ impl ModelingOperation {
         }
     }
 
-    /// The bodies each field of this operation holds, with the failure naming that field.
-    pub(crate) fn body_fields(&self) -> Vec<(&[BodyId], WalkError)> {
+    /// The bodies each field of this operation holds, with the failure naming that field, in the
+    /// order [`Operation::changes_to`](crate::operation::Operation::changes_to) gives their changes.
+    #[must_use]
+    pub fn body_fields(&self) -> Vec<(&[BodyId], WalkError)> {
         match self {
             Self::Move(moved) => vec![(moved.body.as_slice(), MoveError::MissingBody.into())],
             Self::Combine(combine) => vec![
@@ -643,7 +665,33 @@ impl ModelingOperation {
                 }
                 PatternSource::Features(_) => vec![],
             },
-            _ => vec![],
+            Self::Split(split) => vec![(&split.bodies, SplitError::MissingBody.into())],
+            Self::Scale(scale) => vec![(&scale.bodies, ScaleError::MissingBody.into())],
+            Self::Sketch(_)
+            | Self::Extrude(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Shell(_)
+            | Self::Revolve(_)
+            | Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Coil(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Thread(_) => vec![],
         }
     }
 
@@ -673,7 +721,33 @@ impl ModelingOperation {
                     replace_ids(bodies, now);
                 }
             }
-            _ => {}
+            Self::Split(split) => replace_ids(&mut split.bodies, now),
+            Self::Scale(scale) => replace_ids(&mut scale.bodies, now),
+            Self::Sketch(_)
+            | Self::Extrude(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Shell(_)
+            | Self::Revolve(_)
+            | Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Coil(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Thread(_) => {}
         }
     }
 
@@ -806,9 +880,14 @@ impl ModelingOperation {
             Self::Pattern(pattern) => match pattern {
                 Pattern::Mirror { plane, .. } => plane_refs_mut(plane, &mut refs),
                 Pattern::Linear {
-                    direction: axis, ..
+                    direction, second, ..
+                } => {
+                    axis_refs_mut(&mut direction.reference, &mut refs);
+                    if let Some(second) = second {
+                        axis_refs_mut(&mut second.direction.reference, &mut refs);
+                    }
                 }
-                | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
+                Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
             Self::Move(m) => {
                 if let Some(align) = &mut m.align {

@@ -109,10 +109,23 @@ fn a_newcomers_words_find_the_goal_first() {
         ("change a size later", "Change a size later"),
         ("How do I make a spring?", "Make a spring"),
         ("holes in a circle", "Repeat a hole around a circle"),
+        ("engrave", "Put text on a part"),
+        ("raised letters", "Put text on a part"),
+        ("blueprint sheet", "Make a drawing with sizes on paper"),
+        ("save a file", "Save a file for another program"),
+        ("laser cutter", "Save a file for another program"),
     ] {
         let found = part.found_goals(words);
         assert_eq!(titles(&found).first(), Some(&title), "{words}: {found:?}");
     }
+    let assembly = open(DESKTOP, "newassembly");
+    let found = assembly.found_goals("sheet");
+    assert_eq!(
+        titles(&found).first(),
+        Some(&"Make a drawing with sizes on paper")
+    );
+    let found = part.found_goals("planar");
+    assert!(!titles(&found).contains(&"Make a drawing with sizes on paper"));
     assert_eq!(part.found_goals("xyzzy"), Vec::<String>::new());
     assert_eq!(part.found_goals(""), Vec::<String>::new());
 }
@@ -607,7 +620,7 @@ fn a_step_picked_in_the_drawer_goes_into_the_tool_of_the_next_line() {
     part.page_tap(row.center());
     ask(&mut part, &["drawer"]);
     play(&mut part, &["add:pattern"]);
-    assert!(part.shows_text("1 feature"));
+    assert!(part.shows_text("1 step"));
 }
 
 #[test]
@@ -704,4 +717,36 @@ fn the_card_stays_until_closed() {
     ask(&mut part, &["goal:close"]);
     assert_eq!(part.goal(), "none");
     assert!(part.lesson_card().is_none());
+}
+
+#[test]
+fn the_bar_lists_goals_while_nothing_is_selected() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut part = open(size, "newdoc");
+        for made in [false, true] {
+            if made {
+                add_box(&mut part);
+                ask(&mut part, &["escape"]);
+            }
+            let tile = part
+                .text_bounds("How do I...")
+                .unwrap_or_else(|| panic!("{size:?}, made {made}: {:?}", part.texts()));
+            if size == PHONE {
+                part.page_tap(tile.center());
+            } else {
+                part.page_click(tile.center());
+            }
+            part.settle_page();
+            // Its keyboard would cover the list.
+            assert_eq!(part.focused_tool_search(), size == DESKTOP, "{size:?}");
+            let rows = part.search_rows();
+            assert_eq!(rows.len(), 8, "{size:?}: {rows:?}");
+            assert!(rows.iter().all(|(_, goal, _)| *goal), "{rows:?}");
+            assert_eq!(rows[0].0, "Turn a drawing into a solid");
+            ask(&mut part, &["toolsearch:type:lid"]);
+            assert_eq!(part.search_rows()[0].0, "Lid", "typing searches as ever");
+            ask(&mut part, &["toolsearch:close"]);
+        }
+    }
 }

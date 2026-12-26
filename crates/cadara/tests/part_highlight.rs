@@ -6,6 +6,7 @@ use cadara_lib::harness::WorkspaceHarness;
 use iced::Point;
 use modeling_module::body::{BodyId, PartId};
 use modeling_workspace::viewport::pick_list::PickCandidate;
+use modeling_workspace::viewport::state::BodyRole;
 
 /// A part with a sketch of each rectangle between the corners of `rectangles`, each extruded
 /// 10 mm, with its side panels laid out.
@@ -185,23 +186,120 @@ fn a_shift_or_ctrl_click_on_a_face_adds_it_to_the_part_selection() {
 }
 
 #[test]
+fn hiding_a_part_takes_its_faces_and_edges_out_of_the_selection() {
+    let mut part = extruded(&TWO_PLATES);
+    part.click_world(TOP);
+    part.click_world_holding(SECOND_TOP, iced::keyboard::Modifiers::SHIFT);
+    // The front edge of the second plate's top.
+    part.click_world_holding([70.0, 0.0, 10.0], iced::keyboard::Modifiers::SHIFT);
+    assert_eq!(view_picks(&part), 3);
+    part.msg("parthide:1");
+    assert_eq!(view_picks(&part), 1, "the face of the first plate stays");
+    part.msg("parthide:0");
+    assert_eq!(view_picks(&part), 0);
+    part.msg("parthide:1");
+    part.msg("add:fillet");
+    assert_eq!(view_picks(&part), 0, "the Fillet starts without edges");
+}
+
+#[test]
+fn isolating_a_part_takes_the_faces_of_the_others_out_of_the_selection() {
+    let mut part = extruded(&TWO_PLATES);
+    part.click_world(TOP);
+    part.click_world_holding(SECOND_TOP, iced::keyboard::Modifiers::SHIFT);
+    part.msg("partisolate:0");
+    assert_eq!(view_picks(&part), 1, "the face of the first plate stays");
+}
+
+#[test]
+fn hiding_a_sketch_takes_its_regions_and_curves_out_of_the_selection() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("finish");
+    let picks = |part: &WorkspaceHarness| {
+        let state = part.view_state();
+        (
+            state.view.picked_regions.len(),
+            state.view.picked_curves.len(),
+        )
+    };
+    part.click_world([20.0, 12.5, 0.0]);
+    part.click_world_holding([20.0, 0.0, 0.0], iced::keyboard::Modifiers::SHIFT);
+    assert_eq!(picks(&part), (1, 1));
+    part.msg("eye:0");
+    assert_eq!(picks(&part), (0, 0));
+}
+
+#[test]
+fn an_open_dialog_keeps_its_picks_on_a_part_that_is_hidden() {
+    let mut part = extruded(&TWO_PLATES);
+    part.click_world([70.0, 0.0, 10.0]);
+    part.msg("add:fillet");
+    part.msg("parthide:1");
+    part.msg("accept");
+    part.msg("parthide:1");
+    let faces = part.built().bodies[1].shape.faces().count();
+    assert_eq!(faces, 7, "the picked edge is rounded");
+}
+
+#[test]
 fn a_combine_highlights_the_bodies_of_both_fields_while_either_picks() {
     let mut part = extruded(&[([0.0, 0.0], [40.0, 25.0]), ([60.0, 0.0], [80.0, 25.0])]);
     let (first, second) = (part_body(&part, 0), part_body(&part, 1));
-    let held = |part: &WorkspaceHarness| part.view_state().inbox.held_bodies.clone();
+    let held = |part: &WorkspaceHarness| part.view_state().inbox.step_bodies.clone();
+    let kept = (first, BodyRole::Kept);
+    let other = (second, BodyRole::Picked);
     part.msg("add:combine");
     assert!(held(&part).is_empty(), "both fields are empty");
 
     part.click_world(TOP);
-    assert_eq!(view_picks(&part), 0, "picking moved on to Tools");
-    assert_eq!(held(&part), [first], "the picked Target");
+    assert_eq!(view_picks(&part), 0, "picking moved on to the other bodies");
+    assert_eq!(
+        held(&part),
+        std::slice::from_ref(&kept),
+        "the picked body to keep"
+    );
 
     part.click_world([70.0, 12.5, 10.0]);
-    assert_eq!(view_picks(&part), 6, "Tools holds every face of its body");
+    assert_eq!(
+        view_picks(&part),
+        6,
+        "Other bodies holds every face of its body"
+    );
+    assert_eq!(held(&part), [kept.clone(), other.clone()]);
     part.msg("field:target");
-    assert_eq!(view_picks(&part), 6, "Target holds every face of its body");
-    assert_eq!(held(&part), [second], "the picked Tools");
+    assert_eq!(
+        view_picks(&part),
+        6,
+        "Body to keep holds every face of its body"
+    );
+    assert_eq!(
+        held(&part),
+        [kept, other],
+        "the same while Body to keep picks"
+    );
 
     part.msg("cancel");
     assert!(held(&part).is_empty(), "a closed dialog holds nothing");
+}
+
+#[test]
+fn move_split_scale_and_pattern_light_the_whole_body_they_pick() {
+    for tool in ["move", "split", "scale", "pattern"] {
+        let mut part = extruded(&[([0.0, 0.0], [40.0, 25.0]), ([60.0, 0.0], [80.0, 25.0])]);
+        let body = part_body(&part, 0);
+        part.msg("part:0");
+        part.msg(&format!("add:{tool}"));
+        let field = if tool == "move" { "body" } else { "bodies" };
+        part.msg(&format!("field:{field}"));
+        assert_eq!(
+            part.view_state().inbox.step_bodies,
+            [(body, BodyRole::Picked)],
+            "{tool}"
+        );
+    }
 }

@@ -3,6 +3,10 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
+use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::ModelingModule;
 
 /// The `dump` line starting with `start`, without it.
 fn dumped(part: &WorkspaceHarness, start: &str) -> String {
@@ -633,4 +637,86 @@ fn undo_and_redo_step_through_make_printable() {
     assert_eq!(undone(&part).as_deref(), Some("Thread 1"));
     part.msg("edit:2");
     assert!(shows(&mut part, "Edit printable thread"));
+}
+
+/// The hole of the open dialog.
+fn drafted(part: &WorkspaceHarness) -> Hole {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let draft = data.session_data.draft.as_ref().expect("a dialog is open");
+    let ModelingOperation::Hole(hole) = &draft.item.operation else {
+        panic!("a hole, got {:?}", draft.item.operation);
+    };
+    hole.clone()
+}
+
+/// Accepts the hole of the open dialog at `at` and opens the next one.
+fn next_hole(part: &mut WorkspaceHarness, at: [f64; 3]) {
+    part.click_world(at);
+    part.msg("accept");
+    part.msg("add:hole");
+}
+
+#[test]
+fn a_new_hole_starts_with_the_type_and_extent_of_the_last_one() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m4");
+    part.msg("htype:countersink");
+    part.msg("hextent:all");
+    let last = drafted(&part);
+    next_hole(&mut part, [10.0, 10.0, 20.0]);
+    let new = drafted(&part);
+    assert!(!new.is_placed(), "the place is no part of it");
+    assert_eq!(new.kind, last.kind);
+    assert!(matches!(new.kind, HoleKind::Countersink { .. }));
+    assert_eq!(new.extent, ExtrudeExtent::ThroughAll);
+    assert_eq!(size(&part), "M4 Normal");
+}
+
+#[test]
+fn a_new_hole_keeps_a_recess_changed_by_hand_and_has_room_for_it() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("htype:counterbore");
+    part.msg("value:depth=18");
+    part.msg("value:counterbore_depth=14");
+    next_hole(&mut part, [10.0, 10.0, 20.0]);
+    let new = drafted(&part);
+    assert!(
+        matches!(new.kind, HoleKind::Counterbore { bore_depth, .. } if (bore_depth - 14.0).abs() < 1e-9),
+        "{:?}",
+        new.kind
+    );
+    assert_eq!(new.extent, ExtrudeExtent::Blind { depth: 28.0 });
+}
+
+#[test]
+fn the_hole_after_one_to_a_face_starts_at_a_distance() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hextent:toface");
+    part.msg("view:bottom");
+    part.click_world([20.0, 10.0, 0.0]);
+    assert!(drafted(&part).extent.ends_on_face_or_datum());
+    part.msg("accept");
+    part.msg("add:hole");
+    // The face was a pick of the last hole, and twice the diameter is the depth a hole starts with.
+    assert_eq!(drafted(&part).extent, ExtrudeExtent::Blind { depth: 12.0 });
+}
+
+#[test]
+fn a_hole_on_a_face_says_how_to_make_the_next() {
+    const NEXT: &str = "One hole for each step. Press Accept, then Hole again for the next.";
+    let mut part = plate_with_hole_dialog();
+    assert!(part.ui_text(NEXT).is_none(), "no hole yet");
+    part.click_world([10.0, 10.0, 20.0]);
+    assert!(part.ui_text(NEXT).is_some());
+    let first = drafted(&part);
+    part.click_world([25.0, 10.0, 20.0]);
+    assert_eq!(drafted(&part), first, "a further click changes nothing");
+    part.click_world([20.0, 0.0, 20.0]);
+    part.click_world([25.0, 10.0, 20.0]);
+    let hole = drafted(&part);
+    assert_eq!(hole.references.len(), 1, "only the clicked edge");
+    assert_eq!(hole.centers, first.centers);
 }

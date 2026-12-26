@@ -311,6 +311,13 @@ pub fn alert_pill_button<'a, Message: Clone + 'a>(
     })
 }
 
+/// Height of a [`link_button`], for a row that keeps its place while it has none.
+#[must_use]
+pub fn link_height() -> f32 {
+    let line = density::line(TEXT_BODY);
+    TEXT_BODY.mul_add(1.3, 2.0 * density::padding(2.0, line))
+}
+
 /// Borderless small text button, for secondary actions at the end of a list.
 pub fn link_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
@@ -322,6 +329,20 @@ pub fn link_button<'a, Message: Clone + 'a>(
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
+}
+
+/// The line that folds the rows under it away, a [`link_button`] with a chevron. `None` greys it.
+pub fn fold_line<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    open: bool,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let chevron = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    icon_link_button(chevron, label, on_press)
 }
 
 /// A [`link_button`] with `glyph` before its label.

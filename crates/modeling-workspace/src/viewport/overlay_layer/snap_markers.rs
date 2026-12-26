@@ -79,6 +79,32 @@ pub(super) fn calibration_marks(
     )
 }
 
+/// Rings around the loose ends of the outline the application marks, none while a drag moves it.
+pub(super) fn loose_end_rings(
+    device: &wgpu::Device,
+    state: &ModelingViewportState,
+    camera: &Camera,
+    bounds: iced::Rectangle,
+) -> Option<StrokeBuffer> {
+    if state.tools.point_drag.is_some() || state.tools.curve_drag.is_some() {
+        return None;
+    }
+    let ringed = state.inbox.ringed_outline?;
+    let outline = (state.outbox.outlines.open.iter()).find(|outline| outline.sketch == ringed)?;
+    let rings = |width: f32| {
+        (outline.ends.iter())
+            .flat_map(|at| screen_circle(camera, bounds, *at, LOOSE_END_PX, width))
+            .collect()
+    };
+    StrokeBuffer::build(
+        device,
+        [(Stroke::Halo, rings(5.0)), (Stroke::Selected, rings(2.0))],
+    )
+}
+
+/// Radius of the ring around a loose end, clear of the point's own dot.
+const LOOSE_END_PX: f32 = 9.0;
+
 /// Rings on a white halo for the picked snaps and the hovered one, filled once near, and filled
 /// dots for a hovered exact point, the held points and a grabbed orbit pivot.
 pub(super) fn snap_markers(

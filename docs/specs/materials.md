@@ -5,7 +5,7 @@ picked, by the lead with the owner's delegation on 2026-12-20). The library
 of section 2 and the built in list of section 4 are built (step 38,
 `crates/materials`), and so are the assignment in the Part and the rules of
 section 3 (step 39, `crates/modeling-module`). The view and the thumbnails draw the
-materials (step 40). The Parts panel's `Material…`, the Material dialog and
+materials (step 40). The Parts panel's `Material and color…`, the Material dialog and
 the mass in Measure are built (step 41), and so are the colors in 3MF and
 STEP files (step 42). Bodies of an imported STEP file show the colors of
 the file (section 1, Import). Each open question left in section 8 names the
@@ -70,12 +70,14 @@ names the material and its density.
  ■ Pin                         👁     tip: "No material, color from gearbox.step"
 ```
 
-- The row menu gains `Material…` after `Rename`: `Rename`, `Material…`,
+- The row menu gains `Material and color…` after `Rename`: `Rename`, `Material and color…`,
   `Show`/`Hide`, `Isolate`, `Flat pattern` and `Export…`. It replaces the "later
   `Appearance`, `Properties`" entries of `design-panel.md`.
-- `Material…` with several rows selected opens the dialog for all of them,
+- `Material and color…` with several rows selected opens the dialog for all of them,
   like every tool takes the selection. On a row that is not selected it
   opens for that one alone. It is greyed while a step or sketch is open.
+- The suggestion bar of a selected row offers the same as `Material and
+  color` (`ux-core.md` section 3.2).
 - The fill of a near black material is lightened, so the lines of the cube
   stay readable.
 - In an Assembly the tip of a part's row lists the materials of its
@@ -101,19 +103,23 @@ sheet scrolls the whole list, `No material` first. The fields show in place of
 the list, and a search lists what it finds over them again. A bottom sheet
 opens at its full height.
 
-The tool search (`ux-core.md` 5.3.1) finds it as `Material`, also while
+The tool search (`ux-core.md` 5.3.1) finds it as `Material and color`, also while
 nothing is selected, once the part has a body.
 
 ```
- Material                                        
+ Material and color
  Bodies    [ Bracket, Lid             ]   (pick field, bodies)
  [ Search materials…                  ]
  In this project
    ■ PLA                       1.24 g/cm³
    ■ Aluminium 6061            2.70 g/cm³
- Built in
+ For 3D printing
    ■ PETG                      1.27 g/cm³
    ■ ABS                       1.04 g/cm³
+   …
+ Built in
+   ■ Acetal (POM)              1.41 g/cm³
+   ■ Acrylic (PMMA)            1.19 g/cm³
    …
  ○ No material
  [ New material ]  [ Edit PLA ]
@@ -141,13 +147,20 @@ nothing is selected, once the part has a body.
   fields, so the color becomes one like any other: it can change, get a
   density and be used for more bodies.
 - "In this project" lists the project's materials that are not deleted,
-  "Built in" the app's list without those the project holds and has not
-  deleted. A deleted material a picked body still uses lists in "In this
-  project" as "PLA (deleted)". Both sort by name, with the materials added
-  in the open dialog first, the newest on top. The search field filters
-  both by name. Enter in it chooses the one with the shortest name of those
+  "For 3D printing" and "Built in" the app's list without those the project
+  holds and has not deleted. "For 3D printing" holds what is sold as filament
+  or resin, the most common first: PLA, PETG, ABS, ASA, TPU 95A, Nylon (PA12)
+  and Resin (standard). A deleted material a picked body still uses lists in "In this
+  project" as "PLA (deleted)". The other two sort by name, "In this project"
+  with the materials added in the open dialog first, the newest on top. The
+  search field filters all three by name, and "print" also finds everything
+  for 3D printing. Enter in it chooses the one with the shortest name of those
   that start with the typed text, so "steel" gives Steel and "stainless"
-  Stainless steel 304, and without such a name the first one found. The list
+  Stainless steel 304, and without such a name the first one found. "color" or
+  "colour" finds `New material in a color of your own`, which adds a material
+  like `New material` with the color picker open, as Enter does then. Where
+  nothing fits, the list says "No material has this name. For a color of your
+  own, press New material." The list
   opens scrolled to the material the bodies have.
 - Every row shows a swatch, the name, and the density with its unit, or
   "No density" for a material without one. The unit follows the same
@@ -157,10 +170,10 @@ nothing is selected, once the part has a body.
 
 ```
  Name                 [ PLA       ]
+ Color            [ #E6E2D8 ] [ ■ ]
  Density              [ 1.24 g/cm³ ]
               [ g/cm³ | kg/m³ | lb/in³ ]
  For a solid part. Printed parts with infill weigh less.
- Color            [ #E6E2D8 ] [ ■ ]
  Metalness            [ 0  0 to 1 ]
  Roughness          [ 0.45 0 to 1 ]
 ```
@@ -207,7 +220,7 @@ nothing is selected, once the part has a body.
   Accept sets every stored assignment naming it to no material, also those
   of bodies not in the model now, in the same change.
 - A name already taken by a material that is not deleted, or by one the
-  "Built in" list shows, is refused: "A material named PLA exists." Where two materials still end with one name
+  built in lists show, is refused: "A material named PLA exists." Where two materials still end with one name
   (after a merge, or an Undo of a Delete after another material took the
   name), the one added with the higher log key shows "PLA (2)". Only the
   shown name changes.
@@ -256,7 +269,7 @@ nothing is selected, once the part has a body.
   six significant digits like volumes, in every document whatever its
   length unit (open question 5).
 - A body without a material says "Mass: no material. Set one with
-  Material… in the Parts panel." in place of the number. In an Assembly it
+  Material and color… in the Parts panel." in place of the number. In an Assembly it
   names the part to set it in: "Mass: no material. Set one in Leg."
 - A body whose material has no density says "Mass: PLA has no density."
 - A body that is not a closed solid says "Not a closed solid, so it has no
@@ -778,7 +791,7 @@ this, and only this:
 
 When this is accepted and built:
 
-- `design-panel.md`: the Parts panel menu gains `Material…`, the row glyph
+- `design-panel.md`: the Parts panel menu gains `Material and color…`, the row glyph
   fills with the material, and "part appearance and materials" leaves Out
   of scope (step 41). A split keeps the name on the piece with the oldest
   faces (open question 3) since step 39.
@@ -1010,7 +1023,7 @@ the step that builds them, numbered as the text refers to them.
   an instance changes every placement unexpectedly.
   - A. Not in this version: the row tip names the material and the part
     to set it in.
-  - B. `Material…` on an instance edits its source part.
+  - B. `Material and color…` on an instance edits its source part.
   Decided as picked, built in step 41.
 
 - Open question 9. Does STEP export write material name and density? Pick:

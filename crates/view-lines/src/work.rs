@@ -17,6 +17,8 @@ const CHUNK: usize = 2048;
 
 /// A gap or a dash shorter than this, in millimeters on the model, comes from the triangles.
 const DUST: f64 = 0.05;
+/// A line in more pieces than this was cut up by the triangles of one it lies on.
+const CRUMBS: u32 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -429,9 +431,17 @@ impl<'a> Work<'a> {
     /// Puts first what stays where two lines lie on each other.
     fn sort(&mut self) -> bool {
         let candidates = &self.candidates;
+        // Rims as wide as each other hide each other in turns where their triangles stand turned.
+        // One that is whole there is the one to draw.
+        let mut pieces = vec![[0_u32; 2]; candidates.len()];
+        for piece in &self.pieces {
+            pieces[piece.candidate as usize][usize::from(piece.hidden)] += 1;
+        }
         self.pieces.sort_by_key(|piece| {
-            let kind = candidates[piece.candidate as usize].kind;
-            (piece.hidden, kind, piece.candidate)
+            let number = piece.candidate as usize;
+            let kind = candidates[number].kind;
+            let crumbs = pieces[number][usize::from(piece.hidden)] > CRUMBS;
+            (piece.hidden, kind, crumbs, piece.candidate)
         });
         // The triangles are no longer needed.
         self.buckets = Buckets::new(self.cells(0));

@@ -41,6 +41,10 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   when many tools are found, so a tool typed by its name stays where it was.
 - The first tool that can run is highlighted, else the first goal. So
   Space, a tool's name and Enter still run the tool.
+- `How do I...` in the suggestion bar of a Part with nothing selected opens the
+  search with the first eight goals of a Part listed before anything is typed.
+  On a touch screen the field waits for a tap there, so the keyboard doesn't
+  cover the list.
 - While a tab shows an earlier state in History no goal is listed, since
   nothing can be built there.
 - `Print a part` leads to `3D print` (`print.md`). Its last step is for
@@ -90,9 +94,9 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   gallery and draws the ring there, also for a tile the suggestion bar has
   no room for. A name of the side panels opens these when they are hidden.
 - `Undo` gets its ring around the round arrow at the bottom of a phone.
-- `History` lies in the menu of the document's name. The ring leads there and
+- `History` and `New drawing` lie in the menu of the document's name. The ring leads there and
   opens nothing by itself: it lies around the button of the side panels while they are
-  hidden, then around the document's name, then around `History` in the open
+  hidden, then around the document's name, then around the entry in the open
   menu. A press on each of these takes it on, any other press ends it.
 - A variant under the arrow of a tool, such as `Circumscribed polygon`, gets
   its ring in the tool gallery, which shows every variant.

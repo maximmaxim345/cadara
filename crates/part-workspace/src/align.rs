@@ -240,15 +240,14 @@ impl PartWorkspace {
         })
     }
 
-    /// Whether the build seated the pin of the Align `step` in its hole, `None` when no pick is
-    /// the end of a cylinder or To is a plane.
+    /// Says that the build seated the pin of the Align `step` in its hole, `None` when it seats none.
     pub(crate) fn seat_note(cx: &ViewCx<'_>, step: &Step) -> Option<String> {
         align_of(&step.operation)?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let mut notes = state.outbox.step_notes.iter();
         notes
             .find(|note| note.step == step.id)
-            .map(|note| note.message.clone())
+            .map(|note| note.text(Self::units(cx)))
     }
 
     /// Switches the drafted move's Type and picks into its first empty field. The numbers of a

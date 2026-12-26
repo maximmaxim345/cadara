@@ -562,6 +562,18 @@ inline bool Shape_shells_are_closed(const Shape& s) {
     return true;
 }
 
+inline size_t Shape_hollows(const Shape& s) {
+    size_t hollows = 0;
+    for (TopExp_Explorer solid(s.shape, TopAbs_SOLID); solid.More(); solid.Next()) {
+        size_t shells = 0;
+        for (TopExp_Explorer shell(solid.Current(), TopAbs_SHELL); shell.More(); shell.Next()) {
+            ++shells;
+        }
+        hollows += shells > 1 ? shells - 1 : 0;
+    }
+    return hollows;
+}
+
 inline bool Shape_is_closed_solid(const Shape& s) {
     if (!TopExp_Explorer(s.shape, TopAbs_SOLID).More()
         || TopExp_Explorer(s.shape, TopAbs_FACE, TopAbs_SOLID).More()) {

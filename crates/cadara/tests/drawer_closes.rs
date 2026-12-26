@@ -14,7 +14,7 @@ fn assembly(width: f32, height: f32) -> ShellHarness {
     shell.workspace_msg("insertsrc:0");
     shell.workspace_msg("accept");
     shell.workspace_msg("newpart");
-    shell.msg("tab:2");
+    shell.msg("backtohost");
     assert_eq!(shell.tab_kind(), Some("Assembly"));
     show_panels(&mut shell);
     shell

@@ -445,7 +445,7 @@ impl PartWorkspace {
             "Give both halves the same play."
         };
         column![caption(
-            "Kind",
+            "Type",
             row![
                 kind("Screw", ThreadKind::Screw),
                 kind("Jar lid", ThreadKind::JarLid)

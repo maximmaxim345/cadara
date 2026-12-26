@@ -534,7 +534,8 @@ impl PartWorkspace {
                 for note in s.outbox.step_notes.iter().filter(|n| n.step == step.id) {
                     lines.push(format!(
                         "debug dump step: {row} {} info: {}",
-                        step.name, note.message
+                        step.name,
+                        note.text(Self::units(cx))
                     ));
                 }
                 if let Some(note) = self.flip_note(cx, step) {
@@ -577,6 +578,12 @@ impl PartWorkspace {
                 (solved.status, solved.state)
             });
             let constraints = Self::active_sketch(cx).map(|(_, sketch)| sketch.constraints.len());
+            if let Some(outline) = self.open_outline(cx) {
+                lines.push(format!(
+                    "debug dump open outline: {} loose ends",
+                    outline.ends.len()
+                ));
+            }
             lines.push(format!(
                 "debug dump sketch: armed={:?} picks={:?} selection={:?} hover={:?} at={:?} dof={dof:?} constraints={constraints:?} model_picks={}",
                 Self::armed_constraint(cx),
@@ -773,8 +780,14 @@ impl PartWorkspace {
                 .flat_map(|bar| &bar.suggestions)
                 .map(|s| s.label.as_str())
                 .collect();
+            let greyed: Vec<&str> = bar
+                .iter()
+                .flat_map(|bar| &bar.suggestions)
+                .filter(|s| s.message.is_none())
+                .map(|s| s.label.as_str())
+                .collect();
             lines.push(format!(
-                "debug dump suggestions: selection={selection:?} detail={detail:?} {labels:?} picks={picks:?}"
+                "debug dump suggestions: selection={selection:?} detail={detail:?} {labels:?} picks={picks:?} greyed={greyed:?}"
             ));
             if let Some(list) = &s.tools.pick_list {
                 let entries = Self::candidate_labels(cx, &list.candidates);
@@ -1142,6 +1155,12 @@ impl PartWorkspace {
                 "bodies" => crate::params::PatternObjects::Bodies,
                 _ => return None,
             })),
+            "psecond" => Message::Draft(DraftMessage::SetSecondDirection(match arg {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            })),
+            "flip2" => Message::Draft(DraftMessage::FlipSecondAxis),
             "pnewbody" => Message::Draft(DraftMessage::TogglePatternNewBody),
             "cmode" => Message::Draft(DraftMessage::SetCombineMode(match arg {
                 "join" => modeling_module::operation::combine::CombineMode::Join,
@@ -1294,6 +1313,7 @@ impl PartWorkspace {
                 Message::Draft(DraftMessage::Thread(ThreadEdit::Flip))
             }
             "hsize" | "tsize" if arg == "list" => Message::ToggleSizeList,
+            "moreoptions" => Message::ToggleMoreOptions,
             "tsize" => Message::Draft(DraftMessage::Thread(ThreadEdit::Size(match arg {
                 "custom" => None,
                 _ => Some(metric_size(arg)?),

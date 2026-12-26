@@ -10,9 +10,10 @@ use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{touch, window, Element, Event, Length, Point, Rectangle, Size, Vector};
 use std::collections::BTreeSet;
 
-/// Space between the control and the ring around it.
-const GAP: f32 = 3.0;
 const LINE: f32 = 2.5;
+/// How far the ring reaches out of its control. The rest of it lies on the control's own outline,
+/// so the two are one, and it stays clear of the button beside it and of the frame around both.
+const OUT: f32 = 2.0;
 /// A box this much wider than its label is the control, not a line of its content.
 const PADDING: f32 = 6.0;
 /// The same for its height, which a link in a panel's header has the least of.
@@ -26,11 +27,17 @@ const MARGINS: f32 = 32.0;
 pub const CONTROL: Id = Id::new("icara-control");
 /// Marks a container whose text is a name, such as a tab's, and no control to look for.
 pub const NO_CONTROL: Id = Id::new("icara-no-control");
+/// Marks the label of a button that does nothing yet, which is shown while nothing else is there.
+pub const GREYED: Id = Id::new("icara-greyed");
 /// Marks a container holding names the user gives, where a control is looked for last.
 pub const USER_NAMES: Id = Id::new("icara-user-names");
 
 /// Marks a container of tools, where [`PointOut::tools`] looks.
 pub const TOOLS: Id = Id::new("icara-tools");
+
+/// Marks a container repeating controls the page has elsewhere, such as the suggestion bar, whose
+/// controls are taken only when no other shows.
+pub const REPEATS: Id = Id::new("icara-repeats");
 
 /// Which controls of a page to look for.
 #[derive(Default)]
@@ -98,6 +105,7 @@ enum Is {
 
 /// A label found on the page.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
 struct Hit {
     /// Which of the wanted labels it is, or of the containers on the way.
     label: usize,
@@ -110,6 +118,10 @@ struct Hit {
     shown: bool,
     /// It lies among the names the user gives.
     user_named: bool,
+    /// It does nothing yet.
+    greyed: bool,
+    /// It lies among controls the page has elsewhere too.
+    repeated: bool,
     scrolls: Vec<Scroll>,
     /// The boxes around it that are smaller than the page, by their place among those met.
     panels: Vec<usize>,
@@ -129,9 +141,12 @@ enum Mark {
     Control,
     NoControl,
     UserNames,
+    Greyed,
     Tools,
+    Repeats,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct Find<'w> {
     wanted: &'w PointOut,
     scrolls: Vec<Scroll>,
@@ -151,6 +166,10 @@ struct Find<'w> {
     last: Option<(Rectangle, Mark)>,
     /// What is visited lies among the names the user gives.
     user_names: bool,
+    /// What is visited lies in a greyed button.
+    greyed: bool,
+    /// What is visited lies among controls the page has elsewhere too.
+    repeats: bool,
     /// What is visited lies among the tools.
     tools: bool,
     hits: Vec<Hit>,
@@ -159,8 +178,9 @@ struct Find<'w> {
 impl<'w> Find<'w> {
     /// The control the page shows for `wanted`: one the app names before one the user does, the
     /// control itself before the button of its menu, one in view before one scrolled out of it,
-    /// and the topmost of those, where a button comes before a field named like it in the same
-    /// dialog. Without one, the last container on the way to it.
+    /// one that repeats no other, and the topmost of those, where a button comes before a field
+    /// named like it in the same dialog. A greyed button is taken only while the page has nothing
+    /// else. Without one, the last container on the way to it.
     fn on(content: &mut dyn FnMut(&mut dyn Operation), wanted: &'w PointOut) -> Option<Hit> {
         let mut find = Self {
             wanted,
@@ -174,19 +194,30 @@ impl<'w> Find<'w> {
             marked: None,
             last: None,
             user_names: false,
+            greyed: false,
+            repeats: false,
             tools: false,
             hits: Vec::new(),
         };
         content(&mut find);
         let on_the_way = find.hits.extract_if(.., |hit| hit.is == Is::Stop);
         let stop = on_the_way.max_by_key(|hit| hit.label);
+        let works = find.hits.iter().any(|hit| !hit.greyed);
+        find.hits.retain(|hit| !(works && hit.greyed));
         let labels: BTreeSet<_> = find.hits.iter().map(|hit| hit.label).collect();
         let Some(turn) = wanted.turn.checked_rem(labels.len()) else {
             return stop;
         };
         let label = labels.into_iter().nth(turn)?;
         let hits = || find.hits.iter().filter(|hit| hit.label == label);
-        let rank = |hit: &&Hit| (!hit.user_named, hit.is != Is::Opener, hit.shown);
+        let rank = |hit: &&Hit| {
+            (
+                !hit.user_named,
+                hit.is != Is::Opener,
+                hit.shown,
+                !hit.repeated,
+            )
+        };
         let topmost = hits().max_by_key(rank)?;
         let beside = |hit: &&Hit| rank(hit) == rank(&topmost) && hit.shares_panel(topmost);
         Some(hits().find(beside).unwrap_or(topmost).clone())
@@ -236,6 +267,8 @@ impl<'w> Find<'w> {
             seen,
             shown: seen.is_some_and(|seen| seen.area() >= control.area() * 0.9),
             user_named: self.user_names,
+            greyed: self.greyed,
+            repeated: self.repeats,
             scrolls: self.scrolls.clone(),
             panels: self.panels.clone(),
         });
@@ -259,8 +292,10 @@ impl Operation for Find<'_> {
         if mark == Some(Mark::NoControl) {
             return;
         }
-        let (user_names, tools) = (self.user_names, self.tools);
+        let before = (self.user_names, self.greyed, self.repeats, self.tools);
+        self.greyed |= mark == Some(Mark::Greyed);
         self.user_names |= mark == Some(Mark::UserNames);
+        self.repeats |= mark == Some(Mark::Repeats);
         self.tools |= mark == Some(Mark::Tools);
         let marked = self.marked;
         if mark == Some(Mark::Control) {
@@ -278,7 +313,7 @@ impl Operation for Find<'_> {
         }
         operate(self);
         self.panels.truncate(panels);
-        (self.user_names, self.tools) = (user_names, tools);
+        (self.user_names, self.greyed, self.repeats, self.tools) = before;
         self.marked = marked;
         if around.is_some() {
             self.boxes.pop();
@@ -294,6 +329,8 @@ impl Operation for Find<'_> {
             Some(id) if *id == CONTROL => Mark::Control,
             Some(id) if *id == NO_CONTROL => Mark::NoControl,
             Some(id) if *id == USER_NAMES => Mark::UserNames,
+            Some(id) if *id == GREYED => Mark::Greyed,
+            Some(id) if *id == REPEATS => Mark::Repeats,
             Some(id) if *id == TOOLS => Mark::Tools,
             _ => Mark::Controls,
         };
@@ -479,7 +516,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
         );
         let seen = tree.state.downcast_ref::<State>().seen;
         if let Some(control) = seen.filter(|_| self.wanted.ring) {
-            let ring = control.expand(GAP + LINE);
+            let ring = control.expand(OUT);
             renderer.with_layer(*viewport, |renderer| {
                 renderer.fill_quad(
                     renderer::Quad {
@@ -487,7 +524,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
                         border: iced::Border {
                             color: ACCENT,
                             width: LINE,
-                            radius: (RADIUS_MD + GAP).into(),
+                            radius: (RADIUS_MD + OUT).into(),
                         },
                         ..renderer::Quad::default()
                     },

@@ -336,6 +336,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     rename leaves no expression longer than its bound, and one that follows
     a rename made apart names the parameter as gone where the new name would.
     Older args and drafts read unchanged.
+  - 75 of the Part module: the second direction of a linear Pattern
+    (`second` of `Pattern::Linear`), left out while it has none. The names of
+    its copies count each further row from the next multiple of 65536, so a
+    copy keeps its name when a count changes. Older args and drafts read
+    unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -473,7 +478,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   project with real changes not yet written (more than user state like the
   camera, section 6) as a new project `<name> (<YYYY-MM-DD HH-MM>)` beside
   it, open drafts included, like a window that can't join (section 12),
-  and the original stays as it was. While such changes wait, the banner of the failed write adds
+  and the original stays as it was. An open draft that its recovery file
+  doesn't hold as it is now (section 7), or whose project's folder is gone,
+  counts as such a change, also with nothing else to write. A dialog that
+  was cancelled does not. While such changes wait, the banner of the failed write adds
   "Closing CADara now tries to keep your changes as a copy of the project
   beside it." When the copy fails too, the window stays open and the banner
   says "Keeping your changes as a copy failed too. If neither works by then,
@@ -809,8 +817,9 @@ the stored positions, into its output, never into the stored sketch.
 - `.library/state.json` in the projects folder holds what belongs to the
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
-  controls, the Joint intro, New documents use, the printer's size and the
-  slicer of Print), the side count of the last polygon, and the guided lessons (`lessons.md` section 6). It is
+  controls, the Joint intro, the unit of new documents, the printer's size and the
+  slicer of 3D print, the format of the last export), the side count of the last
+  polygon, and the guided lessons (`lessons.md` section 6). It is
   JSON.
 - Two windows or browser tabs on one projects folder keep each other's
   changes. A write takes what the file holds by then and changes only what
@@ -1685,8 +1694,8 @@ or shows the project), `crates/cadara/tests/folders_of_two_windows.rs` (one
 window renames, moves or deletes what another has open),
 `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
-a blocked save keeps a copy, closing while another window saves keeps
-none), `crates/cadara/tests/running_saves.rs` (deleting a project while it
+a blocked save keeps a copy, also of nothing but an open draft, closing
+while another window saves keeps none), `crates/cadara/tests/running_saves.rs` (deleting a project while it
 is saved, a save that takes long), `crates/storage/tests/save_on_thread.rs`
 (a dialog accepted while another writer's log waits to be joined) and
 `crates/storage/tests/browser_store.rs`

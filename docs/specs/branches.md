@@ -252,7 +252,7 @@ keeps the source frozen while the review is open (section 5).
 ## 3. Previewing and switching
 
 - A point of another branch is a preview: the other tabs stay on the open
-  branch, the heading starts with the branch's name ("Tall · Added
+  branch, the description starts with the branch's name ("Tall · Added
   Datum 3"), History's tag does too ("Read only · Tall · 18 Dec"), and
   under the top row a line reads "Preview only. The project is still on
   Main."
@@ -431,15 +431,19 @@ keeps the source frozen while the review is open (section 5).
     value.
   - A change of something the other branch deleted: "Fillet 2 was
     deleted on Main, so this change has no effect."
-  - A constraint, joint or other reference whose target the other branch
-    removed (a lost anchor), skipped in the result.
+  - A constraint, joint, motion link, pattern or other reference whose
+    target the other branch removed (a lost anchor), skipped in the result.
   - A change the other branch built on and then undid: its edits of the
     undone objects have no effect, and steps it added on them show step
     errors.
   - A pick repaired in the result (`naming.md`), worded as the Joints
     panel words a repaired snap (`document-kinds.md` section 5): "Snap 1
-    was found by its position, check it."
-  - A step error the result has and neither branch had.
+    was found by its position, check it." The axis of a pattern reads the
+    same way: "Direction was found by its position, check it."
+  - An error the result has and neither branch had, of a step, a joint, a
+    motion link, a pattern or a placed part, worded as its row says it. One
+    of a flexible assembly names the joint or motion link that its positions
+    no longer fit.
   - A parameter, a document or a folder both branches renamed, and the name
     that holds: "Both branches renamed Bracket. The result names it Leg."
   - A document or folder both branches moved to different folders, and where

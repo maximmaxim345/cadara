@@ -19,8 +19,8 @@ const ENDING: usize = 3;
 const SHORT: usize = 3;
 /// Tools named under a goal's title in the search.
 const NAMED_TOOLS: usize = 3;
-/// The entry of the document's menu that opens its History.
-const HISTORY: &str = "History";
+/// The entries of the document's menu the goals name.
+const DOCUMENT_MENU: [&str; 2] = ["History", "New drawing"];
 
 /// The English texts, in the order the search lists them.
 static ENGLISH: LazyLock<Texts> = LazyLock::new(|| {
@@ -39,7 +39,7 @@ pub const DOCUMENT_NAME: Id = Id::new("goal-document-name");
 
 /// What the user presses to bring up the control of `name`, in order.
 pub fn way(name: &str) -> Vec<Id> {
-    if name == HISTORY {
+    if DOCUMENT_MENU.contains(&name) {
         vec![PANELS_BUTTON, DOCUMENT_NAME]
     } else {
         Vec::new()
@@ -310,6 +310,12 @@ fn fits(typed: &str, of: &str) -> bool {
             .is_some_and(|ending| ending.len() <= ENDING)
 }
 
+/// The goals that start in a document of `kind`, in the order of the text file.
+pub fn of_kind(kind: Kind) -> impl Iterator<Item = &'static Goal> {
+    let here = move |goal: &&Goal| goal.start.kind().is_none_or(|of| of == kind);
+    texts().goals.iter().filter(here)
+}
+
 /// The goals `query` finds, those that start in a document of `kind` first.
 pub fn find(query: &str, kind: Kind) -> Vec<&'static Goal> {
     let texts = texts();
@@ -440,6 +446,16 @@ impl App {
             .shown_workspace()
             .filter(|_| self.shown_history().is_none());
         shown.map_or_else(Vec::new, |(workspace, _)| find(text, workspace.kind()))
+    }
+
+    /// The goals for the document on screen, none in History.
+    pub(crate) fn listed_goals(&self) -> Vec<&'static Goal> {
+        let shown = self
+            .shown_workspace()
+            .filter(|_| self.shown_history().is_none());
+        shown.map_or_else(Vec::new, |(workspace, _)| {
+            of_kind(workspace.kind()).collect()
+        })
     }
 
     /// Looks at the document on screen for what the open goal still needs before its first step.

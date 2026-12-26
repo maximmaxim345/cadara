@@ -86,7 +86,7 @@ impl ThickenChange {
         match self {
             Self::SetFaces(_) => "Set faces",
             Self::SetThickness(_) => "Set thickness",
-            Self::SetMode(_) => "Set mode",
+            Self::SetMode(_) => "Set operation",
         }
     }
 }

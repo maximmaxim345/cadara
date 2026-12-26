@@ -2,12 +2,16 @@
 
 use super::drawing::{side_name, DrawingCache, SIDES};
 use super::files::{self, Replace};
-use super::job::{current, failed_line, made_line, Job, Making};
+#[cfg(not(target_arch = "wasm32"))]
+use super::job::Making;
+use super::job::{current, failed_line, made_line, Job};
 use super::outline::size_line;
 use super::print::{Print, PrintMessage, Solids};
+use super::printer::PrinterList;
 use super::{
     Choices, Contents, DrawingChoices, ExportError, Files, Format, Outline, OutlineError, Picked,
 };
+use crate::ui::library;
 use model_cache::{ModelCache, ViewParts};
 use model_io::mesh_export::Refinement;
 use model_io::view::ViewDrawing;
@@ -54,6 +58,8 @@ pub enum Dxf {
 #[derive(Debug)]
 pub struct ExportDialog<Id> {
     pub choices: Choices,
+    /// The user chose the format, so the next dialog opens on it once this one exports.
+    chose_format: bool,
     /// The parts selected before it opened, which alone start picked while the model has one
     /// of them, else the shown ones do.
     selected: Vec<Id>,
@@ -82,9 +88,8 @@ pub enum List {
     Formats,
     /// The sides a view is drawn from.
     Sides,
-    /// The sizes of printers.
-    Printers,
-    Slicers,
+    /// The sizes of printers or the slicers.
+    Printer(PrinterList),
 }
 
 #[derive(Debug, Clone)]
@@ -120,6 +125,11 @@ pub enum Output {
 const ROLLED_BACK: &str = "The model is rolled back. Steps below the marker are not in the file.";
 /// What a program opening an STL file has to be told, since the file cannot say it.
 const STL_NOTE: &str = "STL has no unit. The numbers are millimeters.";
+/// What the options of both dialogs do, for the words a label can't explain.
+const HELP: &[icara::OptionHelp] = &[icara::OptionHelp::new(
+    "Quality",
+    "How finely round faces are cut into triangles. High prints smoother and makes a larger file.",
+)];
 /// What a program opening an OBJ file has to be told, since the file cannot say it.
 const OBJ_NOTE: &str = "OBJ has no unit. The numbers are millimeters, with Z up.";
 /// How long an export without a dialog, as the debug driver asks for, waits for the lines of a view.
@@ -147,7 +157,11 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     ) -> Self {
         Self {
             stamp: stamp.map(str::to_owned),
-            choices: Choices::default(),
+            choices: Choices {
+                format: library::load_state(&storage::layout::projects_root()).export_format,
+                ..Choices::default()
+            },
+            chose_format: false,
             selected,
             picked,
             toggled: Vec::new(),
@@ -243,6 +257,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 if choices != before || self.drawing.failed() {
                     self.drawing.clear();
                 }
+                self.chose_format |= choices.format != self.choices.format;
                 self.choices = choices;
                 self.replace = None;
             }
@@ -459,7 +474,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         // The dialog may close with it.
         self.failed = self.print.as_mut().and_then(Print::commit_size);
         self.job = match current().map_or(output, |files| Err(ExportError::Busy(files))) {
-            Ok(output) => start(output, self.stamp.as_deref(), self.choices, to, replace),
+            Ok(output) => {
+                if std::mem::take(&mut self.chose_format) {
+                    let root = storage::layout::projects_root();
+                    let kept = library::set_export_format(&root, self.choices.format);
+                    self.failed = kept.err().map(|e| e.to_string());
+                }
+                start(output, self.stamp.as_deref(), self.choices, to, replace)
+            }
             Err(e) => Some(Job::ended(Err(e))),
         };
         if let Some(job) = &mut self.job {
@@ -567,7 +589,13 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                     .into(),
                 self.open == Some(List::Formats) && !runs,
                 send(DialogMessage::Toggle(List::Formats)),
-            ));
+            ))
+            .push(
+                iced::widget::text(choices.format.explained())
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DIMMED_INK)
+                    .width(iced::Length::Fill),
+            );
         // The options of one format come right below it.
         if dxf.is_some() && !parts.is_empty() {
             body = body.extend(self.drawing_rows(drawing.is_some(), runs, send));
@@ -696,7 +724,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             .size(icara::theme::TEXT_SMALL)
             .color(ink);
         let line = iced::widget::container(line).padding(iced::Padding::ZERO.top(8));
-        icara::Dialog::new(title, icara::short_end(body))
+        icara::Dialog::new(title, icara::option_help(icara::short_end(body), HELP))
             .hint(Some(line))
             .footer(footer)
     }
@@ -726,11 +754,15 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         let runs = line.is_some();
         let choose = (!runs).then_some(move |message| send(DialogMessage::Print(message)));
         let ready = print.ready(self.checked(parts));
-        let toggle = move |list| send(DialogMessage::Toggle(list));
+        let toggle = move |list| send(DialogMessage::Toggle(List::Printer(list)));
+        let open = match self.open {
+            Some(List::Printer(list)) if !runs => Some(list),
+            _ => None,
+        };
         let body = self
             .first_rows(Some(PRINTS), (parts, lacking, rolled_back), runs, send)
             .push(print.plate_view(self.checked(parts), place, choose))
-            .push(print.settings_view(self.open.filter(|_| !runs), toggle, choose));
+            .push(print.settings_view(open, toggle, choose));
         let picked = !self.picked_parts(parts).is_empty();
         let line = line
             .or_else(|| self.failed.clone())
@@ -818,11 +850,16 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 self.open == Some(List::Sides) && !runs,
                 send(DialogMessage::Toggle(List::Sides)),
             ));
-            let hidden = [("Off", false), ("On", true)].map(|(label, hidden)| {
-                let active = drawing.hidden == hidden;
-                choice(label, active, DrawingChoices { hidden, ..drawing })
-            });
-            rows.push(icara::choice_row("Hidden lines", hidden));
+            let other = DrawingChoices {
+                hidden: !drawing.hidden,
+                ..drawing
+            };
+            let toggle = choice("Hidden lines", drawing.hidden, other).on_press;
+            rows.push(icara::checkbox_maybe(
+                "Hidden lines",
+                drawing.hidden,
+                toggle.map(|message| move |_| message.clone()),
+            ));
         }
         rows
     }
@@ -1013,8 +1050,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             }),
             ("exportformats", _) => DialogMessage::Toggle(List::Formats),
             ("exportviews", _) => DialogMessage::Toggle(List::Sides),
-            ("printsizes", _) => DialogMessage::Toggle(List::Printers),
-            ("printslicers", _) => DialogMessage::Toggle(List::Slicers),
+            ("printsizes", _) => DialogMessage::Toggle(List::Printer(PrinterList::Sizes)),
+            ("printslicers", _) => DialogMessage::Toggle(List::Printer(PrinterList::Slicers)),
             ("exportparts", "all") => DialogMessage::Pick(all(), true),
             ("exportparts", "none") => DialogMessage::Pick(all(), false),
             ("exportpart", n) => {

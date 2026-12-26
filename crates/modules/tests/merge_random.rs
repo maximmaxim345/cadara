@@ -592,7 +592,7 @@ fn three_peers_editing_apart_end_alike_in_every_delivery_order() {
     }
 }
 
-/// One action of a writer in [`the_result_is_the_same_whoever_holds_the_higher_keys`].
+/// One action of a writer in [`two_edits_each_end_the_same_whoever_holds_the_higher_keys`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
     Depth(f64),

@@ -101,7 +101,7 @@ impl WalkState<'_> {
             self.fail(step, LidError::NoBody);
             return;
         }
-        let Some(picked) = self.names.resolve_single(reference).cloned() else {
+        let Some(picked) = self.names.resolve_nearest(reference).cloned() else {
             self.fail(step, LidError::MissingRim);
             return;
         };
@@ -149,7 +149,7 @@ impl WalkState<'_> {
             n => Some(format!("{n} sides have no room for the snap.")),
         };
         for message in covered.into_iter().chain(part).chain(sides) {
-            self.notes.push(StepNote { step, message });
+            self.notes.push(StepNote::new(step, message));
         }
     }
 

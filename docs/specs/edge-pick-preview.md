@@ -100,11 +100,11 @@ variable radius in Fusion and Onshape.
 
 ## Two sizes in one Chamfer
 
-A Chamfer has a `Chamfer type` segment `Equal | Two | Angle`, like Fusion's
+A Chamfer has a `Chamfer type` segment `Equal | Two sizes | Size + angle`, like Fusion's
 Equal distance, Two distances and Distance and angle and like the sketch
 chamfer (`sketch-fillets.md`). A new chamfer is Equal, with one Distance.
 
-- Two has Distance and Distance 2, which starts at the Distance. Angle has
+- Two sizes has Distance and Distance 2, which starts at the Distance. Size + angle has
   Distance and Angle, from 1° to under 180° and 45° at first, measured from
   the face the Distance lies on. Typing goes to the new number right away.
 - The Distance lies on one of the two faces beside each edge. A click on a
@@ -172,9 +172,9 @@ stored as before, as references to the body before the step.
 
 - `PickField::hides_preview` leaves out `Edges`, so activating the field,
   typing, undo and redo keep the preview on. It leaves out a Hole's Centers
-  and References fields, a Sweep's Path, a Thread's Faces, the features and
-  bodies of a step and the fields of a Datum the same way. A Split's fields
-  always turn it off.
+  and From edges fields, a Sweep's Path, a Thread's Faces, the steps and
+  bodies a Pattern copies and the fields of a Datum the same way. A Split's
+  fields always turn it off.
 - The model cache keeps the body before an open draft
   (`ModelCache::before_draft_tracked`, `PersistentData::build_before_draft`),
   kept while the draft's place, the steps and the hidden parts stay, so a
@@ -223,11 +223,11 @@ stored as before, as references to the body before the step.
 
 - Shell's, Draft's, Delete face's, Offset face's, Move face's and Thicken's
   faces, the face of Convert to sheet, Lid's rim, Move's body and its From and
-  To, Combine's Target and Tools, a Split's fields, Scale's vertex, where a
-  Gear sits, the plane of a Mirror, Draft or Image, the End face of an extrude
-  and an axis pick still turn the preview off while they pick. Their picks
-  would land on faces the preview moved or removed, which needs the same base
-  picking per tool.
+  To, Combine's Body to keep and Other bodies, a Split's fields, Scale's
+  vertex, where a Gear sits, the plane of a Mirror, Draft or Image, the End
+  face of an extrude and an axis pick still turn the preview off while they
+  pick. Their picks would land on faces the preview moved or removed, which
+  needs the same base picking per tool.
 - Hover still names only the edge under the cursor, without a preview of
   the result with that edge added (Fusion has none either).
 - On a large part each pick replays the steps, runs the fillet in the

@@ -443,6 +443,7 @@ fn copies_of_a_following_hole_move_with_it() {
         direction: Axis::world(WorldAxis::X),
         count: 2,
         spacing: 6.0,
+        second: None,
     };
     add(&mut pd, PATTERN, ModelingOperation::Pattern(pattern));
     assert_bores(&pd.build(), &[[10.0, 5.0], [16.0, 5.0]]);
@@ -612,6 +613,7 @@ fn a_hole_follows_the_patterned_copy_of_a_boss() {
         },
         count: 2,
         spacing: 30.0,
+        second: None,
     };
     add(&mut pd, PATTERN, ModelingOperation::Pattern(pattern));
     let hole = hole_on(&pd, edge_at(&pd, [-20.0, 5.0, 20.0]));
@@ -740,6 +742,7 @@ fn the_rim_of_a_copy_of_a_hole_at_a_sketch_point_only_gives_its_place() {
         direction: Axis::world(WorldAxis::Y),
         count: 2,
         spacing: 12.0,
+        second: None,
     };
     add(&mut pd, PATTERN, ModelingOperation::Pattern(pattern));
     assert_eq!(seat_at(&pd, [0.0, 17.0, 8.0]), RoundSeat::Place);
@@ -869,6 +872,7 @@ fn a_hole_on_the_rim_of_a_patterned_hole_stays_when_its_source_moves_to_sketch_p
         direction: Axis::world(WorldAxis::Y),
         count: 2,
         spacing: 12.0,
+        second: None,
     };
     add(&mut pd, PATTERN, ModelingOperation::Pattern(pattern));
     assert_stays_off_the_rims_of_points(pd, [0.0, 17.0, 8.0]);

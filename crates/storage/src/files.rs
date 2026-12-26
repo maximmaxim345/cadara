@@ -105,6 +105,21 @@ pub fn create_project_folder(
     Ok(folder)
 }
 
+/// Creates a project folder like [`create_project_folder`] for `project`, whose own another
+/// window deleted, storing its attachments first, since a sweep may have removed them meanwhile.
+///
+/// # Errors
+/// Returns [`SaveError`] when storing an attachment, creating the folder or writing into it
+/// fails.
+pub fn create_deleted_again(
+    path: &std::path::Path,
+    project: &project::Project,
+    registry: &project::ModuleRegistry,
+) -> Result<std::path::PathBuf, SaveError> {
+    store_attachments(project, &mut BTreeSet::new())?;
+    create_project_folder(path, project, registry)
+}
+
 const ARCHIVED_PROJECT: &str = crate::layout::PROJECT_LOG;
 const ARCHIVED_ATTACHMENTS: &str = "attachments/";
 
@@ -630,6 +645,24 @@ impl Autosave {
         let changes = self.differs(project)
             || (project.log_len() != self.saved_len && project.changes_since(self.saved_len));
         changes || self.held && self.drafts_due && !self.drafts.is_empty()
+    }
+
+    /// Drafts open in `view` or on another branch that the recovery file doesn't hold as they are
+    /// now, as after a failed write, which a window closing without a write would lose. All of them
+    /// once the project folder is gone, with that file in it.
+    #[must_use]
+    pub fn unsaved_drafts(
+        &self,
+        project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
+    ) -> bool {
+        let branch = project.current_branch();
+        let gone = !crate::fs::store().exists(&self.path);
+        let lost = |draft: &crate::recovery::OpenDraft| gone || !self.file.holds(draft);
+        let mut others = self.drafts.iter().filter(|draft| draft.branch != branch);
+        others.any(lost)
+            // One that fails to serialize is in no file either.
+            || (self.keep)(view, branch).map_or(true, |open| open.iter().any(lost))
     }
 
     /// The log the last write stored, or issued where writes land later, once.

@@ -14,7 +14,7 @@ use super::rendering::{vertex_bytes, Frame, Vertex, KEPT_MESHES};
 use crate::viewport::{
     camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::{cube_camera, cube_in_view},
-    overlays::{EdgeLook, Highlights, OverlayInput},
+    overlays::{BodyWash, EdgeLook, Highlights, OverlayInput},
     section::cut_outline,
     sketch_memo::SketchMemo,
     state::PickMode,
@@ -52,7 +52,7 @@ use flat_pattern::FlatStrokes;
 use ghosts::GhostBuffers;
 use grid::{grid_lines, GridLine};
 use idle_sketches::Fill;
-use joint_handle_mesh::joint_handle_triangles;
+use joint_handle_mesh::{joint_handle_triangles, way_arrow_triangles};
 use manipulator_mesh::manipulator_triangles;
 use model_edges::{side_key, ModelEdges, SideKey};
 use model_faces::ModelFaces;
@@ -66,7 +66,7 @@ pub use reference_images::decoding as image_decoding;
 use reference_images::ImageRenderer;
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
-use snap_markers::{calibration_marks, snap_markers};
+use snap_markers::{calibration_marks, loose_end_rings, snap_markers};
 pub use strokes::Segment;
 use strokes::{Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
 use trails::trail_strokes;
@@ -134,6 +134,8 @@ pub(super) struct OverlayLayer {
     value_handle: Option<(wgpu::Buffer, u32)>,
     /// Joint handles on the selected assembly part, drawn over the model.
     joint_handles: Option<(wgpu::Buffer, u32)>,
+    /// Which way linked parts move, drawn over the model.
+    way_arrows: Option<(wgpu::Buffer, u32)>,
     colors: Colors,
     /// Material the previewed draft adds and removes.
     added_ghost: Option<GhostBuffers>,
@@ -146,6 +148,7 @@ pub(super) struct OverlayLayer {
     sketch: SketchMemo<SketchBuffers>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
+    loose_ends: Option<StrokeBuffer>,
     /// The shown axis and the offered origin axes.
     axes: Option<StrokeBuffer>,
     /// The part laid flat.
@@ -169,6 +172,7 @@ pub(super) struct OverlayLayer {
     selected_faces: Vec<Range<u32>>,
     pale_hovered_faces: Vec<Range<u32>>,
     pale_selected_faces: Vec<Range<u32>>,
+    body_faces: Vec<(Range<u32>, BodyWash)>,
     /// Faces of the previewed step, and whether the step subtracts.
     previewed_faces: Vec<Range<u32>>,
     preview_subtracts: bool,
@@ -333,6 +337,7 @@ impl OverlayLayer {
             manipulator: None,
             value_handle: None,
             joint_handles: None,
+            way_arrows: None,
             colors,
             added_ghost: None,
             removed_ghost: None,
@@ -346,11 +351,13 @@ impl OverlayLayer {
             selected_faces: Vec::new(),
             pale_hovered_faces: Vec::new(),
             pale_selected_faces: Vec::new(),
+            body_faces: Vec::new(),
             previewed_faces: Vec::new(),
             preview_subtracts: false,
             dimmed_faces: Vec::new(),
             sketch: SketchMemo::default(),
             snap_markers: None,
+            loose_ends: None,
             axes: None,
             flat_pattern: FlatStrokes::default(),
             trails: None,
@@ -470,6 +477,11 @@ impl OverlayLayer {
             device,
             &joint_handle_triangles(&camera, bounds, &content.state),
             "joint handles",
+        );
+        self.way_arrows = color_buffer(
+            device,
+            &way_arrow_triangles(&camera, bounds, &content.state),
+            "way arrows",
         );
         let offset_handle = content.state.tools.value_handle.as_ref().is_some_and(|h| {
             matches!(
@@ -599,6 +611,7 @@ impl OverlayLayer {
             sketch_buffers,
         );
         self.snap_markers = snap_markers(device, &content.state, &camera, bounds);
+        self.loose_ends = loose_end_rings(device, &content.state, &camera, bounds);
         self.axes = axis_strokes(device, &content.state, &camera, bounds);
         self.flat_pattern
             .update(device, content.state.inbox.flat_pattern.as_ref());
@@ -635,6 +648,7 @@ impl OverlayLayer {
         self.selected_faces = highlights.selected_faces;
         self.pale_hovered_faces = highlights.pale_hovered_faces;
         self.pale_selected_faces = highlights.pale_selected_faces;
+        self.body_faces = highlights.body_faces;
         self.previewed_faces = highlights.previewed_faces;
         self.preview_subtracts = highlights.preview_subtracts;
         self.dimmed_faces = highlights.dimmed_faces;
@@ -687,6 +701,10 @@ impl OverlayLayer {
             };
             render_pass.set_bind_group(1, preview_binding, &[]);
             self.draw_faces(render_pass, &self.previewed_faces);
+            for (faces, wash) in &self.body_faces {
+                render_pass.set_bind_group(1, self.colors.wash(*wash), &[]);
+                self.draw_faces(render_pass, std::slice::from_ref(faces));
+            }
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
             self.draw_faces(render_pass, &self.selected_faces);
             render_pass.set_bind_group(1, &self.colors.pale_selected.bind_group, &[]);
@@ -889,11 +907,24 @@ impl OverlayLayer {
         if let Some(overlay) = &sketch.overlay {
             self.draw_overlay(render_pass, overlay, mesh_drawable);
         }
+        if let Some(rings) = &self.loose_ends {
+            self.strokes.draw(
+                render_pass,
+                rings,
+                StrokeDepth::Overlay,
+                false,
+                |s| self.colors.stroke(s),
+                &self.camera_bind_group,
+            );
+        }
 
-        for (buffer, count) in [&self.manipulator, &self.value_handle, &self.joint_handles]
-            .into_iter()
-            .flatten()
-        {
+        let handles = [
+            &self.way_arrows,
+            &self.manipulator,
+            &self.value_handle,
+            &self.joint_handles,
+        ];
+        for (buffer, count) in handles.into_iter().flatten() {
             render_pass.set_pipeline(&self.on_top_pipeline);
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
             render_pass.set_vertex_buffer(0, buffer.slice(..));

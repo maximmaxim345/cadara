@@ -121,6 +121,8 @@ pub enum Icon {
     Interference,
     /// A sheet with four flanges laid flat, its bends dashed.
     FlatPattern,
+    /// A drop of paint, for materials and their colors.
+    Material,
     /// A speech bubble, for comments.
     Comment,
     /// Two plates with an arrow between them, for showing parts apart.
@@ -135,8 +137,6 @@ pub enum Icon {
     LookAt,
     /// A box with parallel edges, for the orthographic projection.
     Orthographic,
-    /// A box narrowing into the distance, for the perspective projection.
-    Perspective,
     Line,
     Rectangle,
     CenterRectangle,
@@ -163,8 +163,6 @@ pub enum Icon {
     LinearPattern,
     CircularPattern,
     Dimension,
-    /// A corner held square, for constraining in general.
-    Constrain,
     Coincident,
     Concentric,
     Horizontal,
@@ -195,6 +193,8 @@ pub enum Icon {
     Forward,
     Search,
     Recent,
+    /// Two sliders, for the settings of the app.
+    Settings,
     Folder,
     Person,
     /// A stack of cards, for a collection of projects.
@@ -293,6 +293,7 @@ impl Icon {
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
             Self::FlatPattern => outlines::FLAT_PATTERN,
+            Self::Material => outlines::MATERIAL,
             Self::Comment => outlines::COMMENT,
             Self::Explode => outlines::EXPLODE,
             Self::Play => outlines::PLAY,
@@ -301,7 +302,6 @@ impl Icon {
             Self::Fit => outlines::FIT,
             Self::LookAt => outlines::LOOK_AT,
             Self::Orthographic => outlines::ORTHOGRAPHIC,
-            Self::Perspective => outlines::PERSPECTIVE,
             Self::Line => outlines::LINE,
             Self::Rectangle => outlines::RECTANGLE,
             Self::CenterRectangle => outlines::CENTER_RECTANGLE,
@@ -328,7 +328,6 @@ impl Icon {
             Self::LinearPattern => outlines::LINEAR_PATTERN,
             Self::CircularPattern => outlines::CIRCULAR_PATTERN,
             Self::Dimension => outlines::DIMENSION,
-            Self::Constrain => outlines::CONSTRAIN,
             Self::Coincident => outlines::COINCIDENT,
             Self::Concentric => outlines::CONCENTRIC,
             Self::Horizontal => outlines::HORIZONTAL,
@@ -354,6 +353,7 @@ impl Icon {
             Self::Forward => outlines::FORWARD,
             Self::Search => outlines::SEARCH,
             Self::Recent => outlines::RECENT,
+            Self::Settings => outlines::SETTINGS,
             Self::Folder => outlines::FOLDER,
             Self::Person => outlines::PERSON,
             Self::Collection => outlines::COLLECTION,

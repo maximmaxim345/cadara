@@ -7,8 +7,8 @@ pick a center, type the number of teeth, accept. Its Type is a gear with
 teeth outside, a ring with teeth inside or a rack, the straight bar a gear
 rolls along. Any two of the same Module run together, and the dialog says
 where to put the second one. In an Assembly a motion link reads the teeth of
-two gears with teeth outside and turns them into each other (`assembly.md`
-section 13). Slanted teeth are left out here ("Later").
+two gears, a gear in a ring or a gear on a rack and puts them into each other
+(`assembly.md` section 15). Slanted teeth are left out here ("Later").
 
 Builds on: the step dialogs (`steps.md`), value boxes and drag handles
 (`ux-core.md` section 2.4), what a click picks (`picking.md`), face and
@@ -228,5 +228,4 @@ a tooth lies on the mirrored one, as the two count opposite ways round.
 
 ## Later
 
-- A motion link that reads the teeth of a ring or a rack.
 - Slanted teeth. Shifted teeth for small gears, as a number that starts at 0.

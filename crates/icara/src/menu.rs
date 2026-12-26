@@ -2,12 +2,14 @@
 
 use crate::button::{self, button};
 use crate::focus;
+use crate::help_tip::HelpTip;
 use crate::icon::{icon, Icon};
 use crate::resting::resting;
 use crate::theme::{
-    ghost_button_style, panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR, TEXT_BODY,
-    TEXT_SMALL,
+    ghost_button_style, panel_style, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, SEPARATOR,
+    TEXT_BODY, TEXT_SMALL,
 };
+use crate::toolbar::ToolHelp;
 use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::widget::{column, container, mouse_area, row, space, text};
 use iced::{Color, Element, Length, Point};
@@ -18,6 +20,8 @@ pub const ROW_HEIGHT: f32 = 28.0;
 pub const MENU_WIDTH: f32 = 210.0;
 /// Height of a separator between groups of rows.
 const SEPARATOR_HEIGHT: f32 = 9.0;
+/// Height of a heading over a group of rows.
+const HEADING_HEIGHT: f32 = 24.0;
 /// Size of an entry's icon.
 const MENU_ICON: f32 = 16.0;
 /// Size of the arrow of an entry with a submenu.
@@ -45,10 +49,12 @@ pub struct MenuItem<Message> {
     pub(crate) on_press: Option<Message>,
     submenu: Vec<Self>,
     separator: bool,
+    heading: bool,
     highlighted: bool,
     pub(crate) checked: Option<bool>,
     pub(crate) icon: Option<Icon>,
     on_enter: Option<Message>,
+    pub(crate) help: Option<ToolHelp>,
 }
 
 /// A menu entry running `on_press`, disabled when `None`.
@@ -63,10 +69,12 @@ pub fn menu_item<Message>(
         on_press,
         submenu: Vec::new(),
         separator: false,
+        heading: false,
         highlighted: false,
         checked: None,
         icon: None,
         on_enter: None,
+        help: None,
     }
 }
 
@@ -76,6 +84,14 @@ pub fn menu_separator<Message>() -> MenuItem<Message> {
     MenuItem {
         separator: true,
         ..menu_item("", None)
+    }
+}
+
+/// `label` in small grey text over the entries after it.
+pub fn menu_heading<Message>(label: impl Into<String>) -> MenuItem<Message> {
+    MenuItem {
+        heading: true,
+        ..menu_item(label, None)
     }
 }
 
@@ -116,14 +132,21 @@ impl<Message> MenuItem<Message> {
         self
     }
 
-    /// Sends `message` when the pointer enters this entry.
+    /// Explains the entry in a tip beside the menu, like a tool in the toolbar.
+    #[must_use]
+    pub const fn help(mut self, help: Option<ToolHelp>) -> Self {
+        self.help = help;
+        self
+    }
+
+    /// Sends `message` when the mouse or a finger enters this entry.
     #[must_use]
     pub fn on_enter(mut self, message: Message) -> Self {
         self.on_enter = Some(message);
         self
     }
 
-    /// Opens `items` next to this entry while it is hovered.
+    /// Opens `items` next to this entry while the mouse is on it, or once a finger taps it.
     #[must_use]
     pub fn submenu(mut self, items: Vec<Self>) -> Self {
         self.submenu = items;
@@ -139,10 +162,12 @@ impl<Message> MenuItem<Message> {
             on_press: self.on_press.map(f),
             submenu: self.submenu.into_iter().map(|item| item.map(f)).collect(),
             separator: self.separator,
+            heading: self.heading,
             highlighted: self.highlighted,
             checked: self.checked,
             icon: self.icon,
             on_enter: self.on_enter.map(f),
+            help: self.help,
         }
     }
 
@@ -179,6 +204,12 @@ impl<Message> MenuItem<Message> {
         }
     }
 
+    /// What a press on the entry sends.
+    #[must_use]
+    pub const fn message(&self) -> Option<&Message> {
+        self.on_press.as_ref()
+    }
+
     /// Whether the entry takes a press or opens a submenu.
     #[must_use]
     pub const fn is_enabled(&self) -> bool {
@@ -193,6 +224,8 @@ impl<Message> MenuItem<Message> {
     fn height(&self, lead: f32) -> f32 {
         if self.separator {
             SEPARATOR_HEIGHT
+        } else if self.heading {
+            HEADING_HEIGHT
         } else if let Some(detail) = &self.detail {
             let lines = crate::ellipsized::text_height(detail, TEXT_SMALL, detail_room(self, lead));
             DETAIL_ROW_HEIGHT + lines.round() - crate::density::line(TEXT_SMALL)
@@ -260,6 +293,25 @@ fn list<'a, Message: Clone + 'a>(
     }
 }
 
+/// The line or heading `item` stands for between the entries, `None` for an entry.
+fn between<'a, Message: 'a>(item: &MenuItem<Message>) -> Option<Element<'a, Message>> {
+    if item.separator {
+        return Some(
+            container(crate::hairline(SEPARATOR))
+                .padding([4, 6])
+                .height(SEPARATOR_HEIGHT)
+                .into(),
+        );
+    }
+    let label = text(item.label.clone()).size(TEXT_SMALL).color(DIMMED_INK);
+    item.heading.then(|| {
+        container(label)
+            .align_bottom(HEADING_HEIGHT)
+            .padding([2.0, ROW_PADDING])
+            .into()
+    })
+}
+
 fn rows<'a, Message: Clone + 'a>(
     items: &[MenuItem<Message>],
     open_submenu: Option<usize>,
@@ -298,15 +350,12 @@ fn entries<'a, Message: Clone + 'a>(
     let icons = items.iter().any(|item| item.icon.is_some());
     let lead = lead(items);
     let rows = items.iter().enumerate().map(|(index, item)| {
-        if item.separator {
-            return container(crate::hairline(SEPARATOR))
-                .padding([4, 6])
-                .height(SEPARATOR_HEIGHT)
-                .into();
+        if let Some(between) = between(item) {
+            return between;
         }
         let enabled = item.is_enabled();
         let ink = if enabled { INK } else { DISABLED_INK };
-        let trailing = row![text(item.shortcut.clone().unwrap_or_default())
+        let trailing = row![text(shown_shortcut(item).to_owned())
             .size(TEXT_SMALL)
             .color(DISABLED_INK)]
         .push((!item.submenu.is_empty()).then(|| icon(Icon::ChevronRight, CHEVRON, DISABLED_INK)))
@@ -363,9 +412,11 @@ fn entries<'a, Message: Clone + 'a>(
                 .clone()
                 .or_else(|| hovered.map(|_| on_hover(hovered))),
         );
-        mouse_area(with_cut_text(entry, item, room))
-            .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
-            .into()
+        let entry = with_tip(entry.into(), item, room);
+        match item.on_enter.clone() {
+            Some(enter) => mouse_area(entry).on_enter(enter).into(),
+            None => crate::mouse_enter::mouse_enter(entry, on_hover(hovered)),
+        }
     });
     if menu_height(items) > max_height {
         crate::scrollable(crate::finger_tap(column(rows)))
@@ -381,17 +432,32 @@ fn entries<'a, Message: Clone + 'a>(
     }
 }
 
-/// `entry` with a tip showing the name of `item` whole where `room` cuts it.
-fn with_cut_text<'a, Message: Clone + 'a>(
-    entry: impl Into<Element<'a, Message>>,
+/// `entry`, the button of `item`, with a tip explaining it, or naming it where `room` cuts its label.
+fn with_tip<'a, Message: Clone + 'a>(
+    entry: Element<'a, Message>,
     item: &MenuItem<Message>,
     room: f32,
 ) -> Element<'a, Message> {
-    if crate::text_width(&item.label, TEXT_BODY) > room {
+    // The tips of a submenu's entries lie where the one of their parent would.
+    if let Some(help) = item.help.filter(|_| item.submenu.is_empty()) {
+        // A finger has no keys.
+        let mouse = crate::pointer::last_kind() == crate::pointer::Kind::Mouse;
+        let key = item.shortcut.as_ref().filter(|_| mouse);
+        let tip = HelpTip {
+            hint: None,
+            reason: item.detail.clone().filter(|_| !item.is_enabled()),
+            name: key.map_or_else(
+                || item.label.clone(),
+                |key| format!("{} ({key})", item.label),
+            ),
+            help,
+        };
+        crate::help_tip::side_help_tip(entry, &tip)
+    } else if crate::text_width(&item.label, TEXT_BODY) > room {
         // Above the entry its name would read as the one of the entry it covers.
         crate::tooltip::name_tooltip(entry, item.label.clone())
     } else {
-        entry.into()
+        entry
     }
 }
 
@@ -439,9 +505,19 @@ fn detail_room<Message>(item: &MenuItem<Message>, lead: f32) -> f32 {
     label_room(item, lead) - gap
 }
 
+/// The keys at the end of an entry's row, empty while the words are for a finger.
+fn shown_shortcut<Message>(item: &MenuItem<Message>) -> &str {
+    let shortcut = item.shortcut.as_deref().unwrap_or_default();
+    if crate::pointer::words_for_finger() {
+        ""
+    } else {
+        shortcut
+    }
+}
+
 /// Width of the shortcut and the chevron ending an entry's row.
 fn trailing_width<Message>(item: &MenuItem<Message>) -> f32 {
-    let shortcut = crate::text_width(item.shortcut.as_deref().unwrap_or_default(), TEXT_SMALL);
+    let shortcut = crate::text_width(shown_shortcut(item), TEXT_SMALL);
     let chevron = if item.submenu.is_empty() {
         0.0
     } else {

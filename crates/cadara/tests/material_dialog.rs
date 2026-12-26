@@ -193,6 +193,18 @@ fn unknown(sentence: &str) -> String {
 }
 
 #[test]
+fn the_dialog_has_the_name_its_menu_entry_and_its_button_have() {
+    let mut part = cube();
+    part.msg("partmenu:0");
+    assert!(part.ui_text("Material and color\u{2026}").is_some());
+    part.msg("escape");
+    part.msg("part:0");
+    part.msg("material");
+    assert!(open(&part));
+    assert!(part.ui_text("Material and color").is_some());
+}
+
+#[test]
 fn the_dialog_lists_the_built_in_materials_before_the_project_has_any() {
     let mut part = cube();
     part.msg("part:0");
@@ -303,7 +315,7 @@ fn a_density_typed_in_another_unit_is_the_same_density() {
 #[test]
 fn measure_says_what_a_body_without_a_mass_needs() {
     let mut part = cubes(2);
-    let none = "Mass: no material. Set one with Material… in the Parts panel.";
+    let none = "Mass: no material. Set one with Material and color… in the Parts panel.";
     assert_eq!(mass(&mut part, 0), unknown(none));
     part.msg("part:0");
     part.msg("material");
@@ -589,6 +601,83 @@ fn the_search_narrows_the_list_and_enter_takes_the_closest_name() {
     assert!(enter("st").contains("chosen=\"Steel\""));
     // Without one that starts with it, the first in the list.
     assert!(enter("steel 304").contains(stainless));
+}
+
+#[test]
+fn the_materials_for_printing_come_before_the_other_built_in_ones() {
+    let mut part = cube();
+    part.ui_msg("part:0");
+    part.ui_msg("material");
+    let names = |part: &WorkspaceHarness| -> Vec<String> {
+        part.dump()
+            .iter()
+            .filter(|line| line.starts_with("debug dump listed material:"))
+            .map(|line| line.split('"').nth(1).unwrap().to_owned())
+            .collect()
+    };
+    let printing = [
+        "PLA",
+        "PETG",
+        "ABS",
+        "ASA",
+        "TPU 95A",
+        "Nylon (PA12)",
+        "Resin (standard)",
+    ];
+    let all = names(&part);
+    assert_eq!(all[..7], printing);
+    assert!(all[7..].is_sorted_by_key(|name| name.to_lowercase()));
+    let below = |part: &mut WorkspaceHarness, above: &str, text: &str| {
+        part.ui_text(above).unwrap().y < part.ui_text(text).unwrap().y
+    };
+    assert!(below(&mut part, "For 3D printing", "PLA"));
+
+    part.ui_msg("materialsearch:print");
+    assert_eq!(names(&part), printing);
+
+    // Copied into the project it leaves the group, which keeps the others.
+    part.ui_msg("material:PLA");
+    part.ui_msg("accept");
+    part.ui_msg("part:0");
+    part.ui_msg("material");
+    assert_eq!(names(&part)[..2], ["PLA", "PETG"]);
+    assert!(below(&mut part, "In this project", "PLA"));
+    assert!(below(&mut part, "PLA", "For 3D printing"));
+}
+
+#[test]
+fn searching_for_a_color_offers_a_material_in_one() {
+    let mut part = cube();
+    part.ui_msg("part:0");
+    part.ui_msg("material");
+    let search = part.ui_fields()[0].center();
+    let none = "No material has this name. For a color of your own, press New material.";
+    let offer = "New material in a color of your own";
+    part.ui_msg("materialsearch:red");
+    assert!(part.ui_text(none).is_some());
+    assert!(part.ui_text(offer).is_none());
+    for text in ["color", "Colour"] {
+        part.ui_msg(&format!("materialsearch:{text}"));
+        assert!(part.ui_text(none).is_none());
+        assert!(part.ui_text(offer).is_some(), "{text}");
+    }
+    part.ui_click(search);
+    part.ui_key("Enter");
+    assert!(dialog(&part).contains("chosen=\"Material 1\""));
+    // Its color comes right after its name.
+    let mut at = |text: &str| part.ui_text(text).unwrap().y;
+    assert!(at("Name") < at("Color") && at("Color") < at("Density"));
+}
+
+#[test]
+fn a_selected_part_offers_its_material_and_color() {
+    let mut part = cube();
+    part.msg("part:0");
+    let bar = line(&part, "debug dump suggestions:");
+    let tiles = r#"["Move", "Pattern", "Material and color", "Hide", "Flat pattern"]"#;
+    assert!(bar.contains(tiles), "{bar}");
+    part.msg("suggest:3");
+    assert!(dialog(&part).contains("bodies="), "{}", dialog(&part));
 }
 
 #[test]

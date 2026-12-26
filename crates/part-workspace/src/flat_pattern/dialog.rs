@@ -6,6 +6,7 @@ use crate::{Message, PartWorkspace, ViewCx};
 use model_io::flat::unfold::{Bend, DoubtKind, Unfolded};
 use model_io::path2;
 use modeling_module::body::PartId;
+use std::borrow::Cow;
 use workspace_kit::export::{counted, ExportError};
 use workspace_kit::ui::numbers::{format_significant, format_value, size_text};
 
@@ -166,16 +167,14 @@ impl PartWorkspace {
             let missing = icara::StatusLine::warning(ROLLED_BACK);
             body = body.push(icara::status_block(vec![missing]));
         }
-        body = body.push(icara::tooltip(
+        body = body.push(
             icara::value_field("K factor", tool.k_text.as_str(), "")
                 .on_input(move |text| send(FlatMessage::KFactor(text)))
                 .on_submit(send(FlatMessage::SubmitKFactor))
                 .on_blur(send(FlatMessage::LeaveKFactor))
                 .on_escape(Message::Escape)
                 .error(k_factor(&tool.k_text).is_none().then_some(K_HINT)),
-            "How far from the inside of a bend the material keeps its length. 0 is the inside \
-             face, 0.5 the middle. Ask your shop.",
-        ));
+        );
         let bends: Vec<Option<&Bend>> = match (&tool.shown, sheet) {
             (_, Some(sheet)) => sheet.bends.iter().map(Some).collect(),
             (Some(_), None) => Vec::new(),
@@ -195,13 +194,23 @@ impl PartWorkspace {
             )
         });
         let below = column![icara::status_block(self.flat_lines(cx, tool))].push(prompt);
+        let no_sheet = if tool.picking {
+            "Pick a base face first"
+        } else {
+            "The part is not laid flat yet"
+        };
+        let body = icara::option_help(body, crate::option_help::FLAT_PATTERN)
+            .greyed("Export DXF", no_sheet);
         Some(
             icara::Dialog::new("Flat pattern", body)
                 .hint(Some(below))
                 .hold(&"flat pattern")
                 .actions(
                     ("Cancel", Some(send(FlatMessage::Cancel))),
-                    ("Accept", ready.then(|| send(FlatMessage::Accept))),
+                    (
+                        "Accept",
+                        (ready && cx.read_only.is_none()).then(|| send(FlatMessage::Accept)),
+                    ),
                 ),
         )
     }
@@ -216,6 +225,11 @@ impl PartWorkspace {
         let unit = Self::units(cx).length;
         let mut lines = Vec::new();
         lines.extend(tool.failed.clone().map(StatusLine::error));
+        lines.extend(
+            cx.read_only.map(|why| {
+                StatusLine::info(format!("{} The choices here are not saved.", why.text))
+            }),
+        );
         let Some(part) = &tool.body else {
             return lines;
         };
@@ -236,7 +250,8 @@ impl PartWorkspace {
         }
         let Some(laid) = &tool.shown else {
             // The field says what is wrong with a K factor.
-            if lines.is_empty() && k_factor(&tool.k_text).is_some() {
+            let waits = lines.len() == usize::from(cx.read_only.is_some());
+            if waits && k_factor(&tool.k_text).is_some() {
                 lines.push(StatusLine::info("Laying the part flat."));
             }
             return lines;
@@ -286,6 +301,12 @@ impl PartWorkspace {
         lines
     }
 
+    /// Why no flat pattern opens in History, whose states take no choices, `None` elsewhere.
+    pub(crate) fn history_tip(cx: &ViewCx<'_>) -> Option<Cow<'static, str>> {
+        let history = workspace::ReadOnly::HISTORY;
+        (cx.read_only == Some(&history)).then_some(history.text)
+    }
+
     /// The Flat pattern tool of the Inspect group, greyed with `blocker` as its tip.
     pub(crate) fn flat_pattern_tool(
         &self,
@@ -294,6 +315,7 @@ impl PartWorkspace {
     ) -> icara::Tool<Message> {
         let empty = Self::shown_model(cx).is_none_or(|model| model.bodies.is_empty());
         let blocker = blocker.or_else(|| empty.then_some("Make a body first"));
+        let blocker = blocker.map(Cow::Borrowed).or_else(|| Self::history_tip(cx));
         icara::Tool::new(
             icara::Icon::FlatPattern,
             "Flat pattern",
@@ -303,6 +325,7 @@ impl PartWorkspace {
                 .then_some(Message::FlatPattern(FlatMessage::Toggle)),
         )
         .tip(blocker)
+        .help(Some(crate::tool_help::FLAT_PATTERN))
         .search_names(&["sheet metal", "unfold", "unbend", "k factor", "development"])
         .fit(icara::Fit::Partial)
     }

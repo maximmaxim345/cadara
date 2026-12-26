@@ -900,6 +900,8 @@ fn a_choice_for_an_inline_part_says_which_part_undoes_it() {
     shell.msg("newassembly");
     name_document(&mut shell, "Table");
     shell.workspace_msg("newpart");
+    shell.msg("backtohost");
+    shell.workspace_msg("partopen:0");
     shell.settle_view();
     add_datum(&mut shell, 10);
     shell.msg("branch:new:Tall");

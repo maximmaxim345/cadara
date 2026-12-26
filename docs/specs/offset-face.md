@@ -25,7 +25,9 @@ handles (`ux-core.md`).
 3. A click on a face picks it with every face it runs smoothly into, like
    the fillets along its edges, since it can't move without them. A click
    on a picked face drops the same faces. The selection seeds the field the
-   same way, each selected face with those it runs into.
+   same way, each selected face with those it runs into. The suggestion bar
+   offers `Offset face` for a flat face behind `More` and for a round one in
+   sight.
 4. An arrow stands on the largest picked face and points out of the body.
    Dragging it sets the offset, on either side of the face. It stays in
    place when the faces can't move that far, so the user can drag back.

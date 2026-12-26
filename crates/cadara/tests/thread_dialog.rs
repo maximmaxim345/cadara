@@ -276,7 +276,7 @@ fn another_kind_fits_its_own_numbers() {
         &mut part,
         "The other half: an 8.5 mm hole with an inside thread, M10."
     ));
-    let lid = part.ui_text("Jar lid").expect("the Kind shows");
+    let lid = part.ui_text("Jar lid").expect("the Type shows");
     part.ui_tap(lid.center());
     assert_eq!(numbers(&part), "Pitch=\"3\" Length=\"6\" Play=\"0.2\"");
     part.msg("tkind:screw");
@@ -391,6 +391,24 @@ fn the_line_for_the_other_half_follows_the_units() {
         &mut part,
         "The other half: a 1.866 in hole in the lid with the same pitch and play, left hand."
     ));
+}
+
+#[test]
+fn the_line_of_a_wide_wall_follows_the_units() {
+    let mut part = rod_with_thread_dialog(16.0, 20.0);
+    part.msg("tsize:m10");
+    click_side(&mut part, 16.0);
+    part.settle();
+    assert_eq!(
+        dumped(&part, "debug dump status: info:"),
+        "This face is 16 mm wide, so 6.3 mm is turned off for M10."
+    );
+    part.msg("units:in");
+    part.settle();
+    assert_eq!(
+        dumped(&part, "debug dump status: info:"),
+        "This face is 0.6299 in wide, so 0.248 in is turned off for M10."
+    );
 }
 
 /// Clicks the side of a rod `height` mm up where the starting view sees it.
@@ -601,7 +619,7 @@ fn a_pattern_repeats_a_picked_thread_with_its_wall() {
     let mut part = stud();
     click_rod(&mut part, 9.0, 27.0);
     part.msg("add:pattern");
-    assert!(shows(&mut part, "2 features"), "{:#?}", part.dump());
+    assert!(shows(&mut part, "2 steps"), "{:#?}", part.dump());
 }
 
 #[test]
@@ -611,7 +629,7 @@ fn a_field_of_features_still_takes_the_thread_alone() {
     part.msg("field:features");
     // A flank, whose face the Thread step made.
     click_rod(&mut part, 9.0, 27.3);
-    assert!(shows(&mut part, "1 feature"));
+    assert!(shows(&mut part, "1 step"));
 }
 
 #[test]

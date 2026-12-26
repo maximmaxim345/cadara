@@ -37,7 +37,7 @@ the saved view in `saved-format.md` section 6.
 ## A dialog opening
 
 - A dialog that opens (a step's, the sketch's or its pattern's, Section,
-  Flat pattern with its flat sheet, Material, Export, Insert, Move, Joint)
+  Measure, Flat pattern with its flat sheet, Material, Export, Insert, Move, Joint)
   frames the scene once its size is known, animated
   and keeping the view direction, when what the view draws reaches under
   the header, the left column, the dialog or the view cube at their
@@ -55,9 +55,12 @@ the saved view in `saved-format.md` section 6.
   the scene fits there, else the step with its handle, and of a step too
   large for the free area, or reaching behind the camera, the handle. A step
   and a handle that both show leave the view as it is.
-- A dialog that draws no step of its own, like Section or a step without its
+- A dialog that draws no step of its own, like Section, Measure or a step without its
   picks, pans the scene into the free area at the user's zoom, unless the
   scene reaches behind the camera or past its far plane.
+- Measure leaves a close-up as it is, also when it closes: at a zoom the user
+  chose, a scene that doesn't fit the free area or reaches behind the camera
+  moves nothing (`FitIfCovered::keep_close_up`).
 - A press or wheel scroll drops the framing, a camera turn postpones it
   until the turn ends, and preview rebuilds never frame.
 - Closing the dialog of the first body frames the scene automatically.
@@ -149,6 +152,18 @@ the saved view in `saved-format.md` section 6.
   and so does the saved view a document opens with.
 - A window that only changes its height after a touch keeps the view, as a
   browser shrinks the page while its on-screen keyboard is open.
+- What is typed on that keyboard is framed into the room above it. Once the
+  window has its height back, the view returns, animated, to the one from
+  before the keyboard and follows what was typed again by the same rules,
+  now with all the room (`keyboard_view.rs`). So a part or a sketch looks as if
+  the value had been typed without the keyboard.
+  - It does so only when framing moved the view meanwhile. After a drag, a
+    pinch, a turn, `F` or the view cube the view stays as the user left it.
+  - When another dialog showed or the dialog closed meanwhile, the scene is
+    framed as after a dialog that closes.
+  - The keyboard counts from 100 px of height on, since the bars of a browser
+    come and go too. A window that gets another width meanwhile, like a phone
+    turned on its side, follows the rules above.
 
 ## Sketches
 

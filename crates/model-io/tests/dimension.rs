@@ -457,7 +457,7 @@ fn a_new_number_goes_beside_the_view() {
     ] {
         let measures = measures(kind, std::slice::from_ref(&item)).unwrap();
         let measured = looking.measure(&plate, &measures, MM);
-        let mark = measured.mark(measured.beside(view));
+        let mark = measured.mark(measured.beside(view)[0]);
         let clear = |[x, y]: [f64; 2]| x < -20.0 || x > 20.0 || y < -15.0 || y > 15.0;
         let level = kind != Kind::Diameter;
         assert!(
@@ -465,6 +465,11 @@ fn a_new_number_goes_beside_the_view() {
             "{:?}",
             mark.text
         );
+        if item == bottom(&plate) {
+            let other = measured.mark(measured.beside(view)[1]);
+            let above = |[_, y]: [f64; 2]| y > 15.0;
+            assert!(other.text.corners().into_iter().all(above));
+        }
     }
 }
 

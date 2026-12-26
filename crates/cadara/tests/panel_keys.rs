@@ -1,9 +1,15 @@
 //! The Design tree and the side panels with the keyboard (`docs/specs/design-panel.md`, Keyboard).
 #![cfg(debug_driver)]
 
+use assembly_module::assembly::AssemblyTransaction;
+use assembly_module::motion_link::{LinkedMotion, LinkedValue, MotionLink};
+use assembly_module::number::Number;
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use iced::Point;
+use modeling_module::operation::pattern::WorldAxis;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use uuid::Uuid;
 
 /// Keeps the tests of this file from running at the same time in one process.
 fn serial() -> MutexGuard<'static, ()> {
@@ -386,6 +392,97 @@ fn a_joint_is_edited_with_enter_and_deleted_with_delete() {
     shell.ui_key("Delete");
     assert!(!shell.shows_text("Revolute 1"));
     assert_eq!(shell.ui_ring(), None);
+}
+
+/// The Assembly of `tests/data/edit-in-place` with a motion link on its joint and a pattern of its
+/// second part, which is selected.
+fn linked_and_patterned() -> ShellHarness {
+    let mut shell = saved(1);
+    let assembly = shell.tab_data().expect("a tab is on screen");
+    let view = shell.project_view().expect("a tab is on screen");
+    let model = view
+        .open_data_by_id::<assembly_module::AssemblyModule>(assembly)
+        .expect("the tab shows an assembly");
+    let side = LinkedValue {
+        joint: model.persistent.joints()[0].id,
+        number: Number::Angle,
+        per: 360.0,
+        at: 0.0,
+    };
+    let link = MotionLink {
+        id: Uuid::from_u128(1),
+        name: "Motion link 1".into(),
+        motion: LinkedMotion {
+            sides: [Some(side), None],
+            ..LinkedMotion::default()
+        },
+    };
+    let pattern = InstancePattern {
+        id: Uuid::from_u128(2),
+        name: "Pattern 1".into(),
+        parts: vec![model.persistent.instances()[1].id],
+        kind: InstancePatternKind::Linear {
+            direction: PatternAxis::world(WorldAxis::X),
+            count: 3,
+            spacing: 100.0,
+        },
+        skipped: Vec::new(),
+        expressions: Default::default(),
+    };
+    shell.change_assembly(assembly, AssemblyTransaction::AddMotionLink(link));
+    shell.change_assembly(assembly, AssemblyTransaction::AddPattern(pattern));
+    shell.settle();
+    shell.workspace_msg("part:1");
+    shell
+}
+
+#[test]
+fn a_motion_link_and_a_pattern_are_renamed_and_deleted_with_the_ring() {
+    let _serial = serial();
+    for (panel, row) in [
+        ("Revolute 1", "Motion link 1"),
+        ("Untitled 1 (2)", "Pattern 1"),
+    ] {
+        let on_row = || {
+            let mut shell = linked_and_patterned();
+            until(&mut shell, "Tab", panel);
+            until(&mut shell, "ArrowDown", row);
+            shell
+        };
+        let mut shell = on_row();
+        let fields = shell.field_count();
+        shell.ui_key("F2");
+        assert_eq!(shell.field_count(), fields + 1, "F2 on {row}");
+
+        let mut shell = on_row();
+        shell.ui_key("Delete");
+        assert!(!shell.shows_text(row), "Delete on {row}");
+        for other in ["Untitled 1 (2)", "Revolute 1"] {
+            assert!(shell.shows_text(other), "Delete on {row}");
+        }
+    }
+}
+
+#[test]
+fn delete_on_the_rows_of_the_copies_leaves_them_out_and_the_last_takes_the_pattern() {
+    let _serial = serial();
+    let mut shell = linked_and_patterned();
+    shell.workspace_msg("patternopen:0");
+    until(&mut shell, "Tab", "Untitled 1 (2)");
+    until(&mut shell, "ArrowDown", "Pattern 1");
+    shell.ui_key("ArrowDown");
+    let copy = shell.ui_ring().expect("the ring is on a copy");
+    shell.ui_key("Delete");
+    assert!(!shell.shows_text(&copy), "{copy}");
+    assert!(shell.shows_text("Pattern 1"));
+
+    // Tab goes on with the row after it, the last copy.
+    shell.ui_key("Tab");
+    let last = shell.ui_ring().expect("the ring is on a copy");
+    assert!(last.starts_with("Untitled 1 ("), "{last}");
+    shell.ui_key("Delete");
+    assert!(!shell.shows_text("Pattern 1"));
+    assert!(shell.shows_text("Untitled 1 (2)"));
 }
 
 #[test]

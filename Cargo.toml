@@ -166,6 +166,8 @@ authors = ["Maxim Raznatovski <nda.mr43@gmail.com>"]
 edition = "2021"
 license = "AGPL-3.0-only"
 repository = "https://github.com/maximmaxim345/cadara"
+# Only `opencascade-sys` takes it, whose manifest is part of the name of the prebuilt OpenCASCADE
+homepage = "https://github.com/maximmaxim345/cadara"
 categories = ["gui"]
 keywords = ["cad", "gui", "brep", "graphics", "iced"]
 

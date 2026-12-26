@@ -8,6 +8,7 @@ mod objects;
 mod outline;
 mod picture;
 mod print;
+pub mod printer;
 pub mod remote;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod slicer;
@@ -53,6 +54,17 @@ impl Format {
             Self::Stl => "3D printing, older programs",
             Self::Obj => "Rendering and 3D art",
             Self::Dxf => "Laser cutting and 2D drawings",
+        }
+    }
+
+    /// What a file of the format is for and what it keeps, below the closed list.
+    const fn explained(self) -> &'static str {
+        match self {
+            Self::Step => "For other CAD programs. Keeps the exact shape.",
+            Self::ThreeMf => "For 3D printing. Keeps every part and its color.",
+            Self::Stl => "For 3D printing with older programs. Keeps no colors.",
+            Self::Obj => "For rendering and 3D art. Keeps no colors.",
+            Self::Dxf => "For laser cutters and 2D drawings. Holds flat lines, no solid.",
         }
     }
 

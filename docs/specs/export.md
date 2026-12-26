@@ -10,7 +10,10 @@ printer and opening them in a slicer is `3D print`, `print.md`.
 ## The dialog and its notices
 
 - The web exports STEP, STL, 3MF, OBJ and DXF like the desktop, and the
-  dialog opens on STEP.
+  dialog opens on the format chosen for the last export, also after a
+  restart, and on STEP before any. A format a cancelled dialog chose, and
+  the DXF that `Export DXF` and a model without a body open on, are not
+  remembered.
 - The shell places it like every workspace dialog (`ux-core.md` section
   5): floating beside the panels on Wide and Medium, else a bottom sheet in
   portrait and a side sheet in landscape. Opening it closes the drawer. A
@@ -23,12 +26,12 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   | Row | Values | Shows |
   |---|---|---|
   | `Parts` | the picked parts | with more than one part |
-  | `Format` | a list, each format with what it is for ("3MF 3D printing, keeps every part") | always |
+  | `Format` | a list, each format with what it is for ("3MF 3D printing, keeps every part"), and below it what the chosen one is for and keeps | always |
   | `Quality` | `Low`, `Medium`, `High` | with 3MF, STL and OBJ, which are meshes |
   | `Contents` | `Selection`, `View` | with DXF and a body |
   | `Face` or `Sketch` | what DXF writes, with notes | with DXF and `Selection` |
   | `View from` | a list of the six sides | with DXF and `View` |
-  | `Hidden lines` | `Off`, `On` | with DXF and `View` |
+  | `Hidden lines` | a checkbox | with DXF and `View` |
   | `Files` | `One file`, `One per part` | with more than one picked part, not with DXF |
 
   An option of one format has its row right below `Format`, as `Quality`
@@ -340,7 +343,7 @@ starts on `Selection` when a flat face or a sketch was selected, else on
 - Without a face or sketch `Selection` can still be chosen. `Export` is
   greyed and the line above it says what to do: "Select a flat face or a sketch,
   then open Export again." A curved face and a selection of several say so
-  in the same place. In an Assembly it says "Click a part, then a flat face
+  in the same place. In an Assembly it says "Select a part, then a flat face
   of it, and open Export again.", since the first click selects the part.
 - `Export DXF` in the suggestion bar of a flat face or a sketch
   (`ux-core.md` section 3.2) and `Export DXF…` in the menu of a sketch's row
@@ -439,8 +442,8 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 
 - `View from` offers `Top`, `Bottom`, `Front`, `Back`, `Left` and `Right`,
   the sides the view cube names, in a list like `Format`'s, and starts on
-  `Top`. `Hidden lines` is
-  `Off` or `On` and starts on `Off`.
+  `Top`. `Hidden lines` is a
+  checkbox and starts off.
 - The view shows the picked parts, picked as for the other formats
   ("Choosing parts" above), instances where the Assembly places them, also
   while an exploded view shows them apart. All go into one file, so there is

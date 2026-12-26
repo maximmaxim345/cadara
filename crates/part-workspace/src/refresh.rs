@@ -1,6 +1,7 @@
 //! Work after every message: drains viewport gestures and syncs the viewport with the part.
 
 use crate::design_panel::StepMessage;
+use crate::numbers::Input;
 use crate::parts_panel::PanelMessage;
 use crate::selection::PickField;
 use crate::sketch_losses::{changed, deleted_curves};
@@ -9,6 +10,7 @@ use crate::sketch_transforms::TransformField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{OwnedShape, SketchChange, SketchEntity};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -110,11 +112,38 @@ impl PartWorkspace {
         self.name_losses(cx, sketch_id, [&sketch, &after], &trimmed, "Trim");
     }
 
+    /// Stores the formulas typed for the sizes of a placed shape in its dimensions, in the undo step that placed it.
+    fn keep_drawn_formulas(cx: &mut Cx<'_>) {
+        let formulas = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox.take(|request| match request {
+                    ViewRequest::DimensionFormula(sketch, dimension, formula) => {
+                        Some((*sketch, *dimension, formula.clone()))
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or_default();
+        for (step_id, dimension, formula) in formulas {
+            let holds = Self::step(&cx.read(), step_id).is_some_and(|step| {
+                matches!(&step.operation, ModelingOperation::Sketch(sketch)
+                    if sketch.constraints.iter().any(|(id, _)| *id == dimension))
+            });
+            if holds {
+                let input = Input::Dimension(dimension);
+                Self::set_step_expression(cx, step_id, input, Some(formula));
+            }
+        }
+    }
+
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.follow_units(cx);
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        self.keep_more_open(&cx.read());
         let renamed = self.follow_parameters(cx);
         self.follow_edited_step(cx);
         if renamed {
@@ -122,6 +151,7 @@ impl PartWorkspace {
         }
         let row = self.follow_edited_parameter(cx);
         self.turn_landed_cut(cx);
+        self.turn_landed_mode(cx);
         self.poll_new_file(cx);
         self.poll_picked_image(cx);
         self.accept_landed(cx);
@@ -166,6 +196,7 @@ impl PartWorkspace {
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
+        Self::keep_drawn_formulas(cx);
         Self::forget_missing_points(&cx.read());
         let refused = cx
             .viewport
@@ -185,6 +216,7 @@ impl PartWorkspace {
         self.sync_draw_size(&cx.read(), placed);
         let constrained = self.apply_constraint_picks(cx);
         self.expire_notices();
+        self.expire_failed_step(&cx.read());
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
         self.apply_fillet_picks(cx);
@@ -275,11 +307,12 @@ impl PartWorkspace {
         self.sync_interference(&cx.read());
         self.sync_dialog_frame(cx);
         self.request_typed_fit(&cx.read());
-        Self::drop_hidden_measured(&cx.read());
+        Self::drop_hidden_picks(&cx.read());
         self.analysis.sync_measure(cx.viewport, |_| None);
         self.sync_densities(&cx.read());
         self.sync_flat_pattern(cx);
         self.sync_single_pick(&cx.read());
+        self.sync_open_outline(&cx.read());
         self.sync_step_highlight(&cx.read());
         self.sync_part_highlight(&cx.read());
         self.sync_export(&cx.read());
@@ -287,6 +320,7 @@ impl PartWorkspace {
         self.sync_fillet_highlight(&cx.read());
         Self::sync_transform_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
+        self.sync_fit_key(&cx.read());
         iced::Task::batch([
             placement,
             self.show_new_row(&cx.read()),
@@ -330,14 +364,16 @@ impl PartWorkspace {
         if self.seed_on_land {
             self.seed_landed_field(&cx.read());
         }
-        let Some((step, operation)) = self.sizes_to_remember.take() else {
+        let Some((step, operation, mark)) = self.accepted.take() else {
             return;
         };
         let failed = self
             .cache
             .shown_ready(cx.view, cx.data)
             .is_none_or(|shown| shown.model().errors.iter().any(|e| e.step == step));
-        if !failed {
+        if failed {
+            self.tell_failed(step, mark);
+        } else {
             let rounding = Self::rounding(&cx.read());
             cx.shared.last_sizes.remember(&operation, rounding);
         }

@@ -1,7 +1,7 @@
 use super::{kernel_direction, kernel_point, WalkState};
 use crate::occurrence::{isometry, kernel_steps};
 use crate::operation::move_body::{Align, AlignPick, AlignTo, MoveBody};
-use crate::snap::{open_cylinder_end, seat_note, FaceNormal, SnapGeometry};
+use crate::snap::{open_cylinder_end, FaceNormal, SEATED};
 use crate::step_error::{MoveError, StepNote, StepWarning};
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use occara::geom;
@@ -91,17 +91,15 @@ impl WalkState<'_> {
         self.warn_of_lost_ends(step, from, to);
         let looks = to_frame * Vector3::z();
         let seated = self.seats(from, to);
-        if let Some(seated) = seated {
-            self.notes.push(StepNote {
-                step,
-                message: seat_note(seated && !align.flip).into(),
-            });
+        // One that seats no pin can be right too, so nothing is said of a hole then.
+        if seated && !align.flip {
+            self.notes.push(StepNote::new(step, SEATED));
         }
         let from_looks = from_frame * Vector3::z();
         if self.preview_step == Some(step) {
             self.preview.align_from = Some(from_looks.into());
         }
-        let same_way = align.flip != (seated == Some(true));
+        let same_way = align.flip != seated;
         let turn = shortest_turn(
             from_looks,
             if same_way { looks } else { -looks },
@@ -150,20 +148,15 @@ impl WalkState<'_> {
     }
 
     /// Whether one pick is a pin's end and the other a hole's end it fits, like
-    /// [`OpenEnd::seats`](crate::snap::OpenEnd::seats) for joints. `None` when neither is the
-    /// end of a cylinder or To is a plane.
-    fn seats(&self, from: &AlignPick, to: &AlignTo) -> Option<bool> {
+    /// [`OpenEnd::seats`](crate::snap::OpenEnd::seats) for joints.
+    fn seats(&self, from: &AlignPick, to: &AlignTo) -> bool {
         let AlignTo::Snap(to) = to else {
-            return None;
+            return false;
         };
-        [from, to]
-            .into_iter()
-            .any(|pick| matches!(pick.at, SnapGeometry::CylinderEnd { .. }))
-            .then_some(())?;
         let end = |pick: &AlignPick| {
             open_cylinder_end(&self.names, &self.body, &pick.at, FaceNormal::Outward)
         };
-        Some(end(from).zip(end(to)).is_some_and(|(a, b)| a.seats(b)))
+        end(from).zip(end(to)).is_some_and(|(a, b)| a.seats(b))
     }
 }
 

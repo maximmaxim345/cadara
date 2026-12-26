@@ -199,6 +199,7 @@ fn a_new_collection_on_a_phone_says_how_to_make_it_without_keys() {
     let mut shell = ShellHarness::new();
     shell.resize(390.0, 844.0);
     shell.click_text("+ New collection");
+    icara::pointer::note_kind(icara::pointer::Kind::Touch);
     let texts = shell.texts();
     assert!(!texts.iter().any(|t| t.contains("Esc")), "{texts:?}");
     assert!(shell.shows_text("Tap outside to create it."), "{texts:?}");

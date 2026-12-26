@@ -413,7 +413,7 @@ impl PickField {
     const fn one_pick(self, operation: &ModelingOperation) -> &'static str {
         match self {
             Self::Edges | Self::SetEdges(_) | Self::References | Self::SecondAxis => "an edge",
-            Self::Features => "a feature",
+            Self::Features => "a step",
             Self::Path | Self::GuideRail | Self::Centerline | Self::Curve => "a curve",
             Self::Sections => "a sketch",
             Self::Centers | Self::Points | Self::Point => "a point",
@@ -530,7 +530,7 @@ impl PartWorkspace {
             return;
         }
         let pick = field.one_pick(&operation);
-        self.notify(format!("Click {pick} in the view to use it instead."));
+        self.notify(format!("Pick {pick} in the view to use it instead."));
     }
 
     /// Drops the lost picks of `field` from the draft as one undo step.

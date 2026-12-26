@@ -2,7 +2,10 @@
 
 use super::announce::Announcer;
 use super::walk::{Follow, Seen, Walk};
-use super::{note_shown, shown, types_number, Area, DropRing, Memory, Role, TOOK_ESC};
+use super::{
+    note_shown, shown, typed, types_formula, types_number, Area, DropRing, Memory, Role, COVERED,
+    TOOK_ESC,
+};
 use crate::pointer::{Phase, Pointer};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::black_box;
@@ -334,12 +337,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
         if press {
             self.pressed(tree, layout, renderer, shell);
         }
-        let key = match event {
-            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-                Some((key, *modifiers))
-            }
-            _ => None,
-        };
+        let key = typed(event);
+        let key = key.as_ref().map(|(key, modifiers)| (key, *modifiers));
         let redraw = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
         if key.is_some() || redraw {
             let state = tree.state.downcast_mut::<State>();
@@ -384,6 +383,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
         };
         if ring.is_some() && shell.is_event_captured() && !types_number(key, modifiers) {
             tree.state.downcast_mut::<State>().held = Some(key.clone());
+        }
+        if types_formula(key, modifiers) {
+            COVERED.set(self.walk(tree, layout, renderer).covers_page());
         }
         let digit = types_number(key, modifiers);
         if (digit || *key == Key::Named(Named::Enter))

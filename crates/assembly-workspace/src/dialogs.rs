@@ -6,8 +6,9 @@ use crate::boundary::{turned_about, DraftMessage, Message};
 use crate::joints::SnapField;
 use crate::links::link_prompt;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
+use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace::Read;
-use workspace_kit::ui::numbers::value_text;
+use workspace_kit::ui::numbers::{unfinished, value_text};
 use workspace_kit::units::with_unit;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
@@ -75,6 +76,10 @@ pub enum Batch {
 /// How far off, in degrees and millimeters, a joint still counts as standing at its value.
 pub const FOLLOWED: f64 = 1e-6;
 
+/// The line under which the limits of the Joint dialog are folded away.
+const LIMITS_FOLDED: &str = "Limits: how far the joint can go";
+/// That line while the limits show.
+pub const LIMITS_OPEN: &str = "Limits";
 /// The joint limits in dialog order.
 pub const LIMITS: [Number; 9] = [
     Number::MaxTilt,
@@ -714,6 +719,7 @@ impl AssemblyWorkspace {
 
     /// Types `text` into `number`, editing the draft when it reads as a value, a limit holding the values from before its typing.
     pub(crate) fn type_number(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
+        let text = workspace_kit::ui::numbers::formula_text(text);
         self.params.typing = Some(number);
         self.type_number_in(cx, Batch::Typing(number), number, text);
     }
@@ -1023,7 +1029,9 @@ impl AssemblyWorkspace {
         let typed = (self.numbers.contains_key(&number) || typed_expression(units, text).is_some())
             .then(|| Self::draft(cx).map(|d| value(assembly, &d.draft.item, number, text)))
             .flatten();
-        let error = typed.clone().and_then(Result::err);
+        // While a number is only begun nothing is wrong with it yet.
+        let begun = self.focused_number == Some(number) && unfinished(text);
+        let error = typed.clone().and_then(Result::err).filter(|_| !begun);
         let held = typed
             .filter(|_| {
                 matches!(
@@ -1094,6 +1102,17 @@ impl AssemblyWorkspace {
         Self::step_distance(cx).map_or_else(|| Number::of(&draft.draft.item), |n| vec![n])
     }
 
+    /// Whether the open dialog places a new part with its numbers folded away.
+    fn position_folded(&self, cx: &ViewCx<'_>) -> bool {
+        Self::draft(cx).is_some_and(|draft| match &draft.draft.item {
+            DraftItem::Instance(instance) if !draft.parameters_only => {
+                matches!(draft.draft.origin, DraftOrigin::New(()))
+                    && self.position_open != Some(instance.id)
+            }
+            _ => false,
+        })
+    }
+
     /// The numbers of the open dialog that take a value.
     fn live_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
         let mut numbers = Self::dialog_numbers(cx);
@@ -1102,9 +1121,9 @@ impl AssemblyWorkspace {
     }
 
     /// The number of the open dialog that typing goes to: the one entered or Tabbed to last, else
-    /// the first, none while a part parameter field takes typing.
+    /// the first, none while a part parameter field takes typing or they are folded away.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
-        if self.override_target(cx).is_some() {
+        if self.override_target(cx).is_some() || self.position_folded(cx) {
             return None;
         }
         let numbers = self.live_numbers(cx);
@@ -1113,10 +1132,14 @@ impl AssemblyWorkspace {
             .or_else(|| numbers.first().copied())
     }
 
-    /// The part parameter field of the open Insert or Parameters dialog that typing goes to.
+    /// The part parameter field of the open Insert or Parameters dialog that typing goes to, the
+    /// first while the numbers above it are folded away.
     pub(crate) fn override_target(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        let ids = Self::override_ids(cx);
+        let first = || ids.first().copied().filter(|_| self.position_folded(cx));
         self.override_target
-            .filter(|id| Self::override_ids(cx).contains(id))
+            .filter(|id| ids.contains(id))
+            .or_else(first)
     }
 
     /// The parameters of the drafted instance's part, in the order its dialog shows their fields.
@@ -1145,6 +1168,7 @@ impl AssemblyWorkspace {
         if direction == Direction::Forward && workspace_kit::ui::numbers::tab_leaves_number() {
             match over {
                 Some(current) => self.next_override(cx, current),
+                None if self.position_folded(cx) => {}
                 None => self.next_number(cx, from),
             }
         }
@@ -1197,7 +1221,41 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// A digit, `.` or `-` typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
+    /// The character of a key press that types a formula into the open dialog instead of being a
+    /// shortcut: any one while a number is typed into, else a letter, `(` or `=`.
+    pub(crate) fn typed_into_number(
+        &self,
+        cx: &ViewCx<'_>,
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<String> {
+        let text = workspace_kit::ui::numbers::typed_character(key, modifiers)?;
+        let takes = !workspace_kit::ui::numbers::starts_number(&text)
+            && !icara::focus::covered()
+            && self.number_takes(cx, &text);
+        takes.then_some(text)
+    }
+
+    /// Whether a number of the open dialog takes the character `text`, which isn't the start of a number.
+    fn number_takes(&self, cx: &ViewCx<'_>, text: &str) -> bool {
+        let typing = self.focused_number.is_some()
+            || self.focused_override.is_some()
+            || self.typed_box.is_some();
+        (typing || icara::focus::starts_formula(text))
+            && (self.typing_target(cx).is_some() || self.override_target(cx).is_some())
+            && self.confirm_delete.is_none()
+            && self.params.confirm_delete.is_none()
+    }
+
+    /// Tells the view whether F types into a number instead of framing the model.
+    pub(crate) fn sync_fit_key(&self, cx: &ViewCx<'_>) {
+        let typed = self.number_takes(cx, "f");
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_key_types = typed);
+    }
+
+    /// A character typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
     pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: String) -> iced::Task<Message> {
         if let Some(id) = self.override_target(&cx.read()) {
             let text = match self.typed_overrides.get(&id) {
@@ -1423,8 +1481,23 @@ impl AssemblyWorkspace {
             text(format!("From {}", Self::source_name(cx, instance.source)))
                 .size(icara::theme::TEXT_SMALL),
         );
-        for number in PLACEMENT {
-            fields = fields.push(self.number_field(cx, number));
+        let open = !new || self.position_open == Some(instance.id);
+        if new {
+            let glyph = if open {
+                icara::Icon::ChevronDown
+            } else {
+                icara::Icon::ChevronRight
+            };
+            fields = fields.push(icara::icon_link_button(
+                glyph,
+                "Position",
+                Some(Message::Draft(DraftMessage::TogglePosition)),
+            ));
+        }
+        if open {
+            for number in PLACEMENT {
+                fields = fields.push(self.number_field(cx, number));
+            }
         }
         fields
             .push(row![icara::segment_button(
@@ -1524,13 +1597,15 @@ impl AssemblyWorkspace {
         for number in Number::of_motion(joint.kind) {
             fields = fields.push(self.number_field(cx, *number));
         }
-        fields
-            .push(self.limit_fields(cx, joint))
+        let fields = fields
             .push(self.flip_row(cx, joint))
+            .push(self.limit_fields(cx, joint));
+        icara::option_help(fields, crate::option_help::JOINT)
+            .greyed(LIMITS_OPEN, "Stays open while a limit is set")
             .into()
     }
 
-    /// Flip and Animate, and beside them whether the joint seats a boss in a hole.
+    /// Flip and Animate, and beside them that the joint seats a boss in a hole.
     fn flip_row<'a>(&'a self, cx: &ViewCx<'a>, joint: &Joint) -> iced::Element<'a, Message> {
         iced::widget::row![icara::segment_button(
             "Flip",
@@ -1548,7 +1623,8 @@ impl AssemblyWorkspace {
         .into()
     }
 
-    /// A checkbox per limit of the joint's motion, with its number once checked. In an assembly
+    /// The Limits line, which shows a checkbox per limit of the joint's motion under it once it is
+    /// pressed or one is set, with the limit's number once checked. In an assembly
     /// whose loops close without limits, a joint closing one shows only those it had before,
     /// which still stop a drag.
     fn limit_fields<'a>(
@@ -1585,6 +1661,15 @@ impl AssemblyWorkspace {
                 .align_y(iced::Alignment::Center)
             });
         }
-        any.then(|| icara::caption("Limits", rows))
+        if !any {
+            return None;
+        }
+        let set = LIMITS
+            .into_iter()
+            .any(|number| shown(&number) && number.get(&item).is_some());
+        let open = set || cx.shared.limits_open;
+        let line = if open { LIMITS_OPEN } else { LIMITS_FOLDED };
+        let line = icara::fold_line(line, open, (!set).then_some(Message::ToggleLimits));
+        Some(column![line].push(open.then_some(rows)).spacing(4).into())
     }
 }

@@ -46,9 +46,28 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   sketch draws its curves, and every region when selected, faded where the
   model hides them.
 - Reference images never take viewport clicks (`reference-images.md`).
+- Hiding a part takes its faces and edges out of the selection and hiding a
+  sketch its regions and curves, like a hidden datum plane, also when
+  Isolate, a folder or a named view hides them. The rest stays selected. An
+  open dialog keeps the picks its fields hold.
 - In plain selection the Design tree shows the steps that made the picked
   faces, edges, regions and curves selected, and the Parts panel their
   bodies.
+
+## How picks look
+
+- A picked face draws in a strong orange, a hovered one in blue, and a
+  picked or hovered edge as a thicker line of that color.
+- A body picked whole, by a field that takes bodies (Move, Pattern, Split,
+  Scale, Combine) or as the selected Parts row, draws in a light orange that
+  keeps its shading, inside an orange outline. A face picked beside the
+  selected Parts row stays strong, so both show.
+- The one body a step keeps while it works others into it, the body to keep
+  of a Combine, draws the same way in light blue inside a blue outline.
+  Orange and blue also stay apart for people who don't see red and green
+  well.
+- On a body whose color nearly is that of the tint a paler one takes its
+  place.
 
 ## Datum planes
 
@@ -312,7 +331,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   ignored.
 - A field holds the picks in the order of the clicks, so the edge clicked
   first is Edge 1 of a Fillet or Chamfer, the first region the first
-  section of a Loft, the first body the Target of a Combine and the first
+  section of a Loft, the first body the one a Combine keeps and the first
   line, edge or face the Axis. A box adds what it catches after the picks
   before it. Steps saved before keep the order they store.
 - Faces stand for their edges in Fillet, Chamfer and Flange (only the sharp ones
@@ -333,9 +352,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   takes selected faces with the other pieces of a round one, and starts with
   a direction for the first (`move-face.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
-  Bodies) and Move, a selected Design tree row for its feature in
-  Pattern's Features (a press on the toolbar keeps the row selected, a
-  press elsewhere or Esc ends it).
+  Bodies) and Move, selected Design tree rows for their steps
+  in Pattern's Steps, leaving out a sketch and a suppressed or failed step
+  (a press on the toolbar keeps the rows selected, a press elsewhere or Esc
+  ends it).
 - Selected faces choose the bodies of a Split. Beside a selected Parts row,
   or while the part has one body, the face is what it cuts with instead
   (`split.md`).
@@ -353,6 +373,16 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   of the last one (`contour-flange.md`).
 - Selected faces and a Parts row choose the bodies of a Scale, in place of
   the only body it starts with.
+- While an Extrude, a Revolve or a Coil with a drawn section waits for
+  its first profile and no shown sketch encloses anything, its status block
+  names the newest sketch no step uses ("Sketch 1 has no closed shape to
+  extrude. Join the ends marked in the view.") with `Edit Sketch 1`, which
+  drops the step and opens the sketch. The loose ends carry the rings of
+  `sketch.md` section 2. A sketch that looks like a path there, such as one
+  line, has no rings here either and reads "Draw a closed shape in it.".
+  A Sweep's path is open on purpose, so it marks no ends, offers no sketch
+  to edit and says "The profile needs a closed shape. Draw one in another
+  sketch, or pick Round."
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - A Thread takes the round faces of the selection and fits its numbers to
