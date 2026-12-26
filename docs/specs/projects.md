@@ -209,8 +209,12 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   documents, each group sorted by name. Row 44 px for documents (thumbnail
   64x40 px, `project.png`), 36 px for folders. Hairline separators, no boxes.
 - Folder row: disclosure chevron, folder glyph, name, item count. Click the
-  chevron or double-click the row toggles it inline. Expanded state is
-  remembered per user.
+  chevron or double-click the row toggles it inline. A collapsed folder
+  shows the pencil mark of a kept draft (`saved-format.md` section 7) when
+  a document inside it or in a folder below holds one, and so does an
+  assembly whose inline parts are hidden for a draft of one of them.
+  Expanded state is remembered per user (not built yet): every folder
+  starts collapsed when the app starts.
 - Document row: thumbnail, name, `edited <relative time>` right aligned.
   Double-click or Enter opens it in a tab (focuses the tab if already open).
   Single click selects.
@@ -259,7 +263,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   the selected folder (or root) and opens it in a new tab immediately
   without focusing the title.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
-  creates it. A new folder's name gets a numeric suffix when taken.
+  creates it. A new folder's name gets a numeric suffix when a document or
+  folder beside it has it, as in `Parts (2)`.
 - Empty project: centered empty state "This project has no documents yet.
   Start with a part." with `New part` and `New assembly` pills. It stays
   while the title or the panel of the project is edited, only the row of a

@@ -498,6 +498,15 @@ suggestion bar can never disagree with the toolbar.
   Projects page the banner sits above the bottom buttons as well.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
+- A message of the file banner ends when the user goes to another page (a
+  page of the Projects tab, or another document tab), when a later file
+  action works or the project it is about is deleted, or with its close
+  button. One reported on the way to a page shows on that page. These stay
+  on every page instead, until they are solved or closed: a save that
+  failed, for as long as any project still waits for its next try, where
+  changes that could not be saved are kept, and settings or a user of the
+  install that could not be read and start over. When a later message
+  takes the place of one of these, it comes back as that message ends.
 - Framing counts the bar as covered in every mode.
 - When a dialog closes and the bar comes back, the view pans what it draws
   out from under the bar, the header, the left column and the view cube,

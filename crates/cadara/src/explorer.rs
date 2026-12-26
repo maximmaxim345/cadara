@@ -434,9 +434,15 @@ impl App {
             return;
         }
         let result = self.edit_project(&path, None, |view, cb| {
-            let folder = DocPath::in_folder(parent, name)
-                .map_err(|_| project::CreateFolderError::NameTaken)?;
+            let mut folder = DocPath::in_folder(parent, name)?;
+            let mut n = 2;
+            while view.path_taken(&folder) {
+                folder = DocPath::in_folder(parent, &format!("{name} ({n})"))?;
+                n += 1;
+            }
             view.create_folder(cb, folder)
+                .expect("the loop above ends on a free path");
+            Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
             self.report_file_error(format!("Creating the folder failed. {e}"));
@@ -700,6 +706,16 @@ impl App {
         self.refresh_outdated(path, &view);
         self.end_lessons_in(path, &doomed);
         self.home.selected = None;
+    }
+
+    /// Whether a document in `folder` of the open project at `path`, or below it, keeps an open
+    /// draft.
+    pub(crate) fn folder_keeps_draft(&self, path: &Path, folder: &DocPath) -> bool {
+        self.project_view_of(path).is_some_and(|view| {
+            self.card_drafts(path)
+                .iter()
+                .any(|draft| lies_inside(view, draft.document, folder))
+        })
     }
 
     /// Ends the lessons in the deleted documents `doomed`, which stay among the recent ones for when Undo brings them back.
@@ -1290,7 +1306,14 @@ impl Tree<'_> {
                 expanded,
                 on_toggle: explorer(ExplorerMessage::ToggleFolder(folder.clone())),
             },
-            name: self.name_or_editor(&item, folder.get_name().into_owned(), icara::theme::INK),
+            name: iced::widget::row![]
+                .push(kept_mark(&self.drafts, |draft| {
+                    !expanded && lies_inside(self.view, draft.document, folder)
+                }))
+                .push(self.name_or_editor(&item, folder.get_name().into_owned(), icara::theme::INK))
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .into(),
             meta: match count {
                 1 => "1 item".to_string(),
                 n => format!("{n} items"),
@@ -1380,13 +1403,17 @@ impl Tree<'_> {
             .and_then(crate::workspaces::kind_of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
         let listed = location.is_some();
+        // The rows of its inline parts mark their own drafts while they show.
+        let hides_parts = listed || !self.parts_open(id);
         let meta = match location {
             _ if kind.is_none() => LOST_CONTENT.to_string(),
             Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
             _ => edited,
         };
         let primary = self.view.open_document(id).map(|d| d.primary());
-        let kept = kept_mark(&self.drafts, |draft| Some(draft.data) == primary);
+        let kept = kept_mark(&self.drafts, |draft| {
+            Some(draft.data) == primary || hides_parts && draft.document == id
+        });
         let label = name.to_string();
         let name = label.clone();
         let name = match kind {
@@ -1485,7 +1512,17 @@ const LOST_CONTENT: &str = "This document lost its content";
 /// Size of the kind glyph before a document's name.
 const KIND_GLYPH_SIZE: f32 = 16.0;
 
-/// The pencil before the name of what keeps an open draft `of` accepts, with a tip naming the
+/// Whether `document` lies in `folder` or below it.
+fn lies_inside(
+    view: &project::ProjectView,
+    document: project::DocumentId,
+    folder: &DocPath,
+) -> bool {
+    view.documents()
+        .any(|d| d.id == document && d.path().is_some_and(|p| p.is_inside(folder)))
+}
+
+/// The pencil before the name of what keeps or hides an open draft `of` accepts, with a tip naming the
 /// other branches holding one while the open branch has none.
 pub fn kept_mark(
     drafts: &[workspace_kit::ui::library::CardDraft],

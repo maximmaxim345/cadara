@@ -1190,6 +1190,7 @@ impl App {
             }
         }
         self.rescan();
+        self.end_answered_error();
     }
 
     /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
@@ -1210,6 +1211,7 @@ impl App {
             HomeView::Overview => false,
         });
         self.rescan();
+        self.end_answered_error();
     }
 
     /// The Delete confirm of a collection, naming how many projects go with it.
@@ -1263,6 +1265,7 @@ impl App {
     fn follow_project_move(&mut self, from: &Path, to: &Path) {
         self.follow_project_paths(from, to);
         self.rescan();
+        self.end_answered_error();
     }
 
     pub(crate) fn follow_project_paths(&mut self, from: &Path, to: &Path) {

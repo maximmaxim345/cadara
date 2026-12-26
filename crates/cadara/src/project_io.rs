@@ -5,7 +5,8 @@ use std::sync::Arc;
 use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::ui;
 
-/// Where a file error shows and what ends it.
+/// Where a file error shows and what ends it. Another page showing ends the ones of a page too:
+/// `Shell`, `Tab` and `Notice` (`page_message.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
@@ -20,6 +21,11 @@ pub enum ErrorOn {
     Tab(crate::tabs::Shown),
     /// Every page, until dismissed or replaced, telling of something that went well.
     Notice,
+    /// Every page, until dismissed or replaced, telling where changes that could not be saved
+    /// are kept.
+    Copy,
+    /// Every page, until dismissed or replaced, telling of stored settings that start over.
+    Reset,
 }
 
 /// What closing the window would lose, the worse one last.
@@ -213,6 +219,7 @@ impl App {
             return self.close_now(window);
         }
         self.close_refused = Some(lost);
+        self.show_failed_save_again();
         self.report_failed_save(&error);
         if let Some((_, dismissed, _)) = &mut self.file_error {
             *dismissed = false;
@@ -293,10 +300,10 @@ impl App {
     }
 
     /// Tells of a user file that held no user once no other error shows.
-    fn tell_user_reset(&mut self) {
+    pub(crate) fn tell_user_reset(&mut self) {
         if self.shows_no_error() {
             if let Some(reset) = self.user.take_reset() {
-                self.report_file_error(reset.to_string());
+                self.report_error_on(reset.to_string(), ErrorOn::Reset);
             }
         }
     }
@@ -308,7 +315,12 @@ impl App {
             None | Some((
                 _,
                 true,
-                ErrorOn::SlowSave | ErrorOn::Shell | ErrorOn::Tab(_) | ErrorOn::Notice
+                ErrorOn::SlowSave
+                    | ErrorOn::Shell
+                    | ErrorOn::Tab(_)
+                    | ErrorOn::Notice
+                    | ErrorOn::Copy
+                    | ErrorOn::Reset
             ))
         )
     }
@@ -329,9 +341,7 @@ impl App {
             return;
         }
         self.write_as_user();
-        if matches!(self.file_error, Some((_, _, ErrorOn::User))) {
-            self.file_error = None;
-        }
+        self.end_messages_on(&ErrorOn::User);
         self.tell_user_reset();
         if self.home_listing_user != self.user.id() {
             // The cards were read as another user, who may have other branches open.
@@ -380,10 +390,8 @@ impl App {
                 Ok(()) => self.end_save_error(),
                 Err(e) => {
                     log::error!("autosave failed: {e}");
-                    self.report_error_on(
-                        format!("Autosave failed, retrying. {e}{}", self.closing_keeps()),
-                        ErrorOn::Saving,
-                    );
+                    let message = self.save_failure("Autosave failed, retrying.", &e);
+                    self.report_error_on(message, ErrorOn::Saving);
                 }
             }
         }
@@ -397,11 +405,10 @@ impl App {
             None => {}
         }
         let slow = self.autosaves().any(|autosave| autosave.slow(now));
+        if !slow {
+            self.end_messages_on(&ErrorOn::SlowSave);
+        }
         match self.file_error {
-            Some((_, _, ErrorOn::SlowSave)) if !slow => {
-                self.file_error = None;
-                self.tell_user_reset();
-            }
             // The reason of a failed save says more, and a missing user is told of once.
             Some((_, false, ErrorOn::Saving | ErrorOn::User)) => {}
             _ if slow => self.report_error_on(SLOW_SAVE.into(), ErrorOn::SlowSave),
@@ -419,7 +426,7 @@ impl App {
         {
             return;
         }
-        let message = format!("Autosave failed. {error}{}", self.closing_keeps());
+        let message = self.save_failure("Autosave failed.", error);
         self.report_error_on(message, ErrorOn::Saving);
     }
 
@@ -549,13 +556,12 @@ impl App {
         #[cfg(any(target_arch = "wasm32", debug_driver))]
         self.take_in_aside();
         self.rescan();
-        // Where the changes went matters more than what became of the folder.
         if !copies.is_empty() {
-            notices = copies;
+            self.report_error_on(copies.join(" "), ErrorOn::Copy);
         }
         if !errors.is_empty() {
             self.report_error_on(errors.join(" "), ErrorOn::Saving);
-        } else if !notices.is_empty() {
+        } else if copies.is_empty() && !notices.is_empty() {
             self.report_error_on(notices.join(" "), ErrorOn::Notice);
         }
         true
@@ -792,7 +798,7 @@ impl App {
 
     /// The open projects with changes autosave could not store, beyond per-user state like the
     /// camera, which closing drops.
-    fn unsaved_projects(&self) -> Vec<std::path::PathBuf> {
+    pub(crate) fn unsaved_projects(&self) -> Vec<std::path::PathBuf> {
         self.autosave
             .iter()
             .filter(|autosave| autosave.unsaved(&self.project))
@@ -808,7 +814,7 @@ impl App {
 
     /// What a failed save adds to its message: that closing tries to keep a copy, when it would,
     /// or that it could not.
-    fn closing_keeps(&self) -> &'static str {
+    pub(crate) fn closing_keeps(&self) -> &'static str {
         if self.unsaved_projects().is_empty() {
             ""
         } else if self.close_refused == Some(Unsaved::Changes) {
@@ -881,18 +887,14 @@ impl App {
         Ok(Some(format!("Another window saved this project in a way this CADara can't join, so your changes are kept as \u{201c}{copy}\u{201d}. {error}")))
     }
 
-    /// Ends the banner of a failed save, unless a project's writes are still held back since
-    /// another window replaced its log and joining it failed.
+    /// Ends the banner of a failed save, unless a project still waits for one that works.
     pub(crate) fn end_save_error(&mut self) {
-        if self.autosaves().any(storage::files::Autosave::held) {
+        if self.save_waits() {
             return;
         }
         self.close_refused = None;
         self.note_saving(false);
-        if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
-            self.file_error = None;
-            self.tell_user_reset();
-        }
+        self.end_messages_on(&ErrorOn::Saving);
     }
 
     /// Notes whether saving `fails`, on the web also for the page, which says what is lost when the app stops.
@@ -1173,6 +1175,7 @@ impl App {
                 .expect("modules of an applied change are registered"),
         );
         self.rescan();
+        self.end_answered_error();
         Ok(())
     }
 
@@ -1305,6 +1308,9 @@ impl App {
                 .as_ref()
                 .is_some_and(|(shown, _, shown_on)| *shown == message && *shown_on == on)
         {
+            return;
+        }
+        if !self.make_way_for(&message, &on) {
             return;
         }
         self.file_error = Some((message, false, on));
@@ -1587,10 +1593,7 @@ impl App {
                 let _ = self.flush_autosave();
             }
             FileMessage::DismissFileError => {
-                if let Some((_, dismissed, _)) = &mut self.file_error {
-                    *dismissed = true;
-                }
-                self.tell_user_reset();
+                self.dismiss_message();
             }
         }
     }
@@ -1615,7 +1618,7 @@ impl App {
         // The message wraps before the close button, which a narrow window would squeeze out.
         let text_width = (self.window.width - sheet - BESIDE_MESSAGE).max(120.0);
         let banner = iced::widget::row![
-            if *tab == ErrorOn::Notice {
+            if matches!(tab, ErrorOn::Notice | ErrorOn::Copy) {
                 icara::notice_banner(error.as_str())
             } else {
                 icara::error_banner(error.as_str())

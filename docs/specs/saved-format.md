@@ -317,7 +317,12 @@ Builds on: the CRDT log of the `project` crate, attachments
   beside it." When the copy fails too, the window stays open and the banner
   says "Keeping your changes as a copy failed too. If neither works by then,
   closing CADara again loses them." The next close tries both again and then
-  closes. User state alone is dropped at close, so a project in a read only
+  closes. When the project's folder is gone, since another window or app
+  deleted or moved it, the banner says so in place of the error of the
+  disk: "“<name>” was deleted or moved in another window or app. Your
+  unsaved changes stay open here, and closing CADara tries to keep them as
+  a new project named “<name>” with the date and time." Without unsaved
+  changes it is the first sentence alone. User state alone is dropped at close, so a project in a read only
   folder that was only looked at leaves no copy.
 - Natively, while a save runs for more than 5 s, as when a network folder
   no longer answers, the banner of a failed write says "Saving takes
@@ -328,13 +333,13 @@ Builds on: the CRDT log of the `project` crate, attachments
   that save.
 - After the write that kept the copy, the banner the file errors use says
   so once, in the calm style of a notice (the panel's paper and outline,
-  not the error red), until it is closed or replaced: "This project was
-  upgraded for this version of CADara. Its old version is kept as
-  backups/<date>.log in the project folder, for older versions." In the
-  browser: "This project was upgraded for this version of CADara. Its old
-  version is kept in this browser." Nothing blocks and nothing asks.
-  Where the banner sits on the document page is in `ux-core.md` section
-  3.1.
+  not the error red), until it is closed or replaced or another page
+  shows: "This project was upgraded for this version of CADara. Its old
+  version is kept as backups/<date>.log in the project folder, for older
+  versions." In the browser: "This project was upgraded for this version
+  of CADara. Its old version is kept in this browser." Nothing blocks and
+  nothing asks. Where the banner sits on the document page is in
+  `ux-core.md` section 3.1.
 - A `.cadara` export holds the log as stored and no copies, so an upgraded
   export is refused by an older build as "saved by a newer CADara" (section
   2). Export an older copy by hand from `backups/` (it is a `project.log`).
@@ -559,7 +564,8 @@ step would revert it.
 - On open the draft comes back as session data, never as a log entry, and
   its dialog reopens silently (no notice). Only Accept (Finish for a
   sketch) or Cancel end a draft. A kept draft shows a pencil mark on its
-  document in the Projects page, on its project card and in the tab bar,
+  document in the Projects page, on the collapsed folders that hide it
+  (`projects.md`), on its project card and in the tab bar,
   which reads only the entry list of the file.
 - `draft.opening` next to it (a record in the browser build) holds a JSON
   array of the `[branch, data]` pairs whose draft preview is guarded, the
@@ -1267,8 +1273,9 @@ write checks that it replaces what its window read.
   Windows), with the open
   drafts of every branch and what it keeps beside its log, moves its tabs to
   that copy and says: "Another window saved this project in a way this
-  CADara can't join, so your changes are kept as “<copy>”. <reason>" The
-  original stays as the other window wrote it. When the copy can't be
+  CADara can't join, so your changes are kept as “<copy>”. <reason>" This
+  message stays on every page until it is closed. The original stays as
+  the other window wrote it. When the copy can't be
   written, the banner of a failed write says so, the project stays open, also
   after its last tab closed, and autosave tries again to join the log or to
   write the copy, at most 5 s apart.

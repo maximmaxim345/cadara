@@ -319,6 +319,8 @@ pub struct Autosave {
     aside: Aside,
     /// Logs set aside that do not join.
     strange: Aside,
+    /// The last write failed.
+    failed: bool,
     /// The log the last write stored or issued, not yet taken.
     written: Option<crate::fs::Revision>,
     /// The logs of other writers the saves on threads found, not yet taken.
@@ -376,6 +378,7 @@ impl Autosave {
             landed_len: project.log_len(),
             aside: Aside::new(),
             strange: Aside::new(),
+            failed: false,
             written: None,
             path,
             keep,
@@ -574,6 +577,12 @@ impl Autosave {
         self.held
     }
 
+    /// The last write failed, so what it was to write still waits.
+    #[must_use]
+    pub const fn failed(&self) -> bool {
+        self.failed
+    }
+
     /// With a draft, open or kept, looks for a log another writer saved in place of the one this
     /// autosave expects, which [`crate::fs::Store::take_changed`] then reports. A draft is no
     /// entry of the log, so no write finds that log for it.
@@ -767,7 +776,8 @@ impl Autosave {
         saved: Result<bool, SaveError>,
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
-        if saved.is_err() || self.held {
+        self.failed = saved.is_err();
+        if self.failed || self.held {
             self.try_later(now);
         } else {
             self.retry = None;
@@ -821,10 +831,13 @@ impl Autosave {
     ) -> Result<(), SaveError> {
         // What a failed save left is written now.
         let _ = self.wait();
-        let mut save = self.save(project, view, registry)?;
-        save.patience = patience;
-        let saved = save.run(&mut self.growing);
-        self.settle(saved)?;
+        let saved = self.save(project, view, registry).and_then(|mut save| {
+            save.patience = patience;
+            let saved = save.run(&mut self.growing);
+            self.settle(saved)
+        });
+        self.failed = saved.is_err();
+        saved?;
         self.note_seen(project, view);
         if self.held {
             self.try_later(web_time::Instant::now());
@@ -841,7 +854,8 @@ impl Autosave {
         self.growing = landed.growing;
         self.replaced.extend(landed.changed);
         let saved = self.settle(landed.saved);
-        if saved.is_err() || self.held {
+        self.failed = saved.is_err();
+        if self.failed || self.held {
             let now = web_time::Instant::now();
             self.changed.get_or_insert((now, now));
         }
