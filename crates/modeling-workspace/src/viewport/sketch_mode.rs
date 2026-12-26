@@ -816,10 +816,17 @@ impl ToolState {
                 .map(|(_, p)| p.pos)
         };
         let shown = self.carried.onto(sketch);
+        // The line a slot or a rectangle's side runs along is not in the sketch until the last click.
+        let placed = |id: Uuid| {
+            self.pending.iter().any(|p| {
+                p.point == id
+                    || p.changes.iter().any(
+                        |c| matches!(c, SketchChange::AddEntity { id: added, .. } if *added == id),
+                    )
+            })
+        };
         let holds = |id: Uuid| {
-            shown.point_position(id).is_some()
-                || shown.entity(id).is_some()
-                || self.pending.iter().any(|p| p.point == id)
+            shown.point_position(id).is_some() || shown.entity(id).is_some() || placed(id)
         };
         let lost = self.stored.iter().any(|id| position(*id).is_none())
             || self.pending.iter().flat_map(|p| &p.changes).any(|c| {
