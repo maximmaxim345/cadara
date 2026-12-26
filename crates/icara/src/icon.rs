@@ -121,6 +121,8 @@ pub enum Icon {
     Interference,
     /// A sheet with four flanges laid flat, its bends dashed.
     FlatPattern,
+    /// A drop of paint, for materials and their colors.
+    Material,
     /// A speech bubble, for comments.
     Comment,
     /// Two plates with an arrow between them, for showing parts apart.
@@ -191,6 +193,8 @@ pub enum Icon {
     Forward,
     Search,
     Recent,
+    /// Two sliders, for the settings of the app.
+    Settings,
     Folder,
     Person,
     /// A stack of cards, for a collection of projects.
@@ -289,6 +293,7 @@ impl Icon {
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
             Self::FlatPattern => outlines::FLAT_PATTERN,
+            Self::Material => outlines::MATERIAL,
             Self::Comment => outlines::COMMENT,
             Self::Explode => outlines::EXPLODE,
             Self::Play => outlines::PLAY,
@@ -348,6 +353,7 @@ impl Icon {
             Self::Forward => outlines::FORWARD,
             Self::Search => outlines::SEARCH,
             Self::Recent => outlines::RECENT,
+            Self::Settings => outlines::SETTINGS,
             Self::Folder => outlines::FOLDER,
             Self::Person => outlines::PERSON,
             Self::Collection => outlines::COLLECTION,

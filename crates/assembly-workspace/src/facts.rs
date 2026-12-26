@@ -4,6 +4,8 @@ use crate::{AssemblyWorkspace, ViewCx};
 use assembly_module::build::SourceError;
 use assembly_module::joint::Joint;
 use assembly_module::session::{DraftItem, DraftOrigin};
+use std::collections::BTreeSet;
+use uuid::Uuid;
 use workspace::Facts;
 
 impl AssemblyWorkspace {
@@ -43,6 +45,7 @@ impl AssemblyWorkspace {
             deselected: self.deselected_actions(cx),
             placed: assembly.instances().len(),
             instances: placed.count(),
+            joined: most_joined(turning.iter().chain(&stiff).copied()),
             gone: gone.map(|(id, _)| Self::instance_name(cx, *id)),
             stiff_joint: stiff.first().map(|joint| joint.name.clone()),
             turn: turning.first().map(thousandths),
@@ -61,4 +64,22 @@ impl AssemblyWorkspace {
         let offered = Self::empty_suggestions(cx).into_iter();
         offered.map(|suggestion| suggestion.label).collect()
     }
+}
+
+/// How many parts the largest group that `joints` hold together has, 0 without a joint.
+fn most_joined<'a>(joints: impl Iterator<Item = &'a Joint>) -> usize {
+    let mut groups: Vec<BTreeSet<Uuid>> = Vec::new();
+    for joint in joints {
+        let snaps = [&joint.first, &joint.second];
+        let mut group: BTreeSet<Uuid> = snaps.into_iter().flatten().map(|s| s.instance).collect();
+        groups.retain(|other| {
+            let apart = other.is_disjoint(&group);
+            if !apart {
+                group.extend(other);
+            }
+            apart
+        });
+        groups.push(group);
+    }
+    groups.iter().map(BTreeSet::len).max().unwrap_or(0)
 }

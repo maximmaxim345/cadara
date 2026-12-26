@@ -18,6 +18,7 @@ pub const TOOL_PLACES: &[(&str, &[&str])] = &[
             "Hole",
             "Section",
             "Measure",
+            "Comment",
             "Revolve",
             "Chamfer",
             "Pattern",
@@ -46,7 +47,6 @@ pub const TOOL_PLACES: &[(&str, &[&str])] = &[
             "Contour flange",
             "Convert to sheet",
             "Interference",
-            "Comment",
         ],
     ),
     (
@@ -101,10 +101,10 @@ pub const TOOL_PLACES: &[(&str, &[&str])] = &[
             "New part",
             "Measure",
             "Section",
+            "Comment",
             "Pattern",
             "Explode",
             "Interference",
-            "Comment",
         ],
     ),
     (

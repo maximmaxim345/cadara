@@ -99,3 +99,57 @@ fn a_field_that_shows_leaves_the_list_where_it_is() {
     assert!((scrolled(10, 1, 20.0) - 20.0).abs() < 0.5);
     assert!(scrolled(2, 1, 0.0).abs() < 0.5);
 }
+
+/// How far a list of ten 40 px high rows is scrolled when its height goes from `from` to `to`
+/// while the field in row `at` has the caret or, without `typing`, none has.
+fn resized([from, to]: [f32; 2], at: u16, typing: bool) -> f32 {
+    use iced::advanced::widget::operation::focusable;
+    let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Font::DEFAULT,
+        Pixels(16.0),
+        Some("tiny-skia"),
+    ))
+    .expect("tiny-skia renders headless");
+    let row = |n: u16| -> Element<'_, String> {
+        if n == at {
+            text_input("", "")
+                .id(FIELD)
+                .padding(10)
+                .line_height(Pixels(20.0))
+                .into()
+        } else {
+            space().height(40.0).into()
+        }
+    };
+    let mut list: Element<'_, String> = icara::scrollable(column((0..10).map(row))).into();
+    let mut tree = Tree::new(&list);
+    let mut now = Scrolled::default();
+    for height in [from, to] {
+        let limits = layout::Limits::new(Size::ZERO, Size::new(200.0, height));
+        let widget = list.as_widget_mut();
+        let node = widget.layout(&mut tree, &renderer, &limits);
+        let mut run = |operation: &mut dyn Operation| {
+            widget.operate(&mut tree, Layout::new(&node), &renderer, operation);
+        };
+        run(&mut now);
+        if typing {
+            run(&mut focusable::focus::<()>(FIELD.into()));
+        }
+    }
+    now.0
+}
+
+#[test]
+fn a_list_that_gets_shorter_shows_the_field_typed_into() {
+    // The field's bottom at 280 px and half its height below it.
+    assert!((resized([400.0, 120.0], 6, true) - 180.0).abs() < 0.5);
+    assert!(resized([400.0, 120.0], 1, true).abs() < 0.5, "it shows");
+    let lower_than_the_field = resized([400.0, 30.0], 6, true);
+    assert!((lower_than_the_field - 220.0).abs() < 0.5, "its top shows");
+}
+
+#[test]
+fn a_list_scrolls_for_nothing_else() {
+    assert!(resized([400.0, 120.0], 6, false).abs() < 0.5, "no caret");
+    assert!(resized([120.0, 400.0], 6, true).abs() < 0.5, "it grew");
+}

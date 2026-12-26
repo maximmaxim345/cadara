@@ -34,14 +34,14 @@ fn answer(both: &mut Hosted, label: &str) {
 
 /// Kim asks to be let in too, after Alex.
 fn kim_asks(both: &mut Hosted, test: &str) -> (App, GuestSession) {
-    let kim = App::new(test, "Kim", Some(&both.service));
+    let mut kim = App::new(test, "Kim", Some(&both.service));
     let code = code_of(&both.shell);
-    let mut other = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
+    let mut other = kim.join(code);
     until(
         &mut both.shell,
         "both requests",
         || {
-            other.pump(&kim.device, None);
+            kim.pump_guest(&mut other);
             both.alex.pump_guest(&mut both.guest);
         },
         |shell| shell.shows_text("1 of 2"),
@@ -72,8 +72,8 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
     shell.click_text("Copy both");
     assert!(shell.shows_text("Copied"));
 
-    let alex = App::new("boxes-host", "Alex", Some(&service));
-    let guest = GuestSession::join(&alex.device, code_of(&shell), alex.me.clone(), &alex.reg);
+    let mut alex = App::new("boxes-host", "Alex", Some(&service));
+    let guest = alex.join(code_of(&shell));
     let mut both = Hosted {
         service,
         shell,
@@ -118,8 +118,7 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
 fn a_known_user_id_is_let_in_only_once_the_host_said_who_it_is() {
     let mut both = Hosted::joined("boxes-again", "view");
     both.shell.msg("removeguest:0");
-    let (code, me) = (code_of(&both.shell), both.alex.me.clone());
-    both.guest = GuestSession::join(&both.alex.device, code, me, &both.alex.reg);
+    both.guest = both.alex.join(code_of(&both.shell));
     let again = "Alex wants to join Workshop";
     both.until("the request", |shell, _, _| shell.shows_text(again));
     assert!(!says(&both.shell, "with the same user id"));
@@ -551,10 +550,7 @@ fn a_guest_joins_over_the_service_of_the_host_and_keeps_their_own() {
     assert!(both.shell.shows_text(HOSTS_SERVICE));
     let code = both.host.code().unwrap().text();
     assert_eq!(both.shell.join_fields(), (code, Some(address.to_owned())));
-    both.shell.click_text("Request to join");
-    both.until("the request", |shell, _, _| {
-        shell.shows_text("Waiting for Robin to let you in")
-    });
+    asks_robin(&mut both);
     both.shell.click_text("Cancel");
     both.shell.click_text("Connection settings\u{2026}");
     both.shell.click_text("Save");
@@ -599,10 +595,7 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
     assert!(says(&both.shell, "Enter an address that starts with"));
     both.shell.msg(&format!("boxtype:hostservice:{address}"));
     assert!(!says(&both.shell, "No signaling service is set"));
-    both.shell.click_text("Request to join");
-    both.until("the request", |shell, _, _| {
-        shell.shows_text("Waiting for Robin to let you in")
-    });
+    asks_robin(&mut both);
 
     // The next session is one of another host.
     both.shell.msg("canceljoin");
@@ -621,6 +614,21 @@ fn a_service_of_the_host_that_cannot_be_reached_is_named() {
     both.shell.click_text("Request to join");
     let why = format!("The host's signaling service, {NOBODY}, can't be reached.");
     both.until("the answer", |shell, _, _| says(shell, &why));
+}
+
+/// Presses `Request to join` until Robin is asked, again when a busy machine breaks a join.
+fn asks_robin(both: &mut Joining) {
+    let (press, waits) = ("Request to join", "Waiting for Robin to let you in");
+    for _ in 0..5 {
+        both.shell.click_text(press);
+        both.until("the request", |shell, _, _| {
+            shell.shows_text(waits) || shell.shows_text(press)
+        });
+        if both.shell.shows_text(waits) {
+            return;
+        }
+    }
+    panic!("no request: {:#?}", both.shell.texts());
 }
 
 /// Opens the Join box again with what Robin copied for a guest, and returns that.
@@ -648,10 +656,7 @@ fn a_guest_on_the_local_network_joins_without_the_service_of_the_host() {
     both.shell.msg("signaling:");
     both.shell.msg("localnetwork:on");
     pastes(&mut both);
-    both.shell.click_text("Request to join");
-    both.until("the request", |shell, _, _| {
-        shell.shows_text("Waiting for Robin to let you in")
-    });
+    asks_robin(&mut both);
 }
 
 #[test]

@@ -110,7 +110,7 @@ fn saving_a_view_opens_a_folded_views_panel_at_its_name() {
 }
 
 #[test]
-fn the_view_menu_holds_what_changes_the_picture_and_one_submenu_of_settings() {
+fn the_view_menu_holds_what_changes_the_picture_and_no_settings() {
     for kind in KINDS {
         let mut shell = document(kind, 1440.0, 1400.0);
         fill(&mut shell);
@@ -122,39 +122,14 @@ fn the_view_menu_holds_what_changes_the_picture_and_one_submenu_of_settings() {
             "Orthographic",
             "Ray traced",
             "Save view",
-            "Mouse and touch",
         ] {
             assert!(shell.shows_text(entry), "{kind}: {entry}");
         }
-        for gone in ["Perspective", "Modeling", "Top", "Iso", "Scroll input"] {
+        for gone in ["Perspective", "Modeling", "Top", "Iso", "Mouse and touch"] {
             assert!(!shell.shows_text(gone), "{kind}: {gone}");
         }
         let listed = shell.texts().iter().filter(|text| *text == "Desk").count();
         assert_eq!(listed, 1, "{kind}: only the panel lists the view");
-    }
-}
-
-#[test]
-fn the_settings_open_inside_the_window_and_a_pick_closes_the_menu() {
-    for kind in KINDS {
-        for (width, height) in [(1440.0, 900.0), (390.0, 844.0)] {
-            let mut shell = document(kind, width, height);
-            shell.workspace_msg("viewmenu");
-            shell.click_text("Mouse and touch");
-            for entry in ["Scroll input", "Touchpad", "Touch-sized controls"] {
-                let bounds = shell
-                    .text_bounds(entry)
-                    .unwrap_or_else(|| panic!("{kind} at {width}: {entry} shows"));
-                assert!(
-                    bounds.x > 0.0
-                        && bounds.x + bounds.width < width
-                        && bounds.y + bounds.height < height,
-                    "{kind} at {width}: {entry} at {bounds:?}"
-                );
-            }
-            shell.click_text("Touchpad");
-            assert!(!shell.shows_text("Home view"), "{kind} at {width}");
-        }
     }
 }
 

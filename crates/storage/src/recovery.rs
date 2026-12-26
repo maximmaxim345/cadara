@@ -239,6 +239,11 @@ impl OpenDrafts {
         *self.kept != *open
     }
 
+    /// Whether this window last wrote or read back `draft` as it is.
+    pub(crate) fn holds(&self, draft: &OpenDraft) -> bool {
+        self.kept.contains(draft)
+    }
+
     /// Leaves the drafts read back of the branches `keep` refuses to the windows that have them
     /// open.
     pub(crate) fn keep_on(&mut self, keep: impl Fn(project::BranchId) -> bool) {

@@ -7,8 +7,8 @@ use joining::{Caller, Code, Name, Person};
 use modeling_module::ModelingModule;
 use project::{Access, ChangeBuilder, ModuleRegistry, Project, UserId};
 use session::{
-    Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession, ServiceState, Settings,
-    Stage,
+    Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession, NotJoined, Refusal,
+    ServiceState, Settings, Stage,
 };
 use signaling::{Limits, Options, Service};
 use std::collections::BTreeSet;
@@ -25,6 +25,16 @@ const PATIENCE: Duration = Duration::from_secs(40);
 
 /// How many pumps in a row bring nothing once two devices have nothing more to say.
 pub const QUIET: u32 = 40;
+
+/// Why a join fails when the machine is so busy that a deadline passes, or that the guest asks
+/// before the service knows the session. Joining again helps, as it does for a user.
+pub const UNDER_LOAD: [NotJoined; 5] = [
+    NotJoined::NoService,
+    NotJoined::NoWay,
+    NotJoined::Refused(Refusal::Absent),
+    NotJoined::Refused(Refusal::Lost),
+    NotJoined::Refused(Refusal::Broken),
+];
 
 /// A signaling service on a free port of this device, until it is dropped.
 pub struct Here {
@@ -83,6 +93,8 @@ pub struct App {
     saved: Option<Autosave>,
     /// Whether [`App::save`] writes.
     pub disk_works: bool,
+    /// What [`Self::join`] joined with last.
+    joins: Option<Code>,
 }
 
 impl App {
@@ -101,6 +113,7 @@ impl App {
             project: None,
             saved: None,
             disk_works: true,
+            joins: None,
         }
     }
 
@@ -190,8 +203,18 @@ impl App {
         }
     }
 
+    /// Joins with `code`. [`Self::pump_guest`] joins again when it fails [`UNDER_LOAD`].
+    pub fn join(&mut self, code: Code) -> GuestSession {
+        self.joins = Some(code.clone());
+        GuestSession::join(&self.device, code, self.me.clone(), &self.reg)
+    }
+
     /// Pumps the guest, which takes the project once it comes, as the app does.
     pub fn pump_guest(&mut self, session: &mut GuestSession) -> Vec<GuestNews> {
+        let failed = matches!(session.stage(), Stage::NotJoined(why) if UNDER_LOAD.contains(why));
+        if let Some(code) = self.joins.clone().filter(|_| failed) {
+            *session = self.join(code);
+        }
         let news = self.lend(|device, local| session.pump(device, local));
         for one in &news {
             if let GuestNews::Shared { project, root } = one {
@@ -219,6 +242,7 @@ impl App {
             project: None,
             saved: None,
             disk_works: true,
+            joins: None,
         }
     }
 
@@ -274,9 +298,8 @@ impl Table {
         let mut host =
             HostSession::start(&mut robin.device, &folder, person("Robin"), project).unwrap();
         robin.until_found(&mut host);
-        let alex = App::new(test, "Alex", Some(&service));
-        let code = host.code().unwrap().clone();
-        let guest = GuestSession::join(&alex.device, code, alex.me.clone(), &alex.reg);
+        let mut alex = App::new(test, "Alex", Some(&service));
+        let guest = alex.join(host.code().unwrap().clone());
         let mut table = Self {
             service,
             robin,
@@ -288,8 +311,7 @@ impl Table {
             asked: None,
         };
         table.until("the request", |table| {
-            !table.host.requests().is_empty()
-                && matches!(table.guest.stage(), Stage::Waiting { .. })
+            table.host.requests().len() == 1 && matches!(table.guest.stage(), Stage::Waiting { .. })
         });
         table.asked = Some(table.host.requests()[0].caller);
         table

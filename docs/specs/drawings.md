@@ -13,8 +13,8 @@ yet" lists the rest.
   named "Bracket drawing" beside its document, in the same folder, and opens
   it in a tab. A part modeled inside an assembly has the entry too, also while
   it is edited in place. Its drawing is named after the part and lies beside
-  the assembly. A name that is taken gets the next number ("Bracket
-  drawing 2"). One undo entry holds the sheet and its first view.
+  the assembly. A name that a document or folder beside it has gets the next
+  number ("Bracket drawing 2"). One undo entry holds the sheet and its first view.
 - The sheet is A4, landscape, in first angle, with one Front view in the
   middle of the room above the title block. Its scale is the largest of 10:1,
   5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20, 1:50 and 1:100 at which this view, with
@@ -80,7 +80,8 @@ yet" lists the rest.
   view beside the dialog, at the zoom it has, like a covered step does
   (`framing.md`). It never does so for a place the user dragged the view to,
   during a drag, or once they moved or zoomed the sheet while the dialog is
-  open. The sheet stays there when the dialog closes, and F fits it again.
+  open. When the dialog closes the sheet goes back to where it was, unless the
+  user moved or zoomed it.
 - Views show the visible lines of what is saved, all bodies of a Part and all
   parts of an Assembly, also those someone hid on screen. A sketch being drawn
   or a part being dragged elsewhere shows once it is accepted.
@@ -138,7 +139,7 @@ yet" lists the rest.
 | Esc | Drops a drag, closes the menu or the dialog, clears the selection |
 | Tap with two fingers | Undo, with a notice naming what it undid or "Nothing to undo" |
 
-- `Scroll input` in the View menu of a Part or an Assembly counts for drawings
+- `Scroll input` in the settings of the app (`settings.md`) counts for drawings
   too, and so does a touchpad seen anywhere in the app (`ux-core.md`).
 - Esc during the drag of a view puts it back, and the rest of the drag moves
   nothing. A pan stops when the middle of the window reaches the edge of the
@@ -157,8 +158,9 @@ yet" lists the rest.
     Moving is left out when the views in that row are larger than the sheet
     together.
 - The sheet says the same below the selected view, or below the first one with a
-  warning when that has none. While a view is dragged and while a dialog is open,
-  which says it itself, the sheet doesn't.
+  warning when that has none. On a phone and an upright tablet it says so above
+  the suggestion bar, clear of the views. While a view is dragged and while a
+  dialog is open, which says it itself, the sheet doesn't.
 - The Sheets panel lists the sheets with paper and scale and under each its
   views with what they show, a side view under the one it belongs to. A double
   click on a sheet opens its dialog. A right press on a row opens `Edit`,
@@ -195,18 +197,21 @@ yet" lists the rest.
   the one it had before the typing, the field says why, and Enter and `Accept`
   wait. Esc goes back to that scale too. The typing is one step to undo
   (`ux-core.md` 2.4.1).
-- `Center marks` starts on. It marks each whole circle the view draws face on,
+- `Center marks` is a checkbox that starts on. It marks each whole circle the view draws face on,
   of circles around one middle the largest, and no rounded corner.
-- `Hidden lines` and `Tangent edges` start off.
+- `Hidden lines` and `Tangent edges` are checkboxes and start off.
   Tangent edges are those between faces that run into each other smoothly, drawn
   thin and never behind material.
 - `Iso` is off for a view that has side views.
 - The view is previewed on the sheet and can be dragged while the dialog is
-  open. The other views stay where they are.
-- A new view that wasn't dragged goes right of the last one. When it doesn't
-  fit there it goes below it, then to the nearest free place, and with none
-  left to the middle of the room above the title block. It keeps 10 mm from the
-  other views and 5 mm from the border and the title block.
+  open. The other views stay where they are, unless a new side view needs room
+  ("Side views").
+- A new view that wasn't dragged goes right of the last one, past the notes and
+  dimensions there. When it doesn't fit there it goes below it, then to the
+  nearest free place, and with none left to the middle of the room above the
+  title block. It keeps 10 mm from the other views and 5 mm from the border, the
+  title block, notes and dimensions. Without a place clear of notes and
+  dimensions it lies on them rather than on a view.
 - `Accept` or Enter writes one change. Undo and Redo step through the choices
   while the dialog is open, `Cancel` drops them, and Esc closes the dialog only
   while nothing was changed. The recovery file doesn't keep an open dialog, and
@@ -218,9 +223,10 @@ yet" lists the rest.
   `Direction`, or to `Seen from` for a side view, so the view is chosen
   without `All inputs`.
 - The dialog warns when the sheet has no room for the view or a side view of it,
-  in the words of "The sheet on screen". Else it says when the view passes the
-  border of the sheet or lies on the title block, and names its first side view
-  that does.
+  in the words of "The sheet on screen", or when the view lies on another one:
+  "Iso lies on Front. Choose a smaller scale or drag it." It also warns when the
+  view passes the border of the sheet or lies on the title block, and names its
+  first side view that does.
 - `Accept` is greyed with its reason while nothing is picked, when what the
   view showed was deleted, and for the first view of a drawing until its model
   is built, since the scale of the sheet comes from it.
@@ -240,6 +246,12 @@ yet" lists the rest.
   the hidden lines
   and tangent edges of its view. After Accept that view is selected, so
   `Side view` again adds the next side.
+- When the new side view would pass the border or lie on the title block or on
+  another view, the views it belongs to move with it by as little as puts all of
+  them 5 mm inside the border and clear of the title block, and 10 mm from the
+  others. That is previewed, belongs to the choice of the side, and one undo after
+  Accept takes it back too. Without room for them nothing moves and the dialog
+  warns. When it takes a side on its own, one that needs no move comes first.
 - It is always in line with its view and has its scale unless it gets one of its
   own. Dragging it changes only the gap, which ends where the two touch and where
   the side view meets the edge of the paper.
@@ -283,16 +295,19 @@ yet" lists the rest.
   distance. An angle that would be written as 0 or 180 degrees is not offered.
 
 - An askew edge or two places askew measure horizontally while the number is above
-  or below them, vertically while it is beside them, else the shortest way. `Kind`
+  or below them, vertically while it is beside them, else the shortest way. `Type`
   picks one for good: Aligned, Horizontal, Vertical, Diameter, Radius or Angle, as
   far as the picks allow.
 - `Decimals` is `Auto` or 0 to 4. `Auto` writes up to 2 digits in millimeters, 3
   in inches and 1 for angles. Millimeters and angles leave out zeros at the end,
   and inches keep them, after ASME Y14.5. Rounding is not marked: 12.345 mm reads
   12.35 and 0.004 mm reads 0.
-- `Accept` or Enter places the number beside the view, wherever the pointer is. Undo and Redo step through
-  the picks while there are any, and through the drawing while there are none. Esc
-  drops the picks first, then closes the dialog.
+- `Accept` or Enter places the number beside the view, wherever the pointer is,
+  on the side of what it measures. Where it would lie on the title block it goes
+  to the other side of the view, when it lies inside the border there and on no
+  other view, dimension or note. Undo and Redo step through the picks while there are any, and
+  through the drawing while there are none. Esc drops the picks first, then
+  closes the dialog.
 - Clicks on a view that shows an Iso corner measure only a radius, a diameter and
   the length of one straight edge, which are true to size there. The others say why
   not.

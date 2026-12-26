@@ -38,15 +38,18 @@ struct Toolbar {
 
 impl Toolbar {
     fn new(tool: Tool<()>) -> Self {
+        let group = ToolGroup::new("Create", vec![tool]);
+        let end = iced::widget::space().into();
+        Self::showing(icara::fitting_toolbar(vec![group], end, |_, _| ()))
+    }
+
+    fn showing(mut element: Element<'static, ()>) -> Self {
         let renderer = iced::futures::executor::block_on(iced::Renderer::new(
             Font::DEFAULT,
             Pixels(16.0),
             Some("tiny-skia"),
         ))
         .expect("tiny-skia renders headless");
-        let group = ToolGroup::new("Create", vec![tool]);
-        let end = iced::widget::space().into();
-        let mut element = icara::fitting_toolbar(vec![group], end, |_, _| ());
         let mut tree = Tree::new(&element);
         let limits = layout::Limits::new(Size::ZERO, WINDOW);
         let node = element
@@ -91,6 +94,12 @@ impl Toolbar {
 
     /// The lines of the open tip.
     fn tip(&mut self) -> Vec<String> {
+        self.placed_tip().0
+    }
+
+    /// The lines of the open tip and where it lies.
+    fn placed_tip(&mut self) -> (Vec<String>, Rectangle) {
+        let mut bounds = Rectangle::default();
         let mut texts = Texts::default();
         let overlay = self.element.as_widget_mut().overlay(
             &mut self.tree,
@@ -101,12 +110,61 @@ impl Toolbar {
         );
         if let Some(mut overlay) = overlay {
             let node = overlay.as_overlay_mut().layout(&self.renderer, WINDOW);
+            let mut tip = Layout::new(&node);
+            while let Some(inner) = tip
+                .children()
+                .next()
+                .filter(|_| tip.position() == Point::ORIGIN)
+            {
+                tip = inner;
+            }
+            bounds = tip.bounds();
             overlay
                 .as_overlay_mut()
                 .operate(Layout::new(&node), &self.renderer, &mut texts);
         }
-        texts.0
+        (texts.0, bounds)
     }
+}
+
+/// The lines of the tip and where it lies in the window, once the pointer rested on the entry at
+/// `entry` of a menu `left` in the window.
+fn menu_tip(left: f32, entry: usize) -> (Vec<String>, Rectangle) {
+    let items = [
+        icara::menu_item("Extrude", Some(())).help(Some(HELP)),
+        icara::menu_item("Shell", None)
+            .detail("Make a body first")
+            .help(Some(HELP)),
+        icara::menu_item("Fit", Some(())),
+    ];
+    let menu = icara::context_menu(Point::new(left, 0.0), &items, None, |_| (), ());
+    let mut toolbar = Toolbar::showing(menu);
+    #[allow(clippy::cast_precision_loss, reason = "a menu has three entries")]
+    let at = Point::new(left + 30.0, 36.0f32.mul_add(entry as f32, 18.0));
+    let over = mouse::Cursor::Available(at);
+    toolbar.frame(100, over);
+    assert!(toolbar.tip().is_empty(), "the entry shows its name itself");
+    toolbar.frame(1000, over);
+    toolbar.placed_tip()
+}
+
+#[test]
+fn the_tip_of_a_menu_entry_opens_beside_the_menu() {
+    let (lines, at) = menu_tip(0.0, 0);
+    assert_eq!(lines, ["Extrude", HELP.text]);
+    assert!(at.x >= icara::menu::MENU_WIDTH, "{at:?} covers the menu");
+    let (lines, at) = menu_tip(WINDOW.width - icara::menu::MENU_WIDTH, 1);
+    assert_eq!(lines, ["Make a body first", "Shell", HELP.text]);
+    let menu = WINDOW.width - icara::menu::MENU_WIDTH;
+    assert!(
+        at.x >= 0.0 && at.x + at.width <= menu,
+        "{at:?} covers the menu"
+    );
+}
+
+#[test]
+fn an_entry_without_help_has_no_tip() {
+    assert!(menu_tip(0.0, 2).0.is_empty());
 }
 
 fn extrude(on_press: Option<()>) -> Tool<()> {

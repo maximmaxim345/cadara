@@ -134,6 +134,12 @@ impl Geometry {
         self.body_count = first_body;
     }
 
+    /// The mesh of the whole model in world coordinates.
+    #[must_use]
+    pub fn world(&self) -> &RichMesh {
+        &self.world
+    }
+
     /// The index of the source mesh of `kernel`, which another geometry may hold already, else a
     /// new one.
     fn source_mesh(&mut self, kernel: &Arc<model_mesh::rich_mesh::SourceMesh>) -> usize {

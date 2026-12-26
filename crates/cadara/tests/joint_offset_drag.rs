@@ -145,3 +145,27 @@ fn the_offset_box_names_the_limit_the_arrow_is_held_at() {
         [(vec!["mm (minimum)"], 0.0), (vec!["mm (maximum)"], 5.0)]
     );
 }
+
+#[test]
+fn a_minus_typed_first_is_no_error_until_the_field_is_left() {
+    let mut assembly = slider();
+    let offset = assembly
+        .ui_field("assembly-number-Offset")
+        .expect("the dialog shows Offset");
+    let accept = assembly.ui_text("Accept");
+    assert!(accept.is_some());
+    let refusal = "Offset: Enter a length, like 5 or 5 mm.";
+    assembly.ui_click(offset.center());
+    for key in ["-", "3", "9"] {
+        assembly.ui_type(key);
+        assert!(assembly.ui_text(refusal).is_none(), "after {key}");
+        assert_eq!(assembly.ui_text("Accept"), accept, "after {key}");
+    }
+    assert_eq!(assembly.ui_field_texts()[0], "-39");
+
+    assembly.ui_key("Escape");
+    assembly.ui_click(offset.center());
+    assembly.ui_type("-");
+    assembly.ui_key("Tab");
+    assert!(assembly.ui_text(refusal).is_some(), "it was left at that");
+}

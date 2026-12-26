@@ -290,6 +290,7 @@ fn the_copies_of_a_patterned_cut_stay_in_its_wall() {
                 direction: Axis::world(WorldAxis::Y),
                 count: 2,
                 spacing: 12.0,
+                second: None,
             }),
         );
         assert_volume(&pd, walls_volume(40.0, right) - 2.0 * LEFT_HOLE);

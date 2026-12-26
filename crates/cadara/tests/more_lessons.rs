@@ -61,6 +61,8 @@ const HINGE: &[Played] = &[
     ("insert", &[Player::insert_a_leaf]),
     ("second", &[Player::insert_a_leaf]),
     ("joint", &[Player::join_the_leaves]),
+    ("pin", &[Player::insert_the_pin]),
+    ("seat", &[Player::put_the_pin_in]),
     ("swing", &[Player::swing]),
 ];
 
@@ -346,19 +348,45 @@ impl Player {
     }
 }
 
+/// A spot on the shoulder of the pin, from its axis and its low end.
+const PIN_RING: [f64; 3] = [2.5, -2.5, 2.5];
+
 impl Player {
-    fn insert_a_leaf(&mut self) {
+    /// Inserts the part `name` of the project, which the card names.
+    fn insert(&mut self, name: &str) {
         self.press_named("Insert");
-        let row = self.ring_around("Hinge leaf", 3).center();
+        let row = self.ring_around(name, 3).center();
         self.press_twice(row);
-        self.pressed.push("Hinge leaf".to_owned());
+        self.pressed.push(name.to_owned());
+        self.accept();
+    }
+
+    fn insert_a_leaf(&mut self) {
+        self.insert("Hinge leaf");
+    }
+
+    fn insert_the_pin(&mut self) {
+        self.insert("Hinge pin");
+    }
+
+    fn put_the_pin_in(&mut self) {
+        self.press_named("Joint");
+        let [min, max] = self.bounds_of_the_pin();
+        let ring = self.shell.world_point([
+            f64::midpoint(min[0], max[0]) + PIN_RING[0],
+            f64::midpoint(min[1], max[1]) + PIN_RING[1],
+            min[2] + PIN_RING[2],
+        ]);
+        self.press(ring);
+        let top = self.shell.world_point([2.0, -2.0, 40.0]);
+        self.press(top);
         self.accept();
     }
 
     /// Presses the tops of both barrels, the right one first.
     fn press_the_tops(&mut self) {
         for x in [49.0, 0.0] {
-            let top = self.shell.world_point([x, 0.0, 20.0]);
+            let top = self.shell.world_point([x + 2.0, -2.0, 20.0]);
             self.press(top);
         }
     }
@@ -409,6 +437,22 @@ impl Player {
         let mut lines = dump.into_iter();
         let line = lines.find(|line| line.contains("dump interference"));
         line.expect("the tool is open")
+    }
+
+    /// The low and the high corner of the box around the pin.
+    fn bounds_of_the_pin(&self) -> [[f64; 3]; 2] {
+        let mut lines = self.shell.dump().into_iter();
+        let line = lines.find(|line| line.starts_with("debug dump instance: Hinge pin"));
+        let line = line.expect("the pin is placed");
+        let bounds = line
+            .split("bounds=")
+            .nth(1)
+            .expect("the line has its bounds");
+        let bounds = bounds.split(" overrides=").next().unwrap_or_default();
+        let other = |c: char| !(c.is_ascii_digit() || "-.e".contains(c));
+        let numbers = bounds.split(other).filter_map(|text| text.parse().ok());
+        let numbers: Vec<f64> = numbers.collect();
+        [0, 3].map(|n| [numbers[n], numbers[n + 1], numbers[n + 2]])
     }
 
     /// How many documents of the project on screen have this name.
@@ -544,12 +588,17 @@ fn a_joint_that_lets_nothing_turn_is_no_hinge() {
 fn undo_takes_the_hinge_apart_but_keeps_that_it_swung() {
     let _serial = serial();
     let mut player = hinge(DESKTOP);
-    player.follows_steps("hinge", HINGE, 4);
+    player.follows_steps("hinge", HINGE, HINGE.len());
     player.undo();
-    assert_eq!(player.shell.lesson(), at("hinge", HINGE, 4));
-    player.undo();
-    let apart = "hinge at joint, done insert second swing";
-    assert_eq!(player.shell.lesson(), apart);
+    assert_eq!(player.shell.lesson(), at("hinge", HINGE, HINGE.len()));
+    for apart in [
+        "hinge at seat, done insert second joint pin swing",
+        "hinge at pin, done insert second joint swing",
+        "hinge at joint, done insert second swing",
+    ] {
+        player.undo();
+        assert_eq!(player.shell.lesson(), apart);
+    }
 }
 
 #[test]
@@ -561,21 +610,40 @@ fn skipped_steps_leave_nothing_to_join_or_swing() {
     player.says("A joint needs two parts.");
     player.shows_nothing();
     player.skip();
+    player.skip();
+    player.says("There is no third part to join yet.");
+    player.shows_nothing();
+    player.skip();
     player.says("No joint lets a part turn yet.");
     player.shows_nothing();
 }
 
 #[test]
-fn the_leaves_of_the_hinge_swing_clear_of_each_other() {
+fn the_leaves_of_the_hinge_swing_clear_of_each_other_and_of_the_pin() {
     let _serial = serial();
     let mut player = hinge(DESKTOP);
-    player.follows_steps("hinge", HINGE, 3);
+    player.follows_steps("hinge", HINGE, 5);
     for degrees in [0.0, -90.0, -180.0] {
         let found = player.overlaps_at(degrees);
         assert!(found.contains("overlaps=[]"), "{found}");
         assert!(
-            found.contains("touching=[Hinge leaf+Hinge leaf 2]"),
+            found.contains("touching=[Hinge leaf+Hinge leaf 2, Hinge leaf 2+Hinge pin]"),
             "{found}"
+        );
+    }
+}
+
+/// The pin turns with the leaf its joint holds it on, and its head stays on top.
+#[test]
+fn the_pin_sits_in_the_hinge_with_its_head_on_top() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut player = hinge(size);
+        player.follows_steps("hinge", HINGE, HINGE.len());
+        let [[.., low], [.., high]] = player.bounds_of_the_pin();
+        assert!(
+            (low + 1.0).abs() < 0.05 && (high - 42.5).abs() < 0.05,
+            "{low} {high}"
         );
     }
 }
@@ -591,8 +659,9 @@ fn a_deleted_leaf_is_back_once_the_lesson_goes_on() {
         player.shell.msg("confirmdel");
         player.shell.msg("lesson:open:hinge");
         player.shell.settle_page();
-        assert_eq!(player.documents_named("Hinge leaf"), 1);
-        assert_eq!(player.documents_named("Hinge"), 1);
+        for name in ["Hinge", "Hinge leaf", "Hinge pin"] {
+            assert_eq!(player.documents_named(name), 1, "{name}");
+        }
         assert_eq!(player.shell.lesson(), at("hinge", HINGE, 0));
         for row in ["Missing part", "Missing part 2"] {
             player.says(&format!("The part of [{row}] was deleted."));
@@ -644,7 +713,12 @@ fn a_hinge_started_again_places_the_same_leaf() {
     player.shell.msg("lesson:open:hinge");
     player.shell.settle_page();
     assert_eq!(player.shell.lesson(), at("hinge", HINGE, 0));
-    for (name, count) in [("Hinge", 1), ("Hinge 2", 1), ("Hinge leaf", 1)] {
+    for (name, count) in [
+        ("Hinge", 1),
+        ("Hinge 2", 1),
+        ("Hinge leaf", 1),
+        ("Hinge pin", 1),
+    ] {
         assert_eq!(player.documents_named(name), count, "{name}");
     }
 }

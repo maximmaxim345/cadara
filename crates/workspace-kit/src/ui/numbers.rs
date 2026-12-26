@@ -2,6 +2,34 @@
 
 pub use modeling_module::number_text::*;
 
+/// The character a key press types into a formula, `None` for a named key or one held with more
+/// than Shift.
+#[must_use]
+pub fn typed_character(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<String> {
+    let iced::keyboard::Key::Character(text) = key else {
+        return None;
+    };
+    let mut chars = text.chars();
+    let one = matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_control());
+    if !one || icara::modifiers::primary_held(modifiers) || modifiers.alt() {
+        None
+    } else if modifiers.shift() {
+        Some(text.to_uppercase())
+    } else {
+        Some(text.to_string())
+    }
+}
+
+/// The formula in the `text` of a number field, without the `=` some start one with.
+#[must_use]
+pub fn formula_text(text: String) -> String {
+    let formula = text.trim_start().strip_prefix('=').map(str::trim_start);
+    formula.map(ToString::to_string).unwrap_or(text)
+}
+
 /// Whether Tab leaves a number, the one with the ring or the one typing goes to without a ring.
 ///
 /// With the ring on another control digits already go to the next number.

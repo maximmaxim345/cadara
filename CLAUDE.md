@@ -437,7 +437,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `offset-face.md`: the Offset face step moving faces of any body along their normals
 - `pending-nodes.md`: values computed away from the drawing thread and stopping a build
 - `picking.md`: what a click picks, the pick list, Plane and Axis fields and how the selection seeds a tool
-- `print.md`: the Print dialog, which lays parts flat on a printer's plate and opens them in a slicer
+- `print.md`: the 3D print dialog, which lays parts flat on a printer's plate and opens them in a slicer
 - `projects.md`: the Projects page, project and folder management and document tabs
 - `ray-traced-view.md`: the Ray traced view, its studio floor, guides and preview finish
 - `reference-images.md`: reference images on a plane and their calibration
@@ -446,6 +446,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `scale.md`: the Scale step making bodies larger or smaller
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
+- `settings.md`: the settings of the app and where a document keeps its own
 - `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude
 - `sketch-fillets.md`: fillets and chamfers inside a sketch
 - `sketch-offset.md`: offset copies of sketch curves

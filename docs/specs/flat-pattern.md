@@ -136,6 +136,10 @@ sketch, Measure, Section or Export closes it without saving. While a question
 like "Delete Sketch 1?" is open, Enter answers that, and with a step's row
 selected it edits the step.
 
+With view only access (`sessions.md` section 3) the dialog opens, works
+and exports, and nothing is saved: Accept is greyed, and a line reads "Robin
+gave you view only access. The choices here are not saved."
+
 What is saved is one entry per body in the Part (`saved-format.md`), which
 Undo takes back as "set flat pattern". The flat outline itself is never
 saved. When the base face is gone after an edit the dialog says "The base

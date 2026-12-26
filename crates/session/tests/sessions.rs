@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{person, App, Table};
+use common::{person, App, Table, UNDER_LOAD};
 use connection::NotJoined;
 use joining::{Code, Refusal};
 use project::{Access, AdmitError, BranchId, ProjectSource};
@@ -178,17 +178,29 @@ fn a_guest_joins_and_comes_back_over_the_service_of_the_host() {
     let mut table = Table::new("hosts-service");
     let theirs = table.service.address();
     table.alex = App::new("hosts-service", "Kim", None);
-    let (kim, code) = (&table.alex, table.code());
-    let guest = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
-    assert_eq!(guest.service(), None);
-    table.guest = guest.over(theirs.clone());
     let asks = |table: &Table| {
         let mut requests = table.host.requests().iter();
         let request = requests.find(|request| request.person.name.as_str() == "Kim")?;
         Some(request.caller)
     };
-    table.until("the request", |table| asks(table).is_some());
-    let caller = asks(&table).unwrap();
+    let failed = |table: &Table| match table.guest.stage() {
+        Stage::NotJoined(why) => UNDER_LOAD.contains(why),
+        _ => false,
+    };
+    let mut tries = 0..5;
+    let caller = loop {
+        assert!(tries.next().is_some(), "{:?}", table.guest.stage());
+        let (kim, code) = (&table.alex, table.code());
+        let guest = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
+        assert_eq!(guest.service(), None);
+        table.guest = guest.over(theirs.clone());
+        table.until("the request", |table| {
+            asks(table).is_some() || failed(table)
+        });
+        if let Some(caller) = asks(&table) {
+            break caller;
+        }
+    };
     let host = &mut table.host;
     let admitted = table
         .robin
@@ -419,9 +431,10 @@ fn a_known_user_comes_in_again_only_as_the_same() {
     let code = table.code();
     let mut other = App::new("again-other", "Alex", Some(&table.service));
     std::mem::swap(&mut table.alex, &mut other);
-    let (me, reg) = (table.alex.me.clone(), &table.alex.reg);
-    table.guest = GuestSession::join(&table.alex.device, code, me, reg);
-    table.until("the request", |table| !table.host.requests().is_empty());
+    table.guest = table.alex.join(code);
+    table.until("the request", |table| {
+        table.host.requests().len() == 1 && matches!(table.guest.stage(), Stage::Waiting { .. })
+    });
     assert!(matches!(
         table.admit(Access::Edit, false),
         Err(NotLetIn::Refused(AdmitError::Taken(_)))

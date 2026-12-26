@@ -1,7 +1,9 @@
-//! Subtract of a new Distance extrude that runs away from the body turns it around into the body.
+//! Subtract of a new Distance extrude that runs away from the body turns it around into the body,
+//! and a new one whose mode nobody picked adds out of the body and cuts into it.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
+use iced::Point;
 use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
@@ -193,4 +195,126 @@ fn a_step_opened_again_keeps_its_side() {
     part.msg("edit:3");
     part.msg("emode:subtract");
     assert_eq!(pocket(&part), (5.0, SUBTRACT));
+}
+
+const ADD: Option<ExtrudeMode> = Some(ExtrudeMode::Add);
+
+/// A block 40 x 30 standing 20 high on XY, and a new Extrude open on a square on XY below it,
+/// whose normal runs into the block.
+fn below_a_block() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    extrude(&mut part, (0.0, 0.0), (40.0, 30.0));
+    part.msg("value:20");
+    part.msg("accept");
+    extrude(&mut part, (10.0, 10.0), (20.0, 20.0));
+    part.msg("value:5");
+    part
+}
+
+#[test]
+fn a_flip_out_of_the_body_adds_and_one_into_it_cuts() {
+    let mut part = below_a_block();
+    assert_eq!(pocket(&part), (5.0, None));
+    part.msg("flip");
+    assert_eq!(pocket(&part), (-5.0, ADD));
+    assert!(!dumps(&part, "removes nothing"));
+
+    part.msg("flip");
+    assert_eq!(pocket(&part), (5.0, SUBTRACT));
+    assert_removes(&part, 5.0);
+    assert!(!dumps(&part, "adds nothing"));
+
+    part.msg("undo");
+    assert_eq!(pocket(&part), (-5.0, ADD), "one step back is one Flip");
+    part.msg("undo");
+    assert_eq!(pocket(&part), (5.0, None));
+    part.msg("redo");
+    part.msg("accept");
+    assert_eq!(pocket(&part), (-5.0, ADD));
+    assert_removes(&part, -5.0);
+}
+
+#[test]
+fn a_negative_depth_out_of_the_body_adds() {
+    let mut part = below_a_block();
+    part.msg("value:-8");
+    assert_eq!(pocket(&part), (-8.0, ADD));
+    part.msg("value:6");
+    assert_eq!(pocket(&part), (6.0, SUBTRACT));
+    assert_removes(&part, 6.0);
+    part.msg("value:-8");
+    part.msg("accept");
+    assert_removes(&part, -8.0);
+}
+
+/// Drags the depth arrow of the open Extrude by a few steps and holds it.
+fn hold_the_arrow(part: &mut WorkspaceHarness) {
+    let dump = part.dump();
+    let line = (dump.iter())
+        .find(|line| line.starts_with("debug dump value handle:"))
+        .expect("the depth has an arrow");
+    let (_, grab) = line.split_once("grab=").expect("the arrow is on screen");
+    let numbers: Vec<f32> = grab
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .filter_map(|word| word.parse().ok())
+        .take(2)
+        .collect();
+    let grab = Point::new(numbers[0], numbers[1]);
+    part.ui_press(grab);
+    for by in [10.0, 25.0, 40.0] {
+        part.ui_move(Point::new(grab.x, grab.y - by));
+    }
+}
+
+#[test]
+fn a_drag_ended_with_esc_leaves_the_mode_as_it_found_it() {
+    let mut part = below_a_block();
+    hold_the_arrow(&mut part);
+    assert!(pocket(&part).0 > 5.5, "{:?}", pocket(&part));
+    part.ui_key("Escape");
+    part.ui_release();
+    assert_eq!(pocket(&part), (5.0, None));
+    assert!(dumps(&part, "This adds nothing. Pick Subtract to cut it."));
+
+    // After a Flip the dialog still chooses once such a drag is over.
+    part.msg("flip");
+    part.msg("flip");
+    assert_eq!(pocket(&part), (5.0, SUBTRACT));
+    hold_the_arrow(&mut part);
+    part.ui_key("Escape");
+    part.ui_release();
+    assert_eq!(pocket(&part), (5.0, SUBTRACT));
+    part.msg("value:-8");
+    assert_eq!(pocket(&part), (-8.0, ADD));
+}
+
+#[test]
+fn a_mode_picked_after_a_flip_stays() {
+    let mut part = below_a_block();
+    part.msg("flip");
+    part.msg("emode:subtract");
+    assert_eq!(pocket(&part), (-5.0, SUBTRACT));
+    assert!(dumps(
+        &part,
+        "This cut removes nothing. Press Flip to cut the other way."
+    ));
+    part.msg("flip");
+    assert_eq!(pocket(&part), (5.0, SUBTRACT));
+    part.msg("emode:add");
+    assert_eq!(pocket(&part), (5.0, ADD), "a picked Add stays one");
+}
+
+#[test]
+fn accept_waits_for_the_build_that_changes_the_mode() {
+    let mut part = below_a_block();
+    part.hold_builds();
+    part.msg("flip");
+    part.msg("accept");
+    assert_eq!(pocket(&part), (-5.0, None), "nothing is known yet");
+    for _ in 0..3 {
+        part.land_builds();
+    }
+    assert!(!part.has_dialog(), "Accept closed the dialog");
+    assert_eq!(pocket(&part), (-5.0, ADD));
+    assert_removes(&part, -5.0);
 }

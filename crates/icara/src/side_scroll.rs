@@ -1,5 +1,6 @@
 //! A row that scrolls sideways when it is wider than its room, fading the cut content at an edge with more.
 
+use crate::pointer::{claimed, release_claim, TAP_SLOP};
 use crate::theme::PANEL;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Id, Operation, Tree};
@@ -33,11 +34,20 @@ struct SideScroll<'a, Message> {
     content: Element<'a, Message>,
 }
 
+#[derive(Clone, Copy)]
+struct Down {
+    finger: touch::Finger,
+    /// The window x it went down at, then the one it last scrolled to.
+    x: f32,
+    /// The row has it, also at its end, and what it pressed has lost it.
+    scrolls: bool,
+}
+
 #[derive(Default)]
 struct State {
     offset: f32,
-    /// The finger dragging the content and the window x it last moved to, once it left the tap slop.
-    finger: Option<(touch::Finger, f32, bool)>,
+    /// The finger down on content that scrolls.
+    finger: Option<Down>,
     /// Where the armed tool last lay in the content.
     armed_at: Option<f32>,
     /// Where the control with the keyboard's ring last lay in the content.
@@ -373,34 +383,63 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
         let hidden = hidden(layout);
         if let Some((id, position)) = crate::pointer::finger_down(event, cursor, bounds) {
             if hidden > 0.0 {
-                tree.state.downcast_mut::<State>().finger = Some((id, position.x, false));
+                // The lift of an earlier press may have ended in a layer above.
+                release_claim(id);
+                tree.state.downcast_mut::<State>().finger = Some(Down {
+                    finger: id,
+                    x: position.x,
+                    scrolls: false,
+                });
             }
         }
-        let shift = Vector::new(tree.state.downcast_ref::<State>().offset, 0.0);
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            &shifted_touch(event, shift),
-            content(layout),
-            shifted(
-                cursor,
-                bounds.intersection(viewport).unwrap_or_default(),
-                shift.x,
-            ),
-            renderer,
-            clipboard,
-            shell,
-            &Rectangle {
-                x: viewport.x + shift.x,
-                ..*viewport
-            },
-        );
         let state = tree.state.downcast_mut::<State>();
-        if let Event::Touch(
-            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
-        ) = *event
-        {
-            state.finger.take_if(|(finger, ..)| *finger == id);
+        match *event {
+            Event::Touch(touch::Event::FingerMoved { id, position }) => {
+                let down = state.finger.as_mut().filter(|down| down.finger == id);
+                if let Some(down) = down.filter(|down| down.scrolls) {
+                    let dx = down.x - position.x;
+                    down.x = position.x;
+                    if state.scroll_by(dx, hidden) {
+                        shell.request_redraw();
+                    }
+                    shell.capture_event();
+                    return;
+                }
+            }
+            Event::Touch(
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+            ) => {
+                let down = state.finger.take_if(|down| down.finger == id);
+                if down.is_some_and(|down| down.scrolls) {
+                    return;
+                }
+            }
+            _ => {}
         }
+        let shift = Vector::new(state.offset, 0.0);
+        let content_cursor = shifted(
+            cursor,
+            bounds.intersection(viewport).unwrap_or_default(),
+            shift.x,
+        );
+        let child = &mut tree.children[0];
+        let content = &mut self.content;
+        let mut send = |event: &Event, shell: &mut Shell<'_, Message>| {
+            content.as_widget_mut().update(
+                child,
+                &shifted_touch(event, shift),
+                self::content(layout),
+                content_cursor,
+                renderer,
+                clipboard,
+                shell,
+                &Rectangle {
+                    x: viewport.x + shift.x,
+                    ..*viewport
+                },
+            );
+        };
+        send(event, shell);
         // Content that scrolls takes the wheel and the finger first, so a nested row scrolls before this one.
         let captured = shell.is_event_captured();
         match *event {
@@ -417,18 +456,26 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
                 }
             }
             Event::Touch(touch::Event::FingerMoved { id, position }) => {
-                if let Some((finger, x, dragging)) = state.finger.as_mut() {
-                    if *finger == id
-                        && (*dragging || (position.x - *x).abs() > crate::pointer::TAP_SLOP)
-                    {
-                        *dragging = true;
-                        let dx = *x - position.x;
-                        *x = position.x;
-                        if !captured && state.scroll_by(dx, hidden) {
-                            shell.capture_event();
-                            shell.request_redraw();
-                        }
-                    }
+                let down = state.finger.filter(|down| down.finger == id);
+                // A control that takes the finger's moves, or a long press, keeps it.
+                let Some(down) = down.filter(|_| !captured && !claimed(id)) else {
+                    return;
+                };
+                let dx = down.x - position.x;
+                if dx.abs() > TAP_SLOP {
+                    // Also a row at its end takes the finger, whose lift would press the button.
+                    state.scroll_by(dx, hidden);
+                    state.finger = Some(Down {
+                        x: position.x,
+                        scrolls: true,
+                        ..down
+                    });
+                    send(
+                        &Event::Touch(touch::Event::FingerLost { id, position }),
+                        shell,
+                    );
+                    shell.capture_event();
+                    shell.request_redraw();
                 }
             }
             _ => {}

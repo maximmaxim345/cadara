@@ -174,6 +174,78 @@ impl JointHandles {
     }
 }
 
+/// Which way a part moves while the motion link in work runs, set by the application. It takes no
+/// clicks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WayArrow {
+    /// The middle of the part, for a turn on its axis.
+    pub at: Vec3,
+    /// The way the part slides, or the axis it turns about against the clock.
+    pub along: Vec3,
+    pub turns: bool,
+    /// Radius of the arc or half the length of the arrow in the model, as far as it fits the screen.
+    pub reach: f32,
+    /// Where the other part's arrow passes nearest, which the head of a turn stays clear of.
+    pub clear_of: Option<Vec3>,
+}
+
+/// The least and the largest reach of a [`WayArrow`] on screen.
+const WAY_PX: [f32; 2] = [28.0, 80.0];
+/// Far enough round that without another arrow the head lies at the near side, where it points
+/// sideways.
+const WAY_SPAN: f32 = std::f32::consts::FRAC_PI_6 * 9.0;
+/// Length of the head, long enough to tell its tip from its other corners.
+const WAY_HEAD_PX: f32 = 18.0;
+
+impl WayArrow {
+    /// The point of the line this arrow slides along nearest to `at`, its middle for a turn.
+    #[must_use]
+    pub fn nearest_to(&self, at: Vec3) -> Vec3 {
+        if self.turns {
+            self.at
+        } else {
+            self.at + self.along * (at - self.at).dot(self.along)
+        }
+    }
+
+    /// The line of the arrow, from its tail to the base of its head, and the head's tip. `None`
+    /// for a slide that points at the viewer.
+    #[must_use]
+    pub fn line(&self, camera: &Camera, bounds: iced::Rectangle) -> Option<(Vec<Vec3>, Vec3)> {
+        let along = self.along.try_normalize()?;
+        let pixel = camera.world_per_pixel_at(self.at, bounds.height);
+        let reach = self.reach.clamp(WAY_PX[0] * pixel, WAY_PX[1] * pixel);
+        let head = WAY_HEAD_PX * pixel;
+        if !self.turns {
+            if along.dot(view_direction(camera, bounds, self.at)).abs() >= 0.97 {
+                return None;
+            }
+            let base = self.at + along * (reach - head);
+            return Some((vec![self.at - along * reach, base], base + along * head));
+        }
+        let across = |v: Vec3| (v - along * v.dot(along)).try_normalize();
+        // Halfway into the head the arc runs straight on, so the head follows its bend.
+        let bend = WAY_SPAN / 2.0 + head / reach / 2.0;
+        let away = self.clear_of.and_then(|other| across(self.at - other));
+        let middle = away
+            .map(|away| away * bend.cos() - along.cross(away) * bend.sin())
+            .or_else(|| across(camera.up()))
+            .or_else(|| across(camera.front()))
+            .unwrap_or_else(|| along.any_orthonormal_vector());
+        let side = along.cross(middle);
+        let at = |angle: f32| {
+            let (sin, cos) = angle.sin_cos();
+            self.at + (middle * cos + side * sin) * reach
+        };
+        let line: Vec<Vec3> = (0..=2 * ARC_STEPS)
+            .map(|k| at((f32::from(k) / f32::from(2 * ARC_STEPS) - 0.5) * WAY_SPAN))
+            .collect();
+        let onward = side * bend.cos() - middle * bend.sin();
+        let tip = at(WAY_SPAN / 2.0) + onward * head;
+        Some((line, tip))
+    }
+}
+
 /// Starts a part drag of the handle within grab reach of the press, leaving the part only that handle's motion.
 pub(super) fn grab_joint_handle(
     state: &mut ModelingViewportState,

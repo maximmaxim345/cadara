@@ -911,6 +911,10 @@ fn pulling_a_leaf_opens_the_door_of_a_flexible_instance_alone() {
     let document = door.data();
     let own = assembly(&door);
     let mut harness = cabinet(door);
+    harness.msg("partmenu:1");
+    let note = harness.ui_text("Its joints can move here too");
+    assert!(note.is_some(), "the menu says what `Make flexible` does");
+    harness.msg("escape");
     harness.msg("partflexible:1");
     assert_eq!(positions(&harness, 1), Some(Vec::new()));
     let made = harness.history_names().0;

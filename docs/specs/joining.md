@@ -84,9 +84,10 @@ that, and while it is closed, such a code reads as one nobody hosts.
 
 ## 3. Connection settings
 
-`Connection settings…` in the Invite, Session and Join boxes opens the
-fields below, and `Save` keeps them. They belong to the install, not to a
-project, and are never part of a project's files.
+`Connection settings…` in the Invite, Session and Join boxes and in the
+settings of the app (`settings.md`) opens the fields below, and `Save` keeps
+them. They belong to the install, not to a project, and are never part of a
+project's files.
 
 - `Signaling service`: the address of the service. It starts with the one the
   app was built with, or empty, and emptied it means none. Host and guest need

@@ -21,6 +21,8 @@ pub struct BuiltIn {
     pub specular_roughness: f64,
     /// Transparent in reality, opaque until the look has transmission, which its tip says.
     pub draws_opaque_for_now: bool,
+    /// Sold as filament or resin for 3D printers.
+    pub for_printing: bool,
 }
 
 impl BuiltIn {
@@ -64,6 +66,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.45,
         draws_opaque_for_now: false,
+        for_printing: true,
     },
     BuiltIn {
         id: uuid!("d90ea946-0d5b-4801-b0b8-74d3712a3bf7"),
@@ -74,6 +77,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.25,
         draws_opaque_for_now: false,
+        for_printing: true,
     },
     BuiltIn {
         id: uuid!("11c5fcd2-ecc7-4ce7-bf4f-09612f5db88c"),
@@ -84,6 +88,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.5,
         draws_opaque_for_now: false,
+        for_printing: true,
     },
     BuiltIn {
         id: uuid!("e43d7b3d-bbf9-4134-948e-aad15800ba14"),
@@ -94,6 +99,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.6,
         draws_opaque_for_now: false,
+        for_printing: true,
     },
     BuiltIn {
         id: uuid!("34cd63e2-91a4-4073-b140-4bf71ca44ac8"),
@@ -104,6 +110,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.7,
         draws_opaque_for_now: false,
+        for_printing: true,
     },
     BuiltIn {
         id: uuid!("787d5d10-c4c7-41cd-8989-bbeffa9dec4c"),
@@ -114,6 +121,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.8,
         draws_opaque_for_now: false,
+        for_printing: true,
     },
     BuiltIn {
         id: uuid!("366935c4-0109-43cc-a727-2c72e5e054d1"),
@@ -124,6 +132,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.35,
         draws_opaque_for_now: false,
+        for_printing: true,
     },
     BuiltIn {
         id: uuid!("d57f4170-def5-439a-819b-bd66e7ce7c76"),
@@ -134,6 +143,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.15,
         draws_opaque_for_now: true,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("28da72ae-6467-4ff4-92c1-1e74047e928e"),
@@ -144,6 +154,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.05,
         draws_opaque_for_now: true,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("5113fcd9-b8f2-452b-9619-f71d3ffda6d3"),
@@ -154,6 +165,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.4,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("54a8e8c0-c441-48ed-b4c4-20d6c5f88d44"),
@@ -164,6 +176,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.5,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("6102c142-8993-4276-8316-a957d95e3543"),
@@ -174,6 +187,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 1.0,
         specular_roughness: 0.35,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("75163e17-f310-4b8e-beea-3f8a956f7f6e"),
@@ -184,6 +198,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 1.0,
         specular_roughness: 0.4,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("2bdad88b-95ec-4343-9422-ac5d8504d52c"),
@@ -194,6 +209,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 1.0,
         specular_roughness: 0.3,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("c0e2fcd7-400f-4366-9dd0-b978a15f2d95"),
@@ -204,6 +220,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 1.0,
         specular_roughness: 0.3,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("0deb8490-634a-434a-845b-8128130e294a"),
@@ -214,6 +231,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 1.0,
         specular_roughness: 0.3,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("344c3461-5391-4d62-b247-66f8129310b1"),
@@ -224,6 +242,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 1.0,
         specular_roughness: 0.4,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("c6139ad1-f0a3-4aaa-81de-77f0009429f4"),
@@ -234,6 +253,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.6,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("23dc511e-aeaa-4b8f-b0ab-d184cbd8aca8"),
@@ -244,6 +264,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.6,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("37c82fa0-e47f-4ff1-bcbd-c92f27109218"),
@@ -254,6 +275,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.6,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("1494afd5-be42-48e0-892c-597104e014f0"),
@@ -264,6 +286,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.05,
         draws_opaque_for_now: true,
+        for_printing: false,
     },
     BuiltIn {
         id: uuid!("d7fd7af7-28eb-4ce8-bc1d-46c1b700a95f"),
@@ -274,5 +297,6 @@ pub const BUILT_IN: &[BuiltIn] = &[
         base_metalness: 0.0,
         specular_roughness: 0.85,
         draws_opaque_for_now: false,
+        for_printing: false,
     },
 ];

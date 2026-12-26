@@ -1,4 +1,4 @@
-use super::colors::{MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
+use super::colors::{HALO_COLOR, MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
 use super::soft_shapes::SoftShapes;
 use super::ColorVertex;
 use crate::viewport::joint_handle::{JointHandle, KNOB_PX};
@@ -60,6 +60,43 @@ pub(super) fn joint_handle_triangles(
             5.0 * unit,
             color(handle),
         );
+    }
+    shapes.triangles
+}
+
+/// Triangles of the arrows showing which way linked parts move, with a rim that keeps them apart
+/// from the parts.
+pub(super) fn way_arrow_triangles(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    state: &ModelingViewportState,
+) -> Vec<ColorVertex> {
+    let mut shapes = SoftShapes::new(camera.front(), 1.0);
+    for arrow in &state.inbox.way_arrows {
+        let Some((line, tip)) = arrow.line(camera, bounds) else {
+            continue;
+        };
+        let Some(base) = line.last().copied() else {
+            continue;
+        };
+        let pixel = camera.world_per_pixel_at(arrow.at, bounds.height);
+        shapes.set_pixel(pixel);
+        let onward = (tip - base).normalize_or_zero();
+        // The rim, the width of the line and half that of the head, in pixels.
+        for ([rim, width, half], color) in [
+            ([1.5, 7.0, 9.25], HALO_COLOR),
+            ([0.0, 4.0, 7.0], VALUE_HANDLE_COLOR),
+        ] {
+            let grown = onward * rim * pixel;
+            shapes.strip(&line, width * pixel, color);
+            shapes.arrow(
+                [base, base],
+                0.0,
+                [base - grown, tip + grown * 1.5],
+                half * pixel,
+                color,
+            );
+        }
     }
     shapes.triangles
 }

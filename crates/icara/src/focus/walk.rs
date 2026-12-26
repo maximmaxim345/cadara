@@ -5,7 +5,7 @@ mod seen;
 pub use seen::{Ask, Seen};
 
 use super::area::{
-    Alert, AreaMark, EndOfAlert, EndOfArea, EndOfTip, EndOfUnreachable, Field, Said, Tip,
+    Alert, AreaMark, EndOfAlert, EndOfArea, EndOfTip, EndOfUnreachable, Field, Help, Said, Tip,
     Unreachable,
 };
 use super::stop::{EndOfStop, Mark};
@@ -42,6 +42,8 @@ pub struct Walk {
     text: Option<usize>,
     /// The name and the text of the text field visited next.
     label: Option<Field>,
+    /// What the stop visited next explains of its option.
+    help: Option<String>,
     /// What it notes for a screen reader, if it does.
     reading: Option<seen::Reading>,
 }
@@ -80,6 +82,8 @@ struct FoundStop {
     words: Vec<String>,
     /// The tip of a row, or why a greyed control is greyed.
     tip: Option<String>,
+    /// What its option does.
+    help: Option<String>,
     focus: Focus,
     bounds: Rectangle,
     /// The scrollables around it, the outermost first.
@@ -95,6 +99,19 @@ enum Focus {
     Ring,
     /// The text field in it has the caret.
     Caret,
+}
+
+/// How one control of a dialog shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shows {
+    pub name: String,
+    pub role: Role,
+    /// Drawn as the chosen one, or checked.
+    pub active: bool,
+    /// It takes no press.
+    pub greyed: bool,
+    /// What its card says of the option, or why it is greyed.
+    pub help: Option<String>,
 }
 
 /// Where the ring goes when an area opens or closes, and where it goes back to from there.
@@ -228,6 +245,23 @@ impl Walk {
             .collect()
     }
 
+    /// How the controls of the topmost area show, the greyed ones too, in order.
+    #[must_use]
+    pub fn shows(&self) -> Vec<Shows> {
+        let top = self.top();
+        self.stops
+            .iter()
+            .filter(|stop| top.is_some() && stop.area == top)
+            .map(|stop| Shows {
+                name: stop.name.clone(),
+                role: stop.role,
+                active: stop.active,
+                greyed: stop.greyed,
+                help: stop.help.clone(),
+            })
+            .collect()
+    }
+
     /// The stop `index` as [`super::shown`] tells of it.
     pub(super) fn shown(&self, index: usize) -> Option<Shown> {
         let stop = &self.stops[index];
@@ -320,6 +354,12 @@ impl Walk {
             Some(Area::Modal) => digit,
             _ => false,
         }
+    }
+
+    /// Whether a menu or a dialog that covers the page is on top.
+    pub(super) fn covers_page(&self) -> bool {
+        self.top()
+            .is_some_and(|top| matches!(self.areas[top].area, Area::Menu | Area::Modal))
     }
 
     /// Whether the area `last` was in is gone for good, as after its dialog closed. The parts of a
@@ -845,6 +885,7 @@ impl<T> Operation<T> for Walk {
                 label,
                 words: vec![value],
                 tip: None,
+                help: None,
                 focus: Focus::Nothing,
                 bounds,
                 scrolls: self.open_scrolls.clone(),
@@ -914,6 +955,8 @@ impl<T> Operation<T> for Walk {
             self.label = Some(field.clone());
         } else if let Some(word) = state.downcast_ref::<Said>() {
             self.read(bounds, &word.0);
+        } else if let Some(help) = state.downcast_ref::<Help>() {
+            self.help = Some(help.0.clone());
         } else if let Some(tip) = state.downcast_ref::<Tip>() {
             if let Some(reading) = &mut self.reading {
                 reading.tips.push(tip.0.clone());
@@ -945,6 +988,7 @@ impl<T> Operation<T> for Walk {
                 label: None,
                 words: Vec::new(),
                 tip,
+                help: self.help.take(),
                 focus: if mark.ring {
                     Focus::Ring
                 } else {

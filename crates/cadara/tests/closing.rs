@@ -268,6 +268,120 @@ fn a_failed_close_is_forgotten_once_a_save_lands() {
     assert!(!shell.close_window(), "this failure was not told of yet");
 }
 
+/// The shell with an empty Part saved in a new project and an Extrude dialog open in it, saved
+/// with 44 mm, whose Depth then reads 55 mm.
+#[cfg(unix)]
+fn with_an_open_draft() -> (ShellHarness, std::path::PathBuf) {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.driver_msg("add:extrude");
+    shell.driver_msg("value:44");
+    shell.msg("save");
+    let project = shell.projects_dir().join("New project");
+    assert_eq!(kept_depths(&project), ["44"]);
+    (shell, project)
+}
+
+/// The Depth of each draft kept in the project folder `project`.
+#[cfg(unix)]
+fn kept_depths(project: &std::path::Path) -> Vec<&'static str> {
+    let Ok(bytes) = std::fs::read(storage::layout::recovery_path(project)) else {
+        return Vec::new();
+    };
+    let body = project::format::decode(&bytes).expect("a recovery file");
+    let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
+    let drafts = body["drafts"].as_array().expect("the drafts");
+    let depth = |draft: &serde_json::Value| {
+        let open = draft["draft"]["draft"]["step"].to_string();
+        ["44", "55"]
+            .into_iter()
+            .find(|depth| open.contains(&format!("{depth}.0")))
+    };
+    drafts.iter().filter_map(depth).collect()
+}
+
+#[test]
+#[cfg(unix)]
+fn closing_a_read_only_project_with_only_a_draft_keeps_it_in_a_copy() {
+    let (mut shell, project) = with_an_open_draft();
+    let saved = log(&project);
+    let read_only = ReadOnly::new(&project);
+    shell.driver_msg("value:55");
+    shell.msg("save");
+    let banner = shell.file_banner().expect("the failed save shows");
+    assert!(
+        banner.contains("Closing CADara now tries to keep your changes as a copy"),
+        "{banner}"
+    );
+    assert!(shell.close_window(), "the draft is in a copy");
+    drop(read_only);
+    let copies = folders(&shell, "New project (");
+    assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
+    assert_eq!(kept_depths(&copies[0]), ["55"]);
+    assert_eq!(log(&project), saved);
+    assert_eq!(kept_depths(&project), ["44"], "the original stays");
+}
+
+#[test]
+#[cfg(unix)]
+fn closing_after_another_app_took_the_project_away_keeps_its_open_draft() {
+    for changed in [true, false] {
+        let (mut shell, project) = with_an_open_draft();
+        std::fs::rename(&project, project.with_file_name("Moved")).expect("the folder is ours");
+        if changed {
+            shell.driver_msg("value:55");
+        }
+        shell.msg("save");
+        let banner = shell.file_banner().expect("the failed save shows");
+        assert!(
+            banner.contains("closing CADara tries to keep them as a new project"),
+            "{banner}"
+        );
+        assert!(shell.close_window(), "the draft is in a copy");
+        let copies = folders(&shell, "New project (");
+        assert_eq!(copies.len(), 1, "one copy: {copies:?}");
+        let depth = if changed { "55" } else { "44" };
+        assert_eq!(kept_depths(&copies[0]), [depth]);
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn the_first_close_with_nowhere_to_keep_a_draft_says_so() {
+    let (mut shell, project) = with_an_open_draft();
+    let root = shell.projects_dir().to_path_buf();
+    let _read_only = [ReadOnly::new(&project), ReadOnly::new(&root)];
+    shell.driver_msg("value:55");
+    assert!(!shell.close_window(), "the draft is nowhere on disk");
+    let banner = shell.file_banner().expect("the failure shows");
+    assert!(banner.contains("copy failed too"), "{banner}");
+    assert!(shell.close_window(), "closing again closes anyway");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_draft_the_recovery_file_holds_or_that_was_cancelled_leaves_no_copy() {
+    for cancelled in [true, false] {
+        let (mut shell, project) = with_an_open_draft();
+        let _read_only = ReadOnly::new(&project);
+        if cancelled {
+            shell.driver_msg("value:55");
+            shell.msg("save");
+            shell.driver_msg("cancel");
+        }
+        while !shell.close_window() {
+            let banner = shell.file_banner().expect("the failure shows");
+            assert!(!banner.contains("keep"), "{banner}");
+        }
+        assert_eq!(
+            folders(&shell, "New project"),
+            std::slice::from_ref(&project)
+        );
+    }
+}
+
 /// The older window with a change of its own and a log in the project folder that a newer window
 /// saved, which the older one can not join.
 #[cfg(unix)]

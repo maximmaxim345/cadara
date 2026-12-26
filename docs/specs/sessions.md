@@ -57,7 +57,8 @@ word.
   can keep a copy after the session ends. People in the session see your
   name and the drafts you have open."
 - It has a `Your display name` field, which guests see in every message
-  about the host (open point 5).
+  about the host (open point 5). The settings of the app show the same name
+  (`settings.md`).
 - `Start session` starts it. The box then shows the session code, large, with
   `Copy code`, and "You approve each person before sharing starts." It says
   when the signaling service can't be reached or none is set, and when the
@@ -247,12 +248,18 @@ connected, with `Disconnect` and `Connect`.
   access.", in a document as on the page of the project (`+ New document`,
   `+ New folder`, `Import STEP…` and the entries of its menus). A dialog that
   was open when the role was lowered keeps its changes, which `Accept` can't
-  store, and `Cancel` closes it. A viewer can still orbit, cut and hide parts for themselves:
-  their camera, sections and hidden parts (`saved-format.md` section 6)
-  stay on their device. They are no entries of the project's log, not in
-  the viewer's copy either, so nothing the viewer writes later can name
-  one the host never got. They come back after a restart
-  (`saved-format.md` section 14.16).
+  store, and `Cancel` closes it, also that of a text or a drawing in a sketch
+  and that of a comment being edited or deleted.
+- A viewer can open the flat pattern of a part and export it
+  (`flat-pattern.md` section 3), slide and play an exploded view
+  (`assembly.md` section 12), and open the comments of a document from the
+  page of the project (`comments.md` section 5.7).
+- A viewer can still orbit, cut and hide parts for themselves: their
+  camera, sections and hidden parts (`saved-format.md` section 6) stay on
+  their device. They are no entries of the project's log, not in the
+  viewer's copy either, so nothing the viewer writes later can name one the
+  host never got. They come back after a restart (`saved-format.md` section
+  14.16).
 - A viewer raised to an editor writes in a new session from then on. Only
   what they write in it can be shared, and it names only entries of the
   shared project. Their view doesn't change: what they turned, cut and hid
@@ -646,8 +653,8 @@ plan step 32) needs.
    since their CADara is newer than yours. Update CADara to let them in.".
    Alternative: only the guest is told.
 9. The relay setting. Blocks step 32. Proposal: `Connection settings…` in
-   the Join and Invite boxes. Alternative: a settings page, which the app
-   doesn't have yet.
+   the Join and Invite boxes, and in the settings of the app (`settings.md`).
+   Alternative: only there.
 10. `Replace code` beside `End session`. Blocks step 32. Proposal: both.
     Alternative: only `End session`, with a new session for a new code.
 11. An editor's waiting changes after `End session`. Proposal: they become

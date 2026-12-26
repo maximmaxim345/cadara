@@ -91,7 +91,7 @@ impl App {
         if let Some(open) = self.left_at(lesson).map(|(open, _)| open.clone()) {
             let path = storage::layout::projects_root().join(&open.path);
             self.open_data(&path, open.document, open.data);
-            self.restore_leaf(lesson, &path);
+            self.restore_parts(lesson, &path);
             self.update_lesson(&LessonMessage::Show);
             return;
         }
@@ -109,10 +109,10 @@ impl App {
         // The texts of the lessons say their sizes in millimeters.
         let length = LengthUnit::Millimeter;
         let mut created = None;
-        // One change, so one Undo takes both documents back.
+        // One change, so one Undo takes all documents back.
         let added = self.edit_project(&path, None, |view, cb| {
-            if let Some(part) = &said.part {
-                super::leaf::add(view, cb, part)?;
+            for (part, name) in &said.parts {
+                super::parts::add(view, cb, *part, name)?;
             }
             created = Some(add_document(view, cb, &folder, lesson.kind, length, name)?);
             Ok::<(), project::PathCreationError>(())
@@ -126,19 +126,22 @@ impl App {
         }
     }
 
-    /// Makes the part `lesson` places again when the open project at `path` lost it.
-    fn restore_leaf(&mut self, lesson: &Lesson, path: &Path) {
-        let part = texts().lessons.get(lesson.id);
-        let Some(part) = part.and_then(|said| said.part.as_deref()) else {
+    /// Makes the parts `lesson` places again which the open project at `path` lost.
+    fn restore_parts(&mut self, lesson: &Lesson, path: &Path) {
+        let Some(said) = texts().lessons.get(lesson.id) else {
             return;
         };
-        let lost = self
-            .project_view_of(path)
-            .is_some_and(|view| view.documents().all(|document| document.name() != part));
+        let lost = self.project_view_of(path).is_some_and(|view| {
+            let there = |name: &String| view.documents().any(|document| document.name() == *name);
+            !said.parts.values().all(there)
+        });
         if !lost {
             return;
         }
-        let added = self.edit_project(path, None, |view, cb| super::leaf::add(view, cb, part));
+        let added = self.edit_project(path, None, |view, cb| {
+            let mut parts = said.parts.iter();
+            parts.try_for_each(|(part, name)| super::parts::add(view, cb, *part, name))
+        });
         if let Err(e) = added {
             self.report_file_error(format!("Creating the document failed. {e}"));
         }

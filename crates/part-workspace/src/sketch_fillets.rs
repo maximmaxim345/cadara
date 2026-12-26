@@ -294,15 +294,16 @@ impl PartWorkspace {
             } else {
                 &["bevel"]
             })
-            .tip(Some(if other_dialog {
-                OPEN_STEP_TIP
-            } else if fixed {
-                "A stored fillet or chamfer keeps its kind."
-            } else if is_fillet(shape) {
-                "Round sketch corners"
+            .help(Some(if is_fillet(shape) {
+                crate::sketch_help::FILLET
             } else {
-                "Cut sketch corners"
+                crate::sketch_help::CHAMFER
             }))
+            .tip(if other_dialog {
+                Some(OPEN_STEP_TIP)
+            } else {
+                fixed.then_some("A stored fillet or chamfer keeps its kind.")
+            })
         })
         .collect()
     }
@@ -928,8 +929,8 @@ impl PartWorkspace {
                 "Type",
                 row![
                     segment("Equal", ChamferKind::Equal),
-                    segment("Two", ChamferKind::TwoDistances),
-                    segment("Angle", ChamferKind::DistanceAngle),
+                    segment("Two sizes", ChamferKind::TwoDistances),
+                    segment("Size + angle", ChamferKind::DistanceAngle),
                 ],
             ));
         }
@@ -952,15 +953,13 @@ impl PartWorkspace {
             many => Some(format!("{} corners", many.len())),
         };
         body = body.push(
-            icara::selection_field("Corners", summary, "nothing picked")
+            icara::selection_field("Corners", summary, "Pick corners")
                 .active(self.fillet_picking)
                 .on_activate(message(FilletMessage::Activate))
                 .on_clear(message(FilletMessage::Clear)),
         );
         let body = body.push(self.fillet_numbers(cx, edit));
         let body = column![
-            iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
-                .padding(iced::Padding::default().bottom(8)),
             Self::step(cx, step).map(|step| self.step_status(cx, &step)),
             body
         ];
@@ -986,7 +985,8 @@ impl PartWorkspace {
         );
         Some(
             icara::Dialog::new(fillet_name(&named, edit.id, edit.dialog.shape), body)
-                .hint(hints)
+                .hint(Some(self.prompt_above_footer(prompt, hints)))
+                .hold(&edit.id)
                 .actions(
                     ("Cancel", Some(message(FilletMessage::Cancel))),
                     (

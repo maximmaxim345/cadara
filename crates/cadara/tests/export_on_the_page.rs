@@ -45,6 +45,14 @@ fn settle(shell: &mut ShellHarness) {
     }
 }
 
+/// Whether the suggestion bar is on screen. On a phone its line goes on with what to do next.
+fn shows_the_bar(shell: &ShellHarness) -> bool {
+    shell
+        .texts()
+        .iter()
+        .any(|text| text.starts_with("Nothing selected"))
+}
+
 /// The part of the window the plate of the Part, which the Assembly holds grounded, is drawn in.
 fn plate(shell: &ShellHarness, window: Size) -> Rectangle {
     let view = shell.project_view().expect("a tab is on screen");
@@ -83,14 +91,14 @@ fn export_takes_the_place_of_the_suggestion_bar() {
     for window in [LANDSCAPE, PORTRAIT, TABLET] {
         for doc in [PART, ASSEMBLY] {
             let mut shell = shell(window, doc);
-            assert!(shell.shows_text("Nothing selected"), "{window:?} {doc}");
+            assert!(shows_the_bar(&shell), "{window:?} {doc}");
             shell.workspace_msg("export");
             settle(&mut shell);
             assert!(shell.shows_text("Format"));
-            assert!(!shell.shows_text("Nothing selected"), "{window:?} {doc}");
+            assert!(!shows_the_bar(&shell), "{window:?} {doc}");
             shell.click_text("Cancel");
             settle(&mut shell);
-            assert!(shell.shows_text("Nothing selected"), "{window:?} {doc}");
+            assert!(shows_the_bar(&shell), "{window:?} {doc}");
         }
     }
 }

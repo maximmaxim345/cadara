@@ -470,6 +470,7 @@ fn patterned_and_mirrored_pockets_turn_with_the_body() {
             },
             count: 2,
             spacing: 14.0,
+            second: None,
         };
         [mirror, row]
     };

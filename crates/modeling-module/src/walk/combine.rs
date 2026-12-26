@@ -204,7 +204,7 @@ impl WalkState<'_> {
         let message = if stepped_aside {
             Some("The bodies touch only along a line, so they aren't joined there. Move one into the other.")
         } else if apart {
-            Some("A tool doesn't touch the target, so it stays a separate part.")
+            Some("One of the other bodies doesn't touch the body to keep, so it stays a separate part.")
         } else if added <= tools_volume * 1e-6 {
             Some("This adds nothing.")
         } else {

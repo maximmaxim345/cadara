@@ -679,7 +679,7 @@ impl HoleChange {
             Self::SetKind(_) => "Set hole kind",
             Self::SetExtent(_) => "Set extent",
             Self::SetPoints(_) | Self::SetCylinder(_) => "Place hole",
-            Self::SetReferences(_) => "Set references",
+            Self::SetReferences(_) => "Set from edges",
             Self::SetDrill(_) => "Set drill",
             Self::SetSize(_) => "Set size",
             Self::SetThread(_) => "Set thread",

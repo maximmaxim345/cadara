@@ -434,7 +434,7 @@ fn an_extrude_whose_sketch_is_gone_still_says_so() {
     add(&mut pd, 2, ModelingOperation::Extrude(extrude));
     assert_eq!(
         only_error(&pd.build()),
-        "The sketch of this extrude was deleted. Pick other regions."
+        "The sketch of this extrude was deleted. Pick other profiles."
     );
 }
 

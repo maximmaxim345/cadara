@@ -6,6 +6,8 @@ use iced::widget::canvas::{self, path::Arc, Frame, Geometry, LineDash, Path, Str
 use iced::{mouse, Color, Point, Radians, Rectangle, Renderer, Size, Theme, Vector};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
+use crate::tool_help::{BOX_SELECT, SELECT};
+
 /// Half the side of the dashed square a hold shows.
 const HOLD_SQUARE_PX: f32 = 8.0;
 /// Radius of the ring that fills during a hold.
@@ -199,12 +201,15 @@ pub fn select_tool<M: Clone>(
     Tool::new(icara::Icon::Select, "Select", false, on_press.clone())
         .pressed(idle)
         .key("Esc")
+        .help(Some(SELECT))
         .variants(vec![
             icara::menu_item("Select", on_press)
                 .icon(icara::Icon::Select)
+                .help(Some(SELECT))
                 .checked(!boxing),
             icara::menu_item("Box select", box_select)
                 .icon(icara::Icon::BoxSelect)
+                .help(Some(BOX_SELECT))
                 .checked(boxing),
         ])
 }

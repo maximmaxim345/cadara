@@ -1098,7 +1098,7 @@ fn a_selected_plane_hides_only_what_the_bar_offers_without_it() {
     assert_eq!(player.shell.deselected_actions(), [""; 0]);
     let crossing = player.shell.world_point([0.0; 3]);
     player.press(crossing + iced::Vector::new(0.0, 25.0));
-    assert_eq!(player.shell.deselected_actions(), ["Sketch"]);
+    assert_eq!(player.shell.deselected_actions(), ["Sketch", "How do I..."]);
 }
 
 /// The part of the lesson's plate, `width` by `height` mm around the origin, is clear of the card.

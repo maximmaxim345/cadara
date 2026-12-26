@@ -483,19 +483,33 @@ impl App {
         })
     }
 
-    /// The person this device is in a session, called `name` from now on.
-    fn person(&mut self, name: Name) -> Result<Person, String> {
+    /// Calls the user `name` from now on, in the changes they write and the sessions they host too.
+    pub(crate) fn call_user(
+        &mut self,
+        name: &Name,
+    ) -> Result<(), workspace_kit::ui::install_user::InstallUserError> {
         let root = storage::layout::projects_root();
         let renamed = self.user.user().name.as_deref() != Some(name.as_str());
-        if let Err(e) = self.user.set_name(&root, name.as_str().to_owned()) {
+        let stored = self.user.set_name(&root, name.as_str().to_owned());
+        if renamed && self.user.stored() {
+            self.write_as_user();
+        }
+        if renamed {
+            for host in self.sessions.hosts.values_mut() {
+                host.rename(name.clone());
+            }
+        }
+        stored
+    }
+
+    /// The person this device is in a session, called `name` from now on.
+    fn person(&mut self, name: Name) -> Result<Person, String> {
+        if let Err(e) = self.call_user(&name) {
             log::error!("storing the name of the user failed: {e}");
         }
         // The next start would be somebody else, who can't come back.
         if !self.user.stored() {
             return Err("A session needs to know you again later, but the user of this install could not be stored.".into());
-        }
-        if renamed {
-            self.write_as_user();
         }
         Ok(Person {
             user: self.user.user().id.uuid(),

@@ -127,7 +127,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchHover<'_, Me
             _ => None,
         };
         // Hints read the device when the view is built, so a new one rebuilds it.
-        if let Some(kind) = kind.filter(|kind| *kind != crate::pointer::last_kind()) {
+        if let Some(kind) = kind.filter(|kind| Some(*kind) != crate::pointer::noted_kind()) {
             crate::pointer::note_kind(kind);
             shell.invalidate_widgets();
         }

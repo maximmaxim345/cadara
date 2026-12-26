@@ -222,6 +222,7 @@ impl AssemblyWorkspace {
 
     /// Types `text` into the field of parameter `id`, setting the override when it reads as one.
     pub(crate) fn type_override(&mut self, cx: &mut Cx<'_>, id: Uuid, text: String) {
+        let text = workspace_kit::ui::numbers::formula_text(text);
         let Some(instance) = Self::draft_instance(&cx.read()).cloned() else {
             return;
         };
@@ -285,7 +286,8 @@ impl AssemblyWorkspace {
         let own_reads = part.parameter_reads(&outer, None).shown_in(units);
         let overridden = part.overridden(&instance.overrides);
         let reads = overridden.parameter_reads(&outer, None).shown_in(units);
-        let mut fields = column![text("Parameters").size(icara::theme::TEXT_SMALL)].spacing(4);
+        let mut fields =
+            column![text("Sizes of this copy only").size(icara::theme::TEXT_SMALL)].spacing(4);
         for parameter in part.parameters().iter() {
             let id = parameter.id;
             let stored = instance.overrides.get(&id);
@@ -342,7 +344,7 @@ impl AssemblyWorkspace {
                 .on_focus(Message::Draft(DraftMessage::OverrideFocused(id)))
                 .on_blur(Message::Draft(DraftMessage::OverrideBlurred(id)))
                 .on_submit(Message::Draft(DraftMessage::SubmitOverride(id)))
-                .ready(self.focused_override.is_none() && self.override_target == Some(id))
+                .ready(self.focused_override.is_none() && self.override_target(cx) == Some(id))
                 .error(error)
                 .note(note);
             let reset = is_set.then(|| {

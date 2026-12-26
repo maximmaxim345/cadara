@@ -277,6 +277,7 @@ fn a_pattern_of_a_feature_reaching_two_overlapping_bodies_copies_what_it_changed
         direction: Axis::world(WorldAxis::X),
         count: 2,
         spacing: 0.6,
+        second: None,
     };
     for (tool, mode, pattern, expected) in [
         (

@@ -228,7 +228,7 @@ impl LoftChange {
             | Self::SetPoints(_)
             | Self::SetFollowsTurns(_)
             | Self::SetMakesPlanes(_) => "Set sections",
-            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
+            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set operation",
             Self::SetCenterline(_) => "Set centerline",
             Self::SetStart(_) => "Set start",
             Self::SetEnd(_) => "Set end",

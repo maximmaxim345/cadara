@@ -220,6 +220,9 @@ pub struct LibraryState {
     pub new_document_length: modeling_module::expression::LengthUnit,
     #[serde(default)]
     pub print: PrintSettings,
+    /// The format the last export was given, which the next Export dialog opens on.
+    #[serde(default)]
+    pub export_format: crate::export::Format,
     #[serde(default)]
     pub lessons: LessonsState,
     /// Fields this build does not know, kept so a newer build finds them again.
@@ -405,6 +408,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
         scroll_input: field(&mut fields, "scroll_input", &mut lossy),
         touch_density: field(&mut fields, "touch_density", &mut lossy),
         print: field(&mut fields, "print", &mut lossy),
+        export_format: field(&mut fields, "export_format", &mut lossy),
         new_document_length: field(&mut fields, "new_document_length", &mut lossy),
         lessons: field(&mut fields, "lessons", &mut lossy),
         unknown: fields,
@@ -730,6 +734,16 @@ pub fn set_new_document_length(
 ) -> Result<(), SaveStateError> {
     change_state(root, |state| {
         state.new_document_length = length;
+    })
+}
+
+/// Remembers the format of an export.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_export_format(root: &Path, format: crate::export::Format) -> Result<(), SaveStateError> {
+    change_state(root, |state| {
+        state.export_format = format;
     })
 }
 

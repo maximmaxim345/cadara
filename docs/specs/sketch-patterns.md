@@ -287,13 +287,13 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 
 ```
 ┌ Linear pattern 1 ────────────────┐   ┌ Circular pattern 1 ──────────────┐
-│ Pick the curves to copy.         │   │ Type  [Mirror|Linear|Circular]   │
-│ Type  [Mirror|Linear|Circular]   │   │ Curves    [ 4 selected       ✕ ] │
-│ Curves    [ nothing picked     ] │   │ Center    [ Origin           ✕ ] │
-│ Direction [ X axis           ✕ ] │   │ Count     [ 6                  ] │
-│ Count     [ 3                  ] │   │ Angle     [ 360 °              ] │
-│ Spacing   [ 10 mm       ] [Flip] │   │ Spread    [Total|Step]           │
-│ Second direction [ none        ] │   ├────────────────┬─────────────────┤
+│ Type  [Mirror|Linear|Circular]   │   │ Type  [Mirror|Linear|Circular]   │
+│ Curves    [ Pick curves        ] │   │ Curves    [ 4 selected       ✕ ] │
+│ Direction [ X axis           ✕ ] │   │ Center    [ Origin           ✕ ] │
+│ Count     [ 3                  ] │   │ Count     [ 6                  ] │
+│ Spacing   [ 10 mm       ] [Flip] │   │ Angle     [ 360 °       ] [Flip] │
+│ Second direction [ none        ] │   │ Angle is  [In total|Per copy]    │
+│ Pick the curves to copy.         │   ├────────────────┬─────────────────┤
 ├────────────────┬─────────────────┤   │    Cancel      │     Accept      │
 │    Cancel      │     Accept      │   └────────────────┴─────────────────┘
 └────────────────┴─────────────────┘
@@ -319,9 +319,11 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Fields: `Curves` (sources), then per type `Mirror line`; `Direction`
   (default X axis), `Count` (3), `Spacing` (10 mm) with `Flip`, and an
   optional `Second direction` that adds `Count 2` and `Spacing 2` once picked;
-  `Center` (default Origin), `Count` (6), `Angle` (360°) and `Spread`. Number
+  `Center` (default Origin), `Count` (6), `Angle` (360°) and `Angle is`,
+  which says whether that angle is `In total` (`AngleSpread::Total`) or
+  `Per copy` (`Step`). Number
   fields take expressions and parameters like every other field.
-- The prompt asks for the active field only while it is empty: a filled
+- The prompt stands above the footer, as in a step dialog, and asks for the active field only while it is empty: a filled
   one leaves it to what the pattern still needs, or to setting the values
   and pressing Accept.
 - Picking follows the selection field rules: clicks go to the active field.
@@ -459,8 +461,8 @@ handle colors of step drafts.
   second direction has its own `Spacing 2` arrow and `Count 2` knob, placed
   from the source along that direction.
 - Circular: an `Angle` knob on the circle through the anchor about the
-  center, with a thin arc from the anchor to it. With Spread Total it sits at
-  the end of the angle, with Step on the first copy. A `Count` knob with a
+  center, with a thin arc from the anchor to it. With In total it sits at
+  the end of the angle, with Per copy on the first copy. A `Count` knob with a
   short arrow along the turn sits half a step past the last copy. No handles
   while every source point lies on the center.
 - Dragging follows the drag handle rules of step drafts: the arrow drags the

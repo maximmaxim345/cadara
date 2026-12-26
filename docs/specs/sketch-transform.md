@@ -13,7 +13,7 @@ patterns (sketch-patterns.md) and the handles of a placement (ux-core.md).
    place of the Sketch dialog and ends the active drawing tool. The gallery
    also finds it as transform, translate, rotate, scale, resize, copy and
    duplicate. While a pattern, offset, polygon or fillet dialog is open it is
-   greyed with "Finish the open dialog first.", and while the move dialog is
+   greyed with "Press Accept or Cancel in the open dialog first", and while the move dialog is
    open so are Mirror, Linear, Circular, Offset, Fillet and Chamfer.
 2. What was selected fills `Curves and points`. The field picks: a click
    adds a curve or point, a second click takes it out, a box only adds.

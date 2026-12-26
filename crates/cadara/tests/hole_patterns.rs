@@ -1,7 +1,7 @@
 //! Filling the holes of a plate with bolts in the Assembly workspace, driven without a window.
 #![cfg(debug_driver)]
 
-use assembly_module::assembly::Assembly;
+use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::pattern::InstancePatternKind;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{Kinds, WorkspaceHarness};
@@ -144,7 +144,7 @@ fn the_dialog_opens_on_the_holes_and_counts_them() {
     let field = &dumped(&harness, "pattern field")[0];
     assert!(field.ends_with(" None"), "{field}");
     assert!(harness.ui_text("4 holes, 3 copies").is_some());
-    assert!(harness.ui_text("Rigid 1, on Plate").is_some());
+    assert!(harness.ui_text("Holes in: Plate").is_some());
     harness.msg("accept");
     assert_eq!(dumped(&harness, "copy").len(), 3);
 
@@ -256,7 +256,7 @@ fn a_deleted_joint_fails_the_pattern_until_another_one_is_picked() {
     assert!(dumped(&harness, "copy").is_empty());
     let pattern = dumped(&harness, "pattern")[0].clone();
     assert!(
-        pattern.contains("The joint this pattern follows is gone"),
+        pattern.contains("The joint that held the copied part in this hole is gone"),
         "{pattern}"
     );
 
@@ -317,4 +317,55 @@ fn parts_taken_out_with_the_joint_between_them_are_free() {
     let notices = harness.take_notices();
     let free = "2 parts of their own now. No joint holds them to other parts.";
     assert!(notices.iter().any(|n| n.contains(free)), "{notices:?}");
+}
+
+/// A bolt through the lined up holes of two plates, one on the other.
+#[test]
+fn a_bolt_through_two_plates_asks_whose_holes_to_fill() {
+    let mut harness = joined();
+    harness.msg("insertsrc:2");
+    harness.msg("value:x=100");
+    harness.msg("value:y=0");
+    harness.msg("accept");
+    // A second joint of the bolt, its other end in the same hole of the second plate.
+    let bolt = assembly(&harness).instances()[1].id;
+    let mut joint = assembly(&harness).joints()[0].clone();
+    let plate = assembly(&harness).instances()[2].id;
+    joint.id = Uuid::from_u128(2);
+    for snap in [&mut joint.first, &mut joint.second].into_iter().flatten() {
+        if snap.instance != bolt {
+            snap.instance = plate;
+        }
+    }
+    harness.change_assembly(AssemblyTransaction::AddJoint(joint));
+
+    harness.select_parts(&[bolt]);
+    harness.msg("pattern");
+    assert!(harness.ui_text("Holes in").is_some());
+    assert!(harness.ui_text("Holes in: Plate").is_none());
+    let second = harness.ui_text("Plate 2").expect("a button per part");
+    harness.ui_click(second.center());
+    harness.msg("accept");
+    let joints = assembly(&harness).joints().to_vec();
+    assert_eq!(
+        assembly(&harness).patterns()[0].kind,
+        InstancePatternKind::Holes {
+            joint: Some(joints[1].id)
+        }
+    );
+    assert_eq!(dumped(&harness, "copy").len(), 3);
+}
+
+/// Two bolts in holes of one pattern fill the same holes, so there is nothing to choose.
+#[test]
+fn two_bolts_in_holes_of_one_part_ask_nothing() {
+    let mut harness = unjoined(2);
+    join(&mut harness, 60.0, 0);
+    join(&mut harness, 80.0, 2);
+    let instances = assembly(&harness).instances().to_vec();
+    let bolts: Vec<Uuid> = instances[1..].iter().map(|bolt| bolt.id).collect();
+    harness.select_parts(&bolts);
+    harness.msg("pattern");
+    assert!(harness.ui_text("Holes in: Plate").is_some());
+    assert!(harness.ui_text("Holes in").is_none());
 }

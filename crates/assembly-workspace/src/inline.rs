@@ -8,7 +8,7 @@ use std::sync::Arc;
 use workspace::{Read, Request};
 
 impl AssemblyWorkspace {
-    /// Makes a new part placed beside the parts already placed and opens it in its own tab.
+    /// Makes a new part placed beside the parts already placed and edits it in place there.
     pub(crate) fn new_part(&mut self, cx: &mut Cx<'_>) {
         if Self::draft(&cx.read()).is_some() {
             return;
@@ -26,11 +26,13 @@ impl AssemblyWorkspace {
         let mut cb = ChangeBuilder::from(view.as_ref());
         match assembly_module::new_inline_part(&view, &mut cb, cx.data, placement) {
             Ok(part) => {
-                if cx.commit(cb) {
-                    cx.request(Request::OpenTab {
-                        document: cx.document,
-                        data: part,
-                    });
+                if !cx.commit(cb) {
+                    return;
+                }
+                let read = cx.read();
+                let mut instances = Self::assembly(&read).instances().iter();
+                if let Some(instance) = instances.find(|i| i.source == part).map(|i| i.id) {
+                    cx.request(Request::EditInPlace { instance });
                 }
             }
             Err(e) => cx.request(Request::FileError(format!("Making the part failed. {e}"))),

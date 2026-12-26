@@ -204,7 +204,7 @@ impl PartWorkspace {
         {
             return None;
         }
-        let numbers = Number::of(operation);
+        let numbers = self.shown_numbers(cx, &Self::draft(cx)?.item);
         self.number_target
             .filter(|n| numbers.contains(n))
             .or_else(|| numbers.first().copied())
@@ -277,7 +277,7 @@ impl PartWorkspace {
         edit.filter(|edit| edit.number == number)?.held
     }
 
-    /// A digit, `.` or `-` typed outside text fields: replaces the number that takes typing with `text`,
+    /// A character typed outside text fields: replaces the number that takes typing with `text`,
     /// or adds it to the number already typed into, and opens it for more.
     pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: &str) -> iced::Task<Message> {
         let dragging = cx
@@ -376,7 +376,11 @@ impl PartWorkspace {
         let Some(edit) = self.number_edit.take() else {
             return false;
         };
-        self.typed_fit_pending |= self.numbers.get(&edit.number) != Some(&edit.original);
+        let changed = self.numbers.get(&edit.number) != Some(&edit.original);
+        self.typed_fit_pending |= changed;
+        if changed && edit.number == Number::Diameter {
+            self.drop_misfit_thread(cx);
+        }
         self.apply_typed_numbers(cx);
         self.show_turned_number(&cx.read(), edit.number);
         true
@@ -539,8 +543,8 @@ impl PartWorkspace {
                 self.transform_target = at.map(|at| values[next(at, values.len())]);
             }
             Some(Field::Step(number)) => {
-                let numbers =
-                    Self::draft(&cx.read()).map_or_default(|d| Number::of(&d.item.operation));
+                let numbers = Self::draft(&cx.read())
+                    .map_or_default(|draft| self.shown_numbers(&cx.read(), &draft.item));
                 if let Some(at) = numbers.iter().position(|n| *n == number) {
                     self.target_number(cx, numbers[next(at, numbers.len())]);
                 }

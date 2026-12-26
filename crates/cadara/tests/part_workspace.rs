@@ -1194,11 +1194,11 @@ fn a_flat_face_offers_to_fillet_its_edges_until_they_are_round() {
     let bar = dump_line(&part, "debug dump suggestions:");
     assert!(
         bar.contains(
-            r#"["Extrude", "Sketch on face", "Shell, face open", "Comment", "Delete face", "Measure", "Fillet edges", "Export DXF"]"#
+            r#"["Extrude", "Sketch on face", "Shell, face open", "Hole", "Delete face", "Measure", "Comment", "Fillet edges", "Offset face", "Move face", "Export DXF"]"#
         ),
         "{bar}"
     );
-    part.msg("suggest:7");
+    part.msg("suggest:8");
     let ModelingOperation::Fillet(fillet) = drafted_operation(&part) else {
         panic!("a Fillet dialog");
     };
@@ -1219,7 +1219,11 @@ fn a_flat_face_offers_to_fillet_its_edges_until_they_are_round() {
 #[test]
 fn the_suggestion_bar_offers_finish_and_extrude_while_the_sketch_encloses_a_region() {
     let offers = |part: &WorkspaceHarness| {
-        dump_line(part, "debug dump suggestions:").contains("Finish and extrude")
+        let bar = dump_line(part, "debug dump suggestions:");
+        let (tiles, greyed) = bar
+            .split_once(" greyed=")
+            .expect("it lists the greyed tiles");
+        tiles.contains("Finish and extrude") && !greyed.contains("Finish and extrude")
     };
     let mut part = WorkspaceHarness::part();
     part.msg("add:sketch");
@@ -1246,7 +1250,7 @@ fn finish_and_extrude_says_when_the_region_it_showed_for_is_gone() {
     part.stall_meshes();
     part.click_sketch(20.0, 0.0);
     part.msg("suggest:3");
-    part.msg("suggest:2");
+    part.msg("suggest:1");
 
     assert_eq!(
         part.notice().as_deref(),
@@ -1911,7 +1915,7 @@ fn a_shell_without_a_face_waits_for_one() {
     part.msg("add:shell");
     assert_eq!(
         accept_waits_for(&part).as_deref(),
-        Some("Pick the faces to remove.")
+        Some("Pick the faces to leave open.")
     );
     part.msg("accept");
     assert!(
@@ -1925,7 +1929,7 @@ fn a_shell_without_a_face_waits_for_one() {
     part.msg("clear:faces");
     assert_eq!(
         accept_waits_for(&part).as_deref(),
-        Some("Pick the faces to remove."),
+        Some("Pick the faces to leave open."),
         "a cleared field waits again"
     );
 }
@@ -1965,7 +1969,7 @@ fn no_dialog_accepts_an_empty_field_it_needs() {
             let needs = fields.split(' ').any(|field| {
                 field
                     .strip_suffix("=None")
-                    .is_some_and(|name| !["References", "Centerline"].contains(&name))
+                    .is_some_and(|name| !["From edges", "Centerline"].contains(&name))
             });
             assert_eq!(
                 needs,
@@ -3606,6 +3610,9 @@ fn an_image_drag_leaves_a_number_alone_whose_parameter_changed_since() {
     part.msg("addparam:side=12");
     part.msg("addparam:tilt=10");
     part.msg(&format!("image:{}", picture.display()));
+    // A thread reads the file, and the dialog opens once it did.
+    workspace_kit::background::finish();
+    part.settle();
     std::fs::remove_file(&picture).expect("it was written");
     part.msg("plane:xy");
     part.msg("value:x=side");

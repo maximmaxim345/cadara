@@ -123,8 +123,8 @@ Shift.
 
 Touchpads send pixel scroll deltas, wheels send line deltas. That is a
 heuristic: some mice send pixel deltas (high resolution wheels on macOS,
-every wheel in some browsers). A setting `Scroll input: Automatic, Mouse
-wheel, Touchpad` overrides it. Automatic reads pixel deltas as a wheel
+every wheel in some browsers). `Scroll input: Automatic, Mouse wheel,
+Touchpad` in the settings of the app (`settings.md`) overrides it. Automatic reads pixel deltas as a wheel
 and switches to Touchpad on the first one without modifiers that moves
 along both axes at once, which a shifted or tilted wheel never sends.
 
@@ -391,15 +391,20 @@ suggestion bar can never disagree with the toolbar.
 - That number shows it: its value box is outlined in the accent color, or
   its dialog field when no box shows for it (no handle on screen yet, like
   before a profile is picked, or a number without a handle).
-- A digit, `.` or `-` typed while no text field has the focus
-  (`keys::shortcut`) replaces the
+- A digit, `.`, `-`, a letter, `_`, `(` or `=` typed while no text field has
+  the focus (`keys::shortcut`) replaces the
   number with what was typed and keeps typing in the box, or in the dialog
-  field when no box shows for it. Keys that follow add to it, also before
+  field when no box shows for it. So `width-40` is that formula and never
+  `-40`. This holds for every letter, also those that are shortcuts without a
+  dialog, like S, H and U, and for F, which frames the view only while no
+  number takes letters. A `=` in front, as a spreadsheet wants it, is left
+  out of the kept text. Keys with Cmd, Ctrl or Alt stay shortcuts, and so do
+  letters while no number has the outline, like in the Text dialog or in an
+  Image that waits for its two points. Keys that follow add to it, also before
   the field has the focus. The preview follows each key. In a step's
   numbers and a sketch pattern's numbers, text the number refuses previews
   the value it had before the typing, so `10+` or `bore/0` never previews
-  10. Letters
-  stay shortcuts. A click on the box or the field still opens it with its
+  10. A click on the box or the field still opens it with its
   text selected, for an expression.
 - Every field for a length refuses one over 1 km either way from 0 with
   "Enter a length of at most 1 km.": the numbers of steps, dimensions,
@@ -437,7 +442,7 @@ suggestion bar can never disagree with the toolbar.
   the view kept it, so a close-up on a small edge stays while its fillet
   changes.
 - While a menu, the pick list or a confirm question (the Delete parameter
-  confirm) is open, digits and Enter do nothing to the dialog behind it. The
+  confirm) is open, digits, letters and Enter do nothing to the dialog behind it. The
   open list of a Hole's or Thread's Size takes them itself (`hole.md`).
 - While the question before deleting a step, a part or a parameter shows,
   the letters of the tools, S and Space for the tool search, F2, H,
@@ -451,8 +456,8 @@ suggestion bar can never disagree with the toolbar.
   dialog never moves, and a notice past six words shows longer the more
   words it has (`history::notice_time`).
 - The sketch pattern dialog's numbers take typing the same way while no
-  field has the focus (`PartWorkspace::pattern_typing_target`): a digit
-  replaces the number and focuses its field, Esc puts it back, Tab moves
+  field has the focus (`PartWorkspace::pattern_typing_target`): a digit or a
+  letter replaces the number and focuses its field, Esc puts it back, Tab moves
   typing to the next number and Enter keeps the typed value, or with
   nothing typed accepts the pattern.
 
@@ -528,6 +533,12 @@ suggestion bar can never disagree with the toolbar.
 - A two-finger undo notice shows above it. The card of a lesson or goal makes
   room for the notices there and for a sketch's prompt on Phone
   (`lessons.md` section 4.1).
+- A step accepted although it doesn't work, new or edited, says so in a notice
+  there (`crates/part-workspace/src/failed_step.rs`), since otherwise only the
+  red mark of its row does: "Fillet 1 doesn't work yet." and its error, with
+  `Edit`, which opens the step, and `Undo`, which takes the Accept back while
+  nothing else changed since. It goes after 20 s, once a dialog opens or the
+  step works or is gone. In a narrow window its buttons stand under the text.
 - The shell's file banner (file errors, and the notices of `saved-format.md`
   sections 3 and 12) sits above it and the bottom buttons too, where the
   workspace's notices sit, below a notice that shows at the same time, and
@@ -568,25 +579,27 @@ constraints) have their own checks.
 
 | Selection | Candidates in order |
 |---|---|
-| Nothing, empty part | Sketch (opens the plane picker) |
-| Nothing, a part with bodies | Sketch |
+| Nothing, empty part | Sketch (opens the plane picker), How do I... (`goals.md`) |
+| Nothing, a part with sketches but no body | Sketch, Extrude, Revolve, How do I... |
+| Nothing, a part with bodies | Sketch, How do I..., Export, Measure |
 | An origin plane | Sketch on it, Datum |
 | A datum in the view (`picking.md`) | Sketch on it, Datum, Section at it, Measure, Hide, Edit |
 | A datum and other picks | Mirror (faces and one datum), Measure (one other pick) |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Comment, Delete face, Measure, Fillet its edges, Export DXF |
-| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Comment, Delete face, Measure, Fillet its edges, Export DXF |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Export DXF |
+| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
 | A thread (`thread.md`) | Edit thread, Measure |
 | Curved faces, or curved and flat ones | Thread (a round one), Fillet their edges, Offset face, Move face, Thicken, Delete face, Shell with these faces open, Comment (one face), Measure (up to two) |
 | One straight edge | Fillet, Chamfer, Comment, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure, Comment |
 | Several edges, or edges and faces | Fillet, Chamfer, Measure (two picks) |
-| A body (Parts row) | Move, Pattern, Flat pattern, Hide |
+| A body (Parts row) | Move, Pattern, Material and color (`materials.md`), Hide, Flat pattern |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
 | A step row | Edit, Pattern (an Extrude, Revolve, Sweep, Loft, Coil, Hole, Fillet, Chamfer or Pattern, greyed while the model has no face of it, left out for a step with a repair), Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
-| Sketch mode, nothing selected | Show free (while something is free and not shown), Finish and extrude (a closed profile no step uses, regions shown), Finish |
+| Sketch mode, an empty sketch | Line, Rect and Circle (not on Phone, whose strip has them), Finish |
+| Sketch mode, nothing selected | Finish and extrude (regions shown, greyed with its reason until something is closed, left out while a step uses the sketch), Finish, Show free (Hide free in its place while it shows, left out while nothing is free) |
 | Sketch geometry of one polygon, fillet, chamfer, pattern or offset | Edit polygon, Edit fillet, Edit chamfer, Edit pattern or Edit offset, then as below |
 | One sketch line | Dimension, Horizontal, Vertical, Construction, Delete |
 | One circle or arc | Dimension, Construction, Delete |
@@ -610,7 +623,7 @@ constraints) have their own checks.
 | Assembly, nothing selected, no parts | Insert, New part |
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
 | Assembly, its parts shown apart | Put together, then the tiles of the selection, or Insert, New part and Joint with nothing selected (`assembly.md` section 12) |
-| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Pattern (Edit pattern when one copies it, Fill holes when it fits free holes), Open, Hide or Show, Ground or Unground, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |
+| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Pattern (Edit pattern when one copies it, Fill holes when it fits free holes), Edit in place (greyed with its reason, `edit-in-place.md` section 1), Open, Hide or Show, Ground or Unground |
 | The part Insert just placed | Insert, then as One part, until something else is selected or a dialog opens |
 | Two parts | Joint (both snaps filled, not for two copies of patterns), Measure, Pattern |
 | More than two parts | Pattern |
@@ -620,6 +633,12 @@ constraints) have their own checks.
 | A part inside a placed Assembly (`assembly.md` section 16) | Open, Open the Assembly it is in, Hide or Show |
 | A joint's motion plays | Stop |
 
+- The tiles of a sketch keep their places once something is drawn, so a
+  learned place never holds another button: what can't run yet is greyed,
+  and what doesn't apply is only ever missing at the end of the row. An
+  empty sketch has tiles of its own.
+- With nothing selected in a part with a body, the label's second line says
+  `Click a face or an edge`, which is how the rest of the bar is reached.
 - Fillet its edges shows only while one of the faces has a sharp edge, so
   a face whose edges are all rounded doesn't offer it, and for flat faces
   it comes last.
@@ -634,7 +653,7 @@ constraints) have their own checks.
   takes selected parts as picks and measures their minimum distance.
 - Some candidates send picks to a field the preselection wouldn't choose on
   its own (the circular edge goes into Pattern's Axis field, not its
-  Features field). A candidate is a tool plus a preset: the pattern type
+  Steps field). A candidate is a tool plus a preset: the pattern type
   and which picks go into which field. The fit is judged with the preset,
   and such a candidate also shows when its fit is `Partial` with nothing
   dropped.
@@ -689,15 +708,25 @@ One `tool_fits` answer drives four things, so they never disagree:
   tip, so one tip shows at a time, the same text the tool gallery writes under
   it (today the press does nothing and only hover shows the tip). On touch
   a long press shows the same callout for an enabled tool.
-- The tip of Select and every other Create tool of a Part first names the
-  tool with its key, or says why it is greyed. Once the pointer rested on
-  the button for 0.8 s the tip grows: the reason, the tool's name, drawings of what it takes and
-  what it makes, and two sentences on what it does and what to pick first
-  (`Tool::help`). A press closes it until the pointer comes back.
+- The tip of every tool, in a Part, a sketch, an Assembly and a Drawing,
+  first names the tool with its key, or says why it is greyed. Once the
+  pointer rested on the button for 0.8 s the tip grows: the reason, the
+  tool's name, drawings of what it takes and what it makes, and two or
+  three short sentences on what it does and what to pick first
+  (`Tool::help`), in words that fit a mouse and a finger: pick or press, not click. A press closes it until the pointer comes back. Undo and
+  Redo only name what they change.
+- A drawing tool shows one drawing with its clicks as numbered dots, a
+  constraint the curves before and after it. Tools that make the same body
+  from a flat face each name the case only they are for: Offset face a hole
+  that grows, Move face a hole that shifts, Thicken a layer of even
+  thickness, Extrude a shape pulled straight.
+- A tool without that text fails the test
+  `every_tool_of_every_workspace_explains_itself`.
 - In the tool gallery a tile shows no name while hovered, since the tile
-  has it, and grows the same tip. A long press opens the grown tip at once,
-  in the toolbar, on the strip and in the gallery, also right after a tap
-  on a greyed tool. Once the finger lifts a greyed tool shows its reason
+  has it, and grows the same tip. In a menu of the toolbar the grown tip
+  opens beside the menu, so the entries below stay in sight. A long press
+  opens the grown tip at once, in the toolbar, on the strip, in the gallery
+  and in these menus, also right after a tap on a greyed tool. Once the finger lifts a greyed tool shows its reason
   for 3 seconds as after a tap. Without room below, a tip opens above.
 - `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
   the workspace boundary: `Panels::bar: Option<SuggestionBar<M>>`, whose
@@ -721,7 +750,7 @@ One `tool_fits` answer drives four things, so they never disagree:
   and the handles in the view. Straight ones that run along the pixels, as
   in the straight views, are sharp. The letters of its axes show whole.
 - One small button under it (`View ▾`, a toolbar group of one) opens a
-  menu of seven rows, which fits a phone held upright without scrolling:
+  menu of six rows, which fits a phone held upright without scrolling:
   - Home view, Look at sketch in its place in sketch mode
   - Fit (F)
   - Look from, a submenu of the standard views Top, Bottom, Front, Back,
@@ -732,12 +761,9 @@ One `tool_fits` answer drives four things, so they never disagree:
     [the live view](ray-traced-view.md))
   - Save view, greyed in sketch mode and left out in an inline part's tab
     ([named views](named-views.md) section 1)
-  - Mouse and touch, a submenu of settings saved for the user in the
-    library state and applied to every tab: the Scroll input choices
-    (Automatic, Mouse wheel, Touchpad, 1.3) and Touch-sized controls (6.2)
 - The menu holds what changes the picture. The directions are on the cube
-  and in Look from, the named views in the Views panel (5.1), and a setting
-  goes into the submenu Mouse and touch.
+  and in Look from, the named views in the Views panel (5.1), and the
+  settings of the app in a box of their own (`settings.md`).
 - A submenu opens to the right of its menu, to the left where the right
   has no room, and moves to stay inside the window.
 - Home view animates back to the iso view.
@@ -753,8 +779,8 @@ One `tool_fits` answer drives four things, so they never disagree:
   (100 px wide on phones) takes the face nearest to it of those the camera
   sees, so a face takes a finger over more than it draws. In sketch mode
   such a tap reaches the sketch.
-- F still fits, O still toggles the projection, a double tap on empty space
-  fits.
+- F still fits while no number takes letters (2.4.1), O still toggles the
+  projection, a double tap on empty space fits.
 
 ## 5. Screen sizes
 
@@ -780,7 +806,7 @@ What changes per class:
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | `Invalid` tools greyed, those that don't fit in a menu of their group | same, then `All tools` | same | None, `More` in the suggestion bar, a tool strip in a sketch (5.5) | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
-| History group | Undo, Redo, Export, Print | same | Undo, Redo | Undo and Redo floating at the bottom right, in History `Tools` | same |
+| History group | Undo, Redo, Export, 3D print | same | Undo, Redo | Undo and Redo floating at the bottom right, in History `Tools` | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
 | Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
@@ -790,7 +816,7 @@ Export is in the document menu (5.4) on every size and in the tool
 gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
 While the document has nothing to export (no body and no selected sketch, no
 placed part or none with a body) Export is greyed with what to do as its
-tip. Hidden parts count, since its dialog offers them (`export.md`). Print
+tip. Hidden parts count, since its dialog offers them (`export.md`). 3D print
 (`print.md`) stands beside Export in all these places and is greyed while
 there is no body. While a dialog is open in an Assembly both stay in their
 place, greyed with "Press Accept or Cancel in the open dialog first", so no
@@ -964,7 +990,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   with the selection, the tool that runs or what was used before. A test fails for a tool that is in no list. The constraints of a
   sketch leave early, as the suggestion bar offers those that fit the
   selection, and Dimension stays longest after Select.
-- The menu lists the tools in toolbar order, each with its icon and key, a
+- The menu lists the tools in toolbar order, those of a Part's Create group
+  under the headings of the gallery (below), each with its icon and key, a
   greyed one with its reason below its name. In every menu such a reason
   shows whole, on as many lines as it takes, and a press on the entry leaves
   the menu open. A tool with other kinds opens them in a submenu. A
@@ -981,8 +1008,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   reads `More` where no tool left the row.
 - `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
-  (Undo, Redo, Export, Print), so a desktop user finds Export where the toolbar
-  has it. Every tile has one size.
+  (Undo, Redo, Export, 3D print), so a desktop user finds Export where the toolbar
+  has it. `History` (`history.md`) and `App settings` (`settings.md`) end that group,
+  in the gallery and the search only. Every tile has one size. The many tools of a Part's Create group
+  stand under headings instead, which keep alike tools side by side: Shapes,
+  Holes and edges, Faces, Bodies, Sheet metal and Helpers (`CREATE_SECTIONS`),
+  after Select under Create itself. A test fails for a Create tool under no heading. The row of the toolbar keeps its own order.
   `Invalid` tools are greyed with their reason under them, on up to two
   lines, and the whole reason on a press, the armed tool's tile draws armed
   and a pressed one pressed (Select while no tool is armed), a tap on the
@@ -1001,16 +1032,16 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 - Space on a document tab opens a search field over the view, at the
   top in the middle of the window under the header, with the focus in
-  the field. A plain S opens it too (like Fusion's S), but tips and
-  hints name only Space. No workspace binds Space or a plain S, Cmd+S
+  the field. A plain S opens it too (like Fusion's S) while no dialog has a
+  number with the blue outline, which takes the S as the start of a name
+  (2.4.1). Tips and hints name only Space. No workspace binds Space or a plain S, Cmd+S
   still saves, and a space or an S typed into a text or number field
   types into it. Space or S typed right after a digit that starts typing
   a number (2.4.1) opens no search, also before that number's field has
   the focus. Keys typed right after them go into the search field, also
   before it has the focus. The Projects page keeps both keys for its own
   search fields. While the keyboard's ring shows in a dialog, Space presses
-  its control instead (`steps.md`, Keyboard), and S still opens the search
-  and takes the ring away. While the Export dialog lets only Undo, Redo and the
+  its control instead (`steps.md`, Keyboard). While the Export dialog lets only Undo, Redo and the
   view's F through (export.md), neither opens a search, so no tool starts
   beside it.
 - A Search button with a magnifier opens it too: on Medium and Compact
@@ -1031,7 +1062,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   close the gallery with its field, a right or middle press leaves it
   open.
 - It searches what the tool gallery lists, in the same order: the
-  history group (Undo, Redo and, outside a sketch, Export and Print) and every
+  history group (Undo, Redo and, outside a sketch, Export and 3D print) and every
   toolbar group of the workspace on screen, so the Part's tools in a
   Part, the sketch tools in a sketch and the Assembly's tools in an
   Assembly. A tool with variants
@@ -1048,12 +1079,13 @@ switcher next to the panel button, on the Projects page too (5.6).
     tap, screw, thread, nut, insert, heat-set insert, hexagon, D shaft,
     shaft, wood screw, potentiometer. Thread by screw, bolt, nut, tap,
     helix, modeled thread, jar, lid, bottle. Fillet by round. Chamfer by bevel.
-    Shell by hollow. Draft by taper, tilt, slope. Lid by cover, cap, box, enclosure,
+    Shell by hollow, faces to remove. Draft by taper, tilt, slope. Lid by cover, cap, box, enclosure,
     snap fit. Coil by spring, helix, spiral. Gear by cog, spur, pinion,
     involute, cogwheel, rack, ring gear, planetary. Rib by web, gusset,
-    stiffener. Combine by boolean, union, subtract, intersect. Split by split body,
+    stiffener. Combine by boolean, union, subtract, intersect,
+    join, cut, target body, tool body. Split by split body,
     divide, slice, cut in two. Pattern by array, linear pattern, rectangular
-    pattern. Move by transform, translate, rotate, and Align opens it as an
+    pattern, feature pattern. Move by transform, translate, rotate, and Align opens it as an
     Align (`align.md`). Scale by resize,
     enlarge, shrink. Datum by plane, work plane, construction plane,
     reference plane, and by axis and point with the same three words. Image by canvas, picture, photo, reference
@@ -1085,8 +1117,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Interference by collision, clash, overlap, gap,
     clearance, fit. Comment by note, annotation, remark, review. Export by
-    step, stl, 3mf, obj, save as, download. Print by 3d print, printer,
-    slicer, 3mf, plate.
+    step, stl, 3mf, obj, save as, download. 3D print by printer, slicer, 3mf,
+    plate. History by timeline, version, branch, earlier, changes.
+  - App settings by settings, preferences, options, default units, inches,
+    mouse, touchpad, scroll, slicer, display name.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
   way, found by their own names and search names, here those of the tool,
   each right after the tool: `Offset datum` (offset plane, parallel plane),
@@ -1104,8 +1138,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   `Import DXF` right after Sketch starts a drawing import (`dxf-import.md`),
   `Circular pattern` opens Pattern as a circular one, and `Pipe or tube`
   opens Sweep with a round profile (`sweep-loft.md`). Such a row is greyed
-  with the tool's reason while the tool can't run. `Material`, after Measure
-  in a Part, opens the Material dialog (`materials.md`), which no toolbar
+  with the tool's reason while the tool can't run. `Material and
+  color`, after Measure in a Part, opens the Material dialog (`materials.md`), which no toolbar
   button does. It has search names of its own, color, appearance, density,
   mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
@@ -1160,7 +1194,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 ### 5.4 Document menu and switcher
 
 - The title box keeps its document menu on every size (Rename, the
-  workspace's entries, Show in project) and gets Export, Print and History
+  workspace's entries, Show in project, App settings) and gets Export, 3D print and History
   (`history.md`). In History the timeline takes the suggestion bar's place,
   which hides, floating at the bottom on Wide and Medium and as a bottom
   sheet carrying the floating buttons on Compact and Phone, collapsed to
@@ -1226,8 +1260,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   Compact and Phone, opened by the floating panel button as in a document.
 - On Compact and Phone the document switcher floats at the bottom left as
   in a document. Phone has no top bar: the breadcrumb, collapsed to the
-  parent (`‹ Personal`), heads the content, `Join with a code` and `Import` sit under
-  Recent projects, and Search is a round button at the bottom right that opens its
+  parent (`‹ Personal`), heads the content, `Join with a code`, `Import` and `Settings`
+  sit under Recent projects, and Search is a round button at the bottom right that opens its
   field above the keyboard.
 - Document rows in the explorer get 44 px height on touch, drag to move
   starts after a long press (a plain drag scrolls).
@@ -1259,7 +1293,11 @@ switcher next to the panel button, on the Projects page too (5.6).
   buttons, a checkbox or the document title. Once the finger moves past 10 px the list scrolls
   and what it pressed lets go, so only a tap presses. Until then the list
   holds still. A control that takes the finger's moves itself, like a value
-  being dragged or a row picked up by a long press, keeps the finger.
+  being dragged or a row picked up by a long press, keeps the finger. A row
+  of buttons that scrolls sideways (`icara::side_scroll`) does the same, also
+  at its end.
+- A submenu opens when the mouse moves over its entry, and with a tap on it. A
+  finger that scrolls the menu opens none.
 - A list with nothing more to show the way the finger moves leaves it to the
   list around it, so a short list in a sheet scrolls the sheet.
 - A tap on the error or warning badge of a row (Design, Parts of an Assembly,
@@ -1275,9 +1313,17 @@ switcher next to the panel button, on the Projects page too (5.6).
   the slop moves them until it lifts.
 - A long press on a toolbar button with a tip shows the tip, grown if it
   grows (section 3.3), until the finger lifts, without running the tool.
-- Prompts and hints say click after a mouse and tap after a finger, by the
-  last pointer event (`icara::pointer::tap_word`), and change word as soon
-  as the other device moves.
+- Every text says click after a mouse and tap after a finger, by the last
+  pointer event, and changes word as soon as the other device moves. Before
+  the first event a window at touch density speaks to a finger, such as a
+  phone that just opened the app. A text is written for the mouse and goes
+  through `icara::pointer::tap_word`, or says pick, place or select, which
+  fits both. Only where a finger does something else, such as two taps in a
+  list, a text has words of its own for it.
+- After a finger no text names a key. "Press Enter" reads "tap Done on the
+  keyboard", as the key of a keyboard on screen is labeled, and tips and menu
+  rows leave out their shortcuts. `crates/cadara/tests/words_on_a_phone.rs`
+  runs every tool on a phone and looks for a mouse word or a key.
 - Hover-only parts (the eye on a Design row appears on hover today, tips)
   are always shown on touch density.
 
@@ -1286,7 +1332,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Touch density (`icara::density`) turns on once the first finger of the
   session lifts, so that tap lands where it pressed, and stays on. It also
   turns on for Compact and Phone windows, and the `Touch-sized controls`
-  setting of the `View` menu, saved in the library state, forces it.
+  setting of the app (`settings.md`), saved in the library state, forces it.
 - It raises rows, buttons, menu rows and pick chips to 44 px both ways, the
   edge pick radius to 20 px and the handle grab radius to 22 px. Eye toggles
   and tabs take fingers within 44 px (`icara::hit_area`) while they draw
@@ -1322,7 +1368,9 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A field of several lines (`icara::text_area`) uses a hidden `<textarea>`
   in the same way. Its return key starts a new line.
 - When the keyboard opens, `visualViewport` shrinks, and the shell moves an
-  open sheet above the keyboard.
+  open sheet above the keyboard. A list that gets shorter this way (a
+  dialog, a side panel, the drawer) scrolls the field with the caret into
+  view.
 - The bridge works around the framework (iced has no on-screen keyboard
   support on the web), which is fine inside the app. It lives in the
   `cadara` wasm entry, behind one function the text fields call through
@@ -1364,6 +1412,7 @@ Keyboard.
   end that tool like a press does.
 - A greyed tool gets the ring too, so its tip can say why. The tip of a button
   shows under it while it has the ring, above it at the bottom of the window.
+  The one of a tool shows grown.
 - In the title box Space opens the document menu and F2 renames. On a document
   tab Space and Enter show the document, Delete and Backspace close the tab.
 - In the tool gallery Down or Tab goes from the empty field into the tiles,
@@ -1372,7 +1421,8 @@ Keyboard.
   digits, Space and Enter work as without it, and Enter after Accept starts
   nothing again. Another tab or the Projects page takes it too. Esc takes it
   away and does nothing else.
-- Letters start their tool and S opens the search also with a ring.
+- Letters start their tool and S opens the search also with a ring in the page.
+  In a dialog they type into its number (2.4.1).
 - On Compact and Phone the floating buttons and the document switcher belong to
   the buttons over the view, and the tool strip to the toolbar. While the drawer
   is open (5.1), Tab and F6 stay in it and the buttons beside it. The header, an
@@ -1586,8 +1636,9 @@ The second round:
 
 The third round:
 
-21. A number takes typing right after its tool opens (2.4.1): digits, `.`
-    and `-` start typing it, letters stay shortcuts, Tab moves on through the
+21. A number takes typing right after its tool opens (2.4.1): digits, `.`,
+    `-`, letters, `(` and `=` start typing it, so `width-40` typed into a new
+    Datum gives that formula. Tab moves on through the
     dialog and typing with it to the next number, Enter applies and Enter again finishes, Esc drops the typing.
 22. The value box shows no snap step.
 

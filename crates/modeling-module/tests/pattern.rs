@@ -1,21 +1,29 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::number::Number;
 use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::pattern::PatternChange;
+use modeling_module::operation::pattern::{
+    Axis, AxisRef, Pattern, PatternSource, SecondDirection, WorldAxis,
+};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionData};
+use modeling_module::step_error::PatternError;
 use modeling_module::tool::sizes::Rounding;
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
+use modeling_module::ModelingModule;
 use module::DataSection;
 use occara::shape::Shape;
+use project::FieldWrites;
+use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
 
@@ -126,6 +134,7 @@ fn linear_pattern_repeats_holes() {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.0,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -157,6 +166,145 @@ fn linear_pattern_repeats_holes() {
         .collect();
     assert!(instances.contains(&1), "{instances:?}");
     assert!(instances.contains(&2), "{instances:?}");
+}
+
+/// The plate with a grid of its hole, `count` along X and `rows` along `across`.
+fn grid(count: u32, rows: u32, across: Axis) -> PersistentData {
+    let mut pd = plate_with_hole([(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count,
+            spacing: 1.0,
+            second: Some(SecondDirection {
+                direction: across,
+                count: rows,
+                spacing: 0.75,
+            }),
+        }),
+    );
+    pd
+}
+
+/// A pattern of `count` by `rows` copies of a hole.
+fn counted(count: u32, rows: u32) -> Pattern {
+    Pattern::Linear {
+        source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+        direction: Axis::world(WorldAxis::X),
+        count,
+        spacing: 1.0,
+        second: Some(SecondDirection {
+            direction: Axis::world(WorldAxis::Y),
+            count: rows,
+            spacing: 0.75,
+        }),
+    }
+}
+
+#[test]
+fn both_counts_of_a_grid_are_bounded_together() {
+    let grid = ModelingOperation::Pattern(counted(100, 50));
+    for number in [Number::Count, Number::SecondCount] {
+        assert_eq!(number.refusal(&grid, 100.0), None, "{number:?}");
+        assert_eq!(
+            number.refusal(&grid, 201.0),
+            Some("Both counts make over 10000 instances. Enter a smaller count."),
+            "{number:?}"
+        );
+    }
+}
+
+#[test]
+fn the_numbers_of_the_second_direction_are_fields_two_writers_can_set() {
+    let writes = |rows| {
+        ModelingModule::field_writes(&ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(PATTERN),
+            change: ModelingChange::Pattern(PatternChange::Set(counted(4, rows))),
+        })
+    };
+    let (three, five) = (writes(3), writes(5));
+    // The pattern as a whole is one more field, which holds every number at what was written.
+    let changed: Vec<_> = (three.iter().zip(&five))
+        .filter(|(a, b)| a != b && a.value.is_number())
+        .map(|(a, b)| (a.value.clone(), b.value.clone()))
+        .collect();
+    assert_eq!(changed, [(3.0.into(), 5.0.into())]);
+}
+
+/// The place in names and the center on the plate of every copied hole wall.
+fn copied_walls(pd: &PersistentData) -> BTreeMap<u32, [i64; 2]> {
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built
+        .shape
+        .faces()
+        .filter_map(|face| {
+            let face = Shape::from_face(&face);
+            let NameTag::PatternInstance { index } = built.names.name_of(&face)?.tag else {
+                return None;
+            };
+            let (min, max) = face.bounding_box()?;
+            #[allow(clippy::cast_possible_truncation)]
+            let middle = |i: usize| ((min[i] + max[i]) * 50.0).round() as i64;
+            Some((index, [middle(0), middle(1)]))
+        })
+        .collect()
+}
+
+#[test]
+fn a_second_direction_repeats_the_row_of_copies() {
+    let pd = grid(3, 2, Axis::world(WorldAxis::Y));
+    let mut centers: Vec<[i64; 2]> = copied_walls(&pd).into_values().collect();
+    centers.sort_unstable();
+    assert_eq!(
+        centers,
+        [[50, 125], [150, 50], [150, 125], [250, 50], [250, 125]]
+    );
+    let expected = 6.0f64.mul_add(-hole_volume(), 4.0 * 3.0 * 0.2);
+    assert!((pd.build().shape.volume() - expected).abs() < 1e-6);
+}
+
+#[test]
+fn a_copy_keeps_its_name_when_a_count_changes() {
+    let small = copied_walls(&grid(2, 2, Axis::world(WorldAxis::Y)));
+    let large = copied_walls(&grid(3, 3, Axis::world(WorldAxis::Y)));
+    assert_eq!(small.len(), 3);
+    assert_eq!(large.len(), 8);
+    for (index, center) in small {
+        assert_eq!(large.get(&index), Some(&center), "copy {index} moved");
+    }
+}
+
+#[test]
+fn a_second_direction_along_the_first_names_the_field_to_change() {
+    let back = Axis {
+        flip: true,
+        ..Axis::world(WorldAxis::X)
+    };
+    let built = grid(3, 2, back).build();
+    assert_eq!(
+        built.errors[0].error,
+        PatternError::SameDirection.into(),
+        "{:?}",
+        built.errors
+    );
+}
+
+#[test]
+fn a_pattern_saved_before_the_second_direction_reads_without_one() {
+    let pattern = Pattern::Linear {
+        source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+        direction: Axis::world(WorldAxis::X),
+        count: 3,
+        spacing: 1.0,
+        second: None,
+    };
+    let saved = serde_json::to_value(&pattern).unwrap();
+    assert!(saved["Linear"].get("second").is_none(), "{saved}");
+    assert_eq!(serde_json::from_value::<Pattern>(saved).unwrap(), pattern);
 }
 
 #[test]
@@ -334,6 +482,7 @@ fn pattern_with_missing_source_reports_error() {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.0,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -366,6 +515,7 @@ fn patterned_hole() -> PersistentData {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.0,
+            second: None,
         }),
     );
     pd
@@ -383,7 +533,7 @@ fn a_pattern_whose_feature_was_deleted_says_so() {
     ));
     assert_eq!(
         pattern_errors(&pd),
-        ["A picked feature was deleted. Pick the features again."]
+        ["A picked step was deleted. Pick the steps again."]
     );
 }
 
@@ -413,6 +563,7 @@ fn row_of_three(features: &[u128]) -> ModelingOperation {
         direction: Axis::world(WorldAxis::X),
         count: 3,
         spacing: 1.0,
+        second: None,
     })
 }
 
@@ -441,7 +592,7 @@ fn a_pattern_with_one_failed_feature_copies_the_others_and_warns() {
         warnings,
         [(
             Uuid::from_u128(PATTERN),
-            "Step 550 failed, so Step 700 copies only the other features."
+            "Step 550 failed, so Step 700 copies only the other steps."
         )]
     );
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
@@ -460,7 +611,7 @@ fn a_pattern_whose_feature_moved_after_it_names_the_order() {
     ));
     assert_eq!(
         pattern_errors(&pd),
-        ["A picked feature is no longer before the pattern. Pick the features again."]
+        ["A picked step is no longer before the pattern. Pick the steps again."]
     );
 }
 
@@ -475,6 +626,7 @@ fn linear_pattern_warns_about_an_instance_off_the_body() {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.25,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -494,6 +646,7 @@ fn a_pattern_past_the_end_of_the_body_says_its_copies_cut_nothing() {
             direction: Axis::world(WorldAxis::X),
             count: 5,
             spacing: 1.25,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -519,6 +672,7 @@ fn linear_pattern_cuts_copies_that_overlap_each_other() {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 0.1,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -549,6 +703,7 @@ fn a_long_pattern_warns_about_one_copy_cut_slightly_short() {
             direction: Axis::world(WorldAxis::X),
             count: 21,
             spacing: 0.25,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -594,6 +749,7 @@ fn linear_pattern_warns_about_a_join_off_the_body() {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 1.0,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -625,6 +781,7 @@ fn previewed_copies_that_each_touch_the_one_before_do_not_warn() {
                     direction: Axis::world(WorldAxis::Z),
                     count: 4,
                     spacing: 0.4,
+                    second: None,
                 }),
                 part_number: None,
                 expressions: vec![],
@@ -733,6 +890,7 @@ fn linear_pattern_follows_a_flat_face_normal() {
             direction: Axis::picked(AxisRef::Face(Box::new(face))),
             count: 3,
             spacing: 1.0,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -757,6 +915,7 @@ fn linear_pattern_flips_a_picked_direction() {
             },
             count: 3,
             spacing: 1.0,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -855,6 +1014,7 @@ fn linear_pattern_follows_the_axis_of_a_circular_edge() {
             }))),
             count: 2,
             spacing: 0.2,
+            second: None,
         }),
     );
     let built = pd.build();
@@ -954,6 +1114,7 @@ fn linear_pattern_of_a_hole_leaves_a_touching_body_alone() {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.0,
+            second: None,
         }),
     );
     let built = pd.build();

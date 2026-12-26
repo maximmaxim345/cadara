@@ -190,6 +190,31 @@ fn a_print_lays_the_parts_side_by_side_and_opens_the_file_in_the_chosen_slicer()
     assert!(part.dump().iter().any(|line| line.starts_with(printer)));
 }
 
+#[test]
+fn a_long_name_of_a_slicer_stays_on_one_line() {
+    let mut part = boxes(1);
+    part.msg("print");
+    part.msg(
+        "printslicer:/opt/PrusaSlicer-2.8.1+linux-x64-newer-distros-GTK3-202409181416.AppImage",
+    );
+    let named = |part: &mut WorkspaceHarness| {
+        let texts = part.ui_texts().into_iter();
+        let named = texts.filter(|(text, _)| text.starts_with("PrusaSlicer"));
+        let mut named: Vec<_> = named.map(|(_, at)| at).collect();
+        // A shortened text is told in full and as drawn.
+        named.dedup();
+        named
+    };
+    let closed = named(&mut part);
+    part.msg("printslicers");
+    let open = named(&mut part);
+    assert_eq!((closed.len(), open.len()), (1, 2), "{open:?}");
+    for name in open {
+        assert!(name.height <= closed[0].height + 1.0, "{name:?}");
+        assert!(name.width > 100.0, "{name:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_file_opens_in_the_systems_program_unless_it_has_none() {
@@ -199,7 +224,7 @@ fn the_file_opens_in_the_systems_program_unless_it_has_none() {
     part.finish_export();
     let file = project().join("prints/Untitled 1.3mf");
     let none = format!(
-        "No program for 3MF files was found. Choose your slicer in the Print dialog. The file is \
+        "No program for 3MF files was found. Choose your slicer in the 3D print dialog. The file is \
          {}.",
         file.display()
     );
@@ -243,8 +268,49 @@ fn a_slicer_that_does_not_start_is_named_with_the_place_of_the_file() {
     assert!(part.ui_text(&ended).is_some());
     assert!(file.exists() && part.take_notices().is_empty());
 
-    click(&mut part, "Forget");
-    assert!(part.ui_text("The system's program").is_some());
+    click(&mut part, "Fails");
+    click(&mut part, "System default");
+    assert!(part.ui_text("Fails").is_none() && part.ui_text("System default").is_some());
+    // It stays in the list, one press away.
+    click(&mut part, "System default");
+    click(&mut part, "Fails");
+    assert!(part.ui_text("System default").is_none() && part.ui_text("Fails").is_some());
+    assert!(part.ui_text("Opens Untitled 1.3mf in Fails.").is_some());
+}
+
+#[test]
+fn the_size_fields_show_only_for_a_printer_of_another_size() {
+    let mut part = boxes(1);
+    part.msg("print");
+    assert!(part
+        .ui_text("Lays parts flat on the plate of your 3D printer.")
+        .is_some());
+    assert!(part.ui_text("220 x 220 x 250 mm").is_some() && part.ui_text("Width").is_none());
+    click(&mut part, "220 x 220 x 250 mm");
+    click(&mut part, "Other size");
+    for shown in ["Other size", "Width", "Depth", "Height"] {
+        assert!(part.ui_text(shown).is_some(), "{shown}");
+    }
+    assert!(part.ui_text("Prusa MK4").is_none(), "the list closed");
+    // Typing a size of the list takes no field away, a dialog opened later names it.
+    part.msg("printsize:width:256");
+    part.msg("printsize:depth:256");
+    part.msg("printsize:height:256");
+    assert!(part.ui_text("Height").is_some());
+    part.msg("escape");
+    part.msg("print");
+    assert!(part.ui_text("256 x 256 x 256 mm").is_some() && part.ui_text("Height").is_none());
+
+    // Esc closes the list and not the dialog.
+    part.msg("printsizes");
+    assert!(part.ui_text("Prusa MK4").is_some());
+    part.msg("escape");
+    assert!(part.has_dialog() && part.ui_text("Prusa MK4").is_none());
+
+    part.msg("printsize:width:123");
+    part.msg("escape");
+    part.msg("print");
+    assert!(part.ui_text("Other size").is_some() && part.ui_text("Width").is_some());
 }
 
 #[cfg(unix)]
@@ -291,6 +357,50 @@ fn a_face_put_down_turns_its_part_until_lay_flat() {
     click(&mut part, "Lay flat");
     assert_eq!(size(&part, "Part 1"), "20 x 10 x 10");
     assert!(part.ui_text("Lay flat").is_none());
+}
+
+#[test]
+fn lay_flat_comes_without_moving_the_rows_below() {
+    for (width, height, touch) in [(1440.0, 900.0, false), (390.0, 844.0, true)] {
+        let mut part = boxes(2);
+        part.resize(width, height, touch);
+        part.msg("print");
+        let rows = |part: &mut WorkspaceHarness| {
+            ["Printer", "Cancel"].map(|row| part.ui_text(row).unwrap_or_else(|| panic!("{row}")))
+        };
+        let before = rows(&mut part);
+        put_down(&mut part, "Part 1", "10 x 10 x 20");
+        assert!(part.ui_text("Lay flat").is_some(), "at {width}");
+        assert_eq!(rows(&mut part), before, "at {width}");
+    }
+}
+
+#[test]
+fn a_nut_lies_flat_with_its_printable_thread_upright() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("snap:off");
+    part.msg("tool:polygon");
+    // 16 mm across the flats.
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(16.0 / 3.0_f64.sqrt(), 0.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:8");
+    part.msg("accept");
+    part.msg("add:hole");
+    part.msg("value:diameter=8.5");
+    part.click_world([0.0, 0.0, 8.0]);
+    part.msg("accept");
+    part.msg("add:thread");
+    part.click_world([-3.005, 3.005, 7.3]);
+    part.msg("tsize:m10");
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    part.msg("print");
+    let size = size(&part, "Part 1");
+    assert!(size.ends_with(" x 8"), "{size}");
 }
 
 /// Models a bar through a block, which no pull takes apart, and a box beside them.
@@ -659,16 +769,14 @@ fn a_click_and_a_tap_in_the_picture_put_the_face_there_down() {
     part.msg("print");
     // It lies on a long side, and its short end faces the eye.
     assert_eq!(size(&part, "Part 1"), "10 x 40 x 10");
-    let head = part.ui_text("Click a face to put it down.").unwrap();
+    let under = part.ui_text(UNDER_PICTURE).unwrap();
     let mut stood = 0;
     for tap in [false, true] {
         let hit = (0..30)
             .flat_map(|x| (0..20).map(move |y| (x, y)))
             .any(|(x, y)| {
-                let at = iced::Point::new(
-                    head.x + 10.0 * x as f32,
-                    head.y + head.height + 10.0 + 10.0 * y as f32,
-                );
+                let at =
+                    iced::Point::new(under.x + 10.0 * x as f32, under.y - 10.0 - 10.0 * y as f32);
                 if tap {
                     part.ui_tap(at);
                 } else {
@@ -682,15 +790,15 @@ fn a_click_and_a_tap_in_the_picture_put_the_face_there_down() {
     assert_eq!(stood, 2);
 }
 
+/// The line right under the picture.
+const UNDER_PICTURE: &str = "Click a face to lay the part on it";
+
 /// Where a press in the picture has body 0 lie `wanted`, the lowest such place, found by clicks.
 fn place_to_press(part: &mut WorkspaceHarness, wanted: &str) -> iced::Point {
-    let head = part.ui_text("Click a face to put it down.").unwrap();
-    let places = (0..20).rev().flat_map(|y| (0..30).map(move |x| (x, y)));
+    let under = part.ui_text(UNDER_PICTURE).unwrap();
+    let places = (0..20).flat_map(|y| (0..30).map(move |x| (x, y)));
     let mut places = places.map(|(x, y)| {
-        iced::Point::new(
-            head.x + 10.0 * x as f32,
-            head.y + head.height + 10.0 + 10.0 * y as f32,
-        )
+        iced::Point::new(under.x + 10.0 * x as f32, under.y - 10.0 - 10.0 * y as f32)
     });
     let found = places.find(|at| {
         part.ui_click(*at);
@@ -707,29 +815,30 @@ fn a_finger_in_a_scrolled_dialog_presses_what_shows_under_it() {
     for n in 1..5 {
         add_box(&mut part, 30.0 * f64::from(n), [10.0, 10.0, 10.0]);
     }
-    // So low that the dialog scrolls.
-    part.resize(1280.0, 640.0, false);
+    part.resize(1280.0, 900.0, false);
     part.msg("print");
     // Alone it shows large.
     for n in 2..=5 {
         part.msg(&format!("exportpart:{}", n - 1));
     }
     let end = place_to_press(&mut part, "10 x 10 x 40");
-    part.msg("printsizes");
-    let printer = part.ui_text("Printer").unwrap();
-    let sizes = part.ui_text("Common sizes").unwrap().center();
-    let by = 70.0;
-    part.ui_wheel(printer.center(), -by);
+    // So low that the dialog scrolls.
+    part.resize(1280.0, 480.0, false);
+    let line = part
+        .ui_text("Lays parts flat on the plate of your 3D printer.")
+        .unwrap();
+    let sizes = part.ui_text("220 x 220 x 250 mm").unwrap().center();
+    let by = 150.0;
+    part.ui_wheel(line.center(), -by);
     let up = |at: iced::Point| at - iced::Vector::new(0.0, by);
 
     part.ui_tap(up(end));
     assert_eq!(size(&part, "Part 1"), "10 x 10 x 40", "the face under it");
     part.msg("printflat");
-    // The button now shows where the picture was.
+    // The row now shows where the picture was.
     assert!(up(sizes).y < end.y + 30.0, "{sizes:?} {end:?}");
     part.ui_tap(up(sizes));
-    let common = "300 x 300 x 300 mm, Creality K1 Max";
-    assert!(part.ui_text(common).is_none(), "the button took it");
+    assert!(part.ui_text("Creality K1 Max").is_some(), "the row took it");
     assert_eq!(size(&part, "Part 1"), "10 x 40 x 10", "and no face");
 }
 
@@ -949,6 +1058,24 @@ fn closing_the_window_asks_nothing_once_the_slicer_has_the_file() {
 }
 
 #[test]
+fn the_tool_says_that_it_prints_in_3d_and_is_found_by_that() {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle();
+    assert!(shell.shows_text("3D print"));
+    for search in ["3d print", "print", "slicer"] {
+        let found = shell.found_tools(search);
+        assert_eq!(found[0], ("3D print".into(), true), "{search}: {found:?}");
+    }
+    let print = shell.text_bounds("3D print").unwrap();
+    assert_eq!(shell.tips_at(print.center()).len(), 1);
+}
+
+#[test]
 fn undo_ends_the_choice_of_a_part_it_changes() {
     let mut part = boxes(1);
     part.msg("print");
@@ -1001,12 +1128,10 @@ fn what_the_printer_has_no_room_for_is_said_and_still_prints() {
 
     // It fits a larger printer, until that is not deep enough.
     part.msg("print");
-    click(&mut part, "Common sizes");
-    click(&mut part, "300 x 300 x 300 mm, Creality K1 Max");
+    click(&mut part, "220 x 220 x 250 mm");
+    click(&mut part, "Creality K1 Max");
     assert!(warnings(&part).is_empty());
-    assert!(part
-        .ui_text("300 x 300 x 300 mm, Creality K1 Max")
-        .is_none());
+    assert!(part.ui_text("300 x 300 x 300 mm").is_some());
     part.msg("printsize:depth:15");
     assert_eq!(
         warnings(&part),

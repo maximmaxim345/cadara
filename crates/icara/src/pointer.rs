@@ -219,13 +219,25 @@ pub(crate) fn release_kept(finger: touch::Finger) {
 }
 
 thread_local! {
-    static LAST_KIND: Cell<Kind> = const { Cell::new(Kind::Mouse) };
+    /// `None` before the first pointer event.
+    static LAST_KIND: Cell<Option<Kind>> = const { Cell::new(None) };
 }
 
 /// The device of the last pointer event the window saw, as [`crate::touch_hover()`] records it.
 #[must_use]
 pub fn last_kind() -> Kind {
+    noted_kind().unwrap_or(Kind::Mouse)
+}
+
+pub(crate) fn noted_kind() -> Option<Kind> {
     LAST_KIND.with(Cell::get)
+}
+
+/// Whether the words of the app are for a finger: the last pointer event came from one, or none
+/// came yet and the window is at touch density, as on a phone that just opened the app.
+#[must_use]
+pub fn words_for_finger() -> bool {
+    noted_kind().map_or_else(crate::density::touch, |kind| kind == Kind::Touch)
 }
 
 thread_local! {
@@ -242,19 +254,40 @@ pub(crate) fn note_touching(touching: bool) {
     TOUCHING.with(|now| now.set(touching));
 }
 
-/// `text` saying tap for click when the last pointer event came from a finger.
+/// `text`, written for a mouse and a keyboard, in the words for a finger while
+/// [`words_for_finger`]: tap for click, and the key that ends typing on a keyboard on screen.
 #[must_use]
 pub fn tap_word(text: &str) -> std::borrow::Cow<'_, str> {
-    if last_kind() == Kind::Touch {
-        text.replace("Click", "Tap").replace("click", "tap").into()
+    const WORDS: [(&str, &str); 4] = [
+        ("Click", "Tap"),
+        ("click", "tap"),
+        ("Press Enter", "Tap Done on the keyboard"),
+        ("press Enter", "tap Done on the keyboard"),
+    ];
+    if words_for_finger() {
+        let said = WORDS.into_iter();
+        said.fold(text.to_owned(), |text, (mouse, finger)| {
+            text.replace(mouse, finger)
+        })
+        .into()
     } else {
         text.into()
     }
 }
 
+/// The key that ends typing, named as a keyboard on screen labels it while [`words_for_finger`].
+#[must_use]
+pub fn enter_word() -> &'static str {
+    if words_for_finger() {
+        "Done"
+    } else {
+        "Enter"
+    }
+}
+
 /// Records the device of a pointer event that reaches the app outside the widget tree.
 pub fn note_kind(kind: Kind) {
-    LAST_KIND.with(|last| last.set(kind));
+    LAST_KIND.with(|last| last.set(Some(kind)));
 }
 
 /// Turns the finger presses on one widget into [`Gesture`]s.

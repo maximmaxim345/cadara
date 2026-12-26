@@ -75,6 +75,23 @@ fn a_project_with_one_branch_offers_only_to_start_one() {
 }
 
 #[test]
+fn a_new_branch_keeps_the_marks_before_it_and_shows_no_merge() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("branch:new:Tall");
+    shell.msg("history");
+    let marks = marks(&shell);
+    assert_eq!(marks.len(), 5, "{marks:?}");
+    assert!(marks[4].contains("Fork"), "{marks:?}");
+    assert!(marks[4].contains("Started Tall from Main"), "{marks:?}");
+    assert!(
+        !marks.iter().any(|mark| mark.contains("Merge")),
+        "{marks:?}"
+    );
+    assert!(!shell.shows_text("Merge"), "the legend");
+}
+
+#[test]
 fn a_branch_starts_from_the_selected_point_as_it_showed() {
     let _serial = serial();
     let mut shell = bracket();
@@ -229,9 +246,17 @@ fn all_branches_show_a_row_each_and_a_name_picks_its_branch() {
         "the start of Tall and its change: {all:?}"
     );
 
+    let says_purpose = |shell: &ShellHarness| {
+        let texts = shell.texts();
+        texts
+            .iter()
+            .any(|text| text.starts_with("See how the design looked before."))
+    };
+    assert!(says_purpose(&shell), "at the present of Main");
     shell.click_text("Tall");
     let dump = shell.history_dump();
     assert!(has(&dump, "branch Tall, the project on Main, all branches"));
+    assert!(!says_purpose(&shell), "at the end of Tall");
     // Back along Tall's row onto the row of Main it came from.
     shell.key("Home");
     let dump = shell.history_dump();

@@ -53,7 +53,7 @@ impl WalkState<'_> {
             if swept > length + 1e-6 {
                 let (end, smaller) = match part.length {
                     PartLength::Distance(_) => (Length::mm(length).to_string(), "distance"),
-                    PartLength::Share(_) => ("100 %".into(), "share"),
+                    PartLength::Share(_) => ("100 %".into(), "percentage"),
                 };
                 self.warnings.push(StepWarning {
                     step,

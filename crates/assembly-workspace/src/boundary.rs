@@ -8,6 +8,7 @@ use crate::joints::SnapField;
 use crate::panels::RowTarget;
 use crate::positions::PositionMessage;
 use crate::slide::SlideMessage;
+use crate::tool_help;
 use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
@@ -36,6 +37,7 @@ use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::look_up::LookUp;
 use workspace_kit::pick_list::PickListMessage;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
+use workspace_kit::view_frame::Framing;
 use workspace_kit::views::OPEN_DIALOG_TIP;
 
 /// What the draft of `item` does to `assembly`, like "Moving Bracket".
@@ -116,6 +118,8 @@ pub enum Message {
     FoldLookUp(LookUp),
     OpenLookUp(LookUp),
     DismissJointIntro,
+    /// Shows the limits of the Joint dialog or folds them away.
+    ToggleLimits,
     /// Enter outside text fields: inserts the picked document, else accepts the dialog.
     Confirm,
     /// Esc in one of the workspace's text fields.
@@ -170,6 +174,8 @@ pub enum DraftMessage {
     /// A digit, `.` or `-` typed outside text fields.
     TypeKey(String),
     ToggleGrounded,
+    /// Folds or unfolds the numbers that place a new part.
+    TogglePosition,
     SetKind(JointKind),
     SetAxis(JointAxis),
     ToggleFlip,
@@ -439,7 +445,17 @@ impl AssemblyWorkspace {
             }
             Message::Draft(draft) => matches!(
                 draft,
-                DraftMessage::Cancel | DraftMessage::CancelBox | DraftMessage::CancelTyping(_)
+                DraftMessage::Cancel
+                    | DraftMessage::CancelBox
+                    | DraftMessage::CancelTyping(_)
+                    // The focus moves through the fields of a dialog that is still open.
+                    | DraftMessage::NumberFocused(_)
+                    | DraftMessage::NumberBlurred(_)
+                    | DraftMessage::OverrideFocused(_)
+                    | DraftMessage::OverrideBlurred(_)
+                    | DraftMessage::Position(PositionMessage::Focus(_) | PositionMessage::Blur(_))
+                    | DraftMessage::TabKey(_)
+                    | DraftMessage::RingAt(_)
             ),
             Message::Comment(comment) => comment.reads(),
             Message::Animation(animation) => {
@@ -448,30 +464,39 @@ impl AssemblyWorkspace {
                     AnimationMessage::Stop | AnimationMessage::Frame(_)
                 )
             }
-            _ => matches!(
-                message,
-                Message::Poll
-                    | Message::Analysis(_)
-                    | Message::Export(_)
-                    | Message::OpenMenu(..)
-                    | Message::CloseMenu
-                    | Message::PickList(_)
-                    | Message::ParamMenu(..)
-                    | Message::TogglePartsPanel
-                    | Message::ToggleJointsPanel
-                    | Message::PutTogether
-                    | Message::FoldLookUp(_)
-                    | Message::OpenLookUp(_)
-                    // The user's hint state in the library, not the project.
-                    | Message::DismissJointIntro
-                    | Message::Picker(PickerMessage::Close)
-                    // Enter refuses itself where it would accept something.
-                    | Message::Confirm
-                    | Message::Escape
-                    | Message::DialogResized(..)
-                    | Message::SectionOffset(_)
-                    | Message::Select
-            ),
+            Message::Picker(picker) => matches!(picker, PickerMessage::Close),
+            Message::Poll
+            | Message::Analysis(_)
+            | Message::Export(_)
+            | Message::OpenMenu(..)
+            | Message::CloseMenu
+            | Message::PickList(_)
+            | Message::ParamMenu(..)
+            | Message::TogglePartsPanel
+            | Message::ToggleJointsPanel
+            | Message::PutTogether
+            // How far an exploded view is apart lives in the session.
+            | Message::Slide(_)
+            | Message::FoldLookUp(_)
+            | Message::OpenLookUp(_)
+            // The user's hint state in the library, not the project.
+            | Message::DismissJointIntro
+            | Message::ToggleLimits
+            // Enter refuses itself where it would accept something.
+            | Message::Confirm
+            | Message::Escape
+            | Message::DialogResized(..)
+            | Message::SectionOffset(_)
+            | Message::Select => true,
+            Message::NewPart
+            | Message::AddJoint
+            | Message::AddPattern
+            | Message::AddMotionLink(_)
+            | Message::FillHoles
+            | Message::Ground
+            | Message::Move
+            | Message::Explode
+            | Message::SetUnits(_) => false,
         }
     }
 
@@ -520,9 +545,6 @@ impl AssemblyWorkspace {
             }
             Message::Analysis(message) => {
                 self.join_for_analysis(cx, &message);
-                if let AnalysisMessage::ForceTouchDensity(forced) = message {
-                    cx.request(workspace::Request::ForceTouchDensity(forced));
-                }
                 self.update_analysis(&cx.read(), message);
             }
             Message::Views(message) => return self.update_views(cx, message),
@@ -561,6 +583,12 @@ impl AssemblyWorkspace {
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
+            Message::ToggleLimits => {
+                cx.shared.limits_open = !cx.shared.limits_open;
+                if cx.shared.limits_open {
+                    return icara::show_unfolded(crate::dialogs::LIMITS_OPEN);
+                }
+            }
             Message::Confirm => self.confirm(cx),
             Message::Escape => _ = self.escape_key(cx),
             Message::Select => {
@@ -619,7 +647,7 @@ impl AssemblyWorkspace {
 
     /// Enter: inserts the document selected in the picker, else accepts the open dialog.
     fn confirm(&mut self, cx: &mut Cx<'_>) {
-        if let Some(source) = self.picker.as_ref().and_then(|p| p.selected) {
+        if let Some(source) = self.chosen(&cx.read()) {
             self.insert(cx, source);
         } else if Self::draft(&cx.read()).is_some() && !self.overlay_open(&cx.read()) {
             self.accept_draft(cx);
@@ -687,6 +715,10 @@ impl AssemblyWorkspace {
             }
             DraftMessage::RingAt(field) => self.ring_at(&cx.read(), field.as_ref()),
             DraftMessage::TypeKey(text) => return self.type_key(cx, text),
+            DraftMessage::TogglePosition => {
+                let new = Self::draft_instance(&cx.read()).map(|instance| instance.id);
+                self.position_open = new.filter(|_| self.position_open != new);
+            }
             DraftMessage::ToggleGrounded => {
                 if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
                     self.edit_draft(
@@ -1060,6 +1092,7 @@ impl AssemblyWorkspace {
         let insets = if Self::draft(cx).is_some()
             || self.export.is_some()
             || self.analysis.section_shown()
+            || self.analysis.measuring()
             || self.analysis.interfering()
             || self.comment_sheet_shown(cx)
         {
@@ -1158,6 +1191,7 @@ impl AssemblyWorkspace {
                     false,
                     free.then_some(Message::NewPart),
                 )
+                .help(Some(tool_help::NEW_PART))
                 .search_names(&["new component", "create part"])
                 .tip(busy_tip),
                 Tool::new(
@@ -1166,6 +1200,7 @@ impl AssemblyWorkspace {
                     self.picker.is_some(),
                     free.then_some(Message::Picker(PickerMessage::Open(None))),
                 )
+                .help(Some(tool_help::INSERT))
                 .key("I")
                 .search_names(&["insert component", "place", "add part", "instance"])
                 .tip(busy_tip),
@@ -1175,6 +1210,7 @@ impl AssemblyWorkspace {
                     Self::draft_joint(cx).is_some(),
                     (free && instances.len() > 1).then_some(Message::AddJoint),
                 )
+                .help(Some(tool_help::JOINT))
                 .key("J")
                 .search_names(&["mate", "constraint", "connect"])
                 .tip(if free {
@@ -1190,6 +1226,7 @@ impl AssemblyWorkspace {
                     Self::draft_link(cx).is_some(),
                     (free && link_refusal.is_none()).then_some(Message::AddMotionLink(None)),
                 )
+                .help(Some(tool_help::MOTION_LINK))
                 .search_names(&[
                     "gear",
                     "rack and pinion",
@@ -1211,6 +1248,7 @@ impl AssemblyWorkspace {
                     moving,
                     (free && selected.is_some() && move_blocker.is_none()).then_some(Message::Move),
                 )
+                .help(Some(tool_help::MOVE))
                 .key("M")
                 .search_names(&["transform", "translate", "rotate"])
                 .tip(match (free, selected) {
@@ -1233,6 +1271,7 @@ impl AssemblyWorkspace {
                     false,
                     (free && instance.is_some()).then_some(Message::Ground),
                 )
+                .help(Some(tool_help::GROUND))
                 .pressed(free && grounded)
                 .key("G")
                 .search_names(&["fix", "anchor", "lock"])
@@ -1256,6 +1295,7 @@ impl AssemblyWorkspace {
                     Self::draft_pattern(cx).is_some(),
                     (free && !instances.is_empty()).then_some(Message::AddPattern),
                 )
+                .help(Some(tool_help::PATTERN))
                 .search_names(&["replicate", "array", "duplicate", "copies", "fasteners"])
                 .tip(if free {
                     instances.is_empty().then_some("Insert a part to copy it")
@@ -1270,6 +1310,7 @@ impl AssemblyWorkspace {
                     Self::draft_explosion(cx).is_some(),
                     (free && self.placed_parts(cx) > 1).then_some(Message::Explode),
                 )
+                .help(Some(tool_help::EXPLODE))
                 .search_names(&["exploded view", "take apart"])
                 .tip(if Self::draft_explosion(cx).is_some() {
                     None
@@ -1284,6 +1325,7 @@ impl AssemblyWorkspace {
                     false,
                     delete.clone().map(Message::Row),
                 )
+                .help(Some(tool_help::DELETE))
                 .search_names(&["remove"])
                 .tip(if !free {
                     busy_tip
@@ -1379,7 +1421,13 @@ impl AssemblyWorkspace {
                             }
                             workspace_kit::analysis::MeasuredPart::Body(_) => "Part".into(),
                         })
-                        .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+                        .map(|panel| {
+                            workspace::Dialog::measured(
+                                panel.map(Message::Analysis),
+                                &"measure",
+                                |size| Message::DialogResized(size, None),
+                            )
+                        })
                 })
                 .or_else(|| {
                     self.analysis
@@ -1464,6 +1512,7 @@ impl AssemblyWorkspace {
         self.land_export(cx);
         Self::sync_draft_numbers(cx);
         self.sync_animation(cx);
+        self.sync_fit_key(&cx.read());
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
         self.apply_pattern_drag(cx);
@@ -1539,13 +1588,17 @@ impl AssemblyWorkspace {
             self.export.is_some(),
             self.comment_sheet_shown(&cx.read())
                 .then(|| self.comments.card_key()),
+            self.analysis.measuring(),
         );
-        self.dialog_frame.show(
-            key,
-            &cx.layout,
-            key.0.is_some() || key.1.is_some() || key.2 == Some(true) || key.3,
-            &mut self.dialog_height,
-        );
+        let framing = if key.0.is_some() || key.1.is_some() || key.2 == Some(true) || key.3 {
+            Framing::Scene
+        } else if key.5 {
+            Framing::KeepCloseUp
+        } else {
+            Framing::None
+        };
+        self.dialog_frame
+            .show(key, &cx.layout, framing, &mut self.dialog_height);
         if key.2 == Some(false) && !key.3 {
             self.dialog_frame.shows_unframed();
         }
@@ -1815,6 +1868,7 @@ impl Workspace for AssemblyWorkspace {
         if renamed {
             self.apply_typed_numbers(cx);
         }
+        self.place_inserted(cx);
         let row = self.follow_edited_parameter(cx);
         iced::Task::batch([row, self.catch_up(cx)])
     }
@@ -1828,6 +1882,9 @@ impl Workspace for AssemblyWorkspace {
         use iced::keyboard::{key::Named, Key};
         let primary = icara::modifiers::primary_held(modifiers);
         let plain = !primary && !modifiers.alt() && !modifiers.shift();
+        if let Some(text) = self.typed_into_number(cx, key, modifiers) {
+            return Some(Message::Draft(DraftMessage::TypeKey(text)));
+        }
         if let Some(message) = workspace_kit::analysis::shortcut(key, modifiers) {
             return Some(Message::Analysis(message));
         }
@@ -2149,8 +2206,6 @@ const fn stops_animation(message: &Message) -> bool {
                     | AnalysisMessage::SetView(_)
                     | AnalysisMessage::ToggleProjection
                     | AnalysisMessage::SetOrthographic(_)
-                    | AnalysisMessage::SetScrollInput(_)
-                    | AnalysisMessage::ForceTouchDensity(_)
                     | AnalysisMessage::RayTraced(_)
                     | AnalysisMessage::Finish(_)
                     | AnalysisMessage::Studio(_)

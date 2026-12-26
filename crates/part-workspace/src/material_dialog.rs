@@ -135,14 +135,40 @@ pub enum Current {
     Material(Uuid),
 }
 
+/// The groups of the list, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Project,
+    Printing,
+    BuiltIn,
+}
+
+impl Group {
+    pub(crate) const ALL: [Self; 3] = [Self::Project, Self::Printing, Self::BuiltIn];
+
+    pub(crate) const fn title(self) -> &'static str {
+        match self {
+            Self::Project => "In this project",
+            Self::Printing => "For 3D printing",
+            Self::BuiltIn => "Built in",
+        }
+    }
+}
+
 /// A material the list offers.
 #[derive(Debug, Clone)]
 pub struct Listed {
     pub material: Material,
     /// Its name with what tells it from others of that name.
     pub name: String,
+    pub group: Group,
+}
+
+impl Listed {
     /// The project does not hold it yet.
-    pub built_in: bool,
+    pub(crate) fn built_in(&self) -> bool {
+        self.group != Group::Project
+    }
 }
 
 /// The color picked bodies without a material show, which imported files give them.
@@ -246,11 +272,25 @@ impl MaterialDialog {
         self.confirm_delete
     }
 
-    /// The listed materials whose name holds the search text.
+    /// The listed materials whose name holds the search text, and those for printing when the name
+    /// of their group does.
     pub(crate) fn found(&self) -> impl Iterator<Item = &Listed> {
         let text = self.search.trim().to_lowercase();
-        let listed = self.shown.listed.iter();
-        listed.filter(move |m| m.name.to_lowercase().contains(&text))
+        // Two letters at least, so that one letter doesn't bring up the whole group.
+        let printing = text.chars().count() != 1
+            && format!(" {}", Group::Printing.title().to_lowercase()).contains(&format!(" {text}"));
+        self.shown.listed.iter().filter(move |m| {
+            (printing && m.group == Group::Printing) || m.name.to_lowercase().contains(&text)
+        })
+    }
+
+    /// Whether the search asks for a color, which a new material has.
+    pub(crate) fn searches_color(&self) -> bool {
+        let text = self.search.trim().to_lowercase();
+        text.chars().count() >= 3
+            && ["color", "colour"]
+                .iter()
+                .any(|word| word.starts_with(&text))
     }
 
     /// The material Enter chooses for the search text: of those whose name starts with it the one
@@ -339,6 +379,8 @@ pub enum MaterialMessage {
     Search(String),
     Choose(Choice),
     New,
+    /// Adds a material with its color picker open.
+    NewColor,
     /// Adds a material in the color the bodies show from their file.
     UseOwn,
     /// Shows the fields of a material, choosing it first.
@@ -402,7 +444,8 @@ fn shared(
 }
 
 /// The materials the list offers, `used` holding those of the picked bodies as saved: added ones
-/// with the newest first, the rest of the project by name, then the built in ones by name.
+/// with the newest first, the rest of the project by name, then the built in ones, those for
+/// printing in the order of the spec's table and the others by name.
 fn listed(
     draft: &MaterialDraft,
     stored: Option<&Library>,
@@ -413,30 +456,30 @@ fn listed(
         let held = stored.is_some_and(|l| l.get(id).is_some());
         held || draft.edits(id) || draft.added().iter().any(|m| m.id == id)
     };
-    let row = |material: &Material, built_in: bool| Listed {
+    let row = |material: &Material, group: Group| Listed {
         material: material.clone(),
-        name: if built_in {
-            material.name.clone()
-        } else {
+        name: if group == Group::Project {
             workspace_kit::materials::material_name(Some(library), material)
+        } else {
+            material.name.clone()
         },
-        built_in,
+        group,
     };
     let by_name = |rows: &mut Vec<Listed>| rows.sort_by_key(|m| m.name.to_lowercase());
     let added = draft.added().iter().rev();
     let mut rows: Vec<Listed> = added
-        .filter_map(|m| Some(row(library.get(m.id)?, false)))
+        .filter_map(|m| Some(row(library.get(m.id)?, Group::Project)))
         .collect();
     let mut project: Vec<Listed> = library
         .materials()
         .iter()
         .filter(|m| in_project(m.id) && !rows.iter().any(|r| r.material.id == m.id))
         .filter(|m| !m.deleted || (used.contains(&m.id) && !draft.deletes(m.id)))
-        .map(|m| row(m, false))
+        .map(|m| row(m, Group::Project))
         .collect();
     by_name(&mut project);
     rows.extend(project);
-    let mut built_in: Vec<Listed> = BUILT_IN
+    let built_in = BUILT_IN
         .iter()
         .filter(|m| {
             library
@@ -447,11 +490,17 @@ fn listed(
         .map(|m| {
             row(
                 &library.get(m.id).cloned().unwrap_or_else(|| m.material()),
-                true,
+                if m.for_printing {
+                    Group::Printing
+                } else {
+                    Group::BuiltIn
+                },
             )
-        })
-        .collect();
-    by_name(&mut built_in);
+        });
+    let (printing, mut others): (Vec<_>, Vec<_>) =
+        built_in.partition(|m| m.group == Group::Printing);
+    by_name(&mut others);
+    let built_in: Vec<Listed> = printing.into_iter().chain(others).collect();
     rows.extend(built_in);
     rows
 }
@@ -482,9 +531,10 @@ impl PartWorkspace {
             MaterialMessage::ClearBodies => dialog.draft.bodies.clear(),
             MaterialMessage::Search(text) => dialog.search = text,
             MaterialMessage::Choose(choice) => dialog.draft.choose(choice),
-            MaterialMessage::New => {
+            MaterialMessage::New | MaterialMessage::NewColor => {
                 dialog.draft.add_new(stored);
                 dialog.editing = true;
+                dialog.picking_color |= matches!(message, MaterialMessage::NewColor);
                 dialog.search.clear();
                 dialog.follow = true;
             }
@@ -971,7 +1021,7 @@ impl PartWorkspace {
                 MeasuredPart::Placed(_) => None,
             };
             workspace_kit::materials::measured_densities(stored(cx), &[body], |_| {
-                "Set one with Material\u{2026} in the Parts panel.".into()
+                "Set one with Material and color\u{2026} in the Parts panel.".into()
             })
         });
         self.analysis = analysis;
@@ -1077,7 +1127,7 @@ impl PartWorkspace {
         }
         lines.extend(dialog.found().map(|m| {
             let density = workspace_kit::materials::density_label(&m.material, dialog.unit);
-            let from = if m.built_in { "built in" } else { "project" };
+            let from = if m.built_in() { "built in" } else { "project" };
             format!(
                 "debug dump listed material: {:?} {density} ({from})",
                 m.name

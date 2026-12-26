@@ -205,6 +205,8 @@ pub struct SheetState {
     pub eye: Option<Eye>,
     /// The user moved or zoomed the sheet since the open dialog showed.
     pub by_hand: bool,
+    /// The eye before [`Self::uncover`] moved the sheet for the open dialog, and the one it left.
+    uncovered: Option<(Option<Eye>, Eye)>,
     /// What the panels leave free of the view, from its top left corner.
     pub free: Rectangle,
     pub requests: Vec<SheetRequest>,
@@ -445,7 +447,18 @@ impl SheetState {
         let y = shift(shown.y, shown.height, free.y, free.height);
         eye.middle[0] -= f64::from(x) / eye.zoom;
         eye.middle[1] += f64::from(y) / eye.zoom;
+        let before = self.uncovered.filter(|(_, left)| self.eye == Some(*left));
+        self.uncovered = Some((before.map_or(self.eye, |(found, _)| found), eye));
         self.eye = Some(eye);
+    }
+
+    /// Moves the sheet back to where it lay before [`Self::uncover`], unless it was moved since.
+    pub fn cover_again(&mut self) {
+        if let Some((found, left)) = self.uncovered.take() {
+            if self.eye == Some(left) {
+                self.eye = found;
+            }
+        }
     }
 
     fn pan(&mut self, by: Vector) {

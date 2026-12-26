@@ -4,7 +4,7 @@ use crate::{Cx, Message, PartWorkspace};
 use workspace::Read;
 use workspace_kit::analysis::SectionEscape;
 use workspace_kit::history::KEEPS_CHANGES;
-use workspace_kit::ui::numbers::starts_number;
+use workspace_kit::ui::numbers::{starts_number, typed_character};
 
 use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
@@ -403,6 +403,73 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
+    /// The character of a key press that types a formula into a number instead of being a shortcut:
+    /// any one while a number is typed into, a letter, `(` or `=` for the outlined number of a
+    /// dialog, and for the size of a shape being drawn a letter only when it begins the name of
+    /// a parameter.
+    pub(crate) fn typed_into_number(
+        &self,
+        cx: &crate::ViewCx<'_>,
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<String> {
+        let text = typed_character(key, modifiers)?;
+        // A digit keeps its own way, which also says what to do when nothing takes it.
+        let takes =
+            !starts_number(&text) && !icara::focus::covered() && self.number_takes(cx, &text);
+        takes.then_some(text)
+    }
+
+    /// Whether a number on screen takes the character `text`, which isn't the start of a number.
+    fn number_takes(&self, cx: &crate::ViewCx<'_>, text: &str) -> bool {
+        if self.overlay_open(cx) || self.confirms_delete() || self.material.is_some() {
+            return false;
+        }
+        if self.typing_formula() {
+            return true;
+        }
+        if !icara::focus::starts_formula(text) {
+            return false;
+        }
+        self.outlines_number(cx)
+            || (Self::draws_sized(cx)
+                && (matches!(text, "(" | "=")
+                    || Self::scope_parameters(cx)
+                        .iter()
+                        .any(|p| p.name.to_lowercase().starts_with(&text.to_lowercase()))))
+    }
+
+    /// Tells the view whether F types into a number instead of framing the model.
+    pub(crate) fn sync_fit_key(&self, cx: &crate::ViewCx<'_>) {
+        let typed = self.number_takes(cx, "f");
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_key_types = typed);
+    }
+
+    /// Whether a number a key opened for typing holds text, before or while its field has the focus.
+    const fn typing_formula(&self) -> bool {
+        self.number_edit.is_some()
+            || self.pattern_edit.is_some()
+            || self.fillet_typing.is_some()
+            || self.transform_typing.is_some()
+            || self.polygon_typing.is_some()
+            || self.typing_draw_size()
+    }
+
+    /// Whether the open dialog shows a number outlined for typing.
+    fn outlines_number(&self, cx: &crate::ViewCx<'_>) -> bool {
+        self.typing_target(cx).is_some()
+            || self.pattern_typing_target(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::fillet_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some()
+            || self
+                .calibration
+                .as_ref()
+                .is_some_and(|c| c.distance.is_some())
+    }
+
     /// Whether a menu, the pick list or the list of the Size field is open over the draft.
     pub(crate) fn overlay_open(&self, cx: &crate::ViewCx<'_>) -> bool {
         self.menu.is_some()
@@ -526,7 +593,9 @@ impl PartWorkspace {
                 self.cancel_text(cx);
             }
         } else if Self::polygon_draft(&cx.read()).is_some() {
-            if !Self::polygon_changed(&cx.read()) {
+            if Self::polygon_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
                 self.update_sketch_polygon(cx, PolygonMessage::Cancel);
             }
         } else if self.confirm_delete_steps.is_some() {
