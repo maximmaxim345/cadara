@@ -43,8 +43,8 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   Space, a tool's name and Enter still run the tool.
 - While a tab shows an earlier state in History no goal is listed, since
   nothing can be built there.
-- The web app leaves out a goal marked `desktop` (section 4), which is
-  "Check whether parts collide".
+- `Print a part` leads to `3D print` (`print.md`) and names Export for
+  a slicer that reads only STL.
 
 ## 3. The card
 
@@ -148,8 +148,8 @@ a sketch the line says to pick the plane.
   `{"text": "Click the body in the [Parts] list.", "small": "Click the round button
   at the bottom left, then the body in the [Parts] list."}`.
 - `[Fillet]` names a control. `start` is `part`, `solid`, `bodies`,
-  `sketch`, `assembly`, `parts` or `any`. `"desktop": true` leaves the goal out
-  of the web app. A step says "Click", which reads "Tap" for a finger.
+  `sketch`, `assembly`, `parts` or `any`. A step says "Click", which reads
+  "Tap" for a finger.
 - A name that is no tool has to be in the list `buttons`, or in
   `panels` when it lies in the side panels.
 - `crates/cadara/tests/goals.rs` checks that every tool a goal names is in a toolbar of

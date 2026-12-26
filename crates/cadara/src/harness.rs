@@ -1989,8 +1989,6 @@ pub struct GoalText {
     pub title: String,
     /// The kind of document its first step starts in, `None` for either.
     pub kind: Option<Kind>,
-    /// The web app leaves it out.
-    pub desktop: bool,
     pub steps: usize,
     /// The names that are tools of the toolbar.
     pub tools: Vec<String>,
@@ -2005,7 +2003,6 @@ impl GoalText {
         Self {
             title: goal.title.clone(),
             kind: goal.start.kind(),
-            desktop: goal.desktop,
             steps: goal.step_count(),
             tools: tools.into_iter().map(String::from).collect(),
             others: others.into_iter().map(String::from).collect(),

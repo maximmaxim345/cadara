@@ -86,6 +86,7 @@
     "Cut",
     "Keep tools",
     "Format",
+    "Printer",
     "Rigid",
     "Revolute",
     "Slider",
@@ -692,9 +693,10 @@
       ],
       "start": "any",
       "steps": [
-        "Click [Export].",
-        "Pick 3MF in [Format], or STL for an older slicer.",
-        "Click the right button at the bottom to save the file, then open it in your slicer."
+        "Click [3D print]. It lays the parts flat on the plate.",
+        "Pick your printer's size in [Printer]. To lay a part on another side, click that side.",
+        "Click the right button at the bottom. Your slicer opens the file, or your browser downloads it.",
+        "If your slicer needs STL, click [Export] and pick it in [Format]."
       ]
     },
     {
@@ -869,7 +871,6 @@
         "too big"
       ],
       "start": "parts",
-      "desktop": true,
       "steps": [
         "Click [Interference].",
         "The list names the parts that overlap. Click a row to see where."
