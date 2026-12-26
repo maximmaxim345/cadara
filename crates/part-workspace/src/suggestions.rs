@@ -587,6 +587,8 @@ impl PartWorkspace {
                 Some(Candidate::Tool(StepKind::DeleteFace, "Delete face")),
                 Some(Candidate::Measure),
                 fillet,
+                Some(Candidate::Tool(StepKind::OffsetFace, "Offset face")),
+                Some(Candidate::Tool(StepKind::MoveFace, "Move face")),
                 Some(export_dxf()),
             ],
             (n, 0) if faces.iter().all(|f| f.planar) => vec![
