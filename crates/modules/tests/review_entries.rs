@@ -259,6 +259,7 @@ fn aimed(args: &Value, ids: &BTreeMap<String, Value>) -> Value {
         "Suppress" => ("step_id", "Sketch".into()),
         "Rename" => ("id", "Sketch".into()),
         "RenameInlinePart" => ("data", "AddInlinePart".into()),
+        "ReplaceFile" => ("id", "AddFile".into()),
         name => match name.strip_prefix("Edit") {
             Some(object) => ("id", format!("Add{object}")),
             None => return args,
