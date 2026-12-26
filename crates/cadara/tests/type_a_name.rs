@@ -195,10 +195,21 @@ fn a_name_types_into_the_number_with_the_ring() {
 fn a_name_types_into_a_number_of_an_assembly_dialog() {
     let mut assembly = common::inserting_a_part_with_a_parameter();
     assembly.msg("addparam:gap=7");
+    let position = (assembly.ui_text("Position")).expect("the line that opens the numbers");
+    assembly.ui_click(position.center());
     assembly.ui_type("gap*2");
     assembly.ui_key("Enter");
     let instance = line(&assembly, "debug dump instance:");
     assert!(instance.contains("gap*2"), "{instance}");
+}
+
+#[test]
+fn a_formula_types_into_the_size_of_a_new_part_while_its_position_is_folded() {
+    let mut assembly = common::inserting_a_part_with_a_parameter();
+    assembly.ui_type("(10+5)*3");
+    assembly.ui_key("Enter");
+    let instance = line(&assembly, "debug dump instance:");
+    assert!(instance.contains("overrides=[\"(10+5)*3\"]"), "{instance}");
 }
 
 #[test]
