@@ -157,7 +157,7 @@ impl App {
         if self.close_refused == Some(Unsaved::Changes) {
             return format!("{message}{}", self.closing_keeps());
         }
-        format!("{message} Your unsaved changes stay open here, and closing CADara tries to keep them as a new project named \u{201c}{name}\u{201d} with the date and time.")
+        format!("{message} Your unsaved changes stay open here, and closing Hinagata tries to keep them as a new project named \u{201c}{name}\u{201d} with the date and time.")
     }
 
     /// An open project whose folder is gone while the projects folder is still there, one with

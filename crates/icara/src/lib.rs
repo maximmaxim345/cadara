@@ -135,7 +135,7 @@ pub use held_height::held_height_top;
 pub use hit_area::{hit_area, touch_target};
 pub use icon::{
     count_button, drawing, drawings, eye_toggle, filled_icon, icon, icon_mark, icon_toggle,
-    inline_icon, Drawing, Icon,
+    inline_icon, mark, marks, Drawing, Icon, Mark,
 };
 pub use inline_text::{
     commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,

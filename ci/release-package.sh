@@ -59,7 +59,7 @@ info_plist() {
     <key>CFBundleExecutable</key>
     <string>cadara</string>
     <key>CFBundleName</key>
-    <string>cadara</string>
+    <string>Hinagata</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -71,7 +71,7 @@ info_plist() {
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>CADara uses the local network to find and connect to people you share a project with.</string>
+    <string>Hinagata uses the local network to find and connect to people you share a project with.</string>
 </dict>
 </plist>
 EOF

@@ -812,7 +812,7 @@ fn a_window_that_lost_the_session_says_so_and_takes_it_back() {
     });
     let banner = both.shell.file_banner().unwrap_or_default();
     assert!(
-        banner.contains("Another CADara window took over the session for"),
+        banner.contains("Another Hinagata window took over the session for"),
         "{banner}"
     );
     both.shell.msg("invite");
@@ -933,7 +933,7 @@ fn the_menus_of_a_project_and_a_document_open_its_session() {
     until(&mut shell, "the service", || (), is_reached);
     shell.key("Escape");
     shell.msg("home");
-    shell.click_text("CAD");
+    shell.click_text("Hinagata");
     shell.right_click_text("Workshop");
     shell.click_text("Session\u{2026}");
     assert!(shell.shows_text("Session for Workshop"));

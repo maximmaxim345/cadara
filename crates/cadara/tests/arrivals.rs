@@ -523,7 +523,7 @@ fn a_deleted_document_closes_with_a_word_and_its_dialog_comes_back_with_it() {
             shell.poll();
         }
         let kept = if dialog {
-            " Your open dialog comes back if they undo that before you close CADara."
+            " Your open dialog comes back if they undo that before you close Hinagata."
         } else {
             ""
         };

@@ -484,7 +484,7 @@ impl App {
         }
         stored.map_err(|e| {
             format!(
-                "The connection settings could not be stored. They count until CADara quits. {e}."
+                "The connection settings could not be stored. They count until Hinagata quits. {e}."
             )
         })
     }
@@ -905,7 +905,7 @@ impl App {
 
     fn say_session_taken(&mut self, path: &Path) {
         let name = workspace_kit::ui::library::project_name(path);
-        self.tell(format!("Another CADara window took over the session for {name}. Open Session\u{2026} in the project's menu to move it back."));
+        self.tell(format!("Another Hinagata window took over the session for {name}. Open Session\u{2026} in the project's menu to move it back."));
     }
 
     fn say_file_not_stored(&mut self, error: &std::io::Error) {
@@ -978,7 +978,7 @@ impl App {
             GuestNews::WayNotStored(error) => {
                 let name = workspace_kit::ui::library::project_name(path);
                 self.report_file_error(format!(
-                    "The way back to the session of {name} could not be stored, retrying. Until it is, this project leaves the session when CADara quits. {error}."
+                    "The way back to the session of {name} could not be stored, retrying. Until it is, this project leaves the session when Hinagata quits. {error}."
                 ));
             }
             GuestNews::UnsavedChanged => self.others_drafts.note_news(path),
@@ -1383,13 +1383,13 @@ impl App {
 fn unfit(guest: &str, name: &str, why: VersionMismatch) -> String {
     match why {
         VersionMismatch::OursIsOlder => format!(
-            "{guest} can't open {name} yet, since their CADara is newer than yours. Update CADara to let them in."
+            "{guest} can't open {name} yet, since their Hinagata is newer than yours. Update Hinagata to let them in."
         ),
         VersionMismatch::TheirsIsOlder => format!(
-            "{guest} can't open {name} yet, since their CADara is older than yours. They need to update it first."
+            "{guest} can't open {name} yet, since their Hinagata is older than yours. They need to update it first."
         ),
         VersionMismatch::BothDiffer => format!(
-            "{guest} can't open {name} yet, since your versions of CADara differ. Both of you need to update."
+            "{guest} can't open {name} yet, since your versions of Hinagata differ. Both of you need to update."
         ),
     }
 }

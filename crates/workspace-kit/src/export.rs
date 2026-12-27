@@ -153,7 +153,7 @@ pub enum ExportError {
     Busy(Making),
     #[error("The export was stopped.")]
     Stopped,
-    #[error("Something went wrong inside CADara.")]
+    #[error("Something went wrong inside Hinagata.")]
     Crashed,
     /// What an export another instance of the program ran said.
     #[error("{0}")]

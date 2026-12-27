@@ -9,7 +9,7 @@ use cadara_lib::harness::ShellHarness;
 use modeling_module::ModelingModule;
 use module::Module;
 
-const WAY_OUT: &str = "This project was saved by a newer CADara. Update CADara to open it.";
+const WAY_OUT: &str = "This project was saved by a newer Hinagata. Update Hinagata to open it.";
 
 /// Makes the saved log of `project` hold its part under a module no build knows.
 fn put_in_an_unknown_module(project: &Path) {

@@ -325,7 +325,7 @@ fn an_older_build_refuses_a_log_setting_ends_on_plane_as_not_valid() {
         .expect("serde names where it stopped");
     assert!(
         message.starts_with(
-            "The file is not a valid CADara project: unknown variant `SetEndsOnLaterPlane`, \
+            "The file is not a valid Hinagata project: unknown variant `SetEndsOnLaterPlane`, \
              expected one of `SetSketchId`, "
         ),
         "{message}"

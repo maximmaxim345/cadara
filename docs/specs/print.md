@@ -242,8 +242,8 @@ How it is found:
   itself would open in an archive program or a browser, a slicer registered
   under another name gets it. Without one the dialog says that no program
   was found before it makes a file.
-- CADara does not wait for the slicer and closing CADara leaves it open.
-  Once the slicer has the file, closing CADara asks nothing.
+- Hinagata does not wait for the slicer and closing Hinagata leaves it open.
+  Once the slicer has the file, closing Hinagata asks nothing.
 
 In a browser nothing can open a program. The line above the footer says
 "Downloads Lamp.3mf. Open it in your slicer.", and the notice "Downloading

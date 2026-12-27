@@ -1,9 +1,29 @@
 <!DOCTYPE html>
-<html lang="en" style="height: 100%">
+<html lang="en">
 <head>
-  <meta charset="utf-8" content="text/html; charset=utf-8" />
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>CADara</title>
+  <title>Hinagata</title>
+  <meta name="description" content="Hinagata, parametric CAD in your browser. Free and open source." />
+  <meta name="theme-color" content="#e8e5dc" />
+  <!-- Bytes of the unpacked program, which the deploy fills in: a compressed download doesn't say. -->
+  <meta name="program-bytes" content="0" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <style>
+    @view-transition { navigation: auto; }
+    html, body { height: 100%; margin: 0; }
+    /* The app draws on a transparent page until its first frame, so the page has its paper colour. */
+    body { background: #efeeeb; }
+    #loading { position: fixed; inset: 0; z-index: 2147483646; overflow: hidden; color: #141414; font: 17px/1.5 system-ui, sans-serif; }
+    #loading.landing { pointer-events: none; }
+    #loading canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: #e8e5dc; }
+    #loading.landing canvas { background: none; }
+    #loading p { position: absolute; inset: 72% 20px calc(env(safe-area-inset-bottom) + 6%); display: flex; align-items: center; justify-content: center; gap: 12px; margin: auto; max-width: 34em; text-align: center; font: 400 clamp(17px, 2.4vh, 22px)/1.4 system-ui, sans-serif; transition: opacity 0.18s; }
+    #loading.landing p { opacity: 0; }
+    #loading [data-percent]::after { content: attr(data-percent); display: block; min-width: 4ch; font-variant-numeric: tabular-nums; color: #1f6f78; font-weight: 600; }
+    @media (prefers-reduced-motion: reduce) { #loading p { transition: none; } }
+    #loading.failed p { bottom: auto; top: 50%; transform: translateY(-50%); display: block; box-sizing: border-box; width: fit-content; padding: 18px 22px; border: 2px solid #141414; border-radius: 14px; background: #efeeeb; font: 17px/1.5 system-ui, sans-serif; }
+  </style>
   <script type="importmap">
     {
       "imports": {
@@ -12,27 +32,62 @@
     }
   </script>
 </head>
-  <body style="height: 100%; margin: 0">
-    <div id="loading" style="position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; text-align: center; background: #efeeeb; color: #6b6b6b; font: 17px/1.5 system-ui, sans-serif">Loading CADara</div>
+  <body>
+    <div id="loading"><canvas aria-hidden="true"></canvas><p id="loading-text" role="status">Loading Hinagata</p></div>
+
+    <script src="./loading.js"></script>
 
     <script>
+      let failed = false;
       const loading = document.getElementById("loading");
+      const loadingText = document.getElementById("loading-text");
+      // The compatibility notice and editor must also work without the animation.
+      const removeLoading = () => loading.remove();
+      const animation = typeof startLoadingAnimation === "function"
+        ? startLoadingAnimation(loading)
+        : { progress() {}, stop() {}, land: removeLoading, remove: removeLoading };
+      let landed = false;
+      function land(at) {
+        // An early script error can be unrelated to the editor.
+        if (landed) return;
+        landed = true;
+        animation.land(at);
+      }
+      window.addEventListener("cadara-ready", (event) => land(event.detail), { once: true });
+      // How much of the program has arrived, from 0 to 1.
+      window.cadaraProgress = (part, measured = true) => {
+        if (failed || landed) return;
+        if (part >= 1) {
+          delete loadingText.dataset.percent;
+          loadingText.textContent = "Starting Hinagata";
+        } else if (measured) {
+          const value = Math.floor(part * 100) + "%";
+          if (loadingText.dataset.percent !== value) loadingText.dataset.percent = value;
+        }
+        animation.progress(part);
+      };
+      function say(text) {
+        failed = true;
+        animation.stop();
+        delete loadingText.dataset.percent;
+        loading.classList.add("failed");
+        loadingText.textContent = text;
+      }
       let started = false;
       new MutationObserver(function (_, observer) {
-        if (document.querySelector("canvas")) {
+        if (document.querySelector("body > canvas, body > :not(#loading) canvas")) {
           started = true;
-          loading.remove();
           observer.disconnect();
+          // The app says when it has drawn. Should it not, the page doesn't stay covered.
+          setTimeout(() => land(null), 6000);
         }
       }).observe(document.body, { childList: true, subtree: true });
-      let failed = false;
       function fail() {
         if (started) {
           askApp();
           return;
         }
-        failed = true;
-        loading.textContent = "CADara could not start. Reload the page to try again, or open it in another browser.";
+        say("Hinagata could not start. Reload the page to try again, or open it in another browser.");
       }
       // Capturing also catches a script that fails to load, whose error event doesn't bubble.
       window.addEventListener("error", fail, true);
@@ -84,7 +139,7 @@
         const title = document.createElement("h1");
         title.id = "stopped-title";
         title.style.cssText = "font: 600 24px/1.25 Georgia, serif; margin: 0 0 8px";
-        title.textContent = "CADara has stopped working";
+        title.textContent = "Hinagata has stopped working";
         const text = document.createElement("p");
         text.id = "stopped-text";
         text.style.margin = "0 0 16px";
@@ -105,24 +160,24 @@
       // The line still goes once the app draws, so a slow connection only reads it early.
       setTimeout(function () {
         if (!failed) {
-          loading.textContent = "CADara is taking long to start. Check the connection and reload the page, or open it in another browser.";
+          loadingText.textContent = "Still loading. Check your connection or reload the page to try again.";
         }
       }, 120000);
       function unsupported(runs) {
-        loading.remove();
+        animation.remove();
         const page = document.createElement("div");
         page.style.cssText = "position: fixed; inset: 0; z-index: 2147483647; overflow: auto; background: #efeeeb; color: #141414; font: 17px/1.5 system-ui, sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box";
         const text = document.createElement("div");
         text.style.maxWidth = "34em";
         const title = document.createElement("h1");
         title.style.cssText = "font: 600 28px/1.25 Georgia, serif; margin: 0 0 12px";
-        title.textContent = runs ? "CADara can't draw in this browser" : "CADara needs a newer browser";
+        title.textContent = runs ? "Hinagata can't draw in this browser" : "Hinagata needs a newer browser";
         const why = document.createElement("p");
         why.textContent = runs
           ? "This browser has 3D graphics (WebGL 2 and WebGPU) turned off or unavailable. Turning on hardware acceleration in its settings may help."
-          : "This browser is too old to run CADara.";
+          : "This browser is too old to run Hinagata.";
         const versions = document.createElement("p");
-        versions.textContent = "CADara runs in Chrome or Edge 137, Firefox 131 and Safari 18.4 (iOS and iPadOS 18.4 on iPhone and iPad) or newer.";
+        versions.textContent = "Hinagata runs in Chrome or Edge 137, Firefox 131 and Safari 18.4 (iOS and iPadOS 18.4 on iPhone and iPad) or newer.";
         text.appendChild(title);
         text.appendChild(why);
         text.appendChild(versions);
@@ -146,9 +201,31 @@
 
       globalThis.cadaraGlue = new URL("./pkg/cadara_lib.js", document.baseURI).href;
 
+      // Counts the bytes on a copy: the browser keeps what it compiled only for the response itself.
+      async function download(url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`The program did not load: ${response.status}`);
+        count(response.clone(), Number(document.querySelector("meta[name=program-bytes]").content)).catch(() => {});
+        return response;
+      }
+
+      async function count(copy, bytes) {
+        const packed = copy.headers.get("content-encoding");
+        const total = bytes || (packed ? 0 : Number(copy.headers.get("content-length")));
+        let read = 0;
+        for (const reader = copy.body.getReader(); ; ) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          read += value.length;
+          // Without a known size it nears the end and never reaches it.
+          window.cadaraProgress(total ? Math.min(0.99, read / total) : 1 - Math.exp(-read / 2e7), total > 0);
+        }
+        window.cadaraProgress(1);
+      }
+
       (async () => {
         if (await window.cadaraSupported) {
-          await init();
+          await init({ module_or_path: download(new URL("./pkg/cadara_lib_bg.wasm", document.baseURI)) });
         }
       })();
     </script>

@@ -173,7 +173,7 @@ fn a_document_is_told_by_its_areas() {
     assert_eq!(told.row("thickness"), "8 mm");
     let tabs = told.inside(Role::TabList, "Documents");
     assert_eq!(tabs[0], "Projects");
-    assert_eq!(told.focused(), (Role::Window, "CADara"));
+    assert_eq!(told.focused(), (Role::Window, "Hinagata"));
 }
 
 #[test]

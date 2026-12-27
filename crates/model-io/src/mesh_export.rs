@@ -170,7 +170,7 @@ pub fn stl(parts: &[Triangles]) -> Vec<u8> {
     let count: usize = parts.iter().map(|p| p.triangles.len()).sum();
     let mut out = Vec::with_capacity(84 + 50 * count);
     let mut header = [0u8; 80];
-    let name = b"CADara binary STL, millimetres";
+    let name = b"Hinagata binary STL, millimetres";
     header[..name.len()].copy_from_slice(name);
     out.extend_from_slice(&header);
     out.extend_from_slice(&(count as u32).to_le_bytes());
@@ -212,7 +212,7 @@ pub fn obj(parts: &[(String, ShadedTriangles)]) -> Vec<u8> {
         })
         .sum();
     let mut out = Vec::with_capacity(size);
-    let _ = writeln!(out, "# CADara OBJ, millimetres, Z up");
+    let _ = writeln!(out, "# Hinagata OBJ, millimetres, Z up");
     // OBJ counts the vertices and normals of the whole file from 1.
     let (mut vertices, mut normals) = (1, 1);
     let names = object_names(parts.iter().map(|(name, _)| name.as_str()));

@@ -1,4 +1,5 @@
-//! Turns every SVG in `icons/` and `drawings/` into filled outlines that draw in one color on any background.
+//! Turns every SVG in `icons/` and `drawings/` into filled outlines that draw in one color on any background,
+//! and every SVG in `marks/` into one filled outline per shape that keeps the shape's color.
 
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -10,8 +11,10 @@ use kurbo::{
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// Flattening tolerance in units of the 24 unit view box.
+/// Flattening tolerance in units of the view box.
 const TOLERANCE: f64 = 0.01;
+/// Side of the view box of an icon, and of the grid every outline is written on.
+const GRID: f64 = 24.0;
 
 /// Icons drawn below 16 px, baked again with [`SMALL_WEIGHT`].
 const SMALL: &[&str] = &[
@@ -56,6 +59,8 @@ enum Paint {
     None,
     Ink,
     Knockout,
+    /// Red, green and blue, in `marks/` only.
+    Color([u8; 3]),
 }
 
 #[derive(Debug, Clone)]
@@ -95,7 +100,17 @@ fn paint(value: &str) -> Paint {
         "none" => Paint::None,
         "currentColor" => Paint::Ink,
         "#fff" => Paint::Knockout,
-        _ => panic!("Icons paint in currentColor, #fff or none, not {value}."),
+        _ => value
+            .strip_prefix('#')
+            .filter(|hex| hex.len() == 6)
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            .map_or_else(
+                || panic!("SVG files paint in currentColor, #fff, #rrggbb or none, not {value}."),
+                |rgb| {
+                    let [_, r, g, b] = rgb.to_be_bytes();
+                    Paint::Color([r, g, b])
+                },
+            ),
     }
 }
 
@@ -228,6 +243,9 @@ fn paint_onto(canvas: &mut Contours, paint: Paint, contours: &Contours) {
         Paint::None => return,
         Paint::Ink => OverlayRule::Union,
         Paint::Knockout => OverlayRule::Difference,
+        Paint::Color(_) => {
+            panic!("Icons paint in currentColor, #fff or none, colors are for marks.")
+        }
     };
     *canvas = canvas
         .overlay(contours, rule, FillRule::NonZero)
@@ -238,6 +256,52 @@ fn paint_onto(canvas: &mut Contours, paint: Paint, contours: &Contours) {
 
 /// The filled outline of one icon file, with every stroke `weight` times as wide.
 fn outline(svg: &str, weight: f64) -> Contours {
+    let mut canvas = Contours::new();
+    for (paint, contours) in painted(svg, weight) {
+        paint_onto(&mut canvas, paint, &contours);
+    }
+    canvas
+}
+
+/// The outlines of a mark from back to front, each with its color, scaled to the grid of the icons.
+fn layers(svg: &str) -> Vec<([u8; 3], Contours)> {
+    let side = view_box_side(svg);
+    painted(svg, 1.0)
+        .into_iter()
+        .filter(|(paint, _)| *paint != Paint::None)
+        .map(|(paint, contours)| {
+            let Paint::Color(color) = paint else {
+                panic!("Marks paint in #rrggbb or none.");
+            };
+            // A stroke crossing itself becomes one outline without a hole where it does.
+            let mut layer = Contours::new();
+            paint_onto(&mut layer, Paint::Ink, &contours);
+            for value in layer.iter_mut().flatten().flatten() {
+                *value *= GRID / side;
+            }
+            (color, layer)
+        })
+        .collect()
+}
+
+/// The side of the square view box of `svg`, which starts at the origin.
+fn view_box_side(svg: &str) -> f64 {
+    let tag = next_tag(svg, 0).expect("the file starts with its svg element");
+    let (_, value) = tag
+        .attributes
+        .iter()
+        .find(|(key, _)| *key == "viewBox")
+        .expect("marks have a view box");
+    let sides: Vec<f64> = value.split_whitespace().map(number).collect();
+    match sides[..] {
+        [0.0, 0.0, width, height] if (width - height).abs() < f64::EPSILON => width,
+        _ => panic!("Marks fill a square from the origin, not {value}."),
+    }
+}
+
+/// The fill and the stroke of every shape of a file in the order it paints them, with every stroke
+/// `weight` times as wide.
+fn painted(svg: &str, weight: f64) -> Vec<(Paint, Contours)> {
     let mut rules_found = Vec::new();
     let mut stack = vec![Style {
         fill: Paint::None,
@@ -246,7 +310,7 @@ fn outline(svg: &str, weight: f64) -> Contours {
         dashes: Vec::new(),
         transform: Affine::IDENTITY,
     }];
-    let mut canvas: Contours = Vec::new();
+    let mut painted = Vec::new();
     let mut at = 0;
     while let Some(tag) = next_tag(svg, at) {
         at = tag.end;
@@ -288,7 +352,7 @@ fn outline(svg: &str, weight: f64) -> Contours {
         match shape(tag.name, &tag.attributes) {
             Some(path) => {
                 let path = style.transform * path;
-                paint_onto(&mut canvas, style.fill, &polygons(&path));
+                painted.push((style.fill, polygons(&path)));
                 if style.stroke != Paint::None {
                     let stroke = Stroke::new(style.width * weight)
                         .with_caps(Cap::Round)
@@ -296,7 +360,7 @@ fn outline(svg: &str, weight: f64) -> Contours {
                         .with_dashes(0.0, style.dashes.clone());
                     let outline =
                         kurbo::stroke(path.iter(), &stroke, &StrokeOpts::default(), TOLERANCE);
-                    paint_onto(&mut canvas, style.stroke, &polygons(&outline));
+                    painted.push((style.stroke, polygons(&outline)));
                 }
             }
             None => {
@@ -310,7 +374,7 @@ fn outline(svg: &str, weight: f64) -> Contours {
             }
         }
     }
-    canvas
+    painted
 }
 
 fn write_contours(out: &mut String, contours: &Contours) {
@@ -408,4 +472,18 @@ fn main() {
         out.push_str(");\n");
     }
     write_out("drawings.rs", out);
+
+    let mut out = String::new();
+    for file in svg_files("marks") {
+        let svg = std::fs::read_to_string(&file).expect("mark files are UTF-8");
+        let name = constant(&stem(&file));
+        let _ = write!(out, "pub const {name}: Mark = Mark(&[");
+        for ([r, g, b], contours) in layers(&svg) {
+            let _ = write!(out, "(iced::Color::from_rgb8({r}, {g}, {b}), ");
+            write_contours(&mut out, &contours);
+            out.push_str("),");
+        }
+        out.push_str("]);\n");
+    }
+    write_out("marks.rs", out);
 }

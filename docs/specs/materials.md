@@ -562,7 +562,7 @@ pub struct SetBodyMaterial {
   Part, a new transaction variant. The modeling module's version rises
   once for them (plan decision 12), so a build before it refuses the file
   instead of dropping assignments: "This project was saved by a newer
-  CADara. Update CADara to open it."
+  Hinagata. Update Hinagata to open it."
   (`ModuleRegistry::check_versions`, `crates/project/src/module_data.rs`).
 - The new module and the library join `crates/cadara/tests/every_change.rs`
   and the replay check, which learn data without a document, so losing a
@@ -749,7 +749,7 @@ this, and only this:
   `specular_weight` 1, `specular_color` (1, 1, 1), `specular_ior` 1.5,
   transmission, subsurface, coat, fuzz, emission and thin film off,
   `geometry_opacity` 1.
-- Colors are linear Rec.709 (linear sRGB), CADara's own contract. OpenPBR
+- Colors are linear Rec.709 (linear sRGB), Hinagata's own contract. OpenPBR
   assumes another space when none is declared. Its section "Metadata"
   lists what a renderer must be told, among it "The assumed color space of
   all the color parameters. If unspecified, following MaterialX

@@ -218,19 +218,86 @@ fn a_limit_keeps_its_label_in_place_and_its_box_a_finger_wide_when_checked() {
 #[test]
 fn the_logo_of_the_header_stays_level_under_touch_density() {
     let _serial = serial();
-    let bottoms = [false, true].map(|touch| {
+    for touch in [false, true] {
         let mut shell = ShellHarness::new();
         shell.resize(1400.0, 900.0);
         shell.density(touch);
         shell.msg("newproject:Personal");
-        ["CAD", "ara"].map(|text| {
-            let bounds = shell.text_bounds(text).expect("the logo shows");
-            bounds.y + bounds.height
-        })
-    });
-    for [cad, ara] in bottoms {
-        assert!((cad - ara).abs() < 0.5, "CAD ends at {cad}, ara at {ara}");
+        let mark = shell.logo_mark().expect("the mark shows");
+        let name = shell.text_bounds("Hinagata").expect("the name shows");
+        let apart = (mark.center_y() - name.center_y()).abs();
+        assert!(
+            apart < 0.5,
+            "the mark lies at {mark:?}, the name at {name:?}"
+        );
+        assert!(mark.x + mark.width < name.x, "{mark:?} beside {name:?}");
     }
+}
+
+/// The loading page moves its own mark onto this one (`docs/specs/web.md`).
+#[test]
+fn the_mark_of_the_logo_is_found_on_every_window_size() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1400.0, 900.0);
+    let mark = shell.logo_mark().expect("the Projects page shows the mark");
+    assert_eq!(mark.size(), iced::Size::new(32.0, 32.0));
+    assert!(mark.x > 0.0 && mark.y > 0.0 && mark.y < 110.0, "{mark:?}");
+    for (width, height) in [(390.0, 844.0), (320.0, 568.0), (844.0, 390.0)] {
+        shell.resize(width, height);
+        let mark = shell.logo_mark().expect("a phone shows the mark too");
+        assert_eq!(mark.size(), iced::Size::new(32.0, 32.0));
+        assert!(mark.x > 0.0 && mark.y > 0.0 && mark.y < 110.0, "{mark:?}");
+    }
+    shell.resize(1400.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    assert_eq!(shell.logo_mark(), None, "a document has none");
+}
+
+#[test]
+fn the_smallest_tablet_keeps_the_mark_of_the_logo_whole() {
+    let _serial = serial();
+    for touch in [false, true] {
+        let mut shell = ShellHarness::new();
+        shell.density(touch);
+        for page in ["the first page", "a project"] {
+            for width in [600.0, 640.0, 768.0] {
+                shell.resize(width, 1024.0);
+                let mark = shell.logo_mark().expect("the header shows the mark");
+                let whole = iced::Size::new(32.0, 32.0);
+                assert_eq!(mark.size(), whole, "{mark:?} on {page} {width} px wide");
+                if page == "the first page" {
+                    for button in ["Join with a code", "Import"] {
+                        let shown = shell.text_bounds(button);
+                        assert!(shown.is_some(), "{button} on a page {width} px wide");
+                    }
+                }
+            }
+            shell.msg("newproject:Personal");
+        }
+    }
+}
+
+#[test]
+fn a_project_on_an_upright_tablet_leaves_only_the_mark_of_the_logo() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1024.0, 1366.0);
+    shell.density(true);
+    assert!(
+        shell.text_bounds("Hinagata").is_some(),
+        "the first page names the app"
+    );
+    shell.resize(768.0, 1024.0);
+    shell.msg("newproject:Personal");
+    assert!(shell.logo_mark().is_some());
+    assert_eq!(shell.text_bounds("Hinagata"), None);
+    shell.resize(1400.0, 900.0);
+    assert!(
+        shell.text_bounds("Hinagata").is_some(),
+        "a wide window has room"
+    );
 }
 
 #[test]

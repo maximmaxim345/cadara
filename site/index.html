@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Hinagata | Free, open source 3D CAD</title>
+    <meta name="description" content="Free, open source CAD, right in your browser. Design 3D parts and assemblies for anything you want to print or build." />
+    <meta name="theme-color" content="#e8e5dc" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Hinagata | Free, open source 3D CAD" />
+    <meta property="og:description" content="Free, open source CAD, right in your browser." />
+    <meta property="og:url" content="https://hinagata.app/" />
+    <meta property="og:image" content="https://hinagata.app/media/share.jpg" />
+    <meta property="og:image:alt" content="A teal desk lamp shining on a small white model of itself" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/source-serif-4-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#open-lamp">Skip the animation</a>
+    <header>
+      <a class="brand" href="#top" aria-label="Hinagata, back to the top"><img src="mark.svg" alt="" width="34" height="34" />Hinagata</a>
+      <nav aria-label="Main">
+        <a class="source" href="https://github.com/maximmaxim345/hinagata">Source code</a>
+        <a class="button small" href="https://cad.hinagata.app/">Open Hinagata</a>
+      </nav>
+    </header>
+
+    <main id="top">
+      <div class="story">
+        <div class="stage" aria-hidden="true">
+          <div class="big">
+            <svg viewBox="0 0 1540 1081"><path d="M346 288L755 406L745 1081L-10 1081Z" /></svg>
+            <img src="media/hero.webp" alt="" width="1201" height="1081" />
+            <img class="small" src="media/model.webp" alt="" width="901" height="811" />
+          </div>
+          <div class="floor"></div>
+          <div class="device laptop" style="display: none">
+            <img src="media/app-wide.webp" alt="" width="1440" height="900" />
+            <img class="part" src="media/reflector-wide.webp" alt="" />
+            <img class="part" src="media/plinth-wide.webp" alt="" />
+          </div>
+          <div class="device phone" style="display: none">
+            <img src="media/app-tall.webp" alt="" width="780" height="1688" />
+            <img class="part" src="media/reflector-tall.webp" alt="" />
+          </div>
+          <canvas></canvas>
+          <div class="shot" style="display: none"><img alt="" /><img class="screen" alt="" /></div>
+          <div class="choice" data-tag="choice" style="display: none"><i></i><i></i></div>
+          <svg class="notes"></svg>
+          <span class="tag draft" data-tag="draft" style="display: none">Mia’s draft, Reflector</span>
+          <div class="editors" data-tag="editors" style="display: none">
+            <b>You</b>
+            <div class="connection">
+              <span>Online</span><span>Offline</span><span>Back online</span>
+            </div>
+            <b>Mia</b>
+          </div>
+          <span class="tag" data-tag="history" style="display: none">Reflector</span>
+          <span class="tag check" data-tag="check" style="display: none"><svg viewBox="0 0 24 24"><path d="M12 3.5L22 20.5H2Z" /><path d="M12 10v5M12 17.6v.4" /></svg><span>A picked region changed, so the shape may be wrong. Check it, or pick the regions again.</span><b>Looks right</b></span>
+        </div>
+
+        <section class="chapter hero" id="hero">
+          <div class="caption">
+            <h1>Free, open source CAD, right in your browser.</h1>
+            <p>Design 3D parts and assemblies for anything you want to print or build.</p>
+            <p class="actions"><a class="button" href="https://cad.hinagata.app/">Open Hinagata</a></p>
+          </div>
+        </section>
+
+        <section class="chapter" id="live">
+          <div class="caption">
+            <h2>See who is editing what, live.</h2>
+            <p>Model the same project together, even on a phone. While someone reshapes a part, anyone else with it open sees it move before they even finish.</p>
+          </div>
+        </section>
+
+        <section class="chapter" id="offline">
+          <div class="caption">
+            <h2>Going offline can’t stop you.</h2>
+            <p>Nothing freezes or goes read-only. Everyone keeps modeling locally, and your changes merge back together as soon as you’re back online.</p>
+          </div>
+        </section>
+
+        <section class="chapter" id="yours">
+          <div class="caption">
+            <h2>No cloud <span class="whole">lock-in</span>, and no paywall.</h2>
+            <p>Your projects live on your own devices, where no company can change the terms on you. All of Hinagata is free and open source, with no account needed.</p>
+          </div>
+        </section>
+
+        <section class="chapter" id="change">
+          <div class="caption">
+            <h2>Big changes, without the cleanup.</h2>
+            <p>You shouldn’t have to repair half your model just because you edited a dimension deep in the design. Most of the time Hinagata gets it right by itself, and when it asks for a quick check, one tap on “Looks right” lets you move on.</p>
+          </div>
+        </section>
+
+        <section class="chapter" id="history">
+          <div class="caption">
+            <h2>Every change is kept, back to the first line.</h2>
+            <p>Your history doesn't disappear when you close the app, so you never have to save v2 and v3 copies just in case. Rewind to how your model looked last Tuesday, then jump right back to where you were.</p>
+          </div>
+        </section>
+
+        <section class="chapter" id="branches">
+          <div class="caption">
+            <h2>Try the wild idea without risking the good one.</h2>
+            <p>Branch off a separate version from any moment while the original stays untouched. Look at both from the exact same angle, and merge it back in if you like it better.</p>
+          </div>
+        </section>
+
+        <section class="chapter" id="raytracing">
+          <div class="caption">
+            <h2>All of this runs in a browser tab.</h2>
+            <p>It isn't a video or a cloud stream. Switch on ray tracing anytime while you model, even on a phone, for real depth and reflections to judge how parts sit together.</p>
+            <p class="note">Browser ray tracing needs WebGPU.</p>
+          </div>
+        </section>
+
+        <section class="chapter" id="lamp">
+          <div class="caption">
+            <h2>Take this lamp apart yourself.</h2>
+            <p>The model from this page opens straight in Hinagata, with no sign-up. Change a dimension or step through its history and see how it feels.</p>
+            <p class="actions"><a id="open-lamp" class="button" href="https://cad.hinagata.app/?open=lamp">Open the lamp</a></p>
+            <p class="note">New to CAD? Five short lessons walk you through the basics, starting with a key tag.</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      <a href="#top">Back to top ↑</a>
+      <a href="https://github.com/maximmaxim345/hinagata">Build <span>the desktop app </span>from source</a>
+      <a href="https://github.com/maximmaxim345/hinagata/issues">Report a problem</a>
+      <a href="impressum/">Impressum</a>
+    </footer>
+  </body>
+</html>

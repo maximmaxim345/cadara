@@ -70,7 +70,7 @@ pub enum ReadStateError {
     Io(#[from] std::io::Error),
     #[error("The file is damaged.")]
     Damaged,
-    #[error("The file is from a newer version of CADara.")]
+    #[error("The file is from a newer version of Hinagata.")]
     Newer,
     #[error(transparent)]
     Admission(#[from] project::ReadBesideError),

@@ -8,6 +8,8 @@ use crate::settings::words::settings_open;
 use crate::{App, Message};
 use icara::focus::Part;
 use icara::theme::TEXT_LARGE;
+#[cfg(any(target_arch = "wasm32", debug_driver))]
+use iced::advanced::widget::operation::{Operation, Outcome};
 use iced::keyboard::{key::Named, Key as ShellKey};
 use std::path::{Path, PathBuf};
 use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
@@ -462,12 +464,18 @@ pub const HEADER_HEIGHT: f32 = 64.0;
 pub const HEADER_PADDING: iced::Size = iced::Size::new(16.0, 10.0);
 /// Gap between the controls of the navigation header.
 pub const HEADER_SPACING: f32 = 10.0;
-/// Width of the logo, which opens the first Projects page.
-const LOGO_WIDTH: f32 = 93.0;
+/// Side of the mark of the wordmark, which opens the first Projects page.
+const MARK_SIZE: f32 = 32.0;
+/// Id of the mark of the wordmark.
+const MARK_ID: &str = "wordmark-mark";
+/// Between the mark and the name of the wordmark.
+const MARK_GAP: f32 = 8.0;
+/// Width of the name in the wordmark.
+const NAME_WIDTH: f32 = 121.0;
 
 /// Width of the navigation header on `page` without the names of its path and the search field,
-/// with the first `pills` of Import and Join.
-pub fn header_controls(page: Page, pills: usize) -> f32 {
+/// with the first `pills` of Import and Join and the app's name beside its mark when `named`.
+pub fn header_controls(page: Page, pills: usize, named: bool) -> f32 {
     let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
     let pill =
         |label| icara::density::width(icara::text_width(label, icara::theme::TEXT_BODY) + 20.0);
@@ -480,7 +488,10 @@ pub fn header_controls(page: Page, pills: usize) -> f32 {
     let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
     let pills = pills + settings;
     let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 5.0 * HEADER_SPACING);
-    3.0f32.mul_add(icon, pills + LOGO_WIDTH + gaps)
+    let name = if named { MARK_GAP + NAME_WIDTH } else { 0.0 };
+    // The logo is a button with 4 px on both sides.
+    let logo = 8.0 + MARK_SIZE + name;
+    3.0f32.mul_add(icon, pills + logo + gaps)
 }
 
 /// Between a collection page's title and the count after it.
@@ -1862,7 +1873,7 @@ impl App {
     /// Breadcrumb segments of the current page.
     pub(crate) fn breadcrumb(&self) -> Vec<(String, Message)> {
         let nav = |view: HomeView| Message::Home(HomeMessage::Navigate(view));
-        let mut segments = vec![("CADara".to_string(), nav(HomeView::Overview))];
+        let mut segments = vec![("Hinagata".to_string(), nav(HomeView::Overview))];
         let collection = match &self.home_view {
             HomeView::Overview => None,
             HomeView::Collection(name) => Some(name.clone()),
@@ -1942,7 +1953,11 @@ impl App {
             )
             .name("Forward"),
             icara::breadcrumb(
-                ("All projects", icara::focus::unreachable(wordmark()), home),
+                (
+                    "All projects",
+                    icara::focus::unreachable(wordmark(self.header_names_app())),
+                    home
+                ),
                 segments,
                 menu
             ),
@@ -2012,19 +2027,23 @@ impl App {
         ));
         let phone = self.page().class == SizeClass::Phone;
         // Both pills beside the heading are wider than a phone.
-        let pills = phone.then(|| {
-            iced::widget::row![
-                join_button(),
-                icara::pill_button("Import", Some(Message::ImportProject)),
-                settings_button(),
-            ]
-            .spacing(8)
+        let in_header = if phone { 0 } else { self.header_pills() };
+        let pills = (in_header < 2).then(|| {
+            iced::widget::row![join_button()]
+                .push(
+                    (in_header < 1)
+                        .then(|| icara::pill_button("Import", Some(Message::ImportProject))),
+                )
+                .push(phone.then(settings_button))
+                .spacing(8)
         });
         let heading = column![icara::display_heading("Recent projects")]
             .push(pills)
             .spacing(8);
         let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
+        // Phone has no header to show it in.
         let sections = column![]
+            .push(phone.then(|| icara::focus::unreachable(wordmark(true))))
             .push(lessons.take_if(|_| self.lessons.state.offer))
             .push(self.home_part(ACTIONS, heading))
             .push(self.home_part(LIST, card_grid(recent, columns)))
@@ -2034,7 +2053,7 @@ impl App {
             .push(self.home_part(SECOND_LIST, card_grid(collections, columns)))
             .push(lessons)
             .push(
-                iced::widget::text(format!("CADara {}", crate::BUILD_ID))
+                iced::widget::text(format!("Hinagata {}", crate::BUILD_ID))
                     .size(icara::theme::TEXT_CAPTION)
                     .color(icara::theme::DIMMED_INK),
             )
@@ -2971,12 +2990,35 @@ fn settings_button<'a>() -> icara::Button<'a, Message> {
     icara::pill_button(settings_open(), Some(open_settings()))
 }
 
-/// The `CADara` wordmark: serif CAD with a small ara.
-fn wordmark<'a>() -> iced::Element<'a, Message> {
-    iced::widget::row![
-        iced::widget::text("CAD").size(30).font(icara::fonts::SERIF),
-        iced::widget::text("ara").size(icara::theme::TEXT_GLYPH),
-    ]
-    .align_y(iced::Alignment::End)
-    .into()
+/// The wordmark: the mark, followed by the app's name in serif when `named`.
+fn wordmark<'a>(named: bool) -> iced::Element<'a, Message> {
+    let mark = icara::mark(icara::marks::HINAGATA, MARK_SIZE);
+    let name = named.then(|| iced::widget::text("Hinagata"));
+    iced::widget::row![iced::widget::container(mark).id(MARK_ID)]
+        .push(name.map(|name| name.size(30).font(icara::fonts::SERIF)))
+        .spacing(MARK_GAP)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
+/// Finds where the window shows the mark of the wordmark.
+#[cfg(any(target_arch = "wasm32", debug_driver))]
+#[derive(Default)]
+pub struct FindMark(pub Option<iced::Rectangle>);
+
+#[cfg(any(target_arch = "wasm32", debug_driver))]
+impl Operation<Option<iced::Rectangle>> for FindMark {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<iced::Rectangle>>)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        if id == Some(&iced::widget::Id::new(MARK_ID)) {
+            self.0 = Some(bounds);
+        }
+    }
+
+    fn finish(&self) -> Outcome<Option<iced::Rectangle>> {
+        Outcome::Some(self.0)
+    }
 }

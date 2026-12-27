@@ -10,6 +10,9 @@ settings-open = Settings
 # list of all tools. "App" tells it from the settings of the open document.
 settings-app = App settings
 
+# Link beside Close in the hosted web app’s settings. Opens the German legal notice in a new tab.
+settings-impressum = Impressum
+
 # Menu entry in the menu of a document's title. It opens the box App settings. The three dots say
 # that a box opens.
 settings-app-open = { settings-app }…
@@ -87,7 +90,7 @@ settings-name-refused-kept = { $why } Your name stays { $name }.
 # Error at the end of the box: the app could not write a setting to its file, but goes by it until
 # it is closed.
 # $why: one or more sentences with the reason, for example "The folder is read only."
-settings-not-stored = The setting could not be saved. It applies only until CADara closes. { $why }
+settings-not-stored = The setting could not be saved. It applies only until Hinagata closes. { $why }
 
 # Error at the end of the box or in the banner of the page: the app could not write a setting to its
 # file, so nothing changed.

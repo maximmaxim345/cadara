@@ -1037,7 +1037,7 @@ id.
 
 - The fixed id is derived from the root of the project, the owner and
   the purpose, so all writers derive the same id without looking in a
-  view first (section 15, point 11): a UUID version 5 of one CADara
+  view first (section 15, point 11): a UUID version 5 of one Hinagata
   namespace and the bytes of root, owner and purpose, each purpose tied
   to one module and one kind of owner (`saved-format.md` section 14.6).
   Data with a fixed id exists in no file of version 1, so no old id has

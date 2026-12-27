@@ -254,7 +254,7 @@ fn connection_text(guest: &GuestSession) -> String {
     let host = guest.host().map_or("the host", Name::as_str);
     match guest.stage() {
         Stage::In => format!("Connected to {host}"),
-        Stage::Elsewhere => format!("Another window of CADara is connected to {host}"),
+        Stage::Elsewhere => format!("Another window of Hinagata is connected to {host}"),
         _ => format!("Not connected to {host}"),
     }
 }

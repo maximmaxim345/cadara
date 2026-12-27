@@ -308,7 +308,7 @@ fn a_unit_seldom_drawn_in_is_offered_for_the_file_that_names_it() {
     import(&mut part, "odd.dxf", &plate(Some(99), 0.0));
     part.msg("plane:xy");
     assert!(part
-        .ui_text("The file names a unit CADara doesn't know. Check the size.")
+        .ui_text("The file names a unit Hinagata doesn't know. Check the size.")
         .is_some());
     assert_eq!(part.ui_text("mil"), None);
 }

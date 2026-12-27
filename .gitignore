@@ -31,3 +31,7 @@ Thumbs.db
 
 ### Python ###
 __pycache__/
+
+# Generated website and the public Impressum in any local output folder
+/_site/
+**/impressum/index.html

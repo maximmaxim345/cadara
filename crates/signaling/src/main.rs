@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 
 const HELP: &str = "\
-Introduces people who share a CADara project to each other.
+Introduces people who share a Hinagata project to each other.
 
 Usage: cadara-signaling [OPTIONS]
 

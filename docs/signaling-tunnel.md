@@ -7,9 +7,11 @@ the [second file](../deploy/signaling/tunnel.yaml) adds an outbound
 connector. Anyone on the internet could attempt an introduction once
 the public route is enabled. The tunnel keeps the origin private.
 
-Neither client selects this service by default. Keep `CADARA_SIGNALING_URL`
-unset at build time. After deployment, both people can choose
-`wss://signal.hinagata.app/` in Connection settings. A guest can also
+Only the editor hosted at `cad.hinagata.app` sets `CADARA_SIGNALING_URL`
+to `wss://signal.hinagata.app/` during the Pages build. Desktop apps,
+downloads and forks have no default service. To join a session from
+one of those builds, enter the same address in Connection settings.
+A guest can also
 use the host's address for just that session, including when coming back.
 The [connection settings](specs/joining.md#3-connection-settings), LAN
 discovery, user relay, protocol and saved projects stay as they are.

@@ -177,7 +177,7 @@ fn tree(page: &[Seen], scale: f32) -> TreeUpdate {
         .find(|seen| seen.focused)
         .map_or_else(|| on_top.map_or(WINDOW, Shown::id), |seen| NodeId(seen.id));
     let mut window = Node::new(Role::Window);
-    window.set_label("CADara");
+    window.set_label("Hinagata");
     window.set_transform(Affine::scale(scale.into()));
     window.set_children(areas.iter().map(Shown::id).collect::<Vec<_>>());
     let mut nodes = vec![(WINDOW, window)];

@@ -455,7 +455,7 @@ impl PartWorkspace {
         lines.extend(notice.map(|notice| StatusLine::info(notice.text.clone())));
         if import.drawing.unit_unknown {
             lines.push(StatusLine::info(
-                "The file names a unit CADara doesn't know. Check the size.",
+                "The file names a unit Hinagata doesn't know. Check the size.",
             ));
         } else if import.drawing.unit.is_none() {
             lines.push(StatusLine::info(

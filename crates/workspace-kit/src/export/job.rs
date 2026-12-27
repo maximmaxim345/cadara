@@ -87,13 +87,13 @@ impl Making {
         several.map_or_else(
             || {
                 format!(
-                    "{name} is being written right now. Closing CADara before it is done can \
+                    "{name} is being written right now. Closing Hinagata before it is done can \
                      leave it incomplete."
                 )
             },
             |files| {
                 format!(
-                    "{files} files are being written to {name} right now. Closing CADara before \
+                    "{files} files are being written to {name} right now. Closing Hinagata before \
                      they are done can leave some of them missing or incomplete."
                 )
             },

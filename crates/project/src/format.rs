@@ -22,15 +22,15 @@ pub(crate) fn prefix() -> Vec<u8> {
 
 /// What opening a project this build is too old for says, with the way out.
 pub const NEWER_CADARA: &str = if cfg!(target_arch = "wasm32") {
-    "This project was saved by a newer CADara. Reload the page to open it."
+    "This project was saved by a newer Hinagata. Reload the page to open it."
 } else {
-    "This project was saved by a newer CADara. Update CADara to open it."
+    "This project was saved by a newer Hinagata. Update Hinagata to open it."
 };
 
 /// Error of [`decode`].
 #[derive(thiserror::Error, Debug)]
 pub enum DecodeError {
-    #[error("The file is not a CADara file.")]
+    #[error("The file is not a Hinagata file.")]
     NotCadara,
     #[error("{}", NEWER_CADARA)]
     NewerFormat,

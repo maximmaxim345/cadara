@@ -46,7 +46,7 @@ pub fn write(pages: &[Page], title: &str) -> Result<Vec<u8>, NotFinite> {
         .count(i32::try_from(pages.len()).unwrap_or(i32::MAX));
     pdf.document_info(next.bump())
         .title(TextStr(title))
-        .creator(TextStr("CADara"));
+        .creator(TextStr(texts::untranslated("Hinagata")));
     for (page, (id, content)) in pages.iter().zip(ids) {
         let [width, height] = page.size.map(|side| single(side * POINTS));
         let mut entry = pdf.page(id);

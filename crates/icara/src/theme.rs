@@ -84,7 +84,7 @@ pub const TEXT_DISPLAY: f32 = 26.0;
 #[must_use]
 pub fn theme() -> Theme {
     Theme::custom(
-        "CADara",
+        texts::untranslated("Hinagata"),
         iced::theme::Palette {
             background: CANVAS,
             text: INK,

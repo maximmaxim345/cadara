@@ -237,7 +237,7 @@ pub enum NotLetIn {
 
 /// Error of a change to a session another window hosts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("Another window of CADara hosts the session of this project, or of a copy of it. Change it there, or close that window to go on here.")]
+#[error("Another window of Hinagata hosts the session of this project, or of a copy of it. Change it there, or close that window to go on here.")]
 pub struct HostedElsewhere;
 
 /// Why a session did not start.

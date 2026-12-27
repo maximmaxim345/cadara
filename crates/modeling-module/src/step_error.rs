@@ -1490,7 +1490,7 @@ pub enum ImportError {
     NoSolids,
     /// How many triangles an STL file has.
     #[error(
-        "The mesh has {} triangles. CADara can turn up to {} into a solid. Export it with fewer.",
+        "The mesh has {} triangles. Hinagata can turn up to {} into a solid. Export it with fewer.",
         thousands(*.0),
         thousands(TRIANGLES)
     )]

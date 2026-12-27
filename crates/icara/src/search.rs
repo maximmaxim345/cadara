@@ -62,7 +62,7 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(
     })
     .height(Length::Shrink);
     row![root, path]
-        .spacing(CRUMB_GAP)
+        .spacing(if alone { 0.0 } else { CRUMB_GAP })
         .align_y(iced::Alignment::Center)
         .into()
 }

@@ -171,9 +171,7 @@ jobs:
       - name: Package the web app and the notices
         run: |
           site=$RUNNER_TEMP/site
-          mkdir -p "$site/pkg"
-          cp crates/cadara/index.html crates/cadara/env.js "$site/"
-          cp crates/cadara/pkg/cadara_lib.js crates/cadara/pkg/cadara_lib_bg.wasm "$site/pkg/"
+          python3 ci/assemble-web.py "$site"
           ci/release-notices.sh web "$RUNNER_TEMP/notices" target/wasm-libcxx/wasm32-unknown-unknown-libcxx/licenses
           ci/release-package.sh web "$VERSION" "$site" "$RUNNER_TEMP/notices" "$RUNNER_TEMP/dist"
           ci/release-package.sh licenses "$VERSION" "$RUNNER_TEMP/notices" "$RUNNER_TEMP/dist"
