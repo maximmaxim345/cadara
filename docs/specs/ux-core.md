@@ -994,9 +994,13 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Which tools leave is a fixed list for each toolbar (`TOOL_PLACES` in
   `crates/cadara/src/tool_places.rs`), so the row changes with the width
   and once with touch density (5.5), whose buttons are larger, but never
-  with the selection, the tool that runs or what was used before. A test fails for a tool that is in no list. The constraints of a
-  sketch leave early, as the suggestion bar offers those that fit the
-  selection, and Dimension stays longest after Select.
+  with the selection, the tool that runs or what was used before. A test
+  fails for a tool that is in no list.
+  In a Part, Sketch, Extrude, Hole, Fillet and Chamfer follow Select in
+  that order. They stay in the row longest after Select, even when greyed.
+  Measure stays longest in Inspect. The constraints of a sketch leave early,
+  as the suggestion bar offers those that fit the selection, and Dimension
+  stays longest after Select.
 - The menu lists the tools in toolbar order, those of a Part's Create group
   under the headings of the gallery (below), each with its icon and key, a
   greyed one with its reason below its name. In every menu such a reason

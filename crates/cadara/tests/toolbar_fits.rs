@@ -141,6 +141,33 @@ fn the_row_ends_before_the_search_button_at_every_width() {
 }
 
 #[test]
+fn a_part_keeps_the_common_tools_first_even_while_they_are_greyed() {
+    let _serial = serial();
+    let mut shell = shell(1440.0, "newdoc");
+    let first = [
+        "Select", "Sketch", "Extrude", "Hole", "Fillet", "Chamfer", "Measure",
+    ];
+    assert_eq!(shown(&mut shell)[..6], first[..6]);
+    shell.resize(768.0, 1024.0);
+    assert_eq!(shown(&mut shell), first);
+    shell.resize(600.0, 900.0);
+    assert_eq!(shown(&mut shell), first[..4]);
+}
+
+#[test]
+fn a_phone_lists_every_part_tool_in_more() {
+    let _serial = serial();
+    let mut shell = shell(390.0, "newdoc");
+    shell.msg("gallery:more");
+    let tiles = shell.texts();
+    for (group, tools) in shell.toolbar() {
+        for tool in tools {
+            assert!(tiles.contains(&tool), "{tool} missing from {group}");
+        }
+    }
+}
+
+#[test]
 fn a_sketch_keeps_dimension_in_the_row_on_a_tablet() {
     let _serial = serial();
     let mut shell = sketch(820.0);
