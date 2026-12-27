@@ -74,12 +74,16 @@ impl App {
             .empty_state
             .map(|empty| container(around(map(empty), AroundMessage::Start)).center(Fill));
         let start = empty.is_some();
-        let below = panels
-            .annotations
-            .into_iter()
-            .map(map)
-            .chain([self.absent_layer().unwrap_or_else(|| space().into())])
-            .chain([self.in_safe_area(empty)]);
+        // A branch without this document has no annotations. Keep their slot so crossing
+        // that row during a drag doesn't replace the timeline's canvas and lose the press.
+        let annotations = stack(panels.annotations.into_iter().map(map))
+            .width(Fill)
+            .height(Fill);
+        let below = [
+            annotations.into(),
+            self.absent_layer().unwrap_or_else(|| space().into()),
+            self.in_safe_area(empty),
+        ];
         // The covers of a dialog framing the scene beside it take the measured sizes.
         let measured = |element, resized: fn(iced::Size) -> Message| {
             iced::widget::sensor(element)
@@ -294,6 +298,7 @@ impl App {
         // A hidden layer keeps its slot, so showing or hiding it never resets the layers above.
         // The workspace's annotations and overlays place themselves in window coordinates.
         below
+            .into_iter()
             .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
             .map(under)
             .chain(

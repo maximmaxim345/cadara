@@ -94,10 +94,11 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   gallery and draws the ring there, also for a tile the suggestion bar has
   no room for. A name of the side panels opens these when they are hidden.
 - `Undo` gets its ring around the round arrow at the bottom of a phone.
-- `History` and `New drawing` lie in the menu of the document's name. The ring leads there and
-  opens nothing by itself: it lies around the button of the side panels while they are
-  hidden, then around the document's name, then around the entry in the open
-  menu. A press on each of these takes it on, any other press ends it.
+- On Wide the ring points straight to `History` beside Redo. On smaller
+  screens it leads to `History` through the document menu, the same route
+  `New drawing` takes on every screen. The ring points to the panels button
+  if the panels are hidden, then to the document name, then to the menu
+  entry. Each press advances the ring. A press elsewhere ends it.
 - A variant under the arrow of a tool, such as `Center rectangle`, gets
   its ring in the tool gallery, which shows every variant.
 - Closing the gallery, the panels or the dialog the control lies in ends the

@@ -10,7 +10,7 @@ use crate::branch_dialog::DialogMessage;
 use crate::layout::{Page, SizeClass};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
-use icara::theme::{CANVAS, DIMMED_INK, INK, TEXT_BODY, TEXT_LARGE, TEXT_SMALL};
+use icara::theme::{ACCENT, CANVAS, DIMMED_INK, INK, TEXT_BODY, TEXT_LARGE, TEXT_SMALL};
 use iced::advanced::widget::{operation, Operation};
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::Length::Fill;
@@ -115,7 +115,9 @@ pub fn preview_line<'a>(page: Page, history: &HistoryMode) -> Option<iced::Eleme
 pub fn names(history: &HistoryMode, width: f32, line_y: f32) -> iced::Element<'_, Message> {
     let picked = history.row().branch;
     let name = |row: &Row| {
-        let ink = if row.branch == picked {
+        let ink = if row.branch == history.open {
+            ACCENT
+        } else if row.branch == picked {
             INK
         } else {
             DIMMED_INK
@@ -189,7 +191,7 @@ fn button_width(label: &str) -> f32 {
     icara::text_width(label, TEXT_BODY) + BUTTON_SIDES + BETWEEN
 }
 
-/// The buttons that pick, switch to and start a branch, show all of them, merge one and review
+/// The buttons that pick, switch to and start a branch, merge one and review
 /// what the open one has left, in this order at every size, scrolling sideways where they lack
 /// `room`, and the width they take whole. The name of the branch is cut so that the first three fit.
 pub fn branch_buttons<'a>(
@@ -226,15 +228,6 @@ pub fn branch_buttons<'a>(
     }
     let start = icara::pill_button(start_label, Some(Message::BranchDialog(DialogMessage::New)));
     push(start.into(), start_label, 0.0);
-    if several {
-        let labels = [words::history_all(), words::history_one()];
-        let rows = icara::steady_pill_button(
-            labels[usize::from(history.lines.all)],
-            &labels,
-            Some(Message::History(HistoryMessage::AllBranches)),
-        );
-        push(rows.into(), labels[0], 0.0);
-    }
     if let Some(row) = history.preview() {
         let review_label = words::history_review();
         let review = Message::Review(ReviewMessage::Open(row.branch));
@@ -256,12 +249,11 @@ pub fn branch_buttons<'a>(
 }
 
 impl HistoryMode {
-    /// The name of a branch of the list.
+    /// Includes a deleted parent when starting a branch from one of its changes.
     pub(super) fn branch_name(&self, branch: project::BranchId) -> &str {
-        self.branches
-            .iter()
-            .find(|listed| listed.id == branch)
-            .map_or(texts::untranslated("Main"), |listed| &listed.name)
+        self.list
+            .name(branch)
+            .unwrap_or_else(|| words::history_deleted())
     }
 
     /// The selected point as a new branch starts from it, with the name of its branch and its
@@ -420,24 +412,25 @@ impl App {
     /// Scrolls the rows of the branches to that of the selected point once it is on another.
     pub(crate) fn reveal_branch_row(&mut self) -> iced::Task<Message> {
         let page = self.page();
-        let scrolls = page.branches.scrolls(page);
+        let scrolls = page.timeline() && page.branches.scrolls(page);
         let shown = self.shown_history().filter(|_| scrolls).map(|history| {
             let row = history.points[history.selected].row;
             // A dialog on Phone takes the place of the rows, which come back at their first.
             let covered = self.branch_dialog.is_some();
-            (
-                self.tab().map(|tab| tab.data),
-                history.rows.len(),
+            super::ShownRow {
+                data: self.tab().map(|tab| tab.data),
+                rows: history.rows.len(),
                 covered,
-                row,
-            )
+                selected: row,
+                in_view: page.branches.in_view(page),
+            }
         });
         if shown == self.shown_row {
             return iced::Task::none();
         }
         self.shown_row = shown;
-        shown.map_or_else(iced::Task::none, |(.., row)| {
-            iced::advanced::widget::operate(reveal(row, page.branches.in_view(page)))
+        shown.map_or_else(iced::Task::none, |shown| {
+            iced::advanced::widget::operate(reveal(shown.selected, shown.in_view))
         })
     }
 

@@ -81,12 +81,6 @@ history-deleted = a deleted branch
 
 ## Branch controls and legend
 
-# Button to show a separate line for each branch. Shares space with the name.
-history-all = All branches
-
-# Button to show only the selected branch. Opposite of All branches.
-history-one = One line
-
 # Button and heading of the dialog to start a branch at the selected point.
 history-start = Branch from here
 

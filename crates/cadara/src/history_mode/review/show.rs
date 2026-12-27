@@ -116,7 +116,7 @@ impl App {
         };
         // The choices written since lie past the point that was the present.
         let at_present = history.selected == history.present() && history.preview().is_none();
-        let lines = (review.of_left() && at_present).then_some(history.lines);
+        let refresh = review.of_left() && at_present;
         let point = &history.points[history.selected];
         let from = Some((&history.project, history.since));
         let copy = point
@@ -160,8 +160,8 @@ impl App {
                 WorkspaceState::point_changed
             });
         }
-        if let Some(lines) = lines {
-            self.show_lines(index, lines, true);
+        if refresh {
+            self.show_lines(index, true);
         }
     }
 }

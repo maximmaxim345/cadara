@@ -567,6 +567,7 @@ fn the_ring_leads_to_history_one_press_after_the_other() {
     for (size, panels) in [
         (DESKTOP, true),
         (DESKTOP, false),
+        ((1100.0, 800.0), true),
         (compact, false),
         (PHONE, false),
     ] {
@@ -579,18 +580,20 @@ fn the_ring_leads_to_history_one_press_after_the_other() {
             &mut part,
             &[&format!("goal:open:{title}"), "goal:show:History"],
         );
-        if !panels {
-            let button = part.goal_ring().expect("a ring around the panels button");
-            assert!(
-                button.width < 60.0 && button.x < 40.0,
-                "{size:?} {button:?}"
-            );
-            part.page_tap(button.center());
-            assert!(part.panels_shown());
+        if size != DESKTOP {
+            if !panels {
+                let button = part.goal_ring().expect("a ring around the panels button");
+                assert!(
+                    button.width < 60.0 && button.x < 40.0,
+                    "{size:?} {button:?}"
+                );
+                part.page_tap(button.center());
+                assert!(part.panels_shown());
+            }
+            let name = part.goal_ring().expect("a ring around the name");
+            assert!(beside(&mut part, "Untitled 1", name), "{size:?} {name:?}");
+            part.page_tap(name.center());
         }
-        let name = part.goal_ring().expect("a ring around the name");
-        assert!(beside(&mut part, "Untitled 1", name), "{size:?} {name:?}");
-        part.page_tap(name.center());
         let entry = part.goal_ring().expect("a ring around the entry");
         assert!(beside(&mut part, "History", entry), "{size:?} {entry:?}");
         part.page_tap(entry.center());

@@ -86,8 +86,6 @@ pub enum HistoryMessage {
     Point(usize),
     /// Opens the gallery of the tools History allows, on Phone.
     Tools,
-    /// Shows a row per branch, or the picked one's line again.
-    AllBranches,
     /// Shows the line of this branch at its newest point.
     Branch(BranchId),
 }
@@ -128,9 +126,15 @@ struct Point {
     others_changed: bool,
 }
 
-/// The tab whose branches show, how many rows there are, whether a dialog covers them and the
-/// row of the selected point.
-pub type ShownRow = (Option<DataId>, usize, bool, usize);
+/// Which row to keep on screen. Rotating a phone changes how many rows fit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ShownRow {
+    data: Option<DataId>,
+    rows: usize,
+    covered: bool,
+    selected: usize,
+    in_view: usize,
+}
 
 /// A branch of the timeline with its marks among the points.
 #[derive(Debug, Clone)]
@@ -140,16 +144,9 @@ pub struct Row {
     pub marks: timeline::Row,
 }
 
-/// Which branches the timeline shows: the line of the picked one, or `all` of them, each on a
-/// row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Lines {
-    picked: BranchId,
-    all: bool,
-}
-
 /// What the timeline shows of the log.
 struct Marks {
+    list: project::BranchList,
     entries: Arc<History>,
     points: Vec<Point>,
     rows: Vec<Row>,
@@ -201,9 +198,12 @@ pub struct HistoryMode {
     entries: Arc<History>,
     /// The branch the project has open.
     open: BranchId,
-    /// Every branch of the project.
+    /// Includes the names of deleted branches whose marks survive on another row.
+    list: project::BranchList,
+    /// Every live branch of the project.
     branches: Vec<project::Branch>,
-    lines: Lines,
+    /// Row the arrows follow. Crossing a fork visits the parent's marks without losing the way back.
+    route: usize,
     rows: Vec<Row>,
     points: Vec<Point>,
     dots: Vec<timeline::Dot>,
@@ -250,9 +250,35 @@ impl HistoryMode {
         &self.rows[self.points[self.selected].row]
     }
 
-    /// The points of the selected one's branch, which stepping goes along.
+    /// Reuse descriptions for unchanged marks and their separate present points.
+    fn reuse_words(&self, fresh: &mut [Point], rows: &[Row]) {
+        for point in fresh.iter_mut() {
+            if let Some(words) = self.found.get(&(point.key, point.position)) {
+                point.words = words.clone();
+                point.pending = false;
+            }
+        }
+        for row in rows {
+            if let [.., newest, present] = row.marks.line[..] {
+                if fresh[present].kind == timeline::Kind::Present {
+                    fresh[present].words = fresh[newest].words.clone();
+                }
+            }
+        }
+    }
+
+    /// Merge always acts on the previewed row, including when a step crossed a fork.
+    fn check_merge(&mut self, project: &Project, reg: &ModuleRegistry, row: usize) {
+        let from = self.rows[row].branch;
+        self.unmerged = from != self.open
+            && project
+                .unmerged_changes(reg, from)
+                .is_ok_and(|keys| !keys.is_empty());
+    }
+
+    /// The points the arrows, Home and End follow, including the shared past.
     fn line(&self) -> &[usize] {
-        &self.row().marks.line
+        &self.rows[self.route].marks.line
     }
 
     fn present(&self) -> usize {
@@ -275,14 +301,15 @@ impl HistoryMode {
 
     /// The number of changes, `Present` not counted where it is a point of its own.
     fn changes(&self) -> usize {
-        self.line().len() - usize::from(self.separate_present())
+        self.row().marks.line.len() - usize::from(self.separate_present())
     }
 
-    /// Where the selected point stands on its line, from 0.
+    /// Shared marks are a common prefix of the two lines.
     fn place(&self) -> usize {
-        let line = self.line();
-        let at = line.iter().position(|point| *point == self.selected);
-        at.unwrap_or(line.len() - 1)
+        self.line()
+            .iter()
+            .position(|point| *point == self.selected)
+            .expect("the route passes through the selected mark")
     }
 
     /// The point after the selected one on its line, or before it.
@@ -519,27 +546,17 @@ impl<'a> Names<'a> {
         call(other, show)
     }
 
-    /// The timeline of the tab: for each branch `lines` shows the marks at which its data exists,
+    /// The timeline of the tab: for each branch it shows the marks at which its data exists,
     /// then `Present` where the branch's newest change has no mark. Their words are pending.
     /// `known` is the history of the project while its log is the same, as reading it takes long.
-    fn marks(
-        &self,
-        branches: &[project::Branch],
-        lines: Lines,
-        known: Option<Arc<History>>,
-    ) -> Option<Marks> {
+    fn marks(self, branches: &[project::Branch], known: Option<Arc<History>>) -> Option<Marks> {
         let entries = match known {
             Some(entries) => entries,
             None => Arc::new(self.show.project.history(self.show.reg).ok()?),
         };
-        let shown = if lines.all {
-            let mut shown: Vec<BranchId> = branches.iter().map(|branch| branch.id).collect();
-            // The open branch leads.
-            shown.sort_by_key(|branch| *branch != self.show.project.current_branch());
-            shown
-        } else {
-            vec![lines.picked]
-        };
+        let mut shown: Vec<_> = branches.iter().map(|branch| branch.id).collect();
+        // Keep the open branch first even if another branch has the latest change.
+        shown.sort_by_key(|branch| *branch != self.show.project.current_branch());
         let row_of: HashMap<BranchId, usize> = shown.iter().copied().zip(0..).collect();
         let lines: Vec<_> = shown
             .iter()
@@ -585,6 +602,7 @@ impl<'a> Names<'a> {
             })
             .collect();
         Some(Marks {
+            list: self.list,
             entries,
             points,
             rows,
@@ -987,14 +1005,15 @@ fn dots(entries: &History, points: &[Point]) -> Vec<timeline::Dot> {
 
 /// The last of `points` on another row the merge at `point` took of its source.
 fn joins(entries: &History, points: &[Point], point: &Point) -> Option<usize> {
+    if !matches!(point.kind, timeline::Kind::Merge { .. }) {
+        return None;
+    }
     let EntryKind::Merge { from, .. } = entries.entry(point.position)?.kind else {
         return None;
     };
-    points.iter().rposition(|taken| {
-        matches!(point.kind, timeline::Kind::Merge { .. })
-            && taken.row != point.row
-            && taken.branch == from
-            && taken.position < point.position
+    let taken = entries.merge_history(point.position)?;
+    points.iter().rposition(|source| {
+        source.row != point.row && source.branch == from && taken.contains(&source.key)
     })
 }
 
@@ -1128,7 +1147,7 @@ fn line_width(page: Page) -> f32 {
 /// `‹`, or `›` for the `next` change.
 fn step_button(history: &HistoryMode, next: bool) -> iced::Element<'_, Message> {
     let (glyph, tip, enabled) = if next {
-        let enabled = history.selected != history.present();
+        let enabled = history.selected != present_of(&history.rows[history.route]);
         (icara::Icon::Forward, words::history_next(), enabled)
     } else {
         (
@@ -1241,7 +1260,7 @@ impl App {
             HistoryMessage::End(present) => {
                 let point = self.tabs[index].history.as_ref().map_or(0, |history| {
                     if present {
-                        history.present()
+                        present_of(&history.rows[history.route])
                     } else {
                         history.line()[0]
                     }
@@ -1249,7 +1268,7 @@ impl App {
                 self.select_point(index, point);
             }
             HistoryMessage::Timeline(timeline::Event::Drag(point)) => {
-                self.drag_to_point(index, point);
+                self.pick_mark(index, point, true);
             }
             HistoryMessage::Timeline(timeline::Event::Rest) => self.take_passed(index),
             HistoryMessage::Timeline(timeline::Event::Hover(point)) => {
@@ -1258,25 +1277,19 @@ impl App {
                 }
             }
             #[cfg(debug_driver)]
-            HistoryMessage::Point(point) => self.select_point(index, point),
+            HistoryMessage::Point(point) => self.pick_mark(index, point, false),
             HistoryMessage::Timeline(timeline::Event::Scaled(scale)) => {
                 if let Some(history) = &mut self.tabs[index].history {
                     history.scale = scale;
                 }
             }
-            HistoryMessage::AllBranches => {
-                if let Some(history) = &self.tabs[index].history {
-                    let lines = Lines {
-                        picked: history.row().branch,
-                        all: !history.lines.all,
-                    };
-                    self.show_lines(index, lines, false);
-                }
-            }
             HistoryMessage::Branch(picked) => {
-                if let Some(history) = &self.tabs[index].history {
-                    let all = history.lines.all;
-                    self.show_lines(index, Lines { picked, all }, true);
+                if let Some(row) =
+                    history.and_then(|h| h.rows.iter().find(|row| row.branch == picked))
+                {
+                    // The user may have scrolled even the selected branch out of view.
+                    self.shown_row = None;
+                    self.pick_mark(index, present_of(row), false);
                 }
             }
             HistoryMessage::Tools => {
@@ -1340,20 +1353,20 @@ impl App {
         }
         let data = self.tabs[index].data;
         let open = self.project.current_branch();
-        let lines = Lines {
-            picked: open,
-            all: false,
-        };
         let branches = self.project.branches(&self.reg).unwrap_or_default();
         let Some(Marks {
+            list,
             entries,
             points,
             rows,
-        }) = Names::new(self, index).and_then(|names| names.marks(&branches, lines, None))
+        }) = Names::new(self, index).and_then(|names| names.marks(&branches, None))
         else {
             return;
         };
-        let selected = points.len() - 1;
+        let Some(row) = rows.first().filter(|row| row.branch == open) else {
+            return;
+        };
+        let selected = present_of(row);
         let Some((project, view, since)) =
             copy_at(&self.project, &self.reg, &points[selected], None)
         else {
@@ -1393,7 +1406,8 @@ impl App {
             entries,
             open,
             branches,
-            lines,
+            list,
+            route: 0,
             rows,
             points,
             dots,
@@ -1500,14 +1514,22 @@ impl App {
         }
     }
 
-    /// Selects `point` while a drag goes on: its model shows at once when it is kept, else it
-    /// builds only once the pointer rests there.
-    fn drag_to_point(&mut self, index: usize, point: usize) {
-        let Some((point, copy)) = self.go_to_point(index, point) else {
+    /// Picking a row or a mark changes the path through the forks, even when the mark
+    /// already shows. The arrows go through `select_point` and stay on the same path.
+    fn pick_mark(&mut self, index: usize, point: usize, dragging: bool) {
+        let copy = self.go_to_point(index, point);
+        if let Some(history) = &mut self.tabs[index].history {
+            let at = copy.as_ref().map_or(history.selected, |(at, _)| *at);
+            history.route = history.points[at].row;
+        }
+        let Some((point, copy)) = copy else {
+            if !dragging {
+                self.take_passed(index);
+            }
             return;
         };
         let data = self.tabs[index].data;
-        if self.model_cache.shown_landed(&copy.1, data) {
+        if !dragging || self.model_cache.shown_landed(&copy.1, data) {
             self.take_copy(index, point, copy);
         } else if let Some(history) = &mut self.tabs[index].history {
             history.selected = point;
@@ -1527,17 +1549,24 @@ impl App {
         if point == history.selected {
             return None;
         }
-        if !history.points[point].exists {
-            history.leave_view(point);
-            return None;
+        let target = &history.points[point];
+        let copy = if target.exists {
+            Some(copy_at(
+                &self.project,
+                &self.reg,
+                target,
+                Some((&history.project, history.since)),
+            )?)
+        } else {
+            None
+        };
+        if target.row != history.points[history.selected].row {
+            history.check_merge(&self.project, &self.reg, target.row);
         }
-        let copy = copy_at(
-            &self.project,
-            &self.reg,
-            &history.points[point],
-            Some((&history.project, history.since)),
-        )?;
-        Some((point, copy))
+        if copy.is_none() {
+            history.leave_view(point);
+        }
+        copy.map(|copy| (point, copy))
     }
 
     /// Takes up the selected point in the tab at `index` when a drag left it waiting.
@@ -1580,7 +1609,7 @@ impl App {
         }
         let changed = |history: &HistoryMode| history.log_mark != self.log_mark();
         if !reviewing && self.tabs[index].history.as_deref().is_some_and(changed) {
-            self.add_new_points(index);
+            self.show_lines(index, false);
         }
         if !reviewing {
             self.look_up_words(index);
@@ -1649,39 +1678,26 @@ impl App {
         items.map_or(0, |items| items.len())
     }
 
-    /// Adds the marks of changes made in other tabs, keeping the selection on its point. A branch
-    /// deleted meanwhile gives way to the open one.
-    fn add_new_points(&mut self, index: usize) {
-        if let Some(history) = &self.tabs[index].history {
-            self.show_lines(index, history.lines, false);
-        }
-    }
-
-    /// Makes the timeline of the tab at `index` again to show `lines`, at the present of the
-    /// picked branch or keeping the selection on its point.
-    fn show_lines(&mut self, index: usize, mut lines: Lines, at_present: bool) {
+    /// Rebuilds the timeline after a log change, keeping the route where it still exists.
+    /// After settling an item at the open branch's present, follow that present. A new
+    /// choice can move it past the fork, off the route we took to get there.
+    fn show_lines(&mut self, index: usize, at_present: bool) {
         let log_mark = self.log_mark();
         let open = self.project.current_branch();
         let branches = self.project.branches(&self.reg).unwrap_or_default();
-        let listed = branches.iter().any(|branch| branch.id == lines.picked);
-        if !listed {
-            lines.picked = open;
-        }
         let known = self.tabs[index].history.as_deref();
         let known = known.filter(|history| history.log_mark == log_mark && history.open == open);
         let left = known.map_or_else(|| self.items_left(), |history| history.left);
         let known = known.map(|history| Arc::clone(&history.entries));
-        let fresh = Names::new(self, index).and_then(|names| names.marks(&branches, lines, known));
+        let fresh = Names::new(self, index).and_then(|names| names.marks(&branches, known));
         let width = line_width(self.page());
-        let brought = |from| self.project.unmerged_changes(&self.reg, from);
-        let unmerged =
-            lines.picked != open && brought(lines.picked).is_ok_and(|keys| !keys.is_empty());
         let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
         history.log_mark = log_mark;
         history.left = left;
         let Some(Marks {
+            list,
             entries,
             points: mut fresh,
             rows,
@@ -1689,27 +1705,17 @@ impl App {
         else {
             return;
         };
-        for point in &mut fresh {
-            if let Some(words) = history.found.get(&(point.key, point.position)) {
-                point.words = words.clone();
-                point.pending = false;
-            }
-        }
-        for row in &rows {
-            if let [.., newest, present] = row.marks.line[..] {
-                if fresh[present].kind == timeline::Kind::Present {
-                    fresh[present].words = fresh[newest].words.clone();
-                }
-            }
-        }
-        let present = rows
-            .iter()
-            .find(|row| row.branch == lines.picked)
-            .map_or(fresh.len() - 1, present_of);
+        history.reuse_words(&mut fresh, &rows);
+        let Some(first) = rows.first().filter(|row| row.branch == open) else {
+            return;
+        };
+        let branch = history.rows[history.route].branch;
+        let route = rows.iter().position(|row| row.branch == branch);
+        let deleted = route.is_none();
+        let route = route.unwrap_or(0);
+        let line = &rows[route].marks.line;
         let find = |old: &Point| {
             let same = |point: &Point| point.key == old.key && point.branch == old.branch;
-            let line = rows.iter().find(|row| row.branch == lines.picked);
-            let line = line.map_or(&[][..], |row| &row.marks.line);
             // A change of a deleted branch can show on several rows.
             let picked = line.iter().rfind(|point| same(&fresh[**point])).copied();
             let found = picked.or_else(|| fresh.iter().rposition(same));
@@ -1719,8 +1725,8 @@ impl App {
             })
         };
         let was = history.points[history.selected].clone();
-        let selected = if at_present || !listed {
-            present
+        let selected = if at_present || deleted {
+            present_of(first)
         } else {
             find(&was)
         };
@@ -1741,11 +1747,16 @@ impl App {
             history.scale = history.scale.reveal(selected, &history.dots);
         }
         history.points = fresh;
+        history.route = if line.contains(&selected) {
+            route
+        } else {
+            history.points[selected].row
+        };
         history.rows = rows;
-        history.lines = lines;
         history.open = open;
-        history.unmerged = unmerged;
+        history.check_merge(&self.project, &self.reg, history.points[selected].row);
         history.branches = branches;
+        history.list = list;
         history.entries = entries;
         history.last_view = LastView::default();
         history.hovered = None;
@@ -1773,8 +1784,10 @@ impl App {
         let history = self.shown_history()?;
         let room = 2.0f32.mul_add(-PAD, span(page).1);
         let steps = !arrows_beside_line(page);
+        // Preserve the canvas and its drag when crossing onto or off another branch.
+        let preview = column![].push(branch_rows::preview_line(page, history));
         let body = column![Self::top_row(history, page, room, steps, true)]
-            .push(branch_rows::preview_line(page, history))
+            .push(preview)
             .push(Self::line_row(page, history))
             .push(self.bottom_row(page, history));
         let (left, width) = span(page);
@@ -1910,7 +1923,7 @@ impl App {
 
     /// The line with its marks, or the rows of every branch with their names, between the arrows
     /// where they stand beside it.
-    fn line_row(page: Page, history: &HistoryMode) -> iced::Element<'_, Message> {
+    fn line_row<'a>(page: Page, history: &'a HistoryMode) -> iced::Element<'a, Message> {
         let marks: Vec<_> = history.rows.iter().map(|row| &row.marks).collect();
         let line = timeline::Line {
             dots: &history.dots,
@@ -1925,12 +1938,13 @@ impl App {
         let arrow = |next| {
             let height = icara::density::TOUCH_TARGET;
             container(step_button(history, next)).padding(iced::Padding {
-                top: line_y - height / 2.0,
+                top: timeline::LINE_Y - height / 2.0,
                 ..iced::Padding::ZERO
             })
         };
         let arrows = arrows_beside_line(page).then(|| (arrow(false), arrow(true)));
-        let dates = line.dates_below();
+        let labels = line.labels(true);
+        let dates = line.labels(false);
         let line = line.view(|event| Message::History(HistoryMessage::Timeline(event)));
         let names = page.branches.names_width(page);
         let line = if names > 0.0 {
@@ -1939,9 +1953,13 @@ impl App {
             line
         };
         let line: iced::Element<'_, Message> = if page.branches.scrolls(page) {
-            let below = dates.map(|dates| row![space().width(names), dates]);
+            let align = |content: iced::Element<'a, Message>| row![space().width(names), content];
             let rows = container(branch_rows::scrolled(line)).height(Fill);
-            column![rows].push(below).into()
+            column![]
+                .push(labels.map(align))
+                .push(rows)
+                .push(dates.map(align))
+                .into()
         } else {
             line
         };
@@ -2065,7 +2083,6 @@ impl App {
                 let point = arg.parse::<usize>().ok()?.checked_sub(1)?;
                 HistoryMessage::Timeline(timeline::Event::Drag(point))
             }
-            "allbranches" => HistoryMessage::AllBranches,
             "branchpick" => HistoryMessage::Branch(self.debug_branch(arg)?),
             "branchmenu" => {
                 let page = self.page();
@@ -2219,14 +2236,10 @@ impl App {
         }
         if history.branches.len() > 1 {
             lines.push(format!(
-                "debug dump history: branch {}, the project on {}, {}",
+                "debug dump history: branch {}, the project on {}, arrows follow {}",
                 history.row().name,
                 history.branch_name(history.open),
-                if history.lines.all {
-                    "all branches"
-                } else {
-                    "one line"
-                },
+                history.rows[history.route].name,
             ));
         }
         if let Some(text) = self.absent_text() {
