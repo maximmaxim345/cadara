@@ -105,6 +105,17 @@ project's files.
   session only, also when it comes back to it. The connection settings stay as
   they are, which the field says: "Used for this session only. Your connection
   settings stay as they are." Left empty, the guest's own service counts.
+- Only `wss://signal.hinagata.app` has a notice about Hinagata and Cloudflare.
+  The comparison ignores a URL fragment such as `#example`. A different
+  port, path or query identifies a different address.
+  Connection settings shows it while that address is in the field. Join
+  shows it when it will use that service. An address the guest types or
+  pastes with the code takes precedence over the saved setting. Showing
+  the notice contacts neither service.
+  When connecting, both services see the device's IP address. Cloudflare
+  may log connection details.
+  Hinagata's signaling server sees the first half of the code, keeps no
+  connection history and never receives the project.
 - `Relay address`, `Relay username` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
@@ -141,8 +152,10 @@ stands in place of "the host".
   joining. To get between two people they have to know the whole code, and
   then the request codes on the two screens differ (`sessions.md`, "Request
   codes"). So comparing them is worth it when a code was passed around.
-- The service keeps nothing on disk and writes no address and no code into
-  its log.
+- In [Hinagata's deployment](../signaling-tunnel.md#what-the-deployment-keeps)
+  the signaling server keeps its working data in memory and discards logs.
+  Cloudflare may keep separate logs. Other operators choose their own
+  logging and retention policies.
 
 ## 5. Coming back
 

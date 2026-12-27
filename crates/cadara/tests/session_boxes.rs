@@ -466,6 +466,58 @@ fn tab_stays_in_an_open_box() {
 }
 
 #[test]
+fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
+    let mut shell = ShellHarness::new();
+    shell.resize(PHONE.width, PHONE.height);
+    shell.msg("connection");
+    shell.msg("boxtype:service:wss://SIGNAL.hinagata.app:443/");
+    assert!(says(&shell, "Both services see your IP address"));
+    assert!(says(&shell, "Cloudflare may log"));
+    assert!(says(&shell, "keeps no connection history"));
+    assert!(says(&shell, "never receives your project"));
+    fits(&shell, "Connection settings");
+    shell.msg("boxtype:service:wss://signal.hinagata.app/#example");
+    assert!(says(&shell, "Cloudflare may log"));
+    for address in [
+        "",
+        "ws://127.0.0.1",
+        "ws://signal.hinagata.app",
+        "wss://signal.hinagata.app.example.com",
+        "wss://signal.hinagata.app:8443",
+        "wss://signal.hinagata.app/other",
+        "wss://signal.hinagata.app?other",
+        "wss://meet.example.com/#wss://signal.hinagata.app",
+    ] {
+        shell.msg(&format!("boxtype:service:{address}"));
+        assert!(!says(&shell, "Cloudflare"), "{address}");
+        assert!(says(&shell, "the first half of the session code"));
+    }
+}
+
+#[test]
+fn the_join_notice_follows_the_service_of_the_host() {
+    let mut shell = ShellHarness::new();
+    shell.resize(PHONE.width, PHONE.height);
+    shell.msg("signaling:");
+    shell.msg("join");
+    assert!(!says(&shell, "Cloudflare"));
+    shell.msg("boxtype:code:4K7P_WQ2M,_signaling_service_wss://signal.hinagata.app/#example");
+    assert!(says(&shell, "Cloudflare may log"));
+    assert!(says(&shell, "Used for this session only"));
+    fits(&shell, "Join");
+    shell.key("Escape");
+    shell.msg("signaling:wss://signal.hinagata.app");
+    shell.msg("join");
+    assert!(says(&shell, "Cloudflare may log"));
+    shell.msg("boxtype:hostservice:wss://meet.example.com");
+    assert!(!says(&shell, "Cloudflare"));
+    shell.msg("boxtype:hostservice:invalid");
+    assert!(!says(&shell, "Cloudflare"));
+    shell.msg("boxtype:hostservice:");
+    assert!(says(&shell, "Cloudflare may log"));
+}
+
+#[test]
 fn the_connection_settings_are_checked_and_kept() {
     let service = Here::start();
     let mut shell = Hosted::workshop(&service);
