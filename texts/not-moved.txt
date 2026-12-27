@@ -73,17 +73,12 @@ crates/cadara/src/lessons.rs
 crates/cadara/src/lib.rs
 crates/cadara/src/offline_copy.rs
 crates/cadara/src/others_drafts.rs
-crates/cadara/src/page_message.rs
 crates/cadara/src/page_undo.rs
 crates/cadara/src/place_drop.rs
-crates/cadara/src/project_import.rs
 crates/cadara/src/project_io.rs
 crates/cadara/src/reader.rs
-crates/cadara/src/recent.rs
 crates/cadara/src/refresh.rs
-crates/cadara/src/reopen.rs
 crates/cadara/src/replace_file.rs
-crates/cadara/src/search.rs
 crates/cadara/src/sessions.rs
 crates/cadara/src/step_dialog.rs
 crates/cadara/src/step_import.rs

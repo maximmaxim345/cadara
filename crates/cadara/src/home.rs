@@ -484,7 +484,7 @@ pub fn header_controls(page: Page, pills: usize, named: bool) -> f32 {
     } else {
         pill(settings_open())
     };
-    let pills = ["Import", JOIN].into_iter().take(pills);
+    let pills = [words::projects_import(), JOIN].into_iter().take(pills);
     let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
     let pills = pills + settings;
     let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 5.0 * HEADER_SPACING);
@@ -522,7 +522,7 @@ const LESSONS: Part = Part::Panel(4);
 pub const DRAFT_ID: &str = "home-draft";
 
 /// The name a new project starts with.
-pub const NEW_PROJECT: &str = "New project";
+pub const NEW_PROJECT: &str = texts::untranslated("New project");
 
 /// Projects the first page lists as recent, which fill two rows of a wide page with the card for a
 /// new one.
@@ -530,11 +530,7 @@ const RECENT_PROJECTS: usize = 5;
 
 /// What makes the new collection, project or folder being named, without its keys for a finger.
 pub fn draft_hint() -> &'static str {
-    if icara::pointer::words_for_finger() {
-        "Tap outside to create it."
-    } else {
-        "Enter creates it, Esc cancels."
-    }
+    words::projects_create_hint()
 }
 
 impl App {
@@ -805,7 +801,7 @@ impl App {
             HomeMessage::ForgetRecent(path) => {
                 self.home.menu = None;
                 if let Err(e) = library::forget_opened(&storage::layout::projects_root(), &path) {
-                    self.report_file_error(format!("Updating the recents failed. {e}"));
+                    self.report_file_error(words::projects_recent_failed(e));
                 }
                 self.rescan();
             }
@@ -1123,7 +1119,7 @@ impl App {
                     self.rescan();
                     self.navigate(HomeView::Collection(name));
                 }
-                Err(e) => self.report_file_error(format!("Creating the collection failed. {e}")),
+                Err(e) => self.report_file_error(words::projects_create_collection_failed(e)),
             },
             Draft::NewProject { collection, name } => {
                 let name = name.trim();
@@ -1186,7 +1182,7 @@ impl App {
             }
         };
         if let Some(e) = &failed {
-            self.report_file_error(format!("Saving the description failed. {e}"));
+            self.report_file_error(words::projects_description_failed(e));
         }
         failed.is_none()
     }
@@ -1218,7 +1214,7 @@ impl App {
     ) -> bool {
         let edited = self.write_project(path, |project, _, reg| edit(project, reg));
         if let Err(e) = &edited {
-            self.report_file_error(format!("Changing the tags failed. {e}"));
+            self.report_file_error(words::projects_tags_failed(e));
         }
         edited.is_ok()
     }
@@ -1226,9 +1222,7 @@ impl App {
     /// Creates an empty project in the collection and shows its page.
     fn new_project(&mut self, collection: &str, name: &str) {
         if !storage::layout::valid_name(name) {
-            self.report_file_error(
-                "Project names can't be empty, start with a dot or contain slashes.".to_string(),
-            );
+            self.report_file_error(words::projects_invalid_name().to_string());
             return;
         }
         if let Some(path) = self.create_project(collection, name) {
@@ -1248,7 +1242,7 @@ impl App {
             Ok(path) => Some(path),
             Err(e) => {
                 log::error!("saving new project failed: {e}");
-                self.report_file_error(format!("Creating the project failed. {e}"));
+                self.report_file_error(words::projects_create_failed(e));
                 None
             }
         }
@@ -1257,9 +1251,7 @@ impl App {
     /// Renames a project folder, moving open tabs and recents along.
     fn rename_project(&mut self, from: &Path, name: &str) -> Rename {
         if !storage::layout::valid_name(name) {
-            self.report_file_error(
-                "Project names can't be empty, start with a dot or contain slashes.".to_string(),
-            );
+            self.report_file_error(words::projects_invalid_name().to_string());
             return Rename::Refused;
         }
         let Some(dir) = from.parent() else {
@@ -1276,7 +1268,7 @@ impl App {
             .list(dir)
             .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
         if storage::fs::store().exists(&to) && (!case_only || spelled_exactly) {
-            self.report_file_error(format!("A project named {name} already exists here."));
+            self.report_file_error(words::projects_name_taken(name));
             return Rename::Refused;
         }
         if self.flush_autosave().is_err() {
@@ -1286,9 +1278,9 @@ impl App {
             // Another window took the name since.
             let taken = !case_only && storage::fs::store().exists(&to);
             self.report_file_error(if taken {
-                format!("A project named {name} already exists here.")
+                words::projects_name_taken(name)
             } else {
-                format!("Renaming the project failed: {e}.")
+                words::projects_rename_failed(e)
             });
             return Rename::Refused;
         }
@@ -1304,7 +1296,7 @@ impl App {
     fn delete_project(&mut self, path: &Path) {
         self.wait_for_saves();
         if let Err(e) = storage::fs::store().discard_dir(path) {
-            self.report_file_error(format!("Deleting the project failed: {e}."));
+            self.report_file_error(words::projects_delete_failed(e));
             return;
         }
         self.forget_project(path);
@@ -1326,7 +1318,7 @@ impl App {
             .and_then(|()| library::forget_documents(&root, path, &documents))
             .and_then(|()| library::forget_lessons_project(&root, path));
         if let Err(e) = forgotten {
-            self.report_file_error(format!("Updating the recents failed. {e}"));
+            self.report_file_error(words::projects_recent_failed(e));
         }
         self.rescan();
     }
@@ -1398,7 +1390,7 @@ impl App {
         }
         let root = storage::layout::projects_root();
         if let Err(e) = library::rename_collection(&root, from, name) {
-            self.report_file_error(format!("Renaming the collection failed. {e}"));
+            self.report_file_error(words::projects_rename_collection_failed(e));
             return Rename::Refused;
         }
         self.follow_collection(from, name);
@@ -1434,7 +1426,7 @@ impl App {
         let projects = self.collection_projects(name);
         self.wait_for_saves();
         if let Err(e) = library::delete_collection(&storage::layout::projects_root(), name) {
-            self.report_file_error(format!("Deleting the collection failed. {e}"));
+            self.report_file_error(words::projects_delete_collection_failed(e));
             return;
         }
         for path in &projects {
@@ -1488,7 +1480,7 @@ impl App {
         }
         match library::move_project(&storage::layout::projects_root(), from, collection) {
             Ok(to) => self.follow_project_move(from, &to),
-            Err(e) => self.report_file_error(format!("Moving the project failed. {e}")),
+            Err(e) => self.report_file_error(words::projects_move_failed(e)),
         }
     }
 
@@ -1834,9 +1826,9 @@ impl App {
                         self.home.search_open,
                         Some(Message::Home(HomeMessage::ToggleSearch)),
                     )
-                    .name("Search"),
+                    .name(words::projects_search()),
                 ),
-                "Search",
+                words::projects_search(),
             )
         });
         let field =
@@ -1946,15 +1938,15 @@ impl App {
                 icara::Icon::Back,
                 back.then_some(Message::Home(HomeMessage::Back))
             )
-            .name("Back"),
+            .name(words::projects_back()),
             icara::icon_button(
                 icara::Icon::Forward,
                 forward.then_some(Message::Home(HomeMessage::Forward))
             )
-            .name("Forward"),
+            .name(words::projects_forward()),
             icara::breadcrumb(
                 (
-                    "All projects",
+                    words::projects_all(),
                     icara::focus::unreachable(wordmark(self.header_names_app())),
                     home
                 ),
@@ -1963,7 +1955,11 @@ impl App {
             ),
         ]
         .push((pills > 1).then(join_button))
-        .push((pills > 0).then(|| icara::pill_button("Import", Some(Message::ImportProject))))
+        .push(
+            (pills > 0).then(|| {
+                icara::pill_button(words::projects_import(), Some(Message::ImportProject))
+            }),
+        )
         .push(settings)
         .push(self.recent_button())
         .push(self.search_field().width(self.search_width()))
@@ -2020,8 +2016,8 @@ impl App {
             .map(|c| self.collection_drop_card(c))
             .collect();
         collections.push(self.new_card(
-            "New collection",
-            "Group projects by topic.",
+            words::projects_new_collection(),
+            words::projects_new_collection_hint(),
             matches!(self.home.draft, Some(Draft::NewCollection(_))),
             HomeMessage::StartNewCollection,
         ));
@@ -2030,14 +2026,13 @@ impl App {
         let in_header = if phone { 0 } else { self.header_pills() };
         let pills = (in_header < 2).then(|| {
             iced::widget::row![join_button()]
-                .push(
-                    (in_header < 1)
-                        .then(|| icara::pill_button("Import", Some(Message::ImportProject))),
-                )
+                .push((in_header < 1).then(|| {
+                    icara::pill_button(words::projects_import(), Some(Message::ImportProject))
+                }))
                 .push(phone.then(settings_button))
                 .spacing(8)
         });
-        let heading = column![icara::display_heading("Recent projects")]
+        let heading = column![icara::display_heading(words::projects_recent())]
             .push(pills)
             .spacing(8);
         let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
@@ -2049,7 +2044,7 @@ impl App {
             .push(self.home_part(LIST, card_grid(recent, columns)))
             .spacing(16);
         sections
-            .push(icara::display_heading("Collections"))
+            .push(icara::display_heading(words::projects_collections()))
             .push(self.home_part(SECOND_LIST, card_grid(collections, columns)))
             .push(lessons)
             .push(
@@ -2068,8 +2063,8 @@ impl App {
         reads_only: Option<&workspace::ReadOnly>,
     ) -> iced::Element<'_, Message> {
         let hint = match &of {
-            Described::Project(_) => "What this project is",
-            Described::Collection(_) => "What this collection is for",
+            Described::Project(_) => words::projects_project_description(),
+            Described::Collection(_) => words::projects_collection_description(),
         };
         match &self.home.draft {
             Some(Draft::Description {
@@ -2083,17 +2078,23 @@ impl App {
                     Message::Home(HomeMessage::SubmitDraft),
                 );
                 icara::commit_outside(
-                    iced::widget::column![field, field_hint("Enter saves it", "Esc cancels")]
-                        .spacing(4),
+                    iced::widget::column![
+                        field,
+                        field_hint(
+                            words::projects_description_hint,
+                            words::projects_description_hint_done
+                        )
+                    ]
+                    .spacing(4),
                     Message::Home(HomeMessage::LeaveDraft),
                     Message::Home(HomeMessage::DismissMenu),
                 )
             }
             _ => {
                 let label = if described {
-                    "Edit description"
+                    words::projects_edit_description()
                 } else {
-                    "Add description"
+                    words::projects_add_description()
                 };
                 let edit = Message::Home(HomeMessage::StartDescription(of));
                 let edit = reads_only.is_none().then_some(edit);
@@ -2125,7 +2126,7 @@ impl App {
             Some(Draft::Tag { project, name }) if project == path => {
                 let field = icara::system_keyboard(
                     icara::inline_text_hint(
-                        "3D printing",
+                        words::projects_tag_example(),
                         icara::MAX_NAME,
                         DRAFT_ID,
                         name,
@@ -2135,8 +2136,11 @@ impl App {
                     name,
                 );
                 icara::commit_outside(
-                    iced::widget::column![field, field_hint("Enter adds the tag", "Esc closes")]
-                        .spacing(4),
+                    iced::widget::column![
+                        field,
+                        field_hint(words::projects_tag_hint, words::projects_tag_hint_done)
+                    ]
+                    .spacing(4),
                     Message::Home(HomeMessage::LeaveDraft),
                     Message::Home(HomeMessage::DismissMenu),
                 )
@@ -2144,7 +2148,10 @@ impl App {
             _ => {
                 let add = Message::Home(HomeMessage::StartTag(path.to_path_buf()));
                 let add = reads_only.is_none().then_some(add);
-                with_reason(icara::link_button("+ Add tag", add), reads_only)
+                with_reason(
+                    icara::link_button(words::projects_add_tag(), add),
+                    reads_only,
+                )
             }
         };
         iced::widget::column![shown, adding].spacing(4).into()
@@ -2180,11 +2187,15 @@ impl App {
             icara::tag_pill(tag, active, toggle).into()
         });
         let content = iced::widget::column![
-            iced::widget::text("Filter projects by tags").size(icara::theme::TEXT_BODY),
+            iced::widget::text(words::projects_filter_tags()).size(icara::theme::TEXT_BODY),
             icara::tag_row(pills),
         ]
         .spacing(6);
-        Some(icara::panel("Filter", content).width(280).into())
+        Some(
+            icara::panel(words::projects_filter(), content)
+                .width(280)
+                .into(),
+        )
     }
 
     /// Whether the description of `of` is being written in place.
@@ -2290,16 +2301,15 @@ impl App {
             )
             .into();
         }
-        let name = format!("+ {title}");
         let start = Message::Home(start);
         let card = icara::card(
-            icara::card_title(name.clone()),
+            icara::card_title(title),
             body,
             iced::widget::space(),
             iced::widget::space(),
             Some(start.clone()),
         );
-        card_control(card, name, start, None)
+        card_control(card, title.to_string(), start, None)
     }
 
     /// The card after the projects that makes one in `collection`, with `body` under its title.
@@ -2308,7 +2318,12 @@ impl App {
             &self.home.draft,
             Some(Draft::NewProject { collection: into, .. }) if into == collection
         );
-        self.new_card(NEW_PROJECT, body, naming, HomeMessage::StartNewProject)
+        self.new_card(
+            words::projects_new_project(),
+            body,
+            naming,
+            HomeMessage::StartNewProject,
+        )
     }
 
     /// One project card: name, description, document count, tags, collection, and the
@@ -2319,10 +2334,8 @@ impl App {
             _ => None,
         };
         let body = match (&p.error, p.documents.len()) {
-            (Some(error), _) => format!("Can't be opened. {error}"),
-            (None, 0) => "No documents yet".to_string(),
-            (None, 1) => "1 document".to_string(),
-            (None, n) => format!("{n} documents"),
+            (Some(error), _) => words::projects_card_error(error),
+            (None, n) => words::projects_documents(n),
         };
         let aside = self.card_document(p).map_or_else(
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
@@ -2337,7 +2350,8 @@ impl App {
         });
         let place = iced::widget::row![
             iced::widget::container(icara::tag_labels(&tags, CARD_TAGS)).width(iced::Length::Fill),
-            iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL),
+            iced::widget::text(words::projects_in_collection(&p.collection))
+                .size(icara::theme::TEXT_SMALL),
         ]
         .spacing(8)
         .align_y(iced::Alignment::End);
@@ -2425,7 +2439,7 @@ impl App {
             .map(|p| self.project_card(p))
             .collect();
         let count = in_collection().count();
-        cards.push(self.new_project_card(name, "Start an empty project in this collection."));
+        cards.push(self.new_project_card(name, words::projects_new_in_collection()));
         let mut collection = self
             .home_listing
             .collections
@@ -2442,7 +2456,7 @@ impl App {
             collection.description.clear();
         }
         let side = icara::panel(
-            "Collection",
+            words::projects_collection(),
             column![
                 self.collection_card(collection, false),
                 self.description_editor(of, described, None),
@@ -2453,23 +2467,16 @@ impl App {
         let side = column![side]
             .push(self.tag_filter_panel(in_collection()))
             .spacing(10);
-        let filter = filter_field("Filter projects", &self.home.filter);
+        let filter = filter_field(words::projects_filter_projects(), &self.home.filter);
         let (side, filter) = if page.small() {
             (side.push(filter), None)
         } else {
             (side, Some(filter))
         };
-        let heading = row![self.collection_heading(
-            name,
-            if count == 1 {
-                "\u{b7}  1 project".to_string()
-            } else {
-                format!("\u{b7}  {count} projects")
-            },
-        )]
-        .push(filter)
-        .spacing(12)
-        .align_y(iced::Alignment::Center);
+        let heading = row![self.collection_heading(name, words::projects_collection_count(count),)]
+            .push(filter)
+            .spacing(12)
+            .align_y(iced::Alignment::Center);
         (
             side.into(),
             column![
@@ -2515,7 +2522,12 @@ impl App {
             } else {
                 let rename = Message::Home(HomeMessage::StartRenameCollection(name.clone()));
                 let heading = heading.on_click(rename.clone());
-                card_control(heading, "Collection name".into(), rename, Some(menu))
+                card_control(
+                    heading,
+                    words::projects_collection_name().into(),
+                    rename,
+                    Some(menu),
+                )
             };
             counted(heading, count.clone())
         })
@@ -2597,25 +2609,32 @@ impl App {
 
         let home = |m: HomeMessage| Some(Message::Home(m));
         vec![
-            menu_item("Open", home(HomeMessage::OpenProject(path.to_path_buf()))),
             menu_item(
-                "Rename",
+                words::projects_open(),
+                home(HomeMessage::OpenProject(path.to_path_buf())),
+            ),
+            menu_item(
+                texts::common::common_rename(),
                 home(HomeMessage::StartRenameProject(path.to_path_buf())),
             )
             .shortcut("F2"),
-            menu_item("Move to collection", None).submenu(self.collection_targets(path)),
+            menu_item(words::projects_move_collection(), None)
+                .submenu(self.collection_targets(path)),
             self.session_entry(path),
             menu_item(
-                "Export project\u{2026}",
+                words::projects_export(),
                 Some(Message::ExportProject(path.to_path_buf())),
             ),
-            menu_item("Save a copy", Some(Message::SaveACopy(path.to_path_buf()))),
             menu_item(
-                "Remove from recents",
+                words::projects_save_copy(),
+                Some(Message::SaveACopy(path.to_path_buf())),
+            ),
+            menu_item(
+                words::projects_remove_recent(),
                 home(HomeMessage::ForgetRecent(path.to_path_buf())),
             ),
             menu_item(
-                "Delete",
+                texts::common::common_delete(),
                 home(HomeMessage::AskDeleteProject(path.to_path_buf())),
             )
             .shortcut("Del"),
@@ -2636,6 +2655,10 @@ impl App {
 
         let menu = self.home.menu.as_ref()?;
         let explorer = |m: E| Some(Message::Home(HomeMessage::Explorer(m)));
+        let new_folder = words::projects_new_folder_here();
+        let delete = texts::common::common_delete();
+        let rename = texts::common::common_rename();
+        let open = words::projects_open();
         let items = match &menu.target {
             MenuTarget::Project(path) => self.project_menu(path),
             MenuTarget::Collection(name) => collection_menu(name),
@@ -2646,7 +2669,7 @@ impl App {
                 let here = self.folder_on_page();
                 let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
-                    menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
+                    menu_item(new_folder, explorer(E::StartNewFolder(here.clone()))),
                     import_item(here),
                     icara::menu_separator(),
                 ]);
@@ -2658,22 +2681,28 @@ impl App {
                 let item = Item::Folder(folder.clone());
                 let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
-                    menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
+                    menu_item(new_folder, explorer(E::StartNewFolder(here.clone()))),
                     import_item(here),
-                    menu_item("Open folder", explorer(E::OpenFolder(folder.clone()))),
-                    menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
-                    menu_item("Delete", explorer(E::AskDelete(item))).shortcut("Del"),
+                    menu_item(
+                        words::projects_open_folder(),
+                        explorer(E::OpenFolder(folder.clone())),
+                    ),
+                    menu_item(rename, explorer(E::StartRename(item.clone()))).shortcut("F2"),
+                    menu_item(delete, explorer(E::AskDelete(item))).shortcut("Del"),
                 ]);
                 items
             }
             MenuTarget::Item(item @ Item::Part(part)) => vec![
-                menu_item("Open", explorer(E::Activate(item.clone()))).shortcut("Enter"),
-                menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
-                menu_item("Move to own document", explorer(E::OwnDocument(*part))),
-                menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del"),
+                menu_item(open, explorer(E::Activate(item.clone()))).shortcut("Enter"),
+                menu_item(rename, explorer(E::StartRename(item.clone()))).shortcut("F2"),
+                menu_item(
+                    words::projects_own_document(),
+                    explorer(E::OwnDocument(*part)),
+                ),
+                menu_item(delete, explorer(E::AskDelete(item.clone()))).shortcut("Del"),
             ],
             MenuTarget::Item(item @ Item::Document(document)) if self.lost_content(*document) => {
-                vec![menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del")]
+                vec![menu_item(delete, explorer(E::AskDelete(item.clone()))).shortcut("Del")]
             }
             MenuTarget::Item(item @ Item::Document(document)) => {
                 let targets = self
@@ -2682,11 +2711,14 @@ impl App {
                     .map(|(label, folder)| menu_item(label, explorer(E::MoveTo(*document, folder))))
                     .collect();
                 vec![
-                    menu_item("Open", explorer(E::Activate(item.clone()))).shortcut("Enter"),
-                    menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
-                    menu_item("Duplicate", explorer(E::Duplicate(*document))),
-                    menu_item("Move to", None).submenu(targets),
-                    menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del"),
+                    menu_item(open, explorer(E::Activate(item.clone()))).shortcut("Enter"),
+                    menu_item(rename, explorer(E::StartRename(item.clone()))).shortcut("F2"),
+                    menu_item(
+                        words::projects_duplicate(),
+                        explorer(E::Duplicate(*document)),
+                    ),
+                    menu_item(words::projects_move_to(), None).submenu(targets),
+                    menu_item(delete, explorer(E::AskDelete(item.clone()))).shortcut("Del"),
                 ]
             }
         };
@@ -2719,7 +2751,7 @@ impl App {
 /// The menu of a collection, greying what Personal, the projects folder itself, can't do.
 fn collection_menu(name: &str) -> Vec<icara::MenuItem<Message>> {
     let home = |m: HomeMessage| Some(Message::Home(m));
-    let personal = (name == storage::layout::PERSONAL).then_some("The projects folder itself");
+    let personal = (name == storage::layout::PERSONAL).then_some(words::projects_personal());
     let entry = |label: &str, message: HomeMessage| {
         personal.map_or_else(
             || icara::menu_item(label, home(message.clone())),
@@ -2728,16 +2760,19 @@ fn collection_menu(name: &str) -> Vec<icara::MenuItem<Message>> {
     };
     vec![
         icara::menu_item(
-            "Open",
+            words::projects_open(),
             home(HomeMessage::Navigate(HomeView::Collection(
                 name.to_string(),
             ))),
         ),
         entry(
-            "Rename",
+            texts::common::common_rename(),
             HomeMessage::StartRenameCollection(name.to_string()),
         ),
-        entry("Delete", HomeMessage::AskDeleteCollection(name.to_string())),
+        entry(
+            texts::common::common_delete(),
+            HomeMessage::AskDeleteCollection(name.to_string()),
+        ),
     ]
 }
 
@@ -2765,7 +2800,7 @@ fn new_document_menu(
 fn import_item(here: project::FolderPath) -> icara::MenuItem<Message> {
     let import = crate::explorer::ExplorerMessage::ImportStep(here);
     icara::menu_item(
-        "Import STEP or STL here\u{2026}",
+        words::projects_import_here(),
         Some(Message::Home(HomeMessage::Explorer(import))),
     )
 }
@@ -2796,18 +2831,21 @@ fn new_document_items(
 
 /// What ends the field above it: the keys, or the one a keyboard on screen has and `Cancel` after
 /// a touch, as a finger has no Esc.
-fn field_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
-    let caption = |hint: String| {
+fn field_hint<'a>(keys: texts::Text, done: texts::Text) -> iced::Element<'a, Message> {
+    let caption = |hint: &'static str| {
         iced::widget::text(hint)
             .size(icara::theme::TEXT_CAPTION)
             .color(icara::theme::DIMMED_INK)
     };
     if !icara::density::touch() {
-        return caption(format!("{enter}, {esc}.")).into();
+        return caption(keys()).into();
     }
     iced::widget::row![
-        caption(format!("{}.", enter.replace("Enter", "Done"))),
-        icara::link_button("Cancel", Some(Message::Home(HomeMessage::CancelDraft))),
+        caption(done()),
+        icara::link_button(
+            texts::common::common_cancel(),
+            Some(Message::Home(HomeMessage::CancelDraft))
+        ),
     ]
     .spacing(6)
     .align_y(iced::Alignment::Center)

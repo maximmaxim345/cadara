@@ -1,7 +1,7 @@
 //! What a message of the file banner says of a failed save and what ends it besides its close
 //! button.
 
-use crate::home::{ActiveTab, HomeView};
+use crate::home::{words, ActiveTab, HomeView};
 use crate::project_io::{ErrorOn, Unsaved};
 use crate::App;
 use workspace_kit::ui::library;
@@ -143,21 +143,27 @@ impl App {
 
     /// What the banner says of the failed save `e`, in words of its own when the project's folder
     /// is gone.
-    pub(crate) fn save_failure(&self, failed: &str, e: &storage::files::SaveError) -> String {
+    pub(crate) fn save_failure(&self, failure: String, e: &storage::files::SaveError) -> String {
         let not_found = matches!(e, storage::files::SaveError::Io(e) if e.kind() == std::io::ErrorKind::NotFound);
         let Some(gone) = not_found.then(|| self.project_gone()).flatten() else {
-            return format!("{failed} {e}{}", self.closing_keeps());
+            return if self.unsaved_projects().is_empty() {
+                failure
+            } else if self.close_refused == Some(Unsaved::Changes) {
+                words::projects_unsaved(failure)
+            } else if cfg!(target_arch = "wasm32") {
+                failure
+            } else {
+                words::projects_saving_copy(failure)
+            };
         };
         let name = library::project_name(gone);
-        let message =
-            format!("\u{201c}{name}\u{201d} was deleted or moved in another window or app.");
         if !self.unsaved_projects().iter().any(|path| path == gone) {
-            return message;
+            return words::projects_gone(name);
         }
         if self.close_refused == Some(Unsaved::Changes) {
-            return format!("{message}{}", self.closing_keeps());
+            return words::projects_unsaved(words::projects_gone(name));
         }
-        format!("{message} Your unsaved changes stay open here, and closing Hinagata tries to keep them as a new project named \u{201c}{name}\u{201d} with the date and time.")
+        words::projects_gone_changes(name)
     }
 
     /// An open project whose folder is gone while the projects folder is still there, one with

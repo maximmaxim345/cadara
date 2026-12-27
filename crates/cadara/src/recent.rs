@@ -1,6 +1,6 @@
 //! Recent documents dropdown in the Projects header.
 
-use crate::home::{HomeMessage, HEADER_PADDING, HEADER_SPACING};
+use crate::home::{words, HomeMessage, HEADER_PADDING, HEADER_SPACING};
 use crate::{App, Message};
 use workspace_kit::ui::library::project_name;
 
@@ -15,11 +15,11 @@ impl App {
             self.home.recent_open,
             Some(Message::Home(HomeMessage::ToggleRecent)),
         )
-        .name("Recent documents");
+        .name(words::projects_recent_documents());
         if self.home.recent_open {
             button.into()
         } else {
-            icara::tooltip(button, "Recent documents")
+            icara::tooltip(button, words::projects_recent_documents())
         }
     }
 
@@ -36,7 +36,7 @@ impl App {
             };
             let owner = view.open_document(view.owner_of(data)?)?;
             return Some(match workspace_kit::documents::inline_host(view, data) {
-                Some((_, name)) => format!("{name} in {}", owner.name()),
+                Some((_, name)) => words::projects_in_assembly(name, owner.name()),
                 None => owner.name().into_owned(),
             });
         }
@@ -52,7 +52,7 @@ impl App {
                 return Some(d.name.clone());
             }
             let part = d.parts.iter().find(|p| p.data == data)?;
-            Some(format!("{} in {}", part.name, d.name))
+            Some(words::projects_in_assembly(&part.name, &d.name))
         })
     }
 
@@ -98,7 +98,7 @@ impl App {
                             )
                         },
                     ),
-                    location: format!("in {}", project_name(path)),
+                    location: words::projects_in_project(project_name(path)),
                     key: None,
                     highlighted: false,
                     on_press: Some(Message::Home(data.map_or_else(
@@ -110,8 +110,8 @@ impl App {
             .take(workspace_kit::ui::library::RECENT_DOCUMENTS)
             .collect();
         let list = iced::widget::container(icara::results_dropdown(
-            vec![("Recent documents", results)],
-            "Documents you open show up here",
+            vec![(words::projects_recent_documents(), results)],
+            words::projects_no_recent_documents(),
         ))
         .width(WIDTH);
         let dropdown = iced::widget::container(icara::shield(icara::focus::dropdown(

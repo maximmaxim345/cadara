@@ -1,6 +1,7 @@
 //! `.cadara` archives imported as new projects. Natively a thread reads and unpacks the file, in
 //! the browser the page does. Nothing is written before all of it is read.
 
+use crate::home::words;
 use crate::App;
 use std::path::Path;
 use storage::files::LoadError;
@@ -36,7 +37,7 @@ fn unpack(bytes: &[u8], stopped: impl Fn() -> bool) -> Option<Result<Unpacked, L
 enum ImportError {
     #[error(transparent)]
     Load(LoadError),
-    #[error("The file is damaged, so nothing was imported.")]
+    #[error("{}", words::projects_damaged())]
     Damaged,
     #[error(transparent)]
     Save(#[from] storage::files::SaveError),
@@ -72,7 +73,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(source) = rfd::FileDialog::new()
-                .add_filter("Hinagata project", &["cadara"])
+                .add_filter(texts::untranslated("Hinagata project"), &["cadara"])
                 .pick_file()
             {
                 self.read_archive(source);
@@ -99,7 +100,7 @@ impl App {
                 self.rescan();
                 self.open_project_file(&target);
             }
-            Err(e) => self.report_file_error(format!("Import failed. {e}")),
+            Err(e) => self.report_file_error(words::projects_import_failed(e)),
         }
     }
 
@@ -116,9 +117,10 @@ impl App {
         archive: &Unpacked,
     ) -> Result<std::path::PathBuf, ImportError> {
         let project = self.parse_project(&archive.project_file)?.0;
-        let stem = name
-            .file_stem()
-            .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
+        let stem = name.file_stem().map_or_else(
+            || texts::untranslated("Imported").into(),
+            |s| s.to_string_lossy().into_owned(),
+        );
         let root = storage::layout::projects_root();
         for (id, deflated) in &archive.deflated {
             storage::layout::store_deflated(&root, *id, deflated)
@@ -136,7 +138,7 @@ pub use native::ArchiveRead;
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::{unpack, App, ImportError, Path, Unpacked};
-    use crate::home::{ActiveTab, HomeView};
+    use crate::home::{words, ActiveTab, HomeView};
     use crate::project_io::ErrorOn;
     use iced::time::Instant;
     use std::path::PathBuf;
@@ -187,7 +189,7 @@ mod native {
                 });
                 match stored {
                     Ok(target) => self.show_imported(&target, &page),
-                    Err(e) => self.report_file_error(format!("Import failed. {e}")),
+                    Err(e) => self.report_file_error(words::projects_import_failed(e)),
                 }
             }
         }
@@ -202,10 +204,7 @@ mod native {
                 self.open_project_file(target);
             } else {
                 let name = workspace_kit::ui::library::project_name(target);
-                self.report_error_on(
-                    format!("{name} was imported. You find it under Projects."),
-                    ErrorOn::Notice,
-                );
+                self.report_error_on(words::projects_imported(name), ErrorOn::Notice);
             }
         }
 
