@@ -746,6 +746,8 @@ dependencies = [
  "connection",
  "console_error_panic_hook",
  "console_log",
+ "data-encoding",
+ "desktop-mcp",
  "drawing-module",
  "drawing-workspace",
  "getrandom 0.4.4",
