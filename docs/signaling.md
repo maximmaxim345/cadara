@@ -6,7 +6,9 @@ other first, both ask a small service, `cadara-signaling` (crate
 their WebRTC offer and answer. The service never receives the project and
 keeps its rooms, links and rate limits in memory.
 
-The app has no service by default. The build or the user chooses one.
+The hosted web editor uses `wss://signal.hinagata.app/` by default.
+Other builds leave the service empty unless the builder sets
+`CADARA_SIGNALING_URL`. Users can change or clear it in Connection settings.
 The app recognizes Hinagata's address to show its
 [privacy notice](specs/joining.md#3-connection-settings).
 For an example with no inbound ports, see

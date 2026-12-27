@@ -107,6 +107,8 @@ jobs:
           chmod +x llvm.sh
           sudo ./llvm.sh 22 all
       - name: Build the web app
+        env:
+          CADARA_SIGNALING_URL: ${{ github.repository == 'maximmaxim345/hinagata' && 'wss://signal.hinagata.app/' || '' }}
         run: cargo make build-wasm-release
       - name: Check for a finished OpenCASCADE build
         id: occt-built
