@@ -47,11 +47,11 @@ const SLOW_SAVE: &str = "Saving takes unusually long, so your latest changes are
 const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
     ""
 } else {
-    " Closing CADara now tries to keep your changes as a copy of the project beside it."
+    " Closing Hinagata now tries to keep your changes as a copy of the project beside it."
 };
 
 /// What a failed save adds to its message after closing the window could keep no copy.
-const COPY_FAILED: &str = " Keeping your changes as a copy failed too. If neither works by then, closing CADara again loses them.";
+const COPY_FAILED: &str = " Keeping your changes as a copy failed too. If neither works by then, closing Hinagata again loses them.";
 
 /// A project folder beside the project folder `path`, named for it and the local time.
 fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
@@ -898,13 +898,13 @@ impl App {
             return Ok(None);
         };
         let target = storage::files::create_project_folder(&copy_beside(path), project, &self.reg)
-            .map_err(|e| format!("Another window saved this project in a way this CADara can't join, and keeping your changes as a copy failed. {e}"))?;
+            .map_err(|e| format!("Another window saved this project in a way this Hinagata can't join, and keeping your changes as a copy failed. {e}"))?;
         if let Some((_, _, autosave)) = self.open_project_mut(path) {
             autosave.drop_aside();
         }
         self.follow_project_copy(path, &target);
         let copy = ui::library::project_name(&target);
-        Ok(Some(format!("Another window saved this project in a way this CADara can't join, so your changes are kept as \u{201c}{copy}\u{201d}. {error}")))
+        Ok(Some(format!("Another window saved this project in a way this Hinagata can't join, so your changes are kept as \u{201c}{copy}\u{201d}. {error}")))
     }
 
     /// Ends the banner of a failed save, unless a project still waits for one that works.
@@ -1395,7 +1395,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(target) = rfd::FileDialog::new()
-                .add_filter("CADara project", &["cadara"])
+                .add_filter("Hinagata project", &["cadara"])
                 .set_file_name(&file_name)
                 .save_file()
             {
@@ -1653,14 +1653,14 @@ const BESIDE_MESSAGE: f32 = 96.0;
 /// What the file banner says once the log of a project was kept at `backup` before its upgrade.
 fn upgrade_notice(backup: &std::path::Path) -> String {
     if cfg!(target_arch = "wasm32") {
-        return "This project was upgraded for this version of CADara. Its old version is kept in this browser.".into();
+        return "This project was upgraded for this version of Hinagata. Its old version is kept in this browser.".into();
     }
     let folder = backup.parent().and_then(std::path::Path::parent);
     let kept = folder
         .and_then(|folder| backup.strip_prefix(folder).ok())
         .unwrap_or(backup);
     format!(
-        "This project was upgraded for this version of CADara. Its old version is kept as {} in the project folder, for older versions.",
+        "This project was upgraded for this version of Hinagata. Its old version is kept as {} in the project folder, for older versions.",
         kept.display()
     )
 }

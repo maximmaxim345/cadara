@@ -13,6 +13,8 @@ use wasm_bindgen::JsCast;
 
 thread_local! {
     static ARROWS: Cell<bool> = const { Cell::new(false) };
+    /// The page knows that the app draws.
+    static READY: Cell<bool> = const { Cell::new(false) };
     static WAKE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
         const { RefCell::new(None) };
     static HIDE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
@@ -67,6 +69,15 @@ pub fn ask_before_leaving(ask: bool) {
     }
 }
 
+/// Only the editor assembled with the website has this link.
+pub fn impressum() -> Option<web_sys::HtmlAnchorElement> {
+    web_sys::window()?
+        .document()?
+        .get_element_by_id("impressum")?
+        .dyn_into()
+        .ok()
+}
+
 /// Puts `text` on the clipboard, which iced's own can't. Whether the browser did.
 #[allow(clippy::future_not_send)]
 pub async fn copy(text: String) -> bool {
@@ -116,6 +127,27 @@ pub fn answer() {
     }
 }
 
+/// Whether the address asks for the lamp of the example project, with `?open=lamp`. It asks once:
+/// the address loses its query, so a reload doesn't bring a deleted example back.
+pub fn asks_for_lamp() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let location = window.location();
+    let asked = location.search().is_ok_and(|query| {
+        query
+            .trim_start_matches('?')
+            .split('&')
+            .any(|q| q == "open=lamp")
+    });
+    if asked {
+        if let (Ok(history), Ok(path)) = (window.history(), location.pathname()) {
+            let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
+        }
+    }
+    asked
+}
+
 /// Marks the page while saving `fails`, so its notice that the app stopped doesn't call the work saved.
 pub fn tell_saving(fails: bool) {
     let page = web_sys::window()
@@ -124,6 +156,65 @@ pub fn tell_saving(fails: bool) {
     if let Some(page) = page {
         let _ = page.toggle_attribute_with_force(SAVING_FAILS, fails);
     }
+}
+
+/// Tells the app of the frames it draws until [`ready`] told the page of one.
+pub fn first_frame() -> iced::Subscription<Message> {
+    if READY.get() {
+        iced::Subscription::none()
+    } else {
+        iced::window::frames().map(|_| Message::FrameDrawn)
+    }
+}
+
+/// Tells the page once that a frame of the app is on screen, and where the mark in its header
+/// lies, onto which the loading page moves its own.
+pub fn ready() -> iced::Task<Message> {
+    if READY.replace(true) {
+        return iced::Task::none();
+    }
+    iced::advanced::widget::operate(crate::home::FindMark::default())
+        .map(|mark| {
+            let tell = move || {
+                let _ = dispatch_ready(mark);
+            };
+            // What the app drew is on screen by the next frame of the page.
+            let next = Closure::once_into_js(tell);
+            let waits = web_sys::window()
+                .is_some_and(|w| w.request_animation_frame(next.unchecked_ref()).is_ok());
+            if !waits {
+                tell();
+            }
+        })
+        .discard()
+}
+
+/// Dispatches `cadara-ready` on the window. Its `detail` holds the `x`, `y`, `width` and `height`
+/// of `mark` in CSS pixels from the top left of the page, or is null without one.
+fn dispatch_ready(mark: Option<iced::Rectangle>) -> Option<()> {
+    let detail = mark
+        .and_then(on_page)
+        .unwrap_or(wasm_bindgen::JsValue::NULL);
+    let init = web_sys::CustomEventInit::new();
+    init.set_detail(&detail);
+    let event = web_sys::CustomEvent::new_with_event_init_dict("cadara-ready", &init).ok()?;
+    web_sys::window()?.dispatch_event(&event).ok()?;
+    Some(())
+}
+
+/// The rectangle `bounds` of the canvas as an object in the coordinates of the page.
+fn on_page(bounds: iced::Rectangle) -> Option<wasm_bindgen::JsValue> {
+    let canvas = canvas()?.get_bounding_client_rect();
+    let rectangle = js_sys::Object::new();
+    for (name, value) in [
+        ("x", canvas.left() + f64::from(bounds.x)),
+        ("y", canvas.top() + f64::from(bounds.y)),
+        ("width", f64::from(bounds.width)),
+        ("height", f64::from(bounds.height)),
+    ] {
+        js_sys::Reflect::set(&rectangle, &name.into(), &value.into()).ok()?;
+    }
+    Some(rectangle.into())
 }
 
 fn wake() {
@@ -152,10 +243,12 @@ fn listen(
     closure.forget();
 }
 
+/// The canvas of the app, which iced puts straight into the body. The loading page has one of its own
+/// further down.
 fn canvas() -> Option<web_sys::Element> {
     web_sys::window()?
         .document()?
-        .query_selector("canvas")
+        .query_selector("body > canvas")
         .ok()
         .flatten()
 }

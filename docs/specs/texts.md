@@ -204,7 +204,7 @@ cargo nextest run -p texts --test notes translations --no-capture
   gets. None of them holds a text of the catalog. A peer says why it refuses with
   a code ("older"), and the app that shows it finds the words.
 - Units and the signs of numbers, file formats and their names, names of threads,
-  materials in files and fonts, "CADara" itself.
+  materials in files and fonts, "Hinagata" itself.
 - Logs, `expect` and `panic!` messages, and the lines of the debug driver.
 
 ## 6. Open question for the owner

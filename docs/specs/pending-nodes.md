@@ -336,10 +336,10 @@ What the user sees:
   thumbnail is made from a model without one of its steps, also after Stop.
   Build again makes those thumbnails anew, and a change does as always.
 - Opening the document builds it without the step, as after Stop. The step
-  is marked and its tip says "CADara closed while building this step, so
+  is marked and its tip says "Hinagata closed while building this step, so
   it is left out. Press Build again to try it once more, or edit, suppress
   or delete the step."
-- A notice where the one of a build shows says "CADara closed while building
+- A notice where the one of a build shows says "Hinagata closed while building
   Fillet 1. It is left out. You can also edit, suppress or delete it.", with
   "Build again" (`msg build:again`, `ModelCache::build_again`). An Assembly
   names the part too ("Fillet 1 in Bracket"), so nobody has to open the

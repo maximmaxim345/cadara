@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use storage::files::{deserialize_project, unarchive_project};
 use uuid::Uuid;
 
-const LEFT_OUT: &str = "CADara closed while building Pattern 1.";
+const LEFT_OUT: &str = "Hinagata closed while building Pattern 1.";
 /// Longer than a phone is wide.
 const PATTERN: &str = "Pattern around the axis of the grip";
 
@@ -280,7 +280,7 @@ fn a_crash_in_a_build_leaves_its_step_out_of_the_next_start() {
     assert!(!next.renders_thumbnail(part), "nothing builds the part");
     open_the_knob(&mut next);
     next.settle();
-    let notice = format!("CADara closed while building {PATTERN}.");
+    let notice = format!("Hinagata closed while building {PATTERN}.");
     assert!(next.text_bounds(&notice).is_some());
     assert!(next.drawn_height().is_some_and(|z| z > 14.0), "the rest");
     assert_eq!(left_over(&root), closed);

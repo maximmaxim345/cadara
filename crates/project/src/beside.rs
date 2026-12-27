@@ -76,7 +76,7 @@ struct Kept {
 pub enum ReadBesideError {
     #[error(transparent)]
     Body(#[from] FromBytesError),
-    #[error("The file was written by a newer CADara.")]
+    #[error("The file was written by a newer Hinagata.")]
     Newer,
     #[error("The file belongs to another project.")]
     OtherProject,

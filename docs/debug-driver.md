@@ -871,7 +871,7 @@ name).
 `msg newassembly:<folder>` (the same for a new Assembly), `msg newemptydrawing`
 and `msg newemptydrawing:<folder>` (the same for a new Drawing without a sheet), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
 `+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
-project, a fresh projects folder lists the example project `Examples`), `msg renameproject:<n>` (starts renaming the n-th listed project,
+project, a fresh projects folder lists the example project `Examples`), `msg openlamp` (opens its Desk lamp like the link of the website, adding the project to a library without it), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg projectmenu:<n>` (opens the
 menu of the n-th listed project at the cursor), `msg delproject:<n>` (asks to delete the
 n-th listed project, `msg confirmdelproject` confirms), `msg collectionmenu:<name>` (opens

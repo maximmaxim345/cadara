@@ -28,7 +28,7 @@ a browser the service is always needed. The project still goes directly
 between two devices on one network.
 
 The desktop app looks for others and can be called only while a session of
-it runs or while someone joins. The system may ask whether CADara may use
+it runs or while someone joins. The system may ask whether Hinagata may use
 the local network or accept connections. After a no, the service still
 works.
 
@@ -37,7 +37,7 @@ works.
 | Desktop, no service set | In the Invite, Session and Join boxes: "Only people on your local network can connect. To reach others, add a signaling service in Connection settings." |
 | Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "To connect, add a signaling service in Connection settings. Use the same address on both devices." |
 | The host's app can't reach the service | In the Session box: "Can't reach the signaling service. Only people on your local network can join while we retry." In a browser, or with the local network turned off: "Can't reach the signaling service. Nobody can join or reconnect while we retry. Check your internet connection and the address in Connection settings." |
-| The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "This version of the signaling service is too old. Ask the operator to update it." |
+| The host's app and the service are of different versions | In the Session box: "Update Hinagata to reach people over the signaling service.", or "This version of the signaling service is too old. Ask the operator to update it." |
 | The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session. Retrying." |
 | The guest's app can't reach the service | In the Join box, after `Request to join`: "Can't reach the signaling service. Check your internet connection or the address in Connection settings." Over a service of the host: "Can't reach the host's signaling service (wss://meet.example.com). Check your internet connection or ask the host if the address is right." |
 
@@ -145,7 +145,7 @@ stands in place of "the host".
 |---|---|---|
 | The signaling service | the first group of the code, the network address of both, when and how much they exchange | the second group, names, the project, the addresses on the local network |
 | A relay | the network address of both, when and how much they exchange | everything else |
-| Others on the local network | that a CADara session runs on this device, and those who run one too see the first group of a code while someone joins with it, and that somebody comes back to a session | whose, which project, the second group, which session somebody comes back to |
+| Others on the local network | that a Hinagata session runs on this device, and those who run one too see the first group of a code while someone joins with it, and that somebody comes back to a session | whose, which project, the second group, which session somebody comes back to |
 | People in the session | each other's network address, name and drafts | |
 
 - Whoever runs the service, or breaks into it, can stop people from
@@ -172,7 +172,7 @@ stands in place of "the host".
   first warns that someone with the same user id was in the project before,
   and `Yes, admit Alex` ends the old access (`sessions.md` section 2).
 - One guest is connected once. A second window of the same install takes
-  the connection over. The first one says "Another CADara window took over
+  the connection over. The first one says "Another Hinagata window took over
   the session for Workshop. Open Session… in the project's menu to move it back.",
   and the box there offers `Move session here`. Which window of
   a host hosts is in `sessions.md` section 1.

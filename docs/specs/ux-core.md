@@ -1277,7 +1277,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - The left panel (Collection or Project, Filter) becomes a drawer on
   Compact and Phone, opened by the floating panel button as in a document.
 - On Compact and Phone the document switcher floats at the bottom left as
-  in a document. Phone has no top bar: the breadcrumb, collapsed to the
+  in a document. Phone has no top bar: the wordmark
+  heads the home page, the breadcrumb, collapsed to the
   parent (`‹ Personal`), heads the content, `Join with a code`, `Import` and `Settings`
   sit under Recent projects, and Search is a round button at the bottom right that opens its
   field above the keyboard.

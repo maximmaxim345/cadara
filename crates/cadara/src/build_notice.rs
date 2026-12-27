@@ -112,7 +112,7 @@ impl App {
             (false, true) => "They are left out.",
         };
         Some(self.with_action(
-            format!("CADara closed while building {steps}."),
+            format!("Hinagata closed while building {steps}."),
             icara::pill_button("Build again", Some(Message::BuildAgain)),
             more,
         ))

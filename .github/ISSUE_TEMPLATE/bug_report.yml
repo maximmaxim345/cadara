@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in CADara fails, looks wrong or is slow
+description: Something in Hinagata fails, looks wrong or is slow
 labels: ["bug"]
 body:
   - type: dropdown

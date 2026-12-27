@@ -65,7 +65,7 @@ Both sides do the same steps, whoever started the connection:
    the project format, of every module the build can write and of the
    unsaved channel. All must be equal, a module only one side has counts as
    newer there. Otherwise the connection ends before anything of the project
-   is named. The older build says "Update CADara to join this session.", the
+   is named. The older build says "Update Hinagata to join this session.", the
    newer one that the other needs an update first, and two builds that are
    each newer in something that both need one.
 2. **Welcome.** Once the caller lets the project pass (`Peer::share`, for a

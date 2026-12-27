@@ -217,7 +217,7 @@ fn the_rename_finishes_before_the_tapped_project_field_starts() {
 
 #[test]
 fn tapping_the_parent_or_heading_finishes_the_project_in_its_original_collection() {
-    for label in ["‹ CADara", "Shop"] {
+    for label in ["‹ Hinagata", "Shop"] {
         let mut shell = in_collection();
         tap(&mut shell, CARD);
         shell.page_type("Hook");
@@ -650,6 +650,14 @@ fn press_right(shell: &mut ShellHarness, position: iced::Point) {
     shell.settle_page();
 }
 
+/// On the first project card, outside the name being edited.
+fn project_footer(shell: &ShellHarness) -> iced::Point {
+    shell
+        .text_bounds("in Personal")
+        .expect("the card names its collection")
+        .center()
+}
+
 #[test]
 fn the_right_press_menu_follows_the_project_rename() {
     for wide in [false, true] {
@@ -660,9 +668,12 @@ fn the_right_press_menu_follows_the_project_rename() {
         shell.ui_msg("renameproject:0");
         shell.page_type("Survive");
         let at = if wide {
-            iced::Point::new(401.0, 72.0)
+            shell
+                .text_bounds("New project")
+                .expect("the breadcrumb names the project")
+                .center()
         } else {
-            iced::Point::new(77.0, 191.0)
+            project_footer(&shell)
         };
         press_right(&mut shell, at);
         assert!(
@@ -689,7 +700,8 @@ fn a_refused_rename_does_not_leave_the_right_press_menu_open() {
     let mut shell = home(PHONE, 2);
     shell.ui_msg("renameproject:0");
     shell.page_type("P1");
-    press_right(&mut shell, iced::Point::new(77.0, 191.0));
+    let at = project_footer(&shell);
+    press_right(&mut shell, at);
     assert!(shell.file_banner().is_some(), "{:?}", shell.texts());
     assert!(!shell.shows_text("Delete"));
     for project in ["P1", "P2", "Examples"] {

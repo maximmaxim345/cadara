@@ -23,7 +23,7 @@ sessions-invite = Invite to { $project }
 sessions-invite-explained = Everyone you admit receives the whole project, including every branch, past change and attachment. Ending their access can't take those back. Even viewers can keep a copy after the session ends. People in the session see your display name and your open drafts.
 
 # Sentence below that one and in the box of the host, only in a browser. "You" is the host. The page
-# is the tab of the browser with CADara in it.
+# is the tab of the browser with Hinagata in it.
 sessions-keep-open = Keep this page open. Others can't reach you while it is closed or your device is asleep.
 
 # Label over the text field for the name other people in a session see.
@@ -70,7 +70,7 @@ sessions-copy-refused = Your browser blocked copying the code. Type it out or re
 # Error in the box of the host. The app tries again by itself, and the session goes on once that
 # works.
 # $why: a sentence with the reason, for example "The disk is full."
-sessions-not-stored = The session could not be saved. CADara is retrying, and the session will continue once saved. { $why }
+sessions-not-stored = The session could not be saved. Hinagata is retrying, and the session will continue once saved. { $why }
 
 # Error when the host tries to invite again while the app retries saving End session.
 # $why: a sentence with the reason, for example "The disk is full."
@@ -98,7 +98,7 @@ sessions-service-unreachable = Can't reach the signaling service. Only people on
 sessions-service-unreachable-alone = Can't reach the signaling service. Nobody can join or reconnect while we retry. Check your internet connection and the address in { sessions-connection }.
 
 # Notice in the box of the host: the signaling service is newer than this app.
-sessions-service-newer = Update CADara to reach people over the signaling service.
+sessions-service-newer = Update Hinagata to reach people over the signaling service.
 
 # Notice in the box of the host: the signaling service is older than this app.
 sessions-service-older = This version of the signaling service is too old. Ask the operator to update it.
@@ -317,21 +317,21 @@ sessions-host-away = { $host } isn't available right now.
 sessions-host-away-unnamed = The host isn't available right now.
 
 # Sentence below a notice that says why the connection broke. "Your copy" is the one of the project.
-sessions-retries = CADara will try again automatically. Your copy stays on this device.
+sessions-retries = Hinagata will try again automatically. Your copy stays on this device.
 
 # Button that tries to connect at once and does not wait. A few short words.
 sessions-retry = Try again now
 
 # Sentence: the user has the app open twice, and the other window is in the session.
 # $host: the host, for example "Robin".
-sessions-other-window = Another CADara window is currently in the session with { $host }.
+sessions-other-window = Another Hinagata window is currently in the session with { $host }.
 
 # Sentence: the user has the app open twice, and the other window is in the session. The name of the
 # host is not known.
-sessions-other-window-unnamed = Another CADara window is currently in the session with the host.
+sessions-other-window-unnamed = Another Hinagata window is currently in the session with the host.
 
 # Sentence for a host who has the app open twice: the other window runs the session now.
-sessions-other-window-hosts = Another CADara window took over this session, so guests are connected there.
+sessions-other-window-hosts = Another Hinagata window took over this session, so guests are connected there.
 
 # Button that moves the session from the other window into this one. A few short words.
 sessions-take-back = Move session here
@@ -408,7 +408,7 @@ sessions-removed = { $host } ended your access to this project.
 sessions-removed-unnamed = The host ended your access to this project.
 
 # Error: the user has the app open twice, and the other window went into the session.
-sessions-elsewhere = Another CADara window is now in this session.
+sessions-elsewhere = Another Hinagata window is now in this session.
 
 # Error: the connection broke while the user joined.
 # $host: the host, for example "Robin".
@@ -418,7 +418,7 @@ sessions-broke = Lost connection to { $host }. Try again.
 sessions-broke-unnamed = Lost connection to the host. Try again.
 
 # Error: the app of the host is newer than the one of the user.
-sessions-update = Update CADara to join this session.
+sessions-update = Update Hinagata to join this session.
 
 # Error: the app of the host is older than the one of the user.
 # $host: the host, for example "Robin".
@@ -431,13 +431,13 @@ sessions-host-older-unnamed = Ask the host to update the app so you can join.
 # host.
 # $why: the error before, one or two sentences, for example "This code isn't right. Check it and
 # try again."
-sessions-nearby-newer = { $why } Someone on your local network is running a newer version of CADara. If that is the host, update CADara.
+sessions-nearby-newer = { $why } Someone on your local network is running a newer version of Hinagata. If that is the host, update Hinagata.
 
 # Error with a guess after it: somebody on the same local network has an older app, which may be the
 # host.
 # $why: the error before, one or two sentences, for example "This code isn't right. Check it and
 # try again."
-sessions-nearby-older = { $why } Someone on your local network is running an older version of CADara. If that is the host, they need to update.
+sessions-nearby-older = { $why } Someone on your local network is running an older version of Hinagata. If that is the host, they need to update.
 
 ## The box "Connection settings"
 

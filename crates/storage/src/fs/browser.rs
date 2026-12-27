@@ -338,7 +338,7 @@ async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<PathBuf>), JsVa
         *showing.borrow_mut() = document.and_then(|document| {
             let paragraph = document.create_element("p").ok()?;
             paragraph.set_text_content(Some(
-                "Close other CADara tabs so browser storage can be upgraded.",
+                "Close other Hinagata tabs so browser storage can be upgraded.",
             ));
             document.body()?.append_child(&paragraph).ok()?;
             Some(paragraph)

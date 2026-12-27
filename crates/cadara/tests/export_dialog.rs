@@ -1285,7 +1285,7 @@ fn closing_the_window_asks_while_an_export_runs() {
     let mut shell = assembly_tab();
     assert!(shell.closes_window(), "nothing runs");
     let pipe = Pipe::new(&folder);
-    let question = "pipe.stl is still being exported. Closing CADara now stops the export. It writes no file, and a file it would replace stays as it is.";
+    let question = "pipe.stl is still being exported. Closing Hinagata now stops the export. It writes no file, and a file it would replace stays as it is.";
     // An export its dialog still shows counts too.
     shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
     assert!(!shell.closes_window() && shell.shows_text(question));

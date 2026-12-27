@@ -184,6 +184,9 @@ struct App {
     message_page: Option<page_message::MessagePage>,
     /// What closing kept the window open for after a failed save, so closing again closes.
     close_refused: Option<project_io::Unsaved>,
+    /// The address asked for the lamp of the example project, which opens once the window has a size.
+    #[cfg(target_arch = "wasm32")]
+    lamp_wanted: bool,
     /// The window's logical size inside its safe area, zero until the window reports it.
     window: iced::Size,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
@@ -346,6 +349,12 @@ enum Message {
     /// The page asks whether the app still runs.
     #[cfg(target_arch = "wasm32")]
     PageAsked,
+    /// The link to the lamp, which the address holds on the web.
+    #[cfg(debug_driver)]
+    OpenLamp,
+    /// The app drew a frame, sent until the page knows of one.
+    #[cfg(target_arch = "wasm32")]
+    FrameDrawn,
     /// Of a screen reader.
     #[cfg(target_os = "linux")]
     Reader(reader::ReaderMessage),
@@ -493,6 +502,8 @@ impl App {
             kept_messages: Vec::new(),
             message_page: None,
             close_refused: None,
+            #[cfg(target_arch = "wasm32")]
+            lamp_wanted: web::asks_for_lamp(),
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
             panels_shown: true,
@@ -638,7 +649,14 @@ impl App {
             Message::Goal(message) => return self.update_goal(&message),
             Message::Around(message) => self.around.update(message),
             Message::ModalSheet(message) => self.modal_sheet.update(self.modal_page(), message),
-            Message::WindowResized(size) => self.resize_window(size),
+            Message::WindowResized(size) => {
+                self.resize_window(size);
+                // Opened before, the lamp would be framed for a window of no size.
+                #[cfg(target_arch = "wasm32")]
+                if std::mem::take(&mut self.lamp_wanted) {
+                    self.open_lamp();
+                }
+            }
             #[cfg(debug_driver)]
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
@@ -647,6 +665,8 @@ impl App {
             Message::PageHidden => self.save_now(),
             #[cfg(target_arch = "wasm32")]
             Message::PageAsked => web::answer(),
+            #[cfg(target_arch = "wasm32")]
+            Message::FrameDrawn => return web::ready(),
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
                 use modeling_workspace::viewport::state::ModelingViewportState;
                 let header = matches!(message, Message::HeaderResized(_));
@@ -672,6 +692,8 @@ impl App {
                 return iced::window::latest()
                     .and_then(|id| iced::Task::done(Message::CloseRequested(id)));
             }
+            #[cfg(debug_driver)]
+            Message::OpenLamp => self.open_lamp(),
             Message::ScaleFactor(scale_factor) => {
                 self.scale_factor = Some(scale_factor);
                 #[cfg(target_os = "linux")]
@@ -835,6 +857,11 @@ impl App {
         ];
         #[cfg(target_arch = "wasm32")]
         subscriptions.extend([web::keyboard_edits(), web::hides(), web::questions()]);
+        // Before the window reports its size the pages have no layout worth showing.
+        #[cfg(target_arch = "wasm32")]
+        if self.window != iced::Size::ZERO {
+            subscriptions.push(web::first_frame());
+        }
         subscriptions.push(builds::subscription());
         subscriptions.extend(self.session_ticks());
         subscriptions
@@ -973,7 +1000,7 @@ fn run_app() {
     let background = cfg!(debug_driver)
         && std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
         && std::env::var_os("CADARA_BACKGROUND").is_some();
-    app.title("CADara")
+    app.title("Hinagata")
         .window(iced::window::Settings {
             visible: !background,
             #[cfg(target_os = "linux")]

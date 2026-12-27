@@ -49,7 +49,7 @@ fn the_older_build_is_told_to_update_and_nothing_is_sent() {
     assert_eq!(ours, Some(VersionMismatch::OursIsOlder));
     assert_eq!(theirs, Some(VersionMismatch::TheirsIsOlder));
     let ours = ours.unwrap().to_string();
-    assert_eq!(ours, "Update CADara to join this session.");
+    assert_eq!(ours, "Update Hinagata to join this session.");
     assert_eq!(meet(&modules::registry()), [None, None]);
 }
 

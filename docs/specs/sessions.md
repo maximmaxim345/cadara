@@ -81,9 +81,9 @@ word.
   session listed under the code (section 3).
 - Hosting changes nothing about how the host's tabs, Undo and autosave
   work.
-- One window of CADara hosts a project. In another window `End session`,
+- One window of Hinagata hosts a project. In another window `End session`,
   `Replace code`, letting people in, roles and `Remove` do nothing and say
-  "Another window of CADara hosts the session of this project, or of a copy
+  "Another window of Hinagata hosts the session of this project, or of a copy
   of it. Change it there, or close that window to go on here." Once the
   first window is closed, the other one reads what that one stored and
   hosts by itself, and `Invite…` there does the same. A window that had the
@@ -102,7 +102,7 @@ word.
   session that ended keeps no copy from hosting one.
 - When all of `~/CADara` is synced between two computers of one person,
   both count as the same install and neither learns that the other one
-  hosts. Then only one of them may have CADara open.
+  hosts. Then only one of them may have Hinagata open.
 - A backup of a project folder holds the session as it was then. Whoever
   goes back to one from before a `Remove` or a lowered role gives that
   person their old access back, and has to take it away again.
@@ -174,9 +174,9 @@ word.
 - Versions are checked before any change is sent: the project format, the
   version of every module either side can write and the version of the
   unsaved channel that carries drafts. A guest whose app is older is
-  refused with "Update CADara to join this session." The host reads once,
+  refused with "Update Hinagata to join this session." The host reads once,
   after admitting them, whose version doesn't fit and who has to update
-  (open point 8): "Alex can't open Workshop yet, since their CADara is
+  (open point 8): "Alex can't open Workshop yet, since their Hinagata is
   older than yours. They need to update it first."
 
 ### Request codes
@@ -372,7 +372,7 @@ connected, with `Disconnect` and `Connect`.
 - When another person deletes what a tab shows, the tab closes and the banner
   says so: "Block was deleted by another person." With a dialog open in it
   that also says "Your open dialog comes back if they undo that before you
-  close CADara."
+  close Hinagata."
 
 ## 5. Sync status
 
@@ -390,7 +390,7 @@ connected, with `Disconnect` and `Connect`.
     refused counts until it moved into its copy (section 6).
   - `Offline`: no connection to the host, and nothing waits.
 - Its tip names the host, "Connected to Robin", "Not connected to Robin" or
-  "Another window of CADara is connected to Robin", and then the first five
+  "Another window of Hinagata is connected to Robin", and then the first five
   waiting changes in the words of the History timeline ("Leg · Length 650 to
   680 mm"). The host's tip says how many people are connected.
 - A project that is closed shows no status, also when changes wait in it,
@@ -544,7 +544,7 @@ where the driver runs there, and passes when the stated result holds.
    `View only` and declines the other, who receives no project data.
 2. A replaced code and an ended code: a guest trying either sees "This
    code is no longer valid.", and the host sees no request.
-3. A guest on an older app: refused with "Update CADara to join this
+3. A guest on an older app: refused with "Update Hinagata to join this
    session.", nothing sent.
 4. A transfer cut halfway through a file, the guest's app restarted: the
    transfer resumes and the guest's project equals the host's.
@@ -678,7 +678,7 @@ plan step 32) needs.
 8. A host on an older version. Blocks step 32. Proposal: the guest sees
    "Ask Robin to update the app so you can join." and the host's request
    box says "Alex can't open Workshop yet,
-   since their CADara is newer than yours. Update CADara to let them in.".
+   since their Hinagata is newer than yours. Update Hinagata to let them in.".
    Alternative: only the guest is told.
 9. The relay setting. Blocks step 32. Proposal: `Connection settings…` in
    the Join and Invite boxes, and in the settings of the app (`settings.md`).

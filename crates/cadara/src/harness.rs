@@ -4103,6 +4103,14 @@ impl ShellHarness {
         find.found
     }
 
+    /// Where the Projects page shows the mark of the wordmark.
+    #[must_use]
+    pub fn logo_mark(&self) -> Option<iced::Rectangle> {
+        let mut find = crate::home::FindMark::default();
+        self.operate(&mut iced::advanced::widget::operation::black_box(&mut find));
+        find.0
+    }
+
     /// Where the tips lie that a mouse resting at `at` opens.
     #[must_use]
     pub fn tips_at(&self, at: iced::Point) -> Vec<iced::Rectangle> {

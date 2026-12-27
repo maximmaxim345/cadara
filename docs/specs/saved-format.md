@@ -423,7 +423,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's, or
   that holds data of a module the app doesn't know, fails with "This project
-  was saved by a newer CADara. Update CADara to open it.", on the web with
+  was saved by a newer Hinagata. Update Hinagata to open it.", on the web with
   "Reload the page to open it." instead. The project's files stay as they
   are. Tests: `crates/cadara/tests/newer_project.rs`.
 - Format cleanups in this branch: `user` and `session` leave the file (the app
@@ -476,7 +476,7 @@ Builds on: the CRDT log of the `project` crate, attachments
 - A copy that can't be written blocks the write: the log stays as it was,
   the project stays open and editable in memory, and the file banner says
   "The project was not saved, since its old version could not be kept for
-  older versions of CADara: <reason>." Autosave tries again like after any
+  older versions of Hinagata: <reason>." Autosave tries again like after any
   failed write, and the first write that goes through keeps the copy.
   Every retry copies to the same `backups/` name, so failed tries leave at
   most one copy.
@@ -489,14 +489,14 @@ Builds on: the CRDT log of the `project` crate, attachments
   counts as such a change, also with nothing else to write. A dialog that
   was cancelled does not. The copy lists first under Recent projects. While
   such changes wait, the banner of the failed write adds
-  "Closing CADara now tries to keep your changes as a copy of the project
+  "Closing Hinagata now tries to keep your changes as a copy of the project
   beside it." When the copy fails too, the window stays open and the banner
   says "Keeping your changes as a copy failed too. If neither works by then,
-  closing CADara again loses them." The next close tries both again and then
+  closing Hinagata again loses them." The next close tries both again and then
   closes. When the project's folder is gone, since another window or app
   deleted or moved it, the banner says so in place of the error of the
   disk: "“<name>” was deleted or moved in another window or app. Your
-  unsaved changes stay open here, and closing CADara tries to keep them as
+  unsaved changes stay open here, and closing Hinagata tries to keep them as
   a new project named “<name>” with the date and time." Without unsaved
   changes it is the first sentence alone. User state alone is dropped at close, so a project in a read only
   folder that was only looked at leaves no copy.
@@ -510,14 +510,14 @@ Builds on: the CRDT log of the `project` crate, attachments
 - After the write that kept the copy, the banner the file errors use says
   so once, in the calm style of a notice (the panel's paper and outline,
   not the error red), until it is closed or replaced or another page
-  shows: "This project was upgraded for this version of CADara. Its old
+  shows: "This project was upgraded for this version of Hinagata. Its old
   version is kept as backups/<date>.log in the project folder, for older
   versions." In the browser: "This project was upgraded for this version
-  of CADara. Its old version is kept in this browser." Nothing blocks and
+  of Hinagata. Its old version is kept in this browser." Nothing blocks and
   nothing asks. Where the banner sits on the document page is in
   `ux-core.md` section 3.1.
 - A `.cadara` export holds the log as stored and no copies, so an upgraded
-  export is refused by an older build as "saved by a newer CADara" (section
+  export is refused by an older build as "saved by a newer Hinagata" (section
   2). Export an older copy by hand from `backups/` (it is a `project.log`).
 - Debug builds fake the next version step: with
   `CADARA_DEBUG_NEWER_VERSIONS=1` the app counts its Part and Assembly
@@ -529,7 +529,7 @@ Builds on: the CRDT log of the `project` crate, attachments
 - Peers: the sync handshake exchanges the format version and the module
   versions of every module the build can write (`sync.md` section 3). A live
   session needs them equal. The
-  older peer is refused with "Update CADara to join this session", since it
+  older peer is refused with "Update Hinagata to join this session", since it
   cannot read newer entries and nothing writes older ones. Equality is on
   these versions, not the app version, so releases without a format change
   keep working together. Merging an older file offline (`merge_remote`)
@@ -892,7 +892,7 @@ the stored positions, into its output, never into the stored sketch.
 - A log set aside is joined into the project (`merge_remote`) and stored
   with it when a tab opens the project, or when a tab that has it open
   hides or shows. One that holds nothing new is removed, one that does not
-  join (a newer CADara made it) stays. Until then the Projects page and
+  join (a newer Hinagata made it) stays. Until then the Projects page and
   its search show the project without it. The path in its
   name is where storage has the project, so a page that goes away before its
   rename landed, also one that failed and waits for its retry, leaves one
@@ -905,7 +905,7 @@ the stored positions, into its output, never into the stored sketch.
   window still had changes to it, so it is back.", which ends in "so it is
   back as “<name> (2)”." where another project has the name by then. A log
   with no change beyond the view (its name ends in `-view`) or that is no
-  log is dropped, and one of a newer CADara stays for that.
+  log is dropped, and one of a newer Hinagata stays for that.
 - Seen in headless Chrome 158 (closing and reloading a tab) and Firefox 162
   (closing one) with logs of 50 KB to 4.5 MB, also while another tab had
   stored its own log first. Not checked in Safari. Still lost: a log for
@@ -1603,14 +1603,14 @@ write checks that it replaces what its window read.
   one holds) and deleted (`branches.md` section 2). When the joined log was
   saved at an older version, the write keeps it as the copy of section 3
   first.
-- When the window can't read the other log (a newer CADara saved it, it is
+- When the window can't read the other log (a newer Hinagata saved it, it is
   damaged or it is another project), or can't take in every entry of it
   (14.11), it keeps its own version as a new
   project `<name> (<YYYY-MM-DD HH-MM>)` beside it (local time, UTC on
   Windows), with the open
   drafts of every branch and what it keeps beside its log, moves its tabs to
   that copy and says: "Another window saved this project in a way this
-  CADara can't join, so your changes are kept as “<copy>”. <reason>" This
+  Hinagata can't join, so your changes are kept as “<copy>”. <reason>" This
   message stays on every page until it is closed. The original stays as
   the other window wrote it. When the copy can't be
   written, the banner of a failed write says so, the project stays open, also
@@ -1690,7 +1690,7 @@ The recovery file (section 7) is shared by the windows as well:
   desktop app lets the project go), it looks whether the drafts it has open are still in the file
   and puts back those another window took out, by cancelling its copy or, as
   the builds before this one do, by writing the file whole.
-- A file this build can't read (damaged, or saved by a newer CADara) is
+- A file this build can't read (damaged, or saved by a newer Hinagata) is
   overwritten once a draft is open, as before, and otherwise stays.
 - In the browser a tab writes from what it knows of the file and commits at
   once, since a page that goes away drops a transaction that waits for a
@@ -2002,7 +2002,7 @@ A module of the `project` crate, Branches
 registered in every registry. A file names the module once the project has
 used branches, so an older build opens a project with only Main as before
 and refuses one whose branch list version 2 wrote as saved by a newer
-CADara. Its data is project wide (`history-semantics.md` section
+Hinagata. Its data is project wide (`history-semantics.md` section
 14): one data per project, the branch list, at the fixed id of `branch
 list`, without an owner.
 
@@ -2254,12 +2254,12 @@ within version 2: a build of version 2 from before it ignores `branch`.
 
 Every build from 8a68e48ac on reads the prefix first and refuses version
 2 before inflating the body, with "This project was saved by a newer
-CADara. Update CADara to open it." on open and on Import of a `.cadara`
-archive. It cannot drop the new fields and save the file without them.
-It refuses a version 2 recovery file the same way, so a version 1 backup
-restored beside a version 2 recovery file opens without its drafts. A
-live session with an older peer is refused by the handshake before the
-first entry (section 3).
+CADara. Update CADara to open it." (naming Hinagata since the app's rename)
+on open and on Import of a `.cadara` archive. It cannot drop the new
+fields and save the file without them. It refuses a version 2 recovery
+file the same way, so a version 1 backup restored beside a version 2
+recovery file opens without its drafts. A live session with an older peer
+is refused by the handshake before the first entry (section 3).
 
 ### 14.15 Module hooks
 
@@ -2517,7 +2517,7 @@ one entry in the tab's scope. The transaction args, version 1:
 - A copy of the document (14.8) takes the render setup at the fixed id
   for the copy, with the same views.
 - A build that does not know the module refuses the file on open and on
-  Import with "This project was saved by a newer CADara. Update CADara to
+  Import with "This project was saved by a newer Hinagata. Update Hinagata to
   open it.", as for every module (`ModuleRegistry::check_versions`), and so
   never saves
   it without the views. Builds before format version 2 refuse it as 14.14
@@ -2678,7 +2678,7 @@ What an older build does with a project holding the library:
 - A build of format version 1 refuses the file by its prefix before
   reading the body (14.14).
 - A build of format version 2 without the module refuses it on open and
-  on Import with "This project was saved by a newer CADara. Update CADara
+  on Import with "This project was saved by a newer Hinagata. Update Hinagata
   to open it.", since the `modules` header names the module
   (`ModuleRegistry::check_versions`). It never opens the project, so it
   can not save it without the library. Merging such a file (`merge_remote`)
@@ -2691,7 +2691,7 @@ A Part stores the material of each of its bodies (`materials.md` section
 transaction. Both are additive and raise the modeling module's version by
 one, from 14 to 15, without a migration step: an older file reads with no
 assignments, and an older build refuses a file of version 15 with
-"This project was saved by a newer CADara. Update CADara to open it."
+"This project was saved by a newer Hinagata. Update Hinagata to open it."
 instead of opening it and saving it without them.
 
 The transaction, `B` a `BodyId` (the step that made the body, the
@@ -2755,7 +2755,7 @@ the higher key's material and one review item. A `Resolve` of it writes a
   write of one of them keeps what the other wrote.
 - A build of format version 1 refuses such a project by its prefix. A build
   of version 2 without the module refuses it on open and on Import with "This
-  project was saved by a newer CADara. Update CADara to open it.", since the
+  project was saved by a newer Hinagata. Update Hinagata to open it.", since the
   `modules` header names the module, and leaves the file untouched. It never gets as
   far as the unknown purpose, which it would keep (14.6). A project without a
   description or tags opens there as before.

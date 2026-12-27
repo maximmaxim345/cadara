@@ -1,4 +1,5 @@
-//! Line icons of the Drafting 2 set, baked from the SVG files in `icons/` into filled outlines.
+//! Line icons of the Drafting 2 set, baked from the SVG files in `icons/` into filled outlines,
+//! and the pictures baked like them from `drawings/` and `marks/`.
 
 use crate::theme::RADIUS_SM;
 use iced::advanced::graphics::geometry::Renderer as _;
@@ -445,20 +446,58 @@ pub mod drawings {
     include!(concat!(env!("OUT_DIR"), "/drawings.rs"));
 }
 
+/// A picture in its own colors from the SVG files in `marks/`, its shapes from back to front.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mark(&'static [(Color, Contours)]);
+
+/// The marks, named after their files.
+#[allow(
+    clippy::approx_constant,
+    clippy::unreadable_literal,
+    reason = "the outlines hold coordinates"
+)]
+pub mod marks {
+    use super::Mark;
+    include!(concat!(env!("OUT_DIR"), "/marks.rs"));
+}
+
 /// What an [`IconView`] draws.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Shape {
     Icon(Icon),
     Drawing(Drawing),
+    Mark(Mark),
 }
 
 impl Shape {
-    fn path(self, side: f32) -> Path {
+    /// Fills a square of side `side`, in `color` unless it has colors of its own.
+    fn fill(self, frame: &mut canvas::Frame, side: f32, color: Color) {
+        let mut fill = |path: &Path, color: Color| {
+            let style = fill::Style::Solid(color);
+            let rule = fill::Rule::EvenOdd;
+            frame.fill(path, Fill { style, rule });
+        };
         match self {
-            Self::Icon(icon) => icon.path(side),
-            Self::Drawing(Drawing(contours)) => path_of(contours, side, false),
+            Self::Icon(icon) => fill(&icon.path(side), color),
+            Self::Drawing(Drawing(contours)) => fill(&path_of(contours, side, false), color),
+            Self::Mark(Mark(layers)) => {
+                for (color, contours) in layers {
+                    fill(&path_of(contours, side, false), *color);
+                }
+            }
         }
     }
+}
+
+/// `mark` filling a square of `size` logical pixels in its own colors.
+#[must_use]
+pub fn mark<'a, Message: 'a>(mark: Mark, size: f32) -> Element<'a, Message> {
+    Element::new(IconView {
+        shape: Shape::Mark(mark),
+        size,
+        color: Some(Color::BLACK),
+        fill: None,
+    })
 }
 
 /// `drawing` filling a square of `size` logical pixels in `color`.
@@ -588,20 +627,15 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
                 let side = bounds.width.min(bounds.height);
                 frame.fill(&icon.silhouette(side), fill);
             }
-            frame.fill(
-                &self.shape.path(bounds.width.min(bounds.height)),
-                Fill {
-                    style: fill::Style::Solid(color),
-                    rule: fill::Rule::EvenOdd,
-                },
-            );
+            self.shape
+                .fill(frame, bounds.width.min(bounds.height), color);
         });
-        renderer.with_translation(
-            Vector::new(bounds.x.round(), bounds.y.round()),
-            |renderer| {
-                renderer.draw_geometry(geometry);
-            },
-        );
+        // Whole pixels keep thin lines sharp. A mark has none and stays where the layout puts it.
+        let at = match self.shape {
+            Shape::Icon(_) | Shape::Drawing(_) => Vector::new(bounds.x.round(), bounds.y.round()),
+            Shape::Mark(_) => Vector::new(bounds.x, bounds.y),
+        };
+        renderer.with_translation(at, |renderer| renderer.draw_geometry(geometry));
     }
 }
 

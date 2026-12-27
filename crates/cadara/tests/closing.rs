@@ -179,7 +179,7 @@ fn closing_a_read_only_project_after_only_looking_keeps_no_copy() {
         .expect("the failed save shows")
         .to_owned();
     assert!(
-        banner.contains("Closing CADara now tries to keep your changes as a copy"),
+        banner.contains("Closing Hinagata now tries to keep your changes as a copy"),
         "{banner}"
     );
     shell.close_window();
@@ -312,7 +312,7 @@ fn closing_a_read_only_project_with_only_a_draft_keeps_it_in_a_copy() {
     shell.msg("save");
     let banner = shell.file_banner().expect("the failed save shows");
     assert!(
-        banner.contains("Closing CADara now tries to keep your changes as a copy"),
+        banner.contains("Closing Hinagata now tries to keep your changes as a copy"),
         "{banner}"
     );
     assert!(shell.close_window(), "the draft is in a copy");
@@ -336,7 +336,7 @@ fn closing_after_another_app_took_the_project_away_keeps_its_open_draft() {
         shell.msg("save");
         let banner = shell.file_banner().expect("the failed save shows");
         assert!(
-            banner.contains("closing CADara tries to keep them as a new project"),
+            banner.contains("closing Hinagata tries to keep them as a new project"),
             "{banner}"
         );
         assert!(shell.close_window(), "the draft is in a copy");

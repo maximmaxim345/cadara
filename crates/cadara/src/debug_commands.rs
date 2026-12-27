@@ -1191,6 +1191,7 @@ impl App {
             }
             ("lesson", name) => Message::Lesson(crate::lessons::debug_message(name)?),
             ("goal", name) => Message::Goal(crate::goals::debug_message(name, &self.goals)?),
+            ("openlamp", "") => Message::OpenLamp,
             ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
             _ => return None,
         })

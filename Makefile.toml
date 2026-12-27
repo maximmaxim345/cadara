@@ -472,6 +472,8 @@ if (await window.cadaraSupported) {
   const gz = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) gz[i] = raw.charCodeAt(i);
   const wasm = new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"));
+  // The program came with the page, so the loading animation has only the start left to show.
+  window.cadaraProgress(1);
   await init({ module_or_path: new Response(wasm, { headers: { "Content-Type": "application/wasm" } }) });
 }
 "#;
@@ -633,6 +635,14 @@ fn bundle() -> Result<(), Box<dyn Error>> {
     let glue = read_text(&crate_dir.join("pkg/cadara_lib.js"))?;
     let wasm = read(&crate_dir.join("pkg/cadara_lib_bg.wasm"))?;
 
+    let icon = base64(&read(&crate_dir.join("favicon.svg"))?);
+    html = html.replace(r#"href="./favicon.svg""#, &format!(r#"href="data:image/svg+xml;base64,{icon}""#));
+
+    let tag = r#"<script src="./loading.js"></script>"#;
+    let at = html.find(tag).ok_or("index.html has no loading animation")?;
+    let loading = read_text(&crate_dir.join("loading.js"))?;
+    html.replace_range(at..at + tag.len(), &format!("<script>\n{}</script>", script_safe(&loading)));
+
     let open = r#"<script type="importmap">"#;
     let (start, end, map) = script(&html, open, 0).ok_or("index.html has no import map")?;
     let mut map: serde_json::Value = serde_json::from_str(&map)?;
@@ -700,6 +710,19 @@ workspace = false
 install_crate = { crate_name = "simple-http-server", binary = "simple-http-server", test_arg = "--help" }
 command = "simple-http-server"
 args = ["--nocache", "-i", "-p", "8080", "-c=wasm,js", "crates/cadara"]
+
+[tasks.assemble-site]
+description = "Assemble the website in target/site"
+workspace = false
+script = "rm -rf target/site && site/assemble.sh target/site"
+
+[tasks.site]
+description = "Serve a local preview of the website"
+workspace = false
+dependencies = ["assemble-site"]
+install_crate = { crate_name = "simple-http-server", binary = "simple-http-server", test_arg = "--help" }
+command = "simple-http-server"
+args = ["--nocache", "-i", "-p", "8080", "-c=wasm,js", "target/site"]
 
 [tasks.dev]
 description = "Serve development build"
@@ -797,6 +820,7 @@ fn main() {
     println!("  dev         - Start WASM server");
     println!("  debug       - Start WASM server with debug symbols");
     println!("  release     - Start WASM production server");
+    println!("  site        - Serve the website with links to the hosted editor");
     println!("  bundle-web  - Build the release web app as one HTML file in target/web-bundle\n");
 
     println!("{}", "Verification Tasks:".bold().yellow());

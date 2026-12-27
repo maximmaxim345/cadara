@@ -72,7 +72,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(source) = rfd::FileDialog::new()
-                .add_filter("CADara project", &["cadara"])
+                .add_filter("Hinagata project", &["cadara"])
                 .pick_file()
             {
                 self.read_archive(source);

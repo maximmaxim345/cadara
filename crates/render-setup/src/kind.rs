@@ -56,7 +56,7 @@ pub trait ViewKind: Module {
 pub enum RecallError {
     #[error("The view was saved in a document of another kind.")]
     OtherKind,
-    #[error("The view was saved by a newer CADara. Update CADara to recall it.")]
+    #[error("The view was saved by a newer Hinagata. Update Hinagata to recall it.")]
     Newer,
     #[error("The view could not be read: {0}.")]
     Unreadable(#[from] serde_json::Error),

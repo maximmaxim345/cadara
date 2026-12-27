@@ -15,7 +15,7 @@ pub enum LoadError {
     Format(#[from] project::FromBytesError),
     #[error("{}", project::format::NEWER_CADARA)]
     UnknownModule(#[from] project::ProjectViewError),
-    #[error("The file is not a valid CADara project archive.")]
+    #[error("The file is not a valid Hinagata project archive.")]
     Archive(#[from] zip::result::ZipError),
 }
 
@@ -52,7 +52,7 @@ pub enum SaveError {
     Archive(#[from] zip::result::ZipError),
     #[error("The open step dialogs could not be kept: {0}.")]
     Recovery(#[from] serde_json::Error),
-    #[error("The project was not saved, since its old version could not be kept for older versions of CADara: {0}.")]
+    #[error("The project was not saved, since its old version could not be kept for older versions of Hinagata: {0}.")]
     Backup(std::io::Error),
     #[error("Another window saved this project in between, and this one could not join its changes yet.")]
     Held,
