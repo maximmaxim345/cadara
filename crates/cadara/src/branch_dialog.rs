@@ -1,19 +1,19 @@
 //! What History asks before it starts, renames, switches to or deletes a branch
 //! (`docs/specs/branches.md` sections 2 to 4).
 
+use crate::history_mode::words;
 use crate::{App, Message};
 use icara::theme::{DIMMED_INK, TEXT_BODY, TEXT_SMALL};
 use iced::widget::{column, container, row, text};
 use iced::Length::Fill;
 use project::BranchId;
+use texts::common::{common_cancel, common_delete, common_rename};
 use workspace_kit::ui::library;
 use workspace_kit::view_frame::FLOAT_MARGIN;
 
 const NAME_ID: &str = "branch-name";
 /// Most width of a confirm.
 const WIDTH: f32 = 420.0;
-/// Why a name is refused.
-const NAME_TAKEN: &str = "Enter a name no other branch of this project has.";
 
 /// The open question.
 #[derive(Debug, Clone)]
@@ -170,7 +170,7 @@ impl App {
     fn drafts_stay_on(&self, open: &str) -> String {
         let drafts = self.project_path().map(|path| self.card_drafts(path));
         if drafts.is_some_and(|drafts| drafts.iter().any(|draft| draft.branch.is_none())) {
-            format!(" Your drafts stay on {open}.")
+            format!(" {}", words::history_drafts(open))
         } else {
             String::new()
         }
@@ -184,22 +184,22 @@ impl App {
             Asks::New => {
                 let project = library::project_name(self.project_path()?);
                 let (_, from, when) = history.fork_point();
-                let state = when.map_or_else(
-                    || format!("it is here on {from}"),
-                    |when| format!("it was on {from} at {when}"),
+                let copy = when.map_or_else(
+                    || words::history_copy(&project, &from),
+                    |when| words::history_copy_at(&project, &from, when),
                 );
                 let open = name_of(history.branches(), history.open_branch());
                 let drafts = self.drafts_stay_on(&open);
-                let starts = format!("Copies the whole project \"{project}\" as {state}.{drafts}");
+                let starts = format!("{copy}{drafts}");
                 (
-                    "Branch from here".to_owned(),
+                    words::history_start().to_owned(),
                     Some(starts),
-                    "Create and switch",
+                    words::history_create(),
                 )
             }
             Asks::Rename(branch) => {
                 let name = name_of(history.branches(), branch);
-                (format!("Rename {name}"), None, "Rename")
+                (words::history_rename(name), None, common_rename())
             }
             Asks::Switch(_) | Asks::Delete(_) => return None,
         };
@@ -211,12 +211,14 @@ impl App {
         )
         .width(Fill);
         let refused = dialog.refused.then(|| {
-            text(NAME_TAKEN)
+            text(words::history_name_taken())
                 .size(TEXT_SMALL)
                 .color(icara::theme::DANGER)
         });
         let field = column![
-            text("Branch name").size(TEXT_SMALL).color(DIMMED_INK),
+            text(words::history_name())
+                .size(TEXT_SMALL)
+                .color(DIMMED_INK),
             icara::system_keyboard(input, &dialog.name),
         ]
         .push(refused)
@@ -231,7 +233,7 @@ impl App {
             Message::BranchDialog(DialogMessage::Cancel),
         );
         let content = icara::Dialog::new(title, body).actions(
-            ("Cancel", press(DialogMessage::Cancel)),
+            (common_cancel(), press(DialogMessage::Cancel)),
             (action, press(DialogMessage::Accept)),
         );
         Some(workspace::Dialog {
@@ -251,19 +253,17 @@ impl App {
                 let to = name_of(branches, branch);
                 let open = name_of(branches, self.shown_history()?.open_branch());
                 let drafts = self.drafts_stay_on(&open);
-                let explained =
-                    format!("Every tab of this project shows the latest state of {to}.{drafts}");
+                let explained = format!("{}{drafts}", words::history_switch_effect(&to));
                 (
-                    format!("Switch {project} to {to}?"),
+                    words::history_switch_question(project, to),
                     explained,
-                    "Switch project",
+                    words::history_switch(),
                 )
             }
             Asks::Delete(branch) => (
-                format!("Delete the branch {}?", name_of(branches, branch)),
-                "Its drafts are dropped. What was merged into other branches stays there."
-                    .to_owned(),
-                "Delete",
+                words::history_delete_question(name_of(branches, branch)),
+                words::history_delete_effect().to_owned(),
+                common_delete(),
             ),
             Asks::New | Asks::Rename(_) => return None,
         };
@@ -272,7 +272,7 @@ impl App {
         let body = column![
             text(explained).size(TEXT_BODY),
             row![
-                button("Cancel", DialogMessage::Cancel),
+                button(common_cancel(), DialogMessage::Cancel),
                 button(action, DialogMessage::Accept),
             ]
             .spacing(8),
@@ -288,16 +288,16 @@ impl App {
 }
 
 fn name_of(branches: &[project::Branch], id: BranchId) -> String {
-    branches
-        .iter()
-        .find(|branch| branch.id == id)
-        .map_or_else(|| "Main".into(), |branch| branch.name.clone())
+    branches.iter().find(|branch| branch.id == id).map_or_else(
+        || texts::untranslated("Main").into(),
+        |branch| branch.name.clone(),
+    )
 }
 
 /// The first of "Variant 1", "Variant 2" that no branch has.
 fn free_name(branches: &[project::Branch]) -> String {
     (1..=branches.len() + 1)
-        .map(|number| format!("Variant {number}"))
+        .map(|number| format!("{} {number}", texts::untranslated("Variant")))
         .find(|name| {
             let taken = |branch: &project::Branch| branch.name.eq_ignore_ascii_case(name);
             !branches.iter().any(taken)

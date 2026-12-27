@@ -635,7 +635,15 @@ fn the_tool_search_finds_history_by_what_somebody_calls_it() {
         found.into_iter().find(|(label, _)| label == "History")
     };
     let open = Some(("History".to_owned(), true));
-    for text in ["history", "timeline", "version", "branch"] {
+    for text in [
+        "history",
+        "timeline",
+        "version",
+        "branch",
+        "older version",
+        "earlier version",
+        "version history",
+    ] {
         assert_eq!(finds(&shell, text), open, "{text}");
     }
     shell.msg("history");
@@ -649,6 +657,31 @@ fn the_tool_search_finds_history_by_what_somebody_calls_it() {
 }
 
 #[test]
+fn previous_version_opens_history_and_keeps_the_guide_in_search() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("toolsearch");
+    shell.msg("toolsearch:type:previous_version");
+    let rows = shell.search_rows();
+    assert_eq!(rows[0], ("History".to_owned(), false, true), "{rows:?}");
+    assert!(rows.iter().any(|(_, goal, _)| *goal), "{rows:?}");
+    shell.msg("toolsearch:run");
+    assert!(!shell.history_dump().is_empty());
+}
+
+#[test]
+fn a_new_document_has_no_earlier_version_to_preview() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("history");
+    assert!(shell.shows_text("No earlier versions."));
+    shell.resize(390.0, 844.0);
+    assert!(shell.shows_text("No earlier versions."));
+}
+
+#[test]
 fn history_says_what_it_is_for_when_it_opens() {
     let _serial = serial();
     let mut shell = part_with_a_draft();
@@ -658,14 +691,14 @@ fn history_says_what_it_is_for_when_it_opens() {
         let texts = shell.texts();
         texts.into_iter().find(|text| text.starts_with(start))
     };
-    let whole = "See how the design looked before. To change it, close History.";
-    assert_eq!(says(&shell, "See how").as_deref(), Some(whole));
+    let whole = "Select a change to preview it. Close History to edit.";
+    assert_eq!(says(&shell, "Select a change").as_deref(), Some(whole));
     shell.resize(390.0, 844.0);
-    let short = "See how the design looked before.";
-    assert_eq!(says(&shell, "See how").as_deref(), Some(short));
+    let short = "Pick a change to preview.";
+    assert_eq!(says(&shell, short).as_deref(), Some(short));
     assert!(shell.text_bounds(short).expect("it shows").width < 240.0);
     shell.msg("historyprev");
-    assert_eq!(says(&shell, "See how"), None, "at an earlier point");
+    assert_eq!(says(&shell, short), None, "at an earlier point");
 }
 
 #[test]

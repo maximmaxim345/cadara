@@ -2,6 +2,7 @@
 //! selected point in blue, dates under it, zoomed and scrolled sideways. With every branch shown
 //! each has a row of its own, all on one scale.
 
+use super::words;
 use icara::theme::{
     ACCENT, DIMMED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION, TEXT_SMALL,
 };
@@ -120,7 +121,7 @@ impl Dot {
     /// The tip a pointer resting on it shows.
     pub fn tip(&self) -> String {
         self.at.map_or_else(
-            || format!("Present · {}", self.name),
+            || words::history_present_tip(&self.name),
             |at| format!("{} · {}", self.name, at.label()),
         )
     }
@@ -915,8 +916,10 @@ fn draw_labels(
     let last = dots.len() - 1;
     let spacing = scale.spacing(dots);
     let present = scale.x(last, dots);
-    let present_right = (present + icara::text_width("Present", TEXT_SMALL) / 2.0).min(width);
-    let present_left = present_right - icara::text_width("Present", TEXT_SMALL);
+    let label = words::history_present();
+    let label_width = icara::text_width(label, TEXT_SMALL);
+    let present_right = (present + label_width / 2.0).min(width);
+    let present_left = present_right - label_width;
     // With every branch shown each has a present of its own.
     let shown = one && present <= width + 1.0;
     let end = if shown { present_left } else { width };
@@ -953,7 +956,7 @@ fn draw_labels(
         last_end = right + LABEL_GAP;
     }
     if shown {
-        text(frame, "Present", Point::new(present_left, y), INK);
+        text(frame, label, Point::new(present_left, y), INK);
     }
 }
 

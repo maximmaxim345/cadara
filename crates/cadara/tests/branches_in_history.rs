@@ -217,12 +217,13 @@ fn the_questions_name_drafts_only_while_the_open_branch_has_one() {
         };
         shell.msg("history");
         shell.click_text("Branch from here");
-        let new = format!("Copies the whole project \"New project\" as it is here on Main.{stay}");
+        let new = format!("The new branch starts with the whole project \"New project\" as it is now on Main.{stay}");
         assert!(shell.shows_text(&new), "{new} {:?}", shell.texts());
         shell.msg("branchcancel");
         shell.msg("branchpick:Tall");
         shell.click_text("Switch project");
-        let switch = format!("Every tab of this project shows the latest state of Tall.{stay}");
+        let switch =
+            format!("All tabs in this project switch to the latest version of Tall.{stay}");
         assert!(shell.shows_text(&switch), "{switch} {:?}", shell.texts());
         shell.msg("branchcancel");
         shell.msg("present");
@@ -238,7 +239,8 @@ fn an_older_point_is_named_with_its_time() {
     shell.settle_view();
     shell.click_text("Branch from here");
     let texts = shell.texts();
-    let copies = "Copies the whole project \"New project\" as it was on Main at ";
+    let copies =
+        "The new branch starts with the whole project \"New project\" as it was on Main at ";
     assert!(has(&texts, copies), "{texts:?}");
 }
 
@@ -309,7 +311,7 @@ fn all_branches_show_a_row_each_and_a_name_picks_its_branch() {
         let texts = shell.texts();
         texts
             .iter()
-            .any(|text| text.starts_with("See how the design looked before."))
+            .any(|text| text.starts_with("Select a change to preview it."))
     };
     assert!(says_purpose(&shell), "at the present of Main");
     shell.click_text("Tall");
@@ -384,6 +386,7 @@ fn the_menu_renames_and_deletes_a_branch() {
     shell.msg("branchmenu");
     shell.click_text("Delete High");
     assert!(shell.shows_text("Delete the branch High?"));
+    assert!(shell.shows_text("Deleting this branch also deletes its drafts. Changes already merged into other branches stay there."));
     shell.msg("branchaccept");
     assert_eq!(shell.branches(), ["Main"]);
     let dump = shell.history_dump();
