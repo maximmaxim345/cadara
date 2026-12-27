@@ -37,6 +37,11 @@ impl Listener {
         match *self {}
     }
 
+    #[must_use]
+    pub const fn sending(&self, _: Uuid) -> bool {
+        match *self {}
+    }
+
     pub fn stop(&mut self, _: Uuid) {
         match *self {}
     }

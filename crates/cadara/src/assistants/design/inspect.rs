@@ -176,7 +176,7 @@ fn model_section(
     })
 }
 
-fn assembly_issues(result: &BuiltAssembly, issues: &mut Vec<Value>) {
+pub(super) fn assembly_issues(result: &BuiltAssembly, issues: &mut Vec<Value>) {
     for (kind, ids) in [
         (
             "placement",

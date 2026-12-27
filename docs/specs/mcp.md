@@ -186,6 +186,53 @@ and a text copy. An image is a separate MCP image block.
 | `create_box` | A free root document `name`, `width_mm`, `depth_mm` and `height_mm`. Creates an editable constrained sketch, extrusion and three parameters |
 | `start_thread` | Part or Assembly `document` and `text`, optionally an Assembly `placement` ID |
 | `reply` | An open `thread` ID, its `document` and `text` |
+| `snapshot` | A `document` and optional batch request UUID as `lookup`. Returns literal Extrude steps, selections and whether the batch committed on this branch |
+| `batch` | The write fields and ordered `operations`. Add `preview: true` to try the batch without saving, also with View |
+| `stage_chunk` | The same fields as a batch and a consecutive `index`, starting at zero |
+| `finalize_batch` | The same grant, revision, request ID and preview choice, the returned `job` and the total number of `chunks` |
+| `job_status`, `job_result`, `cancel_job` | The grant and `job`. Cancel pending work before it commits |
+
+### Batches and recovery
+
+Use `snapshot` to inspect a Part. Pass the returned `snapshot` together
+with each subsequent `offset` on that document. This token identifies
+the inspected model. The separate `revision` authorizes an edit under
+the grant. Use a fresh request ID for each trial and each write.
+
+A batch currently accepts only `change_extrude`. Each operation takes a
+document UUID, a step UUID or the complete returned selection, and a
+positive distance in mm. Keep a selection's snapshot, document, kind,
+opaque ID and placement path together. For a Part step the path is empty.
+After changing a step in the same batch, refer to the earlier output by
+its unique alias or use the known step UUID. A previous pick is stale.
+
+```json
+[
+  {"op":"change_extrude","document":"<part UUID>","step":"<step UUID>","distance_mm":8,"as":"rim"},
+  {"op":"change_extrude","document":"<part UUID>","step":{"ref":"rim"},"distance_mm":10}
+]
+```
+
+The example shows the `operations` array with UUID placeholders. The
+window checks the proposed Part changes and rebuilds affected models
+and drawings before accepting one change across all documents. Inspect
+the aliases, measured volumes, affected documents and diagnostics.
+New build errors or broken dimensions prevent delivery. A repair can
+leave existing issues. The original and proposed literal distances must
+both be within 0.001 to 1,000,000 mm so that Revert can restore them.
+A failure can include a zero-based `operation_index` alongside `code`
+and `next`.
+
+For a request too large for one 64 KiB input, stage up to 256 operations
+in total. Keep one job per grant. Repeat a chunk only with identical
+contents. Finalizing starts a background check and commits on success
+unless this was a trial. Read status until the job finishes, then get
+the result. The job expires five minutes after the first chunk. Stopping
+access discards pending work. A lost reply can also mean the change
+already committed. Retry the last write verbatim on the same connection
+or use `snapshot` with `lookup` after reconnecting. A committed receipt
+carries the past `request_id` and `committed_revision`. After another
+edit only the acknowledgement remains. Read again before writing.
 
 ### Inspection sections
 

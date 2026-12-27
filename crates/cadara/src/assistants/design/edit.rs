@@ -80,17 +80,10 @@ impl Adjustment<'_> {
                 "The parameter already has this value.",
             )));
         }
-        let value = if unit == "scalar" {
-            self.value.to_string()
-        } else {
-            format!("{} {unit}", self.value)
-        };
-        let mut new = old.clone();
-        new.expression = Expression::new(value, old.expression.units);
         let before = inspect::parameter(old, &values);
         let original = inspect::build(cache, view, data)?;
         let mut changes = ChangeBuilder::from(view.as_ref());
-        for tx in part.settled(vec![ModelingTransaction::SetParameter(new)]) {
+        for tx in parameter_edits(view, self.document, self.parameter, self.value, unit)?.1 {
             changes.push(Change::new_transaction::<ModelingModule>(data, tx));
         }
         project
@@ -121,6 +114,41 @@ impl Adjustment<'_> {
     }
 }
 
+/// Derive the entire authorized delta independently of the worker output.
+pub fn parameter_edits(
+    view: &ProjectView,
+    document_id: Uuid,
+    parameter: Uuid,
+    value: f64,
+    unit: &str,
+) -> Result<(DataId, Vec<ModelingTransaction>), Error> {
+    let data = document(view, document_id)?.primary();
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Denied)?
+        .persistent;
+    let params = part.parameters();
+    let mut new = params
+        .iter()
+        .find(|p| p.id == parameter)
+        .ok_or(Error::Denied)?
+        .clone();
+    let (actual, old) = inspect::measurement(&new, &Values::new(params)).ok_or(Error::Denied)?;
+    if !is_literal(&new.expression.text) || unit != actual || old.to_bits() == value.to_bits() {
+        return Err(Error::Denied);
+    }
+    let text = if unit == "scalar" {
+        value.to_string()
+    } else {
+        format!("{value} {unit}")
+    };
+    new.expression = Expression::new(text, new.expression.units);
+    Ok((
+        data,
+        part.settled(vec![ModelingTransaction::SetParameter(new)]),
+    ))
+}
+
 fn rebuilt(
     cache: &ModelCache,
     view: &Arc<ProjectView>,
@@ -137,6 +165,7 @@ fn rebuilt(
 }
 
 pub(super) struct ExtrudeEdit {
+    pub batch: bool,
     pub document: Uuid,
     pub step: Uuid,
     pub distance_mm: f64,
@@ -178,8 +207,11 @@ impl ExtrudeEdit {
                 "Choose a different positive distance in millimeters.",
             ))
         })?;
-        let original = rebuilt(cache, view, data)?;
-        let before = solid_volume(&original)?;
+        // The batch compares stable errors across the entire dependency
+        // graph at delivery. The standalone edit still requires a clean Part.
+        let build = if self.batch { inspect::build } else { rebuilt };
+        let original = build(cache, view, data)?;
+        let before = solid_volume(&original, self.batch);
         let edit = ModelingTransaction::Edit {
             step_id: self.step,
             change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
@@ -192,16 +224,18 @@ impl ExtrudeEdit {
             .apply_changes_in(changes, data, reg)
             .map_err(|_| Error::Failed)?;
         let updated = Arc::new(project.create_view(reg).map_err(|_| Error::Failed)?);
-        let model = rebuilt(cache, &updated, data)?;
-        let after = solid_volume(&model)?;
+        let model = build(cache, &updated, data)?;
+        let after = solid_volume(&model, self.batch)?;
+        let repair = self.batch && model.errors.len() < original.errors.len();
+        let before = if repair { None } else { Some(before?) };
         let saved = updated
             .open_data_by_id::<ModelingModule>(data)
             .and_then(|part| part.persistent.steps().iter().find(|s| s.id == self.step))
             .and_then(extrusion::literal_depth);
         if saved != Some(depth)
-            || original.body_count() != model.body_count()
+            || (!repair && original.body_count() != model.body_count())
             // Allow for the measurement tolerance of both shapes (measure.cpp).
-            || (after - before).abs() <= 1e-8 * (before + after)
+            || before.is_some_and(|volume| (after - volume).abs() <= 1e-8 * (volume + after))
         {
             return Err(problem(untranslated("The distance did not produce the expected solid change. Review the Part in CADara.")));
         }
@@ -215,12 +249,12 @@ impl ExtrudeEdit {
     }
 }
 
-fn solid_volume(model: &BuiltModel) -> Result<f64, Error> {
+fn solid_volume(model: &BuiltModel, batch: bool) -> Result<f64, Error> {
     let bad = || {
         problem(untranslated("The Part needs valid solids and a clean rebuild. Inspect issues or try another distance."))
     };
     if model.body_count() == 0
-        || !model.warnings.is_empty()
+        || (!batch && !model.warnings.is_empty())
         || model.shape.is_null()
         || !model.shape.is_valid()
     {
@@ -251,7 +285,7 @@ pub(super) fn create_box(
     let mut changes = ChangeBuilder::from(view);
     let doc = view.create_document::<ModelingModule>(&mut changes, path);
     let (id, data) = (doc.id, doc.primary);
-    for tx in PersistentData::default().settled(box_steps(size)) {
+    for tx in box_steps(id.uuid(), size) {
         changes.push(Change::new_transaction::<ModelingModule>(data, tx));
     }
     project
@@ -267,11 +301,13 @@ pub(super) fn create_box(
     Ok(json!({"document":id,"name":name,"geometry":inspect::geometry(&model),"review":"history"}))
 }
 
-fn box_steps([width, depth, height]: [f64; 3]) -> Vec<ModelingTransaction> {
-    let sketch = Uuid::new_v4();
-    let extrude = Uuid::new_v4();
-    let x = Uuid::new_v4();
-    let y = Uuid::new_v4();
+/// Generate the full recipe from a new document id so validation can
+/// reconstruct it without accepting arbitrary worker-supplied transactions.
+pub fn box_steps(document: Uuid, [width, depth, height]: [f64; 3]) -> Vec<ModelingTransaction> {
+    let sketch = Uuid::new_v5(&document, b"sketch");
+    let extrude = Uuid::new_v5(&document, b"extrude");
+    let x = Uuid::new_v5(&document, b"x");
+    let y = Uuid::new_v5(&document, b"y");
     let create = |id, name: &str, operation, part_number| {
         ModelingTransaction::Create(Create {
             id,
@@ -290,13 +326,16 @@ fn box_steps([width, depth, height]: [f64; 3]) -> Vec<ModelingTransaction> {
         settled: None,
     };
     let parameter = |name: &str, value: f64| {
-        ModelingTransaction::SetParameter(Parameter::new(
-            name,
-            format!(
-                "{value} {}",
-                modeling_module::expression::LengthUnit::Millimeter.suffix()
-            ),
-        ))
+        ModelingTransaction::SetParameter(Parameter {
+            id: Uuid::new_v5(&document, name.as_bytes()),
+            ..Parameter::new(
+                name,
+                format!(
+                    "{value} {}",
+                    modeling_module::expression::LengthUnit::Millimeter.suffix()
+                ),
+            )
+        })
     };
     let extrusion = Extrude {
         sketch_id: sketch,
@@ -305,14 +344,14 @@ fn box_steps([width, depth, height]: [f64; 3]) -> Vec<ModelingTransaction> {
         regions: RegionSelection::All,
         ..Extrude::default()
     };
-    vec![
+    PersistentData::default().settled(vec![
         parameter("width", width),
         parameter("depth", depth),
         parameter("height", height),
         create(
             sketch,
             untranslated("Footprint"),
-            ModelingOperation::Sketch(rectangle(width, depth, x, y)),
+            ModelingOperation::Sketch(rectangle(sketch, width, depth, x, y)),
             None,
         ),
         formula(sketch, Input::Dimension(x), "width"),
@@ -324,13 +363,13 @@ fn box_steps([width, depth, height]: [f64; 3]) -> Vec<ModelingTransaction> {
             Some(1),
         ),
         formula(extrude, Input::Number(Number::Depth), "height"),
-    ]
+    ])
 }
 
-fn rectangle(width: f64, depth: f64, x: Uuid, y: Uuid) -> Sketch {
+fn rectangle(sketch_id: Uuid, width: f64, depth: f64, x: Uuid, y: Uuid) -> Sketch {
     let corners = [(0., 0.), (width, 0.), (width, depth), (0., depth)];
-    let points = corners.map(|_| Uuid::new_v4());
-    let sides = corners.map(|_| Uuid::new_v4());
+    let points = [0, 1, 2, 3].map(|i| Uuid::new_v5(&sketch_id, &[0, i]));
+    let sides = [0, 1, 2, 3].map(|i| Uuid::new_v5(&sketch_id, &[1, i]));
     let mut sketch = Sketch {
         plane: SketchPlane::World(Plane::XY),
         ..Sketch::default()
@@ -356,7 +395,9 @@ fn rectangle(width: f64, depth: f64, x: Uuid, y: Uuid) -> Sketch {
         } else {
             SketchConstraint::Vertical { line }
         };
-        sketch.constraints.push((Uuid::new_v4(), direction));
+        sketch
+            .constraints
+            .push((Uuid::new_v5(&sides[i], b"direction"), direction));
     }
     for (id, b, value, axis) in [
         (x, points[1], width, DistanceAxis::Horizontal),

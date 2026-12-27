@@ -23,6 +23,27 @@ pub use unavailable::{Client, Listener};
 /// Largest input line in bytes, including the newline. Applies to stdio and IPC.
 pub const MAX_INPUT: usize = 64 * 1024;
 
+pub const MAX_REPLY: usize = 2 * 1024 * 1024;
+
+/// Check the entire IPC envelope, including its trailing newline, before commit.
+#[must_use]
+pub fn fits_reply(value: &Value) -> bool {
+    struct Size(usize);
+    impl io::Write for Size {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if buf.len() >= MAX_REPLY - self.0 {
+                return Err(invalid());
+            }
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    serde_json::to_writer(Size(0), value).is_ok()
+}
+
 /// A live helper, named by the window. Reconnecting always gets a new identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Channel {

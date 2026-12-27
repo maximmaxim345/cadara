@@ -2,6 +2,14 @@
 //! nor a tab selection can identify a channel or confer access.
 #[path = "authority/changes.rs"]
 mod changes;
+#[path = "authority/jobs.rs"]
+mod jobs;
+#[path = "authority/revert.rs"]
+pub mod revert;
+#[path = "authority/scope.rs"]
+mod scope;
+
+use desktop_mcp::policy::Selection;
 
 use desktop_mcp::policy::{text, Call, Error, Role, Tool};
 use model_cache::{Halt, ModelCache, PartStep};
@@ -91,9 +99,15 @@ pub struct Grant {
     applied: BTreeSet<LogKey>,
     halts: HashMap<PartStep, Halt>,
     read: Option<Uuid>,
+    files: BTreeSet<project::AttachmentId>,
+    available: BTreeSet<project::AttachmentId>,
+    scope: scope::Scope,
+    job: Option<jobs::Job>,
+    reserved: BTreeSet<Uuid>,
+    batches: BTreeSet<LogKey>,
     // Replaying the latest response is sufficient. Earlier identical writes
     // necessarily carry an expired revision, so cannot be applied twice.
-    last: Option<(Call, Value)>,
+    last: Option<scope::Receipt>,
 }
 
 impl Grant {
@@ -138,6 +152,7 @@ pub struct Authority {
     // displace the approval or Stop button under the pointer.
     connections: Vec<Connection>,
     pub workers: Vec<(Uuid, Receiver<Completion>)>,
+    pub background: Vec<(Uuid, Uuid, Receiver<Completion>)>,
     // One strong reference per dispatched job. Only this window issues
     // them. Jobs retain their place across Stop and disable until they exit.
     slots: Arc<()>,
@@ -191,10 +206,15 @@ impl Authority {
         // Drop the reply channels. Counted kernel jobs keep their slots,
         // but cannot deliver old results after re-enabling the listener.
         self.workers.clear();
+        self.background.clear();
     }
 
     pub fn get(&self, channel: Uuid) -> Option<&Grant> {
         self.connection(channel)?.grant.as_ref()
+    }
+
+    pub fn generation(&self, channel: Uuid) -> Option<(Uuid, usize)> {
+        self.get(channel).map(|g| (g.id, g.version))
     }
 
     pub fn status(&self, channel: Uuid) -> Result<Value, Error> {
@@ -275,9 +295,20 @@ impl Authority {
             changes::receive(host, &replica.log()[host.log_len()..], reg, live)?;
             target.branch_name = name;
         }
+        let applied = host.applied_changes(reg, target.branch);
+        let view = host
+            .create_view_at(reg, target.branch, u64::MAX)
+            .map_err(|_| Error::Failed)?;
+        let files = scope::files(host, &view, &applied);
         connection.grant = Some(Grant {
+            available: scope::available(host, &files),
+            files,
+            scope: scope::Scope::default(),
+            job: None,
+            reserved: BTreeSet::new(),
+            batches: BTreeSet::new(),
             id: Uuid::new_v4(),
-            applied: host.applied_changes(reg, target.branch),
+            applied,
             halts: cache.halt_snapshot(),
             target,
             role,
@@ -308,7 +339,12 @@ impl Authority {
             let halts = cache.halt_snapshot();
             if grant.halts != halts {
                 grant.halts = halts;
-                grant.read = None;
+                grant.invalidate();
+            }
+            let available = scope::available(host, &grant.files);
+            if grant.available != available {
+                grant.available = available;
+                grant.invalidate();
             }
             if !host.changes_since(grant.checked) {
                 grant.checked = host.log_len();
@@ -316,10 +352,17 @@ impl Authority {
             }
             if let Ok(name) = grant.target.branch_name(host, reg) {
                 let applied = host.applied_changes(reg, grant.target.branch);
-                if applied != grant.applied || name != grant.target.branch_name {
+                if applied != grant.applied
+                    || name != grant.target.branch_name
+                    || scope::history_changed(host, grant.checked, grant.target.branch)
+                {
+                    grant.invalidate();
+                    let view = host
+                        .create_view_at(reg, grant.target.branch, u64::MAX)
+                        .map_err(|_| Error::Failed)?;
+                    grant.files = scope::files(host, &view, &applied);
+                    grant.available = scope::available(host, &grant.files);
                     grant.applied = applied;
-                    grant.version = host.log_len();
-                    grant.read = None;
                     grant.target.branch_name = name;
                 }
                 grant.checked = host.log_len();
@@ -339,43 +382,80 @@ impl Authority {
         call: Call,
     ) -> Result<Dispatch, Error> {
         self.check(channel, host, cache, reg)?;
-        let connection = self.connection(channel).ok_or(Error::Denied)?;
+        let connection = self
+            .connections
+            .iter_mut()
+            .find(|c| c.id == channel)
+            .ok_or(Error::Denied)?;
         let grant = connection
             .grant
-            .as_ref()
+            .as_mut()
             .filter(|g| g.id == call.grant())
             .ok_or(Error::Denied)?;
         if let Some((revision, request)) = call.edit() {
-            if grant.role == Role::View {
+            if grant.role == Role::View
+                && (call.tool().writes()
+                    || matches!(call.tool(), Tool::StageChunk { preview: false, .. }))
+            {
                 return Err(Error::ReadOnly);
             }
-            if let Some((previous, result)) = grant
+            if let Some(last) = grant
                 .last
                 .as_ref()
-                .filter(|(previous, _)| previous.edit().is_some_and(|(_, id)| id == request))
+                .filter(|last| last.call.edit().is_some_and(|(_, id)| id == request))
             {
-                return if previous == &call {
-                    Ok(Dispatch::Retry(result.clone()))
-                } else {
-                    Err(Error::Reused)
-                };
+                return last.retry(&call, grant, host, reg).map(Dispatch::Retry);
             }
             if grant.read != Some(revision) {
                 return Err(Error::Stale);
             }
         }
+        if let Some(value) = grant.control(&call)? {
+            return Ok(Dispatch::Retry(value));
+        }
         if Arc::strong_count(&self.slots) > MAX_WORKERS {
             return Err(Error::Busy);
         }
         let branch = grant.target.branch;
-        let mut project = replica(host, grant.author, &connection.label, branch);
+        let token = if let Tool::Snapshot {
+            snapshot,
+            document,
+            lookup,
+            offset,
+        } = call.tool()
+        {
+            Some(
+                grant
+                    .scope
+                    .snapshot(*snapshot, *document, *lookup, *offset)?,
+            )
+        } else {
+            None
+        };
+        let batch_id = call
+            .edit()
+            .filter(|_| matches!(call.tool(), Tool::Batch { .. } | Tool::FinalizeBatch { .. }))
+            .map(|(_, id)| id);
+        let author = batch_id.map_or(grant.author, |request| {
+            revert::author(host.uuid(), branch, request)
+        });
+        let mut project = host.fork_with_files(author, &grant.available);
+        project.set_user(author, Some(author_name(&connection.label)));
+        project.switch_branch(branch);
+        if batch_id.is_some_and(|id| revert::committed(&project, id)) {
+            return Err(Error::Reused);
+        }
+        let tool = grant.prepare(&call)?;
         // Even a Main grant is limited to one branch. Previews may make
         // changes on this disposable copy. Only a write can return entries.
         project.set_access(Access::OwnBranch(branch));
         Ok(Dispatch::Run(Box::new(Work {
             _slot: Arc::clone(&self.slots),
+            batches: matches!(tool, Tool::History { .. }).then(|| grant.batches.clone()),
             channel,
             call,
+            tool,
+            token,
             version: grant.version,
             halts: grant.halts.clone(),
             project,
@@ -403,25 +483,85 @@ impl Authority {
         if grant.version != done.version || grant.halts != done.halts {
             return Err(Error::Stale);
         }
+        let job = done.job();
+        if job.is_some_and(|id| !grant.running(id)) {
+            return Err(Error::Cancelled);
+        }
         let (result, entries) = done.result?;
+        if done
+            .call
+            .edit()
+            .is_some_and(|(read, _)| grant.read != Some(read))
+        {
+            return Err(Error::Stale);
+        }
+        if !done.call.tool().writes() {
+            let revision = grant.read.get_or_insert_with(Uuid::new_v4);
+            let mut response = json!({"grant":grant.id,"revision":revision,"result":result});
+            if let Some(token) = done.token {
+                response["snapshot"] = json!(token);
+            }
+            preflight(&response)?;
+            if !live() {
+                return Err(Error::Denied);
+            }
+            if done.token.is_some() {
+                let more = !response["result"]["next_offset"].is_null();
+                grant.scope.publish(done.picks, done.call.tool(), more)?;
+            }
+            return Ok(response);
+        }
         if let Some((read, _)) = done.call.edit() {
             if grant.role == Role::View || grant.read != Some(read) {
                 return Err(Error::Stale);
             }
-            changes::receive(host, &entries, reg, live)?;
-            grant.version = host.log_len();
-            grant.read = None;
-            let response = json!({
-                "grant":grant.id, "branch":grant.target.branch.uuid(),
-                "branch_name":text(&grant.target.branch_name), "result":result,
+            let mut response = json!({"grant":grant.id,"branch":grant.target.branch.uuid(),
+                "branch_name":text(&grant.target.branch_name),"result":result});
+            if matches!(
+                done.call.tool(),
+                Tool::Batch { .. } | Tool::FinalizeBatch { .. }
+            ) {
+                response["request_id"] = json!(done.call.edit().map(|e| e.1));
+                response["committed_revision"] = json!(Uuid::new_v4());
+            }
+            preflight(&response)?;
+            changes::receive(host, &entries, reg, || {
+                live() && job.is_none_or(|id| grant.running(id))
+            })?;
+            if matches!(
+                done.call.tool(),
+                Tool::Batch { .. } | Tool::FinalizeBatch { .. }
+            ) {
+                grant.batches.insert(entries[1].key());
+            }
+            let active = job.and_then(|_| grant.job.take());
+            grant.invalidate();
+            grant.applied = host.applied_changes(reg, grant.target.branch);
+            grant.checked = host.log_len();
+            grant.job = active;
+            grant.last = Some(scope::Receipt {
+                call: done.call,
+                value: response.clone(),
+                key: entries[1].key(),
+                files: grant.available.clone(),
             });
-            grant.last = Some((done.call, response.clone()));
             Ok(response)
         } else {
-            let revision = grant.read.get_or_insert_with(Uuid::new_v4);
-            Ok(json!({"grant":grant.id,"revision":revision,"result":result}))
+            Err(Error::Invalid)
         }
     }
+
+    pub fn complete(&mut self, channel: Uuid, id: Uuid, result: Result<Value, Error>) {
+        if let Some(grant) = self.connection_mut(channel).and_then(|c| c.grant.as_mut()) {
+            grant.complete(id, result);
+        }
+    }
+}
+
+fn preflight(value: &Value) -> Result<(), Error> {
+    desktop_mcp::transport::fits_reply(&json!({"result":value}))
+        .then_some(())
+        .ok_or(Error::TooLarge)
 }
 
 fn author_name(label: &str) -> String {
@@ -442,6 +582,9 @@ pub enum Dispatch {
 
 pub struct Work {
     _slot: Arc<()>,
+    batches: Option<BTreeSet<LogKey>>,
+    tool: Tool,
+    token: Option<Uuid>,
     channel: Uuid,
     call: Call,
     version: usize,
@@ -450,6 +593,8 @@ pub struct Work {
 }
 
 pub struct Completion {
+    token: Option<Uuid>,
+    picks: Vec<(Selection, scope::Evidence)>,
     channel: Uuid,
     call: Call,
     version: usize,
@@ -457,7 +602,23 @@ pub struct Completion {
     result: Result<(Value, Vec<LogEntry>), Error>,
 }
 
+impl Completion {
+    const fn job(&self) -> Option<Uuid> {
+        job_id(&self.call)
+    }
+}
+const fn job_id(call: &Call) -> Option<Uuid> {
+    if let Tool::FinalizeBatch { job, .. } = call.tool() {
+        Some(*job)
+    } else {
+        None
+    }
+}
+
 impl Work {
+    pub const fn job(&self) -> Option<Uuid> {
+        job_id(&self.call)
+    }
     /// Count all tools as kernel work. This protects kernel teardown even
     /// if the listener has stopped and no longer expects a completion.
     pub fn spawn(
@@ -479,15 +640,22 @@ impl Work {
         mut self,
         execute: impl FnOnce(&mut Project, &Tool) -> Result<Value, Error>,
     ) -> Completion {
-        let tool = self.call.tool();
+        let tool = &self.tool;
         let project = &mut self.project;
         let start = project.log_len();
         let author = project.user();
         let branch = project.current_branch();
-        let before = tool
-            .writes()
+        let before = (tool.writes() || matches!(tool, Tool::Batch { .. }))
             .then(|| project.create_view(&modules::registry()));
-        let result = execute(project, tool).and_then(|value| {
+        let mut picks = Vec::new();
+        let value = if let (Tool::History { offset }, Some(keys)) = (tool, self.batches) {
+            super::design::history(project, &modules::registry(), *offset, &keys)
+        } else if let Some(token) = self.token {
+            scope::page(project, &modules::registry(), tool, token, &mut picks)
+        } else {
+            execute(project, tool)
+        };
+        let result = value.and_then(|value| {
             let entries = if let Some(view) = before {
                 let delta = project.log().get(start..).ok_or(Error::Failed)?;
                 changes::validate(
@@ -498,13 +666,19 @@ impl Work {
                     &view.map_err(|_| Error::Failed)?,
                     project,
                 )?;
-                delta.to_vec()
+                if tool.writes() {
+                    delta.to_vec()
+                } else {
+                    Vec::new()
+                }
             } else {
                 Vec::new()
             };
             Ok((value, entries))
         });
         Completion {
+            token: self.token,
+            picks,
             channel: self.channel,
             call: self.call,
             version: self.version,

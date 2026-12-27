@@ -15,4 +15,6 @@ fn connections_and_calls_are_send_and_sync() {
     assert_send_sync::<policy::Call>();
     assert_send_sync::<policy::Role>();
     assert_send_sync::<policy::Tool>();
+    assert_send_sync::<policy::Operation>();
+    assert_send_sync::<policy::Selection>();
 }

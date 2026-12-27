@@ -80,6 +80,8 @@ type Copied = (Project, Arc<ProjectView>, usize);
 /// History messages, see `App::update_history`.
 #[derive(Debug, Clone, Copy)]
 pub enum HistoryMessage {
+    #[cfg(not(target_arch = "wasm32"))]
+    Revert(LogKey),
     Open,
     Close,
     /// Steps to the next point, or the previous one while `false`.
@@ -251,6 +253,17 @@ impl std::fmt::Debug for HistoryMode {
 }
 
 impl HistoryMode {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn assistant_change(&self) -> Option<LogKey> {
+        let point = &self.points[self.selected];
+        let entry = self.entries.entry(point.position)?;
+        (entry.user.is_some_and(crate::assistants::is_batch)
+            && entry.branch == Some(self.open)
+            && self.row().branch == self.open
+            && matches!(entry.kind, EntryKind::Edit { undone: false, .. }))
+        .then_some(entry.key)
+    }
+
     /// The branch the selected point's row shows.
     fn row(&self) -> &Row {
         &self.rows[self.points[self.selected].row]
@@ -1228,6 +1241,19 @@ impl App {
             return;
         }
         match message {
+            #[cfg(not(target_arch = "wasm32"))]
+            HistoryMessage::Revert(key) => {
+                if history.and_then(HistoryMode::assistant_change) != Some(key) {
+                    return;
+                }
+                if self.revert_assistant(key).is_ok() {
+                    self.leave_history(index);
+                } else {
+                    self.report_file_error(
+                        crate::assistants::words::assistants_conflict().to_owned(),
+                    );
+                }
+            }
             HistoryMessage::Open => self.open_history(index),
             HistoryMessage::Close => self.leave_history(index),
             HistoryMessage::Step(next) => {
@@ -2045,6 +2071,8 @@ impl App {
         let message = match head {
             "history" => HistoryMessage::Open,
             "present" => HistoryMessage::Close,
+            #[cfg(not(target_arch = "wasm32"))]
+            "historyrevert" => HistoryMessage::Revert(self.shown_history()?.assistant_change()?),
             "historyprev" => HistoryMessage::Step(false),
             "historynext" => HistoryMessage::Step(true),
             "historytools" => HistoryMessage::Tools,

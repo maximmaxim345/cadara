@@ -25,6 +25,42 @@ struct Request {
 }
 
 impl App {
+    pub(crate) fn revert_assistant(&mut self, key: project::LogKey) -> Result<(), Error> {
+        if self.assistants.revert.is_some() {
+            return Err(Error::Busy);
+        }
+        let path = self.project_path().ok_or(Error::Denied)?;
+        let (host, cache) = self.local_assistant_project(path).ok_or(Error::Denied)?;
+        let target = Target::new(
+            path.to_owned(),
+            project_name(path),
+            host,
+            cache,
+            &self.project_view,
+        )
+        .ok_or(Error::Denied)?;
+        self.assistants.revert = Some(super::authority::revert::Revert::start(
+            target,
+            host,
+            cache,
+            self.builds.model_cache(),
+            key,
+        )?);
+        Ok(())
+    }
+
+    pub(super) fn finish_revert(
+        &mut self,
+        revert: &super::authority::revert::Revert,
+        result: Result<Vec<project::LogEntry>, Error>,
+    ) -> Result<(), Error> {
+        let path = &revert.target.path;
+        let entries = result?;
+        self.with_assistant_project(path, |host, cache, reg| {
+            revert.finish(host, cache, reg, &entries, || locally_owned(path))
+        })
+    }
+
     /// Include projects a person has open in a document tab or the project
     /// browser. Exclude background loads, guests (even editors) and history copies.
     fn open_for_assistant(
@@ -135,6 +171,7 @@ impl App {
     pub(crate) fn prune_assistants(&self, auth: &mut Authority, listener: &mut Listener) {
         auth.retain(|id, grant| {
             let open = grant.is_none_or(|grant| {
+                grant.expire_job(std::time::Instant::now());
                 self.open_for_assistant(&grant.target.path)
                     .is_some_and(|(host, cache, view)| {
                         grant.still_open(host, cache, view, &self.reg)
@@ -166,6 +203,16 @@ impl App {
             }
             live
         });
+        for channel in listener.channels() {
+            let id = channel.id;
+            if listener.sending(id) && auth.get(id).is_some() {
+                let before = auth.generation(id);
+                if self.check_assistant(auth, id).is_err() || before != auth.generation(id) {
+                    listener.stop(id);
+                    auth.stop(id);
+                }
+            }
+        }
         let requests = listener.poll();
         for channel in listener.channels() {
             auth.connect(channel.id, channel.label);
@@ -192,6 +239,26 @@ impl App {
                     Err(error) => respond(listener, channel, Err(error)),
                 }
             }
+        }
+        // A cancellation already read from the channel wins over a ready job.
+        // Never change a grant's version while another reply is half sent.
+        for (channel, job, worker) in std::mem::take(&mut auth.background) {
+            if !listener.is_live(channel) {
+                continue;
+            }
+            if listener.sending(channel) {
+                auth.background.push((channel, job, worker));
+                continue;
+            }
+            let result = match worker.try_recv() {
+                Err(TryRecvError::Empty) => {
+                    auth.background.push((channel, job, worker));
+                    continue;
+                }
+                Err(TryRecvError::Disconnected) => Err(Error::Failed),
+                Ok(done) => self.finish_assistant(auth, listener, channel, done),
+            };
+            auth.complete(channel, job, result);
         }
     }
 
@@ -228,9 +295,17 @@ impl App {
             Dispatch::Run(work) => {
                 // Give this replica its own cache with the window's crash
                 // exclusions and build notes, never the host's drafts.
+                let job = work.job();
                 let worker = work.spawn(self.builds.model_cache(), design::execute)?;
-                auth.workers.push((channel, worker));
-                Ok(None)
+                if let Some(job) = job {
+                    auth.background.push((channel, job, worker));
+                    Ok(Some(
+                        json!({"grant":auth.get(channel).ok_or(Error::Denied)?.id,"result":{"job":job,"state":"running"}}),
+                    ))
+                } else {
+                    auth.workers.push((channel, worker));
+                    Ok(None)
+                }
             }
         }
     }
@@ -258,7 +333,14 @@ fn locally_owned(path: &Path) -> bool {
 fn respond(listener: &mut Listener, channel: Uuid, result: Result<Value, Error>) {
     let reply = match result {
         Ok(value) => json!({"result":value}),
-        Err(error) => json!({"error":error.to_string()}),
+        Err(error) => {
+            let mut reply =
+                json!({"error":error.to_string(),"code":error.code(),"next":error.next()});
+            if let Error::Operation { index, .. } = error {
+                reply["operation_index"] = json!(index);
+            }
+            reply
+        }
     };
     listener.respond(channel, reply);
 }

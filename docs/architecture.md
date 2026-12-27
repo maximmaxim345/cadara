@@ -3106,8 +3106,9 @@ These descriptions never read a project or identify a connection. Only
    main branch by its current name. The grant and read revision live in this
    window only. A tab change never retargets them.
 3. `policy` decodes the limited operation again in the window. A counted
-   kernel worker runs `design` on a disposable `Project::fork_replica` with
-   an assistant author. Its model cache uses the native build notes and
+   kernel worker runs `design` on a disposable `Project::fork_with_files`
+   with an assistant author. Only referenced attachments added by
+   effective edits on this branch supply bytes to the worker. Its model cache uses the native build notes and
    respects halted steps. A model image comes from a fresh mesh and the
    thumbnail renderer. Only the approved branch supplies results. The client
    sends no changes, log entries, paths, attachments or UI commands.
@@ -3126,6 +3127,23 @@ These descriptions never read a project or identify a connection. Only
    without switching the user's branch or replacing drafts. A stopped
    connection loses its pending results. Its worker still counts toward
    the concurrency limit and safe kernel shutdown until it finishes.
+
+6. `authority/scope.rs` retains issued selection tuples and evidence per
+   grant. Branch History, build stops and changes to committed file
+   availability expire reads, selections and staged jobs. The window
+   also checks buffered replies before flushing more bytes.
+   `authority/jobs.rs` binds ordered chunks and cancellation to one
+   request. Finalization runs the same `design/batch.rs` as a direct call.
+   It checks intermediate edits on a private trial, replays the ordered
+   transactions into one change and compares dependent diagnostics.
+   The worker checks the exact delta. The host checks the entire reply
+   size and tries delivery on a replica before its final live check.
+7. For each batch the new session's user UUID derives from the project,
+   branch and request UUID. This lets History recognize a past edit after
+   reopening without saving access credentials or changing the format.
+   `authority/revert.rs` checks the entry and its original History heads,
+   compares later effective edits and builds a compensating change for
+   the designer. A session marker grants no permissions.
 
 The integration tests in `desktop-mcp/tests` drive the executable and
 the local transport. `cadara/tests/assistant_access.rs` exercises grants,

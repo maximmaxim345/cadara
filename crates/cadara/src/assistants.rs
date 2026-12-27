@@ -1,6 +1,7 @@
 //! Local desktop assistants. The window owns the listener and every project grant.
 
 mod authority;
+pub use authority::revert::is_batch;
 mod design;
 #[path = "assistants/authority/host.rs"]
 mod host;
@@ -19,6 +20,7 @@ texts::area!(pub(crate) words, "assistants");
 pub struct Assistants {
     listener: Option<Listener>,
     auth: Authority,
+    revert: Option<authority::revert::Revert>,
     pub shown: bool,
     choice: Option<Choice>,
     error: Option<&'static str>,
@@ -64,6 +66,10 @@ impl Assistants {
         self.choice = None;
     }
 
+    pub const fn polling(&self) -> bool {
+        self.enabled() || self.revert.is_some()
+    }
+
     pub fn indicator(&self) -> String {
         words::assistants_count(self.auth.connections().count())
     }
@@ -88,6 +94,15 @@ impl App {
             },
             Action::Disable => state.stop_all(),
             Action::Tick => {
+                if let Some(revert) = state.revert.take() {
+                    if let Some(result) = revert.poll() {
+                        if self.finish_revert(&revert, result).is_err() {
+                            self.report_file_error(words::assistants_conflict().to_owned());
+                        }
+                    } else {
+                        state.revert = Some(revert);
+                    }
+                }
                 if let Some(listener) = &mut state.listener {
                     self.poll_assistants(&mut state.auth, listener);
                 }

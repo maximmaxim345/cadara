@@ -7,7 +7,6 @@ use desktop_mcp::policy::{Error, Tool};
 use modeling_module::{
     operation::{
         extrude::{ExtrudeChange, ExtrudeExtent},
-        sketch::SketchChange,
         ModelingChange, ModelingOperation,
     },
     persistent_data::ModelingTransaction,
@@ -35,6 +34,15 @@ pub(super) fn validate(
     }
     let changes = session_changes(entries, author, branch)?;
     let allowed = match tool {
+        Tool::Batch { operations, .. } => {
+            let expected = super::super::design::batch::expected(before, operations)?;
+            matches!(entries,[_,edit] if edit.scope().is_none())
+                && expected.len() == changes.len()
+                && changes.iter().zip(&expected).all(|(c, (data, tx))| {
+                    matches!(c, Change::Transaction { .. })
+                        && c.transaction::<ModelingModule>() == Some((*data, tx))
+                })
+        }
         Tool::ChangeExtrude {
             document,
             step,
@@ -51,19 +59,18 @@ pub(super) fn validate(
         Tool::ChangeParameter {
             document,
             parameter,
-            ..
+            value,
+            unit,
         } => {
-            let [change @ Change::Transaction { id, .. }, settling @ ..] = changes.as_slice()
-            else {
-                return Err(Error::Denied);
-            };
-            let doc = before
-                .open_document(DocumentId::from_uuid(*document))
-                .ok_or(Error::Denied)?;
-            doc.primary() == *id &&
-                matches!(change.transaction::<ModelingModule>(), Some((_, ModelingTransaction::SetParameter(p))) if p.id == *parameter)
-                && settling.iter().all(|change| matches!(change, Change::Transaction { .. }) &&
-                    matches!(change.transaction::<ModelingModule>(), Some((on, edit)) if on == *id && settles(edit)))
+            let (id, expected) = super::super::design::edit::parameter_edits(
+                before, *document, *parameter, *value, unit,
+            )?;
+            matches!(entries, [_, edit] if edit.scope()==Some(id))
+                && expected.len() == changes.len()
+                && changes.iter().zip(&expected).all(|(c, tx)| {
+                    matches!(c, Change::Transaction { .. })
+                        && c.transaction::<ModelingModule>() == Some((id, tx))
+                })
         }
         Tool::StartThread {
             document,
@@ -72,30 +79,15 @@ pub(super) fn validate(
         } => {
             let document = DocumentId::from_uuid(*document);
             let doc = before.open_document(document).ok_or(Error::Denied)?;
-            let annotation = match changes.as_slice() {
-                [Change::EnsureData {
-                    id,
-                    module,
-                    owner: Some(owner),
-                    purpose,
-                }, change]
-                    if *module == project::fixed::ANNOTATIONS_MODULE
-                        && *owner == document
-                        && purpose == project::fixed::ANNOTATIONS =>
-                {
-                    (*id, *change)
-                }
-                [change] => (
-                    annotations::annotations_id(before, document).ok_or(Error::Denied)?,
-                    *change,
-                ),
-                _ => return Err(Error::Denied),
-            };
-            let target =
-                placement.map_or(annotations::Target::Whole, annotations::Target::Placement);
-            matches!(annotation.1, Change::Transaction { .. })
-                && matches!(annotation.1.transaction::<AnnotationsModule>(), Some((data, AnnotationsChange::AddThread { pin, comment, .. }))
-                    if data == annotation.0 && pin.data == doc.primary() && pin.on == target && comment.by == author && comment.text == *text)
+            thread_edit(
+                &changes,
+                before,
+                document,
+                doc.primary(),
+                *placement,
+                author,
+                text,
+            )?
         }
         Tool::Reply {
             document,
@@ -112,7 +104,15 @@ pub(super) fn validate(
             open && matches!(change.transaction::<AnnotationsModule>(), Some((id, AnnotationsChange::Answer { thread: to, comment }))
                 if Some(id) == annotations::annotations_id(before, document) && to == thread && comment.by == author && comment.text == *text)
         }
-        Tool::CreateBox { name, .. } => new_part(&changes, name, before),
+        Tool::CreateBox {
+            name,
+            width_mm,
+            depth_mm,
+            height_mm,
+        } => {
+            matches!(entries,[_,edit] if edit.scope().is_none())
+                && new_part(&changes, name, before, [*width_mm, *depth_mm, *height_mm])
+        }
         _ => false,
     };
     allowed.then_some(()).ok_or(Error::Denied)
@@ -205,17 +205,7 @@ fn distance_edit(
             == Some(&wanted))
 }
 
-const fn settles(edit: &ModelingTransaction) -> bool {
-    matches!(
-        edit,
-        ModelingTransaction::Edit {
-            change: ModelingChange::Sketch(SketchChange::SettleCopies),
-            ..
-        }
-    )
-}
-
-fn new_part(changes: &[&Change], name: &str, before: &ProjectView) -> bool {
+fn new_part(changes: &[&Change], name: &str, before: &ProjectView, size: [f64; 3]) -> bool {
     let [Change::CreateDocument { id, path, primary }, Change::CreateData {
         id: data,
         module,
@@ -224,30 +214,17 @@ fn new_part(changes: &[&Change], name: &str, before: &ProjectView) -> bool {
     else {
         return false;
     };
+    let expected = super::super::design::edit::box_steps(id.uuid(), size);
     id == owner
         && primary == data
         && path.as_str().strip_prefix('/') == Some(name)
         && *module == ModuleId::from_module::<ModelingModule>()
         && before.open_document(*id).is_none()
         && before.module_of(*data).is_none()
-        && !rest.is_empty()
-        && rest.iter().all(|change| {
-            if !matches!(change, Change::Transaction { .. }) {
-                return false;
-            }
-            let Some((on, edit)) = change.transaction::<ModelingModule>() else {
-                return false;
-            };
-            on == *data
-                && match edit {
-                    ModelingTransaction::SetParameter(_)
-                    | ModelingTransaction::SetExpression { .. } => true,
-                    ModelingTransaction::Create(step) => matches!(
-                        step.operation,
-                        ModelingOperation::Sketch(_) | ModelingOperation::Extrude(_)
-                    ),
-                    _ => settles(edit),
-                }
+        && expected.len() == rest.len()
+        && rest.iter().zip(&expected).all(|(c, tx)| {
+            matches!(c, Change::Transaction { .. })
+                && c.transaction::<ModelingModule>() == Some((*data, tx))
         })
 }
 
@@ -276,4 +253,38 @@ pub(super) fn receive(
     host.defer_arrivals(deferred);
     debug_assert_eq!(received.exposed, entries.len());
     Ok(())
+}
+
+fn thread_edit(
+    changes: &[&Change],
+    before: &ProjectView,
+    document: DocumentId,
+    primary: project::DataId,
+    placement: Option<Uuid>,
+    author: UserId,
+    text: &str,
+) -> Result<bool, Error> {
+    let annotation = match changes {
+        [Change::EnsureData {
+            id,
+            module,
+            owner: Some(owner),
+            purpose,
+        }, change]
+            if *module == project::fixed::ANNOTATIONS_MODULE
+                && *owner == document
+                && purpose == project::fixed::ANNOTATIONS =>
+        {
+            (*id, *change)
+        }
+        [change] => (
+            annotations::annotations_id(before, document).ok_or(Error::Denied)?,
+            *change,
+        ),
+        _ => return Err(Error::Denied),
+    };
+    let target = placement.map_or(annotations::Target::Whole, annotations::Target::Placement);
+    Ok(matches!(annotation.1, Change::Transaction { .. })
+        && matches!(annotation.1.transaction::<AnnotationsModule>(), Some((data, AnnotationsChange::AddThread { pin, comment, .. }))
+                    if data == annotation.0 && pin.data == primary && pin.on == target && comment.by == author && comment.text == text))
 }

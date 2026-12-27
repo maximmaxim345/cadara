@@ -61,3 +61,7 @@ assistants-access = { $role } · { $project } · { $branch }
 assistants-review = Open a document’s History to inspect this branch and merge it when ready.
 # Hint when starting an assistant branch from an empty project. Only a document has History.
 assistants-first-document = To review an assistant branch, create a document on your branch and open its History.
+# Button in History to undo one assistant batch across documents.
+assistants-revert = Revert
+# Error when a batch can no longer be reversed safely in History.
+assistants-conflict = Could not revert this batch. Check for later edits, changed references or a rebuild failure. Nothing was changed.

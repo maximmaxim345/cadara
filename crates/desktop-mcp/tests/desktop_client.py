@@ -73,6 +73,39 @@ async def literal_extrude(call, doc):
     print("literal_extrude passed. Applied 9 mm directly, left 10 mm as a trial.")
 
 
+async def edit_batch(call, doc):
+    page = await call("snapshot", document=doc)
+    pick, = [s for s in page["result"]["items"] if s["distance_mm"] == 9]
+    first = {"op": "change_extrude", "document": doc, "step": pick["selection"],
+             "distance_mm": 10, "as": "plate"}
+    second = {"op": "change_extrude", "document": doc, "step": {"ref": "plate"},
+              "distance_mm": 11}
+    rev = page["revision"]
+    trial = await call("batch", revision=rev, operations=[first, second], preview=True)
+    assert trial["result"]["aliases"]["plate"]["step"] == pick["step"]
+    staged = await call("stage_chunk", revision=rev, index=0, operations=[first])
+    cancelled = await call("cancel_job", job=staged["result"]["job"])
+    assert cancelled["result"]["state"] == "cancelled"
+    request = str(uuid.uuid4())
+    common = dict(revision=rev, request_id=request)
+    for index, op in enumerate([first, second]):
+        staged = await call("stage_chunk", index=index, operations=[op], **common)
+    job = staged["result"]["job"]
+    await call("finalize_batch", job=job, chunks=2, **common)
+    async with asyncio.timeout(20):
+        while (await call("job_status", job=job))["result"]["state"] == "running":
+            await asyncio.sleep(.05)
+    result = await call("job_result", job=job)
+    assert result["request_id"] == request and "revision" not in result
+    assert result["result"]["operations"][1]["distance_mm"] == 11
+    fresh = await call("snapshot", document=doc, lookup=request)
+    assert fresh["result"]["committed"] and fresh["snapshot"] != page["snapshot"]
+    restored = await call("batch", revision=fresh["revision"],
+                          operations=[dict(first, step=pick["step"], distance_mm=9)])
+    assert restored["committed_revision"] != result["committed_revision"]
+    print("edit_batch passed. Trial, cancellation, staged commit and direct edit.")
+
+
 async def assembly_drawing(call):
     docs = (await call("documents"))["result"]["items"]
     ids = {doc["kind"]: doc["document"] for doc in docs}
@@ -133,7 +166,7 @@ async def exercise(tmp, app):
         async def call(tool, /, **args):
             if tool not in ("status", "capabilities"):
                 args["grant"] = grant
-            if "revision" in args:
+            if "revision" in args and "request_id" not in args:
                 args["request_id"] = str(uuid.uuid4())
             result = await asyncio.wait_for(client.call_tool(tool, args), 20)
             assert not result.isError, (tool, result.content)
@@ -187,6 +220,7 @@ async def exercise(tmp, app):
 
         plate = await run_case(assembly_drawing)
         await run_case(literal_extrude, plate)
+        await run_case(edit_batch, plate)
         await run_case(desktop_workflow)
         assert {a["test"] for a in actions} == exercised
         print(f"Checked client coverage for {len(actions)} supported or partial actions.")

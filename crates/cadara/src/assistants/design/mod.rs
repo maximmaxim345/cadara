@@ -1,7 +1,8 @@
 //! Typed design operations on a disposable replica. No workspace, window or storage access.
 
+pub mod batch;
 mod comments;
-mod edit;
+pub mod edit;
 pub mod extrusion;
 mod inspect;
 
@@ -53,7 +54,12 @@ fn kind(doc: &DocumentView<'_>) -> &'static str {
     }
 }
 
-fn history(project: &Project, reg: &ModuleRegistry, offset: usize) -> Answer {
+pub fn history(
+    project: &Project,
+    reg: &ModuleRegistry,
+    offset: usize,
+    batches: &std::collections::BTreeSet<project::LogKey>,
+) -> Answer {
     let history = project.history(reg).map_err(|_| Error::Failed)?;
     let entries = history.entries().iter().rev().filter_map(|entry| {
         if entry.branch != Some(project.current_branch()) || entry.documents.is_empty() {
@@ -69,7 +75,7 @@ fn history(project: &Project, reg: &ModuleRegistry, offset: usize) -> Answer {
         let documents = entry.documents.iter().take(PAGE_SIZE).collect::<Vec<_>>();
         Some(json!({
             "action": action, "label": text(&entry.label), "documents": documents,
-            "document_count": entry.documents.len(), "by_this_assistant": entry.user == Some(project.user())
+            "document_count": entry.documents.len(), "by_this_assistant": entry.user == Some(project.user()) || batches.contains(&entry.key)
         }))
     });
     Ok(page(offset, entries))
@@ -91,16 +97,17 @@ pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer
         project
     };
     match tool {
-        Tool::Documents { offset } => {
-            let mut docs = view.documents().collect::<Vec<_>>();
-            docs.sort_unstable_by_key(|doc| doc.id);
-            Ok(page(
-                *offset,
-                docs.iter().map(
-                    |doc| json!({"document":doc.id,"name":text(&doc.name()),"kind":kind(doc)}),
-                ),
-            ))
-        }
+        Tool::Batch {
+            preview,
+            operations,
+        } => batch::apply(project, &reg, cache, operations, *preview),
+        Tool::Snapshot { .. }
+        | Tool::StageChunk { .. }
+        | Tool::FinalizeBatch { .. }
+        | Tool::CancelJob { .. }
+        | Tool::JobStatus { .. }
+        | Tool::JobResult { .. } => Err(Error::Invalid),
+        Tool::Documents { offset } => Ok(documents(&view, *offset)),
         Tool::Branches { offset } => {
             let branches = project.branches(&reg).map_err(|_| Error::Failed)?;
             let current = branches.iter().filter(|b| b.id == project.current_branch());
@@ -108,7 +115,9 @@ pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer
                 "branch": b.id, "name": text(&b.name), "main": b.id == project::BranchId::main()
             }))))
         }
-        Tool::History { offset } => history(project, &reg, *offset),
+        Tool::History { offset } => {
+            history(project, &reg, *offset, &std::collections::BTreeSet::new())
+        }
         Tool::Inspect {
             document: id,
             section,
@@ -147,6 +156,7 @@ pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer
             step,
             distance_mm,
         } => edit::ExtrudeEdit {
+            batch: false,
             document: *document,
             step: *step,
             distance_mm: *distance_mm,
@@ -166,4 +176,14 @@ pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer
             [*width_mm, *depth_mm, *height_mm],
         ),
     }
+}
+
+fn documents(view: &ProjectView, offset: usize) -> Value {
+    let mut docs = view.documents().collect::<Vec<_>>();
+    docs.sort_unstable_by_key(|doc| doc.id);
+    page(
+        offset,
+        docs.iter()
+            .map(|doc| json!({"document":doc.id,"name":text(&doc.name()),"kind":kind(doc)})),
+    )
 }

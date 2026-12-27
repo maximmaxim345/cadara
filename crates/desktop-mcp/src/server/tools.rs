@@ -1,5 +1,7 @@
 //! The English descriptions and wire names are part of the assistant protocol.
 
+mod batch;
+
 use rmcp::model::{Tool, ToolAnnotations};
 use serde_json::{json, Map};
 use texts::untranslated;
@@ -69,7 +71,7 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
 pub fn catalog() -> Vec<Tool> {
     let extrude = &["document", "step", "distance_mm"];
     let parameter = &["document", "parameter", "value", "unit"];
-    vec![
+    let mut tools = vec![
         tool(
             "status",
             untranslated("Get the matching connection label. After approval, get the grant, project, branch and access level."),
@@ -143,5 +145,7 @@ pub fn catalog() -> Vec<Tool> {
             true,
         ),
         super::discovery::schema(),
-    ]
+    ];
+    tools.extend(batch::catalog());
+    tools
 }

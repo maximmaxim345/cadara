@@ -207,6 +207,12 @@ pub fn branch_buttons<'a>(
         used += button_width(label) + more;
         buttons.push(button);
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(key) = history.assistant_change() {
+        let label = crate::assistants::words::assistants_revert();
+        let revert = Some(Message::History(HistoryMessage::Revert(key)));
+        push(icara::pill_button(label, revert).into(), label, 0.0);
+    }
     let several = history.branches.len() > 1;
     if several {
         let others = button_width(START) + button_width(SWITCH) + BUTTON_SIDES + CHEVRON;

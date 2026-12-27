@@ -615,3 +615,17 @@ unless he wants one:
 - The selection staying on its point when a new change lands, also on
   `Present`.
 - The exact wording of tips and notices beyond those quoted here.
+
+## Revert an assistant batch on desktop
+
+On the open branch of a locally owned project, select an assistant batch
+in History and choose **Revert**. This works after stopping the assistant
+and reopening the project. CADara checks the original change and rebuilds
+its inverse across all affected documents. It keeps independent edits,
+including a later step rename, and adds a single compensating change.
+The designer's ordinary Undo still applies to their own work.
+
+If another edit touched the same distance, an input no longer matches,
+the model fails the check or the project changed during the rebuild,
+CADara reports a conflict and leaves the design alone. Revert does not
+restore an assistant connection.

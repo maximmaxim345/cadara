@@ -259,3 +259,63 @@ fn an_extrusion_distance_cannot_select_another_operation_direction_or_unit() {
         assert!(!desktop_mcp::policy::valid_distance_mm(distance));
     }
 }
+
+#[test]
+fn batches_accept_only_complete_typed_operations_and_scoped_picks() {
+    let doc = Uuid::new_v4();
+    let grant = Uuid::new_v4();
+    let pick = json!({"snapshot":Uuid::new_v4(),"document":doc,"kind":"step","id":Uuid::new_v4(),"path":[]});
+    let op =
+        json!({"op":"change_extrude","document":doc,"step":pick,"distance_mm":1.0,"as":"height"});
+    let args = writing(json!({"operations":[op],"preview":true}));
+    assert!(Call::parse("batch", args.clone()).is_ok());
+    for (field, value) in [
+        ("snapshot", json!(Uuid::nil())),
+        ("id", json!(Uuid::nil())),
+        ("document", json!(Uuid::new_v4())),
+        ("kind", json!("face")),
+        ("path", json!([doc])),
+        ("branch", json!(doc)),
+    ] {
+        let mut bad = args.clone();
+        bad["operations"][0]["step"][field] = value;
+        assert_eq!(Call::parse("batch", bad), Err(Error::Invalid));
+    }
+    for (field, value) in [
+        ("as", Value::Null),
+        ("as", json!("x".repeat(65))),
+        ("step", json!({"ref":"a","kind":"step"})),
+        ("op", json!("import")),
+        ("amount", json!(1)),
+        ("distance_mm", json!(0.0)),
+    ] {
+        let mut bad = args.clone();
+        bad["operations"][0][field] = value;
+        assert_eq!(Call::parse("batch", bad), Err(Error::Invalid));
+    }
+    for count in [0, 257] {
+        assert_eq!(
+            Call::parse(
+                "batch",
+                writing(json!({"operations":vec![op.clone();count]}))
+            ),
+            Err(Error::Invalid)
+        );
+    }
+    assert_eq!(
+        Call::parse(
+            "stage_chunk",
+            writing(json!({"index":256,"operations":[op]}))
+        ),
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        Call::parse("snapshot", json!({"grant":grant,"document":doc,"offset":1})),
+        Err(Error::Invalid)
+    );
+    assert!(Call::parse(
+        "snapshot",
+        json!({"grant":grant,"document":doc,"offset":1,"snapshot":Uuid::new_v4()})
+    )
+    .is_ok());
+}

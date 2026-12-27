@@ -418,3 +418,43 @@ fn extending_a_cut_already_through_the_plate_has_no_effect() {
     assert!(error.to_string().contains("solid change"), "{error}");
     assert_eq!(inspect(&mut project, document, Section::Geometry), before);
 }
+
+#[test]
+fn a_batch_can_repair_a_failed_cut_without_weakening_the_standalone_guard() {
+    use desktop_mcp::policy::{Operation, StepTarget};
+    let mut project = Project::new();
+    let document = make_box(&mut project);
+    let step = add_cut(&mut project, document, 11., None);
+    let issues = inspect(&mut project, document, Section::Issues);
+    assert_eq!(issues["items"][0]["severity"], "error");
+    assert!(execute(
+        &mut project,
+        &Tool::PreviewExtrude {
+            document,
+            step,
+            distance_mm: 2.
+        }
+    )
+    .is_err());
+    let result = execute(
+        &mut project,
+        &Tool::Batch {
+            preview: false,
+            operations: vec![Operation::ChangeExtrude {
+                document,
+                step: StepTarget::Id(step),
+                distance_mm: 2.,
+                output: None,
+            }],
+        },
+    )
+    .unwrap();
+    assert!(result["diagnostics"].as_array().unwrap().is_empty());
+    assert_eq!(
+        result["operations"][0]["volume_mm3"]
+            .as_f64()
+            .unwrap()
+            .round(),
+        8000.
+    );
+}

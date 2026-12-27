@@ -1716,6 +1716,8 @@ change n like a drag along the line, which builds a model not kept only
 once it rests there, and `msg historyrest` lets go. `msg historyzoom:<factor>`
 zooms the timeline around the selected point, and `msg historytools`
 presses `Tools`, which opens the gallery with the tools History allows.
+On desktop `msg historyrevert` invokes Revert for the selected assistant
+batch. Wait for the background check before inspecting the result.
 The keys Left, Right, Home and End step too.
 
 `msg allbranches` presses `All branches` or `One line`, `msg branchmenu`

@@ -22,7 +22,7 @@ use super::{invalid, object, Channel, Request, MAX_INPUT};
 pub use client::Client;
 
 const MAX_CHANNELS: usize = 16;
-const MAX_REPLY: usize = 2 * 1024 * 1024;
+use super::MAX_REPLY;
 const HELLO: &[u8] = b"CADARA/1\n";
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -92,6 +92,13 @@ impl Listener {
             .collect()
     }
 
+    /// Whether this channel still has part of a reply to deliver.
+    #[must_use]
+    pub fn sending(&self, id: Uuid) -> bool {
+        self.peers
+            .iter()
+            .any(|p| p.channel.id == id && p.state == State::Sending)
+    }
     /// Check the socket now, including while a worker is preparing a result.
     #[must_use]
     pub fn is_live(&self, id: Uuid) -> bool {

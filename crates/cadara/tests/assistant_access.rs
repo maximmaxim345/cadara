@@ -1418,4 +1418,569 @@ mod extrude {
         assert_eq!(f.finish(&mut auth, writer, forced), Err(Error::Denied));
         assert_eq!(f.project.log_len(), len);
     }
+
+    #[test]
+    fn trial_reservations_alias_drift_and_history_authorship() {
+        let mut f = Fixture::new();
+        let a = TargetStep::add(&mut f, "Plate");
+        a.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let main = f.admit(&mut auth, "A", Role::Main);
+        let viewer = f.admit(&mut auth, "B", Role::View);
+        let snapshot = f
+            .invoke(&mut auth, main, "snapshot", json!({"document":a.document}))
+            .unwrap();
+        let pick = &snapshot["result"]["items"][0]["selection"];
+        let operations = json!([
+            {"op":"change_extrude","document":a.document,"step":pick,"distance_mm":7,"as":"depth"},
+            {"op":"change_extrude","document":a.document,"step":{"ref":"depth"},"distance_mm":8}
+        ]);
+        let mut args = json!({"revision":snapshot["revision"],"request_id":Uuid::new_v4(),"operations":operations});
+        let before = f.project.log_len();
+        let mut expired = args.clone();
+        expired["request_id"] = json!(Uuid::new_v4());
+        expired["operations"][1]["step"] = pick.clone();
+        assert_eq!(
+            f.invoke(&mut auth, main, "batch", expired)
+                .unwrap_err()
+                .code(),
+            "stale"
+        );
+        let mut bad = args.clone();
+        bad["request_id"] = json!(Uuid::new_v4());
+        bad["operations"][1]["distance_mm"] = json!(7);
+        assert!(matches!(
+            f.invoke(&mut auth, main, "batch", bad),
+            Err(Error::Operation { index: 1, .. })
+        ));
+
+        args["preview"] = json!(true);
+        f.invoke(&mut auth, main, "batch", args.clone()).unwrap();
+        args["preview"] = json!(false);
+        assert_eq!(
+            f.invoke(&mut auth, main, "batch", args.clone()),
+            Err(Error::Reused)
+        );
+        assert_eq!(before, f.project.log_len());
+        args["request_id"] = json!(Uuid::new_v4());
+        f.invoke(&mut auth, main, "batch", args).unwrap();
+        for channel in [main, viewer] {
+            let history = f.invoke(&mut auth, channel, "history", json!({})).unwrap();
+            assert_eq!(
+                history["result"]["items"][0]["by_this_assistant"],
+                channel == main
+            );
+        }
+    }
+
+    #[test]
+    fn batch_trials_selections_and_atomic_delivery() {
+        let mut f = Fixture::new();
+        let a = TargetStep::add(&mut f, "Plate");
+        let b = TargetStep::add(&mut f, "Cover");
+        a.make_literal(&mut f, -5.);
+        b.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let main = f.admit(&mut auth, "A", Role::Main);
+        let viewer = f.admit(&mut auth, "B", Role::View);
+        let before = f.project.log_len();
+        let snapshot = f
+            .invoke(&mut auth, main, "snapshot", json!({"document":a.document}))
+            .unwrap();
+        let pick = &snapshot["result"]["items"][0]["selection"];
+        assert_ne!(snapshot["revision"], snapshot["snapshot"]);
+        assert_eq!(
+            f.invoke(
+                &mut auth,
+                main,
+                "snapshot",
+                json!({"document":b.document,"offset":32,"snapshot":snapshot["snapshot"]})
+            ),
+            Err(Error::Stale)
+        );
+        let operations = json!([
+          {"op":"change_extrude","document":a.document,"step":pick,"distance_mm":7,"as":"depth"},
+          {"op":"change_extrude","document":a.document,"step":{"ref":"depth"},"distance_mm":8},
+          {"op":"change_extrude","document":b.document,"step":b.step,"distance_mm":9}
+        ]);
+        let request = Uuid::new_v4();
+        let args =
+            json!({"revision":snapshot["revision"],"request_id":request,"operations":operations});
+        let mut trial = args.clone();
+        trial["preview"] = json!(true);
+        trial["request_id"] = json!(Uuid::new_v4());
+        let reply = f.invoke(&mut auth, main, "batch", trial.clone()).unwrap();
+        assert_eq!(reply["result"]["aliases"]["depth"]["step"], json!(a.step));
+        assert_eq!(
+            reply["result"]["operations"][1]["volume_mm3"]
+                .as_f64()
+                .unwrap()
+                .round(),
+            960.
+        );
+        let read = f.read(&mut auth, viewer);
+        trial["revision"] = read["revision"].clone();
+        assert_eq!(
+            f.invoke(&mut auth, viewer, "batch", trial.clone())
+                .unwrap_err()
+                .code(),
+            "stale"
+        );
+        trial["operations"][0]["step"] = json!(a.step);
+        trial["request_id"] = json!(Uuid::new_v4());
+        f.invoke(&mut auth, viewer, "batch", trial.clone()).unwrap();
+        trial["preview"] = json!(false);
+        assert_eq!(
+            f.invoke(&mut auth, viewer, "batch", trial),
+            Err(Error::ReadOnly)
+        );
+        assert_eq!(before, f.project.log_len());
+        let receipt = f.invoke(&mut auth, main, "batch", args.clone()).unwrap();
+        assert!(receipt.get("revision").is_none());
+        assert_eq!(receipt["request_id"], json!(request));
+        assert_eq!(
+            receipt["result"]["affected_documents"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            f.invoke(&mut auth, main, "batch", args.clone()).unwrap(),
+            receipt
+        );
+        assert_eq!(f.project.log_len(), before + 2);
+        assert_eq!(literal_depth(&a.saved(&f.project)), Some(-8.));
+        assert_eq!(literal_depth(&b.saved(&f.project)), Some(9.));
+        b.apply(&mut f.project, [b.extent(10.)]);
+        let retry = f.invoke(&mut auth, main, "batch", args).unwrap();
+        assert_eq!(retry["result"], json!({"committed":true}));
+        assert!(retry.get("branch_name").is_none());
+        assert_eq!(retry["committed_revision"], receipt["committed_revision"]);
+        let fresh = f
+            .invoke(
+                &mut auth,
+                main,
+                "snapshot",
+                json!({"document":a.document,"lookup":request}),
+            )
+            .unwrap();
+        assert_eq!(fresh["result"]["committed"], true);
+        let stale = json!({"revision":fresh["revision"],"request_id":Uuid::new_v4(),"operations":operations});
+        assert_eq!(
+            f.invoke(&mut auth, main, "batch", stale)
+                .unwrap_err()
+                .code(),
+            "stale"
+        );
+    }
+
+    #[test]
+    fn revert_after_stop_and_reopen_preserves_later_edits_and_undo() {
+        use authority::revert::{self, Revert};
+        let mut f = Fixture::new();
+        let a = TargetStep::add(&mut f, "Plate");
+        let b = TargetStep::add(&mut f, "Cover");
+        a.make_literal(&mut f, -5.);
+        b.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let main = f.admit(&mut auth, "A", Role::Main);
+        let request = Uuid::new_v4();
+        let read = f.read(&mut auth, main);
+        let ops = json!([{"op":"change_extrude","document":a.document,"step":a.step,"distance_mm":7},
+            {"op":"change_extrude","document":b.document,"step":b.step,"distance_mm":9}]);
+        let args = json!({"revision":read["revision"],"request_id":request,"operations":ops});
+        f.invoke(&mut auth, main, "batch", args.clone()).unwrap();
+        let key = f.project.log().last().unwrap().key();
+        auth.stop(main);
+        f.project = Project::from_bytes(&f.project.to_bytes(&f.reg).unwrap(), &f.reg).unwrap();
+        f.cache = cache();
+        assert!(revert::committed(&f.project, request));
+        assert!(!revert::committed(&f.project.as_new_project(), request));
+        let next = f.admit(&mut auth, "new", Role::Main);
+        assert_eq!(
+            f.invoke(&mut auth, next, "batch", args.clone()),
+            Err(Error::Stale)
+        );
+        let mut retry = args;
+        retry["revision"] = f.read(&mut auth, next)["revision"].clone();
+        assert_eq!(
+            f.invoke(&mut auth, next, "batch", retry),
+            Err(Error::Reused)
+        );
+        let mut conflict = f.project.fork_replica(project::UserId::new());
+        b.apply(&mut conflict, [b.extent(11.)]);
+        assert!(matches!(
+            revert::proposal(conflict, key, &cache()),
+            Err(Error::Stale)
+        ));
+        a.apply(
+            &mut f.project,
+            [ModelingTransaction::Rename(
+                modeling_module::persistent_data::Rename {
+                    id: a.step,
+                    new_name: "Plate depth".into(),
+                },
+            )],
+        );
+        let mut paused = Revert::start(f.target(), &f.project, &f.cache, cache(), key).unwrap();
+        let take = |r: &Revert| {
+            let start = std::time::Instant::now();
+            loop {
+                if let Some(result) = r.poll() {
+                    break result.unwrap();
+                }
+                assert!(start.elapsed().as_secs() < 10);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        let later = Parameter::new("other", "20 mm");
+        a.apply(
+            &mut f.project,
+            [ModelingTransaction::SetParameter(later.clone())],
+        );
+        let len = f.project.log_len();
+        let pending = take(&paused);
+        assert_eq!(
+            paused.finish(&mut f.project, &f.cache, &f.reg, &pending, || true),
+            Err(Error::Stale)
+        );
+        assert_eq!(f.project.log_len(), len);
+        let session = f.project.current_session();
+        paused = Revert::start(f.target(), &f.project, &f.cache, cache(), key).unwrap();
+        let entries = take(&paused);
+        paused
+            .finish(&mut f.project, &f.cache, &f.reg, &entries, || true)
+            .unwrap();
+        assert_eq!(f.project.log_len(), len + 2);
+        assert_eq!(a.saved(&f.project).name, "Plate depth");
+        assert_eq!(literal_depth(&a.saved(&f.project)), Some(-5.));
+        assert_eq!(literal_depth(&b.saved(&f.project)), Some(5.));
+        assert_eq!(session, f.project.current_session());
+        let present = |f: &Fixture| {
+            f.project
+                .create_view(&f.reg)
+                .unwrap()
+                .open_data_by_id::<ModelingModule>(a.data)
+                .unwrap()
+                .persistent
+                .parameters()
+                .iter()
+                .any(|p| p.id == later.id)
+        };
+        assert!(present(&f));
+        assert!(revert::proposal(
+            f.project.fork_replica(project::UserId::new()),
+            key,
+            &cache()
+        )
+        .is_err());
+        f.project.undo_in(a.data);
+        assert!(!present(&f));
+        assert_eq!(literal_depth(&a.saved(&f.project)), Some(-5.));
+        f.project.redo_in(a.data);
+        assert!(present(&f));
+    }
+
+    #[test]
+    fn revert_checks_older_edits_brought_in_by_a_later_merge() {
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        target.make_literal(&mut f, 5.);
+        let other = BranchId::new();
+        f.project
+            .create_branch(other, "Alternative", &f.reg)
+            .unwrap();
+        f.project.switch_branch(other);
+        target.apply(&mut f.project, [target.extent(7.)]);
+        let older = f.project.log().last().unwrap().key();
+        f.project.switch_branch(BranchId::main());
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        f.write(&mut auth,writer,"batch",json!({"operations":[{"op":"change_extrude","document":target.document,"step":target.step,"distance_mm":7}]})).unwrap();
+        let key = f.project.log().last().unwrap().key();
+        assert!(older < key);
+        let heads = f.project.heads();
+        f.project
+            .merge_branch_at(other, BranchId::main(), heads)
+            .unwrap();
+        assert_eq!(literal_depth(&target.saved(&f.project)), Some(7.));
+        assert!(matches!(
+            authority::revert::proposal(f.project, key, &cache()),
+            Err(Error::Stale)
+        ));
+    }
+
+    #[test]
+    fn expired_staging_rejects_late_finalize_and_releases_the_slot() {
+        use std::time::{Duration, Instant};
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        target.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        let read = f.read(&mut auth, writer);
+        let request = Uuid::new_v4();
+        let mut chunk = json!({"revision":read["revision"],"request_id":request,"index":0,"operations":[{"op":"change_extrude","document":target.document,"step":target.step,"distance_mm":7}]});
+        let first = f
+            .invoke(&mut auth, writer, "stage_chunk", chunk.clone())
+            .unwrap();
+        let job = &first["result"]["job"];
+        let mut gap = chunk.clone();
+        gap["index"] = json!(2);
+        assert!(f.invoke(&mut auth, writer, "stage_chunk", gap).is_err());
+        auth.retain(|_, g| {
+            g.unwrap()
+                .expire_job(Instant::now() + Duration::from_secs(301));
+            true
+        });
+        assert_eq!(
+            f.invoke(&mut auth, writer, "job_status", json!({"job":job})),
+            Err(Error::Stale)
+        );
+        let finalize =
+            json!({"revision":read["revision"],"request_id":request,"job":job,"chunks":1});
+        assert!(f
+            .invoke(&mut auth, writer, "finalize_batch", finalize)
+            .is_err());
+        chunk["request_id"] = json!(Uuid::new_v4());
+        let next = f.invoke(&mut auth, writer, "stage_chunk", chunk).unwrap();
+        assert_ne!(&next["result"]["job"], job);
+        assert_eq!(literal_depth(&target.saved(&f.project)), Some(5.));
+    }
+
+    #[test]
+    fn staged_cancellation_and_oversize_never_apply() {
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        target.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        let read = f.read(&mut auth, writer);
+        let len = f.project.log_len();
+        let request = Uuid::new_v4();
+        let operations = json!([{"op":"change_extrude","document":target.document,"step":target.step,"distance_mm":7}]);
+        let chunk = json!({"revision":read["revision"],"request_id":request,"index":0,"operations":operations});
+        let first = f
+            .invoke(&mut auth, writer, "stage_chunk", chunk.clone())
+            .unwrap();
+        assert_eq!(
+            first,
+            f.invoke(&mut auth, writer, "stage_chunk", chunk.clone())
+                .unwrap()
+        );
+        let mut bad = chunk;
+        bad["operations"][0]["distance_mm"] = json!(6);
+        assert_eq!(
+            f.invoke(&mut auth, writer, "stage_chunk", bad),
+            Err(Error::Reused)
+        );
+        let job = &first["result"]["job"];
+        let call=Call::parse("finalize_batch",json!({"grant":read["grant"],"revision":read["revision"],"request_id":request,"job":job,"chunks":1})).unwrap();
+        let work = f.work(&mut auth, writer, call);
+        let done = work.run(|p, t| design::execute(p, t, &cache()));
+        f.invoke(&mut auth, writer, "cancel_job", json!({"job":job}))
+            .unwrap();
+        assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Cancelled));
+        let replay =
+            json!({"revision":read["revision"],"request_id":request,"operations":operations});
+        assert_eq!(
+            f.invoke(&mut auth, writer, "batch", replay),
+            Err(Error::Reused)
+        );
+        let args = json!({"grant":read["grant"],"revision":read["revision"],"request_id":Uuid::new_v4(),"operations":operations});
+        let done = f
+            .work(&mut auth, writer, Call::parse("batch", args).unwrap())
+            .run(|p, t| {
+                design::execute(p, t, &cache())?;
+                Ok(json!("x".repeat(desktop_mcp::transport::MAX_REPLY)))
+            });
+        assert_eq!(f.finish(&mut auth, writer, done), Err(Error::TooLarge));
+        assert_eq!(f.project.log_len(), len);
+        assert_eq!(literal_depth(&target.saved(&f.project)), Some(5.));
+    }
+}
+
+#[test]
+fn only_referenced_committed_files_are_visible_and_late_bytes_expire_reads() {
+    use modeling_module::operation::{
+        reference_image::ReferenceImage,
+        sketch::{Plane, SketchPlane},
+    };
+    use modeling_module::persistent_data::Create;
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let own = f.admit(&mut auth, "branch", Role::Own);
+    let branch = auth.get(own).unwrap().target.branch;
+    f.project.switch_branch(branch);
+    let mut cb = ChangeBuilder::from(&f.project);
+    let hidden = cb.add_attachment(vec![1, 2, 3]);
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    f.project.switch_branch(BranchId::main());
+    let mut cb = ChangeBuilder::from(&f.project);
+    let bytes = vec![5, 6, 7];
+    let needed = cb.add_attachment(bytes.clone());
+    let unrelated = cb.add_attachment(vec![8, 9]);
+    for image in [needed, hidden] {
+        let operation = ModelingOperation::ReferenceImage(ReferenceImage {
+            image,
+            pixels: [2, 2],
+            plane: SketchPlane::World(Plane::XY),
+            center: [0.; 2],
+            rotation_deg: 0.,
+            width: 1.,
+            flipped: false,
+            opacity: 50.,
+        });
+        cb.push(project::Change::new_transaction::<ModelingModule>(
+            f.data,
+            ModelingTransaction::Create(Create {
+                id: Uuid::new_v4(),
+                before: None,
+                name: "Guide".into(),
+                operation,
+                part_number: None,
+                joins_touching: true,
+                folder: None,
+            }),
+        ));
+    }
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    let main = f.admit(&mut auth, "main", Role::Main);
+    let held = f.project.hold_attachment(vec![9, 8, 7]);
+    let read = documents(&auth, main);
+    let done = f.work(&mut auth, main, read.clone()).run(|p, _| {
+        assert!(p.attachment(needed).is_some());
+        for excluded in [held, unrelated, hidden] {
+            assert!(p.attachment(excluded).is_none())
+        }
+        Ok(Value::Null)
+    });
+    f.finish(&mut auth, main, done).unwrap();
+    f.project = Project::from_bytes(&f.project.to_bytes(&f.reg).unwrap(), &f.reg).unwrap();
+    f.cache = cache();
+    let new = f.admit(&mut auth, "again", Role::Main);
+    assert!(matches!(
+        f.dispatch(&mut auth, main, read),
+        Err(Error::Denied)
+    ));
+    let page = f.read(&mut auth, new);
+    let query = documents(&auth, new);
+    let done = f.work(&mut auth, new, query).run(|p, _| {
+        assert!(p.attachment(needed).is_none());
+        Ok(Value::Null)
+    });
+    let count = f.project.log_len();
+    f.project.insert_attachment(needed, bytes).unwrap();
+    assert_eq!(f.project.log_len(), count);
+    assert_eq!(f.finish(&mut auth, new, done), Err(Error::Stale));
+    assert_ne!(page["revision"], f.read(&mut auth, new)["revision"]);
+}
+
+#[test]
+fn two_projects_keep_their_own_pending_work() {
+    let mut first = Fixture::new();
+    let mut second = Fixture::new();
+    let mut auth = Authority::default();
+    let a = first.admit(&mut auth, "A", Role::Main);
+    let b = second.admit(&mut auth, "B", Role::Main);
+    let ra = first.read(&mut auth, a);
+    let rb = second.read(&mut auth, b);
+    let ta = first.work(&mut auth, a, first.edit(&ra, 42)).run(change);
+    let tb = second.work(&mut auth, b, second.edit(&rb, 35)).run(change);
+    auth.stop(a);
+    assert_eq!(first.finish(&mut auth, a, ta), Err(Error::Denied));
+    second.finish(&mut auth, b, tb).unwrap();
+    assert_eq!(width(&first.project), "20 mm");
+    assert_eq!(width(&second.project), "35 mm");
+}
+
+#[test]
+fn an_edit_followed_by_undo_expires_history_even_when_the_values_match() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "A", Role::Main);
+    let read = f.read(&mut auth, writer);
+    let call = Call::parse("history", json!({"grant":read["grant"]})).unwrap();
+    let done = f
+        .work(&mut auth, writer, call)
+        .run(|p, t| design::execute(p, t, &cache()));
+    let edit = f.edit(&read, 33);
+    change(&mut f.project, edit.tool()).unwrap();
+    f.project.undo_in(f.data);
+    assert_eq!(width(&f.project), "20 mm");
+    assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Stale));
+}
+
+#[test]
+fn wrong_parameter_or_box_dimensions_cannot_pass_worker_validation() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "A", Role::Main);
+    let read = f.read(&mut auth, writer);
+    let len = f.project.log_len();
+    let done = f
+        .work(&mut auth, writer, f.edit(&read, 33))
+        .run(|p, _| change(p, f.edit(&read, 34).tool()));
+    assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Denied));
+    let args = json!({"name":"Wrong","width_mm":10,"depth_mm":20,"height_mm":30,"revision":read["revision"],"request_id":Uuid::new_v4(),"grant":read["grant"]});
+    let done = f
+        .work(&mut auth, writer, Call::parse("create_box", args).unwrap())
+        .run(|p, t| {
+            let mut other = t.clone();
+            let Tool::CreateBox { width_mm, .. } = &mut other else {
+                unreachable!()
+            };
+            *width_mm = 11.;
+            design::execute(p, &other, &cache())
+        });
+    assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Denied));
+    assert_eq!(f.project.log_len(), len);
+}
+
+#[test]
+fn deleted_document_withholds_legacy_receipt() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "A", Role::Main);
+    let read = f.read(&mut auth, writer);
+    let call = f.edit(&read, 33);
+    let done = f.work(&mut auth, writer, call.clone()).run(change);
+    f.finish(&mut auth, writer, done).unwrap();
+    let view = f.project.create_view(&f.reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_document(f.document).unwrap().delete(&mut cb);
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    assert!(matches!(
+        f.dispatch(&mut auth, writer, call),
+        Err(Error::Denied)
+    ));
+}
+
+#[test]
+fn an_unrelated_session_with_a_batch_author_is_not_a_receipt() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "A", Role::Main);
+    let read = f.read(&mut auth, writer);
+    let request = Uuid::new_v4();
+    let author = authority::revert::author(f.project.uuid(), BranchId::main(), request);
+    let mut copy = f.project.fork_replica(author);
+    change(&mut copy, f.edit(&read, 33).tool()).unwrap();
+    assert!(!authority::revert::committed(&copy, request));
+}
+
+#[test]
+fn loss_of_access_during_reply_preflight_discards_the_read() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let viewer = f.admit(&mut auth, "A", Role::View);
+    let call = documents(&auth, viewer);
+    let done = f.work(&mut auth, viewer, call).run(read);
+    let live = std::cell::Cell::new(true);
+    assert_eq!(
+        auth.finish(viewer, &mut f.project, &f.cache, &f.reg, done, || live
+            .replace(false)),
+        Err(Error::Denied)
+    );
 }

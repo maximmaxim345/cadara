@@ -857,7 +857,7 @@ impl App {
         subscriptions.push(builds::subscription());
         subscriptions.extend(self.session_ticks());
         #[cfg(not(target_arch = "wasm32"))]
-        if self.assistants.enabled() {
+        if self.assistants.polling() {
             subscriptions.push(
                 time::every(time::Duration::from_millis(100))
                     .map(|_| Message::Assistant(assistants::Action::Tick)),
