@@ -240,6 +240,10 @@ Inline rename:
   scrolls to the field when its row is out of view.
 - Enter or clicking elsewhere commits (one undo entry named "Rename Sketch 1").
   Esc reverts. Empty or whitespace-only names revert.
+- Holding another row opens its menu without ending the edit. Choosing
+  Rename or Group into folder there keeps the name being typed before
+  editing the other row or the new folder. Opening Material and color from
+  the Parts panel also saves the name, even if the dialog is cancelled.
 - Duplicate names are allowed (Fusion allows them).
 
 Reorder drag:
