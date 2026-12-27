@@ -551,6 +551,27 @@ fn an_inflated_body_must_fit_and_reach_the_end_of_its_stream() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn inflation_keeps_the_last_doubling_within_the_buffer_limit() {
+    // Scale wasm32's 2^31 - 1 byte capacity down to 2^16 - 1.
+    const MAX: usize = (1 << 16) - 1;
+    for len in [1 << 15, (1 << 15) + 1, MAX] {
+        let body = vec![b'x'; len];
+        let read = format::inflate_within(&format::deflate(&body), MAX).unwrap();
+        assert_eq!(read, body);
+        assert!(
+            read.capacity() <= MAX,
+            "reserved {} for {len}",
+            read.capacity()
+        );
+    }
+    let over = format::deflate(&vec![b'x'; MAX + 1]);
+    assert_eq!(
+        format::inflate_within(&over, MAX).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn empty_blocks_do_not_reserve_space_for_a_large_log() {
     let mut stream = format::deflate(b"{}");
     // A series of empty, non-final stored blocks after the two-byte zlib header.

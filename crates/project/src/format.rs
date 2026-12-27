@@ -168,20 +168,33 @@ pub fn inflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
 /// # Errors
 /// Returns the [`std::io::Error`] of a damaged stream or one holding more.
 pub fn inflate_within(bytes: &[u8], max: usize) -> std::io::Result<Vec<u8>> {
-    // Let read_to_end grow the buffer fallibly. Even a small body may have a large input,
-    // and reserving a multiple of that up front can overflow on the web.
+    let max = max.min(isize::MAX as usize);
+    let mut decoder = flate2::read::ZlibDecoder::new(bytes);
     let mut out = Vec::new();
-    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
-    flate2::read::ZlibDecoder::new(bytes)
-        .take(limit)
-        .read_to_end(&mut out)?;
-    if out.len() > max {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "it holds more than allowed",
-        ));
+    let mut chunk = [0; 8192];
+    loop {
+        // Probe one byte past the limit without reserving it in the output.
+        let room = max - out.len();
+        let limit = chunk.len().min(room + 1);
+        let n = decoder.read(&mut chunk[..limit])?;
+        if n == 0 {
+            return Ok(out);
+        }
+        if n > room {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "it holds more than allowed",
+            ));
+        }
+        // read_to_end can double a 1 GiB buffer past isize::MAX on wasm32, even when
+        // the next chunk fits. Grow only as data arrives and cap the last doubling.
+        let needed = out.len() + n;
+        if needed > out.capacity() {
+            let capacity = (out.capacity() * 2).max(needed).min(max);
+            out.try_reserve_exact(capacity - out.len())?;
+        }
+        out.extend_from_slice(&chunk[..n]);
     }
-    Ok(out)
 }
 
 fn deflate_into(out: Vec<u8>, bytes: &[u8]) -> Vec<u8> {
