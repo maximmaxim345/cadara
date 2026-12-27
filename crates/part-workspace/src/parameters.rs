@@ -89,7 +89,8 @@ impl PartWorkspace {
                 self.menu = None;
                 self.params.edit = Some(ParamEdit::default());
                 cx.shared.look_ups.open(LookUp::Parameters);
-                return icara::system_keyboard::focus(NAME_FIELD);
+                return icara::system_keyboard::focus(NAME_FIELD)
+                    .chain(icara::scrollable::show_focused());
             }
             ParamMessage::Edit(name) => return self.edit_parameter(cx, &name, NAME_FIELD),
             ParamMessage::EditValue(name) => {
@@ -155,6 +156,12 @@ impl PartWorkspace {
         field: &'static str,
     ) -> iced::Task<Message> {
         self.menu = None;
+        // A menu opened by a hold sits above the editor and takes its outside tap.
+        // Never replace a row whose value still needs fixing.
+        self.commit_parameter(cx);
+        if self.params.edit.is_some() {
+            return iced::Task::none();
+        }
         let Some(parameter) = Self::persistent(&cx.read())
             .parameters()
             .iter()

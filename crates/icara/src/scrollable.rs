@@ -225,11 +225,43 @@ impl Operation for ScrollTo {
     }
 }
 
+/// After focusing a field, bring it into view even if the keyboard was already open.
+/// This runs once so the user can still scroll away while typing.
+pub fn show_focused<Message: Send + 'static>() -> iced::Task<Message> {
+    iced::advanced::widget::operate(ShowFocused).discard()
+}
+
+struct ShowFocused;
+struct Reveal(bool);
+
+impl Operation for ShowFocused {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn std::any::Any) {
+        if let Some(reveal) = state.downcast_mut::<Reveal>() {
+            reveal.0 = true;
+        }
+    }
+}
+
 /// Around iced's scrollable, which captures every finger event, also with nothing to scroll.
 struct List<'a, Message> {
     scrollable: Element<'a, Message>,
     passed_on: Rc<Cell<bool>>,
     covered_bottom: f32,
+}
+
+impl<Message> List<'_, Message> {
+    fn reveal(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer) {
+        let list = self.scrollable.as_widget_mut();
+        let mut typed = TypedField::default();
+        list.operate(tree, layout, renderer, &mut typed);
+        if let Some(offset) = typed.offset(self.covered_bottom) {
+            list.operate(tree, layout, renderer, &mut ScrollTo(offset));
+        }
+    }
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message> {
@@ -270,11 +302,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message>
         let height = node.size().height;
         let shown = &mut tree.children[0].state.downcast_mut::<State>().height;
         if height < std::mem::replace(shown, height) - 0.5 {
-            let mut typed = TypedField::default();
-            self.operate(tree, Layout::new(&node), renderer, &mut typed);
-            if let Some(offset) = typed.offset(self.covered_bottom) {
-                self.operate(tree, Layout::new(&node), renderer, &mut ScrollTo(offset));
-            }
+            self.reveal(tree, Layout::new(&node), renderer);
         }
         node
     }
@@ -304,6 +332,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message>
         self.scrollable
             .as_widget_mut()
             .operate(tree, layout, renderer, operation);
+        // Reveal nested lists first, so the drawer sees the updated row position.
+        let mut reveal = Reveal(false);
+        operation.custom(None, layout.bounds(), &mut reveal);
+        if reveal.0 {
+            self.reveal(tree, layout, renderer);
+        }
     }
 
     fn update(
@@ -317,7 +351,34 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message>
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if !matches!(event, Event::Touch(_)) || shell.is_event_captured() {
+        let Event::Touch(touch) = event else {
+            self.scrollable.as_widget_mut().update(
+                tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+            return;
+        };
+        // iced has one scroll origin. A second press would replace it, and after
+        // a scroll the content has lost the first finger and could take the
+        // second for a fresh tap. Stop until all the fingers actually lift.
+        let state = tree.children[0].state.downcast_mut::<State>();
+        let stopped = !state.stopped.is_empty();
+        let cancel = state.stop(*touch);
+        if stopped || cancel.is_some() {
+            if let Some(first) = cancel {
+                let lost = Event::Touch(touch::Event::FingerLost {
+                    id: first.finger,
+                    position: first.start,
+                });
+                self.scrollable.as_widget_mut().update(
+                    tree, &lost, layout, cursor, renderer, clipboard, shell, viewport,
+                );
+            }
+            if cursor.is_over(layout.bounds()) {
+                shell.capture_event();
+            }
+            return;
+        }
+        if shell.is_event_captured() {
             self.scrollable.as_widget_mut().update(
                 tree, event, layout, cursor, renderer, clipboard, shell, viewport,
             );
@@ -385,8 +446,33 @@ struct Down {
 struct State {
     /// The finger down on the content of a list that scrolls.
     down: Option<Down>,
+    /// Physical fingers remaining after cancelling a scroll with a second finger.
+    stopped: Vec<touch::Finger>,
     /// Height of the list at the last layout.
     height: f32,
+}
+
+impl State {
+    /// Returns the press to cancel when the fingers first overlap.
+    fn stop(&mut self, touch: touch::Event) -> Option<Down> {
+        match touch {
+            touch::Event::FingerPressed { id, .. } if self.stopped.is_empty() => {
+                let first = self.down.filter(|first| first.finger != id)?;
+                self.stopped.extend([first.finger, id]);
+                return Some(first);
+            }
+            touch::Event::FingerPressed { id, .. } => {
+                if !self.stopped.contains(&id) {
+                    self.stopped.push(id);
+                }
+            }
+            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
+                self.stopped.retain(|finger| *finger != id);
+            }
+            touch::Event::FingerMoved { .. } => {}
+        }
+        None
+    }
 }
 
 /// Inside iced's scrollable, deciding which finger events it sees captured.

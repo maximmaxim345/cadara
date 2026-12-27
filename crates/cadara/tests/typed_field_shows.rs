@@ -6,6 +6,7 @@ mod common;
 
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{serial, showing};
+use iced::touch::{Event, Finger};
 use iced::Rectangle;
 
 /// A phone held upright and on its side, with the height the keyboard leaves of it.
@@ -117,5 +118,93 @@ fn the_insert_dialog_keeps_its_buttons_and_its_filter_above_the_keyboard() {
             buttons[0].intersection(&buttons[1]).is_none(),
             "{buttons:?} at {height}"
         );
+    }
+}
+
+fn drawer(assembly: bool) -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(390.0, 508.0);
+    shell.msg("newproject:Personal");
+    shell.msg(if assembly { "newassembly" } else { "newdoc" });
+    shell.ui_msg("drawer");
+    shell.settle_page();
+    shell
+}
+
+#[test]
+fn a_new_row_shows_when_the_keyboard_is_already_open() {
+    for assembly in [false, true] {
+        let mut shell = drawer(assembly);
+        for name in ["wall", "count", "depth", "rise"] {
+            shell.workspace_msg(&format!("addparam:{name}=4"));
+        }
+        shell.settle_page();
+        let add = shell.text_bounds("+ Parameter").expect("add").center();
+        shell.page_tap(add);
+        shell.page_type("abc");
+        assert_shows(&mut shell, 44.2, "new parameter");
+
+        let field = shell.typed_field().expect("Name has the caret");
+        let position = field.center();
+        let other = position - iced::Vector::new(0.0, 45.0);
+        let id = Finger(3);
+        for event in [
+            Event::FingerPressed { id, position },
+            Event::FingerPressed {
+                id: Finger(4),
+                position: other,
+            },
+            Event::FingerMoved {
+                id,
+                position: position + iced::Vector::new(0.0, 1.0),
+            },
+            Event::FingerLifted {
+                id: Finger(4),
+                position: other,
+            },
+            Event::FingerLifted { id, position },
+        ] {
+            shell.page_event(&iced::Event::Touch(event));
+            shell.settle_page();
+        }
+        assert_eq!(shell.typed_field(), Some(field), "the drawer jumped");
+
+        // Bringing a new row into view must not pin the drawer there.
+        let end = position + iced::Vector::new(0.0, 80.0);
+        for event in [
+            Event::FingerPressed { id, position },
+            Event::FingerMoved { id, position: end },
+            Event::FingerLifted { id, position: end },
+        ] {
+            shell.page_event(&iced::Event::Touch(event));
+            shell.settle_page();
+        }
+        assert!(shell.typed_field().is_none(), "the drawer did not scroll");
+        shell.page_type("d");
+        shell.page_key("Enter");
+        shell.page_type("3");
+        shell.page_key("Enter");
+        assert!(shell.shows_text("abcd"), "{:?}", shell.texts());
+    }
+}
+
+#[test]
+fn holding_add_leaves_the_new_parameter_ready_to_finish() {
+    for assembly in [false, true] {
+        let mut shell = drawer(assembly);
+        let add = shell.text_bounds("+ Parameter").expect("add").center();
+        shell.page_tap(add);
+        shell.page_type("wall");
+        shell.page_key("Enter");
+        shell.page_type("15");
+        let position = shell.text_bounds("+ Parameter").expect("add").center();
+        let id = Finger(3);
+        shell.page_event(&iced::Event::Touch(Event::FingerPressed { id, position }));
+        std::thread::sleep(icara::pointer::LONG_PRESS);
+        shell.page_event(&iced::Event::Touch(Event::FingerLifted { id, position }));
+        shell.settle_page();
+        shell.page_type("2");
+        shell.page_key("Enter");
+        assert!(shell.shows_text("wall"), "{:?}", shell.texts());
     }
 }

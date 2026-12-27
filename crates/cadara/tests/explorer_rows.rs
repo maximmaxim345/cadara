@@ -38,3 +38,175 @@ fn the_folders_above_a_kept_draft_are_marked_after_a_restart() {
         marked.map(|(path, drafted)| (path.to_owned(), drafted))
     );
 }
+
+#[test]
+fn choosing_rename_from_a_folder_menu_keeps_the_new_folder_name() {
+    let mut shell = project_page();
+    shell.resize(390.0, 844.0);
+    shell.msg("newfolder:HoldMe");
+    shell.settle_page();
+    let add = shell
+        .text_bounds("+ New folder")
+        .expect("the folder button");
+    shell.page_tap(add.center());
+    shell.page_type("Survive");
+    hold(&mut shell, "HoldMe");
+    assert_eq!(shell.folders().len(), 1);
+    let rename = shell.text_bounds("Rename").expect("the menu command");
+    shell.page_tap(rename.center());
+    shell.page_type("Other");
+    shell.page_key("Enter");
+    let names: Vec<_> = shell.folders().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["/Other", "/Survive"]);
+}
+
+#[test]
+fn starting_a_folder_keeps_the_rename_in_the_project_heading() {
+    let mut shell = project_page();
+    shell.resize(390.0, 844.0);
+    shell.msg("renameproject:0");
+    shell.msg("draft:Survive");
+    shell.settle_page();
+    let add = shell
+        .text_bounds("+ New folder")
+        .expect("the folder button");
+    shell.page_tap(add.center());
+    shell.page_type("Other");
+    shell.page_key("Enter");
+    assert!(shell.projects_dir().join("Survive").is_dir());
+    assert_eq!(shell.folders(), [("/Other".to_owned(), false)]);
+}
+
+fn hold(shell: &mut ShellHarness, label: &str) {
+    use iced::touch::{Event, Finger};
+    let row = shell.text_bounds(label).expect("the existing folder");
+    let id = Finger(1);
+    let position = row.center();
+    shell.page_event(&iced::Event::Touch(Event::FingerPressed { id, position }));
+    std::thread::sleep(icara::pointer::LONG_PRESS);
+    shell.page_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+        iced::time::Instant::now(),
+    )));
+    shell.page_event(&iced::Event::Touch(Event::FingerLifted { id, position }));
+    shell.settle_page();
+}
+
+fn tap(shell: &mut ShellHarness, label: &str) {
+    let point = shell
+        .text_bounds(label)
+        .unwrap_or_else(|| panic!("{label}: {:?}", shell.texts()))
+        .center();
+    shell.page_tap(point);
+}
+
+#[test]
+fn moving_a_document_follows_the_renamed_destination_and_its_children() {
+    for (new_name, target, expected) in [
+        ("Survive", "Shop", "/Survive/Untitled 1"),
+        ("Survive", "Shop / Inner", "/Survive/Inner/Untitled 1"),
+        ("Taken", "Shop", "/Untitled 1"),
+    ] {
+        let mut shell = project_page();
+        shell.resize(390.0, 844.0);
+        shell.msg("newfolder:Shop");
+        shell.msg("newfolder:Taken");
+        shell.msg("newdoc");
+        shell.msg("newdoc:Shop/Inner");
+        shell.msg("tab:0");
+        shell.settle_page();
+        hold(&mut shell, "Shop");
+        tap(&mut shell, "Rename");
+        shell.page_type(new_name);
+        shell.ui_msg("docmenu:0");
+        shell.settle_page();
+        tap(&mut shell, "Move to");
+        tap(&mut shell, target);
+        let view = shell.project_view().expect("the project is open");
+        let paths: Vec<_> = view
+            .documents()
+            .filter_map(|doc| doc.path().map(ToString::to_string))
+            .collect();
+        assert!(
+            paths.iter().any(|path| path == expected),
+            "{expected}: {paths:?}"
+        );
+        assert_eq!(paths.len(), 2);
+        assert!(shell.folders().iter().any(|(path, _)| path == "/Taken"));
+        if new_name == "Survive" {
+            assert!(paths.iter().any(|path| path == "/Survive/Inner/Untitled 2"));
+            assert!(shell
+                .folders()
+                .iter()
+                .all(|(path, _)| !path.starts_with("/Shop")));
+        } else {
+            assert!(shell.file_banner().is_some());
+            assert!(paths.iter().any(|path| path == "/Shop/Inner/Untitled 2"));
+        }
+    }
+}
+
+/// "Shop" is already a folder beside the document. The menu is opened
+/// while the field is still showing that conflicting name.
+fn refused_document_rename(menu: &str, commands: &[&str]) {
+    let mut shell = project_page();
+    shell.resize(390.0, 844.0);
+    shell.msg("newfolder:Shop");
+    shell.msg("newdoc");
+    shell.msg("newdoc:Shop/Inner");
+    shell.msg("tab:0");
+    shell.settle_page();
+    hold(&mut shell, "Untitled 1");
+    tap(&mut shell, "Rename");
+    shell.page_type("Shop");
+    shell.ui_msg(menu);
+    shell.settle_page();
+    for command in commands {
+        tap(&mut shell, command);
+    }
+
+    assert!(shell.file_banner().is_some(), "{:?}", shell.texts());
+    assert!(!shell.shows_text("Delete Untitled 1?"));
+    let view = shell.project_view().expect("the project is open");
+    let mut paths: Vec<_> = view
+        .documents()
+        .filter_map(|doc| doc.path().map(ToString::to_string))
+        .collect();
+    paths.sort();
+    assert_eq!(paths, ["/Shop/Inner/Untitled 2", "/Untitled 1"]);
+}
+
+#[test]
+fn a_refused_document_rename_stops_the_pending_move() {
+    refused_document_rename("docmenu:0", &["Move to", "Shop / Inner"]);
+}
+
+#[test]
+fn a_refused_document_rename_stops_the_pending_creation() {
+    refused_document_rename("pagemenu", &["New part here"]);
+}
+
+#[test]
+fn a_refused_document_rename_stops_the_pending_delete_prompt() {
+    refused_document_rename("docmenu:0", &["Delete"]);
+}
+
+#[test]
+fn enter_closes_a_menu_opened_before_the_folder_rename() {
+    let mut shell = project_page();
+    shell.resize(390.0, 844.0);
+    shell.msg("newfolder:Shop");
+    shell.msg("newdoc:Shop/Inner");
+    shell.msg("tab:0");
+    shell.settle_page();
+    hold(&mut shell, "Shop");
+    tap(&mut shell, "Rename");
+    shell.page_type("Survive");
+    hold(&mut shell, "1 item");
+    assert!(shell.shows_text("Delete"));
+    shell.page_key("Enter");
+    assert!(!shell.shows_text("Delete"));
+    assert!(shell
+        .folders()
+        .iter()
+        .any(|(path, _)| path == "/Survive/Inner"));
+}

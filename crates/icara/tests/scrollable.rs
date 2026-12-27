@@ -335,3 +335,74 @@ fn a_row_moves_after_a_long_press_and_scrolls_before_it() {
     assert_eq!(page.scrolled(), [30.0]);
     assert_eq!(page.messages, []);
 }
+
+#[test]
+fn the_second_finger_cannot_tap_after_the_first_has_started_scrolling() {
+    let mut page = editing();
+    let moved = START - Vector::new(0.0, 15.0);
+    page.press(START);
+    page.drag(moved);
+    assert_eq!(page.scrolled(), [15.0]);
+    let position = Point::new(30.0, 80.0);
+    for id in [touch::Finger(2), touch::Finger(3)] {
+        for event in [
+            touch::Event::FingerPressed { id, position },
+            touch::Event::FingerLifted { id, position },
+        ] {
+            page.send(Event::Touch(event), position);
+        }
+        assert!(page.messages.is_empty(), "{:?}", page.messages);
+    }
+    page.lift(moved);
+    assert!(page.messages.is_empty(), "{:?}", page.messages);
+    page.press(position);
+    page.lift(position);
+    assert_eq!(page.messages, [Message::Committed, Message::Blurred]);
+}
+
+#[test]
+fn a_list_does_not_scroll_by_the_distance_between_two_fingers() {
+    let mut page = editing();
+    page.press(START);
+    let id = touch::Finger(2);
+    let position = START + Vector::new(0.0, 46.0);
+    page.send(
+        Event::Touch(touch::Event::FingerPressed { id, position }),
+        position,
+    );
+    let moved = START + Vector::new(0.0, 1.0);
+    page.drag(moved);
+    page.lift(moved);
+    page.send(
+        Event::Touch(touch::Event::FingerLifted { id, position }),
+        position,
+    );
+    assert_eq!(page.scrolled(), [0.0]);
+    assert!(page.messages.is_empty());
+    page.press(START);
+    page.drag(START - Vector::new(0.0, 25.0));
+    assert_eq!(page.scrolled(), [25.0]);
+}
+
+#[test]
+fn cancelling_the_last_of_several_fingers_allows_a_fresh_tap() {
+    let mut page = editing();
+    page.press(START);
+    let id = touch::Finger(2);
+    let position = Point::new(30.0, 80.0);
+    page.send(
+        Event::Touch(touch::Event::FingerPressed { id, position }),
+        position,
+    );
+    page.lift(START);
+    page.press(position);
+    page.lift(position);
+    page.send(
+        Event::Touch(touch::Event::FingerLost { id, position }),
+        position,
+    );
+    assert!(page.messages.is_empty());
+    page.press(position);
+    page.lift(position);
+    assert_eq!(page.messages, [Message::Committed, Message::Blurred]);
+}

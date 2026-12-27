@@ -553,6 +553,11 @@ Rules:
   a name."
 - Tapping + Parameter finishes the previous row before starting a new
   one. If the row has an error, it stays open with the error instead.
+  Holding or dragging on + Parameter leaves the edit alone. Choosing
+  Rename from another row's menu saves the current row first, or leaves
+  it open with its error so typing can continue. The panel
+  scrolls a new row into view even when the keyboard is already open.
+  The user can then scroll away and back without losing the edit.
 - What more typing can mend (no value yet, a name that is a unit or taken
   so far) shows under the row in red only once Enter or a press outside it
   tried to save it, and goes away with the next key. Every other error

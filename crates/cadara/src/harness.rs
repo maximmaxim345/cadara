@@ -5107,8 +5107,10 @@ impl ShellHarness {
     pub fn typed_field(&mut self) -> Option<iced::Rectangle> {
         #[derive(Default)]
         struct Typed {
-            /// The lists so far: where each shows, its content and how far that is scrolled.
-            lists: Vec<(iced::Rectangle, iced::Rectangle, iced::Vector)>,
+            /// Only ancestors of the field clip it. An inner list may bring a field
+            /// into the outer one from beyond its unscrolled content bounds.
+            lists: Vec<(iced::Rectangle, iced::Vector)>,
+            next: Option<(iced::Rectangle, iced::Vector)>,
             shows: Option<iced::Rectangle>,
         }
         impl iced::advanced::widget::Operation for Typed {
@@ -5116,18 +5118,24 @@ impl ShellHarness {
                 &mut self,
                 operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
             ) {
-                operate(self);
+                if let Some(list) = self.next.take() {
+                    self.lists.push(list);
+                    operate(self);
+                    self.lists.pop();
+                } else {
+                    operate(self);
+                }
             }
 
             fn scrollable(
                 &mut self,
                 _id: Option<&iced::widget::Id>,
                 bounds: iced::Rectangle,
-                content: iced::Rectangle,
+                _content: iced::Rectangle,
                 translation: iced::Vector,
                 _state: &mut dyn iced::advanced::widget::operation::Scrollable,
             ) {
-                self.lists.push((bounds, content, translation));
+                self.next = Some((bounds, translation));
             }
 
             fn focusable(
@@ -5137,10 +5145,11 @@ impl ShellHarness {
                 state: &mut dyn iced::advanced::widget::operation::Focusable,
             ) {
                 if state.is_focused() {
-                    let around = self.lists.iter().rev();
-                    self.shows = around
-                        .filter(|(_, content, _)| content.contains(bounds.center()))
-                        .try_fold(bounds, |shown, (list, _, scrolled)| {
+                    self.shows = self
+                        .lists
+                        .iter()
+                        .rev()
+                        .try_fold(bounds, |shown, (list, scrolled)| {
                             (shown - *scrolled).intersection(list)
                         });
                 }

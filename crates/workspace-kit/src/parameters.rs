@@ -894,7 +894,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         let refuses = self.error.is_some() && self.edit.is_some_and(|edit| !edit.is_blank());
         let panel = self.view();
         let panel = if typing {
-            icara::two_finger_tap::commit_before_tap(panel, is_commit, refuses)
+            icara::two_finger_tap::commit_before_tap(panel, is_commit, refuses, None)
         } else {
             icara::two_finger_tap(panel, None)
         };
