@@ -68,25 +68,22 @@ fn show_me_rings_the_controls_of_each_step_in_turn() {
 fn show_me_rings_the_button_of_the_menu_with_a_tool_that_left_the_row() {
     let _serial = serial();
     let mut player = Player::started(DESKTOP);
-    player.plays(2);
-    player.skip();
-    player.solid();
-    for _ in 0..3 {
-        player.skip();
-    }
+    player.plays(5);
     player.shell.resize(600.0, 900.0);
     player.shell.settle_page();
     let text = player.shell.lesson_text().expect("a card shows");
-    assert!(text.contains("[Hole]"), "{text}");
-    assert_eq!(player.shell.text_bounds("Hole"), None, "it left the row");
+    assert!(text.contains("[Fillet]"), "{text}");
+    assert_eq!(player.shell.text_bounds("Fillet"), None, "it left the row");
+    player.shows("View");
     let ring = player.ring();
     player.press(ring.center());
     player.shell.settle_page();
-    assert!(player.shell.text_bounds("Hole").is_some(), "{ring:?}");
+    assert!(player.shell.text_bounds("Fillet").is_some(), "{ring:?}");
     player.shell.key("Escape");
     player.shell.resize(DESKTOP.0, DESKTOP.1);
     player.shell.settle_page();
-    player.shows("Hole");
+    player.shows("View");
+    player.shows("Fillet");
     player.shell.driver_msg("lesson:skip");
     player.shell.settle_page();
     assert_eq!(
