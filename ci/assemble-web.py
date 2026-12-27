@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[1]
 app = root / "crates/cadara"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("out", type=Path)
-parser.add_argument("--site", action="store_true", help="Include licenses and link to the website's Impressum")
+parser.add_argument("--site", action="store_true", help="Include licenses and links to the privacy and legal notices")
 args = parser.parse_args()
 out = args.out
 wasm = app / "pkg/cadara_lib_bg.wasm"
@@ -29,13 +29,15 @@ html = html.replace(tag, f"<script>\n{loading}</script>")
 
 if args.site:
     # Settings opens the notice in a new tab so the current project stays open.
-    link = (
+    links = (
+        '<a hidden id="privacy" href="https://hinagata.app/privacy/" '
+        'target="_blank" rel="noopener noreferrer">Privacy</a>'
         '<a hidden id="impressum" href="https://hinagata.app/impressum/" '
         'target="_blank" rel="noopener noreferrer">Impressum</a>'
     )
     if html.count("<body>") != 1:
         sys.exit("Expected one body in index.html")
-    html = html.replace("<body>", f"<body>\n    {link}")
+    html = html.replace("<body>", f"<body>\n    {links}")
 
 out.mkdir(parents=True)
 (out / "pkg").mkdir()

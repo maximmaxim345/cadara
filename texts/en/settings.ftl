@@ -10,7 +10,10 @@ settings-open = Settings
 # list of all tools. "App" tells it from the settings of the open document.
 settings-app = App settings
 
-# Link beside Close in the hosted web app’s settings. Opens the German legal notice in a new tab.
+# Links beside Close in the hosted web app. Each opens a notice in a new tab.
+settings-privacy = Privacy
+
+# The German legal notice.
 settings-impressum = Impressum
 
 # Menu entry in the menu of a document's title. It opens the box App settings. The three dots say

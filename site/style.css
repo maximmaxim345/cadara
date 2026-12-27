@@ -140,6 +140,10 @@ footer[hidden] { display: none; }
   .live footer { gap: 8px; text-align: center; padding-inline: 12px; font-size: 14px; line-height: 1.2; }
   .live footer a { padding-block: 6px; text-wrap: balance; }
   .live footer span { display: none; }
+  .live footer a:first-child { text-transform: capitalize; white-space: nowrap; }
+}
+@media (max-width: 370px) {
+  .live footer { padding-inline: 5px; gap: 4px; }
 }
 
 /* On an upright screen the lamp stands below the words. */

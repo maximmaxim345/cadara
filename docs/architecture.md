@@ -2804,8 +2804,8 @@ package and single HTML build all inline that script. CI runs
 `cargo make test-wasm` (`.github/workflows/test.yml`).
 
 The editor Pages workflow passes `--site` to `ci/assemble-web.py` to add
-the website's Impressum link. App settings offers the link when `web.rs`
-finds it. The [website repository](https://github.com/maximmaxim345/hinagata-site)
+the website's Privacy and Impressum links. App settings offers the links
+when `web.rs` finds them. The [website repository](https://github.com/maximmaxim345/hinagata-site)
 assembles assets from `site/` at a selected revision and renders the
 Impressum. Only that repository needs the operator's contact details.
 CADara recovery stays on the original GitHub Pages host so the old editor

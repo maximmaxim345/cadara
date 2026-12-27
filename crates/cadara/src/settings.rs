@@ -45,7 +45,7 @@ pub enum SettingsMessage {
     Open,
     Close,
     #[cfg(target_arch = "wasm32")]
-    Impressum,
+    OpenNotice(&'static str),
     /// Sets the length unit new documents start in.
     NewDocumentsUse(LengthUnit),
     ScrollInput(ScrollInput),
@@ -118,8 +118,8 @@ impl App {
         let stored = match message {
             SettingsMessage::Open => Ok(()),
             #[cfg(target_arch = "wasm32")]
-            SettingsMessage::Impressum => {
-                if let Some(link) = crate::web::impressum() {
+            SettingsMessage::OpenNotice(id) => {
+                if let Some(link) = crate::web::notice_link(id) {
                     link.click();
                 }
                 return;
@@ -305,13 +305,14 @@ impl App {
         let close = send(SettingsMessage::Close);
         let footer = icara::pill_button(common_close(), Some(close.clone()));
         #[cfg(target_arch = "wasm32")]
+        let notice = |id, label| {
+            crate::web::notice_link(id)
+                .map(|_| icara::link_button(label, Some(send(SettingsMessage::OpenNotice(id)))))
+        };
+        #[cfg(target_arch = "wasm32")]
         let footer = row![footer]
-            .push(crate::web::impressum().map(|_| {
-                icara::link_button(
-                    words::settings_impressum(),
-                    Some(send(SettingsMessage::Impressum)),
-                )
-            }))
+            .push(notice("privacy", words::settings_privacy()))
+            .push(notice("impressum", words::settings_impressum()))
             .spacing(12)
             .align_y(iced::Alignment::Center);
         Some(session_boxes::modal(

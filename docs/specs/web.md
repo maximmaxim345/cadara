@@ -206,9 +206,11 @@ the served app.
 - Deploy the editor manually from the tip of `main`. Automatic deployment
   after a successful build of `main` requires the repository variable
   `AUTO_DEPLOY_PAGES` to be set to `true`.
-- The last link in the footer and App settings in the hosted editor open
-  [the Impressum](https://hinagata.app/impressum/). The downloadable web
-  package and desktop app omit the link.
+- The last two links in the footer and in the hosted editor's App settings
+  open [Privacy](https://hinagata.app/privacy/) and
+  [Impressum](https://hinagata.app/impressum/). The English privacy notice
+  links to [Datenschutz](https://hinagata.app/datenschutz/). The downloadable
+  web package and desktop app omit both links.
 - The [website workflow](https://github.com/maximmaxim345/hinagata-site)
   builds a selected revision of this repository. A preview uses fictional
   contact details. A public build reads the website repository's Actions
@@ -269,7 +271,7 @@ the served app.
      with the lamp on its screen, then turns and settles into the same
      pose as at the start. "Open the lamp" opens the example
      project in the app (`docs/specs/projects.md`, Example project). The
-     four footer links appear below the lamp on the same screen. The
+     five footer links appear below the lamp on the same screen. The
      page ends here. "Skip the animation" goes straight to "Open the lamp".
 - The screens of the laptop and the phone are pictures of the app without a
   model. The page draws the lamp into them, so it moves there too.

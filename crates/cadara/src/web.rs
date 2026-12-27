@@ -69,11 +69,11 @@ pub fn ask_before_leaving(ask: bool) {
     }
 }
 
-/// Only the editor assembled with the website has this link.
-pub fn impressum() -> Option<web_sys::HtmlAnchorElement> {
+/// Only the hosted editor has these links.
+pub fn notice_link(id: &str) -> Option<web_sys::HtmlAnchorElement> {
     web_sys::window()?
         .document()?
-        .get_element_by_id("impressum")?
+        .get_element_by_id(id)?
         .dyn_into()
         .ok()
 }
