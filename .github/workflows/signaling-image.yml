@@ -1,0 +1,61 @@
+name: Publish signaling image
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this revision of main to GHCR
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      inputs.publish &&
+      github.repository == 'maximmaxim345/hinagata' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/maximmaxim345/hinagata-signaling
+      # rust:1.100.1-alpine3.25, the multi-platform index
+      RUST_ALPINE_SHA256: 1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check both ways to deploy the image
+        run: python3 deploy/signaling/check.py
+      - name: Set up arm64 emulation and BuildKit
+        run: |
+          docker run --privileged --rm tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+          docker buildx create --use --bootstrap --driver docker-container \
+            --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - name: Sign in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish both platforms under a new tag even on a rerun
+        run: |
+          tag="sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          metadata="$RUNNER_TEMP/image.json"
+          docker buildx build --push --platform linux/amd64,linux/arm64 \
+            --file deploy/signaling/Dockerfile --build-arg RUST_ALPINE_SHA256 \
+            --label "org.opencontainers.image.source=$source" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "index:org.opencontainers.image.source=$source" \
+            --tag "$IMAGE:$tag" --metadata-file "$metadata" .
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")
+          {
+            echo "Published $IMAGE:$tag"
+            echo
+            echo "    export RUST_ALPINE_SHA256=$RUST_ALPINE_SHA256"
+            echo "    export SIGNALING_SHA256=${digest#sha256:}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,4 @@
+services:
+  signaling:
+    build: !reset null
+    image: ghcr.io/maximmaxim345/hinagata-signaling@sha256:${SIGNALING_SHA256:?Pin the signaling image}
