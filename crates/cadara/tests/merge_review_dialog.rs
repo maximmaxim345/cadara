@@ -662,6 +662,38 @@ fn a_switch_of_the_project_closes_the_review_with_a_notice() {
 }
 
 #[test]
+fn a_long_branch_name_leaves_room_for_the_sheet_button() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    let branch = "WorkshopModelWithAnEspeciallyLongBranchName";
+    shell.msg(&format!("branch:rename:Tall={branch}"));
+    shell.msg("history");
+    shell.msg(&format!("branchpick:{branch}"));
+    shell.settle_view();
+    shell.msg("reviewmerge");
+    shell.settle_review();
+    for (width, height, button) in [(390.0, 844.0, "Fewer"), (844.0, 390.0, "Hide")] {
+        shell.resize(width, height);
+        assert!(shell.comes_to_rest());
+        let title = shell
+            .text_bounds(&format!("Merge {branch} into Main"))
+            .expect("the full title");
+        let label = shell.text_bounds(button).expect("the sheet button");
+        let needed = icara::text_width(button, icara::theme::TEXT_SMALL);
+        assert!(
+            label.width + 1.0 >= needed,
+            "{button} needs {needed}: {label:?}"
+        );
+        assert!(title.x + title.width <= label.x, "{title:?} {label:?}");
+        shell.click_text(button);
+        assert!(shell.comes_to_rest());
+        assert!(shell.shows_text("All items"));
+        shell.click_text("All items");
+        assert!(shell.comes_to_rest());
+    }
+}
+
+#[test]
 fn a_phone_opens_the_review_down_to_its_only_item() {
     let _serial = serial();
     let mut shell = both_changed();
