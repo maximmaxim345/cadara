@@ -33,6 +33,8 @@ struct State {
     tab: u32,
     fs: MemoryFs,
     db: Option<IdbDatabase>,
+    /// Settings that couldn't enter the mirror. Treating them as absent would enable defaults.
+    unreadable_connection: Option<PathBuf>,
     /// Message for the file error banner not shown yet.
     failure: Option<String>,
     /// Retried writes all went through since the last poll.
@@ -126,6 +128,7 @@ impl State {
             tab,
             fs: MemoryFs::default(),
             db: None,
+            unreadable_connection: None,
             failure: None,
             recovered: false,
             retry: BTreeSet::new(),
@@ -304,7 +307,7 @@ pub(super) async fn finish(request: &IdbRequest) -> Result<JsValue, JsValue> {
     request.result()
 }
 
-async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs), JsValue> {
+async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<PathBuf>), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     if let Ok(promise) = window.navigator().storage().persist() {
         // Handles a refusal without waiting for the answer.
@@ -365,11 +368,21 @@ async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs), JsValue> {
     let (keys, values) = (store.get_all_keys()?, store.get_all()?);
     let keys: js_sys::Array = finish(&keys).await?.dyn_into()?;
     let values: js_sys::Array = finish(&values).await?.dyn_into()?;
-    let records = keys
-        .iter()
-        .zip(values.iter())
-        .filter_map(|(key, value)| Some((PathBuf::from(key.as_string()?), decode(&value)?)));
-    Ok((db, MemoryFs::from_records(records)))
+    let connection = crate::layout::connection_path(&crate::layout::projects_root());
+    let mut unreadable = None;
+    let records = keys.iter().zip(values.iter()).filter_map(|(key, value)| {
+        let path = PathBuf::from(key.as_string()?);
+        match decode(&value) {
+            Some(node) => Some((path, node)),
+            None => {
+                if path == connection {
+                    unreadable = Some(path);
+                }
+                None
+            }
+        }
+    });
+    Ok((db, MemoryFs::from_records(records), unreadable))
 }
 
 /// Loads the stored files, noting a failure for the banner when browser storage is unavailable.
@@ -377,9 +390,10 @@ async fn load() {
     let tab = STATE.with_borrow(|state| state.tab);
     let opened = open(tab).await;
     in_tab(tab, |state| match opened {
-        Ok((db, fs)) => {
+        Ok((db, fs, unreadable)) => {
             state.db = Some(db);
             state.fs = fs;
+            state.unreadable_connection = unreadable;
         }
         Err(e) => {
             log::error!("opening browser storage failed: {}", describe(&e));
@@ -507,6 +521,7 @@ fn change(apply: impl FnOnce(&mut MemoryFs) -> io::Result<Vec<Change>>) -> io::R
         }
         let changes = apply(&mut state.fs)?;
         let fs = &state.fs;
+        state.unreadable_connection.take_if(|path| fs.exists(path));
         state
             .rewrites
             .retain(|path, _| path.parent().is_none_or(|dir| fs.exists(dir)));
@@ -557,9 +572,19 @@ fn poll_writes() -> Option<Result<(), String>> {
 }
 
 /// # Errors
-/// Returns [`io::ErrorKind::NotFound`] when `path` is no stored file.
+/// Returns an error for unreadable connection settings, or [`io::ErrorKind::NotFound`]
+/// when `path` is no stored file.
 fn read(path: &Path) -> io::Result<Vec<u8>> {
-    STATE.with_borrow(|state| state.fs.read(path))
+    STATE.with_borrow(|state| {
+        // An empty mirror after a failed open must not select the default signaling service.
+        if state.db.is_none() && path.file_name() == Some(crate::layout::CONNECTION.as_ref()) {
+            return Err(io::Error::other("Browser storage is unavailable"));
+        }
+        if state.unreadable_connection.as_deref() == Some(path) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        state.fs.read(path)
+    })
 }
 
 /// Replaces the file in one `IndexedDB` transaction, so it is never torn.

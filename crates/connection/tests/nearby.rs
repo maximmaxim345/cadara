@@ -4,7 +4,9 @@
 mod common;
 
 use common::{name, network, person, Bell};
-use connection::{GuestEvent, HostEvent, Hosting, Nearby, NotJoined, Search, Stored, Visiting};
+use connection::{
+    GuestEvent, HostEvent, Hosting, Nearby, NotJoined, Search, ServiceState, Stored, Visiting,
+};
 use joining::{Host, Refusal, Via, Way};
 use std::time::Instant;
 use uuid::Uuid;
@@ -47,6 +49,15 @@ fn a_guest_finds_the_host_without_a_service() {
         Box::new(|_| Stored::Now(Ok(()))),
     );
     host.listen_nearby(Via(1), nearby.address().clone(), nearby.name());
+    // Discovery can finish before the host has even asked to open its room.
+    bell.wait("the nearby service", || match host.pump(1).as_slice() {
+        [] => None,
+        [HostEvent::Service {
+            via: Via(1),
+            state: ServiceState::Reached,
+        }] => Some(()),
+        _ => panic!("unexpected host event before the guest starts"),
+    });
     let visit = |way| {
         let search = Some(Search::new(&network));
         Visiting::new(network.clone(), None, search, None, way, person("Alex"))

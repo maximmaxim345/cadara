@@ -115,6 +115,13 @@ project's files.
   that starts with wss://." or "Enter an address that starts with turn: or
   turns:." The desktop app also takes `ws://`, a browser doesn't.
 
+On the first start the app uses the settings of the build. If the saved
+settings can't be read or an address in them is invalid, the box says so.
+The app leaves the signaling service and relay empty and local discovery
+off. The saved values stay untouched until the user presses `Save`.
+A guest can still use the host's address for one session, also
+when returning to it.
+
 When no direct connection is possible, the guest sees "This network needs
 a relay to reach the host. Add a relay address in Connection settings.",
 and with a relay set "Can't connect to the host, even through the relay. Check

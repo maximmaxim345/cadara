@@ -306,7 +306,8 @@ impl Sessions {
                 Ok(settings) => (settings, None),
                 Err(e) => {
                     log::error!("reading the connection settings failed: {e}");
-                    (Settings::of_this_build(), Some(e.to_string()))
+                    // The unreadable settings may have turned off both ways to find a session.
+                    (Settings::default(), Some(e.to_string()))
                 }
             };
             settings.local_network &= !stays_here();
@@ -336,6 +337,11 @@ impl Sessions {
     /// Says goodbye to everybody as the window closes, which takes a few seconds at most.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn finish(&mut self) {
+        for host in self.hosts.values_mut() {
+            if host.not_stored().is_some() {
+                host.release();
+            }
+        }
         self.hosts.clear();
         self.guests.clear();
         self.joining = None;
@@ -540,6 +546,15 @@ impl App {
         let refusal = self.project_of(path).and_then(|(p, _)| p.write_refusal());
         if let Some(refusal) = refusal {
             return Err(refusal.to_string());
+        }
+        // Reading the old file again would bring back the code and guests of the ended session.
+        let ended = self
+            .sessions
+            .hosts
+            .get(path)
+            .filter(|host| !host.runs() && !host.is_elsewhere());
+        if let Some(why) = ended.and_then(HostSession::not_stored) {
+            return Err(crate::session_boxes::words::sessions_end_not_stored(why));
         }
         self.person(name.clone())?;
         if self.sessions.hosts_now(path) {
@@ -1168,6 +1183,12 @@ impl App {
                 };
                 if !is_made && !has {
                     let made = self.branch_for(path, who, &person.name)?;
+                    // A slow or failed save must not leave Main open to this editor.
+                    if person.access == Access::Edit {
+                        if let Some(host) = self.sessions.hosts.get_mut(path) {
+                            host.set_access(who, Access::View);
+                        }
+                    }
                     self.sessions.own_branches.push(made);
                     // It tells of an error itself, and tries again.
                     let _ = self.flush_autosave();

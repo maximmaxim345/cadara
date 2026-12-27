@@ -72,6 +72,10 @@ sessions-copy-refused = Your browser blocked copying the code. Type it out or re
 # $why: a sentence with the reason, for example "The disk is full."
 sessions-not-stored = The session could not be saved. CADara is retrying, and the session will continue once saved. { $why }
 
+# Error when the host tries to invite again while the app retries saving End session.
+# $why: a sentence with the reason, for example "The disk is full."
+sessions-end-not-stored = CADara couldn't save the end of the last session. Wait for it to save before inviting anyone again. { $why }
+
 # Hint in the box of the host, in the place of the list of guests while it is empty.
 sessions-nobody = Nobody has joined yet.
 
@@ -468,10 +472,10 @@ sessions-relay-password = Relay password
 # service.
 sessions-find-nearby = Find people on the local network
 
-# Notice at the top of the box: the file with these settings is damaged, so the box shows the ones a
-# new app has.
+# Notice at the top of Connection settings when the saved settings cannot be used. The fields
+# start empty and local discovery is off. Saving replaces the file.
 # $why: a sentence with the reason, for example "The file is damaged."
-sessions-connection-unread = Your saved connection settings could not be read, so the defaults are shown. { $why }
+sessions-connection-unread = Your saved connection settings could not be read. { $why } Save to replace them.
 
 # Button that keeps what the user typed. One word.
 sessions-save = Save

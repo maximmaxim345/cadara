@@ -2413,13 +2413,16 @@ nothing of them reaches the log:
   while in the session, more than one when the install lost its user. The
   entries of all of them are the guest's own. It may be missing as well, and
   one that doesn't read counts as missing.
-- On Unix only the account of the user can read the two (0600). On Windows
-  they have the rights of the projects root, which lies in the user's own
-  folder unless moved.
-- Both are written whole at once, before what they say counts: nobody gets a
-  pass the host could forget. One that doesn't read is reported and kept as
-  it is. The project opens without its session, as `Edit` or as whatever
-  `viewer.state` says.
+- On Unix the app writes `host.state`, `join.state`, `viewer.state` and
+  `.library/connection.json` with mode 0600, including the temporary file
+  used to replace each one. On reading an older file it tries to remove
+  group and other access without adding owner rights. It leaves links and
+  files with several names alone. On Windows the files have the rights of
+  the projects root, which lies in the user's own folder unless moved.
+- The app writes `host.state` and `join.state` whole at once, before what
+  they say counts. Nobody gets a pass the host could forget. One that
+  doesn't read is reported and kept as it is. The project opens without
+  its session, as `Edit` or as whatever `viewer.state` says.
 
 How sessions connect is a setting of the install, in
 `.library/connection.json` of the projects folder:
@@ -2428,10 +2431,13 @@ How sessions connect is a setting of the install, in
 
 - `service` is missing while the user keeps the one of the build, so a later
   build can name another one, and empty when they want none. `relay` is
-  missing without one. The password lies there in plain text, so the file
-  has the same rights as the two above (0600 on Unix).
-- A file that doesn't read counts as none, and is replaced with the next
-  change of a setting.
+  missing without one. The password lies there in plain text.
+- Without a file the app uses the settings of the build. If the file
+  can't be read, contains an unknown field in version 1 or gives an
+  invalid address, the app uses no signaling service
+  or relay from these settings and leaves local discovery off. The next
+  save replaces the file. Clearing a service keeps `service` empty even
+  when the current build has none, so a later build won't turn it back on.
 
 A hostile peer can send entries that wait forever, so both lists are
 bounded, in memory and in the file:
