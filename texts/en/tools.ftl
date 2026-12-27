@@ -725,3 +725,9 @@ tools-face = Face
 # the model. A face is a surface of a solid. There is little room, a long name is cut off.
 # $step: the name of the step that made the face, for example "Extrude 1".
 tools-face-of-step = Face of { $step }
+
+# Button beside the search field in All tools. Lists step by step guides. One short word on phones.
+tools-guides = Guides
+
+# Placeholder in the search field beside Guides in All tools. Keep it short for a narrow phone.
+tools-find = Find a tool or guide

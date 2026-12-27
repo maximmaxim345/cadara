@@ -2335,7 +2335,9 @@ instances.
   control as flat as its label. Spec:
   `docs/specs/lessons.md`.
 - **Goals.** `goals.rs` finds the goals the tool search lists beside the
-  tools and keeps the open one, `goals/card.rs` draws its card in the
+  tools and keeps the open one. The shell lists all guides in empty Search
+  and opens the same list from the gallery, so a workspace need not
+  request it. `goals/card.rs` draws its card in the
   lesson card's corner, and `assets/goals/en.json` holds every text, so a
   new goal is one entry there. The ring is `icara::point_out` again, which
   looks for a tool only in the containers marked `icara::TOOLS` (toolbar,

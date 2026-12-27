@@ -12,7 +12,7 @@ dialogs (`steps.md`), handles (`ux-core.md`).
    gallery. The tool search also finds it by cover, cap, box, enclosure and
    snap fit. It is greyed with "Make a body first" while the part has no
    body. It has no key. A selected flat face that is mostly opening offers it
-   in the suggestion bar, in the place of Shell.
+   first in the suggestion bar and leaves out Shell.
 2. The dialog shows a Rim field, then Thickness, Lip height, Lip thickness and
    Gap in the project's unit. A click picks the rim face or one of its edges,
    the edge first where one is near, since a thin wall is hard to hit. A

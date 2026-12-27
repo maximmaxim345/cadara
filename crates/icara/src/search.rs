@@ -324,6 +324,9 @@ pub fn results_dropdown<'a, Message: Clone + 'a>(
         .into()
 }
 
+/// Container of the highlighted result, for scrolling it into view with [`crate::show_field()`].
+pub const HIGHLIGHTED_RESULT: &str = "highlighted-search-result";
+
 /// Grouped search results without a panel, a group with an empty title shown without one.
 #[must_use]
 pub fn results_list<'a, Message: Clone + 'a>(
@@ -373,7 +376,7 @@ pub fn results_list<'a, Message: Clone + 'a>(
             )
             .spacing(10)
             .align_y(iced::Alignment::Center);
-            list = list.push(
+            let item = container(
                 button(content)
                     .style(move |theme, status| {
                         let mut style = ghost_button_style(theme, status);
@@ -387,6 +390,11 @@ pub fn results_list<'a, Message: Clone + 'a>(
                     .name(name)
                     .on_press_maybe(result.on_press),
             );
+            list = list.push(if highlighted {
+                item.id(HIGHLIGHTED_RESULT)
+            } else {
+                item
+            });
         }
     }
     if !any {

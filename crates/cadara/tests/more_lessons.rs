@@ -232,6 +232,9 @@ impl Player {
     fn hollow(&mut self) {
         let top = self.shell.world_point([0.0, 0.0, 10.0]);
         self.press(top);
+        if self.touch {
+            self.press_named("More");
+        }
         self.press_named("Shell, face open");
         self.value("Thickness", "2");
         self.accept();

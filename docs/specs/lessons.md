@@ -77,7 +77,9 @@ as in the key tag, any closed shape counts as the L.
 | Use the name twice | two sizes read one parameter | sizes of steps, a parameter made from it |
 | Change one number | the parameter the most sizes read got another value | |
 
-The wall plate, which starts with a sketch, an outline and a solid too:
+The wall plate also starts with a sketch, an outline and a solid. On
+Compact and Phone, Hollow it out names `More` before `Shell, face open`
+because the bar shows only three suggestions.
 
 | Step | Done when | Also counts |
 |---|---|---|
