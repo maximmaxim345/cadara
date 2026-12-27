@@ -112,7 +112,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for KeepFocus<
         viewport: &Rectangle,
     ) {
         let press = crate::pointer::Pointer::from_event(event, cursor).is_some_and(|p| {
-            p.phase == crate::pointer::Phase::Press && layout.bounds().contains(p.position)
+            (p.phase == crate::pointer::Phase::Press
+                || (p.kind == crate::pointer::Kind::Touch
+                    && p.phase == crate::pointer::Phase::Release))
+                && layout.bounds().contains(p.position)
         });
         let focused = press && self.focused(tree, layout, renderer);
         self.content.as_widget_mut().update(

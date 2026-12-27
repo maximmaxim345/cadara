@@ -78,6 +78,7 @@ fn a_tap_inside_does_not_count() {
 
 #[test]
 fn a_scroll_that_starts_outside_does_not_count() {
+    assert_eq!(taps(&[finger(press, OUTSIDE), finger(lift, FAR)]), 0);
     let there_and_back = [
         finger(press, OUTSIDE),
         finger(travel, FAR),

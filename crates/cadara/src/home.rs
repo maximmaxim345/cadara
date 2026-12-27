@@ -249,6 +249,8 @@ pub enum HomeMessage {
     CancelDraft,
     /// A press outside the field: keeps what was typed unless it is a name that can't name the item.
     LeaveDraft,
+    /// Which new card the tap left, as the same tap may open the other one.
+    LeaveNewCard(std::mem::Discriminant<Draft>),
     CursorMoved(iced::Point),
     Resized(iced::Size),
     OpenMenu(MenuTarget),
@@ -557,7 +559,9 @@ impl App {
                 }
             }
             HomeMessage::CancelDraft => self.home.draft = None,
-            HomeMessage::LeaveDraft => {
+            HomeMessage::LeaveNewCard(kind)
+                if self.home.draft.as_ref().map(std::mem::discriminant) != Some(kind) => {}
+            HomeMessage::LeaveDraft | HomeMessage::LeaveNewCard(_) => {
                 self.home.leaving = true;
                 // Closing its field moves what is below it from under the pointer, and a new tag
                 // the crosses of the others.
@@ -1501,18 +1505,18 @@ impl App {
             crate::undo::above_each_other(self.export_notice(true, true), self.read_notice(true));
         let notice = crate::undo::above_each_other(self.page_notice(), running);
         let said = self.notice_and_file_error(notice, 0.0)?;
-        let said = crate::document_page::at_bottom(said, self.notice_bottom(page));
+        let said = crate::document_page::at_bottom(said, self.floating_clearance(page).max(16.0));
         Some(self.in_safe_area(self.home_part(Part::View, said)))
     }
 
-    /// How far above the bottom edge the notice of the page lies, above the floating buttons of a small window.
-    fn notice_bottom(&self, page: Page) -> f32 {
+    /// How much room to leave for the floating buttons and search field of a small window.
+    fn floating_clearance(&self, page: Page) -> f32 {
         let row = icara::floating::FLOATING_HEIGHT + 8.0;
         if page.small() {
             let search = page.class == SizeClass::Phone && self.home.search_open;
             workspace_kit::view_frame::FLOAT_MARGIN + if search { 2.0 * row } else { row }
         } else {
-            16.0
+            0.0
         }
     }
 
@@ -1562,6 +1566,7 @@ impl App {
                                 || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
                         ))
                         .id(crate::duplicate::PAGE_SCROLL_ID)
+                        .covered_bottom(self.floating_clearance(page))
                         .height(iced::Length::Fill),
                     ),
                 ),
@@ -1986,7 +1991,7 @@ impl App {
             _ => {
                 let menu = MenuTarget::Collection(c.name.clone());
                 let open =
-                    Message::Home(HomeMessage::Navigate(HomeView::Collection(c.name.clone())));
+                    self.card_action(HomeMessage::Navigate(HomeView::Collection(c.name.clone())));
                 let card = icara::card(
                     described_title(icara::card_title(c.name.clone()), described),
                     body,
@@ -2025,6 +2030,19 @@ impl App {
             .into()
     }
 
+    /// Creating a project or collection opens its page. A tap on another card finishes the
+    /// name instead of opening both pages, whichever card sees the finger lift first.
+    fn card_action(&self, action: HomeMessage) -> Message {
+        match &self.home.draft {
+            Some(draft @ (Draft::NewProject { .. } | Draft::NewCollection(_)))
+                if draft.usable() =>
+            {
+                Message::Home(HomeMessage::LeaveDraft)
+            }
+            _ => Message::Home(action),
+        }
+    }
+
     /// A trailing "+ New" card, or its name field while typing.
     fn new_card(
         &self,
@@ -2034,7 +2052,8 @@ impl App {
         start: HomeMessage,
     ) -> iced::Element<'_, Message> {
         if editing {
-            let name = self.home.draft.as_ref().map_or_default(Draft::text);
+            let draft = self.home.draft.as_ref().expect("editing this card");
+            let name = draft.text();
             return icara::card(
                 icara::commit_outside(
                     icara::name_field(
@@ -2047,7 +2066,7 @@ impl App {
                         .size(icara::theme::TEXT_TITLE),
                         &name,
                     ),
-                    Message::Home(HomeMessage::LeaveDraft),
+                    Message::Home(HomeMessage::LeaveNewCard(std::mem::discriminant(draft))),
                     Message::Home(HomeMessage::DismissMenu),
                 ),
                 draft_hint(),
@@ -2058,7 +2077,7 @@ impl App {
             .into();
         }
         let name = format!("+ {title}");
-        let start = Message::Home(start);
+        let start = self.card_action(start);
         let card = icara::card(
             icara::card_title(name.clone()),
             body,
@@ -2146,7 +2165,7 @@ impl App {
                 body,
                 footer,
                 aside,
-                Some(Message::Home(HomeMessage::OpenProject(p.path.clone()))),
+                Some(self.card_action(HomeMessage::OpenProject(p.path.clone()))),
             )
         };
         let menu = MenuTarget::Project(p.path.clone());
@@ -2156,7 +2175,7 @@ impl App {
         let card = if renaming.is_some() {
             card.into()
         } else {
-            let open = Message::Home(HomeMessage::OpenProject(p.path.clone()));
+            let open = self.card_action(HomeMessage::OpenProject(p.path.clone()));
             card_control(card, p.name.clone(), open, Some(menu))
         };
         iced::widget::mouse_area(card)

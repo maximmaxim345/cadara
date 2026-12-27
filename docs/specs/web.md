@@ -23,9 +23,11 @@ what leaving the page writes in `saved-format.md` section 10.
 - A text field wrapped in `icara::system_keyboard` and focused after a
   finger focuses a hidden `<input>` the browser opens its keyboard for, and
   takes its edits and caret moves.
-- A finger focuses a field on lift, so a drag starting on a field scrolls.
+- A finger focuses a field on lift. A drag starting on a field or beside
+  it scrolls without giving the canvas the focus or reopening the keyboard,
+  even if the finger comes back to the field before it lifts.
 - Browsers open the keyboard only for a focus inside the `touchend`
-  handler, so the page focuses the input there when the finger lifts on
+  handler, so the page focuses the input there when the finger taps
   the field the app last placed it over, or when the tap asked the app to
   focus a field (`icara::system_keyboard::focus`, used for every
   programmatic focus of such a field, such as Rename or a dimension value).

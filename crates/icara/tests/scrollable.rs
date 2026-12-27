@@ -10,6 +10,9 @@ const VIEW: Size = Size::new(200.0, 100.0);
 #[derive(Debug, Clone, PartialEq)]
 enum Message {
     Pressed,
+    Focused,
+    Blurred,
+    Committed,
     Toggled,
     Menu,
     Moved(usize, usize),
@@ -138,6 +141,72 @@ fn row<'a>() -> Element<'a, Message> {
 type Control = fn() -> Element<'static, Message>;
 
 const START: Point = Point::new(12.0, 12.0);
+
+fn editing() -> Page<'static> {
+    let input = iced::widget::text_input("", "12+").on_input(|_| Message::Pressed);
+    let input = icara::select_on_focus(input, Some(Message::Focused), Some(Message::Blurred), None);
+    let field = icara::commit_outside(
+        icara::system_keyboard(input, "12+"),
+        Message::Committed,
+        Message::Pressed,
+    );
+    let mut page = Page::new(icara::scrollable(column![field, space().height(400)]).height(100));
+    page.press(START);
+    page.lift(START);
+    assert_eq!(page.messages, [Message::Focused]);
+    page.messages.clear();
+    page
+}
+
+#[test]
+fn scrolling_beside_or_from_the_field_keeps_typing_and_only_a_tap_outside_commits() {
+    let outside = Point::new(20.0, 80.0);
+    for start in [START, outside] {
+        let mut page = editing();
+        page.press(start);
+        assert!(page.messages.is_empty());
+        page.drag(start - Vector::new(0.0, 15.0));
+        assert_eq!(page.scrolled(), [15.0]);
+        page.drag(start);
+        page.lift(start);
+        assert!(page.messages.is_empty());
+        page.press(outside);
+        let near = outside + Vector::new(2.0, 1.0);
+        page.drag(near);
+        assert!(page.messages.is_empty());
+        page.lift(near);
+        assert_eq!(page.messages, [Message::Committed, Message::Blurred]);
+    }
+}
+
+#[test]
+fn a_press_outside_a_menu_still_reports_the_finger_down() {
+    let mut page = Page::new(icara::press_outside(space().width(20).height(20), |_| {
+        Message::Pressed
+    }));
+    page.press(Point::new(20.0, 80.0));
+    assert_eq!(page.messages, [Message::Pressed]);
+}
+
+#[test]
+fn a_cancelled_touch_keeps_the_field_and_a_mouse_press_still_commits_at_once() {
+    let mut page = editing();
+    let position = Point::new(20.0, 80.0);
+    page.press(position);
+    page.send(
+        Event::Touch(touch::Event::FingerLost {
+            id: FINGER,
+            position,
+        }),
+        position,
+    );
+    assert!(page.messages.is_empty());
+    page.send(
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        position,
+    );
+    assert_eq!(page.messages, [Message::Committed, Message::Blurred]);
+}
 
 #[test]
 fn a_finger_scrolls_from_every_control_and_taps_it() {

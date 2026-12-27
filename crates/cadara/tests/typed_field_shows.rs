@@ -42,6 +42,23 @@ fn type_into_each(shell: &mut ShellHarness, [width, high, low]: [f32; 3]) -> usi
 }
 
 #[test]
+fn the_collection_name_shows_above_the_floating_projects_button() {
+    let mut shell = ShellHarness::new();
+    let [width, high, low] = UPRIGHT;
+    turn(&mut shell, width, high);
+    let card = shell.text_bounds("+ New collection").expect("the card");
+    shell.page_tap(card.center());
+    turn(&mut shell, width, low);
+    shell.page_type("Box");
+    let field = shell.typed_field().expect("typing the collection name");
+    let button = shell.text_bounds("Projects").expect("the switcher");
+    assert!(
+        field.y + field.height <= button.y,
+        "{field:?} and {button:?}"
+    );
+}
+
+#[test]
 fn every_field_of_the_title_block_shows_above_the_keyboard() {
     let _serial = serial();
     for (phone, at_least) in [(UPRIGHT, 5), (SIDEWAYS, 2)] {

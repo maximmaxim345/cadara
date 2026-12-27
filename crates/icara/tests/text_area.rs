@@ -474,8 +474,38 @@ two"
     );
 
     let outside = Point::new(30.0, 290.0);
+    let away = Point::new(30.0, 250.0);
+    for event in [
+        touch::Event::FingerPressed {
+            id: finger,
+            position: outside,
+        },
+        touch::Event::FingerMoved {
+            id: finger,
+            position: away,
+        },
+        touch::Event::FingerLifted {
+            id: finger,
+            position: outside,
+        },
+    ] {
+        field.event_at(&Event::Touch(event), mouse::Cursor::Unavailable);
+    }
+    field.redraw();
+    assert!(
+        *phone.shown.borrow(),
+        "a drag beside the field closed the keyboard"
+    );
     field.event_at(
         &Event::Touch(touch::Event::FingerPressed {
+            id: finger,
+            position: outside,
+        }),
+        mouse::Cursor::Available(outside),
+    );
+    assert!(*phone.shown.borrow(), "the finger has not lifted yet");
+    field.event_at(
+        &Event::Touch(touch::Event::FingerLifted {
             id: finger,
             position: outside,
         }),

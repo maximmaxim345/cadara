@@ -26,6 +26,7 @@ pub fn scrollable<'a, Message: 'a>(
             passed_on: Rc::clone(&passed_on),
         })),
         passed_on,
+        covered_bottom: 0.0,
     }
 }
 
@@ -34,6 +35,7 @@ pub struct Scrollable<'a, Message> {
     inner: iced::widget::Scrollable<'a, Message>,
     /// Whether the last finger event is left to the widgets around, though the list saw it captured.
     passed_on: Rc<Cell<bool>>,
+    covered_bottom: f32,
 }
 
 impl<'a, Message: 'a> Scrollable<'a, Message> {
@@ -55,6 +57,14 @@ impl<'a, Message: 'a> Scrollable<'a, Message> {
         self
     }
 
+    /// Leaves room for controls floating over the bottom of the list when scrolling the
+    /// focused field into view above the keyboard.
+    #[must_use]
+    pub const fn covered_bottom(mut self, height: f32) -> Self {
+        self.covered_bottom = height;
+        self
+    }
+
     #[must_use]
     pub fn direction(mut self, direction: impl Into<Direction>) -> Self {
         self.inner = self.inner.direction(direction);
@@ -73,6 +83,7 @@ impl<'a, Message: 'a> From<Scrollable<'a, Message>> for Element<'a, Message> {
         Self::new(List {
             scrollable: list.inner.into(),
             passed_on: list.passed_on,
+            covered_bottom: list.covered_bottom,
         })
     }
 }
@@ -136,11 +147,11 @@ struct TypedField {
 
 impl TypedField {
     /// How far down the list shows the field with half its height to spare, `None` where it is.
-    fn offset(&self) -> Option<f32> {
+    fn offset(&self, covered_bottom: f32) -> Option<f32> {
         let ((list, scrolled), field) = self.list.zip(self.field)?;
         let spare = field.height / 2.0;
         let top = field.y - spare - list.y;
-        let bottom = field.y + field.height + spare - (list.y + list.height);
+        let bottom = field.y + field.height + spare - (list.y + list.height - covered_bottom);
         if top < scrolled.y {
             Some(top.max(0.0))
         } else {
@@ -209,6 +220,7 @@ impl Operation for ScrollTo {
 struct List<'a, Message> {
     scrollable: Element<'a, Message>,
     passed_on: Rc<Cell<bool>>,
+    covered_bottom: f32,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message> {
@@ -251,7 +263,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message>
         if height < std::mem::replace(shown, height) - 0.5 {
             let mut typed = TypedField::default();
             self.operate(tree, Layout::new(&node), renderer, &mut typed);
-            if let Some(offset) = typed.offset() {
+            if let Some(offset) = typed.offset(self.covered_bottom) {
                 self.operate(tree, Layout::new(&node), renderer, &mut ScrollTo(offset));
             }
         }

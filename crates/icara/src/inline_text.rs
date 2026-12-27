@@ -71,17 +71,18 @@ pub fn inline_text_hint<'a, Message: Clone + 'a>(
         })
 }
 
-/// Wraps an inline editor so a press or finger press outside it sends `on_commit` and Esc sends `on_cancel`.
+/// Wraps an inline editor so a mouse press or tap outside it sends `on_commit` and Esc sends `on_cancel`.
 pub fn commit_outside<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_commit: Message,
     on_cancel: Message,
 ) -> Element<'a, Message> {
-    Element::new(CommitOutside {
+    let editor = Element::new(CommitOutside {
         content: content.into(),
-        on_press_outside: Some(Box::new(move |_| on_commit.clone())),
+        outside: Outside::Mouse(on_commit.clone()),
         on_cancel: Some(on_cancel),
-    })
+    });
+    crate::tap_outside::finger_tap_outside(editor, on_commit)
 }
 
 /// Wraps `content` so Esc, also from a field in it, sends `on_escape`. An app that hears of every
@@ -92,7 +93,7 @@ pub fn on_escape<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     Element::new(CommitOutside {
         content: content.into(),
-        on_press_outside: None,
+        outside: Outside::None,
         on_cancel: Some(on_escape),
     })
 }
@@ -104,14 +105,20 @@ pub fn press_outside<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     Element::new(CommitOutside {
         content: content.into(),
-        on_press_outside: Some(Box::new(on_press)),
+        outside: Outside::Press(Box::new(on_press)),
         on_cancel: None,
     })
 }
 
+enum Outside<'a, Message> {
+    None,
+    Mouse(Message),
+    Press(Box<dyn Fn(Point) -> Message + 'a>),
+}
+
 struct CommitOutside<'a, Message> {
     content: Element<'a, Message>,
-    on_press_outside: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    outside: Outside<'a, Message>,
     on_cancel: Option<Message>,
 }
 
@@ -192,7 +199,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
         ) = (&self.on_cancel, event)
         {
             // The page itself may cancel an editor, on the message sent here.
-            if self.on_press_outside.is_none() {
+            if matches!(self.outside, Outside::None) {
                 crate::focus::take_esc();
             }
             shell.publish(on_cancel.clone());
@@ -201,9 +208,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
         }
         let press = crate::pointer::Pointer::from_event(event, cursor)
             .filter(|p| p.phase == crate::pointer::Phase::Press);
-        if let (Some(press), Some(on_press)) = (press, &self.on_press_outside) {
-            if !cursor.is_over(layout.bounds()) {
-                shell.publish(on_press(press.position));
+        if let Some(press) = press.filter(|_| !cursor.is_over(layout.bounds())) {
+            match &self.outside {
+                Outside::Mouse(message) if press.kind == crate::pointer::Kind::Mouse => {
+                    shell.publish(message.clone());
+                }
+                Outside::Press(on_press) => shell.publish(on_press(press.position)),
+                Outside::None | Outside::Mouse(_) => {}
             }
         }
         self.content.as_widget_mut().update(

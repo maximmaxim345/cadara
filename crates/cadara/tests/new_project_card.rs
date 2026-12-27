@@ -90,6 +90,79 @@ fn esc_drops_the_name_and_a_press_outside_keeps_it() {
 }
 
 #[test]
+fn scrolling_beside_a_new_name_neither_creates_the_project_nor_drops_the_draft() {
+    use iced::touch::{Event, Finger};
+
+    for name in ["Hook", "", "Examples"] {
+        let mut shell = home(PHONE, 0);
+        shell.page_tap(shell.text_bounds(CARD).expect("the card shows").center());
+        shell.page_key("Backspace");
+        shell.page_type(name);
+        let before = shell.typed_field().expect("typing a name");
+        let id = Finger(1);
+        let start = iced::Point::new(200.0, 580.0);
+        let end = iced::Point::new(200.0, 490.0);
+        for event in [
+            Event::FingerPressed {
+                id,
+                position: start,
+            },
+            Event::FingerMoved { id, position: end },
+            Event::FingerLifted { id, position: end },
+        ] {
+            shell.page_event(&iced::Event::Touch(event));
+            shell.settle_page();
+        }
+        let after = shell.typed_field().expect("still typing the name");
+        assert!(after.y < before.y, "the page did not scroll");
+        shell.page_key("z");
+        shell.page_tap(iced::Point::new(6.0, 300.0));
+        assert!(shell.projects_dir().join(format!("{name}z")).is_dir());
+    }
+}
+
+#[test]
+fn tapping_another_card_keeps_the_name_being_typed_once() {
+    const COLLECTION: &str = "+ New collection";
+    for (first, other) in [
+        (COLLECTION, CARD),
+        (CARD, COLLECTION),
+        (COLLECTION, "Examples"),
+        (CARD, "Examples"),
+    ] {
+        let mut shell = home(PHONE, 0);
+        shell.page_tap(shell.text_bounds(first).expect("the first card").center());
+        shell.page_type("Hook");
+        shell.page_tap(shell.text_bounds(other).expect("the other card").center());
+        assert!(
+            shell.shows_text("Hook"),
+            "{first} then {other}: {:?}",
+            shell.texts()
+        );
+        assert!(!shell.projects_dir().join("New project").exists());
+        assert!(shell.typed_field().is_none());
+        assert_eq!(shell.shows_text(EMPTY), first == CARD);
+    }
+}
+
+#[test]
+fn tapping_new_project_drops_a_blank_collection_name_and_starts_typing() {
+    let mut shell = home(PHONE, 0);
+    shell.page_tap(
+        shell
+            .text_bounds("+ New collection")
+            .expect("the card")
+            .center(),
+    );
+    shell.page_tap(shell.text_bounds(CARD).expect("the card").center());
+    assert!(shell.typed_field().is_some());
+    assert!(!shell.projects_dir().join("New project").exists());
+    shell.page_type("Hook");
+    shell.page_key("Enter");
+    assert!(shell.projects_dir().join("Hook").is_dir());
+}
+
+#[test]
 fn the_card_is_the_last_one_after_at_most_five_projects() {
     for size in [DESKTOP, PHONE] {
         let shell = home(size, 3);
