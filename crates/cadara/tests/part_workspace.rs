@@ -1194,7 +1194,7 @@ fn a_flat_face_offers_to_fillet_its_edges_until_they_are_round() {
     let bar = dump_line(&part, "debug dump suggestions:");
     assert!(
         bar.contains(
-            r#"["Extrude", "Sketch on face", "Shell, face open", "Hole", "Delete face", "Measure", "Comment", "Fillet edges", "Offset face", "Move face", "Export DXF"]"#
+            r#"["Sketch on face", "Extrude", "Hole", "Shell, face open", "Delete face", "Measure", "Comment", "Fillet edges", "Offset face", "Move face", "Export DXF"]"#
         ),
         "{bar}"
     );

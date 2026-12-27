@@ -261,7 +261,13 @@
         "hollow": {
           "title": "Hollow it out",
           "mouse": "Click the top of the plate, then [Shell, face open]. That face goes and the others become walls. Type 2 for their thickness, press Enter, then Enter again.",
-          "touch": "Tap the top of the plate, then [Shell, face open]. That face goes and the others become walls. Tap the number beside Thickness, type 2 and tap Done on the keyboard. Then tap [Accept]."
+          "touch": "Tap the top of the plate, then [Shell, face open]. That face goes and the others become walls. Tap the number beside Thickness, type 2 and tap Done on the keyboard. Then tap [Accept].",
+          "when": {
+            "small": {
+              "mouse": "Click the top of the plate, then [More] and [Shell, face open]. That face goes and the others become walls. Type 2 for their thickness, press Enter, then Enter again.",
+              "touch": "Tap the top of the plate, then [More] and [Shell, face open]. That face goes and the others become walls. Tap the number beside Thickness, type 2 and tap Done on the keyboard. Then tap [Accept]."
+            }
+          }
         },
         "drill": {
           "title": "Drill a hole",

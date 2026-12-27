@@ -272,9 +272,10 @@ fn the_more_menu_of_create_lists_its_tools_under_headings() {
         let hidden = tools.iter().filter(|tool| !row.contains(tool));
         let mut above = None;
         for tool in hidden {
-            let below = shell.text_bounds(tool).expect("the menu lists it").y;
+            // The bar underneath the menu can offer the same tool, like Import.
+            let below = shell.top_text_bounds(tool).expect("the menu lists it").y;
             let top = above.get_or_insert_with(|| {
-                let heading = shell.text_bounds(heading);
+                let heading = shell.top_text_bounds(heading);
                 heading
                     .unwrap_or_else(|| panic!("no heading over {tool}"))
                     .y

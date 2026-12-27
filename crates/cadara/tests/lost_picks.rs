@@ -900,3 +900,28 @@ fn a_region_another_person_deletes_under_the_open_dialog_stays_until_it_is_remov
     part.msg("removelost:profiles");
     assert_eq!(regions(&part), 1);
 }
+
+#[test]
+fn the_first_suggestion_repairs_the_failed_step() {
+    let mut part = three_boxes();
+    part.msg("add:fillet");
+    part.msg("value:2");
+    part.click_world(front_edge(BOXES[1]));
+    part.msg("accept");
+    delete_middle(&mut part);
+    part.msg("fit");
+    assert_eq!(built(&part).errors.len(), 1);
+    let last = data(&part).steps().len() - 1;
+    part.msg(&format!("row:{last}"));
+    let bar = part
+        .dump()
+        .into_iter()
+        .find(|line| line.starts_with("debug dump suggestions:"))
+        .unwrap();
+    assert!(bar.contains(r#"["Pick again", "Edit""#), "{bar}");
+    part.msg("suggest:1");
+    part.click_world(front_edge(BOXES[2]));
+    assert_eq!(held(&part), 1);
+    part.msg("accept");
+    assert_eq!(complaints(&part), [""; 0]);
+}
