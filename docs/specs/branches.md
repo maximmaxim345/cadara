@@ -385,7 +385,10 @@ keeps the source frozen while the review is open (section 5).
  │ [   Main   |   Tall   |  *Result*  ]   │
  │ Tall brings 4 changes to Leg and Table.│
  │ Your choices apply to Main when you    │
- │ merge. You can decide later in History.│
+ │ merge. If you leave a conflict         │
+ │ unresolved, the merged design uses the │
+ │ value shown here. You can change it    │
+ │ later in History.                      │
  │ Leg                                    │
  │  Extrude 1 · Depth                     │
  │  Both branches changed this. The       │
@@ -421,8 +424,10 @@ keeps the source frozen while the review is open (section 5).
   model of another state under its name.
 - Under the three buttons one sentence says how much the merge brings:
   "Tall brings 4 changes to Leg and Table." When there are fields to choose,
-  the next line says "Your choices apply to Main when you merge. You can
-  decide later in History." With no items it says "No items to review."
+  the dialog says "Your choices apply to Main when you merge. If you leave
+  a conflict unresolved, the merged design uses the value shown here. You
+  can change it later in History." With no items it says "No items to
+  review."
 - On the desktop a thread works the merge out. On the web the page does it,
   the merge in one frame and the list in the next. Meanwhile the view keeps
   the point it showed, `Merge` is greyed, and after 0.3 s the line above the

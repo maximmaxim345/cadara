@@ -35,9 +35,10 @@ merge-keep = Keep { $value }
 # $branch: the open branch with that setting, for example Main.
 merge-keep-current = Keep the current value on { $branch }
 
-# Hint above competing values in a merge preview. A choice can still be changed.
+# Hint above competing values in a merge preview. Each conflict shows the value the result uses.
+# Leaving it open lets the user choose a different value in History after merging.
 # $target: the branch that will receive the chosen values, for example Main.
-merge-choices = Your choices apply to { $target } when you merge. You can decide later in History.
+merge-choices = Your choices apply to { $target } when you merge. If you leave a conflict unresolved, the merged design uses the value shown here. You can change it later in { history-open }.
 
 # Hint when reviewing outstanding items on one branch. No confirmation follows.
 # $branch: the open branch that will change, for example Main.

@@ -118,7 +118,8 @@ fn a_review_takes_the_place_of_the_timeline_and_writes_nothing() {
         "20 mm",
         "30 mm",
         "Merge (1 open)",
-        "Your choices apply to Main when you merge. You can decide later in History.",
+        "Your choices apply to Main when you merge. If you leave a conflict unresolved, \
+         the merged design uses the value shown here. You can change it later in History.",
     ] {
         assert!(shell.shows_text(text), "{text}");
     }
@@ -235,12 +236,15 @@ fn merge_writes_the_merge_with_the_choices_and_shows_the_open_branch() {
 }
 
 #[test]
-fn a_merge_with_an_open_item_says_how_many_are_left() {
+fn a_merge_with_an_open_item_keeps_the_previewed_value_and_reports_the_count() {
     let _serial = serial();
     let mut shell = both_changed();
     open_review(&mut shell);
+    assert!(has(&review(&shell), "The result uses 20 mm."));
     shell.msg("mergeaccept");
     shell.settle_review();
+    let steps = steps(&shell);
+    assert!(steps.contains("20.0") && !steps.contains("30.0"), "{steps}");
     let told = "Merged Tall into Main. Review 1 item in History. \
                 Undo the merge on the Projects page.";
     assert!(shell.shows_text(told), "{:?}", shell.texts());
