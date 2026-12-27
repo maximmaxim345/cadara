@@ -19,7 +19,7 @@ pub const OPENING: &str = "draft.opening";
 /// Name of the file inside a project folder holding the entries waiting for their history.
 pub const WAITING: &str = "waiting.entries";
 
-/// Name of the file inside a project folder holding what a viewer keeps to themselves.
+/// Name of the file inside a project folder holding a guest's session key, access and user state.
 pub const VIEWER: &str = "viewer.state";
 
 /// Name of the file inside a project folder holding the secrets of the session this device hosts
@@ -38,7 +38,7 @@ pub const CONNECTION: &str = "connection.json";
 #[must_use]
 pub fn is_secret(path: &Path) -> bool {
     let name = path.file_name();
-    [HOST_STATE, JOIN_STATE, CONNECTION]
+    [HOST_STATE, JOIN_STATE, VIEWER, CONNECTION]
         .iter()
         .any(|secret| name == Some(secret.as_ref()))
 }

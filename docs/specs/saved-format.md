@@ -2413,13 +2413,16 @@ nothing of them reaches the log:
   while in the session, more than one when the install lost its user. The
   entries of all of them are the guest's own. It may be missing as well, and
   one that doesn't read counts as missing.
-- On Unix only the account of the user can read the two (0600). On Windows
-  they have the rights of the projects root, which lies in the user's own
-  folder unless moved.
-- Both are written whole at once, before what they say counts: nobody gets a
-  pass the host could forget. One that doesn't read is reported and kept as
-  it is. The project opens without its session, as `Edit` or as whatever
-  `viewer.state` says.
+- On Unix the app writes `host.state`, `join.state`, `viewer.state` and
+  `.library/connection.json` with mode 0600, including the temporary file
+  used to replace each one. On reading an older file it tries to remove
+  group and other access without adding owner rights. It leaves links and
+  files with several names alone. On Windows the files have the rights of
+  the projects root, which lies in the user's own folder unless moved.
+- The app writes `host.state` and `join.state` whole at once, before what
+  they say counts. Nobody gets a pass the host could forget. One that
+  doesn't read is reported and kept as it is. The project opens without
+  its session, as `Edit` or as whatever `viewer.state` says.
 
 How sessions connect is a setting of the install, in
 `.library/connection.json` of the projects folder:
