@@ -65,10 +65,6 @@ crates/cadara/src/gallery.rs
 crates/cadara/src/goals.rs
 crates/cadara/src/harness.rs
 crates/cadara/src/history_mode/branch_rows.rs
-crates/cadara/src/history_mode/review/dialog.rs
-crates/cadara/src/history_mode/review/left.rs
-crates/cadara/src/history_mode/review.rs
-crates/cadara/src/history_mode/review/work.rs
 crates/cadara/src/history_mode.rs
 crates/cadara/src/history_mode/timeline.rs
 crates/cadara/src/home.rs
