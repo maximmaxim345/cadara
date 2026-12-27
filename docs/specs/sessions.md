@@ -220,8 +220,8 @@ word.
   default. Sessions on one local network need no relay. Saved settings count
   at once, also in a session that runs: people who are connected stay on the
   way they came, and who connects from then on uses the new ones. When the
-  saved settings can't be read, the box says so and shows the ones CADara
-  starts with.
+  saved settings can't be read, the box says so. The signaling service
+  and relay stay empty and local discovery stays off (`joining.md` section 3).
 - A relay, when set, passes all of the session's traffic, encrypted. It
   sees network addresses, times and sizes (`joining.md` section 4).
 

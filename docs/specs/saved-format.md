@@ -2431,10 +2431,13 @@ How sessions connect is a setting of the install, in
 
 - `service` is missing while the user keeps the one of the build, so a later
   build can name another one, and empty when they want none. `relay` is
-  missing without one. The password lies there in plain text, so the file
-  has the same rights as the two above (0600 on Unix).
-- A file that doesn't read counts as none, and is replaced with the next
-  change of a setting.
+  missing without one. The password lies there in plain text.
+- Without a file the app uses the settings of the build. If the file
+  can't be read, contains an unknown field in version 1 or gives an
+  invalid address, the app uses no signaling service
+  or relay from these settings and leaves local discovery off. The next
+  save replaces the file. Clearing a service keeps `service` empty even
+  when the current build has none, so a later build won't turn it back on.
 
 A hostile peer can send entries that wait forever, so both lists are
 bounded, in memory and in the file:

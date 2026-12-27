@@ -468,10 +468,10 @@ sessions-relay-password = Relay password
 # service.
 sessions-find-nearby = Find people on the local network
 
-# Notice at the top of the box: the file with these settings is damaged, so the box shows the ones a
-# new app has.
+# Notice at the top of Connection settings when the saved settings cannot be used. The fields
+# start empty and local discovery is off. Saving replaces the file.
 # $why: a sentence with the reason, for example "The file is damaged."
-sessions-connection-unread = Your saved connection settings could not be read, so the defaults are shown. { $why }
+sessions-connection-unread = Your saved connection settings could not be read. { $why } Save to replace them.
 
 # Button that keeps what the user typed. One word.
 sessions-save = Save

@@ -19,19 +19,38 @@ pub struct Settings {
     pub local_network: bool,
 }
 
-/// What the file holds. A build that names another service changes it for all who chose none.
+/// What the file holds. Only a missing service follows the one of the build.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct File {
     version: u32,
     /// Empty when the user wants no service, and missing when they use the one of the build.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     service: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     relay: Option<StoredRelay>,
     local_network: bool,
 }
 
+/// Only a missing field can select the defaults. An explicit JSON `null` is invalid.
+fn present<'de, D, T>(from: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(from).map(Some)
+}
+
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct StoredRelay {
     address: String,
     user: String,
@@ -65,31 +84,47 @@ impl Settings {
         }
     }
 
-    /// Those the user chose on this install, whose projects root is `root`, else those of the
-    /// build. An address this version can't use counts as not chosen.
+    /// Those the user chose on this install, or those of the build when there is no file.
     ///
     /// # Errors
-    /// Returns [`ReadStateError`] when there is a file that does not read.
+    /// Returns [`ReadStateError`] when the file or an address in it doesn't read.
     pub fn stored(root: &Path) -> Result<Self, ReadStateError> {
-        let build = Self::of_this_build();
-        let path = storage::layout::connection_path(root);
-        if !storage::fs::store().exists(&path) {
-            return Ok(build);
+        Self::read(&storage::layout::connection_path(root)).map(|(settings, _)| settings)
+    }
+
+    /// Reads the settings and whether the service follows the one of the build.
+    fn read(path: &Path) -> Result<(Self, bool), ReadStateError> {
+        let store = storage::fs::store();
+        let bytes = match store.read(path) {
+            Ok(bytes) => bytes,
+            // In the browser a directory also reads as NotFound.
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !store.exists(path) => {
+                return Ok((Self::of_this_build(), true));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let file: File = read_state(&bytes, VERSION)?;
+        if file.version != VERSION {
+            return Err(ReadStateError::Damaged);
         }
-        let file: File = read_state(&storage::fs::store().read(&path)?, VERSION)?;
         let service = match file.service.as_deref() {
-            None => build.service,
+            None => Self::of_this_build().service,
             Some("") => None,
-            Some(address) => ServiceAddress::parse(address).ok().or(build.service),
+            Some(address) => {
+                Some(ServiceAddress::parse(address).map_err(|_| ReadStateError::Damaged)?)
+            }
         };
         let relay = file
             .relay
-            .and_then(|relay| Relay::new(&relay.address, &relay.user, &relay.password).ok());
-        Ok(Self {
+            .map(|relay| Relay::new(&relay.address, &relay.user, &relay.password))
+            .transpose()
+            .map_err(|_| ReadStateError::Damaged)?;
+        let settings = Self {
             service,
             relay,
             local_network: file.local_network,
-        })
+        };
+        Ok((settings, file.service.is_none()))
     }
 
     /// Keeps these for the next start.
@@ -97,11 +132,19 @@ impl Settings {
     /// # Errors
     /// Returns the [`io::Error`] of the write.
     pub fn store(&self, root: &Path) -> io::Result<()> {
-        let address = self.service.as_ref().map(ServiceAddress::as_str);
+        let path = storage::layout::connection_path(root);
+        let service = if self.service.is_some() {
+            self.own_service()
+                .map(|address| address.as_str().to_owned())
+        } else {
+            // Even in a build without a service, clearing one must keep it off in later builds.
+            let keeps_default = Self::of_this_build().service.is_none()
+                && matches!(Self::read(&path), Ok((_, true)));
+            (!keeps_default).then(String::new)
+        };
         let file = File {
             version: VERSION,
-            service: (self.service != Self::of_this_build().service)
-                .then(|| address.unwrap_or_default().to_owned()),
+            service,
             relay: self.relay.as_ref().map(|relay| StoredRelay {
                 address: relay.address().to_owned(),
                 user: relay.user().to_owned(),
@@ -111,7 +154,6 @@ impl Settings {
         };
         let store = storage::fs::store();
         store.create_dir_all(&storage::layout::library_dir(root))?;
-        let path = storage::layout::connection_path(root);
         store.write_atomic(&path, &serde_json::to_vec_pretty(&file)?)
     }
 }

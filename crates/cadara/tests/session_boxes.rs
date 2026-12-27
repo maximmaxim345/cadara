@@ -352,6 +352,28 @@ fn settings_that_do_not_read_say_so_until_others_are_saved() {
     assert!(!says(&shell, unread));
 }
 
+#[test]
+fn unreadable_settings_leave_discovery_off_until_the_user_chooses_again() {
+    // Unlike the harness's usual debug sessions this one doesn't force local discovery off.
+    let root = std::env::temp_dir().join(format!("cadara-settings-{}", uuid::Uuid::new_v4()));
+    let file = storage::layout::connection_path(&root);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "damaged").unwrap();
+    let mut shell = ShellHarness::on_projects(&root);
+    shell.resize(1440.0, 900.0);
+    shell.msg("connection");
+    assert!(says(
+        &shell,
+        "Your saved connection settings could not be read"
+    ));
+    assert_eq!(std::fs::read(&file).unwrap(), b"damaged");
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+    let saved = Settings::stored(&root).unwrap();
+    assert!(saved.service.is_none() && saved.relay.is_none());
+    assert!(!saved.local_network);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_project_that_can_not_be_stored_says_so_in_the_join_box() {

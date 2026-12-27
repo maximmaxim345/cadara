@@ -306,7 +306,8 @@ impl Sessions {
                 Ok(settings) => (settings, None),
                 Err(e) => {
                     log::error!("reading the connection settings failed: {e}");
-                    (Settings::of_this_build(), Some(e.to_string()))
+                    // The unreadable settings may have turned off both ways to find a session.
+                    (Settings::default(), Some(e.to_string()))
                 }
             };
             settings.local_network &= !stays_here();
