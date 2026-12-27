@@ -109,3 +109,90 @@ fn enter_in_the_name_of_an_old_row_saves_its_new_name() {
         );
     }
 }
+
+#[test]
+fn tapping_add_saves_the_previous_row_before_opening_the_next() {
+    for mut workspace in new_rows() {
+        workspace.ui_type("wall");
+        workspace.ui_key("Enter");
+        workspace.ui_type("4");
+        let add = workspace.ui_text("+ Parameter").expect("a new row");
+        workspace.ui_tap(add.center());
+        assert_eq!(
+            parameters(&workspace),
+            [("wall".to_owned(), "4".to_owned())]
+        );
+        assert_eq!(workspace.ui_field_texts(), ["Name", "Value"]);
+    }
+}
+
+#[test]
+fn tapping_add_leaves_an_unfinished_parameter_in_place_with_its_error() {
+    for mut workspace in new_rows() {
+        workspace.ui_type("wall");
+        let add = workspace.ui_text("+ Parameter").expect("a new row");
+        workspace.ui_tap(add.center());
+        assert_eq!(workspace.ui_field_texts(), ["wall", "Value"]);
+        assert!(workspace.ui_text(NO_VALUE).is_some());
+        assert!(parameters(&workspace).is_empty());
+    }
+}
+
+#[test]
+fn dragging_on_add_cannot_replace_the_value_being_typed() {
+    for mut workspace in new_rows() {
+        workspace.ui_key("Escape");
+        workspace.msg("addparam:wall=4");
+        workspace.ui_msg("editparamvalue:wall");
+        workspace.ui_type("15");
+        let add = workspace
+            .ui_text("+ Parameter")
+            .expect("a new row")
+            .center();
+        workspace.ui_swipe(
+            add + iced::Vector::new(0.0, 7.0),
+            add - iced::Vector::new(0.0, 8.0),
+        );
+        assert_eq!(workspace.ui_field_texts(), ["wall", "15"]);
+        workspace.ui_key("Enter");
+        assert_eq!(
+            parameters(&workspace),
+            [("wall".to_owned(), "15".to_owned())]
+        );
+    }
+}
+
+#[test]
+fn renaming_another_parameter_from_its_menu_first_finishes_the_value() {
+    for mut workspace in new_rows() {
+        workspace.ui_key("Escape");
+        workspace.msg("addparam:wall=4");
+        workspace.msg("addparam:depth=8");
+        workspace.ui_msg("editparamvalue:wall");
+        workspace.ui_type("15");
+        workspace.ui_msg("parammenu:depth");
+        let rename = workspace.ui_text("Rename").expect("the row menu");
+        workspace.ui_tap(rename.center());
+        assert_eq!(parameters(&workspace)[0], ("wall".into(), "15".into()));
+        assert_eq!(workspace.ui_field_texts(), ["depth", "8"]);
+    }
+}
+
+#[test]
+fn a_refused_value_survives_rename_from_another_parameters_menu() {
+    for mut workspace in new_rows() {
+        workspace.ui_key("Escape");
+        workspace.msg("addparam:wall=4");
+        workspace.msg("addparam:depth=8");
+        workspace.ui_msg("editparamvalue:wall");
+        workspace.ui_type("15+");
+        workspace.ui_msg("parammenu:depth");
+        let rename = workspace.ui_text("Rename").expect("the row menu");
+        workspace.ui_tap(rename.center());
+        assert_eq!(workspace.ui_field_texts(), ["wall", "15+"]);
+        assert!(workspace.ui_text("Rename").is_none());
+        workspace.ui_type("2");
+        workspace.ui_key("Enter");
+        assert_eq!(parameters(&workspace)[0], ("wall".into(), "15+2".into()));
+    }
+}

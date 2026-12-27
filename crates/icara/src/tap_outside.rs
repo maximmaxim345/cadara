@@ -18,30 +18,54 @@ pub fn tap_outside<'a, Message: Clone + 'a>(
     Element::new(TapOutside {
         content: content.into(),
         on_tap,
+        touch_only: false,
+    })
+}
+
+/// The finger half of an inline editor's outside press. The mouse acts on press.
+pub(crate) fn finger_tap_outside<'a, Message: Clone + 'a>(
+    content: Element<'a, Message>,
+    on_tap: Message,
+) -> Element<'a, Message> {
+    Element::new(TapOutside {
+        content,
+        on_tap: Some(on_tap),
+        touch_only: true,
     })
 }
 
 struct TapOutside<'a, Message> {
     content: Element<'a, Message>,
     on_tap: Option<Message>,
+    touch_only: bool,
 }
 
 #[derive(Default)]
-struct State {
-    /// The press outside that may still become a tap.
+pub(crate) struct Tap {
+    /// A finger inside the field or already moving still makes a second press a pinch.
+    down: Vec<iced::touch::Finger>,
+    /// The press that may still become a tap.
     press: Option<(Pointer, Instant)>,
 }
 
-impl State {
-    /// Whether `pointer` ends a tap that began outside.
-    fn taps(&mut self, pointer: Pointer, over: bool) -> bool {
+impl Tap {
+    /// Whether `pointer` ends a tap whose press was on the target.
+    pub(crate) fn taps(&mut self, pointer: Pointer, on_target: bool) -> bool {
+        if let Some(id) = pointer.finger {
+            match pointer.phase {
+                Phase::Press => {
+                    if !self.down.contains(&id) {
+                        self.down.push(id);
+                    }
+                }
+                Phase::Cancel | Phase::Release => self.down.retain(|finger| *finger != id),
+                Phase::Move => {}
+            }
+        }
         match pointer.phase {
             Phase::Press => {
-                // A second finger makes it a pinch.
-                let pinch = self
-                    .press
-                    .is_some_and(|(press, _)| press.finger != pointer.finger);
-                self.press = (!pinch && !over && pointer.is_primary_press())
+                let pinch = self.down.len() > 1;
+                self.press = (!pinch && on_target && pointer.is_primary_press())
                     .then(|| (pointer, Instant::now()));
                 false
             }
@@ -55,7 +79,11 @@ impl State {
             Phase::Release => self
                 .press
                 .take_if(|(press, _)| press.finger == pointer.finger)
-                .is_some_and(|(press, at)| press.kind == Kind::Mouse || at.elapsed() <= TAP_TIME),
+                .is_some_and(|(press, at)| {
+                    press.kind == Kind::Mouse
+                        || (press.position.distance(pointer.position) <= press.kind.slop()
+                            && at.elapsed() <= TAP_TIME)
+                }),
             Phase::Cancel => {
                 self.press = None;
                 false
@@ -66,11 +94,11 @@ impl State {
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TapOutside<'_, Message> {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State>()
+        tree::Tag::of::<Tap>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        tree::State::new(Tap::default())
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -144,14 +172,14 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TapOutside
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let state = tree.state.downcast_mut::<State>();
+        let state = tree.state.downcast_mut::<Tap>();
         match (&self.on_tap, Pointer::from_event(event, cursor)) {
-            (Some(on_tap), Some(pointer)) => {
-                if state.taps(pointer, cursor.is_over(layout.bounds())) {
+            (Some(on_tap), Some(pointer)) if !self.touch_only || pointer.kind == Kind::Touch => {
+                if state.taps(pointer, !cursor.is_over(layout.bounds())) {
                     shell.publish(on_tap.clone());
                 }
             }
-            (None, _) => state.press = None,
+            (None, _) => *state = Tap::default(),
             _ => {}
         }
         self.content.as_widget_mut().update(

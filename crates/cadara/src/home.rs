@@ -97,6 +97,11 @@ pub enum Draft {
 }
 
 impl Draft {
+    /// Creating the named item opens its own page, consuming the tap.
+    fn opens_page(&self) -> bool {
+        matches!(self, Self::NewProject { .. } | Self::NewCollection(_)) && self.usable()
+    }
+
     /// Whether it is a text of the project or collection, not a name.
     pub(crate) const fn is_text(&self) -> bool {
         matches!(self, Self::Description { .. } | Self::Tag { .. })
@@ -153,6 +158,110 @@ pub enum MenuTarget {
     Collection(String),
     /// The kinds `+ New document` creates in this folder.
     NewDocument(project::FolderPath),
+}
+
+/// The actual result of settling a name before another command runs.
+/// Only a successful rename may change the paths carried by that command.
+pub enum Rename {
+    Unchanged,
+    Refused,
+    Project {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    Collection {
+        from: String,
+        to: String,
+    },
+    Folder {
+        from: project::Path,
+        to: project::Path,
+    },
+}
+
+impl Message {
+    /// The project a card command or a control in the Project panel acts on.
+    const fn project_operand(&mut self) -> Option<&mut PathBuf> {
+        use HomeMessage as H;
+        match self {
+            Self::Home(
+                H::OpenProject(path)
+                | H::OpenMenuAt(MenuTarget::Project(path), _)
+                | H::StartRenameProject(path)
+                | H::MoveToCollection(path, _)
+                | H::ForgetRecent(path)
+                | H::AskDeleteProject(path)
+                | H::StartDescription(Described::Project(path))
+                | H::StartTag(path)
+                | H::RemoveTag(path, _),
+            )
+            | Self::ExportProject(path)
+            | Self::SaveACopy(path)
+            | Self::SessionBox(crate::session_boxes::BoxMessage::Invite(path)) => Some(path),
+            _ => None,
+        }
+    }
+}
+
+impl Rename {
+    /// Follows both the item and the destination chosen before the rename.
+    fn follow(self, command: &mut Message) -> bool {
+        use crate::explorer::ExplorerMessage as E;
+        use HomeMessage as H;
+        match self {
+            Self::Refused => return false,
+            Self::Unchanged => {}
+            Self::Project { from, to } => {
+                if let Some(path) = command.project_operand().filter(|path| **path == from) {
+                    *path = to;
+                }
+            }
+            Self::Collection { from, to } => {
+                if let Some(path) = command.project_operand() {
+                    let root = storage::layout::projects_root();
+                    if let Ok(inside) = path.strip_prefix(root.join(&from)) {
+                        *path = root.join(&to).join(inside);
+                    }
+                }
+                if let Message::Home(
+                    H::Navigate(HomeView::Collection(name))
+                    | H::OpenMenuAt(MenuTarget::Collection(name), _)
+                    | H::StartRenameCollection(name)
+                    | H::AskDeleteCollection(name)
+                    | H::MoveToCollection(_, name),
+                ) = command
+                {
+                    if *name == from {
+                        *name = to;
+                    }
+                }
+            }
+            Self::Folder { from, to } => {
+                if let Message::Home(
+                    H::OpenMenuAt(
+                        MenuTarget::Item(Item::Folder(folder))
+                        | MenuTarget::NewDocument(project::FolderPath::Path(folder)),
+                        _,
+                    )
+                    | H::Explorer(
+                        E::OpenFolder(folder)
+                        | E::StartRename(Item::Folder(folder))
+                        | E::AskDelete(Item::Folder(folder))
+                        | E::NewDocument(project::FolderPath::Path(folder), _)
+                        | E::ImportStep(project::FolderPath::Path(folder))
+                        | E::StartNewFolder(project::FolderPath::Path(folder))
+                        | E::MoveTo(_, project::FolderPath::Path(folder)),
+                    ),
+                ) = command
+                {
+                    if let Some(moved) = folder.rebased(&from, &to) {
+                        *folder = moved;
+                    }
+                }
+            }
+        }
+        true
+    }
 }
 
 /// An open context menu.
@@ -237,10 +346,17 @@ pub enum HomeMessage {
     Back,
     Forward,
     Navigate(HomeView),
+    /// A link to the current page follows a rename completed by the same tap.
+    ReopenPage,
     OpenProject(PathBuf),
+    /// A card in the collection the same tap may have renamed.
+    OpenAfterRename {
+        path: PathBuf,
+        collection: String,
+    },
     Filter(String),
     StartNewCollection,
-    StartNewProject(String),
+    StartNewProject,
     /// Creates `New project` in the collection right away.
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     CreateProject(String),
@@ -256,6 +372,10 @@ pub enum HomeMessage {
     OpenMenuAt(MenuTarget, iced::Point),
     HoverMenu(Option<usize>),
     DismissMenu,
+    /// A menu command or drawer button above the field of a name.
+    AfterNaming(Box<Message>),
+    /// A control beside a project heading being renamed by the same tap.
+    ProjectPanel(Box<Message>),
     StartRenameProject(PathBuf),
     MoveToCollection(PathBuf, String),
     ForgetRecent(PathBuf),
@@ -472,14 +592,15 @@ impl App {
 
     /// Keeps what is typed in the field a press beside it left, or closes the field when it
     /// can't be kept.
-    pub(crate) fn settle_draft(&mut self) {
+    pub(crate) fn settle_draft(&mut self) -> Rename {
         if !std::mem::take(&mut self.home.leaving) {
-            return;
+            return Rename::Unchanged;
         }
         if self.home.draft.as_ref().is_some_and(Draft::usable) {
-            self.submit_draft();
+            self.submit_draft()
         } else {
             self.home.draft = None;
+            Rename::Unchanged
         }
     }
 
@@ -511,6 +632,19 @@ impl App {
         };
     }
 
+    /// The editor never sees a tap on a menu command or the floating drawer button.
+    /// Settle its name here, leaving opening and dismissing the menu alone.
+    fn after_naming(&mut self, mut command: Message) -> iced::Task<Message> {
+        self.home.menu = None;
+        let opens_page = self.home.draft.as_ref().is_some_and(Draft::opens_page);
+        self.home.leaving = true;
+        let rename = self.settle_draft();
+        if opens_page || !rename.follow(&mut command) {
+            return iced::Task::none();
+        }
+        self.handle(command)
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(crate) fn update_home(&mut self, message: HomeMessage) -> iced::Task<Message> {
         match message {
@@ -521,7 +655,20 @@ impl App {
             HomeMessage::Back => self.step_history(false),
             HomeMessage::Forward => self.step_history(true),
             HomeMessage::Navigate(view) => self.navigate(view),
+            HomeMessage::ReopenPage => self.show_page(self.home_view.clone()),
             HomeMessage::OpenProject(path) => {
+                self.home.menu = None;
+                self.open_project_file(&path);
+            }
+            HomeMessage::OpenAfterRename { path, collection } => {
+                // A failed rename leaves the original card in the listing.
+                let path = if self.home_listing.project(&path).is_some() {
+                    path
+                } else {
+                    storage::layout::projects_root()
+                        .join(collection)
+                        .join(project_name(&path))
+                };
                 self.home.menu = None;
                 self.open_project_file(&path);
             }
@@ -529,7 +676,12 @@ impl App {
             HomeMessage::StartNewCollection => {
                 return self.start_draft(Draft::NewCollection(String::new()));
             }
-            HomeMessage::StartNewProject(collection) => {
+            HomeMessage::StartNewProject => {
+                // The tap may just have renamed the collection this card belongs to.
+                let collection = match &self.home_view {
+                    HomeView::Collection(name) => name.clone(),
+                    _ => storage::layout::PERSONAL.to_owned(),
+                };
                 return self.start_draft(Draft::NewProject {
                     collection,
                     name: NEW_PROJECT.into(),
@@ -542,6 +694,8 @@ impl App {
                 }
             }
             HomeMessage::SubmitDraft => {
+                // Enter finishes the name independently of any menu opened by a hold.
+                self.home.menu = None;
                 let next = match &self.home.draft {
                     Some(Draft::Tag { project, name }) if !name.trim().is_empty() => {
                         Some(Draft::Tag {
@@ -562,6 +716,14 @@ impl App {
                 // Closing its field moves what is below it from under the pointer, and a new tag
                 // the crosses of the others.
                 if !self.home.draft.as_ref().is_some_and(Draft::is_text) {
+                    if let Some(menu) = self.home.menu.take() {
+                        // A right press opened a menu and left the field together.
+                        // Its target follows the same rename as a command chosen by touch.
+                        return self.after_naming(Message::Home(HomeMessage::OpenMenuAt(
+                            menu.target,
+                            menu.position,
+                        )));
+                    }
                     self.settle_draft();
                 }
             }
@@ -610,6 +772,16 @@ impl App {
                 }
             }
             HomeMessage::DismissMenu => self.home.menu = None,
+            HomeMessage::AfterNaming(command) => return self.after_naming(*command),
+            HomeMessage::ProjectPanel(mut command) => {
+                if let Some(path) = command.project_operand() {
+                    let Some(current) = self.home_view.project_path() else {
+                        return iced::Task::none();
+                    };
+                    current.clone_into(path);
+                }
+                return self.handle(*command);
+            }
             HomeMessage::StartRenameProject(path) => {
                 self.home.menu = None;
                 let name = project_name(&path);
@@ -647,6 +819,13 @@ impl App {
                 if self.refuses_on_page(&path) => {}
             HomeMessage::StartDescription(of) => {
                 self.home.menu = None;
+                // The same tap can finish renaming the collection in the heading.
+                let of = match (&self.home_view, of) {
+                    (HomeView::Collection(name), Described::Collection(_)) => {
+                        Described::Collection(name.clone())
+                    }
+                    (_, of) => of,
+                };
                 let from = self.description_of(&of);
                 let text = icara::Paragraph::new(&from);
                 return self.start_draft(Draft::Description { of, from, text });
@@ -922,9 +1101,9 @@ impl App {
         }
     }
 
-    fn submit_draft(&mut self) {
+    fn submit_draft(&mut self) -> Rename {
         let Some(draft) = self.home.draft.take() else {
-            return;
+            return Rename::Unchanged;
         };
         let root = storage::layout::projects_root();
         match draft {
@@ -941,8 +1120,10 @@ impl App {
                     self.new_project(&collection, name);
                 }
             }
-            Draft::RenameProject { path, name } => self.rename_project(&path, name.trim()),
-            Draft::RenameCollection { from, name } => self.rename_collection(&from, name.trim()),
+            Draft::RenameProject { path, name } => return self.rename_project(&path, name.trim()),
+            Draft::RenameCollection { from, name } => {
+                return self.rename_collection(&from, name.trim())
+            }
             Draft::Description { of, from, text } => {
                 self.describe(&of, &from, &text.text());
             }
@@ -950,8 +1131,9 @@ impl App {
                 self.add_tags(&project, &name);
             }
             Draft::NewFolder { parent, name } => self.create_folder(&parent, name.trim()),
-            Draft::Rename { item, name } => self.rename_item(&item, name.trim()),
+            Draft::Rename { item, name } => return self.rename_item(&item, name.trim()),
         }
+        Rename::Unchanged
     }
 
     /// The description a project or collection shows, empty for none.
@@ -1062,19 +1244,19 @@ impl App {
     }
 
     /// Renames a project folder, moving open tabs and recents along.
-    fn rename_project(&mut self, from: &Path, name: &str) {
+    fn rename_project(&mut self, from: &Path, name: &str) -> Rename {
         if !storage::layout::valid_name(name) {
             self.report_file_error(
                 "Project names can't be empty, start with a dot or contain slashes.".to_string(),
             );
-            return;
+            return Rename::Refused;
         }
         let Some(dir) = from.parent() else {
-            return;
+            return Rename::Refused;
         };
         let to = dir.join(name);
         if to == from {
-            return;
+            return Rename::Unchanged;
         }
         // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
         let case_only =
@@ -1084,10 +1266,10 @@ impl App {
             .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
         if storage::fs::store().exists(&to) && (!case_only || spelled_exactly) {
             self.report_file_error(format!("A project named {name} already exists here."));
-            return;
+            return Rename::Refused;
         }
         if self.flush_autosave().is_err() {
-            return;
+            return Rename::Refused;
         }
         if let Err(e) = storage::fs::store().rename(from, &to) {
             // Another window took the name since.
@@ -1097,10 +1279,14 @@ impl App {
             } else {
                 format!("Renaming the project failed: {e}.")
             });
-            return;
+            return Rename::Refused;
         }
         let _ = library::rename_opened(&storage::layout::projects_root(), from, &to);
         self.follow_project_move(from, &to);
+        Rename::Project {
+            from: from.to_owned(),
+            to,
+        }
     }
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
@@ -1192,16 +1378,23 @@ impl App {
     }
 
     /// Renames a collection folder, moving open tabs, recents and pages of its projects along.
-    fn rename_collection(&mut self, from: &str, name: &str) {
-        if name == from || self.flush_autosave().is_err() {
-            return;
+    fn rename_collection(&mut self, from: &str, name: &str) -> Rename {
+        if name == from {
+            return Rename::Unchanged;
+        }
+        if self.flush_autosave().is_err() {
+            return Rename::Refused;
         }
         let root = storage::layout::projects_root();
         if let Err(e) = library::rename_collection(&root, from, name) {
             self.report_file_error(format!("Renaming the collection failed. {e}"));
-            return;
+            return Rename::Refused;
         }
         self.follow_collection(from, name);
+        Rename::Collection {
+            from: from.to_owned(),
+            to: name.to_owned(),
+        }
     }
 
     /// Moves the open tabs, autosaves and pages of the collection `from` along to `name`.
@@ -1488,6 +1681,14 @@ impl App {
         if let Some(menu) = self.tab_menu() {
             layers = layers.push(menu);
         }
+        if let Some(draft) = &self.home.draft {
+            return icara::two_finger_tap::commit_before_tap(
+                layers,
+                |m| matches!(m, Message::Home(HomeMessage::LeaveDraft)),
+                draft.opens_page(),
+                Some(|m| matches!(m, Message::Home(HomeMessage::OpenMenu(_)))),
+            );
+        }
         icara::two_finger_tap(
             layers,
             self.page_takes_tap()
@@ -1501,18 +1702,18 @@ impl App {
             crate::undo::above_each_other(self.export_notice(true, true), self.read_notice(true));
         let notice = crate::undo::above_each_other(self.page_notice(), running);
         let said = self.notice_and_file_error(notice, 0.0)?;
-        let said = crate::document_page::at_bottom(said, self.notice_bottom(page));
+        let said = crate::document_page::at_bottom(said, self.floating_clearance(page).max(16.0));
         Some(self.in_safe_area(self.home_part(Part::View, said)))
     }
 
-    /// How far above the bottom edge the notice of the page lies, above the floating buttons of a small window.
-    fn notice_bottom(&self, page: Page) -> f32 {
+    /// How much room to leave for the floating buttons and search field of a small window.
+    fn floating_clearance(&self, page: Page) -> f32 {
         let row = icara::floating::FLOATING_HEIGHT + 8.0;
         if page.small() {
             let search = page.class == SizeClass::Phone && self.home.search_open;
             workspace_kit::view_frame::FLOAT_MARGIN + if search { 2.0 * row } else { row }
         } else {
-            16.0
+            0.0
         }
     }
 
@@ -1562,6 +1763,7 @@ impl App {
                                 || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
                         ))
                         .id(crate::duplicate::PAGE_SCROLL_ID)
+                        .covered_bottom(self.floating_clearance(page))
                         .height(iced::Length::Fill),
                     ),
                 ),
@@ -1599,10 +1801,15 @@ impl App {
         let upright_drawer = open && phone && !page.landscape;
         let left = row![]
             .push(side.is_some().then(|| {
+                let toggle = if !open && self.naming() {
+                    Message::Home(HomeMessage::AfterNaming(Box::new(Message::TogglePanels)))
+                } else {
+                    Message::TogglePanels
+                };
                 icara::shield(icara::panel_button(
                     page.panels,
                     icara::PanelButton::Round,
-                    Message::TogglePanels,
+                    toggle,
                 ))
             }))
             .push((!upright_drawer).then(|| icara::shield(self.switcher_button(false))))
@@ -1642,6 +1849,16 @@ impl App {
         }
     }
 
+    fn collection_link(&self, name: &str) -> Message {
+        Message::Home(
+            if matches!(&self.home_view, HomeView::Collection(shown) if shown == name) {
+                HomeMessage::ReopenPage
+            } else {
+                HomeMessage::Navigate(HomeView::Collection(name.to_owned()))
+            },
+        )
+    }
+
     /// Breadcrumb segments of the current page.
     pub(crate) fn breadcrumb(&self) -> Vec<(String, Message)> {
         let nav = |view: HomeView| Message::Home(HomeMessage::Navigate(view));
@@ -1655,7 +1872,8 @@ impl App {
                 .map(|p| p.collection.clone()),
         };
         if let Some(collection) = collection {
-            segments.push((collection.clone(), nav(HomeView::Collection(collection))));
+            let open = self.collection_link(&collection);
+            segments.push((collection, open));
         }
         if let HomeView::Project { path, folder } = &self.home_view {
             segments.push((
@@ -1972,10 +2190,7 @@ impl App {
         match &self.home.draft {
             Some(Draft::RenameCollection { from, name }) if renames && *from == c.name => {
                 icara::card(
-                    described_title(
-                        collection_name_field(name, icara::theme::TEXT_TITLE),
-                        described,
-                    ),
+                    described_title(card_name_field(name, icara::theme::TEXT_TITLE), described),
                     body,
                     iced::widget::space(),
                     icon,
@@ -1985,8 +2200,7 @@ impl App {
             }
             _ => {
                 let menu = MenuTarget::Collection(c.name.clone());
-                let open =
-                    Message::Home(HomeMessage::Navigate(HomeView::Collection(c.name.clone())));
+                let open = self.collection_link(&c.name);
                 let card = icara::card(
                     described_title(icara::card_title(c.name.clone()), described),
                     body,
@@ -2075,8 +2289,7 @@ impl App {
             &self.home.draft,
             Some(Draft::NewProject { collection: into, .. }) if into == collection
         );
-        let start = HomeMessage::StartNewProject(collection.to_string());
-        self.new_card(NEW_PROJECT, body, naming, start)
+        self.new_card(NEW_PROJECT, body, naming, HomeMessage::StartNewProject)
     }
 
     /// One project card: name, description, document count, tags, collection, and the
@@ -2110,19 +2323,21 @@ impl App {
         .spacing(8)
         .align_y(iced::Alignment::End);
         let footer = iced::widget::column![].push(sync).push(place).spacing(4);
+        let open = Message::Home(match &self.home.draft {
+            Some(Draft::RenameCollection { from, name })
+                if *from == p.collection && storage::layout::valid_name(name.trim()) =>
+            {
+                HomeMessage::OpenAfterRename {
+                    path: p.path.clone(),
+                    collection: name.trim().to_owned(),
+                }
+            }
+            _ => HomeMessage::OpenProject(p.path.clone()),
+        });
         let card = if let Some(name) = renaming {
             icara::card(
                 described_title(
-                    icara::name_field(
-                        icara::inline_text(
-                            DRAFT_ID,
-                            name,
-                            draft_input,
-                            Message::Home(HomeMessage::SubmitDraft),
-                        )
-                        .size(icara::theme::TEXT_TITLE),
-                        name,
-                    ),
+                    card_name_field(name, icara::theme::TEXT_TITLE),
                     p.description.clone(),
                 ),
                 body,
@@ -2146,7 +2361,7 @@ impl App {
                 body,
                 footer,
                 aside,
-                Some(Message::Home(HomeMessage::OpenProject(p.path.clone()))),
+                Some(open.clone()),
             )
         };
         let menu = MenuTarget::Project(p.path.clone());
@@ -2156,7 +2371,6 @@ impl App {
         let card = if renaming.is_some() {
             card.into()
         } else {
-            let open = Message::Home(HomeMessage::OpenProject(p.path.clone()));
             card_control(card, p.name.clone(), open, Some(menu))
         };
         iced::widget::mouse_area(card)
@@ -2260,7 +2474,7 @@ impl App {
         if let Some(Draft::RenameCollection { from, name: typed }) = &self.home.draft {
             if from == name {
                 return iced::widget::container(counted(
-                    collection_name_field(typed, icara::theme::TEXT_DISPLAY),
+                    card_name_field(typed, icara::theme::TEXT_DISPLAY),
                     count,
                 ))
                 .width(iced::Length::Fill)
@@ -2389,6 +2603,13 @@ impl App {
         ]
     }
 
+    fn naming(&self) -> bool {
+        self.home
+            .draft
+            .as_ref()
+            .is_some_and(|draft| !draft.is_text())
+    }
+
     /// The context menu of the Projects tab, when open.
     fn home_menu(&self) -> Option<iced::Element<'_, Message>> {
         use crate::explorer::ExplorerMessage as E;
@@ -2450,7 +2671,11 @@ impl App {
                 ]
             }
         };
-        let items = self.greyed_for_a_reader(items);
+        let mut items = self.greyed_for_a_reader(items);
+        if self.naming() {
+            let choose = |command| Message::Home(HomeMessage::AfterNaming(Box::new(command)));
+            items = items.into_iter().map(|item| item.map(&choose)).collect();
+        }
         let height = icara::menu::menu_height(&items);
         let window = self.home.window;
         let position = iced::Point::new(
@@ -2652,8 +2877,8 @@ fn described_title<'a>(
         .into()
 }
 
-/// The inline field renaming a collection, sized `size`.
-fn collection_name_field<'a>(name: &str, size: f32) -> iced::Element<'a, Message> {
+/// The inline field renaming a project or collection, sized `size`.
+pub fn card_name_field<'a>(name: &str, size: f32) -> iced::Element<'a, Message> {
     icara::commit_outside(
         icara::name_field(
             icara::inline_text(

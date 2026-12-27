@@ -1371,6 +1371,13 @@ switcher next to the panel button, on the Projects page too (5.6).
 - While an iced text field has focus, the web build focuses a hidden HTML
   `<input>` placed over the field (transparent, font size 16 px so iOS
   doesn't zoom), so the browser opens its keyboard.
+- Scrolling from the field or beside it keeps the focus, selection and
+  draft. A tap beside it leaves the field on lift. When two fingers
+  overlap, lifting either one cannot finish the edit. A second finger
+  stops a list from scrolling so it cannot jump between fingers, even
+  when the first finger has already moved the list. The next tap can
+  start once all fingers have lifted. A mouse press still leaves the
+  field at once.
 - Each `input` event replaces the iced field's text and caret with the
   hidden input's value and selection. That carries autocorrect, IME
   composition and backspace without translating key events. Enter and Esc
@@ -1387,7 +1394,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - When the keyboard opens, `visualViewport` shrinks, and the shell moves an
   open sheet above the keyboard. A list that gets shorter this way (a
   dialog, a side panel, the drawer) scrolls the field with the caret into
-  view.
+  view. On the Projects page this leaves room for the floating buttons
+  at the bottom, so they don't cover the caret.
 - The bridge works around the framework (iced has no on-screen keyboard
   support on the web), which is fine inside the app. It lives in the
   `cadara` wasm entry, behind one function the text fields call through

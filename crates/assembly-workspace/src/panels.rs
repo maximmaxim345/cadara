@@ -1020,6 +1020,8 @@ impl AssemblyWorkspace {
             }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
+                // A hold opens the other row's menu without finishing the current name.
+                self.commit_rename(cx);
                 let text = match &target {
                     RowTarget::Instance(id) | RowTarget::Copy(id) => {
                         Self::instance_name(&cx.read(), *id)

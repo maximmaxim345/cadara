@@ -101,7 +101,9 @@ impl App {
                         Some(host) => {
                             self.rename_inline_part(&path, host, data, trimmed, Some(data));
                         }
-                        None => self.rename_document(&path, document, trimmed, Some(data)),
+                        None => {
+                            self.rename_document(&path, document, trimmed, Some(data));
+                        }
                     }
                 }
             }

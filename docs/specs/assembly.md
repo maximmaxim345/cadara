@@ -474,6 +474,9 @@ room.", in a browser also "The desktop app shows more." It keeps its
 place, its joints hold as always and an export contains it, so the same
 assembly differs between devices only in what it draws.
 
+Holding another Parts row while typing an instance name opens its menu.
+Choosing `Rename` there finishes the first edit before starting the next.
+
 The menu of a Parts row has `Rename` (this instance, but the part itself where
 a part made in this Assembly is placed once, so the Parts panel and the `Parts`
 of the part's own tab show one name), `Move` (M),

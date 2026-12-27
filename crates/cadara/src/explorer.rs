@@ -1,7 +1,8 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{
-    card_control, Described, Draft, HomeMessage, HomeView, MenuTarget, ACTIONS, DRAFT_ID, LIST,
+    card_control, Described, Draft, HomeMessage, HomeView, MenuTarget, Rename, ACTIONS, DRAFT_ID,
+    LIST,
 };
 use crate::page_undo::place;
 use crate::step_import::Place;
@@ -462,15 +463,15 @@ impl App {
         }
     }
 
-    pub(crate) fn rename_item(&mut self, item: &Item, name: &str) {
+    pub(crate) fn rename_item(&mut self, item: &Item, name: &str) -> Rename {
         let Some(path) = self.page_project().map(Path::to_path_buf) else {
-            return;
+            return Rename::Refused;
         };
         if name.is_empty() {
-            return;
+            return Rename::Refused;
         }
         match item {
-            Item::Document(id) => self.rename_document(&path, *id, name, None),
+            Item::Document(id) => return self.rename_document(&path, *id, name, None),
             Item::Part(data) => {
                 let host = self
                     .project_view_of(&path)
@@ -481,15 +482,24 @@ impl App {
             }
             Item::Folder(folder) => {
                 let target = folder.with_name(name);
+                if *folder == target {
+                    return Rename::Unchanged;
+                }
                 let result = self.edit_project(&path, None, |view, cb| {
                     view.move_folder(cb, folder, target.clone())
                 });
-                match result {
-                    Err(e) => self.report_file_error(format!("Renaming failed. {e}")),
-                    Ok(()) => self.follow_folder_move(&path, folder, &target),
+                if let Err(e) = result {
+                    self.report_file_error(format!("Renaming failed. {e}"));
+                    return Rename::Refused;
                 }
+                self.follow_folder_move(&path, folder, &target);
+                return Rename::Folder {
+                    from: folder.clone(),
+                    to: target,
+                };
             }
         }
+        Rename::Unchanged
     }
 
     /// Renames a document of the open project at `path`, refusing a name
@@ -501,7 +511,7 @@ impl App {
         document: project::DocumentId,
         name: &str,
         scope: Option<project::DataId>,
-    ) {
+    ) -> Rename {
         let result = self.edit_project(path, scope, |view, cb| {
             let doc = view
                 .open_document(document)
@@ -519,7 +529,10 @@ impl App {
         });
         if let Err(e) = result {
             self.report_file_error(format!("Renaming failed. {e}"));
+            return Rename::Refused;
         }
+        // Commands refer to a document by ID, which survives the rename.
+        Rename::Unchanged
     }
 
     /// Renames the inline part `part` of `assembly` into the undo history of `scope`, or the project's own for `None`.
@@ -891,16 +904,9 @@ impl App {
     ) -> iced::Element<'a, Message> {
         match (folder, &self.home.draft) {
             (Some(f), _) => self.page_heading(f.get_name().into_owned(), |heading| heading),
-            (None, Some(Draft::RenameProject { path: p, name })) if p == path => icara::name_field(
-                icara::inline_text(
-                    DRAFT_ID,
-                    name,
-                    |text| Message::Home(HomeMessage::DraftInput(text)),
-                    Message::Home(HomeMessage::SubmitDraft),
-                )
-                .size(icara::theme::TEXT_DISPLAY),
-                name,
-            ),
+            (None, Some(Draft::RenameProject { path: p, name })) if p == path => {
+                crate::home::card_name_field(name, icara::theme::TEXT_DISPLAY)
+            }
             (None, _) => {
                 let path = path.to_path_buf();
                 self.page_heading(name, move |heading| {
@@ -997,12 +1003,20 @@ impl App {
         let count = view.documents().count();
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
         let info = project_info::info(view, project_info::info_id(project));
-        let side = self.project_panel(path, info, count, &root, reads_only.as_ref());
+        let side: iced::Element<'_, Message> = self
+            .project_panel(path, info, count, &root, reads_only.as_ref())
+            .into();
+        let side = if matches!(&self.home.draft, Some(Draft::RenameProject { path: p, .. }) if p == path)
+        {
+            side.map(|command| Message::Home(HomeMessage::ProjectPanel(Box::new(command))))
+        } else {
+            side
+        };
         let filter = crate::home::filter_field("Filter documents", &self.home.filter);
         let (side, filter): (iced::Element<'_, Message>, _) = if small {
             (column![side, filter].spacing(10).into(), None)
         } else {
-            (side.into(), Some(filter))
+            (side, Some(filter))
         };
         let heading = self.project_heading(path, folder, name);
         let actions = self.project_actions(heading, &root, filter, reads_only.as_ref());
