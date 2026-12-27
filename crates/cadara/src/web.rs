@@ -26,7 +26,7 @@ thread_local! {
 const SAFE_AREA_PROBE: &str = "cadara-safe-area";
 /// The attribute of the page's root that `index.html` reads when the app stopped.
 const SAVING_FAILS: &str = "data-saving-fails";
-/// How much shorter the visual viewport is than the window while the on-screen keyboard shows.
+/// Minimum drop in visible height attributed to the keyboard.
 const KEYBOARD: f64 = 120.0;
 
 /// Listens to the browser's resizes and installs the system keyboard.
@@ -276,6 +276,13 @@ pub fn fit_canvas() {
             size(window.inner_height()),
         ),
     };
+    if !window
+        .document()
+        .and_then(|document| document.active_element())
+        .is_some_and(|element| matches!(element.tag_name().as_str(), "INPUT" | "TEXTAREA"))
+    {
+        BEFORE_FOCUS.set(None);
+    }
     // The page takes no finger gestures of its own, so fingers reach the app.
     let _ = canvas.set_attribute(
         "style",
@@ -328,10 +335,43 @@ pub fn safe_area() -> iced::Padding {
     read().unwrap_or(iced::Padding::ZERO)
 }
 
+// Browsers with `resizes-content` shrink the window itself. Remember its size
+// before focus so a keyboard resize can be distinguished from a rotation.
+thread_local! {
+    static BEFORE_FOCUS: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
+}
+
+fn window_size(window: &web_sys::Window) -> Option<(f64, f64)> {
+    Some((
+        window.inner_width().ok()?.as_f64()?,
+        window.inner_height().ok()?.as_f64()?,
+    ))
+}
+
+fn full_height(window: &web_sys::Window) -> Option<f64> {
+    let (width, height) = window_size(window)?;
+    if let Some((before, high)) = BEFORE_FOCUS.get() {
+        if (width - before).abs() < 1.0 {
+            return Some(high.max(height));
+        }
+        BEFORE_FOCUS.set(None);
+    }
+    Some(height)
+}
+
+/// Height used to choose the page layout. The canvas still fits the visible viewport.
+#[allow(clippy::cast_possible_truncation)]
+pub fn layout_height(visible: f32) -> f32 {
+    web_sys::window()
+        .filter(keyboard_visible)
+        .and_then(|window| full_height(&window))
+        .map_or(visible, |height| height as f32)
+}
+
 fn keyboard_visible(window: &web_sys::Window) -> bool {
     window.visual_viewport().is_some_and(|viewport| {
-        let height = window.inner_height().ok().and_then(|h| h.as_f64());
-        height.is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
+        full_height(window)
+            .is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
     })
 }
 
@@ -490,6 +530,14 @@ impl WebKeyboard {
             input.set_attribute(name, value).ok()?;
         }
         document.body()?.append_child(&input).ok()?;
+        listen(&input, "focus", |_| {
+            if let Some(window) = web_sys::window() {
+                // A tap on another field can transfer focus with the keyboard still up.
+                if !keyboard_visible(&window) {
+                    BEFORE_FOCUS.set(window_size(&window));
+                }
+            }
+        });
         let shared = Rc::new(Shared::default());
         {
             let (input_ref, shared) = (input.clone(), shared.clone());

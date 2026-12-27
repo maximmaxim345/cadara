@@ -11,7 +11,10 @@ of its own (`interference.md`), the keyboard bridge is in `ux-core.md` section
 ## Page and canvas
 
 - The canvas covers the visual viewport, so the layout follows the window
-  and the on-screen keyboard (`web.rs`).
+  and the on-screen keyboard (`web.rs`). The page asks the browser to resize
+  the content when the keyboard opens (`interactive-widget=resizes-content`).
+  This lets the canvas use the space a bottom toolbar vacates. Browsers that
+  resize only the visual viewport keep using that smaller area.
 - The page covers the whole screen (`viewport-fit=cover`) and the view runs
   under the notch and the home indicator, while panels, buttons, the view
   cube and framing keep inside the safe area (`web::safe_area`, read from

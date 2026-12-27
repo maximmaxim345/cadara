@@ -197,7 +197,11 @@ impl Sheet {
 
     /// The inputs' height at the short and the full height of the sheet.
     fn heights(&self, page: Page) -> (f32, f32) {
-        let cap = page.window.height.mul_add(FULL_SHEET, -SHEET_FRAME);
+        let cap = page
+            .window
+            .height
+            .mul_add(FULL_SHEET, -SHEET_FRAME)
+            .max(0.0);
         let (content, short) = self.content.unwrap_or((cap, cap));
         let short = short.min(cap);
         (short, content.min(cap).max(short))
@@ -511,13 +515,13 @@ impl App {
     /// The layout of the pages at the window's size.
     pub(crate) fn page(&self) -> Page {
         let window = self.window;
-        let class = SizeClass::of(window);
+        let class = SizeClass::of(iced::Size::new(window.width, self.layout_height));
         let history = self.shown_history();
         let review = history.and_then(crate::history_mode::HistoryMode::review);
         let shown = icara::dialog::key_of(&crate::history_mode::REVIEW_KEY);
         Page {
             class,
-            landscape: window.width > window.height,
+            landscape: window.width > self.layout_height,
             window,
             opened_card: self
                 .lessons
@@ -623,6 +627,16 @@ impl App {
             crate::web::fit_canvas();
             self.safe_area = crate::web::safe_area();
         }
+        #[cfg(target_arch = "wasm32")]
+        let height = crate::web::layout_height(size.height);
+        #[cfg(not(target_arch = "wasm32"))]
+        let height = size.height;
+        self.resize_viewport(size, height);
+    }
+
+    /// The keyboard can leave a portrait window wider than it is tall. Switching to
+    /// a side sheet would drop the focused field and close the keyboard again.
+    pub(crate) fn resize_viewport(&mut self, size: iced::Size, height: f32) {
         let safe = self.safe_area;
         let size = iced::Size::new(
             (size.width - safe.left - safe.right).max(0.0),
@@ -637,10 +651,9 @@ impl App {
             }
         }
         self.window = size;
-        icara::density::set_small_window(
-            size.width > 0.0 && SizeClass::of(size) <= SizeClass::Compact,
-        );
+        self.layout_height = (height - safe.top - safe.bottom).max(0.0);
         let small = self.page().small();
+        icara::density::set_small_window(size.width > 0.0 && small);
         if was_small != Some(small) {
             self.panels_shown = !small;
             for tab in &mut self.tabs {
@@ -655,7 +668,7 @@ impl App {
     #[cfg(debug_driver)]
     pub(crate) fn debug_dump_layout(&self) {
         let window = self.window;
-        let orientation = if window.width > window.height {
+        let orientation = if self.page().landscape {
             "landscape"
         } else {
             "portrait"
@@ -698,7 +711,7 @@ impl App {
         };
         log::error!(
             "debug dump layout: {} {orientation} {}x{} touch density {} panels {panels} dialogs as {dialog} gallery {gallery}",
-            SizeClass::of(window).label(),
+            self.page().class.label(),
             window.width,
             window.height,
             if icara::density::touch() { "on" } else { "off" },
