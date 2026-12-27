@@ -292,6 +292,9 @@ add_release v0.2.0 draft pre 'github-actions[bot]'
 refuse "refuses two draft pre-releases of this workflow for one version" "Several draft pre-releases" publish dist1
 holds "two drafts of this workflow write nothing" test ! -s "$FAKE_GH_LOG"
 
+echo "== ci/release-package.sh native"
+expect "native archives include the desktop helper and notices" "$ci/release-package-test.sh"
+
 echo "== ci/release-package.sh runtime"
 cat > "$scratch/dumpbin" << 'DUMPBIN'
 #!/usr/bin/env bash

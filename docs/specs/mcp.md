@@ -7,6 +7,11 @@ connection gets its own choice of project and access.
 ## Set up a connection
 
 1. Use the desktop app and the `cadara-mcp` helper from the same build.
+   In a desktop download the helper is beside the app executable. Point
+   your client to the installed location. For example, on macOS use
+   `/Applications/cadara.app/Contents/MacOS/cadara-mcp`. On Windows use
+   `cadara-mcp.exe` in the extracted folder and on Linux use `cadara-mcp`
+   in the extracted folder.
    From source, follow the [build instructions](../../README.md) and run
    `cargo build --release -p cadara -p desktop-mcp`. Both executables are in
    `target/release` (with `.exe` on Windows).
