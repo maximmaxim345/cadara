@@ -16,14 +16,14 @@ decorative tab, and the missing collection and folder UI.
 
 ## Navigation model
 
-Hierarchy shown by breadcrumbs: `CADara / Collection / Project / Folder /
-Folder`. Home is `CADara`. Collections hold projects. Projects hold folders and
+Hierarchy shown by breadcrumbs: `Hinagata / Collection / Project / Folder /
+Folder`. Home is `Hinagata`. Collections hold projects. Projects hold folders and
 documents, folders nest. Documents open in tabs.
 
 Header on every Projects page (`collection.png`):
 
 ```
- ‹  ›   CADara / Personal / 6 cylinder inline engine / Parts    [Join with a code] [Import]  ⟲   [🔍 Search          ]
+ ‹  ›   Hinagata / Personal / 6 cylinder inline engine / Parts    [Join with a code] [Import]  ⟲   [🔍 Search          ]
 ```
 
 - `Join with a code` opens the Join box (`sessions.md` section 2) and
@@ -39,12 +39,17 @@ Header on every Projects page (`collection.png`):
 - The search field is 340 px wide. Where the window has no room for about 12
   letters of each name beside it, as on a tablet held upright, it narrows
   down to 200 px first, then `Join with a code` and after it `Import` leave
-  the header, which the first page always shows. The width depends on the
-  window and how deep the page is, not on the names (`App::search_width`).
+  the header. The first page shows what left it under Recent projects. The
+  width depends on the window and how deep the page is, not on the names
+  (`App::search_width`).
 - `‹` `›`: history back and forward within the Projects tab (Alt+Left,
   Alt+Right, mouse buttons 4 and 5). Greyed at the ends.
 - Breadcrumb segments are clickable, the last one is the current page and is
-  plain text. `CADara` uses the logo wordmark (serif CAD + small ara).
+  plain text. `Hinagata` is the wordmark: the mark in its own colors,
+  then the name in serif. The name goes and the mark alone stays where the
+  names of the path need its room even beside the 200 px search field, as
+  on the page of a project on an upright tablet (`App::header_names_app`).
+  On Phone, which has no header, the wordmark heads the home page.
 - `⟲` Recent: dropdown of the 10 most recently opened documents across all
   projects, with thumbnail, name and `in Project` secondary text. A deleted
   document leaves it, and is back in its place when Undo brings it back.
@@ -108,7 +113,7 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
 - Learning Center: one card per guided lesson (`lessons.md` section 5), the
   last section, and the first one while a new user is offered a lesson.
 - Below the sections, a caption in `DIMMED_INK` names the build:
-  `CADara 0.1.0 (b587a80fc, 2026-12-12)`, the version, then the short
+  `Hinagata 0.1.0 (b587a80fc, 2026-12-12)`, the version, then the short
   commit it was built from and that commit's date. `-dirty` follows the
   commit when the sources of the build differed from it, and a build made
   outside a git checkout shows the version alone. The same on desktop and
@@ -151,7 +156,7 @@ their own, like the sample data Fusion 360 ships.
   limited to -60 to 20 degrees and set to -16 degrees.
 - Libraries that got the earlier example, the Part `Mounting plate`, keep
   it.
-- Only the first launch adds it. Deleting or renaming the project or its
+- Only the first launch adds it on its own. Deleting or renaming the project or its
   documents never brings it back, and a projects root holding anything else
   (a folder, its `.library` folder, a file that is not hidden) never gets
   one, nor one that can't be listed. Nothing extra is stored: the
@@ -160,8 +165,15 @@ their own, like the sample data Fusion 360 ships.
 - The same on desktop and on the web (its browser storage counts as the
   projects root).
 
-Left out: more examples, a way to add the example again, and marking it
-as an example in the UI.
+- In the browser the address `?open=lamp`, which the website links to, opens
+  the Assembly `Desk lamp` in a tab. It opens the one the library has, also
+  in a renamed project and with the user's changes, else it adds the example
+  project first, as `Examples (2)` when the name is taken. The query leaves
+  the address right away, so reloading the page doesn't bring back an
+  example deleted since.
+
+Left out: more examples, a way to add the example again from inside the app,
+and marking it as an example in the UI.
 
 ## Collection page
 
@@ -298,9 +310,9 @@ duplicating documents (`duplicate.md` section 6.1), and renaming,
 deleting and moving out inline parts. So is a merge of a branch into the
 open one (`branches.md` section 8), which reads `Undo merge of Tall`.
 Changes inside a document belong to that document's own Undo.
-It reaches back to when CADara was started and only takes back what this
+It reaches back to when Hinagata was started and only takes back what this
 person did, the newest step first. What another person deleted, or what
-was deleted before a restart, comes back with `Branch from here` in
+was deleted before a restart, comes back with `Create branch from here` in
 History (`branches.md` section 4). With view only access it does nothing.
 
 - Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
@@ -332,7 +344,26 @@ History (`branches.md` section 4). With view only access it does nothing.
 
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
-press outside while the name can't name it. The line under the field says
+press outside while the name can't name it. A finger counts only when it
+lifts in a tap. Scrolling keeps the name being typed. A tap outside a
+usable new project or collection name creates and opens the one being
+named, even on another card, the parent link or a heading. Holding a
+card to open a menu keeps the name being typed. Dismissing the menu
+keeps it too. Tapping a command counts as a tap outside the name.
+An unusable name closes and the tapped control acts. A tap that finishes
+a project or collection rename does so before opening another field or
+project. A menu command, including Save a copy, follows the new name.
+Choosing Rename on a folder while naming a new one creates the new
+folder first and then edits the folder the user held. Move follows a
+renamed destination too, including a folder inside it. Enter closes
+a menu opened while renaming. A right press that finishes the rename
+opens its menu at the new name. If the rename fails, the pending menu
+command stops and the menu closes. The Project panel acts on the
+project under its new name after a tap finishes renaming its heading.
+Tapping the button that opens the drawer also finishes the name first.
+The drawer then shows the renamed project or collection. Creating a
+project opens its page instead of the drawer.
+The line under the field says
 "Enter creates it, Esc cancels.", at touch density "Tap outside to create
 it."
 
@@ -351,7 +382,7 @@ it."
   replaced since is read again.
 - A card that can't be written, on a full disk or a browser storage that
   refuses it, shows no error: listings read that project's log each time.
-- A project this build can't open, such as one saved by a newer CADara,
+- A project this build can't open, such as one saved by a newer Hinagata,
   keeps its card saying so: the file names the versions of the build that
   read it, and none is written for a project that can't be opened.
 - A `card.cache` that came with a folder copied in from elsewhere, was
@@ -637,7 +668,7 @@ New debug messages needed: `msg newdoc`, `msg newfolder:<name>`, `msg closetab:<
 
 1. App start, `shot`: the Projects tab is active and shows Recent projects,
    Collections and the Learning Center.
-2. Open a project page, `shot`: a breadcrumb `CADara / <collection> /
+2. Open a project page, `shot`: a breadcrumb `Hinagata / <collection> /
    <project>` is visible, and no `New part` or `New assembly` button exists.
 3. `msg newfolder:Parts`, then move or create a document inside it: the tree
    shows `Parts` with a chevron and the document indented under it.

@@ -474,6 +474,9 @@ room.", in a browser also "The desktop app shows more." It keeps its
 place, its joints hold as always and an export contains it, so the same
 assembly differs between devices only in what it draws.
 
+Holding another Parts row while typing an instance name opens its menu.
+Choosing `Rename` there finishes the first edit before starting the next.
+
 The menu of a Parts row has `Rename` (this instance, but the part itself where
 a part made in this Assembly is placed once, so the Parts panel and the `Parts`
 of the part's own tab show one name), `Move` (M),
@@ -689,7 +692,7 @@ drag, snapping a free drag onto faces.
 ## 8. Dragging documents from Projects onto an assembly
 
 Code: `crates/cadara/src/place_drop.rs`. Fusion drags a design from its Data Panel into the canvas,
-the drop places it there and Move opens. CADara keeps its documents on
+the drop places it there and Move opens. Hinagata keeps its documents on
 the Projects page, so the drag starts there and lands on an Assembly
 through the tab strip, which sits above both pages on Wide and Medium.
 
@@ -760,7 +763,7 @@ Choices made where the request left one open, after Fusion:
   its own.
 - A drop in the view lands under the cursor, a drop on the tab beside the
   parts, since the tab has no point in the scene.
-- The hold switches tabs because CADara has no Data Panel beside the
+- The hold switches tabs because Hinagata has no Data Panel beside the
   view, the tab strip is the way from the Projects page to the document.
 
 ## 9. Joint limits
@@ -999,7 +1002,7 @@ Where the user sets them:
   length stays a length), else the field says "This is not a length.".
   Invalid text is never stored and keeps Accept greyed.
 - Every parameter of the part can be overridden. Fusion and Onshape ask
-  the part to declare which ones are configurable, CADara has no such
+  the part to declare which ones are configurable, Hinagata has no such
   flag yet.
 
 What the user sees:

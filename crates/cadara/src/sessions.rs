@@ -306,7 +306,8 @@ impl Sessions {
                 Ok(settings) => (settings, None),
                 Err(e) => {
                     log::error!("reading the connection settings failed: {e}");
-                    (Settings::of_this_build(), Some(e.to_string()))
+                    // The unreadable settings may have turned off both ways to find a session.
+                    (Settings::default(), Some(e.to_string()))
                 }
             };
             settings.local_network &= !stays_here();
@@ -336,6 +337,11 @@ impl Sessions {
     /// Says goodbye to everybody as the window closes, which takes a few seconds at most.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn finish(&mut self) {
+        for host in self.hosts.values_mut() {
+            if host.not_stored().is_some() {
+                host.release();
+            }
+        }
         self.hosts.clear();
         self.guests.clear();
         self.joining = None;
@@ -478,7 +484,7 @@ impl App {
         }
         stored.map_err(|e| {
             format!(
-                "The connection settings could not be stored. They count until CADara quits. {e}."
+                "The connection settings could not be stored. They count until Hinagata quits. {e}."
             )
         })
     }
@@ -540,6 +546,15 @@ impl App {
         let refusal = self.project_of(path).and_then(|(p, _)| p.write_refusal());
         if let Some(refusal) = refusal {
             return Err(refusal.to_string());
+        }
+        // Reading the old file again would bring back the code and guests of the ended session.
+        let ended = self
+            .sessions
+            .hosts
+            .get(path)
+            .filter(|host| !host.runs() && !host.is_elsewhere());
+        if let Some(why) = ended.and_then(HostSession::not_stored) {
+            return Err(crate::session_boxes::words::sessions_end_not_stored(why));
         }
         self.person(name.clone())?;
         if self.sessions.hosts_now(path) {
@@ -890,7 +905,7 @@ impl App {
 
     fn say_session_taken(&mut self, path: &Path) {
         let name = workspace_kit::ui::library::project_name(path);
-        self.tell(format!("Another CADara window took over the session for {name}. Open Session\u{2026} in the project's menu to move it back."));
+        self.tell(format!("Another Hinagata window took over the session for {name}. Open Session\u{2026} in the project's menu to move it back."));
     }
 
     fn say_file_not_stored(&mut self, error: &std::io::Error) {
@@ -963,7 +978,7 @@ impl App {
             GuestNews::WayNotStored(error) => {
                 let name = workspace_kit::ui::library::project_name(path);
                 self.report_file_error(format!(
-                    "The way back to the session of {name} could not be stored, retrying. Until it is, this project leaves the session when CADara quits. {error}."
+                    "The way back to the session of {name} could not be stored, retrying. Until it is, this project leaves the session when Hinagata quits. {error}."
                 ));
             }
             GuestNews::UnsavedChanged => self.others_drafts.note_news(path),
@@ -1168,6 +1183,12 @@ impl App {
                 };
                 if !is_made && !has {
                     let made = self.branch_for(path, who, &person.name)?;
+                    // A slow or failed save must not leave Main open to this editor.
+                    if person.access == Access::Edit {
+                        if let Some(host) = self.sessions.hosts.get_mut(path) {
+                            host.set_access(who, Access::View);
+                        }
+                    }
                     self.sessions.own_branches.push(made);
                     // It tells of an error itself, and tries again.
                     let _ = self.flush_autosave();
@@ -1362,13 +1383,13 @@ impl App {
 fn unfit(guest: &str, name: &str, why: VersionMismatch) -> String {
     match why {
         VersionMismatch::OursIsOlder => format!(
-            "{guest} can't open {name} yet, since their CADara is newer than yours. Update CADara to let them in."
+            "{guest} can't open {name} yet, since their Hinagata is newer than yours. Update Hinagata to let them in."
         ),
         VersionMismatch::TheirsIsOlder => format!(
-            "{guest} can't open {name} yet, since their CADara is older than yours. They need to update it first."
+            "{guest} can't open {name} yet, since their Hinagata is older than yours. They need to update it first."
         ),
         VersionMismatch::BothDiffer => format!(
-            "{guest} can't open {name} yet, since your versions of CADara differ. Both of you need to update."
+            "{guest} can't open {name} yet, since your versions of Hinagata differ. Both of you need to update."
         ),
     }
 }

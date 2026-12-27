@@ -1,10 +1,15 @@
-//! The example project a fresh library starts with.
+//! The example project a fresh library starts with, and the lamp in it the website links to.
 
 use std::path::{Path, PathBuf};
 use storage::files;
+use uuid::uuid;
 use workspace_kit::ui::library;
 
 pub const PROJECT: &str = "Examples";
+
+/// The Assembly `Desk lamp` of the example project, the same in every library.
+pub const LAMP: project::DocumentId =
+    project::DocumentId::from_uuid(uuid!("c208867a-99d3-4512-a80b-f73580a4ddc7"));
 
 /// The example project's log, an articulated desk lamp modeled and assembled in the app.
 pub const PROJECT_LOG: &[u8] = include_bytes!("../assets/example-project.log");
@@ -45,20 +50,70 @@ pub fn add_to_fresh(
     if holds_content {
         return Ok(None);
     }
-    let project = files::deserialize_project(PROJECT_LOG, reg)?.as_new_project();
-    let collection = storage::layout::collection_dir(root, storage::layout::PERSONAL);
-    storage::fs::store().create_dir_all(&collection)?;
-    let path = collection.join(PROJECT);
-    // Another instance starting on the same root claimed it first.
-    match storage::fs::store().create_dir(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(None),
-        claimed => claimed?,
-    }
-    if let Err(e) = files::write_project(&storage::layout::log_path(&path), &project, reg) {
-        // A folder without a log would list as a collection.
-        let _ = storage::fs::store().remove_dir_all(&path);
-        return Err(e.into());
+    let path = storage::layout::collection_dir(root, storage::layout::PERSONAL).join(PROJECT);
+    match write(&path, reg) {
+        // Another instance starting on the same root claimed it first.
+        Err(AddExampleError::Folder(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Ok(None)
+        }
+        written => written?,
     }
     library::change_state(root, |_| {})?;
     Ok(Some(path))
+}
+
+/// Adds the example project to any projects root, numbered when its name is taken, returning its
+/// folder.
+///
+/// # Errors
+/// Returns [`AddExampleError`] when the project can not be written.
+pub fn add(root: &Path, reg: &project::ModuleRegistry) -> Result<PathBuf, AddExampleError> {
+    let collection = storage::layout::collection_dir(root, storage::layout::PERSONAL);
+    let path = storage::layout::free_project_path(&collection, PROJECT);
+    write(&path, reg)?;
+    Ok(path)
+}
+
+/// The project of `listing` that holds the lamp, the most recently opened one of several.
+#[must_use]
+pub fn lamp_in(listing: &library::Listing) -> Option<&Path> {
+    listing
+        .projects
+        .iter()
+        .find(|project| project.documents.iter().any(|d| d.id == LAMP))
+        .map(|project| project.path.as_path())
+}
+
+/// Writes the example project into the new folder `path`.
+fn write(path: &Path, reg: &project::ModuleRegistry) -> Result<(), AddExampleError> {
+    let project = files::deserialize_project(PROJECT_LOG, reg)?.as_new_project();
+    if let Some(collection) = path.parent() {
+        storage::fs::store().create_dir_all(collection)?;
+    }
+    storage::fs::store().create_dir(path)?;
+    if let Err(e) = files::write_project(&storage::layout::log_path(path), &project, reg) {
+        // A folder without a log would list as a collection.
+        let _ = storage::fs::store().remove_dir_all(path);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+impl crate::App {
+    /// Opens the lamp of the example project, adding the project to a library without it.
+    pub(crate) fn open_lamp(&mut self) {
+        let path = if let Some(path) = lamp_in(&self.home_listing) {
+            path.to_path_buf()
+        } else {
+            match add(&storage::layout::projects_root(), &self.reg) {
+                Ok(path) => {
+                    self.rescan();
+                    path
+                }
+                Err(e) => return self.report_file_error(e.to_string()),
+            }
+        };
+        self.open_tab(&path, LAMP);
+        self.refresh_missing_thumbnails_in(&path);
+    }
 }

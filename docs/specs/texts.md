@@ -3,8 +3,9 @@
 Scope: where the texts the user sees are written, how code asks for one, how
 a translator works on them, and what is never translated.
 
-Status: the mechanism is built. App settings, the boxes about sessions and the
-questions before a project or collection is deleted use it. The files in
+Status: the mechanism is built. App settings, the boxes about sessions, the
+questions before deleting a project or collection, the shared toolbar, the
+History timeline and the branch dialogs use it. The files in
 `texts/not-moved.txt` still hold their texts in code, and move area by area.
 
 ## 1. The catalog
@@ -203,7 +204,7 @@ cargo nextest run -p texts --test notes translations --no-capture
   gets. None of them holds a text of the catalog. A peer says why it refuses with
   a code ("older"), and the app that shows it finds the words.
 - Units and the signs of numbers, file formats and their names, names of threads,
-  materials in files and fonts, "CADara" itself.
+  materials in files and fonts, "Hinagata" itself.
 - Logs, `expect` and `panic!` messages, and the lines of the debug driver.
 
 ## 6. Open question for the owner

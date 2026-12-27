@@ -175,7 +175,7 @@ impl App {
             job.files().being_written()
         } else {
             format!(
-                "{} Closing CADara now stops the export. It writes no file, and a file it would \
+                "{} Closing Hinagata now stops the export. It writes no file, and a file it would \
                  replace stays as it is.",
                 job.files().still_exported()
             )

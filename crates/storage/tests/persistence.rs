@@ -390,7 +390,7 @@ fn an_older_build_refuses_an_extrude_up_to_a_datum_as_not_valid() {
         .expect("serde names where it stopped");
     assert_eq!(
         message,
-        "The file is not a valid CADara project: unknown variant `UpToLaterDatum`, expected one \
+        "The file is not a valid Hinagata project: unknown variant `UpToLaterDatum`, expected one \
          of `Blind`, `Symmetric`, `TwoSides`, `ThroughAll`, `UpToFace`, `UpToNext`, `UpToDatum`, \
          `UpToNextBackward`"
     );
@@ -398,4 +398,64 @@ fn an_older_build_refuses_an_extrude_up_to_a_datum_as_not_valid() {
         .strip_suffix('.')
         .expect("the message ends with a period");
     assert!(column.parse::<u32>().is_ok(), "{error}");
+}
+
+/// A stored file with a bad checksum alongside the log, to tell whether Import read it.
+fn with_damaged_file(name: &str) -> Vec<u8> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file(name, stored).unwrap();
+    zip.write_all(b"damaged file").unwrap();
+    zip.start_file("project.log", stored).unwrap();
+    zip.write_all(b"log").unwrap();
+    let mut archive = zip.finish().unwrap().into_inner();
+    let offset = archive
+        .windows(12)
+        .position(|w| w == b"damaged file")
+        .unwrap();
+    archive[offset] ^= 1;
+    archive
+}
+
+#[test]
+fn import_reads_only_the_log_and_files_named_by_attachment_id() {
+    use storage::files::unarchive_project;
+    for name in ["notes.txt", "attachments/other", "backup/project.log"] {
+        let read = unarchive_project(&with_damaged_file(name)).unwrap();
+        assert_eq!(read.project_file, b"log");
+        assert!(read.attachments.is_empty());
+    }
+    // An unsupported compression method fails on opening the entry, even without reading it.
+    let mut archive = with_damaged_file("notes.txt");
+    let header = archive.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    archive[header + 10..header + 12].copy_from_slice(&u16::MAX.to_le_bytes());
+    assert_eq!(unarchive_project(&archive).unwrap().project_file, b"log");
+    let file = format!("attachments/{}", project::AttachmentId::of(b"damaged file"));
+    assert!(unarchive_project(&with_damaged_file(&file)).is_err());
+}
+
+#[test]
+fn import_checks_the_length_of_each_file_it_reads() {
+    use storage::files::{archive_project, unarchive_project};
+    let id = project::AttachmentId::of(b"blob");
+    let archive = archive_project(b"log", [(id, &b"blob"[..])]).unwrap();
+    assert!(unarchive_project(&archive[..archive.len() / 2]).is_err());
+    // Change only the uncompressed length in the central directory, keeping the CRC intact.
+    let mut headers = archive
+        .windows(4)
+        .enumerate()
+        .filter_map(|(i, w)| (w == b"PK\x01\x02").then_some(i));
+    for size in [3_u32, 4] {
+        let start = headers.next().unwrap() + 24;
+        for wrong in [size - 1, size + 1] {
+            let mut damaged = archive.clone();
+            damaged[start..start + 4].copy_from_slice(&wrong.to_le_bytes());
+            assert!(
+                unarchive_project(&damaged).is_err(),
+                "{size} declared as {wrong}"
+            );
+        }
+    }
 }

@@ -13,6 +13,8 @@ use wasm_bindgen::JsCast;
 
 thread_local! {
     static ARROWS: Cell<bool> = const { Cell::new(false) };
+    /// The page knows that the app draws.
+    static READY: Cell<bool> = const { Cell::new(false) };
     static WAKE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
         const { RefCell::new(None) };
     static HIDE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
@@ -67,6 +69,15 @@ pub fn ask_before_leaving(ask: bool) {
     }
 }
 
+/// Only the editor assembled with the website has this link.
+pub fn impressum() -> Option<web_sys::HtmlAnchorElement> {
+    web_sys::window()?
+        .document()?
+        .get_element_by_id("impressum")?
+        .dyn_into()
+        .ok()
+}
+
 /// Puts `text` on the clipboard, which iced's own can't. Whether the browser did.
 #[allow(clippy::future_not_send)]
 pub async fn copy(text: String) -> bool {
@@ -116,6 +127,27 @@ pub fn answer() {
     }
 }
 
+/// Whether the address asks for the lamp of the example project, with `?open=lamp`. It asks once:
+/// the address loses its query, so a reload doesn't bring a deleted example back.
+pub fn asks_for_lamp() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let location = window.location();
+    let asked = location.search().is_ok_and(|query| {
+        query
+            .trim_start_matches('?')
+            .split('&')
+            .any(|q| q == "open=lamp")
+    });
+    if asked {
+        if let (Ok(history), Ok(path)) = (window.history(), location.pathname()) {
+            let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
+        }
+    }
+    asked
+}
+
 /// Marks the page while saving `fails`, so its notice that the app stopped doesn't call the work saved.
 pub fn tell_saving(fails: bool) {
     let page = web_sys::window()
@@ -124,6 +156,65 @@ pub fn tell_saving(fails: bool) {
     if let Some(page) = page {
         let _ = page.toggle_attribute_with_force(SAVING_FAILS, fails);
     }
+}
+
+/// Tells the app of the frames it draws until [`ready`] told the page of one.
+pub fn first_frame() -> iced::Subscription<Message> {
+    if READY.get() {
+        iced::Subscription::none()
+    } else {
+        iced::window::frames().map(|_| Message::FrameDrawn)
+    }
+}
+
+/// Tells the page once that a frame of the app is on screen, and where the mark in its header
+/// lies, onto which the loading page moves its own.
+pub fn ready() -> iced::Task<Message> {
+    if READY.replace(true) {
+        return iced::Task::none();
+    }
+    iced::advanced::widget::operate(crate::home::FindMark::default())
+        .map(|mark| {
+            let tell = move || {
+                let _ = dispatch_ready(mark);
+            };
+            // What the app drew is on screen by the next frame of the page.
+            let next = Closure::once_into_js(tell);
+            let waits = web_sys::window()
+                .is_some_and(|w| w.request_animation_frame(next.unchecked_ref()).is_ok());
+            if !waits {
+                tell();
+            }
+        })
+        .discard()
+}
+
+/// Dispatches `cadara-ready` on the window. Its `detail` holds the `x`, `y`, `width` and `height`
+/// of `mark` in CSS pixels from the top left of the page, or is null without one.
+fn dispatch_ready(mark: Option<iced::Rectangle>) -> Option<()> {
+    let detail = mark
+        .and_then(on_page)
+        .unwrap_or(wasm_bindgen::JsValue::NULL);
+    let init = web_sys::CustomEventInit::new();
+    init.set_detail(&detail);
+    let event = web_sys::CustomEvent::new_with_event_init_dict("cadara-ready", &init).ok()?;
+    web_sys::window()?.dispatch_event(&event).ok()?;
+    Some(())
+}
+
+/// The rectangle `bounds` of the canvas as an object in the coordinates of the page.
+fn on_page(bounds: iced::Rectangle) -> Option<wasm_bindgen::JsValue> {
+    let canvas = canvas()?.get_bounding_client_rect();
+    let rectangle = js_sys::Object::new();
+    for (name, value) in [
+        ("x", canvas.left() + f64::from(bounds.x)),
+        ("y", canvas.top() + f64::from(bounds.y)),
+        ("width", f64::from(bounds.width)),
+        ("height", f64::from(bounds.height)),
+    ] {
+        js_sys::Reflect::set(&rectangle, &name.into(), &value.into()).ok()?;
+    }
+    Some(rectangle.into())
 }
 
 fn wake() {
@@ -152,10 +243,12 @@ fn listen(
     closure.forget();
 }
 
+/// The canvas of the app, which iced puts straight into the body. The loading page has one of its own
+/// further down.
 fn canvas() -> Option<web_sys::Element> {
     web_sys::window()?
         .document()?
-        .query_selector("canvas")
+        .query_selector("body > canvas")
         .ok()
         .flatten()
 }
@@ -224,10 +317,7 @@ pub fn safe_area() -> iced::Padding {
                 .unwrap_or_default()
         };
         // The on-screen keyboard covers the home indicator, which keeps its inset.
-        let keyboard = window.visual_viewport().is_some_and(|viewport| {
-            let height = window.inner_height().ok().and_then(|h| h.as_f64());
-            height.is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
-        });
+        let keyboard = keyboard_visible(&window);
         Some(iced::Padding {
             top: inset("top"),
             right: inset("right"),
@@ -236,6 +326,13 @@ pub fn safe_area() -> iced::Padding {
         })
     };
     read().unwrap_or(iced::Padding::ZERO)
+}
+
+fn keyboard_visible(window: &web_sys::Window) -> bool {
+    window.visual_viewport().is_some_and(|viewport| {
+        let height = window.inner_height().ok().and_then(|h| h.as_f64());
+        height.is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
+    })
 }
 
 fn utf16_offset(value: &str, byte: usize) -> u32 {
@@ -333,7 +430,15 @@ impl Shared {
             self.wanted.set(false);
             self.prepared.set(false);
             self.field.set(None);
-            self.blur(input);
+            if is_focused(input) {
+                self.blur(input);
+                // A tap outside leaves the next key to the app.
+                if let Some(canvas) =
+                    canvas().and_then(|c| c.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    let _ = canvas.focus();
+                }
+            }
         }
     }
 
@@ -355,9 +460,16 @@ struct WebKeyboard {
 
 impl WebKeyboard {
     fn new() -> Option<Self> {
+        let lines = Self::around("textarea")?;
+        let keyboard = Self::around("input")?;
+        keep_keyboard_focus(
+            &web_sys::window()?.document()?,
+            keyboard.input.clone(),
+            lines.input.clone(),
+        );
         Some(Self {
-            lines: Some(Box::new(Self::around("textarea")?)),
-            ..Self::around("input")?
+            lines: Some(Box::new(lines)),
+            ..keyboard
         })
     }
 
@@ -455,7 +567,10 @@ impl WebKeyboard {
                 let on_field = lifted_at(&event)
                     .zip(shared.field.get())
                     .is_some_and(|(at, field)| reach(field).contains(at));
-                if shared.expected.replace(false) || ((shared.wanted.get() || prepared) && on_field)
+                // A scroll cancels the prepared tap, even if it ends on the focused field.
+                if (shared.expected.replace(false) || (prepared && on_field))
+                    && !(is_focused(&input_ref)
+                        && web_sys::window().is_some_and(|w| keyboard_visible(&w)))
                 {
                     shared.blur(&input_ref);
                     focus(&input_ref);
@@ -468,6 +583,42 @@ impl WebKeyboard {
             lines: None,
         })
     }
+}
+
+/// winit calls `canvas.focus()` on every pointer down, before a finger has had a chance to
+/// scroll. Take the canvas out of the tab order just for the duration of that event. A canvas
+/// without a tabindex can't take focus, but still receives the pointer events.
+fn keep_keyboard_focus(
+    document: &web_sys::Document,
+    input: web_sys::HtmlInputElement,
+    lines: web_sys::HtmlInputElement,
+) {
+    let removed = Rc::new(Cell::new(None));
+    let restore = removed.clone();
+    let before =
+        Closure::<dyn FnMut(web_sys::PointerEvent)>::new(move |event: web_sys::PointerEvent| {
+            if event.pointer_type() != "touch" || !(is_focused(&input) || is_focused(&lines)) {
+                return;
+            }
+            let Some(canvas) = canvas().filter(|c| event.target() == Some(c.clone().into())) else {
+                return;
+            };
+            if let Some(index) = canvas.get_attribute("tabindex") {
+                let _ = canvas.remove_attribute("tabindex");
+                removed.set(Some((canvas, index)));
+            }
+        });
+    let _ = document.add_event_listener_with_callback_and_bool(
+        "pointerdown",
+        before.as_ref().unchecked_ref(),
+        true,
+    );
+    before.forget();
+    listen(document, "pointerdown", move |_| {
+        if let Some((canvas, index)) = restore.take() {
+            let _ = canvas.set_attribute("tabindex", &index);
+        }
+    });
 }
 
 /// Where the finger of a `touchend` lifted, in the canvas's coordinates.
@@ -540,7 +691,7 @@ impl Keyboard for WebKeyboard {
         self.shared.settle_later(&self.input);
         self.place(bounds);
         self.shared.edit.borrow_mut().take();
-        self.shared.prepared.set(false);
+        // A pointer lift can show the field before touchend gets to open the keyboard.
         self.shared.wanted.set(true);
         if !is_focused(&self.input) {
             focus(&self.input);

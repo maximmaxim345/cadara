@@ -883,7 +883,7 @@ name).
 `msg newassembly:<folder>` (the same for a new Assembly), `msg newemptydrawing`
 and `msg newemptydrawing:<folder>` (the same for a new Drawing without a sheet), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
 `+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
-project, a fresh projects folder lists the example project `Examples`), `msg renameproject:<n>` (starts renaming the n-th listed project,
+project, a fresh projects folder lists the example project `Examples`), `msg openlamp` (opens its Desk lamp like the link of the website, adding the project to a library without it), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg projectmenu:<n>` (opens the
 menu of the n-th listed project at the cursor), `msg delproject:<n>` (asks to delete the
 n-th listed project, `msg confirmdelproject` confirms), `msg collectionmenu:<name>` (opens
@@ -1720,8 +1720,9 @@ On desktop `msg historyrevert` invokes Revert for the selected assistant
 batch. Wait for the background check before inspecting the result.
 The keys Left, Right, Home and End step too.
 
-`msg allbranches` presses `All branches` or `One line`, `msg branchmenu`
-opens the branch menu and `msg branchpick:<name>` picks a branch in it.
+History shows a row for each branch. `msg branchmenu` opens the branch menu
+and `msg branchpick:<name>` picks a branch in it. The dump names the branch
+under preview, the open branch and the one the arrows follow.
 `msg branchfromhere`, `msg branchrename:<name>`, `msg switchproject` (the
 previewed branch) and `msg branchdelete:<name>` open their dialogs, `msg
 branchname:<name>` types into the open one's name field, `_` for a space,
@@ -1749,15 +1750,16 @@ its own, the timeline's zoom and offset, what such a `Present` holds beyond
 the newest mark (`debug dump history: present Includes later changes of
 other documents`), and each mark with its kind (`Own`, `Used`,
 `Merge`, `Fork` or `Present`), log position and description (`debug dump history
-mark 2: Own position 2 "Renamed to Bracket"`). With two branches a line
-names the one shown (`debug dump history: branch Tall, the project on Main,
-one line`), and one says when the document doesn't exist at the point. One
+mark 2: Own position 2 "Renamed to Bracket"`). With multiple branches a line
+names the branch in view, the open branch and the path through forks
+(`debug dump history: branch Tall, the project on Main, arrows follow Narrow`).
+Another says when the document doesn't exist at the point. One
 counts the items the open branch has left (`debug dump history: 1 item left to
 review`). The last line counts the models kept for the points visited in all
 projects (`debug dump history: keeps 3 models of points visited, about 120
 kB`). In the present it logs no History lines. While a review is open its lines take their place: the merge
 with the label of `Merge` (`grey` while it takes no press) and the view's
-tag (`debug dump review: merge Tall into Main, action "Merge, 1 left open",
+tag (`debug dump review: merge Tall into Main, action "Merge (1 open)",
 tag "Result preview"`) or the items left (`debug dump review: items left on
 Main, tag "Main"`), what the dialog says below, and each item with its
 document, object and text, a field with its label and its inputs, the chosen

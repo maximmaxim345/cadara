@@ -314,8 +314,8 @@ impl App {
         let gone = |data: &&DataId| view.is_some_and(|view| view.owner_of(**data).is_none());
         let kept = match drafted.iter().filter(gone).count() {
             0 => "",
-            1 => " Your open dialog comes back if they undo that before you close CADara.",
-            _ => " Your open dialogs come back if they undo that before you close CADara.",
+            1 => " Your open dialog comes back if they undo that before you close Hinagata.",
+            _ => " Your open dialogs come back if they undo that before you close Hinagata.",
         };
         self.report_error_on(
             format!("{deleted} by another person.{kept}"),

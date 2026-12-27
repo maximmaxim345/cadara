@@ -28,16 +28,16 @@ a browser the service is always needed. The project still goes directly
 between two devices on one network.
 
 The desktop app looks for others and can be called only while a session of
-it runs or while someone joins. The system may ask whether CADara may use
+it runs or while someone joins. The system may ask whether Hinagata may use
 the local network or accept connections. After a no, the service still
 works.
 
 | When | What it says |
 |---|---|
-| Desktop, no service set | In the Invite, Session and Join boxes: "No signaling service is set, so only people on your local network can connect. Add one in Connection settings to reach others." |
-| Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "No signaling service is set, so sessions can't be found. Add one in Connection settings." |
-| The host's app can't reach the service | In the Session box: "Can't reach the signaling service. Retrying. Until it responds, only people on your local network can join." In a browser, or with the local network turned off: "Can't reach the signaling service. Retrying. Until it responds, nobody can join or reconnect. Check your internet connection or the address in Connection settings." |
-| The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "The signaling service is older than this version of CADara and can't be used until the service is updated." |
+| Desktop, no service set | In the Invite, Session and Join boxes: "Only people on your local network can connect. To reach others, add a signaling service in Connection settings." |
+| Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "To connect, add a signaling service in Connection settings. Use the same address on both devices." |
+| The host's app can't reach the service | In the Session box: "Can't reach the signaling service. Only people on your local network can join while we retry." In a browser, or with the local network turned off: "Can't reach the signaling service. Nobody can join or reconnect while we retry. Check your internet connection and the address in Connection settings." |
+| The host's app and the service are of different versions | In the Session box: "Update Hinagata to reach people over the signaling service.", or "This version of the signaling service is too old. Ask the operator to update it." |
 | The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session. Retrying." |
 | The guest's app can't reach the service | In the Join box, after `Request to join`: "Can't reach the signaling service. Check your internet connection or the address in Connection settings." Over a service of the host: "Can't reach the host's signaling service (wss://meet.example.com). Check your internet connection or ask the host if the address is right." |
 
@@ -73,9 +73,9 @@ works.
 
 | When | The guest sees |
 |---|---|
-| Enter is pressed before the code has 8 signs | "Session codes have 8 letters and numbers, such as 4K7P-WQ2M." |
-| No session has the first group | "No active session matches this code. Check the code and ask the host if the session is open." |
-| The second group is wrong | "This code isn't right. Check it and try again." |
+| Enter is pressed before the code has 8 signs | "Enter all 8 characters, as in 4K7P-WQ2M. You can leave out the dash." |
+| No session has the first group | "No open session matches that code. Check the code and ask the host if the session is still open." |
+| The second group is wrong | "The code doesn't match. Check both groups of four and try again." |
 | The code was replaced or the session ended | "This code is no longer valid. Ask the host for a new one." |
 | Too many people ask at once | "Too many people are trying to join at once. Try again in a moment." |
 
@@ -94,17 +94,28 @@ project's files.
   app was built with, or empty, and emptied it means none. Host and guest need
   the same one for a session. When the host uses their own, the Session box
   names it under the code as `Signaling service`, wss://meet.example.com, with
-  "Guests need this address along with the code." `Copy code` then reads `Copy both`,
+  "Send guests both the code and this address." `Copy code` then reads `Copy both`,
   and the copied text is "4K7P-WQ2M, signaling service
   wss://meet.example.com".
 - A guest pastes that text into `Session code` as it is. The code fills its boxes,
   and the address goes into a field of its own under it, `Host's signaling
-  service`. Without such a text the field shows after a press of `The host uses
-  another signaling service`, for an address the host reads out. The guest's
+  service`. To type the address instead, the guest selects
+  `Enter the host's signaling address`. The guest's
   app looks for the host over that service, and on the local network as always, for this
   session only, also when it comes back to it. The connection settings stay as
-  they are, which the field says: "Used for this session only. Your connection
-  settings stay as they are." Left empty, the guest's own service counts.
+  they are. The hint says "This address applies only to this session. Your
+  saved settings won't change." An empty field uses the guest's own service.
+- Only `wss://signal.hinagata.app` has a notice about Hinagata and Cloudflare.
+  The comparison ignores a URL fragment such as `#example`. A different
+  port, path or query identifies a different address.
+  Connection settings shows it while that address is in the field. Join
+  shows it when it will use that service. An address the guest types or
+  pastes with the code takes precedence over the saved setting. Showing
+  the notice contacts neither service.
+  When connecting, both services see the device's IP address. Cloudflare
+  may log connection details.
+  Hinagata's signaling server sees the first half of the code, keeps no
+  connection history and never receives the project.
 - `Relay address`, `Relay username` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
@@ -115,9 +126,19 @@ project's files.
   that starts with wss://." or "Enter an address that starts with turn: or
   turns:." The desktop app also takes `ws://`, a browser doesn't.
 
-When no direct connection is possible, the guest sees "This network needs
-a relay to reach the host. Add a relay address in Connection settings.",
-and with a relay set "Can't connect to the host, even through the relay. Check
+On first use the hosted editor at `cad.hinagata.app` uses
+`wss://signal.hinagata.app/`, so the code alone is enough. Desktop and
+downloadable builds leave the service empty by default. Clearing the address
+disables the service, including on the next visit. If the saved
+settings can't be read or an address in them is invalid, the box says so.
+The app leaves the signaling service and relay empty and local discovery
+off. The saved values stay untouched until the user presses `Save`.
+A guest can still use the host's address for one session, also
+when returning to it.
+
+If a direct connection fails, the guest sees "Couldn't connect directly to
+the host. Try another network or add a relay in Connection settings."
+With a relay set, the message is "Can't connect to the host, even through the relay. Check
 the relay address in Connection settings." Once the app knows the host's name it
 stands in place of "the host".
 
@@ -127,15 +148,17 @@ stands in place of "the host".
 |---|---|---|
 | The signaling service | the first group of the code, the network address of both, when and how much they exchange | the second group, names, the project, the addresses on the local network |
 | A relay | the network address of both, when and how much they exchange | everything else |
-| Others on the local network | that a CADara session runs on this device, and those who run one too see the first group of a code while someone joins with it, and that somebody comes back to a session | whose, which project, the second group, which session somebody comes back to |
+| Others on the local network | that a Hinagata session runs on this device, and those who run one too see the first group of a code while someone joins with it, and that somebody comes back to a session | whose, which project, the second group, which session somebody comes back to |
 | People in the session | each other's network address, name and drafts | |
 
 - Whoever runs the service, or breaks into it, can stop people from
   joining. To get between two people they have to know the whole code, and
   then the request codes on the two screens differ (`sessions.md`, "Request
   codes"). So comparing them is worth it when a code was passed around.
-- The service keeps nothing on disk and writes no address and no code into
-  its log.
+- In [Hinagata's deployment](../signaling-tunnel.md#what-the-deployment-keeps)
+  the signaling server keeps its working data in memory and discards logs.
+  Cloudflare may keep separate logs. Other operators choose their own
+  logging and retention policies.
 
 ## 5. Coming back
 
@@ -152,7 +175,7 @@ stands in place of "the host".
   first warns that someone with the same user id was in the project before,
   and `Yes, admit Alex` ends the old access (`sessions.md` section 2).
 - One guest is connected once. A second window of the same install takes
-  the connection over. The first one says "Another CADara window took over
+  the connection over. The first one says "Another Hinagata window took over
   the session for Workshop. Open Session… in the project's menu to move it back.",
   and the box there offers `Move session here`. Which window of
   a host hosts is in `sessions.md` section 1.

@@ -84,8 +84,11 @@ fn a_selected_rim_opens_the_dialog_filled_and_makes_a_second_part() {
     let mut part = hollow("8");
     part.click_world(RIM);
     let bar = line(&part, "debug dump suggestions:");
-    assert!(bar.contains("Lid") && !bar.contains("Shell"), "{bar}");
-    part.msg("add:lid");
+    assert!(
+        bar.contains(r#"["Lid", "Sketch on face", "Extrude""#) && !bar.contains("Shell"),
+        "{bar}"
+    );
+    part.msg("suggest:1");
     assert_eq!(draft(&part).rim.unwrap().name.kind, SubshapeKind::Face);
     part.msg("accept");
     let made = volumes(&part);

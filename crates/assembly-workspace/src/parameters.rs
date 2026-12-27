@@ -84,7 +84,8 @@ impl AssemblyWorkspace {
                 self.params.menu = None;
                 self.params.edit = Some(ParamEdit::default());
                 cx.shared.look_ups.open(LookUp::Parameters);
-                return icara::system_keyboard::focus(NAME_FIELD);
+                return icara::system_keyboard::focus(NAME_FIELD)
+                    .chain(icara::scrollable::show_focused());
             }
             ParamMessage::Edit(name) => return self.edit_parameter(cx, &name, NAME_FIELD),
             ParamMessage::EditValue(name) => {
@@ -183,6 +184,12 @@ impl AssemblyWorkspace {
         field: &'static str,
     ) -> iced::Task<Message> {
         self.params.menu = None;
+        // A menu opened by a hold sits above the editor and takes its outside tap.
+        // Never replace a row whose value still needs fixing.
+        self.commit_parameter(cx);
+        if self.params.edit.is_some() {
+            return iced::Task::none();
+        }
         let Some(parameter) = Self::assembly(&cx.read())
             .parameters()
             .iter()
@@ -665,6 +672,7 @@ impl AssemblyWorkspace {
             note: edit.and_then(|edit| Self::edit_note(cx, edit)),
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
+            is_commit: |m| matches!(m, Message::Params(ParamMessage::Commit)),
             on_menu: Message::ParamMenu,
             toggle: Message::FoldLookUp(LookUp::Parameters),
             escape: Message::Escape,

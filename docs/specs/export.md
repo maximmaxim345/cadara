@@ -141,12 +141,12 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   still take presses, and beside a floating dialog so does Stop of the
   notice.
 - Closing the window or quitting while an export runs asks first: "Lamp.stl
-  is still being exported. Closing CADara now stops the export. It writes
+  is still being exported. Closing Hinagata now stops the export. It writes
   no file, and a file it would replace stays as it is." `Keep open` and Esc
   go back, `Close now` and Enter close, and so does closing the window a
   second time. Once the files take their places, which only takes long for
   a file written in place on a slow disk (below), it says "Lamp.stl is
-  being written right now. Closing CADara before it is done can leave it
+  being written right now. Closing Hinagata before it is done can leave it
   incomplete." The page behind the question takes no key and no press. The
   question goes away when the export ends. A logout or shutdown on macOS
   ends the app without asking. What the browser does is in `web.md`.

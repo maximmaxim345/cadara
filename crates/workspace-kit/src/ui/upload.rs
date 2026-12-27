@@ -50,12 +50,22 @@ async fn try_pick(
     let Some(file) = input.files().and_then(|files| files.get(0)) else {
         return Ok(None);
     };
-    if file.size() > most as f64 {
+    // A wasm32 Vec cannot hold more than isize::MAX bytes, even if the browser can.
+    let size = file.size();
+    if size > most.min(isize::MAX as u64) as f64 {
         return Ok(Some((file.name(), None)));
     }
     let buffer = wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await?;
-    Ok(Some((
-        file.name(),
-        Some(js_sys::Uint8Array::new(&buffer).to_vec()),
-    )))
+    let source = js_sys::Uint8Array::new(&buffer);
+    if f64::from(source.length()) != size {
+        return Err("the file size changed while reading".into());
+    }
+    let mut bytes = Vec::new();
+    let len = source.length() as usize;
+    bytes
+        .try_reserve_exact(len)
+        .map_err(|_| "not enough memory to read the file")?;
+    bytes.resize(len, 0);
+    source.copy_to(&mut bytes);
+    Ok(Some((file.name(), Some(bytes))))
 }

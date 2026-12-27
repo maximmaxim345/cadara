@@ -412,3 +412,37 @@ fn a_view_saved_or_updated_before_accept_keeps_the_cut_the_open_section_panel_sh
         );
     }
 }
+
+#[test]
+fn holding_another_view_keeps_the_name_when_the_menu_is_dismissed() {
+    use iced::touch::{Event, Finger};
+
+    for kind in ["newdoc", "newassembly"] {
+        let mut shell = ShellHarness::new();
+        shell.resize(390.0, 844.0);
+        shell.msg("newproject:Personal");
+        shell.msg(kind);
+        settle(&mut shell);
+        shell.workspace_msg("saveview");
+        shell.page_key("Enter");
+        shell.workspace_msg("saveview");
+        shell.page_type("Survive");
+        assert_eq!(renaming(&shell).as_deref(), Some("Survive"));
+        let position = shell
+            .text_bounds("View 1")
+            .expect("the other view")
+            .center();
+        let id = Finger(1);
+        shell.page_event(&iced::Event::Touch(Event::FingerPressed { id, position }));
+        std::thread::sleep(icara::pointer::LONG_PRESS);
+        shell.page_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        )));
+        shell.page_event(&iced::Event::Touch(Event::FingerLifted { id, position }));
+        shell.settle_page();
+        assert!(shell.shows_text("Rename"), "{kind}: {:?}", shell.texts());
+        shell.page_tap(iced::Point::new(98.0, 713.0));
+        assert!(!shell.shows_text("Rename"));
+        assert_eq!(view_names(&shell), ["View 1", "Survive"], "{kind}");
+    }
+}

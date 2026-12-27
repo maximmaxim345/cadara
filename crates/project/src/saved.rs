@@ -43,7 +43,7 @@ pub enum FromBytesError {
     Decode(#[from] DecodeError),
     #[error(transparent)]
     Version(#[from] VersionError),
-    #[error("The file is not a valid CADara project: {0}.")]
+    #[error("The file is not a valid Hinagata project: {0}.")]
     Json(#[from] serde_json::Error),
     /// The entry at this key names one with no lower key, which no build writes and no replay
     /// can follow.

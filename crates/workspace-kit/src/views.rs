@@ -287,9 +287,13 @@ impl Views {
                     );
                 }
             }
-            ViewsMessage::CommitRename => {
+            ViewsMessage::CommitRename | ViewsMessage::OpenMenu(..) => {
+                // A hold opens the row menu without the tap that normally ends typing.
                 if let Some((id, name)) = self.renaming.take() {
                     Self::rename(cx, setup.as_ref(), id, &name);
+                }
+                if let ViewsMessage::OpenMenu(id, at) = message {
+                    self.menu = Some((id, at));
                 }
             }
             ViewsMessage::CancelRename => self.renaming = None,
@@ -301,10 +305,6 @@ impl Views {
                         self.deleted.insert(id, name);
                     }
                 }
-            }
-            ViewsMessage::OpenMenu(id, at) => {
-                self.renaming = None;
-                self.menu = Some((id, at));
             }
             ViewsMessage::Save
             | ViewsMessage::Recall(_)

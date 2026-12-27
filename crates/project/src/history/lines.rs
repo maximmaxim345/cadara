@@ -98,6 +98,29 @@ impl History {
         line
     }
 
+    /// The history the merge at `position` saw when its review opened, including entries
+    /// outside the source branch. A change that arrived before acceptance can still be absent.
+    /// Returns `None` if there is no merge at that position.
+    #[must_use]
+    pub fn merge_history(&self, position: usize) -> Option<BTreeSet<LogKey>> {
+        let entry = self.log.get(position)?;
+        let LogPayload::MergeBranch { taken, .. } = &entry.payload else {
+            return None;
+        };
+        let before = &self.log[..position];
+        Some(taken.as_ref().map_or_else(
+            // Format version 1 took everything below the merge's clock.
+            || {
+                before
+                    .iter()
+                    .take_while(|earlier| earlier.lamport < entry.lamport)
+                    .map(LogEntry::key)
+                    .collect()
+            },
+            |heads| Index::new(before).reached(heads),
+        ))
+    }
+
     /// The position of the newest entry that changed `branch`, its start included and the branch
     /// list left out, `None` before the first.
     #[must_use]

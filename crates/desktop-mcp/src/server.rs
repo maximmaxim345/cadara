@@ -26,7 +26,7 @@ struct Assistant {
 
 impl ServerHandler for Assistant {
     fn get_info(&self) -> ServerConfig {
-        let title = format!("{} · {}", untranslated("CADara"), self.client.label());
+        let title = format!("{} · {}", untranslated("Hinagata"), self.client.label());
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("cadara-mcp", env!("CARGO_PKG_VERSION")).with_title(title))
             .with_instructions(untranslated(

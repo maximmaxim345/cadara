@@ -64,3 +64,74 @@ fn a_file_that_does_not_read_is_an_error_without_what_it_holds() {
         Err(ReadStateError::Newer)
     ));
 }
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_library_does_not_count_as_a_first_start() {
+    let (root, file) = root("unreadable");
+    // The path to the file can't be traversed, even by an account that can read everything.
+    std::fs::write(file.parent().unwrap(), "not a folder").unwrap();
+    assert!(matches!(
+        Settings::stored(&root),
+        Err(ReadStateError::Io(_))
+    ));
+}
+
+#[test]
+fn invalid_choices_do_not_fall_back_to_the_service_of_the_build() {
+    let (root, file) = root("invalid");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    for field in [
+        r#""services":"""#,
+        r#""service":"https://invalid.example""#,
+        r#""service":null"#,
+        r#""relay":null"#,
+        r#""relay":{"address":"bad","user":"alex","password":"secret"}"#,
+        r#""relay":{"address":"turn:relay.example","user":"alex","password":"","extra":true}"#,
+    ] {
+        let contents = format!(r#"{{"version":1,"local_network":false,{field}}}"#);
+        std::fs::write(&file, contents).unwrap();
+        assert!(matches!(
+            Settings::stored(&root),
+            Err(ReadStateError::Damaged)
+        ));
+        // Saving the empty form after this warning must keep the service off in later builds.
+        Settings::default().store(&root).unwrap();
+        let kept: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(kept["service"], "");
+    }
+    std::fs::write(&file, r#"{"version":0,"local_network":true}"#).unwrap();
+    assert!(matches!(
+        Settings::stored(&root),
+        Err(ReadStateError::Damaged)
+    ));
+    std::fs::write(&file, r#"{"version":2,"additional":true}"#).unwrap();
+    assert!(matches!(
+        Settings::stored(&root),
+        Err(ReadStateError::Newer)
+    ));
+}
+
+#[test]
+fn clearing_a_local_service_stays_an_opt_out_even_in_a_build_without_one() {
+    let (root, file) = root("clear");
+    let local = Settings {
+        service: Some(ServiceAddress::parse("ws://127.0.0.1:8080").unwrap()),
+        ..Settings::default()
+    };
+    local.store(&root).unwrap();
+    assert_eq!(Settings::stored(&root).unwrap(), local);
+    // A later build may name a service. Keep the choice also when saving other settings.
+    for local_network in [false, true] {
+        let cleared = Settings {
+            local_network,
+            ..Settings::default()
+        };
+        cleared.store(&root).unwrap();
+        let kept: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(kept["service"], "");
+        assert_eq!(Settings::stored(&root).unwrap(), cleared);
+    }
+}

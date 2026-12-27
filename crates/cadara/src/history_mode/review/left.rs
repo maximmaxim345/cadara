@@ -3,7 +3,7 @@
 
 use super::super::inline_part_name;
 use super::work::{Choice, Listed, Step};
-use super::{dialog, review_in, MergeReview};
+use super::{dialog, review_in, words, MergeReview};
 use crate::project_io::EditProjectError;
 use crate::App;
 use iced::time::Instant;
@@ -41,11 +41,10 @@ impl MergeReview {
     fn settled_text(&self, item: &ReviewItem, inline: Option<String>) -> Option<String> {
         let name = self.field_name(item)?;
         let document = dialog::document(self.group_of(item)?);
-        let place = inline.map_or_else(
-            || document.to_owned(),
-            |part| format!("{part} (in {document})"),
-        );
-        Some(format!("{name} is settled. Undo it in {place}."))
+        Some(match inline {
+            Some(part) => words::merge_settled_inline(name, part, document),
+            None => words::merge_settled(name, document),
+        })
     }
 }
 

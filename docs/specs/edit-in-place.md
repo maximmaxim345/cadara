@@ -305,7 +305,7 @@ takes the draft with it.
     the session that deleted (`history-semantics.md` section 7). Leg's
     accepted steps stay in the project's history: Table's History shows
     the assembly with Leg as it was before the deletion (`history.md`),
-    and `Branch from here` (`branches.md`) goes on from there. The
+    and `Create branch from here` (`branches.md`) goes on from there. The
     unfinished edit was never accepted, so no history holds it.
 
 ## 6. Screen sizes, touch and the web

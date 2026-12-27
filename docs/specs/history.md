@@ -22,7 +22,7 @@ Not built yet:
 Scope: History, a read only mode of a document tab that shows how the
 document came to be on one timeline under the model, lets the user open
 any earlier state, look at it, measure it, cut it and export it, and then
-return to the present with nothing changed. Branches, `Branch from here`
+return to the present with nothing changed. Branches, `Create branch from here`
 and the merge review are in `branches.md`.
 
 Builds on: the document title menu (`design-panel.md`, `ux-core.md`
@@ -66,8 +66,11 @@ proposal: where the text below depends on one, it names the open point.
 
 ## 1. Opening and leaving
 
-- The tool search finds `History` by its name and by "timeline", "version",
-  "branch", "earlier" and "changes", and the tool gallery lists it in the
+- On Wide, `History` sits beside Redo in the toolbar. On every
+  size the tool search finds `History` by its name and by "timeline", "version",
+  "branch", "earlier", "changes", "previous version", "older version",
+  "earlier version" and "version history". The tool comes before any matching
+  how-to in search. The tool gallery lists it in the
   Document group, greyed with the same reason as in the title menu. In
   History neither lists it, since it is open.
 - The title menu of a Part, an Assembly and an inline part tab gets
@@ -85,7 +88,7 @@ proposal: where the text below depends on one, it names the open point.
   panel button shows them again, read only and as they were at the shown
   point (open point 1). Only this tab hides them: a tab in the present
   shows its own as before. On Compact and Phone the drawer that `History`
-  was opened from closes and stays closed after `Back to present`.
+  was opened from closes and stays closed after `Return to latest`.
 - "Read only" shows in a tag at the top left of the view (section 5), which
   stays at every point and size. While the panels show, the title box's
   small line reads "Read only" too, after the kind or "in Table" where there
@@ -99,7 +102,7 @@ proposal: where the text below depends on one, it names the open point.
   point, today's included. Opening History never accepts or cancels it.
 - The camera stays where it was when History opened. Opening and leaving
   History never frame the scene.
-- `Back to present` in the timeline's top row leaves History. It reads
+- `Return to latest` in the timeline's top row leaves History. It reads
   `Close History` while the view shows `Present`, where it leads nowhere
   back, and keeps its width. The entry in the title menu reads the same.
   Esc leaves too once nothing else takes it (open point 14): the Esc ladder
@@ -119,8 +122,8 @@ proposal: where the text below depends on one, it names the open point.
 
 ```
  ┌──────────────────────────────────────────────────────────────────────┐
- │ Leg · Length 680 to 720 mm  ● Table   ○ Used parts  [‹] [›]  Back to │
- │ 17 Dec, 10:38 · Change 14 of 32                             present  │
+ │ Leg · Length 680 to 720 mm  ● Table ○ Used parts [‹] [›] Return to   │
+ │ 17 Dec, 10:38 · Change 14 of 32                               latest │
  │ ──●────○──●──||||||──○───●──────○──┃──●──||||──○──●───────────○──●── │
  │ 16 Dec               17 Dec             18 Dec               Present │
  └──────────────────────────────────────────────────────────────────────┘
@@ -166,9 +169,11 @@ proposal: where the text below depends on one, it names the open point.
   once the app knows users by name (one id and display name per install,
   plan decision 19), and only the date and time until then. At `Present`, where
   History opens, the row names the timeline's newest change and says below
-  it what History is for, in place of the date: "See how the design looked
-  before. To change it, close History.", on a Phone held upright only the
-  first sentence. At the end of another branch it reads "Present" there. In the short row of a Phone held sideways and the one
+  it how to preview a change in place of the date. On a wide screen it says
+  "Select a change to preview it. Close History to edit." On a narrow screen
+  it says "Pick a change to preview." If the timeline has no earlier point,
+  both sizes say "No earlier versions." At the end of another branch it reads
+  "Present" there. In the short row of a Phone held sideways and the one
   beside or above a dialog it reads "Present" there. While `Present` and the newest mark differ,
   "Includes later changes of other documents" follows where a later change
   was made in another document, else "Includes later changes without a mark
@@ -180,7 +185,7 @@ proposal: where the text below depends on one, it names the open point.
   `Present` sits at the right end after the newest mark, and the two are
   different points. Edit Bracket, then create an unrelated Shaft: Bracket
   looks the same at its newest mark and at `Present`, but only `Present`
-  holds Shaft, which `Branch from here` takes (`branches.md` section 4).
+  holds Shaft, which `Create branch from here` takes (`branches.md` section 4).
 - What it did says what was done, by the name the tip of Undo gives the
   change (`steps.md`, Undo) and in the past tense: "Added Extrude 1",
   "Edited Sketch 1", "Renamed to Bracket", "Deleted Fillet 2", "Inserted
@@ -217,10 +222,11 @@ proposal: where the text below depends on one, it names the open point.
     once it comes into view or the pointer rests on it.
 - Under the line, the dates ("Today", "Yesterday", "Tue 15 Dec", in another
   year "15 Dec 2025"), the time where work went on after a pause and at each
-  mark as the user zooms in, and `Present` at the last mark.
-- Under the line, a row of buttons holds `Branch from here`, and once the
-  project has two branches the branch menu and `Switch project` before it
-  and `All branches` after it (`branches.md` section 2).
+  mark as the user zooms in, and on a single line `Present` at the last mark.
+- Under the line, a row of buttons holds `Create branch from here`, and once the
+  project has two branches the branch menu before it. When previewing
+  another branch it also offers `Switch to Tall` and `Review merge into Main…`
+  (`branches.md` section 2).
 - At the right end of that row a legend names the marks: a solid dot with
   the document's name, cut short past 120 px, and where the timeline has
   them a grey dot "Used parts", a diamond "Branch start" and a square
@@ -382,8 +388,8 @@ proposal: where the text below depends on one, it names the open point.
   Assembly apart and together (`assembly.md` section 12). It opens together, and what shows
   apart ends with History. The slider, Play and `Put together` are not
   there, a second press on the eye puts the parts together.
-- Everything that writes the project is greyed, with the tip "Viewing
-  history. Back to present to edit.": `Rename`, `Move to own document`, the
+- Everything that writes the project is greyed, with the tip "Leave
+  History to edit this document.": `Rename`, `Move to own document`, the
   units and `Duplicate` in the title menu, `+ Insert`, `+ Parameter` and an
   unplaced part's `Place`, the row menus' writing entries, double clicks that
   edit, Delete and every shortcut that edits. The bar and the rows of the
@@ -404,8 +410,8 @@ proposal: where the text below depends on one, it names the open point.
 - `Show in project` and `Show assembly` work, and leave the tab as open
   point 11 says.
 - Hiding steps, parts and instances: open point 7.
-- There is no Restore. Going on from an earlier state is `Branch from
-  here` in `branches.md`.
+- There is no Restore. Going on from an earlier state is `Create branch
+  from here` in `branches.md`.
 
 ## 7. History writes nothing
 
@@ -434,18 +440,18 @@ proposal: where the text below depends on one, it names the open point.
   a bottom sheet, with the floating buttons on its top edge and `Tools`
   floating at the right in the place of Undo and Redo, which would never
   work here. The top row holds the description, one line that ends in an
-  ellipsis with the date, time and place below it, and `Back to present`
+  ellipsis with the date, time and place below it, and `Return to latest`
   beside it. `‹` and `›` stand at the two ends of the line, level with its
   marks, and the legend hides.
 - Phone held sideways (open point 15): the same over the full width, the
-  line without dates and names. `‹` and `›` stand before `Back to present`
+  line without dates and names. `‹` and `›` stand before `Return to latest`
   in the top row, which has the width, since the low line right under it
   would put `›` against that button. While a side sheet shows, the top row
   stays beside it.
 - While a dialog (Section, Measure, Export) shows as a
   bottom sheet, the timeline collapses to its top row above the sheet,
   and comes back whole when the dialog closes. On a Phone held upright the
-  collapsed row holds `‹` and `›` before `Back to present`, so stepping
+  collapsed row holds `‹` and `›` before `Return to latest`, so stepping
   goes on beside Measure's values, and leaves the date to the tag.
 - The buttons take the touch target sizes of `ux-core.md` section 5, 44
   px on Compact and Phone.
@@ -477,15 +483,15 @@ Debug messages (`docs/debug-driver.md`, History):
 
 - In a Part, set Extrude 1's depth from 8 to 12 mm, add a Hole and start a
   Fillet draft. History shows three states with depths 8 and 12 mm and the
-  hole count of each, none with the fillet. Back to present shows the
+  hole count of each, none with the fillet. Return to latest shows the
   Fillet dialog with its values and the camera from before. History adds
   no entry to the log, camera entries included.
 - The same with a quit while in History: the document reopens in the
   present with the Fillet draft.
-- A section made in History cuts the shown point, is gone after `Back to
-  present` and writes no entry. A saved section of the present is unchanged.
+- A section made in History cuts the shown point, is gone after `Return to
+  latest` and writes no entry. A saved section of the present is unchanged.
 - With History open, Delete, a step's shortcut key and a two-finger tap
-  change nothing and show "Viewing history. Back to present to edit.". Esc
+  change nothing and show "Leave History to edit this document.". Esc
   closes Measure, then clears the selection, then (if open point 14 holds)
   returns to the present.
 - In an Assembly placing Leg four times, change Leg's length from its own
@@ -506,7 +512,7 @@ Debug messages (`docs/debug-driver.md`, History):
 - Edit Bracket, then create an unrelated Shaft in another document.
   Bracket's timeline shows `Present` right of Bracket's newest mark, both
   points show the same Bracket, and `dump` gives them different log
-  positions. `Branch from here` at the newest mark makes a branch without
+  positions. `Create branch from here` at the newest mark makes a branch without
   Shaft, at `Present` one with Shaft (`branches.md` section 4). Where
   Bracket's newest change is also the project's newest, the two are one
   point.
@@ -581,8 +587,8 @@ the answer. The first seven block it.
 10. A Part made by `Move to own document`. Proposal: its timeline starts
     at the inline part's creation, with the move as a black mark (pick).
     Alternative: it starts at the move.
-11. Switching tabs. Proposal: the tab stays in History until `Back to
-    present` or its closing, and comes back to the same point (pick).
+11. Switching tabs. Proposal: the tab stays in History until `Return to
+    latest` or its closing, and comes back to the same point (pick).
     Alternative: leaving the tab returns it to the present.
 12. Undo and Redo on Phone in History. Proposal: greyed in place.
     Alternative: hidden, giving the timeline the bottom row. The owner
@@ -591,7 +597,7 @@ the answer. The first seven block it.
     and time, "Bracket 2026-12-16 10-38.step" (pick). Alternative: the
     document's name alone, as in the present.
 14. Esc. Proposal: once nothing else takes it, Esc returns to the present
-    (pick). Alternative: only `Back to present` leaves.
+    (pick). Alternative: only `Return to latest` leaves.
 15. Phone held sideways. Proposal: the timeline keeps the full width at
     the bottom in one row of description and buttons above the line, no
     dates (pick). Alternative: a side sheet on the left with a vertical
@@ -619,13 +625,14 @@ unless he wants one:
 ## Revert an assistant batch on desktop
 
 On the open branch of a locally owned project, select an assistant batch
-in History and choose **Revert**. This works after stopping the assistant
-and reopening the project. CADara checks the original change and rebuilds
-its inverse across all affected documents. It keeps independent edits,
-including a later step rename, and adds a single compensating change.
+in History and choose **Revert** before the branch controls. This works
+after stopping the assistant and reopening the project. Hinagata checks
+the original change and rebuilds its inverse across all affected documents.
+It keeps independent edits, including a later step rename, and adds a
+single compensating change.
 The designer's ordinary Undo still applies to their own work.
 
 If another edit touched the same distance, an input no longer matches,
 the model fails the check or the project changed during the rebuild,
-CADara reports a conflict and leaves the design alone. Revert does not
+Hinagata reports a conflict and leaves the design alone. Revert does not
 restore an assistant connection.

@@ -51,6 +51,14 @@ struct File<S> {
     codes: BTreeMap<Uuid, RequestCode>,
 }
 
+/// A failed write that `Hosting` still has queued.
+enum Retry {
+    Failed(String),
+    /// Release saved it, but a later pump can still try the queued write.
+    #[cfg(not(target_arch = "wasm32"))]
+    SavedOnRelease,
+}
+
 /// What the file holds beside the state of `joining`, and how its last write went.
 struct Kept {
     folder: PathBuf,
@@ -69,7 +77,7 @@ struct Kept {
     replaced: bool,
     /// Told once the browser stored the file, which began then.
     writing: Option<(Sender<io::Result<()>>, Instant)>,
-    failure: Option<String>,
+    retry: Option<Retry>,
 }
 
 impl Kept {
@@ -131,7 +139,7 @@ impl Kept {
 
     fn note(&mut self, result: &io::Result<()>) {
         self.wrote |= result.is_ok();
-        self.failure = result.as_ref().err().map(ToString::to_string);
+        self.retry = result.as_ref().err().map(|e| Retry::Failed(e.to_string()));
     }
 
     /// Says that the browser stored the file, once it stored everything. A write that failed stays
@@ -229,7 +237,7 @@ pub enum NotLetIn {
 
 /// Error of a change to a session another window hosts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("Another window of CADara hosts the session of this project, or of a copy of it. Change it there, or close that window to go on here.")]
+#[error("Another window of Hinagata hosts the session of this project, or of a copy of it. Change it there, or close that window to go on here.")]
 pub struct HostedElsewhere;
 
 /// Why a session did not start.
@@ -322,7 +330,7 @@ impl HostSession {
             wrote: false,
             replaced: false,
             writing: None,
-            failure: None,
+            retry: None,
         };
         let session = Self::run(device, Host::new(me.name, now_secs()), kept, None);
         if session.is_elsewhere() {
@@ -366,7 +374,7 @@ impl HostSession {
             wrote: false,
             replaced: false,
             writing: None,
-            failure: None,
+            retry: None,
         };
         let host = Host::with(file.session, me.name, now_secs());
         Ok(Some(Self::run(device, host, kept, hold)))
@@ -533,7 +541,10 @@ impl HostSession {
         let slow = kept.writing.as_ref();
         let slow = slow.filter(|(_, since)| since.elapsed() >= SLOW);
         let slow = slow.map(|_| "The browser did not store it yet.".to_owned());
-        kept.failure.clone().or(slow)
+        match &kept.retry {
+            Some(Retry::Failed(why)) => Some(why.clone()),
+            _ => slow,
+        }
     }
 
     /// Everybody who was let in, without those who came back as somebody new. Nobody while the
@@ -584,13 +595,48 @@ impl HostSession {
     }
 
     /// Lets go of the project, which the caller closes. Nobody is connected then until it is lent
-    /// again.
+    /// again. On desktop, retries a failed write once unless another window hosts the project.
     pub fn release(&mut self) {
         for participant in self.connected.keys() {
             self.hosting.disconnect(*participant);
         }
         self.leave_all();
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.peer.is_some() && !self.is_elsewhere() {
+            self.retry_on_release();
+        }
         self.peer = None;
+    }
+
+    /// End let go of the hold. A retry can come before the next check for another window.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn hold_for_retry(&self) -> Result<Option<Hold>, HostedElsewhere> {
+        if self.hold.is_some() || lock(&self.kept).retry.is_none() {
+            return Ok(None);
+        }
+        storage::fs::store()
+            .hold(&self.lock)
+            .map(Some)
+            .ok_or(HostedElsewhere)
+    }
+
+    /// The last pump can be in the same second as a failed write, before the next retry.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn retry_on_release(&self) {
+        let Ok(_hold) = self.hold_for_retry() else {
+            return;
+        };
+        let mut kept = lock(&self.kept);
+        if !matches!(kept.retry, Some(Retry::Failed(_))) || kept.replaced || kept.writing.is_some()
+        {
+            return;
+        }
+        let result = kept.write(self.hosting.host().state());
+        kept.note(&result);
+        match result {
+            Ok(()) => kept.retry = Some(Retry::SavedOnRelease),
+            Err(error) => log::error!("storing a session on close failed: {error}"),
+        }
     }
 
     /// Takes the project of the session.
@@ -600,7 +646,15 @@ impl HostSession {
     fn attach(&mut self, local: &Local) -> Result<(), ReadStateError> {
         if self.peer.is_none() {
             let bytes = lock(&self.kept).admission.clone();
-            let admission = Admission::from_bytes(&bytes, local.project, local.reg)?;
+            // Like the outer file, this record holds secrets which a JSON error can repeat.
+            let admission = Admission::from_bytes(&bytes, local.project, local.reg).map_err(
+                |error| match error {
+                    project::ReadBesideError::Body(project::FromBytesError::Json(_)) => {
+                        ReadStateError::Damaged
+                    }
+                    other => other.into(),
+                },
+            )?;
             let mut peer = Peer::new(local.reg);
             peer.host(admission);
             self.peer = Some(peer);
@@ -627,7 +681,15 @@ impl HostSession {
         lock(&self.kept).finish();
         // First, since what follows may end a connection.
         self.exchange(local.as_deref_mut(), Reads::All, &mut news);
-        for event in self.hosting.pump(now_secs()) {
+        let events = {
+            #[cfg(not(target_arch = "wasm32"))]
+            let Ok(_hold) = self.hold_for_retry() else {
+                self.leave_to(Elsewhere::Held);
+                return Ok(news);
+            };
+            self.hosting.pump(now_secs())
+        };
+        for event in events {
             self.take(event, &mut news);
         }
         if !self.look_for_another() {

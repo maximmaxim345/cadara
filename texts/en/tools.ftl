@@ -59,11 +59,10 @@ tools-heading-helpers = Helpers
 # The noun. One word.
 tools-sketch = Sketch
 
-# Tip of the button Sketch while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-sketch-drops = { tools-sketch } takes one flat face or plane, drops { $dropped } of the selection
+# Tip on Sketch when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-sketch-drops = { tools-sketch } uses one flat face or plane. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It pulls a flat shape straight into a solid, or cuts with it. The usual CAD word of your
@@ -75,11 +74,10 @@ tools-extrude = Extrude
 # for it. Pad and boss are the names other CAD programs give this tool.
 tools-extrude-search = extrusion, pad, boss
 
-# Tip of the button Extrude while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-extrude-drops = { tools-extrude } takes sketch regions or flat faces, drops { $dropped } of the selection
+# Tip on Extrude when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-extrude-drops = { tools-extrude } uses sketch regions or flat faces. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It turns a flat shape around an axis into a round solid, as on a lathe. One word.
@@ -90,11 +88,10 @@ tools-revolve = Revolve
 # for it.
 tools-revolve-search = lathe, revolution
 
-# Tip of the button Revolve while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-revolve-drops = { tools-revolve } takes sketch regions and an axis, drops { $dropped } of the selection
+# Tip on Revolve when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-revolve-drops = { tools-revolve } uses sketch regions and an axis. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It moves a flat shape along a path into a solid, for pipes and rails. The usual CAD word of
@@ -106,22 +103,20 @@ tools-sweep = Sweep
 # for it.
 tools-sweep-search = swept
 
-# Tip of the button Sweep while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted. The curves or edges are the path.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-sweep-drops = { tools-sweep } takes sketch regions and sketch curves or edges, drops { $dropped } of the selection
+# Tip on Sweep when the tool can't use everything selected.
+# Skipped items stay in the model. The path guides the shape as it moves.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-sweep-drops = { tools-sweep } uses sketch regions and a path of sketch curves or edges. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It joins shapes on different planes into one solid that changes smoothly from one to the
 # next. It has nothing to do with a flat under a roof. One word.
 tools-loft = Loft
 
-# Tip of the button Loft while things are picked in the 3D view that the tool can't all use. It says
-# what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing is
-# deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-loft-drops = { tools-loft } takes sketch regions, drops { $dropped } of the selection
+# Tip on Loft when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-loft-drops = { tools-loft } uses sketch regions. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It winds a spring, or cuts a groove, around an axis. One word.
@@ -132,11 +127,10 @@ tools-coil = Coil
 # for it.
 tools-coil-search = spring, helix, spiral
 
-# Tip of the button Coil while things are picked in the 3D view that the tool can't all use. It says
-# what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing is
-# deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-coil-drops = { tools-coil } takes an axis: an edge, a face, a plane or a sketch line, drops { $dropped } of the selection
+# Tip on Coil when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-coil-drops = { tools-coil } uses an edge, face, plane or sketch line as its axis. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It makes a gear with straight teeth. One word.
@@ -147,11 +141,10 @@ tools-gear = Gear
 # for it. They are kinds of gears.
 tools-gear-search = cog, spur, pinion, involute, cogwheel, rack, ring gear, planetary
 
-# Tip of the button Gear while things are picked in the 3D view that the tool can't all use. It says
-# what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing is
-# deleted. The pick is the place the gear is put at.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-gear-drops = { tools-gear } takes one flat face, round edge or sketch point, drops { $dropped } of the selection
+# Tip on Gear when the tool can't use everything selected.
+# Skipped items stay in the model. The pick sets the center of the gear.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-gear-drops = { tools-gear } uses one flat face, round edge or sketch point. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It makes a thin wall that stiffens a body, from a line in a sketch. One word.
@@ -162,11 +155,10 @@ tools-rib = Rib
 # for it. They are other names of such a wall. Web has nothing to do with the internet.
 tools-rib-search = web, gusset, stiffener
 
-# Tip of the button Rib while things are picked in the 3D view that the tool can't all use. It says
-# what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing is
-# deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-rib-drops = { tools-rib } takes a sketch curve, drops { $dropped } of the selection
+# Tip on Rib when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-rib-drops = { tools-rib } uses a sketch curve. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It makes a bent sheet of metal from the line of its side view. A flange is a bent up strip
@@ -178,11 +170,10 @@ tools-contour-flange = Contour flange
 # type who look for it.
 tools-contour-flange-search = sheet metal, bent sheet, bend, bracket
 
-# Tip of the button Contour flange while things are picked in the 3D view that the tool can't all
-# use. It says what the tool can take, and that it opens without the rest. "Drops" means leaves out,
-# nothing is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-contour-flange-drops = { tools-contour-flange } takes a sketch curve, drops { $dropped } of the selection
+# Tip on Contour flange when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-contour-flange-drops = { tools-contour-flange } uses a sketch curve. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It bends a new strip of sheet metal up from an edge of the sheet. One word.
@@ -193,11 +184,10 @@ tools-flange = Flange
 # for it. A tab is a small strip, a hem an edge folded back on itself.
 tools-flange-search = sheet metal, edge flange, bend, tab, hem
 
-# Tip of the button Flange while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-flange-drops = { tools-flange } takes edges, drops { $dropped } of the selection
+# Tip on Flange when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-flange-drops = { tools-flange } uses edges. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It turns a solid with thin walls into sheet metal, which can be laid flat. Sheet means a
@@ -209,11 +199,10 @@ tools-convert-to-sheet = Convert to sheet
 # type who look for it. To rip is to cut a corner open so that the sheet can be laid flat.
 tools-convert-to-sheet-search = sheet metal, unfold, rip, bend, box
 
-# Tip of the button Convert to sheet while things are picked in the 3D view that the tool can't all
-# use. It says what the tool can take, and that it opens without the rest. "Drops" means leaves out,
-# nothing is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-convert-to-sheet-drops = { tools-convert-to-sheet } takes a face, drops { $dropped } of the selection
+# Tip on Convert to sheet when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-convert-to-sheet-drops = { tools-convert-to-sheet } uses a flat face and edges to bend. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It drills holes, also for screws, threads and nuts. The noun. One word.
@@ -226,11 +215,10 @@ tools-hole = Hole
 # A D shaft is a round shaft with one flat side.
 tools-hole-search = drill, counterbore, countersink, clearance, tap, screw, thread, nut, insert, heat-set insert, hexagon, D shaft, shaft, wood screw, potentiometer
 
-# Tip of the button Hole while things are picked in the 3D view that the tool can't all use. It says
-# what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing is
-# deleted. The hole starts there.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-hole-drops = { tools-hole } takes one face or sketch points, drops { $dropped } of the selection
+# Tip on Hole when the tool can't use everything selected.
+# Skipped items stay in the model. The picks determine where the holes start.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-hole-drops = { tools-hole } uses one face or sketch points. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It cuts the thread of a screw into a round rod or hole. It is no thread of messages and no
@@ -243,11 +231,10 @@ tools-thread = Thread
 # lid.
 tools-thread-search = screw, bolt, nut, tap, helix, modeled thread, jar, lid, bottle
 
-# Tip of the button Thread while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-thread-drops = { tools-thread } takes the round face of a rod or a hole, drops { $dropped } of the selection
+# Tip on Thread when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-thread-drops = { tools-thread } uses round faces of rods or holes. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It rounds edges. The usual CAD word of your language. One word.
@@ -258,11 +245,10 @@ tools-fillet = Fillet
 # for it.
 tools-fillet-search = round
 
-# Tip of the button Fillet while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-fillet-drops = { tools-fillet } takes edges or faces, drops { $dropped } of the selection
+# Tip on Fillet when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-fillet-drops = { tools-fillet } uses edges or faces. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It cuts edges off at an angle. The usual CAD word of your language. One word.
@@ -273,11 +259,10 @@ tools-chamfer = Chamfer
 # for it.
 tools-chamfer-search = bevel
 
-# Tip of the button Chamfer while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-chamfer-drops = { tools-chamfer } takes edges or faces, drops { $dropped } of the selection
+# Tip on Chamfer when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-chamfer-drops = { tools-chamfer } uses edges or faces. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It hollows a body out and leaves walls of one thickness. The usual CAD word of your
@@ -289,11 +274,10 @@ tools-shell = Shell
 # for it. The faces to remove are those the hollow body is open at.
 tools-shell-search = hollow, faces to remove
 
-# Tip of the button Shell while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-shell-drops = { tools-shell } takes faces, drops { $dropped } of the selection
+# Tip on Shell when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-shell-drops = { tools-shell } uses faces. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It tilts faces a little, so that a molded part comes out of its mold. It has nothing to do
@@ -305,11 +289,10 @@ tools-draft = Draft
 # for it.
 tools-draft-search = taper, tilt, slope
 
-# Tip of the button Draft while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-draft-drops = { tools-draft } takes faces and a plane, drops { $dropped } of the selection
+# Tip on Draft when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-draft-drops = { tools-draft } uses faces and a plane. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It makes a lid that fits an open box, as a new body. The noun. One word.
@@ -320,11 +303,10 @@ tools-lid = Lid
 # for it. A snap fit holds the lid with small noses that click into place.
 tools-lid-search = cover, cap, box, enclosure, snap fit
 
-# Tip of the button Lid while things are picked in the 3D view that the tool can't all use. It says
-# what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing is
-# deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-lid-drops = { tools-lid } takes the flat rim around an opening, drops { $dropped } of the selection
+# Tip on Lid when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-lid-drops = { tools-lid } uses the flat rim around an opening. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It joins bodies into one, cuts one with another, or keeps what they share. One word.
@@ -335,11 +317,10 @@ tools-combine = Combine
 # for it. The target body is the one that changes, the tool body the one it is cut or joined with.
 tools-combine-search = boolean, union, subtract, intersect, join, cut, target body, tool body
 
-# Tip of the button Combine while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted. A row of a body is its line in the list of parts beside the view.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-combine-drops = { tools-combine } takes faces or rows of bodies, drops { $dropped } of the selection
+# Tip on Combine when the tool can't use everything selected.
+# Skipped items stay in the model. Each row in the Parts panel represents a body.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-combine-drops = { tools-combine } uses faces or rows in the Parts panel. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It cuts bodies in two at a plane or a face. The verb. One word.
@@ -350,11 +331,10 @@ tools-split = Split
 # for it.
 tools-split-search = split body, divide, slice, cut in two
 
-# Tip of the button Split while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-split-drops = { tools-split } takes bodies and a plane or face, drops { $dropped } of the selection
+# Tip on Split when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-split-drops = { tools-split } uses bodies and a plane or face. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It repeats a hole or a whole body in a row or a circle, or mirrors it. No decoration is
@@ -366,11 +346,10 @@ tools-pattern = Pattern
 # for it. A feature is what other CAD programs call a step.
 tools-pattern-search = array, linear pattern, rectangular pattern, feature pattern
 
-# Tip of the button Pattern while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-pattern-drops = { tools-pattern } takes faces, edges or a body, drops { $dropped } of the selection
+# Tip on Pattern when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-pattern-drops = { tools-pattern } uses faces, edges or a body. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It moves and turns a body. The verb. One word.
@@ -381,11 +360,10 @@ tools-move = Move
 # for it. To translate means here to move along a straight line.
 tools-move-search = transform, translate, rotate
 
-# Tip of the button Move while things are picked in the 3D view that the tool can't all use. It says
-# what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing is
-# deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-move-drops = { tools-move } takes a face of a body, drops { $dropped } of the selection
+# Tip on Move when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-move-drops = { tools-move } uses a face to choose the body to move. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It makes bodies larger or smaller. The verb. One word.
@@ -396,11 +374,10 @@ tools-scale = Scale
 # for it.
 tools-scale-search = resize, enlarge, shrink
 
-# Tip of the button Scale while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted. A row of a body is its line in the list of parts beside the view.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-scale-drops = { tools-scale } takes faces or rows of bodies, drops { $dropped } of the selection
+# Tip on Scale when the tool can't use everything selected.
+# Skipped items stay in the model. Each row in the Parts panel represents a body.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-scale-drops = { tools-scale } uses faces or rows in the Parts panel. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It makes a helper plane, axis or point that other steps start from and that is no part of
@@ -412,11 +389,10 @@ tools-datum = Datum
 # for it. They are the names other CAD programs give a datum.
 tools-datum-search = plane, work plane, construction plane, reference plane, work axis, construction axis, reference axis, work point, construction point, reference point
 
-# Tip of the button Datum while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-datum-drops = { tools-datum } takes flat faces or planes, drops { $dropped } of the selection
+# Tip on Datum when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-datum-drops = { tools-datum } uses flat faces or planes. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It puts a picture on a plane, to draw over it. One word.
@@ -427,11 +403,10 @@ tools-image = Image
 # for it.
 tools-image-search = canvas, picture, photo, reference image
 
-# Tip of the button Image while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-image-drops = { tools-image } takes a flat face or plane, drops { $dropped } of the selection
+# Tip on Image when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-image-drops = { tools-image } uses a flat face or plane. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It brings the solids of a file into the Part, such as a STEP file of another CAD program.
@@ -452,11 +427,10 @@ tools-delete-face = Delete face
 # for it. To defeature is to remove details such as small holes.
 tools-delete-face-search = remove face, heal, defeature, fill hole
 
-# Tip of the button Delete face while things are picked in the 3D view that the tool can't all use.
-# It says what the tool can take, and that it opens without the rest. "Drops" means leaves out,
-# nothing is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-delete-face-drops = { tools-delete-face } takes faces, drops { $dropped } of the selection
+# Tip on Delete face when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-delete-face-drops = { tools-delete-face } uses faces. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It moves faces straight out or in by a distance, so a hole gets wider or a wall thicker.
@@ -468,11 +442,10 @@ tools-offset-face = Offset face
 # for it. Press pull and push pull are the names other CAD programs give this tool.
 tools-offset-face-search = press pull, push pull, resize hole
 
-# Tip of the button Offset face while things are picked in the 3D view that the tool can't all use.
-# It says what the tool can take, and that it opens without the rest. "Drops" means leaves out,
-# nothing is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-offset-face-drops = { tools-offset-face } takes faces, drops { $dropped } of the selection
+# Tip on Offset face when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-offset-face-drops = { tools-offset-face } uses faces. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It moves or turns faces of a body, and the faces around them follow. Two short words.
@@ -483,11 +456,10 @@ tools-move-face = Move face
 # for it.
 tools-move-face-search = move hole, rotate face, tilt face, draft angle
 
-# Tip of the button Move face while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-move-face-drops = { tools-move-face } takes faces and an axis, drops { $dropped } of the selection
+# Tip on Move face when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-move-face-drops = { tools-move-face } uses faces and an axis. It skips { $dropped }.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It makes a new layer of one thickness on faces, for example a cover or a grip. The verb.
@@ -499,11 +471,10 @@ tools-thicken = Thicken
 # for it.
 tools-thicken-search = thick, offset surface, cover, liner, grip
 
-# Tip of the button Thicken while things are picked in the 3D view that the tool can't all use. It
-# says what the tool can take, and that it opens without the rest. "Drops" means leaves out, nothing
-# is deleted.
-# $dropped: what of the picks stays unused, counted, for example "2 edges and 1 plane".
-tools-thicken-drops = { tools-thicken } takes faces, drops { $dropped } of the selection
+# Tip on Thicken when the tool can't use everything selected.
+# Skipped items stay in the model.
+# $dropped: selected items the tool skips, for example "2 edges and 1 plane".
+tools-thicken-drops = { tools-thicken } uses faces. It skips { $dropped }.
 
 ## Rows that only the search of the tools lists, below the tool they belong to
 
@@ -725,3 +696,9 @@ tools-face = Face
 # the model. A face is a surface of a solid. There is little room, a long name is cut off.
 # $step: the name of the step that made the face, for example "Extrude 1".
 tools-face-of-step = Face of { $step }
+
+# Button beside the search field in All tools. Lists step by step guides. One short word on phones.
+tools-guides = Guides
+
+# Placeholder in the search field beside Guides in All tools. Keep it short for a narrow phone.
+tools-find = Find a tool or guide

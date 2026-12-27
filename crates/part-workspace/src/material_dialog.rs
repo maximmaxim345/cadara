@@ -609,6 +609,8 @@ impl PartWorkspace {
         if Self::draft(&read).is_some() || Self::shown_model(&read).is_none() {
             return;
         }
+        self.commit_rename(cx);
+        let read = cx.read();
         let mut picked = Self::picked_bodies(&read);
         picked.extend(self.body_selected.clone());
         let mut bodies: Vec<BodyId> = Vec::new();
@@ -630,7 +632,6 @@ impl PartWorkspace {
         self.selected_step = None;
         self.export = None;
         self.close_flat_pattern(&read);
-        self.renaming = None;
         self.blur_tree();
         self.release_fields(&read);
         self.body_selected = None;

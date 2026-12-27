@@ -72,6 +72,8 @@ enum ReadError {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Body(#[from] project::ReadBesideError),
+    #[error("The file is damaged.")]
+    DamagedView,
 }
 
 /// Gives `project`, read from the folder `folder`, back what it kept beside its log. A file that
@@ -87,9 +89,15 @@ pub fn read(folder: &Path, project: &mut project::Project, registry: &project::M
             .map_err(ReadError::from)
     });
     let viewer = bytes(crate::layout::viewer_path(folder)).map(|read| {
+        // A JSON error can repeat what it read, including a guest's session key.
         project
             .read_viewer(&read?, registry)
-            .map_err(ReadError::from)
+            .map_err(|error| match error {
+                project::ReadBesideError::Body(project::FromBytesError::Json(_)) => {
+                    ReadError::DamagedView
+                }
+                other => other.into(),
+            })
     });
     for (kept, read) in [("entries waiting for others", waiting), ("view", viewer)] {
         if let Some(Err(e)) = read {

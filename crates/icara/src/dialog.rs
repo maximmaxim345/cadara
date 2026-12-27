@@ -12,7 +12,7 @@ use crate::theme::{
     WARNING_INK,
 };
 use crate::words;
-use iced::widget::{column, container, mouse_area, row, space, text};
+use iced::widget::{column, container, mouse_area, row, text};
 use iced::{Element, Length};
 
 /// The scrolling inputs of an open dialog or sheet.
@@ -365,8 +365,10 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         } else {
             titled(self.title).into()
         };
-        let head = row![title, space().width(Length::Fill)]
+        // Measure the toggle first so a long title wraps in the space it leaves.
+        let head = row![container(title).width(Length::Fill)]
             .push(toggles.then(|| crate::hit_area(toggle)))
+            .spacing(6)
             .align_y(iced::Alignment::Center)
             .padding([0, 12]);
         if height.collapsed && height.inputs <= 0.0 {
@@ -462,10 +464,10 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             (words::controls_sheet_hide(), Icon::ChevronUp)
         };
         let head = row![
-            titled(self.title),
-            space().width(Length::Fill),
+            titled(self.title).width(Length::Fill),
             crate::hit_area(sheet_button(label, chevron, on_toggle)),
         ]
+        .spacing(6)
         .align_y(iced::Alignment::Center)
         .padding([8, 12]);
         if collapsed {

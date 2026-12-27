@@ -1,6 +1,6 @@
 //! The example project a fresh library starts with.
 
-use cadara_lib::example::{add_to_fresh, PROJECT, PROJECT_LOG};
+use cadara_lib::example::{add, add_to_fresh, lamp_in, LAMP, PROJECT, PROJECT_LOG};
 use model_cache::ModelCache;
 use project::ProjectSource;
 use std::path::PathBuf;
@@ -170,4 +170,37 @@ fn a_library_with_projects_but_no_app_state_gets_no_example() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(entries, ["Some project"]);
+}
+
+#[test]
+fn the_link_to_the_lamp_finds_it_in_every_library() {
+    let reg = modules::registry();
+    let listed = |root: &PathBuf| {
+        scan(
+            root,
+            &reg,
+            project::UserId::local(),
+            &Listing::default(),
+            &[],
+        )
+    };
+    let view = deserialize_project(PROJECT_LOG, &reg)
+        .unwrap()
+        .create_view(&reg)
+        .unwrap();
+    assert_eq!(view.open_document(LAMP).unwrap().name(), "Desk lamp");
+
+    let root = fresh_root();
+    let first = add_to_fresh(&root, &reg).unwrap().unwrap();
+    assert_eq!(lamp_in(&listed(&root)), Some(first.as_path()));
+
+    // Another project took the name after the example was deleted.
+    std::fs::remove_dir_all(&first).unwrap();
+    std::fs::create_dir(&first).unwrap();
+    std::fs::write(log_path(&first), b"a log").unwrap();
+    assert_eq!(lamp_in(&listed(&root)), None);
+    let again = add(&root, &reg).unwrap();
+    assert_eq!(again, root.join(format!("{PROJECT} (2)")));
+    assert_eq!(lamp_in(&listed(&root)), Some(again.as_path()));
+    assert_eq!(std::fs::read(log_path(&first)).unwrap(), b"a log");
 }

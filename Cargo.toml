@@ -175,9 +175,9 @@ version = "0.1.0"
 authors = ["Maxim Raznatovski <nda.mr43@gmail.com>"]
 edition = "2021"
 license = "AGPL-3.0-only"
-repository = "https://github.com/maximmaxim345/cadara"
+repository = "https://github.com/maximmaxim345/hinagata"
 # Only `opencascade-sys` takes it, whose manifest is part of the name of the prebuilt OpenCASCADE
-homepage = "https://github.com/maximmaxim345/cadara"
+homepage = "https://hinagata.app/"
 categories = ["gui"]
 keywords = ["cad", "gui", "brep", "graphics", "iced"]
 

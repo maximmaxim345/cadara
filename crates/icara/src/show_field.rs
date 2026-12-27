@@ -5,7 +5,7 @@ use iced::advanced::widget::operation::{Focusable, Outcome};
 use iced::advanced::widget::{operate, Id, Operation};
 use iced::{Rectangle, Vector};
 
-/// Scrolls the vertical scrollable `list` as little as needed until the field `field` inside it
+/// Scrolls the vertical scrollable `list` as little as needed until the field or container `field` inside it
 /// shows, with half the field's height to spare above and below. Nothing moves while it shows.
 pub fn show_field<Message: Send + 'static>(
     list: impl Into<Id> + 'static,
@@ -53,6 +53,10 @@ impl Operation for ShowField {
     }
 
     fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, _state: &mut dyn Focusable) {
+        self.container(id, bounds);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
         if id == Some(&self.field) {
             self.found = Some(bounds);
         }

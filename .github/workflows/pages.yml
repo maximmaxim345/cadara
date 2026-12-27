@@ -11,7 +11,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages
+  # Skipped upstream runs must not replace a pending deployment.
+  group: >-
+    ${{ github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (vars.AUTO_DEPLOY_PAGES == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+      && 'pages' || github.run_id }}
   cancel-in-progress: false
 
 env:
@@ -23,21 +31,27 @@ jobs:
     name: Check that the commit is the tip of main
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push')
+      (vars.AUTO_DEPLOY_PAGES == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
-      current: ${{ steps.tip.outputs.current }}
+      commit: ${{ steps.tip.outputs.commit }}
     steps:
       - name: Compare with the tip of main
         id: tip
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.workflow_run.head_sha }}
         run: |
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [ -z "$HEAD_SHA" ] || [ "$HEAD_SHA" = "$tip" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Deploy the web app from main only."
+            exit 1
+          fi
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ -n "$tip" ] && [ "$HEAD_SHA" = "$tip" ]; then
+            echo "commit=$tip" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::$HEAD_SHA is no longer the tip of main ($tip), so it deploys nothing."
           fi
@@ -45,7 +59,7 @@ jobs:
   build:
     name: Build the web app
     needs: tip
-    if: needs.tip.outputs.current == 'true'
+    if: needs.tip.outputs.commit != ''
     runs-on: ubuntu-latest
     env:
       CC_wasm32_unknown_unknown: clang-22
@@ -55,7 +69,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.tip.outputs.commit }}
+          persist-credentials: false
+      - name: Test both web app packages
+        run: python3 ci/tests/test_impressum.py
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install cargo-make and wasm-pack
@@ -90,6 +107,8 @@ jobs:
           chmod +x llvm.sh
           sudo ./llvm.sh 22 all
       - name: Build the web app
+        env:
+          CADARA_SIGNALING_URL: ${{ github.repository == 'maximmaxim345/hinagata' && 'wss://signal.hinagata.app/' || '' }}
         run: cargo make build-wasm-release
       - name: Check for a finished OpenCASCADE build
         id: occt-built
@@ -102,16 +121,9 @@ jobs:
           path: |
             target/opencascade-sys/
           key: occt-src-${{ runner.os }}-clang22-release-${{ steps.occt.outputs.name }}
-      - name: Assemble the site
-        run: |
-          mkdir _site
-          cp crates/cadara/index.html crates/cadara/env.js _site/
-          mkdir _site/pkg
-          cp crates/cadara/pkg/cadara_lib.js crates/cadara/pkg/cadara_lib_bg.wasm _site/pkg/
-          mkdir _site/licenses
-          cp LICENSE crates/icara/fonts/*-LICENSE* _site/licenses/
-          cp crates/sketch-text/fonts/*-LICENSE* _site/licenses/
-      - name: Upload the site
+      - name: Assemble the hosted web app
+        run: python3 ci/assemble-web.py _site --site
+      - name: Upload the web app
         uses: actions/upload-pages-artifact@v5
         with:
           path: _site

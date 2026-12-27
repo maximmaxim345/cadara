@@ -53,7 +53,6 @@ crates/assembly-workspace/src/slide.rs
 crates/assembly-workspace/src/suggestions.rs
 crates/assembly-workspace/src/tool_help.rs
 crates/cadara/src/arrivals.rs
-crates/cadara/src/branch_dialog.rs
 crates/cadara/src/branch_switch.rs
 crates/cadara/src/build_notice.rs
 crates/cadara/src/document_page.rs
@@ -64,13 +63,7 @@ crates/cadara/src/export_notice.rs
 crates/cadara/src/gallery.rs
 crates/cadara/src/goals.rs
 crates/cadara/src/harness.rs
-crates/cadara/src/history_mode/branch_rows.rs
-crates/cadara/src/history_mode/review/dialog.rs
-crates/cadara/src/history_mode/review/left.rs
-crates/cadara/src/history_mode/review.rs
-crates/cadara/src/history_mode/review/work.rs
 crates/cadara/src/history_mode.rs
-crates/cadara/src/history_mode/timeline.rs
 crates/cadara/src/home.rs
 crates/cadara/src/in_place.rs
 crates/cadara/src/lessons/card.rs
@@ -97,7 +90,6 @@ crates/cadara/src/step_import.rs
 crates/cadara/src/sync_status.rs
 crates/cadara/src/tabs.rs
 crates/cadara/src/title.rs
-crates/cadara/src/toolbar.rs
 crates/cadara/src/tool_places.rs
 crates/cadara/src/undo.rs
 crates/cadara/src/web_harness.rs

@@ -1,8 +1,16 @@
-# CADara
+# Hinagata
 
-CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), [wgpu](https://wgpu.rs/) and [WebAssembly](https://webassembly.org/), with a [CRDT](https://crdt.tech/)-based project history, CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
+<p align="center">
+  <a href="https://hinagata.app/"><img src="site/media/share.jpg" alt="A teal desk lamp shining on a small white model of itself, both made in Hinagata" width="100%"></a>
+</p>
 
-CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Bills of materials, scripting and more are still missing (see Status and Roadmap below).
+Hinagata is a free and open-source parametric CAD application for the desktop and the browser. A hinagata (say hee-na-GA-ta) is a model made at a small scale before the real thing.
+
+It is built with [Rust](https://www.rust-lang.org/) on the [OpenCASCADE](https://dev.opencascade.org/) modeling kernel, with [iced](https://iced.rs/), [wgpu](https://wgpu.rs/) and [WebAssembly](https://webassembly.org/). It aims to be easy to pick up without giving up the power and flexibility of parametric CAD, and it keeps the whole history of a project in a [CRDT](https://crdt.tech/)-based log.
+
+Hinagata is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Bills of materials, scripting and more are still missing (see Status and Roadmap below).
+
+Hinagata was previously called CADara. Projects saved since 30 November 2026 still open. Project files keep the `.cadara` extension.
 
 <p align="center">
   <img src="docs/screenshots/desktop.png" alt="An assembly of a drybox base and its lid, cut open by a section, on a desktop" width="57%">
@@ -12,9 +20,11 @@ CADara is young, but you can use it today to design parts and simple assemblies 
 
 ## 🌐 Try It in the Browser
 
-The easiest way to try CADara is in your browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**. It works on computers, tablets and phones, with a mouse, touchpad or touch, in an up-to-date Chrome, Edge, Firefox or Safari.
+[Open Hinagata](https://cad.hinagata.app/) or [see how it works](https://hinagata.app/). Use a recent version of Chrome, Edge, Firefox or Safari on a computer, tablet or phone.
 
-Your projects stay private: they are saved in your browser on that device, and only the people you admit to a live session receive a copy. Export a project as a `.cadara` file to keep a copy or to open it elsewhere.
+Your browser saves projects on this device. Export a project as a `.cadara` file to keep a backup or open it elsewhere. Anyone you admit to a live session receives a copy with all branches, history and attachments.
+
+**Coming from CADara?** Open [CADara recovery](https://maximmaxim345.github.io/cadara-recovery/) on the same device, in the same browser and profile. Choose **Open CADara** and export each project. In Hinagata, choose **Import** and check the copy before clearing any browser data. The two libraries stay separate.
 
 ## 🌟 Key Differentiators
 
@@ -25,7 +35,7 @@ Your projects stay private: they are saved in your browser on that device, and o
 
 ## 🎯 Project Goals
 
-CADara's vision is both clear and ambitious:
+Hinagata's vision is both clear and ambitious:
 
 - **👥 User-Friendly**: Redefining ease of use in open-source CAD
 - **🚀 Modern Architecture**: Built with Rust's type system to prevent common CAD software bugs
@@ -43,11 +53,11 @@ Commercial tools such as SolidWorks, Fusion and Onshape are polished and complet
 
 FreeCAD is the most complete open-source parametric CAD application, with a large community and several releases a year. Other open-source tools take different approaches: OpenSCAD, CadQuery and build123d build models from code, CAD Sketcher works inside Blender, and Dune3D, SolveSpace, Chili3D, MitCAD and SolidCraft are interactive modelers.
 
-CADara aims for an interface a first-time CAD user can pick up, and runs on the desktop and in the browser.
+Hinagata aims for an interface a first-time CAD user can pick up, and runs on the desktop and in the browser.
 
 ## 🧭 Core Principles
 
-CADara aims to bridge the gap between proprietary polish and open-source flexibility through:
+Hinagata aims to bridge the gap between proprietary polish and open-source flexibility through:
 
 1. **Modern Architecture**
 
@@ -74,7 +84,7 @@ CADara aims to bridge the gap between proprietary polish and open-source flexibi
 
 ## 🎨 Interface Design
 
-CADara's interface is designed with a focus on simplicity and efficiency while maintaining professional-grade functionality. Our UI/UX follows these key principles:
+Hinagata's interface is designed with a focus on simplicity and efficiency while maintaining professional-grade functionality. Our UI/UX follows these key principles:
 
 - **Clean and Focused**: Minimalist design that reduces cognitive load
 - **Contextual Tools**: Tools and options appear when and where you need them

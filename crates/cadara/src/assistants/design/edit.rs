@@ -237,7 +237,7 @@ impl ExtrudeEdit {
             // Allow for the measurement tolerance of both shapes (measure.cpp).
             || before.is_some_and(|volume| (after - volume).abs() <= 1e-8 * (volume + after))
         {
-            return Err(problem(untranslated("The distance did not produce the expected solid change. Review the Part in CADara.")));
+            return Err(problem(untranslated("The distance did not produce the expected solid change. Review the Part in Hinagata.")));
         }
         Ok(json!({
             "document": doc.id, "step": self.step, "name": super::text(&step.name), "preview": preview,

@@ -630,8 +630,7 @@ impl App {
                         .with_workspace(|workspace, lend| workspace.debug_message(lend, head, arg))
                         .flatten();
                     if let Some(task) = task {
-                        let task = task.map(Message::Workspace);
-                        return iced::Task::batch([task, self.open_wanted_goals()]);
+                        return task.map(Message::Workspace);
                     }
                 }
             }
@@ -1192,6 +1191,7 @@ impl App {
             }
             ("lesson", name) => Message::Lesson(crate::lessons::debug_message(name)?),
             ("goal", name) => Message::Goal(crate::goals::debug_message(name, &self.goals)?),
+            ("openlamp", "") => Message::OpenLamp,
             ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
             _ => return None,
         })

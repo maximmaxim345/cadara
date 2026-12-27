@@ -2,7 +2,7 @@
 //! by document with the inputs to choose from. The items left in the open branch have one state
 //! and no footer but `Close`.
 
-use super::{MergeReview, Place, ReviewMessage, State, KEY};
+use super::{words, MergeReview, Place, ReviewMessage, State, KEY};
 use crate::layout::SizeClass;
 use crate::{App, Message};
 use icara::theme::{
@@ -17,6 +17,7 @@ use iced::Length::Fill;
 use merge_review::{About, Field, Group, Input, Item};
 use serde_json::Value;
 use std::borrow::Cow;
+use texts::common::{common_cancel, common_close};
 
 /// How long working out a merge takes before the dialog says so.
 const SLOW: Duration = Duration::from_millis(300);
@@ -58,15 +59,12 @@ impl App {
         let merge = review.can_merge().then_some(press(ReviewMessage::Merge));
         let cancel = Some(press(ReviewMessage::Cancel));
         let content = if review.of_left() {
-            icara::Dialog::new(format!("Review {into}"), review.body(width, phone))
-                .action(("Close", cancel))
+            icara::Dialog::new(words::merge_review(into), review.body(width, phone))
+                .action((common_close(), cancel))
         } else {
-            icara::Dialog::new(
-                format!("Merge {from} into {into}"),
-                review.body(width, phone),
-            )
-            .pinned(review.states())
-            .actions(("Cancel", cancel), (&review.action, merge))
+            icara::Dialog::new(words::merge_title(from, into), review.body(width, phone))
+                .pinned(review.states())
+                .actions((common_cancel(), cancel), (&review.action, merge))
         };
         let content = content.list().hint(hint);
         let content = if phone {
@@ -99,27 +97,42 @@ impl MergeReview {
                 .on_press_maybe(show)
                 .into()
         };
-        let labels = [into, from, "Result"];
+        let labels = [into.as_str(), from.as_str(), words::merge_result()];
         row(State::ALL.into_iter().zip(labels).map(button)).into()
     }
 
     /// How much the merge brings and the items under the names of their documents. `short` marks
     /// the first item as the end of the sheet that opens.
     fn body(&self, width: f32, short: bool) -> iced::Element<'_, Message> {
-        let Some(listed) = &self.listed else {
-            let retry = icara::pill_button("Try again", Some(press(ReviewMessage::Retry)));
-            return column![].push(self.failed.then_some(retry)).into();
-        };
-        let brings = (!listed.brings.is_empty())
-            .then(|| text(&listed.brings).size(TEXT_BODY).color(DIMMED_INK));
         let retry = self
             .failed
-            .then(|| icara::pill_button("Try again", Some(press(ReviewMessage::Retry))));
+            .then(|| icara::pill_button(words::merge_retry(), Some(press(ReviewMessage::Retry))));
+        let Some(listed) = &self.listed else {
+            return column![].push(retry).into();
+        };
+        let brings = (!listed.brings.is_empty()).then(|| {
+            text(&listed.brings)
+                .size(TEXT_BODY)
+                .color(DIMMED_INK)
+                .wrapping(Wrapping::WordOrGlyph)
+        });
+        let choices = self.fields().next().map(|_| {
+            let [into, _] = &self.names;
+            let explanation = if self.of_left() {
+                words::merge_choices_now(into)
+            } else {
+                words::merge_choices(into)
+            };
+            text(explanation)
+                .size(TEXT_BODY)
+                .wrapping(Wrapping::WordOrGlyph)
+        });
         let nothing = (listed.review.groups.is_empty() && self.progress.is_none())
             .then(|| text(self.nothing()).size(TEXT_BODY));
         let groups = listed.review.groups.iter().enumerate();
         column![]
             .push(brings)
+            .push(choices)
             .push(retry)
             .push(nothing)
             .extend(groups.map(|(at, group)| self.group(group, width, short && at == 0)))
@@ -234,12 +247,15 @@ impl MergeReview {
         });
         let other = self.of_left() && field.used_input.is_none();
         let now = field.item.current.as_ref().filter(|_| other);
-        let text = field.used.as_ref().map_or_else(
-            || format!("Keep what {} has now", self.names[0]),
-            |used| format!("Keep {used}"),
-        );
         let keep = now.map(|value| Offer {
-            text: text.into(),
+            text: field
+                .used
+                .as_ref()
+                .map_or_else(
+                    || words::merge_keep_current(&self.names[0]),
+                    words::merge_keep,
+                )
+                .into(),
             side: None,
             value,
         });
@@ -251,6 +267,7 @@ impl MergeReview {
         let chosen = self.chosen(field) == Some(offer.value);
         let side = offer.side.map(|side| {
             text(side)
+                .wrapping(Wrapping::WordOrGlyph)
                 .size(TEXT_SMALL)
                 .color_maybe((!chosen).then_some(DIMMED_INK))
         });
@@ -279,10 +296,12 @@ impl MergeReview {
     /// The branch that set `input`, `None` where its text says so already.
     fn side_of(input: &Input) -> Option<&str> {
         let side = input.branch.as_deref()?;
+        // Match the suffix supplied by merge_review::field_item, independent of the UI language.
+        let suffix = texts::untranslated("as on ");
         let said = input
             .text
             .to_lowercase()
-            .ends_with(&format!("as on {}", side.to_lowercase()));
+            .ends_with(&format!("{suffix}{}", side.to_lowercase()));
         (!said).then_some(side)
     }
 
@@ -298,18 +317,18 @@ impl MergeReview {
         };
         if self.failed {
             let failed = if self.of_left() {
-                "Listing the items failed."
+                words::merge_list_failed()
             } else {
-                "Working out the merge failed. Nothing was changed."
+                words::merge_failed()
             };
             return Some(icara::status_block([StatusLine::error(failed)]));
         }
         let slow = self.worker.busy() && self.working_since.elapsed() >= SLOW;
         if slow || self.listed.is_none() {
             let work = if self.of_left() {
-                "Listing the items…"
+                words::merge_listing()
             } else {
-                "Working out the merge…"
+                words::merge_working()
             };
             return slow.then(|| quiet(work.into()));
         }
@@ -319,20 +338,13 @@ impl MergeReview {
         }
         lines.extend(self.settled.clone().map(|(_, line)| quiet(line)));
         if let Some(progress) = self.progress {
-            lines.push(quiet(format!(
-                "Checking the models, {} of {}.",
-                progress.checked, progress.total
+            lines.push(quiet(words::merge_checking(
+                progress.checked,
+                progress.total,
             )));
         }
-        let unbuilt = (!self.unbuilt.is_empty()).then(|| {
-            let names = self.unbuilt.join(", ");
-            let them = if self.unbuilt.len() == 1 {
-                "it"
-            } else {
-                "them"
-            };
-            format!("{names} did not build, so problems in {them} may be missing here.")
-        });
+        let unbuilt = (!self.unbuilt.is_empty())
+            .then(|| words::merge_unbuilt(self.unbuilt.join(", "), self.unbuilt.len()));
         let notes = self.notes.iter().cloned().chain(unbuilt);
         let warnings: Vec<_> = notes.map(StatusLine::warning).collect();
         if !warnings.is_empty() {
@@ -342,11 +354,11 @@ impl MergeReview {
     }
 
     /// What the list says when it is empty.
-    const fn nothing(&self) -> &'static str {
+    fn nothing(&self) -> &'static str {
         if self.of_left() {
-            "Nothing is left to review."
+            words::merge_done()
         } else {
-            "Nothing needs a look."
+            words::merge_empty()
         }
     }
 
@@ -355,21 +367,15 @@ impl MergeReview {
         if self.of_left() {
             return match self.left() {
                 0 => self.nothing().into(),
-                left => format!("{} left to review.", counted(left)),
+                left => words::merge_left(left),
             };
         }
         let review = self.listed.iter().map(|listed| &listed.review);
         let items = review.flat_map(merge_review::Review::items).count();
-        let things = match items {
-            0 if self.progress.is_some() => return "Nothing to look at so far.".into(),
-            0 => return self.nothing().into(),
-            1 => "1 thing to look at".to_owned(),
-            _ => format!("{items} things to look at"),
-        };
-        match self.left() {
-            0 => format!("{things}."),
-            1 => format!("{things}, 1 waits for a choice."),
-            left => format!("{things}, {left} wait for a choice."),
+        match items {
+            0 if self.progress.is_some() => words::merge_empty_so_far().into(),
+            0 => self.nothing().into(),
+            _ => words::merge_count(items, self.left()),
         }
     }
 }
@@ -384,10 +390,7 @@ pub(super) struct Offer<'a> {
 
 /// How many `items`, like "1 item".
 pub fn counted(items: usize) -> String {
-    match items {
-        1 => "1 item".into(),
-        _ => format!("{items} items"),
-    }
+    words::merge_items(items)
 }
 
 /// Most width of a branch's name in the switch between the states.
@@ -398,7 +401,7 @@ pub(super) fn heading(group: &Group) -> &str {
     if group.document.is_some() {
         group.name.trim_start_matches('/')
     } else {
-        "Folders"
+        words::merge_folders()
     }
 }
 

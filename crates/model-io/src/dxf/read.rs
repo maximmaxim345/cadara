@@ -43,7 +43,7 @@ pub enum ReadError {
     CutOff,
     #[error("The drawing has more than 100,000 curves.")]
     TooManyCurves,
-    #[error("The file has more objects or layers than CADara reads.")]
+    #[error("The file has more objects or layers than Hinagata reads.")]
     TooMuch,
     #[error("The blocks of the drawing lie too deep in one another.")]
     TooDeep,

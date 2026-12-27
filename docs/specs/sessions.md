@@ -72,15 +72,18 @@ word.
   point 10). A replaced or ended code admits nobody: a
   guest trying it sees "This code is no longer valid. Ask the host for a
   new one."
+- If saving `End session` fails, the host keeps trying. Until it succeeds,
+  starting a session again in the same window shows the save error. Once
+  saved, the host can start again with a new code. Past guests ask again.
 - `Cancel` or Esc while the box still says `Starting…` starts no session.
 - Closing the box of a running session keeps it running. The project's menu
   then reads `Session…` and opens the same box, with the people in the
   session listed under the code (section 3).
 - Hosting changes nothing about how the host's tabs, Undo and autosave
   work.
-- One window of CADara hosts a project. In another window `End session`,
+- One window of Hinagata hosts a project. In another window `End session`,
   `Replace code`, letting people in, roles and `Remove` do nothing and say
-  "Another window of CADara hosts the session of this project, or of a copy
+  "Another window of Hinagata hosts the session of this project, or of a copy
   of it. Change it there, or close that window to go on here." Once the
   first window is closed, the other one reads what that one stored and
   hosts by itself, and `Invite…` there does the same. A window that had the
@@ -99,7 +102,7 @@ word.
   session that ended keeps no copy from hosting one.
 - When all of `~/CADara` is synced between two computers of one person,
   both count as the same install and neither learns that the other one
-  hosts. Then only one of them may have CADara open.
+  hosts. Then only one of them may have Hinagata open.
 - A backup of a project folder holds the session as it was then. Whoever
   goes back to one from before a `Remove` or a lowered role gives that
   person their old access back, and has to take it away again.
@@ -110,10 +113,9 @@ word.
   (both under `Recent projects` on Phone,
   `ux-core.md` section 5.6) (open point 3). It opens the Join box with
   two fields: `Session code` and `Your display name` (open point 5).
-- The Join box says: "The host chooses what you can edit. Joining
-  downloads a local copy with all branches, history and attachments.
-  Everyone in the session sees your display name and your open drafts,
-  and your name stays with your changes in the project's history."
+- The Join box says: "The host chooses what you can edit. You get a copy of every branch,
+  the full history and all attachments. Everyone sees your display
+  name and open drafts. Your name stays with your changes in History."
   `Request to join` sends the request and is grey until the code has all
   its 8 signs and there is a name. The code only finds the session, it
   grants nothing.
@@ -172,9 +174,9 @@ word.
 - Versions are checked before any change is sent: the project format, the
   version of every module either side can write and the version of the
   unsaved channel that carries drafts. A guest whose app is older is
-  refused with "Update CADara to join this session." The host reads once,
+  refused with "Update Hinagata to join this session." The host reads once,
   after admitting them, whose version doesn't fit and who has to update
-  (open point 8): "Alex can't open Workshop yet, since their CADara is
+  (open point 8): "Alex can't open Workshop yet, since their Hinagata is
   older than yours. They need to update it first."
 
 ### Request codes
@@ -212,16 +214,17 @@ word.
   half of the code and both sides' network addresses and passes no project
   data (`joining.md` section 4).
 - People in a session see each other's network address.
-- A network that needs a relay while none is set says "This network needs
-  a relay to reach Robin. Add a relay address in Connection settings.",
+- If a direct connection fails and no relay is set, the guest sees
+  "Couldn't connect directly to Robin. Try another network or add a relay
+  in Connection settings.",
   with `Connection settings…` in the box (open point 9). It has the
   `Signaling service`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by
   default. Sessions on one local network need no relay. Saved settings count
   at once, also in a session that runs: people who are connected stay on the
   way they came, and who connects from then on uses the new ones. When the
-  saved settings can't be read, the box says so and shows the ones CADara
-  starts with.
+  saved settings can't be read, the box says so. The signaling service
+  and relay stay empty and local discovery stays off (`joining.md` section 3).
 - A relay, when set, passes all of the session's traffic, encrypted. It
   sees network addresses, times and sizes (`joining.md` section 4).
 
@@ -295,6 +298,14 @@ connected, with `Disconnect` and `Connect`.
   Changes the host already accepted from them stay in the project.
 - A changed role takes effect for the next write, also for edits made
   offline before it changed (section 6).
+- When the host changes an editor to `Edit own branch`, the guest can
+  only view the project until the host stores the new branch. If the
+  host changes the role again in the meantime, the latest choice holds.
+- When a desktop host closes the project after failing to save the
+  session, it tries once more unless another window took over. If that
+  fails too, or the app crashes before saving, the session can come
+  back with its last saved guest list and roles, even after `End session`.
+  Check them again before sharing.
 
 ## 4. Other people's drafts
 
@@ -361,7 +372,7 @@ connected, with `Disconnect` and `Connect`.
 - When another person deletes what a tab shows, the tab closes and the banner
   says so: "Block was deleted by another person." With a dialog open in it
   that also says "Your open dialog comes back if they undo that before you
-  close CADara."
+  close Hinagata."
 
 ## 5. Sync status
 
@@ -379,7 +390,7 @@ connected, with `Disconnect` and `Connect`.
     refused counts until it moved into its copy (section 6).
   - `Offline`: no connection to the host, and nothing waits.
 - Its tip names the host, "Connected to Robin", "Not connected to Robin" or
-  "Another window of CADara is connected to Robin", and then the first five
+  "Another window of Hinagata is connected to Robin", and then the first five
   waiting changes in the words of the History timeline ("Leg · Length 650 to
   680 mm"). The host's tip says how many people are connected.
 - A project that is closed shows no status, also when changes wait in it,
@@ -533,7 +544,7 @@ where the driver runs there, and passes when the stated result holds.
    `View only` and declines the other, who receives no project data.
 2. A replaced code and an ended code: a guest trying either sees "This
    code is no longer valid.", and the host sees no request.
-3. A guest on an older app: refused with "Update CADara to join this
+3. A guest on an older app: refused with "Update Hinagata to join this
    session.", nothing sent.
 4. A transfer cut halfway through a file, the guest's app restarted: the
    transfer resumes and the guest's project equals the host's.
@@ -665,9 +676,9 @@ plan step 32) needs.
    card reconnects to the host when it is reachable. Alternative: typing
    the code again.
 8. A host on an older version. Blocks step 32. Proposal: the guest sees
-   "Robin is using an older version of CADara. Robin needs to update before
-   you can join." and the host's request box says "Alex can't open Workshop yet,
-   since their CADara is newer than yours. Update CADara to let them in.".
+   "Ask Robin to update the app so you can join." and the host's request
+   box says "Alex can't open Workshop yet,
+   since their Hinagata is newer than yours. Update Hinagata to let them in.".
    Alternative: only the guest is told.
 9. The relay setting. Blocks step 32. Proposal: `Connection settings…` in
    the Join and Invite boxes, and in the settings of the app (`settings.md`).

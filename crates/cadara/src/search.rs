@@ -268,24 +268,30 @@ impl App {
     /// need the room. It counts the names, not their letters, so the header stays as it is
     /// between pages as deep as each other.
     pub(crate) fn search_width(&self) -> f32 {
-        self.beside_path(self.header_pills())
+        self.beside_path(self.header_pills(), self.header_names_app())
             .clamp(LEAST_SEARCH, SEARCH_WIDTH)
     }
 
-    /// How many of Import and Join the header shows: those that leave the path beside the
-    /// narrowest search its room. The first page always has both.
+    /// Whether the logo in the header says the app's name beside its mark, which it leaves out
+    /// where the names of the path, Import and Join need the room even beside the narrowest
+    /// search field.
+    pub(crate) fn header_names_app(&self) -> bool {
+        self.beside_path(self.header_pills(), true) >= LEAST_SEARCH
+    }
+
+    /// How many of Import and Join the header shows: those that leave the logo and the path beside
+    /// the narrowest search their room. The first page shows the others under its heading.
     pub(crate) fn header_pills(&self) -> usize {
-        let names = self.breadcrumb().len() - 1;
-        let fits = |pills: &usize| names == 0 || self.beside_path(*pills) >= LEAST_SEARCH;
+        let fits = |pills: &usize| self.beside_path(*pills, false) >= LEAST_SEARCH;
         (1..=2).rev().find(fits).unwrap_or(0)
     }
 
-    /// Room for the search in the header beside the first `pills` of Import and Join and about
-    /// 12 letters of each name of the path.
-    fn beside_path(&self, pills: usize) -> f32 {
-        let names = self.breadcrumb().len() - 1;
+    /// Room for the search in the header beside the first `pills` of Import and Join, about 12
+    /// letters of each name of the path and the app's name in the logo when `named`.
+    fn beside_path(&self, pills: usize, named: bool) -> f32 {
+        let deep = self.breadcrumb().len() - 1;
         let beside =
-            crate::home::header_controls(self.page(), pills) + icara::breadcrumb_room(names);
+            crate::home::header_controls(self.page(), pills, named) + icara::breadcrumb_room(deep);
         self.page().window.width - beside
     }
 

@@ -906,7 +906,7 @@ fn an_earlier_state_in_history_opens_no_dialog() {
     part.take_notices();
     part.msg("flatpattern");
     assert!(!part.has_dialog());
-    let refused = "Viewing history. Back to present to edit.";
+    let refused = "Leave History to edit this document.";
     assert_eq!(part.take_notices(), [refused]);
 }
 

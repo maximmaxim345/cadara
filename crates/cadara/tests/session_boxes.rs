@@ -352,6 +352,28 @@ fn settings_that_do_not_read_say_so_until_others_are_saved() {
     assert!(!says(&shell, unread));
 }
 
+#[test]
+fn unreadable_settings_leave_discovery_off_until_the_user_chooses_again() {
+    // Unlike the harness's usual debug sessions this one doesn't force local discovery off.
+    let root = std::env::temp_dir().join(format!("cadara-settings-{}", uuid::Uuid::new_v4()));
+    let file = storage::layout::connection_path(&root);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "damaged").unwrap();
+    let mut shell = ShellHarness::on_projects(&root);
+    shell.resize(1440.0, 900.0);
+    shell.msg("connection");
+    assert!(says(
+        &shell,
+        "Your saved connection settings could not be read"
+    ));
+    assert_eq!(std::fs::read(&file).unwrap(), b"damaged");
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+    let saved = Settings::stored(&root).unwrap();
+    assert!(saved.service.is_none() && saved.relay.is_none());
+    assert!(!saved.local_network);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_project_that_can_not_be_stored_says_so_in_the_join_box() {
@@ -444,6 +466,61 @@ fn tab_stays_in_an_open_box() {
 }
 
 #[test]
+fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
+    let mut shell = ShellHarness::new();
+    shell.resize(PHONE.width, PHONE.height);
+    shell.msg("connection");
+    shell.msg("boxtype:service:wss://SIGNAL.hinagata.app:443/");
+    assert!(says(&shell, "Both services see your IP address"));
+    assert!(says(&shell, "Cloudflare may log"));
+    assert!(says(&shell, "keeps no connection history"));
+    assert!(says(&shell, "never receives your project"));
+    fits(&shell, "Connection settings");
+    shell.msg("boxtype:service:wss://signal.hinagata.app/#example");
+    assert!(says(&shell, "Cloudflare may log"));
+    for address in [
+        "",
+        "ws://127.0.0.1",
+        "ws://signal.hinagata.app",
+        "wss://signal.hinagata.app.example.com",
+        "wss://signal.hinagata.app:8443",
+        "wss://signal.hinagata.app/other",
+        "wss://signal.hinagata.app?other",
+        "wss://meet.example.com/#wss://signal.hinagata.app",
+    ] {
+        shell.msg(&format!("boxtype:service:{address}"));
+        assert!(!says(&shell, "Cloudflare"), "{address}");
+        assert!(says(&shell, "the first half of the session code"));
+    }
+}
+
+#[test]
+fn the_join_notice_follows_the_service_of_the_host() {
+    let mut shell = ShellHarness::new();
+    shell.resize(PHONE.width, PHONE.height);
+    shell.msg("signaling:");
+    shell.msg("join");
+    assert!(!says(&shell, "Cloudflare"));
+    shell.msg("boxtype:code:4K7P_WQ2M,_signaling_service_wss://signal.hinagata.app/#example");
+    assert!(says(&shell, "Cloudflare may log"));
+    assert!(says(
+        &shell,
+        "This address applies only to this session. Your saved settings won't change."
+    ));
+    fits(&shell, "Join");
+    shell.key("Escape");
+    shell.msg("signaling:wss://signal.hinagata.app");
+    shell.msg("join");
+    assert!(says(&shell, "Cloudflare may log"));
+    shell.msg("boxtype:hostservice:wss://meet.example.com");
+    assert!(!says(&shell, "Cloudflare"));
+    shell.msg("boxtype:hostservice:invalid");
+    assert!(!says(&shell, "Cloudflare"));
+    shell.msg("boxtype:hostservice:");
+    assert!(says(&shell, "Cloudflare may log"));
+}
+
+#[test]
 fn the_connection_settings_are_checked_and_kept() {
     let service = Here::start();
     let mut shell = Hosted::workshop(&service);
@@ -476,7 +553,10 @@ fn the_connection_settings_are_checked_and_kept() {
     let kept = Settings::stored(&root).unwrap();
     assert_eq!((kept.service, kept.relay), (None, None));
     shell.msg("invite");
-    assert!(says(&shell, "No signaling service is set"));
+    assert!(says(
+        &shell,
+        "add a signaling service in Connection settings"
+    ));
 }
 
 /// A service on this device that nobody runs.
@@ -496,10 +576,7 @@ fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
         || (),
         |shell| dumped(shell, "service Internet Unreachable") == 1,
     );
-    assert!(says(
-        &shell,
-        "Until it responds, nobody can join or reconnect."
-    ));
+    assert!(says(&shell, "Nobody can join or reconnect while we retry."));
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
 
@@ -512,10 +589,10 @@ fn a_browser_offers_no_way_over_the_local_network() {
     shell.msg("invite");
     assert!(says(
         &shell,
-        "only people on your local network can connect"
+        "Only people on your local network can connect"
     ));
     shell.msg("browserboxes");
-    assert!(says(&shell, "so sessions can't be found"));
+    assert!(says(&shell, "Use the same address on both devices."));
     shell.msg("connection");
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
@@ -599,7 +676,7 @@ fn a_guest_types_the_signs_of_a_code_one_by_one() {
     types(&mut shell, "pwq2");
 
     // Only Enter answers before the code is whole.
-    let short = "Session codes have 8 letters";
+    let short = "Enter all 8 characters";
     shell.click_text("Request to join");
     assert!(!says(&shell, short));
     shell.key_in_field("session-code", "Enter");
@@ -639,20 +716,23 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
     both.shell.msg("join");
     both.shell.msg(&format!("boxtype:code:{code}"));
     assert!(!both.shell.shows_text(HOSTS_SERVICE));
-    assert!(says(&both.shell, "No signaling service is set"));
-    both.shell
-        .click_text("The host uses another signaling service");
+    assert!(says(
+        &both.shell,
+        "add a signaling service in Connection settings"
+    ));
+    both.shell.click_text("Enter the host's signaling address");
     assert!(both.shell.shows_text(HOSTS_SERVICE));
-    assert!(!both
-        .shell
-        .shows_text("The host uses another signaling service"));
+    assert!(!both.shell.shows_text("Enter the host's signaling address"));
     assert_eq!(both.shell.join_fields(), (code, Some(String::new())));
 
     both.shell.msg("boxtype:hostservice:meet.example");
     both.shell.click_text("Request to join");
     assert!(says(&both.shell, "Enter an address that starts with"));
     both.shell.msg(&format!("boxtype:hostservice:{address}"));
-    assert!(!says(&both.shell, "No signaling service is set"));
+    assert!(!says(
+        &both.shell,
+        "add a signaling service in Connection settings"
+    ));
     asks_robin(&mut both);
 
     // The next session is one of another host.
@@ -732,7 +812,7 @@ fn a_window_that_lost_the_session_says_so_and_takes_it_back() {
     });
     let banner = both.shell.file_banner().unwrap_or_default();
     assert!(
-        banner.contains("Another CADara window took over the session for"),
+        banner.contains("Another Hinagata window took over the session for"),
         "{banner}"
     );
     both.shell.msg("invite");
@@ -853,7 +933,7 @@ fn the_menus_of_a_project_and_a_document_open_its_session() {
     until(&mut shell, "the service", || (), is_reached);
     shell.key("Escape");
     shell.msg("home");
-    shell.click_text("CAD");
+    shell.click_text("Hinagata");
     shell.right_click_text("Workshop");
     shell.click_text("Session\u{2026}");
     assert!(shell.shows_text("Session for Workshop"));

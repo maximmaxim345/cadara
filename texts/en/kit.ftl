@@ -567,11 +567,11 @@ kit-user-unusable = Another window stored an unreadable user.
 # Notice after the start, on a computer. The user is who the app thinks works here, a number in a file
 # that says whose cameras and hidden parts are whose.
 # $file: where the unreadable file is, for example ".library/user.unreadable.json".
-kit-user-reset-kept = The user of this install could not be read, so CADara made a new one and the cameras, sections and shown or hidden parts saved before no longer show. The file is kept as { $file }.
+kit-user-reset-kept = The user of this install could not be read, so Hinagata made a new one and the cameras, sections and shown or hidden parts saved before no longer show. The file is kept as { $file }.
 
 # Notice after the start, in a browser, where the user can't see the unreadable file. The user is who
 # the app thinks works here, a number in a file that says whose cameras and hidden parts are whose.
-kit-user-reset = The user of this install could not be read, so CADara made a new one and the cameras, sections and shown or hidden parts saved before no longer show.
+kit-user-reset = The user of this install could not be read, so Hinagata made a new one and the cameras, sections and shown or hidden parts saved before no longer show.
 
 # Notice after the start, on a computer. Recents are the projects opened last.
 # $file: where the unreadable file is, for example ".library/state.unreadable.json".

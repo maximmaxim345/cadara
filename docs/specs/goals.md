@@ -22,8 +22,9 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   small heading `How do I`. A row holds the title and, below it, the first
   three tools the goal uses, if it uses any. A press on it or Enter closes the search and opens
   the card.
-- The field says `Find a tool, or what to make` while it is empty, and the tip of
-  the Search button `Find a tool or a how-to (Space)`. Nothing found says
+- The empty field says `Find a tool, or what to make` over the view and
+  `Find a tool or guide` in the gallery. The tip of
+  the Search button says `Find a tool or a how-to (Space)`. Nothing found says
   `No tool or goal like this`.
 - The words typed are compared with the words of the title and the goal's
   other words, ignoring case. A typed word fits a word that starts with it,
@@ -37,14 +38,17 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   word in the title come first, the rest follow in the order of the file.
 - Goals of the other kind of document are found too, after those of the one
   on screen, since a newcomer types "hinge" in a Part.
-- At most eight rows show. Goals take at most five of them and keep up to three
+- A typed search shows at most eight rows. Goals take at most five of them and keep up to three
   when many tools are found, so a tool typed by its name stays where it was.
 - The first tool that can run is highlighted, else the first goal. So
   Space, a tool's name and Enter still run the tool.
-- `How do I...` in the suggestion bar of a Part with nothing selected opens the
-  search with the first eight goals of a Part listed before anything is typed.
-  On a touch screen the field waits for a tap there, so the keyboard doesn't
-  cover the list.
+- Open Search over the view to browse every guide before typing. Those for
+  the current document come first, in the order of the file. Scroll the
+  list or move through it with Up and Down. Enter opens the highlighted
+  guide. Typing searches tools and goals as usual.
+- In the gallery, including `More` on a phone, the empty field keeps the
+  tool tiles below it. `Guides` beside the field opens the list over the
+  view. On touch the keyboard stays down until the field is tapped.
 - While a tab shows an earlier state in History no goal is listed, since
   nothing can be built there.
 - `Print a part` leads to `3D print` (`print.md`). Its last step is for
@@ -94,10 +98,11 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   gallery and draws the ring there, also for a tile the suggestion bar has
   no room for. A name of the side panels opens these when they are hidden.
 - `Undo` gets its ring around the round arrow at the bottom of a phone.
-- `History` and `New drawing` lie in the menu of the document's name. The ring leads there and
-  opens nothing by itself: it lies around the button of the side panels while they are
-  hidden, then around the document's name, then around the entry in the open
-  menu. A press on each of these takes it on, any other press ends it.
+- On Wide the ring points straight to `History` beside Redo. On smaller
+  screens it leads to `History` through the document menu, the same route
+  `New drawing` takes on every screen. The ring points to the panels button
+  if the panels are hidden, then to the document name, then to the menu
+  entry. Each press advances the ring. A press elsewhere ends it.
 - A variant under the arrow of a tool, such as `Center rectangle`, gets
   its ring in the tool gallery, which shows every variant.
 - Closing the gallery, the panels or the dialog the control lies in ends the

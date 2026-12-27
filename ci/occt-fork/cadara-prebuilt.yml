@@ -28,7 +28,7 @@ jobs:
       - name: Checkout CADara
         uses: actions/checkout@v6
         with:
-          repository: maximmaxim345/cadara
+          repository: maximmaxim345/hinagata
           ref: ${{ inputs.cadara_ref }}
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -55,7 +55,7 @@ jobs:
       - name: Checkout CADara
         uses: actions/checkout@v6
         with:
-          repository: maximmaxim345/cadara
+          repository: maximmaxim345/hinagata
           ref: ${{ inputs.cadara_ref }}
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -89,7 +89,7 @@ jobs:
       - name: Checkout CADara
         uses: actions/checkout@v6
         with:
-          repository: maximmaxim345/cadara
+          repository: maximmaxim345/hinagata
           ref: ${{ inputs.cadara_ref }}
           path: cadara
       - name: Download the archives

@@ -12,7 +12,7 @@ use model_io::dimension::{
 };
 use model_io::font;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::hole::Hole;
+use modeling_module::operation::hole::{Hole, SketchPoints};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -730,6 +730,76 @@ fn a_hole_drawn_in_place_of_another_keeps_no_dimension_sure() {
     assert_eq!(doubts(10.0).0, Trust::Repaired, "its hole is gone");
     assert_eq!(doubts(20.0), (Trust::Repaired, "20".into()));
     assert_eq!(doubts(30.0), (Trust::Repaired, "30".into()));
+}
+
+/// A row drilled at sketch points, with the point ids independent of their order.
+fn row_at_points(ids: [u128; 3], x: [f64; 3]) -> BuiltModel {
+    let mut part = PersistentData::default();
+    outline(&mut part, 1, 0.0, &[&rectangle([0.0; 2], [60.0, 30.0])]);
+    extrude(&mut part, 2, 1, 8.0, ExtrudeMode::Add);
+    let points = ids.map(Uuid::from_u128);
+    let mut sketch = Sketch {
+        plane: SketchPlane::Offset {
+            base: Box::new(SketchPlane::World(Plane::XY)),
+            distance: 8.0,
+        },
+        ..Sketch::default()
+    };
+    for (id, x) in points.into_iter().zip(x) {
+        let pos = Point2D::new(x, 15.0);
+        sketch.points.push((id, SketchPoint { pos, fixed: false }));
+    }
+    add(&mut part, 3, ModelingOperation::Sketch(sketch));
+    let hole = Hole {
+        points: Some(SketchPoints {
+            sketch: Uuid::from_u128(3),
+            points: points.to_vec(),
+        }),
+        extent: ExtrudeExtent::ThroughAll,
+        ..Hole::new(6.0)
+    };
+    add(&mut part, 4, ModelingOperation::Hole(hole));
+    built(&part)
+}
+
+#[test]
+fn a_shifted_row_can_hide_a_replacement_even_with_as_many_holes() {
+    let three = row_at_points([101, 102, 103], [10.0, 20.0, 30.0]);
+    // Point 102 is now at 21 after removing the first and adding a fourth,
+    // or at 31 after moving all three. Both edits leave the same axes.
+    let axes = [21.0, 31.0, 45.0];
+    let replaced = row_at_points([102, 103, 104], axes);
+    let moved = row_at_points([101, 102, 103], axes);
+    for after in [&replaced, &moved] {
+        assert_eq!(
+            from_left(&three, 20.0, after),
+            (Trust::Repaired, "31".into())
+        );
+        let accepted = confirmed(after, &rim(&three, 20.0)).unwrap();
+        assert_eq!(accepted, rim(after, 31.0));
+    }
+}
+
+#[test]
+fn a_centered_row_can_grow_in_both_directions() {
+    let plate = rectangle([-20.0, 0.0], [20.0, 30.0]);
+    let before = drilled(&plate, &[[-10.0, 15.0], [0.0, 15.0], [10.0, 15.0]]);
+    let after = drilled(&plate, &[[-12.0, 18.0], [0.0, 18.0], [12.0, 18.0]]);
+    let base = edge(&before, [-20.0, 0.0], [20.0, 0.0]);
+    let distance = measures(Kind::Aligned, &[base, rim(&before, 0.0)]).unwrap();
+    let read = looking(TOP, 1.0).measure(&after, &distance, MM);
+    assert_eq!((read.trust, read.words()), (Trust::Sure, "18"));
+}
+
+#[test]
+fn a_row_can_grow_until_a_hole_takes_its_neighbors_place() {
+    let three = row(60.0, &[10.0, 20.0, 30.0]);
+    let spread = row(90.0, &[15.0, 30.0, 45.0]);
+    assert_eq!(
+        from_left(&three, 20.0, &spread),
+        (Trust::Repaired, "30".into())
+    );
+    assert_eq!(from_left(&three, 30.0, &spread).0, Trust::Repaired);
 }
 
 #[test]

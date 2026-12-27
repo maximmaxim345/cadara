@@ -23,6 +23,65 @@ use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
 wasm_bindgen_test_configure!(run_in_browser);
 
+#[wasm_bindgen_test]
+async fn unavailable_storage_is_not_a_missing_connection_file() {
+    wasm_libc::init();
+    let mut tab = OtherTab::new();
+    fs::swap_tab(&mut tab);
+    let root = projects_root().join(Uuid::new_v4().to_string());
+    let path = storage::layout::connection_path(&root);
+    let read_error = || fs::store().read(&path).unwrap_err().kind();
+    // This tab has no database, as after a failed open.
+    assert_ne!(read_error(), std::io::ErrorKind::NotFound);
+    fs::store().load().await;
+    assert_eq!(read_error(), std::io::ErrorKind::NotFound);
+    fs::swap_tab(&mut tab);
+}
+
+#[wasm_bindgen_test]
+async fn damaged_connection_record_stays_unreadable_until_replaced() {
+    wasm_libc::init();
+    let mut tab = OtherTab::new();
+    fs::swap_tab(&mut tab);
+    let root = projects_root();
+    let path = storage::layout::connection_path(&root);
+    let store = fs::store();
+    store.load().await;
+    store.create_dir_all(&library_dir(&root)).unwrap();
+    stored().await;
+    // The database opens but the saved record has lost its bytes.
+    let key = serde_json::to_string(&path).unwrap();
+    script(&format!(
+        "const db = await new Promise((resolve, reject) => {{
+            const opened = indexedDB.open('cadara');
+            opened.onsuccess = () => resolve(opened.result);
+            opened.onerror = reject;
+        }});
+        await new Promise((resolve, reject) => {{
+            const transaction = db.transaction('files', 'readwrite');
+            transaction.objectStore('files').put({{modified: 1}}, {key});
+            transaction.oncomplete = resolve;
+            transaction.onabort = reject;
+        }});
+        db.close();"
+    ))
+    .await;
+    store.load().await;
+    assert_eq!(
+        store.read(&path).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    let replacement = br#"{"version":1,"service":"","local_network":false}"#;
+    store.write_atomic(&path, replacement).unwrap();
+    assert_eq!(store.read(&path).unwrap(), replacement);
+    stored().await;
+    store.load().await;
+    assert_eq!(store.read(&path).unwrap(), replacement);
+    store.remove_file(&path).unwrap();
+    stored().await;
+    fs::swap_tab(&mut tab);
+}
+
 fn registry(newer: bool) -> ModuleRegistry {
     let mut reg = ModuleRegistry::new();
     reg.register::<ModelingModule>();

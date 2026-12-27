@@ -44,6 +44,8 @@ pub struct SettingsBox {
 pub enum SettingsMessage {
     Open,
     Close,
+    #[cfg(target_arch = "wasm32")]
+    Impressum,
     /// Sets the length unit new documents start in.
     NewDocumentsUse(LengthUnit),
     ScrollInput(ScrollInput),
@@ -115,6 +117,13 @@ impl App {
         let printer = matches!(message, SettingsMessage::Printer(_));
         let stored = match message {
             SettingsMessage::Open => Ok(()),
+            #[cfg(target_arch = "wasm32")]
+            SettingsMessage::Impressum => {
+                if let Some(link) = crate::web::impressum() {
+                    link.click();
+                }
+                return;
+            }
             SettingsMessage::Close => {
                 self.close_settings();
                 Ok(())
@@ -214,6 +223,28 @@ impl App {
         }
     }
 
+    fn input_settings(&self) -> iced::widget::Column<'_, Message> {
+        let small = icara::density::small_window();
+        group(
+            words::settings_input(),
+            column![
+                choices(
+                    words::settings_scroll_input(),
+                    SCROLL_INPUTS.map(|(input, name)| (input, name())),
+                    self.scroll_input,
+                    SettingsMessage::ScrollInput
+                ),
+                hint(words::settings_scroll_hint()),
+                icara::checkbox_maybe(
+                    words::settings_touch_sized(),
+                    small || icara::density::forced(),
+                    (!small).then_some(|on| send(SettingsMessage::TouchSized(on))),
+                ),
+            ]
+            .push(small.then(|| hint(words::settings_touch_sized_always()))),
+        )
+    }
+
     /// The box over the page, `None` while it is closed.
     pub(crate) fn settings_box(&self) -> Option<Element<'_, Message>> {
         let shown = self.settings.as_ref()?;
@@ -234,25 +265,7 @@ impl App {
                 hint(words::settings_length_unit_hint()),
             ],
         );
-        let small = icara::density::small_window();
-        let input = group(
-            words::settings_input(),
-            column![
-                choices(
-                    words::settings_scroll_input(),
-                    SCROLL_INPUTS.map(|(input, name)| (input, name())),
-                    self.scroll_input,
-                    SettingsMessage::ScrollInput
-                ),
-                hint(words::settings_scroll_hint()),
-                icara::checkbox_maybe(
-                    words::settings_touch_sized(),
-                    small || icara::density::forced(),
-                    (!small).then_some(|on| send(SettingsMessage::TouchSized(on))),
-                ),
-            ]
-            .push(small.then(|| hint(words::settings_touch_sized_always()))),
-        );
+        let input = self.input_settings();
         let printer = shown.printer.view(
             shown.open,
             |list| send(SettingsMessage::Toggle(list)),
@@ -305,10 +318,21 @@ impl App {
             .push(error)
             .spacing(GROUP_GAP);
         let close = send(SettingsMessage::Close);
+        let footer = icara::pill_button(common_close(), Some(close.clone()));
+        #[cfg(target_arch = "wasm32")]
+        let footer = row![footer]
+            .push(crate::web::impressum().map(|_| {
+                icara::link_button(
+                    words::settings_impressum(),
+                    Some(send(SettingsMessage::Impressum)),
+                )
+            }))
+            .spacing(12)
+            .align_y(iced::Alignment::Center);
         Some(session_boxes::modal(
             words::settings_app().to_owned(),
             groups,
-            icara::lone_footer(icara::pill_button(common_close(), Some(close.clone()))),
+            icara::lone_footer(footer),
             close,
         ))
     }

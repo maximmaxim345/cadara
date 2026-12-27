@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .outer { fill: #efeeeb; }
+      .inner { fill: #6ec6cc; }
+    }
+  </style>
+  <path class="outer" fill="#141414" d="M3 2L16 2L16 14L48 14L48 2L61 2L61 62L48 62L48 26L16 26L16 62L3 62Z"/>
+  <path class="inner" fill="#1f6f78" d="M20.4 38L26.4 38L26.4 46L37.6 46L37.6 38L43.6 38L43.6 62L37.6 62L37.6 52.4L26.4 52.4L26.4 62L20.4 62Z"/>
+</svg>

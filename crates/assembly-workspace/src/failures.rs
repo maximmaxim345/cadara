@@ -132,7 +132,7 @@ impl AssemblyWorkspace {
                     " Undo its deletion on the Projects page, or delete the row from the Parts panel."
                 }
                 Some(WayBack::Branch) => {
-                    " Delete the row from the Parts panel, or get it back with Branch from here at an earlier point in History."
+                    " Delete the row from the Parts panel, or select an earlier version in History and choose Create branch from here."
                 }
                 None => return SourceError::Missing.to_string(),
             },

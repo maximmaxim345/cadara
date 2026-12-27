@@ -10,6 +10,8 @@ use cadara_lib::harness::ShellHarness;
 use modeling_module::ModelingModule;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+texts::area!(merge_words, "merge");
+
 fn serial() -> MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
@@ -96,10 +98,10 @@ fn a_review_takes_the_place_of_the_timeline_and_writes_nothing() {
     let mut shell = both_changed();
     preview_tall(&mut shell);
     let entries = shell.log_len();
-    shell.click_text("Review merge…");
+    shell.click_text("Review merge into Main…");
     assert!(shell.shows_text("Merge Tall into Main"));
     assert!(
-        !shell.shows_text("Branch from here"),
+        !shell.shows_text("Create branch from here"),
         "the timeline is gone"
     );
     shell.settle_review();
@@ -115,7 +117,9 @@ fn a_review_takes_the_place_of_the_timeline_and_writes_nothing() {
         "Result",
         "20 mm",
         "30 mm",
-        "Merge, 1 left open",
+        "Merge (1 open)",
+        "Your choices apply to Main when you merge. If you leave a conflict unresolved, \
+         the merged design uses the value shown here. You can change it later in History.",
     ] {
         assert!(shell.shows_text(text), "{text}");
     }
@@ -127,6 +131,47 @@ fn a_review_takes_the_place_of_the_timeline_and_writes_nothing() {
     let dump = shell.history_dump();
     assert!(has(&dump, "branch Tall, the project on Main"), "{dump:?}");
     assert_eq!(shell.log_len(), entries, "nothing is written");
+}
+
+#[test]
+fn the_review_changes_language_without_changing_the_project() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    let entries = shell.log_len();
+    let saved = steps(&shell);
+    open_review(&mut shell);
+    shell.msg("language:test");
+    assert_eq!(texts::language(), texts::TEST);
+
+    for (width, height) in [(1440.0, 900.0), (390.0, 844.0)] {
+        shell.resize(width, height);
+        shell.settle_review();
+        assert!(shell.comes_to_rest());
+        for label in [
+            merge_words::merge_title("Tall", "Main"),
+            merge_words::merge_result().to_owned(),
+            merge_words::merge_choices("Main"),
+            merge_words::merge_accept(1_usize),
+            texts::common::common_cancel().to_owned(),
+        ] {
+            let at = shell
+                .text_bounds(&label)
+                .unwrap_or_else(|| panic!("{label} at {width}"));
+            assert!(at.x >= 0.0 && at.x + at.width <= width, "{label}: {at:?}");
+        }
+        assert!(shell.shows_text("Main") && shell.shows_text("Tall"));
+        assert!(shell.shows_text("Bracket") && shell.shows_text("Datum 1 · Offset"));
+    }
+
+    shell.msg("reviewchoose:1=30_mm");
+    shell.settle_review();
+    assert!(shell.shows_text(&merge_words::merge_accept(0_usize)));
+    shell.msg("mergecancel");
+    shell.msg("present");
+    shell.msg("language:en");
+    assert_eq!(shell.open_branch(), "Main");
+    assert_eq!(shell.log_len(), entries);
+    assert_eq!(steps(&shell), saved);
 }
 
 #[test]
@@ -149,13 +194,13 @@ fn a_choice_fills_its_button_shows_in_the_result_and_can_be_taken_back() {
         !review(&shell).is_empty(),
         "Esc keeps a review with a choice"
     );
-    assert!(shell.shows_text("Press Cancel to discard the choices."));
+    assert!(shell.shows_text("Press Cancel to discard your choices."));
 
     shell.click_text("20 mm");
     shell.settle_review();
     let dump = review(&shell);
     assert!(has(&dump, "[20 mm | 30 mm]"), "{dump:?}");
-    assert!(has(&dump, "action \"Merge, 1 left open\""), "{dump:?}");
+    assert!(has(&dump, "action \"Merge (1 open)\""), "{dump:?}");
     shell.click_text("Cancel");
     assert!(review(&shell).is_empty());
     assert_eq!(shell.log_len(), entries);
@@ -173,7 +218,7 @@ fn merge_writes_the_merge_with_the_choices_and_shows_the_open_branch() {
     assert!(shell.history_dump().is_empty(), "the tab left History");
     assert_eq!(shell.open_branch(), "Main");
     assert!(
-        shell.shows_text("Merged Tall into Main. Undo it on the Projects page."),
+        shell.shows_text("Merged Tall into Main. Undo the merge on the Projects page."),
         "{:?}",
         shell.texts()
     );
@@ -181,24 +226,38 @@ fn merge_writes_the_merge_with_the_choices_and_shows_the_open_branch() {
     assert!(steps.contains("20.0") && !steps.contains("30.0"), "{steps}");
 
     preview_tall(&mut shell);
-    let blocked = "Tall has no changes Main doesn't have.";
+    let blocked = "Main already has all changes from Tall.";
     shell.msg("branchmenu");
     assert!(shell.shows_text("Merge Tall into Main…"));
     assert!(shell.shows_text(blocked));
     shell.key("Escape");
-    shell.click_text("Review merge…");
+    shell.click_text("Review merge into Main…");
     assert!(review(&shell).is_empty(), "the button is grey");
 }
 
 #[test]
-fn a_merge_with_an_open_item_says_how_many_are_left() {
+fn a_merge_with_an_open_item_keeps_the_previewed_value_and_reports_the_count() {
     let _serial = serial();
     let mut shell = both_changed();
     open_review(&mut shell);
+    assert!(has(&review(&shell), "The result uses 20 mm."));
     shell.msg("mergeaccept");
     shell.settle_review();
-    let told = "Merged Tall into Main. 1 item left to review in History. \
-                Undo it on the Projects page.";
+    let steps = steps(&shell);
+    assert!(steps.contains("20.0") && !steps.contains("30.0"), "{steps}");
+    let told = "Merged Tall into Main. Resolve 1 conflict in History. \
+                Undo the merge on the Projects page.";
+    assert!(shell.shows_text(told), "{:?}", shell.texts());
+}
+
+#[test]
+fn the_merge_notice_counts_unresolved_conflicts_across_documents() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    let told = "Merged Tall into Main. Resolve 2 conflicts in History. \
+                Undo the merge on the Projects page.";
     assert!(shell.shows_text(told), "{:?}", shell.texts());
 }
 
@@ -475,7 +534,7 @@ fn a_change_of_the_open_branch_works_the_merge_out_again() {
     shell.settle_review();
     let dump = review(&shell);
     assert!(
-        has(&dump, "Main changed, review the result again."),
+        has(&dump, "Main changed. Check the new result before merging."),
         "{dump:?}"
     );
     assert!(has(&dump, "[*20 mm | 30 mm]"), "the choice stays: {dump:?}");
@@ -494,7 +553,7 @@ fn a_choice_whose_inputs_change_is_given_back() {
     shell.msg("tab:1");
     shell.settle_review();
     let dump = review(&shell);
-    let note = "The choice for Offset of Datum 1 was given back.";
+    let note = "Your choice for Offset of Datum 1 no longer applies.";
     assert!(has(&dump, note), "{dump:?}");
     assert!(has(&dump, "[25 mm | 32 mm]"), "{dump:?}");
 }
@@ -540,7 +599,7 @@ fn a_choice_an_earlier_one_closes_is_given_back_and_cancels_the_merge() {
     shell.msg("mergeaccept");
     shell.settle_review();
     let dump = review(&shell);
-    let note = "The choice for Depth of Extrude 1 was given back.";
+    let note = "Your choice for Depth of Extrude 1 no longer applies.";
     assert!(has(&dump, note), "{dump:?}");
     assert!(!has(&dump, "item 2:"), "{dump:?}");
     assert_eq!(shell.log_len(), entries, "nothing is merged");
@@ -594,7 +653,7 @@ fn a_review_whose_source_is_deleted_closes_with_a_notice() {
     shell.catch_up();
     assert!(review(&shell).is_empty());
     assert!(
-        shell.shows_text("Tall was deleted, so its review closed. Nothing was merged."),
+        shell.shows_text("Tall was deleted. The review closed without merging into Main."),
         "{:?}",
         shell.texts()
     );
@@ -612,9 +671,40 @@ fn a_switch_of_the_project_closes_the_review_with_a_notice() {
     shell.msg("tab:1");
     shell.catch_up();
     assert!(shell.history_dump().is_empty());
-    let closed =
-        "The review closed, since the project switched to another branch. Nothing was merged.";
+    let closed = "The review closed because the project switched branches. Nothing was merged.";
     assert!(shell.shows_text(closed), "{:?}", shell.texts());
+}
+
+#[test]
+fn a_long_branch_name_leaves_room_for_the_sheet_button() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    let branch = "WorkshopModelWithAnEspeciallyLongBranchName";
+    shell.msg(&format!("branch:rename:Tall={branch}"));
+    shell.msg("history");
+    shell.msg(&format!("branchpick:{branch}"));
+    shell.settle_view();
+    shell.msg("reviewmerge");
+    shell.settle_review();
+    for (width, height, button) in [(390.0, 844.0, "Fewer"), (844.0, 390.0, "Hide")] {
+        shell.resize(width, height);
+        assert!(shell.comes_to_rest());
+        let title = shell
+            .text_bounds(&format!("Merge {branch} into Main"))
+            .expect("the full title");
+        let label = shell.text_bounds(button).expect("the sheet button");
+        let needed = icara::text_width(button, icara::theme::TEXT_SMALL);
+        assert!(
+            label.width + 1.0 >= needed,
+            "{button} needs {needed}: {label:?}"
+        );
+        assert!(title.x + title.width <= label.x, "{title:?} {label:?}");
+        shell.click_text(button);
+        assert!(shell.comes_to_rest());
+        assert!(shell.shows_text("All items"));
+        shell.click_text("All items");
+        assert!(shell.comes_to_rest());
+    }
 }
 
 #[test]
@@ -624,7 +714,7 @@ fn a_phone_opens_the_review_down_to_its_only_item() {
     shell.resize(390.0, 844.0);
     open_review(&mut shell);
     assert!(shell.comes_to_rest());
-    let count = "1 thing to look at, 1 waits for a choice.";
+    let count = "1 item, 1 choice open.";
     assert!(!shell.shows_text(count), "nothing is below it");
     assert!(!shell.shows_text("All items"), "{:?}", shell.texts());
     assert!(button_shows(&shell, "30 mm"), "{:?}", shell.texts());
@@ -639,8 +729,8 @@ fn a_phone_opens_the_review_down_to_its_only_item() {
 
 /// The first button reading `text` lies whole above the button that merges.
 fn button_shows(shell: &ShellHarness, text: &str) -> bool {
-    let merge = shell.text_bounds("Merge, 1 left open");
-    let merge = merge.or_else(|| shell.text_bounds("Merge, 2 left open"));
+    let merge = shell.text_bounds("Merge (1 open)");
+    let merge = merge.or_else(|| shell.text_bounds("Merge (2 open)"));
     let merge = merge.expect("the footer shows");
     shell
         .text_bounds(text)
@@ -654,7 +744,7 @@ fn a_phone_opens_a_long_review_down_to_its_first_item() {
     shell.resize(390.0, 844.0);
     open_review(&mut shell);
     assert!(shell.comes_to_rest());
-    let count = "2 things to look at, 2 wait for a choice.";
+    let count = "2 items, 2 choices open.";
     assert!(shell.shows_text(count), "{:?}", shell.texts());
     assert!(button_shows(&shell, "30 mm"), "{:?}", shell.texts());
     let short = shell
@@ -688,7 +778,8 @@ fn nothing_to_look_at_says_so() {
     add_datum(&mut shell, 40);
     shell.msg("branch:switch:Main");
     open_review(&mut shell);
-    assert!(shell.shows_text("Nothing needs a look."));
+    assert!(shell.shows_text("No items to review."));
+    assert!(!has(&shell.texts(), "Your choices apply"));
     assert!(shell.shows_text("Merge"));
 }
 
@@ -703,7 +794,7 @@ fn left_open() -> ShellHarness {
 fn review_left(shell: &mut ShellHarness) {
     shell.msg("history");
     shell.settle_view();
-    shell.click_text("Review 1 item");
+    shell.click_text("Resolve 1 conflict");
     shell.settle_review();
 }
 
@@ -714,10 +805,17 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     let entries = shell.log_len();
     review_left(&mut shell);
     let texts = shell.texts();
-    for text in ["Review Main", "Tall", "20 mm", "30 mm", "Close"] {
+    for text in [
+        "Review Main",
+        "Tall",
+        "20 mm",
+        "30 mm",
+        "Close",
+        "Each choice updates Main immediately.",
+    ] {
         assert!(texts.iter().any(|shown| shown == text), "{text}: {texts:?}");
     }
-    for text in ["Result", "Cancel", "Merge", "Branch from here"] {
+    for text in ["Result", "Cancel", "Merge", "Create branch from here"] {
         assert!(!texts.iter().any(|shown| shown == text), "{text}");
     }
     let dump = review(&shell);
@@ -726,14 +824,18 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     assert!(review(&shell).is_empty(), "Esc closes it");
     assert_eq!(shell.log_len(), entries, "looking writes nothing");
 
-    shell.click_text("Review 1 item");
+    shell.click_text("Resolve 1 conflict");
     shell.settle_review();
     shell.click_text("30 mm");
     assert_eq!(shell.log_len(), entries + 1, "one entry, at once");
     shell.settle_review();
     let texts = shell.texts();
-    assert!(has(&texts, "is settled. Undo it in Bracket."), "{texts:?}");
-    assert!(has(&texts, "Nothing is left to review."), "{texts:?}");
+    assert!(
+        has(&texts, "Applied your choice for") && has(&texts, "Undo it in Bracket."),
+        "{texts:?}"
+    );
+    assert!(has(&texts, "No items left to review."), "{texts:?}");
+    assert!(!has(&texts, "Each choice updates"));
     let now = steps(&shell);
     assert!(now.contains("30.0") && !now.contains("20.0"), "{now}");
     shell.click_text("Close");
@@ -742,7 +844,7 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     assert!(!has(&dump, "left to review"), "{dump:?}");
     let mark = "Datum 1 · Offset 20 to 30 mm";
     assert!(has(&dump, mark), "{dump:?}");
-    assert!(!shell.shows_text("Review 1 item"));
+    assert!(!shell.shows_text("Resolve 1 conflict"));
 
     shell.key("Escape");
     assert!(shell.history_dump().is_empty(), "back to the present");
@@ -750,13 +852,17 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     assert!(steps(&shell).contains("20.0"), "{}", steps(&shell));
     shell.msg("history");
     shell.settle_view();
-    assert!(shell.shows_text("Review 1 item"), "{:?}", shell.texts());
+    assert!(
+        shell.shows_text("Resolve 1 conflict"),
+        "{:?}",
+        shell.texts()
+    );
     shell.key("Escape");
     shell.msg("redo");
     assert!(steps(&shell).contains("30.0"), "{}", steps(&shell));
     shell.msg("history");
     shell.settle_view();
-    assert!(!shell.shows_text("Review 1 item"));
+    assert!(!shell.shows_text("Resolve 1 conflict"));
 }
 
 #[test]
@@ -769,7 +875,7 @@ fn a_value_set_after_the_merge_can_be_kept() {
     assert!(has(&dump, "[20 mm | 30 mm | Keep 25 mm]"), "{dump:?}");
     shell.click_text("Keep 25 mm");
     shell.settle_review();
-    assert!(shell.shows_text("Nothing is left to review."));
+    assert!(shell.shows_text("No items left to review."));
     assert!(steps(&shell).contains("25.0"), "{}", steps(&shell));
 }
 
@@ -781,12 +887,12 @@ fn an_item_undone_in_another_tab_is_listed_again() {
     merge(&mut shell, "Tall");
     shell.msg("history");
     shell.settle_view();
-    shell.click_text("Review 2 items");
+    shell.click_text("Resolve 2 conflicts");
     shell.settle_review();
     shell.msg("reviewchoose:2=2");
     shell.settle_review();
     assert!(
-        shell.shows_text("Offset of Datum 1 is settled. Undo it in Table."),
+        shell.shows_text("Applied your choice for Offset of Datum 1. Undo it in Table."),
         "{:?}",
         shell.texts()
     );
@@ -796,7 +902,11 @@ fn an_item_undone_in_another_tab_is_listed_again() {
     shell.msg("tab:1");
     shell.settle_review();
     assert!(has(&review(&shell), "item 2"), "{:?}", review(&shell));
-    assert!(!has(&shell.texts(), "is settled"), "{:?}", shell.texts());
+    assert!(
+        !has(&shell.texts(), "Applied your choice"),
+        "{:?}",
+        shell.texts()
+    );
 }
 
 #[test]
@@ -814,7 +924,7 @@ fn a_switch_closes_the_review_of_items_left() {
     shell.msg("branch:switch:Tall");
     shell.msg("tab:1");
     shell.catch_up();
-    let closed = "The review closed, since the project switched to another branch.";
+    let closed = "The review closed because the project switched branches.";
     assert!(shell.shows_text(closed), "{:?}", shell.texts());
 }
 
@@ -824,7 +934,7 @@ fn a_project_without_items_left_has_no_button_for_them() {
     let mut shell = both_changed();
     shell.msg("history");
     shell.settle_view();
-    assert!(shell.shows_text("Branch from here"));
+    assert!(shell.shows_text("Create branch from here"));
     assert!(
         !has(&shell.history_dump(), "left to review"),
         "{:?}",
@@ -845,7 +955,7 @@ fn a_phone_reviews_the_items_left_in_a_sheet() {
     assert!(!shell.shows_text("All items"), "{:?}", shell.texts());
     shell.click_text("20 mm");
     shell.settle_review();
-    assert!(shell.shows_text("Nothing is left to review."));
+    assert!(shell.shows_text("No items left to review."));
     assert!(shell.comes_to_rest());
     let close = shell.text_bounds("Close").expect("the footer shows");
     assert!(close.width > 350.0 && close.height >= 44.0, "{close:?}");
@@ -868,7 +978,7 @@ fn a_finger_beside_the_words_of_keep_still_presses_it() {
     shell.click_at(keep.center() - iced::Vector::new(0.0, 20.0));
     shell.settle_review();
     assert!(
-        shell.shows_text("Nothing is left to review."),
+        shell.shows_text("No items left to review."),
         "{:?}",
         shell.texts()
     );
@@ -911,7 +1021,10 @@ fn a_choice_for_a_saved_view_is_undone_in_its_document() {
     shell.click_text("As on Tall");
     shell.settle_review();
     let texts = shell.texts();
-    assert!(has(&texts, "is settled. Undo it in Bracket."), "{texts:?}");
+    assert!(
+        has(&texts, "Applied your choice for") && has(&texts, "Undo it in Bracket."),
+        "{texts:?}"
+    );
     shell.click_text("Close");
     shell.key("Escape");
     assert_eq!(views(&shell), tall);
@@ -920,9 +1033,9 @@ fn a_choice_for_a_saved_view_is_undone_in_its_document() {
 
     let later = update(&mut shell, "eye:1");
     review_left(&mut shell);
-    shell.click_text("Keep what Main has now");
+    shell.click_text("Keep the current value on Main");
     shell.settle_review();
-    assert!(shell.shows_text("Nothing is left to review."));
+    assert!(shell.shows_text("No items left to review."));
     shell.click_text("Close");
     shell.key("Escape");
     assert_eq!(views(&shell), later);
@@ -958,4 +1071,51 @@ fn a_choice_for_an_inline_part_says_which_part_undoes_it() {
     assert!(steps(&shell).contains("30.0"));
     shell.msg("undo");
     assert!(steps(&shell).contains("20.0"), "{}", steps(&shell));
+}
+
+#[test]
+fn closing_the_review_at_a_fork_keeps_the_path_forward() {
+    let _serial = serial();
+    let mut shell = left_open();
+    shell.msg("branch:new:Wide");
+    shell.msg("branch:switch:Main");
+    shell.msg("history");
+    shell.msg("branchpick:Wide");
+    shell.msg("historyprev");
+    shell.settle_view();
+    assert!(has(
+        &shell.history_dump(),
+        "branch Main, the project on Main, arrows follow Wide"
+    ));
+    shell.msg("reviewleft");
+    shell.settle_review();
+    assert!(!review(&shell).is_empty());
+    shell.key("Escape");
+    shell.msg("historynext");
+    assert!(has(
+        &shell.history_dump(),
+        "branch Wide, the project on Main"
+    ));
+}
+
+#[test]
+fn settling_an_item_at_a_fork_shows_the_new_present() {
+    let _serial = serial();
+    let mut shell = left_open();
+    shell.msg("branch:new:Wide");
+    shell.msg("branch:switch:Main");
+    shell.msg("history");
+    shell.msg("branchpick:Wide");
+    shell.msg("historyprev");
+    shell.settle_view();
+    shell.msg("reviewleft");
+    shell.settle_review();
+    shell.click_text("30 mm");
+    shell.settle_review();
+    shell.click_text("Close");
+    shell.settle_view();
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected present"), "{dump:?}");
+    assert!(has(&dump, "arrows follow Main"), "{dump:?}");
+    assert!(steps(&shell).contains("30.0"), "{}", steps(&shell));
 }

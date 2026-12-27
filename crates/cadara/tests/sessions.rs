@@ -321,6 +321,78 @@ fn a_copy_of_the_folder_does_not_take_the_session_over() {
 }
 
 #[test]
+fn inviting_again_waits_for_a_failed_end_to_be_stored() {
+    let mut both = Hosted::joined("shell-reinvite-end", "shared");
+    let folder = both.shell.projects_dir().join("Workshop");
+    let old = both.shell.session_code().unwrap();
+    let lock = std::fs::File::create(folder.join("host.lock")).unwrap();
+    lock.lock().unwrap();
+    both.shell.msg("endsession");
+    assert_eq!(dumped(&both.shell, "stored=false"), 1);
+    for action in ["invite:Robin", "replacecode"] {
+        both.shell.msg(action);
+        assert_eq!(dumped(&both.shell, "hosting runs=false code=false"), 1);
+        assert_eq!(dumped(&both.shell, "returns=false"), 1);
+        let banner = both.shell.file_banner().unwrap();
+        assert!(banner.contains("before inviting anyone again"));
+        both.shell.dismiss_file_banner();
+    }
+    drop(lock);
+    both.until("the end to be saved", |shell, _, _| {
+        dumped(shell, "stored=true") == 1
+    });
+    both.shell.msg("invite:Robin");
+    both.until("a new code", |shell, _, _| shell.session_code().is_some());
+    assert!(both.shell.session_code().unwrap() != old);
+    assert_eq!(dumped(&both.shell, "returns=false"), 1);
+}
+
+#[test]
+fn closing_retries_a_removal_that_could_not_be_stored() {
+    let mut both = Hosted::joined("shell-retry-removal", "shared");
+    let folder = both.shell.projects_dir().join("Workshop");
+    let lock = std::fs::File::create(folder.join("host.lock")).unwrap();
+    lock.lock().unwrap();
+    both.shell.msg("removeguest:0");
+    assert_eq!(dumped(&both.shell, "stored=false"), 1);
+    drop(lock);
+    both.shell.quit();
+    both.shell.restart();
+    both.shell.msg("openproject:0");
+    both.shell.msg("opendoc:0");
+    assert_eq!(dumped(&both.shell, "removed=true"), 1);
+}
+
+#[test]
+fn lowering_an_editor_stops_shared_writes_while_their_branch_waits() {
+    let mut both = Hosted::joined("shell-lower-editor", "shared");
+    both.shell.msg("save");
+    // Another writer holds up the branch, but the host can still store access.
+    let folder = both.shell.projects_dir().join("Workshop");
+    let lock = std::fs::File::create(folder.join("project.lock")).unwrap();
+    lock.lock().unwrap();
+    both.shell.msg("access:0:own");
+    assert_eq!(dumped(&both.shell, "access=view"), 1);
+    // Alex hasn't heard yet and sends a change on Main.
+    both.alex.draw("/Lid");
+    both.until("the refusal", |_, alex, guest| {
+        guest
+            .waited(alex.project())
+            .is_some_and(|work| !work.refused.is_empty())
+    });
+    assert_eq!(documents(&both.shell), 1);
+    // A later choice still wins once the branch lands.
+    both.shell.msg("access:0:view");
+    drop(lock);
+    both.shell.msg("save");
+    both.until("the branch", |_, alex, _| {
+        alex.project().branches(&alex.reg).unwrap().len() == 2
+    });
+    assert_eq!(dumped(&both.shell, "access=view"), 1);
+    assert_eq!(both.alex.project().access(), Access::View);
+}
+
+#[test]
 fn a_guest_gets_a_branch_of_their_own_only_once_it_is_stored() {
     let mut both = Hosted::joined("shell-branch-stored", "view");
     let folder = both.shell.projects_dir().join("Workshop");
@@ -532,7 +604,7 @@ fn the_tools_of_a_viewer_say_who_gave_them_view_only_access() {
     assert_eq!(both.shell.notice(), Some(why.into()));
     // History keeps its own reason, and the present has the one of the host again.
     both.shell.msg("history");
-    let history = "Viewing history. Back to present to edit.";
+    let history = "Leave History to edit this document.";
     assert_eq!(both.shell.reads_only(), Some(history.into()));
     both.shell.msg("present");
     assert_eq!(both.shell.reads_only(), Some(why.into()));

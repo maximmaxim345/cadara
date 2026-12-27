@@ -18,6 +18,8 @@ use modeling_module::operation::ModelingOperation;
 use workspace::{DialogPlace, Read};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 
+texts::area!(pub(crate) words, "hole");
+
 const LIST: iced::widget::Id = iced::widget::Id::new("hole-sizes");
 
 /// The open list of the Size field.
@@ -66,7 +68,7 @@ impl SizeList {
 }
 
 impl PartWorkspace {
-    /// The Size, Fit and Threaded rows of the hole dialog, the fit greyed for a hole of no standard size.
+    /// The Size, Fit and Threaded rows of the hole dialog, with Fit and Threaded only when they apply.
     pub(crate) fn hole_size_rows<'a>(
         &self,
         cx: &ViewCx<'_>,
@@ -76,44 +78,49 @@ impl PartWorkspace {
         let fit = listed_size(hole)
             .filter(|size| size.standard == HoleStandard::IsoMetric)
             .map(|size| size.fit);
-        let segment = |label, value| {
-            icara::segment_button(
-                label,
-                fit == Some(value),
-                fit.map(|_| Message::Draft(DraftMessage::SetHoleFit(value))),
+        let size = self.size_list_field(cx, operation);
+        if fit.is_none() && hole.thread.is_none() {
+            return size;
+        }
+        let fits = fit.map(|fit| {
+            let segment = |label, value| {
+                icara::segment_button(
+                    label,
+                    fit == value,
+                    Some(Message::Draft(DraftMessage::SetHoleFit(value))),
+                )
+            };
+            caption(
+                "Fit",
+                iced::widget::row![
+                    segment("Close", HoleFit::Close),
+                    segment("Normal", HoleFit::Normal),
+                    segment("Loose", HoleFit::Loose),
+                    segment("Tap drill", HoleFit::TapDrill),
+                ],
             )
-        };
-        let fits = caption(
-            if fit.is_some() {
-                "Fit"
-            } else {
-                "Fit, for metric screws"
-            },
-            iced::widget::row![
-                segment("Close", HoleFit::Close),
-                segment("Normal", HoleFit::Normal),
-                segment("Loose", HoleFit::Loose),
-                segment("Tap drill", HoleFit::TapDrill),
-            ],
-        );
-        let threaded = icara::checkbox_maybe(
-            "Threaded",
-            hole.thread.is_some(),
-            (fit.is_some() || hole.thread.is_some())
-                .then_some(|on| Message::Draft(DraftMessage::SetHoleThreaded(on))),
-        );
+        });
+        let threaded = icara::checkbox("Threaded", hole.thread.is_some(), |on| {
+            Message::Draft(DraftMessage::SetHoleThreaded(on))
+        });
         // Side by side and closer on a phone, so Diameter shows without scrolling.
         let on_phone = matches!(cx.layout.dialog, DialogPlace::Bottom { .. });
         let fit_and_thread: iced::Element<'a, Message> = if on_phone {
-            iced::widget::row![fits, threaded]
+            iced::widget::row![]
+                .push(fits)
+                .push(threaded)
                 .spacing(12)
                 .align_y(iced::alignment::Vertical::Bottom)
                 .wrap()
                 .into()
         } else {
-            iced::widget::column![fits, threaded].spacing(3).into()
+            iced::widget::column![]
+                .push(fits)
+                .push(threaded)
+                .spacing(3)
+                .into()
         };
-        iced::widget::column![self.size_list_field(cx, operation), fit_and_thread]
+        iced::widget::column![size, fit_and_thread]
             .extend(self.printable_rows(cx, operation, hole))
             .spacing(if on_phone { 1 } else { 3 })
             .into()
@@ -413,9 +420,9 @@ fn size_hint(hole: &Hole) -> String {
             || {
                 match HoleShape::of(&hole.kind) {
                     HoleShape::Round if hole.on_cylinder().is_some() => {
-                        "Pick a screw or insert to fill the numbers below."
+                        words::hole_size_round_face()
                     }
-                    HoleShape::Round => "Pick a screw, insert or nut to fill the numbers below.",
+                    HoleShape::Round => words::hole_size_flat_face(),
                     HoleShape::Hexagon => "Pick a nut to fill the numbers below.",
                     HoleShape::DShaft => "Pick a shaft to fill the numbers below.",
                 }

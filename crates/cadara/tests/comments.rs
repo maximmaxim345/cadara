@@ -494,7 +494,7 @@ fn history_shows_comments_and_writes_none() {
     part.msg("commentresolve");
     assert_eq!(
         part.take_notices(),
-        ["Viewing history. Back to present to edit."]
+        ["Leave History to edit this document."]
     );
     assert_has(&line(&part, "comment 1"), "resolved=false");
 }

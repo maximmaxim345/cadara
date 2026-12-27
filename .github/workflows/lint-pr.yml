@@ -2,16 +2,19 @@ name: Lint Pull Request
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
 
 permissions:
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # On merge github.ref becomes the base branch. Cancel the PR checks, never the push.
+  group: ${{ github.workflow }}-${{ github.event.action == 'closed' && format('refs/pull/{0}/merge', github.event.number) || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   main:
+    if: github.event.action != 'closed'
     name: Block Autosquash Commits
     runs-on: ubuntu-latest
     steps:

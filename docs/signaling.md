@@ -2,11 +2,17 @@
 
 Two people who share a project connect their devices directly. To find each
 other first, both ask a small service, `cadara-signaling` (crate
-`signaling`), which passes a few sealed messages between them. It can't read
-them, never sees a project and stores nothing.
+`signaling`), which passes messages between them. The devices encrypt
+their WebRTC offer and answer. The service never receives the project and
+keeps its rooms, links and rate limits in memory.
 
-The repository names no service. Which one the app uses is set when the app
-is built or by its user.
+The hosted web editor uses `wss://signal.hinagata.app/` by default.
+Other builds leave the service empty unless the builder sets
+`CADARA_SIGNALING_URL`. Users can change or clear it in Connection settings.
+The app recognizes Hinagata's address to show its
+[privacy notice](specs/joining.md#3-connection-settings).
+For an example with no inbound ports, see
+[Signaling through a private tunnel](signaling-tunnel.md).
 
 ## Run it
 
@@ -28,17 +34,19 @@ beyond the two ports, so it can run under a user of its own.
   }
   ```
 
-- `--stun` tells a device its public address, which it needs to be reached
-  from another network. It is UDP, so the web server can't pass it on: the port
-  is open to the internet, on the machine the name of the service points to.
-  Without it, only devices on one network or with public addresses connect.
+- `--stun` tells a device its public address. It uses UDP and needs a port
+  reachable at the service's hostname. Leave it off behind an HTTP tunnel.
+  Devices can still try a direct connection or use a relay of their own.
 - `--behind-proxy` counts people by the address the web server adds to
   `X-Forwarded-For`. Set it only behind a web server that adds it, or anybody
   can write one. Without it behind a web server, all people count as one address
   and soon meet the limits.
 
-Every ten minutes it logs how many connections and rooms there are. It logs no
-address, no room and no message. The web server in front logs on its own.
+The program reports how many connections and rooms there are every ten
+minutes. It also reports its listening address and operational errors.
+The [tunnel example](signaling-tunnel.md#what-the-deployment-keeps) discards
+this output. If running it yourself, check how the service manager and web
+server handle logs.
 
 ## What it does
 

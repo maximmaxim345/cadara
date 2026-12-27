@@ -1,12 +1,12 @@
 # The web app
 
-Scope: what is particular to CADara running in a browser: the page and its
+Scope: what is particular to Hinagata running in a browser: the page and its
 canvas, the safe area, the on-screen keyboard, leaving the page, browsers
-that can't run it, the loading line, the notice when the app stopped and
-the one file build. Builds in the browser run in a Web Worker
-(`background-rebuild.md`), an Interference check runs in one of its own
-(`interference.md`), the keyboard bridge is in `ux-core.md` section 6.3 and
-what leaving the page writes in `saved-format.md` section 10.
+that can't run it, the loading animation, the website around the app, the
+notice when the app stopped and the one file build. Builds in the browser run
+in a Web Worker (`background-rebuild.md`), an Interference check runs in one
+of its own (`interference.md`), the keyboard bridge is in `ux-core.md` section
+6.3 and what leaving the page writes in `saved-format.md` section 10.
 
 ## Page and canvas
 
@@ -23,9 +23,11 @@ what leaving the page writes in `saved-format.md` section 10.
 - A text field wrapped in `icara::system_keyboard` and focused after a
   finger focuses a hidden `<input>` the browser opens its keyboard for, and
   takes its edits and caret moves.
-- A finger focuses a field on lift, so a drag starting on a field scrolls.
+- A finger focuses a field on lift. A drag starting on a field or beside
+  it scrolls without giving the canvas the focus or reopening the keyboard,
+  even if the finger comes back to the field before it lifts.
 - Browsers open the keyboard only for a focus inside the `touchend`
-  handler, so the page focuses the input there when the finger lifts on
+  handler, so the page focuses the input there when the finger taps
   the field the app last placed it over, or when the tap asked the app to
   focus a field (`icara::system_keyboard::focus`, used for every
   programmatic focus of such a field, such as Rename or a dimension value).
@@ -46,7 +48,9 @@ what leaving the page writes in `saved-format.md` section 10.
 
 The project's Web Worker reads STEP files. The page itself reads images and
 `.cadara` files, so it stands still for a moment on a large one and shows no
-`Cancel`.
+`Cancel`. The picker leaves a file too large for a single buffer in the
+web app (more than 2,147,483,647 bytes) unread. If the file cannot be
+read in full, the import does not start.
 
 ## Leaving the page
 
@@ -132,11 +136,11 @@ the served app.
 - In Chrome every bundle opened from disk shares one project store,
   whatever its file name or folder. A newer bundle opens the projects an
   older one saved. An older bundle meeting a project with a step it does
-  not know lists it as "Can't be opened. The file is not a valid CADara
+  not know lists it as "Can't be opened. The file is not a valid Hinagata
   project: unknown variant `Coil`, expected one of ..." and leaves it
   unchanged, so the newer bundle still opens it. A newer format or module
   version or an unknown module reads as "This project was saved by a newer
-  CADara. Reload the page to open it." instead (`saved-format.md` section
+  Hinagata. Reload the page to open it." instead (`saved-format.md` section
   2). Reloading updates the served app, a bundle is replaced by hand.
 - A tester who switches between builds serves each one from its own
   address or port, or exports the project as `.cadara` first and imports
@@ -148,15 +152,141 @@ the served app.
   neither WebGL 2 nor a WebGPU adapter, gets a plain page from
   `index.html` naming the versions that work (Chrome and Edge 137, Firefox
   131, Safari 18.4, from MDN's compat data) and the app never starts.
-- Until the app draws, the page shows a loading line, which says the app
-  could not start when a download or the start fails, and that it takes
-  long after 2 minutes, both with reload or another browser to try.
+- Until the app draws, the page shows the loading animation (next section)
+  with a line of text, which says the app could not start when a download
+  or the start fails, and that it takes long after 2 minutes, both with
+  reload or another browser to try.
+- The app tells the page once that its first frame is on screen, with a
+  `cadara-ready` event on `window` (`web::ready`). The first frame is the
+  first one laid out for the size the window reported, whatever page or
+  size class it shows. The event's `detail` is where the mark of the
+  wordmark lies, `{x, y, width, height}` in CSS pixels from the top left of
+  the page, read from the layout on screen. It is null where no wordmark
+  shows, as in a document tab.
+
+## The loading animation
+
+- A small teal H stands on the floor, centered in the opening of a larger
+  H with a gap on each side. A pen follows the larger outline as the
+  program downloads. The status sits just above the middle of the space
+  below the floor line. When the total size is known, the percentage
+  beside "Loading Hinagata" shows how much has arrived. Once the download
+  finishes the outline gains depth and the label reads "Starting Hinagata".
+- The hosted editor and downloadable web package use `ci/assemble-web.py` to
+  write the program's unpacked size into the `program-bytes` meta element.
+  Without it the page uses the response's length. If neither size is
+  available, the animation slows down towards the end.
+- On `cadara-ready` the background fades out. The H folds flat and lands on
+  the mark in the app's header, or shrinks in place if there is no mark.
+  This takes about half a second, the app shows through from its start and
+  already takes clicks and touches. When the browser stalls meanwhile, the
+  flight pauses and goes on from there.
+- The animation never holds the app back. It runs in a worker of its own on
+  an `OffscreenCanvas`, so it moves on while the program starts and keeps
+  the page busy. Without those only the line of text shows.
+- Six seconds after the canvas appears the animation leaves even when the
+  event never came. An unrelated error during startup cannot keep a
+  working editor covered. If the animation script is missing, the browser
+  check and the text status still work.
+- With `prefers-reduced-motion` the mark stays still and disappears as
+  soon as the app is ready.
+- `crates/cadara/index.html` reports download progress and tells
+  `crates/cadara/loading.js` when the app is ready. The latter runs the
+  worker and draws the two shapes. Keep its outlines in sync with
+  `site/logo.svg` and `crates/icara/marks/hinagata.svg`.
+  Development serves the script separately. Both `ci/assemble-web.py` and
+  `cargo make bundle-web` put it inline so drawing can start without
+  another request.
+
+## The website
+
+- `site/` holds the website at `hinagata.app`. Run `cargo make site` for a
+  local preview. The editor runs at `cad.hinagata.app`. The lamp link opens
+  `https://cad.hinagata.app/?open=lamp`.
+- Deploy the editor manually from the tip of `main`. Automatic deployment
+  after a successful build of `main` requires the repository variable
+  `AUTO_DEPLOY_PAGES` to be set to `true`.
+- The last link in the footer and App settings in the hosted editor open
+  [the Impressum](https://hinagata.app/impressum/). The downloadable web
+  package and desktop app omit the link.
+- The [website workflow](https://github.com/maximmaxim345/hinagata-site)
+  builds a selected revision of this repository. A preview uses fictional
+  contact details. A public build reads the website repository's Actions
+  secrets before uploading the Pages artifact. Both that artifact and
+  the page contain the public contact details. The editor build never
+  needs those secrets.
+- Keep the page out of sitemaps and allow crawlers to fetch it. Blocking it
+  in `robots.txt` would hide the [noindex directive](https://developers.google.com/search/docs/crawling-indexing/block-indexing)
+  from Google. Check the deployed URL in Search Console. Anyone with the
+  URL can still read or copy the page.
+- The site and app share `crates/cadara/favicon.svg`. At 16 pixels the
+  favicon leaves a quarter pixel more space on each side of the small H
+  than the header mark. When the browser prefers dark colors, the two Hs
+  switch to off-white and light teal. The header mark keeps its original
+  colors. The single HTML build embeds the same favicon.
+- The editor has a separate library on the new domain. The old CADara
+  links open [recovery](https://maximmaxim345.github.io/cadara-recovery/)
+  on the original host. On the original device and browser profile, open
+  CADara there, export each project and import the copies in Hinagata.
+  Edits to one copy do not update the other.
+- The page draws the Desk lamp of the example project with WebGL 2. Its parts
+  are in `site/media/lamp.bin.gz`, which `site/pack-lamp.mjs` makes from two
+  3MF exports. The lampshade is spun on the page itself, from the outline of
+  its sketch in `site/lamp.js`.
+- `site/main.js` measures the space around the captions and runs the scroll
+  animation. In `site/scenes/`, `collaboration.js`, `history.js`, `branches.js`
+  and `ending.js` each draw a stretch of the story. They share the camera
+  moves in `motion.js`, lamp poses in `model.js` and labels and marks in
+  `overlay.js`.
+- The page tells one story in nine chapters while the visitor scrolls. The
+  scene of each depends on the scroll position alone, so nothing moves by
+  itself and scrolling back plays it in reverse:
+  1. A large desk lamp shines on a small drawing of itself.
+  2. The view goes into the light and out of the screen of a laptop with a
+     phone beside it. The names sit just above the two screens, "You"
+     over the laptop and "Mia" over the phone. Both open the Reflector.
+     Mia widens its rim and you see the violet draft until she
+     accepts it.
+  3. The screens hold still as the line between the names breaks and the
+     label changes to "Offline". You widen the foot while
+     Mia deepens the shade. The screens pause again as "Back online"
+     appears and the line rejoins. Then both return to the assembly with
+     both changes.
+  4. The lamp steps out of the screen and stays.
+  5. The first sketch of the shade turns from a circle into a square. The
+     steps after it follow, one asks for a check, and a tap on "Looks right"
+     answers it, as the app does for a region that changed.
+  6. The timeline goes back through the assembly, then through the
+     Reflector to its first sketch, and returns.
+  7. A branch tries a wall mount. The foot turns into a mounting plate
+     and the arms swing out. The original stays beside it. The two
+     branches stay separate as the view returns to the original desk lamp.
+  8. The View button and the Ray traced choice appear. A picture of the
+     desk lamp, ray traced in the app from the same camera
+     (`site/photos.js`), wipes over the drawing, shrinks into a phone and
+     becomes the screen of the app there, with its controls.
+  9. The phone fades as it moves into the light. The drawing lines up
+     with the lamp on its screen, then turns and settles into the same
+     pose as at the start. "Open the lamp" opens the example
+     project in the app (`docs/specs/projects.md`, Example project). The
+     four footer links appear below the lamp on the same screen. The
+     page ends here. "Skip the animation" goes straight to "Open the lamp".
+- The screens of the laptop and the phone are pictures of the app without a
+  model. The page draws the lamp into them, so it moves there too.
+  To refresh the screens in `site/media/`, capture the assembly and the
+  open parts with the model hidden at 1440 by 900 and 390 by 844 (the
+  phone at double resolution). If the viewport moves, adjust `SCREENS` in
+  `site/scenes/collaboration.js`. For the two ray traced pictures, keep the same viewing
+  angle and record the camera and crop in `site/photos.js`. Check the
+  outline against the picture halfway through each fade.
+- With `prefers-reduced-motion` each chapter shows a still view. Without
+  WebGL 2 or scripts the words stand below each other under the large lamp.
 
 ## When the app stopped
 
 - When the app on the page stops for good, after a crash or an error it
   can't go on from, a notice opens over the last picture. It says what
-  happened, what is saved and what to do: "CADara has stopped working",
+  happened, what is saved and what to do: "Hinagata has stopped working",
   "Your project is saved. Only what you did in the last second may be
   missing. Reload the page, then open your project again." and a `Reload
   page` button. A reloaded page starts on the Projects page. The page never

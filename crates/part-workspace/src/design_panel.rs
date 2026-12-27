@@ -343,6 +343,8 @@ impl PartWorkspace {
             StepMessage::TapOutside => self.blur_tree(),
             StepMessage::StartRename(target) => {
                 self.menu = None;
+                // A hold opens the other row's menu without finishing the current name.
+                self.commit_rename(cx);
                 return self.start_rename(&cx.read(), target.clone());
             }
             StepMessage::RenameInput(text) => {
@@ -385,7 +387,11 @@ impl PartWorkspace {
                 self.menu = None;
                 Self::hide_steps(cx, ids, *hide);
             }
-            StepMessage::Group => return self.group_selected(cx),
+            StepMessage::Group => {
+                // A new folder will take over the inline name field.
+                self.commit_rename(cx);
+                return self.group_selected(cx);
+            }
             StepMessage::Ungroup(id) => self.ungroup(cx, *id),
             StepMessage::ToggleFolder(id) => self.toggle_folder(cx, *id),
             StepMessage::MoveRow(moved) => Self::move_row(cx, *moved),
@@ -525,7 +531,7 @@ impl PartWorkspace {
     }
 
     /// Commits the inline rename. Empty and unchanged names revert.
-    fn commit_rename(&mut self, cx: &mut Cx<'_>) {
+    pub(crate) fn commit_rename(&mut self, cx: &mut Cx<'_>) {
         let Some(Renaming { target, text }) = self.renaming.take() else {
             return;
         };

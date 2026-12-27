@@ -571,34 +571,35 @@ suggestion bar can never disagree with the toolbar.
 
 ### 3.2 What it shows
 
-Each kind of selection has a fixed list of candidates in order. A candidate
-shows only when its tool's fit is `Complete`, so every suggestion opens
-with its inputs filled. The first five candidates that pass show on Wide
-and Medium, the first three on Compact and Phone, the rest are in the
-gallery behind `More`. Non-step actions (Measure, Hide, Ground,
+Each kind of selection has a fixed list of candidates in order. A step
+offered for a selection needs a `Complete` fit so it opens with its inputs
+filled. With nothing selected, a step can ask for its inputs when opened
+and stays out of the bar if it is unavailable. Wide and Medium show the
+first five candidates that pass, Compact and Phone the first three. The
+rest are in the gallery behind `More`. Non-step actions (Measure, Hide, Ground,
 constraints) have their own checks.
 
 | Selection | Candidates in order |
 |---|---|
-| Nothing, empty part | Sketch (opens the plane picker), How do I... (`goals.md`) |
-| Nothing, a part with sketches but no body | Sketch, Extrude, Revolve, How do I... |
-| Nothing, a part with bodies | Sketch, How do I..., Export, Measure |
+| Nothing, empty part | Sketch (opens the plane picker), Import |
+| Nothing, a part with sketches but no body | Sketch, Extrude, Revolve |
+| Nothing, a part with bodies | Sketch, Measure, Export |
 | An origin plane | Sketch on it, Datum |
 | A datum in the view (`picking.md`) | Sketch on it, Datum, Section at it, Measure, Hide, Edit |
 | A datum and other picks | Mirror (faces and one datum), Measure (one other pick) |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Export DXF |
-| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Export DXF |
-| Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
+| One flat face | Sketch on face, Extrude, Hole where the face was clicked, Shell with this face open, Delete face, Measure, Comment, Fillet its edges, Offset face, Move face, Export DXF |
+| A flat face that is mostly opening | Lid, Sketch on face, Extrude, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Offset face, Move face, Export DXF |
+| Several flat faces | Measure (two faces), Extrude, Shell with these faces open, Delete faces, Fillet their edges |
 | A thread (`thread.md`) | Edit thread, Measure |
-| Curved faces, or curved and flat ones | Thread (a round one), Fillet their edges, Offset face, Move face, Thicken, Delete face, Shell with these faces open, Comment (one face), Measure (up to two) |
+| Curved faces, or curved and flat ones | Measure (two faces), Thread (a round one), Fillet their edges, Offset face, Move face, Thicken, Delete face, Shell with these faces open, Comment (one face), Measure (one face) |
 | One straight edge | Fillet, Chamfer, Comment, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure, Comment |
 | Several edges, or edges and faces | Fillet, Chamfer, Measure (two picks) |
 | A body (Parts row) | Move, Pattern, Material and color (`materials.md`), Hide, Flat pattern |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
-| A Datum row | Sketch on it, then as a step row |
-| A step row | Edit, Pattern (an Extrude, Revolve, Sweep, Loft, Coil, Hole, Fillet, Chamfer or Pattern, greyed while the model has no face of it, left out for a step with a repair), Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
+| A Datum row | Sketch on it before Edit, otherwise as a step row |
+| A step row | Pick again (when a failed input can be picked again), Edit, Pattern (an Extrude, Revolve, Sweep, Loft, Coil, Hole, Fillet, Chamfer or Pattern, greyed while the model has no face of it, left out for a step with a repair), Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete |
 | Sketch mode, an empty sketch | Line, Rect and Circle (not on Phone, whose strip has them), Finish |
 | Sketch mode, nothing selected | Finish and extrude (regions shown, greyed with its reason until something is closed, left out while a step uses the sketch), Finish, Show free (Hide free in its place while it shows, left out while nothing is free) |
 | Sketch geometry of one polygon, fillet, chamfer, pattern or offset | Edit polygon, Edit fillet, Edit chamfer, Edit pattern or Edit offset, then as below |
@@ -908,7 +909,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 - On Compact and Phone a step dialog becomes a sheet. In a portrait window
   it lies across the bottom, in a landscape window down the left side, so
-  the view keeps a square working area.
+  the view keeps a square working area. A long title wraps in the space
+  beside the sheet's button, so its label and arrow stay visible.
 - A bottom sheet has two heights: short (title, the inputs down to the
   first number field, else the first pick field or checkbox, the status
   block and the footer, `icara::first_input`, `icara::short_end`) and full
@@ -939,8 +941,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   and Joint dialogs), so a press on an option never moves
   the rows above it in a dialog or a side sheet (a bottom sheet grows upward by that line). Options that drop
   an input keep its row in place (Extrude's All shows a greyed Depth
-  reading "Through all" and its To next one reading "To next", and a short sheet ends at an Extrude or Hole To face's End face as
-  at Depth). A short sheet of a Midway Datum, which has no number, ends at
+  reading "Through all" and its To next one reading "To next").
+  Extrude opens through Operation. Hole opens through the numbers under
+  Extent, with End face in place of Depth for To face. A short sheet of a
+  Midway Datum, which has no number, ends at
   its Second plane, and that of a Split at its "Split with" field.
 - The camera frames the free area beside or above the sheet
   (the sheet counts as covering that side), and
@@ -993,9 +997,13 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Which tools leave is a fixed list for each toolbar (`TOOL_PLACES` in
   `crates/cadara/src/tool_places.rs`), so the row changes with the width
   and once with touch density (5.5), whose buttons are larger, but never
-  with the selection, the tool that runs or what was used before. A test fails for a tool that is in no list. The constraints of a
-  sketch leave early, as the suggestion bar offers those that fit the
-  selection, and Dimension stays longest after Select.
+  with the selection, the tool that runs or what was used before. A test
+  fails for a tool that is in no list.
+  In a Part, Sketch, Extrude, Hole, Fillet and Chamfer follow Select in
+  that order. They stay in the row longest after Select, even when greyed.
+  Measure stays longest in Inspect. The constraints of a sketch leave early,
+  as the suggestion bar offers those that fit the selection, and Dimension
+  stays longest after Select.
 - The menu lists the tools in toolbar order, those of a Part's Create group
   under the headings of the gallery (below), each with its icon and key, a
   greyed one with its reason below its name. In every menu such a reason
@@ -1055,7 +1063,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   where `All tools` would be. Its tip says `Find a tool or a how-to (Space)`. Phone
   has no header, so its search is the gallery's field.
 - The tool gallery (5.3) has a search field at its top on every size,
-  `Find a tool, or what to make`, which stays under the title while the tools scroll, so
+  `Find a tool or guide`, which stays under the title while the tools scroll, so
   touch reaches the search through `All tools` and `More`, also on
   Phone. The field takes the focus only on a press or a
   typed key, so the system keyboard stays down while the gallery opens.
@@ -1064,7 +1072,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   a press on Search moves into the field. Typing there
   shows the search's list in place of the tiles, with the same rows,
   highlight, keys and presses as the search over the view, and an empty
-  field shows the tiles again. Esc and a left press or a touch outside
+  field shows the tiles again. The `Guides` button beside the empty field
+  opens the list of goals over the view (`goals.md`). Esc and a left press or a touch outside
   close the gallery with its field, a right or middle press leaves it
   open.
 - It searches what the tool gallery lists, in the same order: the
@@ -1148,9 +1157,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   color`, after Measure in a Part, opens the Material dialog (`materials.md`), which no toolbar
   button does. It has search names of its own, color, appearance, density,
   mass and weight, and is greyed while the part has no body.
-- Field and list are one panel. An empty field lists nothing. The list
-  under it shows at most eight rows, the tools before the goals of
-  `goals.md`. A tool is a row with the tool's glyph,
+- Field and list are one panel. Over the view the empty field lists all
+  guides, except in History. Typing lists at most eight matches, tools
+  before the goals of `goals.md`. A tool is a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its
   reason in place of the group. A tool that can run and has a key shows it
   at the right edge of its row (`FoundTool::key`), of a tool with variants
@@ -1268,7 +1277,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - The left panel (Collection or Project, Filter) becomes a drawer on
   Compact and Phone, opened by the floating panel button as in a document.
 - On Compact and Phone the document switcher floats at the bottom left as
-  in a document. Phone has no top bar: the breadcrumb, collapsed to the
+  in a document. Phone has no top bar: the wordmark
+  heads the home page, the breadcrumb, collapsed to the
   parent (`‹ Personal`), heads the content, `Join with a code`, `Import` and `Settings`
   sit under Recent projects, and Search is a round button at the bottom right that opens its
   field above the keyboard.
@@ -1363,6 +1373,13 @@ switcher next to the panel button, on the Projects page too (5.6).
 - While an iced text field has focus, the web build focuses a hidden HTML
   `<input>` placed over the field (transparent, font size 16 px so iOS
   doesn't zoom), so the browser opens its keyboard.
+- Scrolling from the field or beside it keeps the focus, selection and
+  draft. A tap beside it leaves the field on lift. When two fingers
+  overlap, lifting either one cannot finish the edit. A second finger
+  stops a list from scrolling so it cannot jump between fingers, even
+  when the first finger has already moved the list. The next tap can
+  start once all fingers have lifted. A mouse press still leaves the
+  field at once.
 - Each `input` event replaces the iced field's text and caret with the
   hidden input's value and selection. That carries autocorrect, IME
   composition and backspace without translating key events. Enter and Esc
@@ -1379,7 +1396,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - When the keyboard opens, `visualViewport` shrinks, and the shell moves an
   open sheet above the keyboard. A list that gets shorter this way (a
   dialog, a side panel, the drawer) scrolls the field with the caret into
-  view.
+  view. On the Projects page this leaves room for the floating buttons
+  at the bottom, so they don't cover the caret.
 - The bridge works around the framework (iced has no on-screen keyboard
   support on the web), which is fine inside the app. It lives in the
   `cadara` wasm entry, behind one function the text fields call through
@@ -1501,8 +1519,8 @@ macOS, on Windows and in the browser it finds nothing yet.
 Each step in its own command file with a short sleep, as the other specs.
 
 1. Box from a 40 x 30 rectangle extruded 20 mm. Click the top face: `dump`
-   shows an extrude arrow on it and the suggestions Extrude, Sketch on
-   face, Shell. Drag the arrow 60 px up: an Extrude draft opens with a
+   shows an extrude arrow on it and the suggestions Sketch on face,
+   Extrude, Hole. Drag the arrow 60 px up: an Extrude draft opens with a
    positive depth, Add. Release: the dialog stays, the depth is a multiple
    of the shown step.
 2. Same face, drag the arrow down: the depth is negative, the preview red,
@@ -1540,9 +1558,9 @@ Each step in its own command file with a short sleep, as the other specs.
     drawer is closed, no tab strip, the panel button and the switcher at the bottom
     left, Create ends in a `more` button, then `All tools`. A press on
     the `more` button opens a menu of the tools that left the row. Opening
-    Extrude shows a bottom
-    sheet at its short height with `All inputs` and a grab bar. Dragging
-    the grab bar up 100 px shows every input, down again the short height.
+    Extrude shows a bottom sheet with Operation in sight. Open Hole
+    on a body. Dragging the grab bar up 100 px shows More options,
+    down again the short height.
 13. `resize 390 844`: no header, the panel button and the switcher at the bottom left,
     Undo and Redo at the bottom right, the suggestion bar above them. Tap the Design tree row of
     a step in the drawer (touch commands): it selects. Long press on it:

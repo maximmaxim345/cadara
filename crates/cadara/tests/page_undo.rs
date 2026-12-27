@@ -272,7 +272,7 @@ fn row_error(shell: &ShellHarness) -> String {
 #[test]
 fn a_row_whose_part_was_deleted_names_undo_only_while_it_brings_the_part_back() {
     const UNDO: &str = "Undo its deletion on the Projects page, or delete the row";
-    const BRANCH: &str = "get it back with Branch from here at an earlier point in History";
+    const BRANCH: &str = "select an earlier version in History and choose Create branch from here";
     let mut shell = empty_page();
     shell.resize(1440.0, 900.0);
     shell.msg("newdoc");
@@ -315,7 +315,7 @@ fn a_row_whose_part_was_deleted_names_undo_only_while_it_brings_the_part_back() 
     shell.set_access(project::Access::View);
     let error = row_error(&shell);
     assert!(error.contains("Someone who can edit this branch can delete the row."));
-    assert!(!error.contains("Undo") && !error.contains("Branch from here"));
+    assert!(!error.contains("Undo") && !error.contains("Create branch from here"));
     shell.set_access(project::Access::Edit);
 
     shell.msg("history");

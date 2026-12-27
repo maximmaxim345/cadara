@@ -172,7 +172,9 @@ impl Worker {
         let outcome = match steps.try_recv() {
             Ok(outcome) => outcome,
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Outcome::Failed("The work stopped early.".into()),
+            Err(TryRecvError::Disconnected) => {
+                Outcome::Failed(texts::untranslated("The work stopped early.").into())
+            }
         };
         *self = Self::Idle;
         Some(outcome)

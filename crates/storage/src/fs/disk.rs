@@ -7,7 +7,45 @@ use std::path::{Path, PathBuf};
 /// # Errors
 /// Returns the [`io::Error`] of the failed read.
 fn read(path: &Path) -> io::Result<Vec<u8>> {
-    std::fs::read(path)
+    use std::io::Read;
+
+    if !crate::layout::is_secret(path) {
+        return std::fs::read(path);
+    }
+    // A broken link to the preferences or their folder must not select the network defaults.
+    let broken_link = || path.ancestors().any(|p| p.is_symlink() && !p.exists());
+    let mut file = match std::fs::File::open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound && broken_link() => {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, e));
+        }
+        opened => opened?,
+    };
+    #[cfg(unix)]
+    if let Err(e) = restrict_access(path, &file) {
+        // A read-only folder can still hold the access the host gave us.
+        log::warn!("restricting access to {} failed: {e}", path.display());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Older builds wrote some secrets with the default permissions. Change only the opened file,
+/// and only if its own name still points to it and it has no other names.
+#[cfg(unix)]
+fn restrict_access(path: &Path, file: &std::fs::File) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let opened = file.metadata()?;
+    let group_and_other = opened.mode() & 0o077;
+    if !opened.is_file() || opened.nlink() != 1 || group_and_other == 0 {
+        return Ok(());
+    }
+    let named = std::fs::symlink_metadata(path)?;
+    if named.dev() == opened.dev() && named.ino() == opened.ino() {
+        file.set_permissions(PermissionsExt::from_mode(opened.mode() & 0o600))?;
+    }
+    Ok(())
 }
 
 /// Writes through a hidden temp file and a rename, so a crash never
@@ -38,16 +76,21 @@ fn temp_beside(path: &Path) -> PathBuf {
 }
 
 /// Creates the temp file for `path`, which only this account may read when it holds secrets.
-fn create_temp(temp: &Path, path: &Path) -> io::Result<std::fs::File> {
+fn create_temp(path: &Path) -> io::Result<(PathBuf, std::fs::File)> {
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     if crate::layout::is_secret(path) {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
-    #[cfg(not(unix))]
-    let _ = path;
-    options.open(temp)
+    loop {
+        let temp = temp_beside(path);
+        match options.open(&temp) {
+            // A previous process with this id could have left a file with wider permissions.
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            opened => return Ok((temp, opened?)),
+        }
+    }
 }
 
 /// Writes `bytes` to a hidden temp file beside `path` and has `place` put it there.
@@ -58,12 +101,10 @@ fn through_temp(
 ) -> io::Result<()> {
     use std::io::Write;
 
-    let temp = temp_beside(path);
-    let written = create_temp(&temp, path).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        place(&temp)
-    });
+    let (temp, mut file) = create_temp(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let written = written.and_then(|()| place(&temp));
     if temp.exists() {
         let _ = std::fs::remove_file(&temp);
     }
@@ -405,7 +446,7 @@ fn write_guarded(
 ) -> Result<bool, GuardedWriteError> {
     // Read, compare, copy and rename as one step against other processes and windows.
     let _lock = lock_beside(path)?;
-    let stored = match std::fs::read(path) {
+    let stored = match read(path) {
         Ok(stored) => Some(stored),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
@@ -439,7 +480,7 @@ fn write_guarded(
 /// # Errors
 /// Returns the error of `rewrite`, or the [`io::Error`] of the failed read or write.
 fn rewrite(path: &Path, rewrite: &Rewrite) -> io::Result<()> {
-    let stored = || match std::fs::read(path) {
+    let stored = || match read(path) {
         Ok(stored) => Ok(vec![stored]),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e),
@@ -465,7 +506,7 @@ fn rewrite(path: &Path, rewrite: &Rewrite) -> io::Result<()> {
 /// Reports the file at `path` by the next [`take_changed`] when it holds something else than
 /// `base`, `true` then.
 fn report_replaced(path: &Path, base: Revision) -> bool {
-    let Ok(stored) = std::fs::read(path) else {
+    let Ok(stored) = read(path) else {
         return false;
     };
     let replaced = Revision::of(&stored) != base;

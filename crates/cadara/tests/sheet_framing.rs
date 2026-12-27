@@ -44,7 +44,12 @@ fn a_part_lies_above_a_sheet_taller_than_the_one_before_it() {
 fn a_new_hole_shows_its_size_without_scrolling() {
     // Half of a field a finger fits, which held sideways may reach under the end of the inputs.
     for (width, height, shown, half) in [
-        (390.0, 844.0, ["Type", "Size", "Diameter"].as_slice(), 22.0),
+        (
+            390.0,
+            844.0,
+            ["Type", "Size", "Diameter", "Distance", "Flip", "Depth"].as_slice(),
+            22.0,
+        ),
         (844.0, 390.0, &["Type", "Size"], 0.0),
     ] {
         let shell = new_hole(width, height);
@@ -59,6 +64,25 @@ fn a_new_hole_shows_its_size_without_scrolling() {
                 bottom < end.y,
                 "{width} x {height}: {label} ends at {bottom}, the inputs at {}",
                 end.y
+            );
+        }
+    }
+}
+
+#[test]
+fn the_extrude_sheet_opens_through_operation_for_every_extent() {
+    let mut shell = new_hole(390.0, 844.0);
+    shell.driver_msg("cancel");
+    shell.driver_msg("edit:1");
+    for extent in ["blind", "symmetric", "through", "tonext", "toface"] {
+        shell.driver_msg(&format!("extent:{extent}"));
+        shell.settle_page();
+        let bottom = shell.text_bounds("Accept").unwrap().y;
+        for label in ["Distance", "Symmetric", "Add", "Subtract", "New body"] {
+            let row = shell.text_bounds(label).unwrap();
+            assert!(
+                row.center_y() + 22.0 < bottom,
+                "{extent}: {label} lies under the footer"
             );
         }
     }

@@ -2336,7 +2336,9 @@ instances.
   control as flat as its label. Spec:
   `docs/specs/lessons.md`.
 - **Goals.** `goals.rs` finds the goals the tool search lists beside the
-  tools and keeps the open one, `goals/card.rs` draws its card in the
+  tools and keeps the open one. The shell lists all guides in empty Search
+  and opens the same list from the gallery, so a workspace need not
+  request it. `goals/card.rs` draws its card in the
   lesson card's corner, and `assets/goals/en.json` holds every text, so a
   new goal is one entry there. The ring is `icara::point_out` again, which
   looks for a tool only in the containers marked `icara::TOOLS` (toolbar,
@@ -2765,8 +2767,9 @@ the downloaded libc++ needs and runs C++ static constructors (`init`). The
 libc++ build is downloaded by `Makefile.toml` at a fixed release and checked
 against a SHA-256. `crates/cadara/src/web.rs` fits the canvas to the visual
 viewport, reads safe area insets, drives a hidden input for the on-screen
-keyboard, and saves when the page hides (`hides`, `Message::PageHidden`,
-`App::save_now`). `crates/cadara/src/worker.rs` starts a Web Worker running
+keyboard, tells the loading page once the app's first frame is on screen
+(`ready`, `Message::FrameDrawn`), and saves when the page hides (`hides`,
+`Message::PageHidden`, `App::save_now`). `crates/cadara/src/worker.rs` starts a Web Worker running
 a second instance of the same wasm module per open project, sends it build
 requests with the view changes since the last one, and ends and restarts
 it to stop a build. The worker also works out the lines of views (section
@@ -2795,8 +2798,19 @@ messages over several frames (`take_parts` in `worker.rs`,
 reads against its own views like a build of its own. On the desktop none of this happens: build threads
 share the page's memory and take the `Arc<ProjectView>` and the built
 models directly. `crates/cadara/index.html` refuses browsers without
-wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
+wasm exception handling (exnref) or WebGL 2 or WebGPU. It sends download
+progress and the position of the mark in the first frame to `loading.js`,
+which draws the loading animation in its own worker. The website, web
+package and single HTML build all inline that script. CI runs
 `cargo make test-wasm` (`.github/workflows/test.yml`).
+
+The editor Pages workflow passes `--site` to `ci/assemble-web.py` to add
+the website's Impressum link. App settings offers the link when `web.rs`
+finds it. The [website repository](https://github.com/maximmaxim345/hinagata-site)
+assembles assets from `site/` at a selected revision and renders the
+Impressum. Only that repository needs the operator's contact details.
+CADara recovery stays on the original GitHub Pages host so the old editor
+can read its browser storage.
 
 `std::time::SystemTime::now()` and `Instant::now()` panic in the browser. The
 wall clock is `project::now_wall_clock` and a timer `iced::time::Instant`.

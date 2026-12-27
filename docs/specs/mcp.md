@@ -1,6 +1,6 @@
 # Desktop assistants (MCP)
 
-Keep working in CADara while an assistant examines one open project. Give
+Keep working in Hinagata while an assistant examines one open project. Give
 it **Own branch** to try a change that you can review in History. Each
 connection gets its own choice of project and access.
 
@@ -15,14 +15,14 @@ connection gets its own choice of project and access.
    From source, follow the [build instructions](../../README.md) and run
    `cargo build --release -p cadara -p desktop-mcp`. Both executables are in
    `target/release` (with `.exe` on Windows).
-2. Open a local project in CADara. In **App settings** under **Working with
+2. Open a local project in Hinagata. In **App settings** under **Working with
    others**, choose **Assistants (MCP)** and **Turn on connections**. Only
    one window can accept connections at a time.
 3. Add a local stdio server to the assistant's MCP settings. For clients
    using `mcpServers`, copy the [example](../../crates/desktop-mcp/examples/client.json)
    below and replace the command with the absolute path to the helper.
    Use the client's command and arguments fields if it has a settings form.
-   Restart its connection after enabling CADara.
+   Restart its connection after enabling Hinagata.
 
    ```json
    {
@@ -36,9 +36,9 @@ connection gets its own choice of project and access.
    ```
 
 4. Ask the assistant to **call status and show its connection label**.
-   Find that label in CADara, choose a project and grant access. The short
+   Find that label in Hinagata, choose a project and grant access. The short
    label distinguishes connections even if two clients report the same name.
-   The client supplies its own name. CADara cannot verify it or identify the model.
+   The client supplies its own name. Hinagata cannot verify it or identify the model.
 
 The assistant client launches the helper and talks to it over standard
 input and output. It never needs a project path, login, invitation code or
@@ -100,10 +100,11 @@ document on your branch to reach History. Try these prompts in order.
 
 A solid block in that example goes from 10,000 to 12,000 mm³. Stiffness would need a separate analysis. Open [History](history.md), choose the matching
 assistant branch and preview it. For a new document that exists only there,
-choose **Switch project** and open that document from Projects. Switch back
-to your branch before merging. Use [the merge review](branches.md) to bring
-the proposal into your branch. If you both changed the same value, review
-the competing changes there. Only you can merge.
+choose **Switch to** followed by the branch name. Confirm with **Switch branch**
+and open the document from Projects. Switch back to your branch before
+merging. Use [the merge review](branches.md) to bring the proposal into
+your branch. If you both changed the same value, review the competing
+changes there. Only you can merge.
 
 For an existing Part with no named parameters, try “Find the one-sided
 Extrude that makes this plate 10 mm thick. If there is exactly one match,

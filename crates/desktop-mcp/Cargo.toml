@@ -1,6 +1,6 @@
 [package]
 name = "desktop-mcp"
-description = "Local stdio assistant connection to a running CADara desktop window"
+description = "Local stdio assistant connection to a running Hinagata desktop window"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

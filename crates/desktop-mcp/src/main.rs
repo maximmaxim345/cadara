@@ -18,7 +18,7 @@ fn main() -> std::process::ExitCode {
     // A read on the client's stdin can still be blocking when the window disconnects.
     runtime.shutdown_background();
     if result.is_err() {
-        eprintln!("Open App settings in CADara, turn on Assistants (MCP) and reconnect.");
+        eprintln!("Open App settings in Hinagata, turn on Assistants (MCP) and reconnect.");
         std::process::ExitCode::FAILURE
     } else {
         std::process::ExitCode::SUCCESS

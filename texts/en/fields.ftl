@@ -578,7 +578,7 @@ fields-step-crashed = This step crashed the modeling kernel, so it was stopped. 
 # Error at a step of the Design tree and in its dialog: the app ended while it built this step, maybe
 # because of it. "Build again" is a button in a notice on the same page. To suppress a step is to turn
 # it off and keep it.
-fields-step-closed = CADara closed while building this step, so it is left out. Press Build again to try it once more, or edit, suppress or delete the step.
+fields-step-closed = Hinagata closed while building this step, so it is left out. Press Build again to try it once more, or edit, suppress or delete the step.
 
 ## Changes of what one user sees, as the history of a project names them
 

@@ -336,9 +336,16 @@ follows the part, and moving the part in its assembly changes nothing.
   when it was picked, or the one before or after it in their order now lies the other
   way, as when a turned wall swaps its two edges. A changed length alone never turns
   one amber.
-- After a hole is deleted and another one drawn, the step has as many holes as before,
-  as if one had moved. When the others have moved too since the dimension was placed, it
-  can follow another hole in black.
+- If a hole of a step with several holes moves off its axis, the same count can
+  mean that an earlier hole was deleted and a new one added. When the old axis
+  is gone, the dimension shows the hole of the same number in amber. For example,
+  after a row at 10, 20 and 30 mm changes to 21, 31 and 45 mm, the dimension to
+  the middle hole reads 31 in amber. Pick again to measure the hole at 21.
+- A proportional resize keeps the number black when the hole and its recorded
+  neighbors scale alike from the part origin in each coordinate. It needs at
+  least one such neighbor, and landing on a neighbor's old axis still turns the
+  number amber. A replacement that looks just like a resize can still pass this
+  check. The dimension has no record of which sketch point the hole followed.
 - A wall turned by more than a right angle in one edit can also hand a dimension from
   one of its edges to another in black.
 - The row of the view in the Sheets panel shows a warning with how many of its

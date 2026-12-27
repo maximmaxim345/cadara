@@ -13,7 +13,7 @@ the body.
 ## 1. What it takes
 
 A body lies flat when it is one sheet of one thickness: flat parts joined by
-round bends whose inside and outside turn around one axis. In CADara that is
+round bends whose inside and outside turn around one axis. In Hinagata that is
 an extruded profile with its corners rounded inside by the bend radius `r`
 and outside by `r` plus the thickness, which the Contour flange step makes
 from an open curve (`contour-flange.md`), the Flange step at the edges of a

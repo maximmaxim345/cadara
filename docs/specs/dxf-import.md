@@ -45,7 +45,7 @@ It says, without stopping the import:
 | What | Line |
 |---|---|
 | The file names no unit | "The file doesn't say its unit. Check the size." |
-| It names one by a number that stands for none | "The file names a unit CADara doesn't know. Check the size." |
+| It names one by a number that stands for none | "The file names a unit Hinagata doesn't know. Check the size." |
 | The drawing lies too far out | "The file has the drawing too far from the origin for a sketch, so it is centered." |
 | Ends that meet no other end | Warning: "3 ends stay loose. An outline with a gap can't be extruded." |
 | What is no line, arc or circle | "3 splines and 12 texts are left out." |
@@ -64,7 +64,7 @@ sketch gets slow to edit above that.
   sketch scales the whole sketch (`sketch.md` section 4), but not once a drawing
   was imported: it then moves only what it measures.
 - Ends within 0.01 mm of each other share one point, so outlines close as if
-  drawn in CADara. An arc whose end moves by that keeps its radius as nearly as
+  drawn in Hinagata. An arc whose end moves by that keeps its radius as nearly as
   it can, and one of nearly a whole turn keeps its own ends. Circles and arcs
   around one center share it.
 - An arc with a radius above 200 m, which a sketch can't solve, comes in as a

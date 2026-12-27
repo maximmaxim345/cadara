@@ -16,6 +16,9 @@ document, and the box never shows it.
   wide as they are, and scrolls where the window is short. Esc and `Close`
   close it, and Esc closes the open list of `Printer` or `Slicer` first. Nothing
   behind it takes keys or clicks meanwhile.
+- When the website hosts the app, `Impressum` beside `Close` opens the
+  provider's contact details in a new tab. The project stays open. Desktop
+  and standalone web builds omit this link.
 
 ## 2. What it holds
 

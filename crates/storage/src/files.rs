@@ -15,7 +15,7 @@ pub enum LoadError {
     Format(#[from] project::FromBytesError),
     #[error("{}", project::format::NEWER_CADARA)]
     UnknownModule(#[from] project::ProjectViewError),
-    #[error("The file is not a valid CADara project archive.")]
+    #[error("The file is not a valid Hinagata project archive.")]
     Archive(#[from] zip::result::ZipError),
 }
 
@@ -52,7 +52,7 @@ pub enum SaveError {
     Archive(#[from] zip::result::ZipError),
     #[error("The open step dialogs could not be kept: {0}.")]
     Recovery(#[from] serde_json::Error),
-    #[error("The project was not saved, since its old version could not be kept for older versions of CADara: {0}.")]
+    #[error("The project was not saved, since its old version could not be kept for older versions of Hinagata: {0}.")]
     Backup(std::io::Error),
     #[error("Another window saved this project in between, and this one could not join its changes yet.")]
     Held,
@@ -157,30 +157,44 @@ pub struct Unarchived {
 /// Returns [`LoadError`] when the archive can not be read.
 pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
-    let mut project_file = None;
+    let project_file = read_entry(zip.by_name(ARCHIVED_PROJECT)?)?;
     let mut attachments = Vec::new();
     for index in 0..zip.len() {
-        let mut file = zip.by_index(index)?;
-        let name = file.name()?.into_owned();
-        let mut contents = Vec::new();
-        file.read_to_end(&mut contents)?;
-        if name == ARCHIVED_PROJECT {
-            project_file = Some(contents);
-        } else if let Some(id) = name
+        // Check the directory before opening a file, even for compression methods we can't read.
+        let entry = zip.by_index_data(index)?;
+        let Some(id) = entry
+            .name()?
             .strip_prefix(ARCHIVED_ATTACHMENTS)
             .and_then(|id| id.parse::<project::AttachmentId>().ok())
-        {
-            if project::AttachmentId::of(&contents) == id {
-                attachments.push((id, contents));
-            } else {
-                log::error!("skipping the corrupt attachment {id} of an archive");
-            }
+        else {
+            continue;
+        };
+        let contents = read_entry(zip.by_index(index)?)?;
+        if project::AttachmentId::of(&contents) == id {
+            attachments.push((id, contents));
+        } else {
+            log::error!("skipping the corrupt attachment {id} of an archive");
         }
     }
     Ok(Unarchived {
-        project_file: project_file.ok_or(zip::result::ZipError::FileNotFound)?,
+        project_file,
         attachments,
     })
+}
+
+/// The zip reader checks the CRC and rejects excess bytes. Check for short files too, without
+/// reserving space based on a length from the archive.
+fn read_entry(mut file: zip::read::ZipFile<'_, impl Read>) -> std::io::Result<Vec<u8>> {
+    let size = file.size();
+    if size > isize::MAX as u64 {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
+    let mut contents = Vec::new();
+    file.read_to_end(&mut contents)?;
+    if contents.len() as u64 != size {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(contents)
 }
 
 /// Writes the attachments of `project` not in `stored` to the projects root's store.

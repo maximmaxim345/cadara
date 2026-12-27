@@ -622,7 +622,7 @@ fn a_mesh_of_too_many_triangles_is_refused_with_its_count() {
     assert_eq!(TRIANGLES, 20_000);
     assert_eq!(
         ImportError::ManyTriangles(310_000).to_string(),
-        "The mesh has 310,000 triangles. CADara can turn up to 20,000 into a solid. Export it with fewer."
+        "The mesh has 310,000 triangles. Hinagata can turn up to 20,000 into a solid. Export it with fewer."
     );
 }
 

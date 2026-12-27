@@ -18,7 +18,7 @@ fn serial() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-const READ_ONLY: &str = "Viewing history. Back to present to edit.";
+const READ_ONLY: &str = "Leave History to edit this document.";
 
 const OF_OTHER_DOCUMENTS: &str = "Includes later changes of other documents";
 const WITHOUT_A_MARK: &str = "Includes later changes without a mark here";
@@ -29,7 +29,7 @@ fn has(dump: &[String], text: &str) -> bool {
 
 /// Where the label of the button that leaves History stands.
 fn leave_button(shell: &ShellHarness) -> iced::Rectangle {
-    ["Close History", "Back to present"]
+    ["Close History", "Return to latest"]
         .iter()
         .find_map(|label| shell.text_bounds(label))
         .expect("the timeline shows the button")
@@ -635,7 +635,15 @@ fn the_tool_search_finds_history_by_what_somebody_calls_it() {
         found.into_iter().find(|(label, _)| label == "History")
     };
     let open = Some(("History".to_owned(), true));
-    for text in ["history", "timeline", "version", "branch"] {
+    for text in [
+        "history",
+        "timeline",
+        "version",
+        "branch",
+        "older version",
+        "earlier version",
+        "version history",
+    ] {
         assert_eq!(finds(&shell, text), open, "{text}");
     }
     shell.msg("history");
@@ -649,6 +657,31 @@ fn the_tool_search_finds_history_by_what_somebody_calls_it() {
 }
 
 #[test]
+fn previous_version_opens_history_and_keeps_the_guide_in_search() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("toolsearch");
+    shell.msg("toolsearch:type:previous_version");
+    let rows = shell.search_rows();
+    assert_eq!(rows[0], ("History".to_owned(), false, true), "{rows:?}");
+    assert!(rows.iter().any(|(_, goal, _)| *goal), "{rows:?}");
+    shell.msg("toolsearch:run");
+    assert!(!shell.history_dump().is_empty());
+}
+
+#[test]
+fn a_new_document_has_no_earlier_version_to_preview() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("history");
+    assert!(shell.shows_text("No earlier versions."));
+    shell.resize(390.0, 844.0);
+    assert!(shell.shows_text("No earlier versions."));
+}
+
+#[test]
 fn history_says_what_it_is_for_when_it_opens() {
     let _serial = serial();
     let mut shell = part_with_a_draft();
@@ -658,14 +691,14 @@ fn history_says_what_it_is_for_when_it_opens() {
         let texts = shell.texts();
         texts.into_iter().find(|text| text.starts_with(start))
     };
-    let whole = "See how the design looked before. To change it, close History.";
-    assert_eq!(says(&shell, "See how").as_deref(), Some(whole));
+    let whole = "Select a change to preview it. Close History to edit.";
+    assert_eq!(says(&shell, "Select a change").as_deref(), Some(whole));
     shell.resize(390.0, 844.0);
-    let short = "See how the design looked before.";
-    assert_eq!(says(&shell, "See how").as_deref(), Some(short));
+    let short = "Pick a change to preview.";
+    assert_eq!(says(&shell, short).as_deref(), Some(short));
     assert!(shell.text_bounds(short).expect("it shows").width < 240.0);
     shell.msg("historyprev");
-    assert_eq!(says(&shell, "See how"), None, "at an earlier point");
+    assert_eq!(says(&shell, short), None, "at an earlier point");
 }
 
 #[test]
@@ -1100,11 +1133,11 @@ fn the_button_that_leaves_history_leads_back_only_from_an_earlier_point() {
     let mut shell = part_with_a_draft();
     shell.msg("history");
     assert!(shell.shows_text("Close History"));
-    assert!(!shell.shows_text("Back to present"));
+    assert!(!shell.shows_text("Return to latest"));
     shell.msg("historyprev");
     shell.settle_view();
     assert!(!shell.shows_text("Close History"));
-    shell.click_text("Back to present");
+    shell.click_text("Return to latest");
     assert!(shell.history_dump().is_empty());
 }
 
@@ -1122,7 +1155,9 @@ fn the_legend_stands_at_the_right_under_the_line() {
     shell.msg("tab:2");
     shell.msg("history");
     let legend = shell.text_bounds("Used parts").expect("the legend");
-    let start = shell.text_bounds("Branch from here").expect("the button");
+    let start = shell
+        .text_bounds("Create branch from here")
+        .expect("the button");
     assert!(
         (legend.center_y() - start.center_y()).abs() < 2.0 && legend.x > start.x,
         "{legend:?} {start:?}"
@@ -1153,7 +1188,7 @@ fn the_arrows_of_a_phone_stand_beside_the_line_or_in_the_top_row() {
         };
         shell.click_at(back);
         assert!(!present(&shell), "the left arrow, {width} wide");
-        assert!(shell.shows_text("Back to present"));
+        assert!(shell.shows_text("Return to latest"));
         shell.click_at(next);
         assert!(present(&shell), "the right arrow, {width} wide");
         shell.workspace_msg("section");

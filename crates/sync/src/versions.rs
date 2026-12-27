@@ -23,12 +23,12 @@ pub struct Versions {
 /// Two builds that can't share a project, since the older one can't read what the newer writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum VersionMismatch {
-    #[error("Update CADara to join this session.")]
+    #[error("Update Hinagata to join this session.")]
     OursIsOlder,
-    #[error("The other CADara is older than this one and needs an update first.")]
+    #[error("The other Hinagata is older than this one and needs an update first.")]
     TheirsIsOlder,
     /// Each side has something newer than the other, as two builds between releases can.
-    #[error("The two versions of CADara differ. Update both to share a project.")]
+    #[error("The two versions of Hinagata differ. Update both to share a project.")]
     BothDiffer,
 }
 
