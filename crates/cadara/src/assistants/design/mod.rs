@@ -2,6 +2,7 @@
 
 mod comments;
 mod edit;
+pub mod extrusion;
 mod inspect;
 
 use assembly_module::AssemblyModule;
@@ -77,6 +78,18 @@ fn history(project: &Project, reg: &ModuleRegistry, offset: usize) -> Answer {
 pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer {
     let reg = modules::registry();
     let view = Arc::new(project.create_view(&reg).map_err(|_| Error::Failed)?);
+    // A preview exercises exactly the write path, with no edit in the returned replica.
+    let mut trial;
+    let preview = matches!(
+        tool,
+        Tool::PreviewParameter { .. } | Tool::PreviewExtrude { .. }
+    );
+    let project = if preview {
+        trial = project.fork_replica(project.user());
+        &mut trial
+    } else {
+        project
+    };
     match tool {
         Tool::Documents { offset } => {
             let mut docs = view.documents().collect::<Vec<_>>();
@@ -122,14 +135,23 @@ pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer
                 value: *value,
                 unit,
             };
-            let preview = matches!(tool, Tool::PreviewParameter { .. });
-            if preview {
-                let mut trial = project.fork_replica(project.user());
-                edit.apply(&mut trial, &reg, &view, cache, true)
-            } else {
-                edit.apply(project, &reg, &view, cache, false)
-            }
+            edit.apply(project, &reg, &view, cache, preview)
         }
+        Tool::PreviewExtrude {
+            document,
+            step,
+            distance_mm,
+        }
+        | Tool::ChangeExtrude {
+            document,
+            step,
+            distance_mm,
+        } => edit::ExtrudeEdit {
+            document: *document,
+            step: *step,
+            distance_mm: *distance_mm,
+        }
+        .apply(project, &reg, &view, cache, preview),
         Tool::CreateBox {
             name,
             width_mm,

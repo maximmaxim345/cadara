@@ -3106,6 +3106,9 @@ grants or polling subscription are needed for ordinary startup or the web.
    thumbnail renderer. Only the approved branch supplies results. The client
    sends no changes, log entries, paths, attachments or UI commands.
 4. Parameter edits use `PersistentData::settled` and rebuild the Part.
+   A literal one-sided Extrude edit uses `ExtrudeChange::SetExtent` on
+   the identified step and preserves its direction. Discovery, preview
+   and delivery share the eligibility check in `design/extrusion.rs`.
    Comments go through `annotations::write_change`. A preview discards its
    trial. For a write, `authority/changes.rs` checks the resulting entries
    against the operation and tries the complete delivery on a replica.

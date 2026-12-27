@@ -496,6 +496,7 @@ impl Work {
                     branch,
                     tool,
                     &view.map_err(|_| Error::Failed)?,
+                    project,
                 )?;
                 delta.to_vec()
             } else {

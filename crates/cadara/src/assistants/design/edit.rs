@@ -1,19 +1,20 @@
 //! Rebuild a proposed Part before the window can accept it.
 
 use super::{
-    document, inspect, problem, Answer, Error, ModelingModule, ModuleRegistry, Project, ProjectView,
+    document, extrusion, inspect, problem, Answer, Error, ModelingModule, ModuleRegistry, Project,
+    ProjectView,
 };
 use model_cache::ModelCache;
 use modeling_module::{
     expression::{is_literal, Expression, Parameter, Units, Values},
     number::{Input, Number},
     operation::{
-        extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
+        extrude::{Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection},
         sketch::{
             DistanceAxis, Plane, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPlane,
             SketchPoint,
         },
-        ModelingOperation,
+        ModelingChange, ModelingOperation,
     },
     persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData},
 };
@@ -133,6 +134,104 @@ fn rebuilt(
         return Err(Error::Design(format!("{reason} {}", first.step)));
     }
     Ok(model)
+}
+
+pub(super) struct ExtrudeEdit {
+    pub document: Uuid,
+    pub step: Uuid,
+    pub distance_mm: f64,
+}
+
+impl ExtrudeEdit {
+    pub fn apply(
+        &self,
+        project: &mut Project,
+        reg: &ModuleRegistry,
+        view: &Arc<ProjectView>,
+        cache: &ModelCache,
+        preview: bool,
+    ) -> Answer {
+        let doc = document(view, self.document)?;
+        let data = doc.primary();
+        let part = view
+            .open_data_by_id::<ModelingModule>(data)
+            .ok_or_else(|| {
+                problem(untranslated(
+                    "Choose a Part. Inspect its steps for an editable Extrude.",
+                ))
+            })?
+            .persistent;
+        let step = part
+            .steps()
+            .iter()
+            .find(|step| step.id == self.step)
+            .ok_or_else(|| {
+                problem(untranslated(
+                    "Step not found. Inspect steps on this Part again.",
+                ))
+            })?;
+        let old = extrusion::literal_depth(step).ok_or_else(|| {
+            problem(untranslated("Inspect steps for an Extrude with editable_distance_mm. For a linked distance, preview its parameter instead."))
+        })?;
+        let depth = extrusion::new_depth(step, self.distance_mm).ok_or_else(|| {
+            problem(untranslated(
+                "Choose a different positive distance in millimeters.",
+            ))
+        })?;
+        let original = rebuilt(cache, view, data)?;
+        let before = solid_volume(&original)?;
+        let edit = ModelingTransaction::Edit {
+            step_id: self.step,
+            change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                depth,
+            })),
+        };
+        let mut changes = ChangeBuilder::from(view.as_ref());
+        changes.push(Change::new_transaction::<ModelingModule>(data, edit));
+        project
+            .apply_changes_in(changes, data, reg)
+            .map_err(|_| Error::Failed)?;
+        let updated = Arc::new(project.create_view(reg).map_err(|_| Error::Failed)?);
+        let model = rebuilt(cache, &updated, data)?;
+        let after = solid_volume(&model)?;
+        let saved = updated
+            .open_data_by_id::<ModelingModule>(data)
+            .and_then(|part| part.persistent.steps().iter().find(|s| s.id == self.step))
+            .and_then(extrusion::literal_depth);
+        if saved != Some(depth)
+            || original.body_count() != model.body_count()
+            // Allow for the measurement tolerance of both shapes (measure.cpp).
+            || (after - before).abs() <= 1e-8 * (before + after)
+        {
+            return Err(problem(untranslated("The distance did not produce the expected solid change. Review the Part in CADara.")));
+        }
+        Ok(json!({
+            "document": doc.id, "step": self.step, "name": super::text(&step.name), "preview": preview,
+            "before": {"distance_mm": old.abs()}, "after": {"distance_mm": depth.abs()},
+            "reversed": depth.is_sign_negative(), "geometry_before": inspect::geometry(&original),
+            "geometry_after": inspect::geometry(&model),
+            "review": if preview {"change_extrude"} else {"history"}
+        }))
+    }
+}
+
+fn solid_volume(model: &BuiltModel) -> Result<f64, Error> {
+    let bad = || {
+        problem(untranslated("The Part needs valid solids and a clean rebuild. Inspect issues or try another distance."))
+    };
+    if model.body_count() == 0
+        || !model.warnings.is_empty()
+        || model.shape.is_null()
+        || !model.shape.is_valid()
+    {
+        return Err(bad());
+    }
+    model
+        .shape
+        .measures()
+        .map(|m| m.volume)
+        .filter(|v| v.is_finite() && *v > 0.)
+        .ok_or_else(bad)
 }
 
 pub(super) fn create_box(

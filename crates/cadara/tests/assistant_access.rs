@@ -1106,3 +1106,316 @@ fn the_host_hint_tracks_documents_on_the_selected_branch_only() {
         .switch_branch(auth.get(writer).unwrap().target.branch);
     assert!(f.target().has_documents);
 }
+
+mod extrude {
+    use super::*;
+    use design::extrusion::{literal_depth, new_depth};
+    use modeling_module::number::{Input, Number};
+    use modeling_module::operation::{
+        extrude::{ExtrudeChange, ExtrudeExtent, ExtrudeMode},
+        sketch::SketchChange,
+        ModelingChange,
+    };
+
+    #[derive(Clone, Copy)]
+    struct TargetStep {
+        document: Uuid,
+        data: DataId,
+        step: Uuid,
+    }
+
+    impl TargetStep {
+        fn add(f: &mut Fixture, name: &str) -> Self {
+            let created = design::execute(
+                &mut f.project,
+                &Tool::CreateBox {
+                    name: name.into(),
+                    width_mm: 12.,
+                    depth_mm: 10.,
+                    height_mm: 5.,
+                },
+                &cache(),
+            )
+            .unwrap();
+            let document = created["document"].as_str().unwrap().parse().unwrap();
+            let view = f.project.create_view(&f.reg).unwrap();
+            let data = view
+                .open_document(DocumentId::from_uuid(document))
+                .unwrap()
+                .primary();
+            let part = view
+                .open_data_by_id::<ModelingModule>(data)
+                .unwrap()
+                .persistent;
+            let step = part.steps().last().unwrap().id;
+            Self {
+                document,
+                data,
+                step,
+            }
+        }
+
+        fn saved(self, project: &Project) -> Step {
+            let view = project.create_view(&modules::registry()).unwrap();
+            view.open_data_by_id::<ModelingModule>(self.data)
+                .unwrap()
+                .persistent
+                .steps()
+                .iter()
+                .find(|step| step.id == self.step)
+                .unwrap()
+                .clone()
+        }
+
+        fn extent(self, depth: f64) -> ModelingTransaction {
+            ModelingTransaction::Edit {
+                step_id: self.step,
+                change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                    depth,
+                })),
+            }
+        }
+
+        fn apply(
+            self,
+            project: &mut Project,
+            edits: impl IntoIterator<Item = ModelingTransaction>,
+        ) {
+            let reg = modules::registry();
+            let view = project.create_view(&reg).unwrap();
+            let mut cb = ChangeBuilder::from(&view);
+            for edit in edits {
+                cb.push(project::Change::new_transaction::<ModelingModule>(
+                    self.data, edit,
+                ));
+            }
+            project.apply_changes_in(cb, self.data, &reg).unwrap();
+        }
+
+        // A parametric box initially links its distance to height. Only
+        // the host may remove the expression and choose its direction.
+        fn make_literal(self, f: &mut Fixture, depth: f64) {
+            self.apply(
+                &mut f.project,
+                [
+                    ModelingTransaction::SetExpression {
+                        step_id: self.step,
+                        input: Input::Number(Number::Depth),
+                        expression: None,
+                        settled: None,
+                    },
+                    self.extent(depth),
+                ],
+            );
+        }
+
+        fn inspect(self, f: &mut Fixture, auth: &mut Authority, channel: Uuid) -> Value {
+            let read = f
+                .invoke(
+                    auth,
+                    channel,
+                    "inspect",
+                    json!({
+                        "document":self.document, "section":"steps"
+                    }),
+                )
+                .unwrap();
+            assert_eq!(read["result"]["items"][1]["step"], json!(self.step));
+            read
+        }
+
+        fn preview(self, distance: f64) -> Value {
+            json!({"document":self.document, "step":self.step, "distance_mm":distance})
+        }
+
+        fn request(self, read: &Value, distance: f64) -> Call {
+            let mut args = self.preview(distance);
+            args["grant"] = read["grant"].clone();
+            args["revision"] = read["revision"].clone();
+            args["request_id"] = json!(Uuid::new_v4());
+            Call::parse("change_extrude", args).unwrap()
+        }
+    }
+
+    #[test]
+    fn only_a_literal_sketch_based_blind_extent_is_eligible() {
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        let linked = target.saved(&f.project);
+        assert!(literal_depth(&linked).is_none());
+        target.make_literal(&mut f, -5.);
+        let original = target.saved(&f.project);
+        assert_eq!(new_depth(&original, 11.), Some(-11.));
+        for n in [5., 0., -1., 1e-5, 1e9, f64::INFINITY, f64::NAN] {
+            assert!(new_depth(&original, n).is_none());
+        }
+        let mut step = original.clone();
+        step.suppressed = true;
+        assert!(literal_depth(&step).is_none());
+        for (number, expression) in [
+            (Number::Depth, "4 + 1"),
+            (Number::Depth, "5 mm"),
+            (Number::Taper, "0 deg"),
+        ] {
+            let mut typed = original.clone();
+            typed.expressions.push((
+                Input::Number(number),
+                Expression::new(expression, Units::default()),
+            ));
+            assert!(literal_depth(&typed).is_none());
+        }
+        let view = Arc::new(f.project.create_view(&f.reg).unwrap());
+        let built = f.cache.built(&view, target.data).unwrap();
+        let face = built.shape.faces().next().unwrap();
+        let pick = built
+            .names
+            .reference(&occara::shape::Shape::from_face(&face), &built.shape)
+            .unwrap();
+        for change in [
+            ExtrudeChange::SetTaper(0.01),
+            ExtrudeChange::SetFaces(vec![pick.clone()]),
+            ExtrudeChange::SetExtent(ExtrudeExtent::UpToFace(Box::new(pick))),
+            ExtrudeChange::SetExtent(ExtrudeExtent::Symmetric { depth: 5. }),
+            ExtrudeChange::SetExtent(ExtrudeExtent::TwoSides {
+                start: -5.,
+                end: 10.,
+            }),
+            ExtrudeChange::SetExtent(ExtrudeExtent::ThroughAll),
+            ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth: f64::NAN }),
+        ] {
+            use modeling_module::operation::Operation;
+            let mut step = original.clone();
+            step.operation.apply_change(ModelingChange::Extrude(change));
+            assert!(literal_depth(&step).is_none());
+        }
+    }
+
+    #[test]
+    fn preview_is_read_only_and_each_writer_keeps_the_direction_on_its_branch() {
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        target.make_literal(&mut f, -5.);
+        let mut auth = Authority::default();
+        let own = f.admit(&mut auth, "A", Role::Own);
+        let main = f.admit(&mut auth, "B", Role::Main);
+        let viewer = f.admit(&mut auth, "C", Role::View);
+        let before = target.saved(&f.project);
+        let length = f.project.log_len();
+        let page = target.inspect(&mut f, &mut auth, viewer);
+        assert_eq!(page["result"]["items"][1]["editable_distance_mm"], 5.);
+        let preview = f
+            .invoke(&mut auth, viewer, "preview_extrude", target.preview(9.))
+            .unwrap();
+        assert_eq!(preview["result"]["reversed"], true);
+        assert!(matches!(
+            f.dispatch(&mut auth, viewer, target.request(&preview, 9.)),
+            Err(Error::ReadOnly)
+        ));
+        assert_eq!(f.project.log_len(), length);
+        let own_page = target.inspect(&mut f, &mut auth, own);
+        let edit = target.request(&own_page, 9.);
+        let done = f
+            .work(&mut auth, own, edit.clone())
+            .run(|p, t| design::execute(p, t, &cache()));
+        let receipt = f.finish(&mut auth, own, done).unwrap();
+        assert_eq!(
+            receipt["result"]["geometry_after"],
+            preview["result"]["geometry_after"]
+        );
+        assert!(
+            matches!(f.dispatch(&mut auth,own,edit),Ok(Dispatch::Retry(reply)) if reply == receipt)
+        );
+        assert!(matches!(
+            f.dispatch(&mut auth, own, target.request(&own_page, 13.)),
+            Err(Error::Stale)
+        ));
+        assert_eq!(target.saved(&f.project), before);
+        let own_branch = auth.get(own).unwrap().target.branch;
+        let mut copy = f.project.fork_replica(project::UserId::new());
+        copy.switch_branch(own_branch);
+        assert_eq!(literal_depth(&target.saved(&copy)), Some(-9.));
+        let main_page = target.inspect(&mut f, &mut auth, main);
+        let done = f
+            .work(&mut auth, main, target.request(&main_page, 7.))
+            .run(|p, t| design::execute(p, t, &cache()));
+        f.finish(&mut auth, main, done).unwrap();
+        assert_eq!(literal_depth(&target.saved(&f.project)), Some(-7.));
+        assert_eq!(
+            target.inspect(&mut f, &mut auth, own)["result"]["items"][1]["editable_distance_mm"],
+            9.
+        );
+    }
+
+    #[test]
+    fn a_worker_cannot_edit_the_wrong_step_change_mode_flip_or_append_other_transactions() {
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Target");
+        let other = TargetStep::add(&mut f, "Other");
+        target.make_literal(&mut f, 5.);
+        other.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        let page = target.inspect(&mut f, &mut auth, writer);
+        let call = target.request(&page, 8.);
+        let len = f.project.log_len();
+        let mode = ModelingTransaction::Edit {
+            step_id: target.step,
+            change: ModelingChange::Extrude(ExtrudeChange::SetMode(Some(ExtrudeMode::Add))),
+        };
+        let settling = ModelingTransaction::Edit {
+            step_id: target.step,
+            change: ModelingChange::Sketch(SketchChange::SettleCopies),
+        };
+        for (on, edits) in [
+            (other, vec![other.extent(8.)]),
+            (target, vec![other.extent(8.)]),
+            (target, vec![target.extent(-8.)]),
+            (target, vec![target.extent(9.)]),
+            (target, vec![target.extent(8.), mode]),
+            (target, vec![target.extent(8.), settling]),
+        ] {
+            let done = f.work(&mut auth, writer, call.clone()).run(|p, _| {
+                on.apply(p, edits);
+                Ok(Value::Null)
+            });
+            assert!(f.finish(&mut auth, writer, done).is_err());
+        }
+        let ignored = f
+            .work(&mut auth, writer, call.clone())
+            .run(|_, _| Ok(Value::Null));
+        assert!(f.finish(&mut auth, writer, ignored).is_err());
+        let failed = f.work(&mut auth, writer, call).run(|p, _| {
+            target.apply(p, [target.extent(8.)]);
+            Err(Error::Failed)
+        });
+        assert_eq!(f.finish(&mut auth, writer, failed), Err(Error::Failed));
+        assert_eq!(f.project.log_len(), len);
+        assert_eq!(literal_depth(&target.saved(&f.project)), Some(5.));
+        assert_eq!(literal_depth(&other.saved(&f.project)), Some(5.));
+    }
+
+    #[test]
+    fn neither_tool_nor_proposal_can_override_a_linked_distance() {
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        let page = target.inspect(&mut f, &mut auth, writer);
+        assert!(page["result"]["items"][1]["editable_distance_mm"].is_null());
+        let len = f.project.log_len();
+        assert!(f
+            .invoke(&mut auth, writer, "preview_extrude", target.preview(8.))
+            .is_err());
+        let call = target.request(&page, 8.);
+        let tool = f
+            .work(&mut auth, writer, call.clone())
+            .run(|p, t| design::execute(p, t, &cache()));
+        assert!(f.finish(&mut auth, writer, tool).is_err());
+        let forced = f.work(&mut auth, writer, call).run(|p, _| {
+            target.apply(p, [target.extent(8.)]);
+            Ok(Value::Null)
+        });
+        assert_eq!(f.finish(&mut auth, writer, forced), Err(Error::Denied));
+        assert_eq!(f.project.log_len(), len);
+    }
+}

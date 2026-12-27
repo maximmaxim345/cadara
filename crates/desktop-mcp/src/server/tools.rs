@@ -24,7 +24,7 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
                 "description":untranslated("Start with a letter or digit. Spaces, underscores, dots, hyphens and parentheses are allowed. End with a character other than a space or dot.")}),
             "unit" => json!({"type":"string","enum":["mm","deg","scalar"]}),
             "value" => json!({"type":"number","minimum":-1_000_000,"maximum":1_000_000}),
-            "width_mm" | "depth_mm" | "height_mm" => {
+            "width_mm" | "depth_mm" | "height_mm" | "distance_mm" => {
                 json!({"type":"number","minimum":0.001,"maximum":1_000_000})
             }
             "grant" => json!({
@@ -62,11 +62,12 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
         ToolAnnotations::new()
             .read_only(!write)
             .open_world(false)
-            .destructive(name == "change_parameter"),
+            .destructive(matches!(name, "change_parameter" | "change_extrude")),
     )
 }
 
 pub fn catalog() -> Vec<Tool> {
+    let extrude = &["document", "step", "distance_mm"];
     let parameter = &["document", "parameter", "value", "unit"];
     vec![
         tool(
@@ -95,7 +96,7 @@ pub fn catalog() -> Vec<Tool> {
         ),
         tool(
             "inspect",
-            untranslated("Read a document section. Use steps for Part features, items for Assembly placements or Drawing sheets, parameters for expressions, geometry for built sizes, image for an isometric PNG of the model, issues for rebuild errors and comments for threads and pins."),
+            untranslated("Read a document section. Use steps for Part features and editable_distance_mm, items for Assembly placements or Drawing sheets, parameters for expressions, geometry for built sizes, image for an isometric PNG of the model, issues for rebuild errors and comments for threads and pins."),
             &["document","section","offset"],
             false,
         ),
@@ -121,6 +122,18 @@ pub fn catalog() -> Vec<Tool> {
             "change_parameter",
             untranslated("Replace a literal Part parameter with the reviewed value and rebuild. Use the preview revision. Main access edits the original main branch directly."),
             parameter,
+            true,
+        ),
+        tool(
+            "preview_extrude",
+            untranslated("Rebuild a simple one-sided Extrude without saving. Use a step ID with editable_distance_mm from inspect. Supply a positive distance in mm. Direction stays the same."),
+            extrude,
+            false,
+        ),
+        tool(
+            "change_extrude",
+            untranslated("Set the reviewed one-sided Extrude distance in mm. Use the step ID and revision from preview_extrude. Main access edits the original main branch directly."),
+            extrude,
             true,
         ),
         tool(

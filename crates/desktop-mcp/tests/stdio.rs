@@ -122,6 +122,17 @@ fn exercise(inline: bool) {
         .as_array()
         .unwrap()
         .contains(&json!("revision")));
+    for (name, write) in [("preview_extrude", false), ("change_extrude", true)] {
+        let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+        let required = tool["inputSchema"]["required"].as_array().unwrap();
+        for field in ["grant", "document", "step", "distance_mm"] {
+            assert!(required.contains(&json!(field)));
+        }
+        for field in ["revision", "request_id"] {
+            assert_eq!(required.contains(&json!(field)), write);
+        }
+        assert_eq!(tool["annotations"]["readOnlyHint"], !write);
+    }
     client.call(3, "tools/call", json!({"name":"status"}));
     let status = client.receive(&mut window);
     assert_eq!(

@@ -56,7 +56,7 @@ time. Stop it and reconnect to change projects or access.
 
 | Access | What the assistant can do | Where the result goes |
 | --- | --- | --- |
-| View only | Inspect the chosen branch, read discussions and preview a parameter change | The trial is discarded |
+| View only | Inspect the chosen branch, read discussions and preview a parameter or Extrude change | The trial is discarded |
 | Own branch | Inspect, comment, reply and model on a new branch from the selected project’s current branch | `Assistant <label>` in History |
 | Main | The same tools directly on the original main branch | Saved to that branch after you grant direct access |
 
@@ -103,6 +103,13 @@ to your branch before merging. Use [the merge review](branches.md) to bring
 the proposal into your branch. If you both changed the same value, review
 the competing changes there. Only you can merge.
 
+For an existing Part with no named parameters, try “Find the one-sided
+Extrude that makes this plate 10 mm thick. If there is exactly one match,
+preview 12 mm in the same direction. Show me the change in volume and wait
+for my approval.” For a plain 40 by 20 mm rectangle the volume increases
+from 8,000 to 9,600 mm³. In History, select the assistant branch to see
+the Extrude name and the old and new distances.
+
 ## Tools and results
 
 The helper uses the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk).
@@ -120,6 +127,8 @@ and a text copy. An image is a separate MCP image block.
   `next_offset` as `offset` until it is null. Restart if the revision changes.
 - Writes also require the latest reviewed `revision` and a fresh UUID as
   `request_id`. They return `grant`, `branch`, `branch_name` and `result`.
+  Preview is recommended for edits. An authorized writer can also use a
+  current revision from inspection. A preview never grants write access.
   Read again before the next write. If a reply was lost, retry the last
   write verbatim on the same connection. The window remembers its result.
   After disconnecting, check History before attempting a new write.
@@ -132,6 +141,8 @@ and a text copy. An image is a separate MCP image block.
 | `inspect` | A `document` and a `section` from the list below |
 | `preview_parameter` | A Part’s `document`, literal `parameter` ID, numeric `value` and its reported `unit` |
 | `change_parameter` | The same arguments plus the write fields. Review the preview first |
+| `preview_extrude` | A Part’s `document`, a `step` ID from **steps** and the new positive `distance_mm` |
+| `change_extrude` | The same arguments plus the write fields. The direction is preserved |
 | `create_box` | A free root document `name`, `width_mm`, `depth_mm` and `height_mm`. Creates an editable constrained sketch, extrusion and three parameters |
 | `start_thread` | Part or Assembly `document` and `text`, optionally an Assembly `placement` ID |
 | `reply` | An open `thread` ID, its `document` and `text` |
@@ -139,7 +150,13 @@ and a text copy. An image is a separate MCP image block.
 ### Inspection sections
 
 - **steps** gives Part feature IDs, suppression, expressions and up to 12
-  input dimensions per feature, with the full count.
+  input dimensions per feature, with the full count. A numeric
+  `editable_distance_mm` marks a one-sided Extrude from a sketch with a
+  literal distance, no taper and no expression on either input. Leave
+  other extents and suppressed steps alone. The result must rebuild without
+  errors or warnings, keep the body count and change the solid volume
+  beyond measurement tolerance. A longer cut already through the stock
+  will be refused.
 - **parameters** gives Part and Assembly expressions and evaluated values.
   Use the reported unit (`mm`, `deg` or `scalar`). A missing value means the
   expression could not be evaluated. Only literal Part parameters can be
@@ -154,7 +171,7 @@ and a text copy. An image is a separate MCP image block.
   context. Existing face and edge pins identify the generating step and
   local point. New threads can target a document or placement.
 
-A parameter preview and a successful change both report before and after
+A preview and a successful change both report before and after
 values and geometry of the rebuilt Part. Check dependent Assemblies
 separately. A failed rebuild discards the proposal. A stale revision means
 another edit reached the branch. Inspect the new value and ask the user

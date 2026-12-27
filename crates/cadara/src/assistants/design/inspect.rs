@@ -300,6 +300,7 @@ pub(super) fn parameter(p: &Parameter, values: &Values<'_>) -> Value {
 fn feature(part: &PersistentData, step: &Step) -> Value {
     // Count every dimension, but build descriptions for only the first few.
     const MAX_FIELDS: usize = 12;
+    let editable_distance_mm = super::extrusion::literal_depth(step).map(f64::abs);
     let (step, error) = part.resolved(step, &[]);
     let op = &step.operation;
     let field = |input: Input, value: f64| {
@@ -347,7 +348,7 @@ fn feature(part: &PersistentData, step: &Step) -> Value {
     json!({
         "step": step.id, "name": text(&step.name), "kind": operation_name(op),
         "suppressed": step.suppressed, "input_error": error.is_some(),
-        "dimensions": fields, "dimension_count": count
+        "dimensions": fields, "dimension_count": count, "editable_distance_mm": editable_distance_mm
     })
 }
 

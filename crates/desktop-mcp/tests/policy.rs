@@ -187,3 +187,75 @@ fn image_is_a_read_of_one_document_without_camera_or_filename_controls() {
         assert_eq!(Call::parse("inspect", invalid), Err(Error::Invalid));
     }
 }
+
+#[test]
+fn an_extrusion_distance_cannot_select_another_operation_direction_or_unit() {
+    let args = json!({"document":Uuid::new_v4(),"step":Uuid::new_v4(),"distance_mm":15.0});
+    for name in ["preview_extrude", "change_extrude"] {
+        let writing_edit = name == "change_extrude";
+        let mut valid = writing(args.clone());
+        if !writing_edit {
+            assert_eq!(Call::parse(name, valid.clone()), Err(Error::Invalid));
+            for field in ["revision", "request_id"] {
+                valid.as_object_mut().unwrap().remove(field);
+            }
+        }
+        for distance in [0.001, 15.0, 1_000_000.0] {
+            valid["distance_mm"] = json!(distance);
+            let call = Call::parse(name, valid.clone()).unwrap();
+            assert_eq!(call.tool().writes(), writing_edit);
+            assert_eq!(call.edit().is_some(), writing_edit);
+        }
+        for field in valid.as_object().unwrap().keys() {
+            let mut missing = valid.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert_eq!(Call::parse(name, missing), Err(Error::Invalid));
+        }
+        for distance in [
+            json!(0),
+            json!(-1),
+            json!(0.00099),
+            json!(1_000_000.01),
+            json!(1e80),
+            json!("20 mm"),
+            json!([]),
+            Value::Null,
+        ] {
+            let mut bad = valid.clone();
+            bad["distance_mm"] = distance;
+            assert_eq!(Call::parse(name, bad), Err(Error::Invalid));
+        }
+        for field in ["document", "step"] {
+            for id in [
+                json!(Uuid::nil()),
+                json!(12),
+                json!("invalid"),
+                json!([]),
+                Value::Null,
+            ] {
+                let mut bad = valid.clone();
+                bad[field] = id;
+                assert_eq!(Call::parse(name, bad), Err(Error::Invalid));
+            }
+        }
+        for field in [
+            "branch",
+            "mode",
+            "unit",
+            "depth",
+            "direction",
+            "faces",
+            "taper",
+            "expression",
+            "extent",
+            "parameter",
+        ] {
+            let mut bad = valid.clone();
+            bad[field] = json!("override");
+            assert_eq!(Call::parse(name, bad), Err(Error::Invalid));
+        }
+    }
+    for distance in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert!(!desktop_mcp::policy::valid_distance_mm(distance));
+    }
+}

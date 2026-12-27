@@ -1,17 +1,23 @@
 //! Check the small delta of a typed tool. No client can submit a log or
 //! choose an author, branch, transaction, attachment or merge target.
 
+use super::super::design::extrusion;
 use annotations::{AnnotationsChange, AnnotationsModule};
 use desktop_mcp::policy::{Error, Tool};
 use modeling_module::{
-    operation::{sketch::SketchChange, ModelingChange, ModelingOperation},
+    operation::{
+        extrude::{ExtrudeChange, ExtrudeExtent},
+        sketch::SketchChange,
+        ModelingChange, ModelingOperation,
+    },
     persistent_data::ModelingTransaction,
     ModelingModule,
 };
 use project::{
     BranchId, Change, DocumentId, LogEntry, LogPayload, ModuleId, ModuleRegistry, Project,
-    ProjectView, UserId,
+    ProjectSource, ProjectView, UserId,
 };
+use uuid::Uuid;
 
 pub(super) fn validate(
     entries: &[LogEntry],
@@ -19,28 +25,29 @@ pub(super) fn validate(
     branch: BranchId,
     tool: &Tool,
     before: &ProjectView,
+    proposal: &Project,
 ) -> Result<(), Error> {
-    let Some((start, edits)) = entries.split_first() else {
-        return Err(Error::Failed);
-    };
-    if !matches!(start.payload(), LogPayload::NewSession { user, branch: on, .. } if *user == author && *on == branch)
+    if !proposal.is_same_source_as(before)
+        || proposal.current_branch() != branch
+        || proposal.user() != author
     {
         return Err(Error::Denied);
     }
-    let mut changes = Vec::new();
-    for edit in edits {
-        let LogPayload::Changes(batch) = edit.payload() else {
-            return Err(Error::Denied);
-        };
-        if edit.key().session != start.key().session
-            || batch.is_empty()
-            || edit.scope() == Some(project::FORKS_SCOPE)
-        {
-            return Err(Error::Denied);
-        }
-        changes.extend(batch);
-    }
+    let changes = session_changes(entries, author, branch)?;
     let allowed = match tool {
+        Tool::ChangeExtrude {
+            document,
+            step,
+            distance_mm,
+        } => distance_edit(
+            &changes,
+            entries,
+            *document,
+            *step,
+            *distance_mm,
+            before,
+            proposal,
+        )?,
         Tool::ChangeParameter {
             document,
             parameter,
@@ -109,6 +116,93 @@ pub(super) fn validate(
         _ => false,
     };
     allowed.then_some(()).ok_or(Error::Denied)
+}
+
+fn session_changes(
+    entries: &[LogEntry],
+    author: UserId,
+    branch: BranchId,
+) -> Result<Vec<&Change>, Error> {
+    let Some((start, edits)) = entries.split_first() else {
+        return Err(Error::Failed);
+    };
+    if !matches!(start.payload(), LogPayload::NewSession { user, branch: on, .. } if *user == author && *on == branch)
+    {
+        return Err(Error::Denied);
+    }
+    let mut changes = Vec::new();
+    for edit in edits {
+        let LogPayload::Changes(batch) = edit.payload() else {
+            return Err(Error::Denied);
+        };
+        if edit.key().session != start.key().session
+            || batch.is_empty()
+            || edit.scope() == Some(project::FORKS_SCOPE)
+        {
+            return Err(Error::Denied);
+        }
+        changes.extend(batch);
+    }
+    Ok(changes)
+}
+
+// Changing a blind extent never runs the sketch solver. Only one scoped
+// transaction is needed, and no follow-up edits are authorized.
+fn distance_edit(
+    changes: &[&Change],
+    entries: &[LogEntry],
+    document: Uuid,
+    step: Uuid,
+    distance_mm: f64,
+    before: &ProjectView,
+    proposal: &Project,
+) -> Result<bool, Error> {
+    let [change @ Change::Transaction { id, .. }] = changes else {
+        return Err(Error::Denied);
+    };
+    let document = DocumentId::from_uuid(document);
+    let data = before
+        .open_document(document)
+        .ok_or(Error::Denied)?
+        .primary();
+    if data != *id || !matches!(entries, [_, edit] if edit.scope() == Some(data)) {
+        return Err(Error::Denied);
+    }
+    let part = before
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Denied)?
+        .persistent;
+    let original = part
+        .steps()
+        .iter()
+        .find(|s| s.id == step)
+        .ok_or(Error::Denied)?;
+    let depth = extrusion::new_depth(original, distance_mm).ok_or(Error::Denied)?;
+    let extent = ExtrudeExtent::Blind { depth };
+    let expected = ModelingTransaction::Edit {
+        step_id: step,
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(extent.clone())),
+    };
+    if change.transaction::<ModelingModule>() != Some((data, &expected)) {
+        return Err(Error::Denied);
+    }
+    // Also check the replayed step. An ignored edit or a change that
+    // silently alters the profile or mode must not be reported as applied.
+    let mut wanted = original.clone();
+    let ModelingOperation::Extrude(extrude) = &mut wanted.operation else {
+        return Err(Error::Denied);
+    };
+    extrude.extent = extent;
+    let after = proposal
+        .create_view(&modules::registry())
+        .map_err(|_| Error::Failed)?;
+    Ok(after
+        .open_document(document)
+        .is_some_and(|doc| doc.primary() == data)
+        && after
+            .open_data_by_id::<ModelingModule>(data)
+            .and_then(|part| part.persistent.steps().iter().find(|s| s.id == step))
+            == Some(&wanted))
 }
 
 const fn settles(edit: &ModelingTransaction) -> bool {

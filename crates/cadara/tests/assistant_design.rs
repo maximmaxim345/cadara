@@ -305,3 +305,116 @@ fn parameter_units_are_explicit_and_formulas_stay_linked() {
     }
     assert_eq!(inspect(&mut project, document, Section::Parameters), params);
 }
+
+fn add_cut(
+    project: &mut Project,
+    document: Uuid,
+    depth: f64,
+    profile: Option<modeling_module::operation::sketch::Sketch>,
+) -> Uuid {
+    use modeling_module::operation::{
+        extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
+        ModelingOperation,
+    };
+    use modeling_module::persistent_data::{Create, ModelingTransaction};
+    use modeling_module::ModelingModule;
+    use project::{Change, ChangeBuilder, DocumentId};
+
+    let footprint = id(&inspect(project, document, Section::Steps)["items"][0]["step"]);
+    let reg = modules::registry();
+    let view = project.create_view(&reg).unwrap();
+    let data = view
+        .open_document(DocumentId::from_uuid(document))
+        .unwrap()
+        .primary();
+    let mut changes = ChangeBuilder::from(&view);
+    let mut add = |name: &str, operation| {
+        let id = Uuid::new_v4();
+        let create = ModelingTransaction::Create(Create {
+            id,
+            before: None,
+            name: name.into(),
+            operation,
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        });
+        changes.push(Change::new_transaction::<ModelingModule>(data, create));
+        id
+    };
+    let sketch_id = profile.map_or(footprint, |sketch| {
+        add("Profile", ModelingOperation::Sketch(sketch))
+    });
+    let step = add(
+        "Cut",
+        ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            extent: ExtrudeExtent::Blind { depth },
+            picked_mode: Some(ExtrudeMode::Subtract),
+            ..Extrude::default()
+        }),
+    );
+    project.apply_changes_in(changes, data, &reg).unwrap();
+
+    step
+}
+
+#[test]
+fn previewing_a_cut_cannot_remove_the_last_solid() {
+    let mut project = Project::new();
+    let document = make_box(&mut project);
+    let step = add_cut(&mut project, document, 2., None);
+    let preview = |distance_mm| Tool::PreviewExtrude {
+        document,
+        step,
+        distance_mm,
+    };
+    let history = project.log_len();
+    let before = inspect(&mut project, document, Section::Geometry);
+    let result = execute(&mut project, &preview(4.)).unwrap();
+    assert_eq!(result["before"]["distance_mm"], 2.);
+    assert_eq!(result["after"]["distance_mm"], 4.);
+    assert!((result["geometry_before"]["volume_mm3"].as_f64().unwrap() - 8000.).abs() < 1e-6);
+    assert!((result["geometry_after"]["volume_mm3"].as_f64().unwrap() - 6000.).abs() < 1e-6);
+    assert!(execute(&mut project, &preview(11.)).is_err());
+    assert_eq!(project.log_len(), history);
+    assert_eq!(inspect(&mut project, document, Section::Geometry), before);
+}
+
+#[test]
+fn extending_a_cut_already_through_the_plate_has_no_effect() {
+    use modeling_module::operation::sketch::{
+        Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+    };
+
+    let mut project = Project::new();
+    let document = make_box(&mut project);
+    let center = Uuid::new_v4();
+    let profile = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(
+            center,
+            SketchPoint {
+                pos: Point2D::new(8., 7.),
+                fixed: true,
+            },
+        )],
+        entities: vec![(Uuid::new_v4(), SketchEntity::Circle { center, radius: 3. })],
+        ..Sketch::default()
+    };
+    let step = add_cut(&mut project, document, 12., Some(profile));
+    let before = inspect(&mut project, document, Section::Geometry);
+    let volume = before["items"][0]["volume_mm3"].as_f64().unwrap();
+    assert!((volume - (10_000. - 90. * std::f64::consts::PI)).abs() < 1e-4);
+    let error = execute(
+        &mut project,
+        &Tool::PreviewExtrude {
+            document,
+            step,
+            distance_mm: 19.,
+        },
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("solid change"), "{error}");
+    assert_eq!(inspect(&mut project, document, Section::Geometry), before);
+}

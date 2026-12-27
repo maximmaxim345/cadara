@@ -11,6 +11,12 @@ const MAX_OFFSET: usize = 1_000_000;
 const MAX_TEXT: usize = 1024;
 const MAX_VALUE: f64 = 1_000_000.0;
 
+/// A positive model length in millimeters, including the endpoints.
+#[must_use]
+pub fn valid_distance_mm(value: f64) -> bool {
+    (0.001..=MAX_VALUE).contains(&value)
+}
+
 /// The role is set in the window. It is never a request parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -116,6 +122,16 @@ pub enum Tool {
         value: f64,
         unit: String,
     },
+    PreviewExtrude {
+        document: Uuid,
+        step: Uuid,
+        distance_mm: f64,
+    },
+    ChangeExtrude {
+        document: Uuid,
+        step: Uuid,
+        distance_mm: f64,
+    },
     CreateBox {
         name: String,
         width_mm: f64,
@@ -132,6 +148,7 @@ impl Tool {
             Self::StartThread { .. }
                 | Self::Reply { .. }
                 | Self::ChangeParameter { .. }
+                | Self::ChangeExtrude { .. }
                 | Self::CreateBox { .. }
         )
     }
@@ -171,6 +188,16 @@ impl Tool {
                     && value.abs() <= MAX_VALUE
                     && matches!(unit.as_str(), "mm" | "deg" | "scalar")
             }
+            Self::PreviewExtrude {
+                document,
+                step,
+                distance_mm,
+            }
+            | Self::ChangeExtrude {
+                document,
+                step,
+                distance_mm,
+            } => !document.is_nil() && !step.is_nil() && valid_distance_mm(*distance_mm),
             Self::CreateBox {
                 name,
                 width_mm,
@@ -185,7 +212,7 @@ impl Tool {
                         .all(|c| c.is_alphanumeric() || " _-.()".contains(c))
                     && [width_mm, depth_mm, height_mm]
                         .into_iter()
-                        .all(|n| (0.001..=MAX_VALUE).contains(n))
+                        .all(|n| valid_distance_mm(*n))
             }
         }
     }
