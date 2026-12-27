@@ -604,7 +604,7 @@ fn the_tools_of_a_viewer_say_who_gave_them_view_only_access() {
     assert_eq!(both.shell.notice(), Some(why.into()));
     // History keeps its own reason, and the present has the one of the host again.
     both.shell.msg("history");
-    let history = "Viewing history. Back to present to edit.";
+    let history = "Leave History to edit this document.";
     assert_eq!(both.shell.reads_only(), Some(history.into()));
     both.shell.msg("present");
     assert_eq!(both.shell.reads_only(), Some(why.into()));

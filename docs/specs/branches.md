@@ -20,7 +20,8 @@ sizes and touch (`ux-core.md` sections 1 and 5).
 
 The owner decided on 2026-12-18:
 - Choosing a branch in History: "Preview it, then use Switch project to
-  change all tabs of this project." (4.1A)
+  change all tabs of this project." (4.1A) The button now names the branch,
+  for example `Switch to Tall`.
 - After creating a branch from a point: "Create and switch." (4.2A)
 - Comparing two branches with their merged result: "Toggle between three
   states in one viewport with the same camera." (4.3A)
@@ -63,7 +64,7 @@ keeps the source frozen while the review is open (section 5).
   and `branch:merge` take the first of them, and a rename (section 2)
   tells them apart.
 - Switching parks the session and the open drafts of the branch left and
-  resumes those of the branch opened (section 8). `Switch project` and
+  resumes those of the branch opened (section 8). `Switch to Tall` and
   `Create and switch` in History reach it: every tab of the project is
   made again from the branch, a tab
   whose data the branch lacks closes and comes back on switching back, and
@@ -85,9 +86,9 @@ keeps the source frozen while the review is open (section 5).
   the edit times and thumbnails of that branch and a pencil mark for a
   draft on any branch (section 1). A thumbnail the branch never drew shows
   the placeholder until the tab or the project page shows its document.
-- The bottom row of History has the branch menu, `Switch project`, `Branch
-  from here`, `Review merge…`, which opens the merge
-  review (section 6), and `Review 1 item`, which opens the items left to
+- The bottom row of History has the branch menu, `Switch to Tall`,
+  `Create branch from here`, `Review merge into Main…`, which opens the merge
+  review (section 6), and `Resolve 1 conflict`, which opens the items left to
   review (section 7). The count in the title box and `Show merge`, with the
   three states of a past merge, are not built.
 - Undo of the project's own changes (scope `None`) is reached only on the
@@ -100,7 +101,7 @@ keeps the source frozen while the review is open (section 5).
   section 6), and the repairs of the merge table settle deleted targets
   and documents that would share a path or sit in a deleted folder
   (`history-semantics.md` section 16). The merge review lists both. An item
-  left open stays in the project, and `Review 1 item` in History leads back
+  left open stays in the project, and `Resolve 1 conflict` in History leads back
   to it.
 - A kept draft in the recovery file names its document and data, and
   since format version 2 the branch it was made on, Main for a draft an
@@ -136,38 +137,38 @@ keeps the source frozen while the review is open (section 5).
 ## 2. Branches in History
 
 ```
- ┌───────────────────────────────────────────────────────────────────────────┐
- │ Tall · Top · Thickness 24 to 48 mm                       [‹] [›]  Back to │
- │ Alex · 18 Dec, 10:14 · Change 9 of 12                             present │
- │ Preview only. The project is still on Main.                               │
- │ Main   ──●──○──┬──────●──────────────○──────────■──                       │
- │ Tall           ╰───◆──────┃─────────○───────────╯                         │
- │ [Tall ▾] [Switch project] [Branch from here] [Review merge…]              │
- └───────────────────────────────────────────────────────────────────────────┘
+ ┌───────────────────────────────────────────────────────────────────────────────┐
+ │ Tall · Top · Thickness 24 to 48 mm                      [‹] [›] Return to     │
+ │ Alex · 18 Dec, 10:14 · Change 9 of 12                              latest     │
+ │ Preview only. The active branch is Main.                                      │
+ │ Main   ──●──○──┬──────●──────────────○──────────■──                           │
+ │ Tall           ╰───◆──────┃─────────○───────────╯                             │
+ │ [Tall ▾] [Switch to Tall] [Create branch from here] [Review merge into Main…] │
+ └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - The timeline of `history.md` gets a bottom row in every project, with
-  `Branch from here` (section 4) and the legend at its right end, moved
+  `Create branch from here` (section 4) and the legend at its right end, moved
   there from the right of the top row (`history.md` section 2) and still
   hidden on Phone. So a project with only `Main` starts its first branch
   the way it starts every other. Once the project has more than one
-  branch, the row holds the branch menu, `Switch project` while another
-  branch shows, `Branch from here` and `Review merge…`, in
+  branch, the row holds the branch menu, `Switch to Tall` while another
+  branch shows, `Create branch from here` and `Review merge into Main…`, in
   this order at every size.
-- While the open branch has items to review, `Review 1 item` shows in the
-  bottom row too, also in a project with one branch, where the items come
-  from two people changing the same thing (section 7).
+- The last button counts unresolved conflicts on the open branch, for
+  example `Resolve 1 conflict` or `Resolve 2 conflicts`. It also appears
+  when two people change the same field on one branch (section 7).
 - The branch menu (`Main ▾`) lists every branch with its name, who made it
   and "open" on the open one. Picking one selects its newest point. Below the list `Merge Tall into
   Main…`, while another branch than the open one shows, `Rename Tall` and
   `Delete Tall` act on the branch the timeline shows, so none needs a
   menu inside the menu, which a finger can't open. The first opens the
-  merge review like `Review merge…` in the row, which lies outside the row
+  merge review like `Review merge into Main…` in the row, which lies outside the row
   of a Phone until it is scrolled. The open branch can't be
   deleted, `Main` or another: its `Delete` is greyed with "Switch to
   another branch first." Where the window has no room for every branch the
   list scrolls, and the entries below it stay.
-- `Rename` opens a dialog like that of `Branch from here` with the name
+- `Rename` opens a dialog like that of `Create branch from here` with the name
   selected for typing and follows its rule for names (section 4): not
   empty, and none another branch has, ignoring case. It is no step of
   Undo.
@@ -225,7 +226,7 @@ keeps the source frozen while the review is open (section 5).
   the change on Main where Tall started, then forward, returns to Tall.
   Picking a mark on Main explicitly makes the arrows follow Main instead.
 - The branch menu, switch and merge actions refer to the row under preview.
-  `Branch from here` always starts from the change being previewed, even
+  `Create branch from here` always starts from the change being previewed, even
   when the arrows lead back to a different branch.
 - A branch's row starts with the mark of its start (a black diamond),
   joined by a curve to the point of its parent's row it came from, and a
@@ -252,7 +253,7 @@ keeps the source frozen while the review is open (section 5).
   later, or deleted there) shows an empty view with "Table doesn't exist
   at this point of Tall." over it, without the panels, the tools greyed and
   their keys off. A drag across this row continues to the next one.
-  `Branch from here` works there too, since a branch is of the whole project.
+  `Create branch from here` works there too, since a branch is of the whole project.
 - The merge mark's description offers `Show merge`, which opens the review
   of that merge read only with the three states as they were.
 
@@ -261,13 +262,15 @@ keeps the source frozen while the review is open (section 5).
 - A point of another branch is a preview: the other tabs stay on the open
   branch, the description starts with the branch's name ("Tall · Added
   Datum 3"), History's tag does too ("Read only · Tall · 18 Dec"), and
-  under the top row a line reads "Preview only. The project is still on
+  under the top row a line reads "Preview only. The active branch is
   Main."
-- While the preview shows another branch, the bottom row offers `Switch
-  project`. It asks in a confirm, an opaque box in the middle at every
+- While the preview shows another branch, the bottom row names
+  the branch in `Switch to Tall`. The merge button names the open branch
+  that would receive the changes, as in `Review merge into Main…`.
+  Switching asks for confirmation in an opaque box in the middle at every
   size like the Delete confirmation (`ux-core.md` section 5.2): "Switch
   Workshop to Tall?", "All tabs in this project switch to the latest version of
-  Tall. Your drafts stay on Main.", `Cancel` and `Switch project`. The
+  Tall. Your drafts stay on Main.", `Cancel` and `Switch branch`. The
   sentence about drafts shows only while the open branch has one. Enter
   confirms it and the question before a deletion, Esc cancels.
 - Switching moves every tab of this project to the branch's newest state,
@@ -289,15 +292,15 @@ keeps the source frozen while the review is open (section 5).
   the branch, since per user state belongs to the branch it was saved on
   (`saved-format.md` section 6). The camera isn't: a tab keeps the one it
   had.
-- `Back to present` in a preview of another branch returns to the present
+- `Return to latest` in a preview of another branch returns to the present
   of the open branch, and Esc too (`history.md` section 1).
 - Looking at a branch never needs the right to edit it. Once sessions
   with roles arrive (plan decision 24), a branch the user can't edit
   opens read only after a switch too, with the tools of History.
 
-## 4. Branch from here
+## 4. Create branch from here
 
-- `Branch from here` in the bottom row starts a branch at the selected
+- `Create branch from here` in the bottom row starts a branch at the selected
   point, of the open branch or a previewed one, `Present` included. In a
   project with only `Main` it is how the first branch starts.
 - The branch starts from the whole project at that point. At a
@@ -331,13 +334,13 @@ keeps the source frozen while the review is open (section 5).
 - Open drafts stay on the branch they were made on.
 - Creating a branch is no step of Undo. Deleting the branch removes it
   (section 2).
-- Once sessions with roles arrive (plan decision 24), `Branch from here`
+- Once sessions with roles arrive (plan decision 24), `Create branch from here`
   needs the right to make a branch and is greyed with the reason
   otherwise.
 
 ## 5. Merging
 
-- `Review merge…` in the bottom row and `Merge Tall into Main…` in the
+- `Review merge into Main…` in the bottom row and `Merge Tall into Main…` in the
   branch menu, while the preview shows another branch, open the merge
   review of that branch into the open branch, never into another one: merging into another branch means switching to
   it first. It compares the newest state of both, whatever point of the
@@ -407,8 +410,8 @@ keeps the source frozen while the review is open (section 5).
 - The review is a dialog of the tab, placed like every dialog
   (`ux-core.md` section 5). Its title names the direction, "Merge Tall
   into Main", for as long as it is open. It takes the place of the
-  timeline, whose arrows and `Back to present` would move a point the view
-  doesn't show. A press on `Review merge…` closes the workspace's open tool.
+  timeline, whose arrows and `Return to latest` would move a point the view
+  doesn't show. A press on `Review merge into Main…` closes the workspace's open tool.
   A tool opened from the toolbar, such as Section or Measure, works on the
   shown state and hides the review until it closes.
 - `Main`, `Tall` and `Result` (the branches' names and `Result`) switch
@@ -582,7 +585,7 @@ keeps the source frozen while the review is open (section 5).
   gives the value, and one item lists both inputs, as a merge's would
   (`history-semantics.md` section 6). Main reviews it with no second
   branch.
-- `Review 1 item` stands last in the timeline's bottom row while the open
+- `Resolve 1 conflict` stands last in the timeline's bottom row while the open
   branch has items left, whichever branch the timeline shows. It opens the
   dialog of section 6 titled "Review Main", with the items of every
   document of the project and one state, the branch as it is, so without
@@ -603,8 +606,8 @@ keeps the source frozen while the review is open (section 5).
   app knows users by name (plan decision 19).
 - Pressing the item of a saved view shows its document.
 - Open items stay with the branch they were merged into, or made on, also
-  after leaving History, closing the project and a restart. `Review 1
-  item` and a count in the title box's small line lead back to them.
+  after leaving History, closing the project and a restart. `Resolve 1 conflict`
+  leads back to them.
 - An item tells the current value too: "Both branches changed this: 720 mm
   on Main, 900 mm on Tall. Main has 760 mm now." Where that is none of the
   inputs, a further button `Keep 760 mm` keeps it, for a value no words fit,
@@ -686,13 +689,15 @@ say what a session is here and where a merge and its choices undo.
 - On Phone held sideways the buttons of the bottom row stand in the top
   row before `‹` and `›`, where there is width but no height to spare, and
   "Preview only" follows the date.
-- On Phone held upright the button of the branch menu cuts a long name, so
-  that `Switch project` and `Branch from here` fit beside it.
-- On Phone the row of buttons scrolls sideways, `Back to present` staying in the top row, `‹`
+- On Phone held upright the menu and switch buttons share the space
+  left beside `Create branch from here`. The menu shortens the name first,
+  then the switch button if needed. The confirmation shows the full name.
+  The merge review button also shortens a long destination name.
+- On Phone the row of buttons scrolls sideways, `Return to latest` staying in the top row, `‹`
   and `›` where `history.md` section 8 puts them and `Tools` floating above
   the timeline, and row names end in an ellipsis.
-- The confirm of `Switch project` is an opaque box in the middle (section
-  3). The dialogs of `Branch from here` and `Rename` and the merge review are dialogs, so
+- The confirmation for `Switch to Tall` is an opaque box in the middle (section
+  3). The dialogs of `Create branch from here` and `Rename` and the merge review are dialogs, so
   the shell places them by size: floating on Wide and Medium, a bottom
   sheet held upright and a side sheet held sideways on Compact and Phone
   (`ux-core.md` section 5), with the timeline collapsed to its top row
@@ -745,12 +750,12 @@ say what a session is here and where a merge and its choices undo.
   then Undo in Leg's tab gives 720 mm, and Redo on the Projects page
   brings back the top and Leg's item with 900 mm. The same holds with a
   switch to Tall and back before the first Undo.
-- In a project with only `Main`, the bottom row offers `Branch from
+- In a project with only `Main`, the bottom row offers `Create branch from
   here`, which creates Tall and switches to it. Branching at a document's
   newest mark and at `Present` follows the check in `history.md` section
   10.
 - Alex and Robin set Leg's Length to 720 mm and 900 mm on Main, neither
-  having seen the other's change: one item, `Review 1 item` in the bottom
+  having seen the other's change: one item, `Resolve 1 conflict` in the bottom
   row of a project with one branch, a review titled "Review Main" with
   one state, and choosing 720 mm settles the item and shows 720 mm.
 - Branch from an earlier point of Main whose Assembly uses a part changed
@@ -775,9 +780,9 @@ say what a session is here and where a merge and its choices undo.
 ## 12. Changes to other specs
 
 - `history.md`: the bottom row of the timeline in every project with
-  `Branch from here`, `Review 1 item` while items wait and the legend at
+  `Create branch from here`, `Resolve 1 conflict` while items wait and the legend at
   its right end, and with two branches the branch menu,
-  `Switch project` and `Review merge…`, fork and merge marks, and the
+  `Switch to Tall` and `Review merge into Main…`, fork and merge marks, and the
   review's tag in place of History's.
 - `projects.md`: the Projects page shows each project on the user's open
   branch, and `Export project…` carries every branch.

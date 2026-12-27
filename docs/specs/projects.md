@@ -300,7 +300,7 @@ open one (`branches.md` section 8), which reads `Undo merge of Tall`.
 Changes inside a document belong to that document's own Undo.
 It reaches back to when CADara was started and only takes back what this
 person did, the newest step first. What another person deleted, or what
-was deleted before a restart, comes back with `Branch from here` in
+was deleted before a restart, comes back with `Create branch from here` in
 History (`branches.md` section 4). With view only access it does nothing.
 
 - Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.

@@ -18,7 +18,7 @@ fn serial() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-const READ_ONLY: &str = "Viewing history. Back to present to edit.";
+const READ_ONLY: &str = "Leave History to edit this document.";
 
 const OF_OTHER_DOCUMENTS: &str = "Includes later changes of other documents";
 const WITHOUT_A_MARK: &str = "Includes later changes without a mark here";
@@ -29,7 +29,7 @@ fn has(dump: &[String], text: &str) -> bool {
 
 /// Where the label of the button that leaves History stands.
 fn leave_button(shell: &ShellHarness) -> iced::Rectangle {
-    ["Close History", "Back to present"]
+    ["Close History", "Return to latest"]
         .iter()
         .find_map(|label| shell.text_bounds(label))
         .expect("the timeline shows the button")
@@ -1133,11 +1133,11 @@ fn the_button_that_leaves_history_leads_back_only_from_an_earlier_point() {
     let mut shell = part_with_a_draft();
     shell.msg("history");
     assert!(shell.shows_text("Close History"));
-    assert!(!shell.shows_text("Back to present"));
+    assert!(!shell.shows_text("Return to latest"));
     shell.msg("historyprev");
     shell.settle_view();
     assert!(!shell.shows_text("Close History"));
-    shell.click_text("Back to present");
+    shell.click_text("Return to latest");
     assert!(shell.history_dump().is_empty());
 }
 
@@ -1155,7 +1155,9 @@ fn the_legend_stands_at_the_right_under_the_line() {
     shell.msg("tab:2");
     shell.msg("history");
     let legend = shell.text_bounds("Used parts").expect("the legend");
-    let start = shell.text_bounds("Branch from here").expect("the button");
+    let start = shell
+        .text_bounds("Create branch from here")
+        .expect("the button");
     assert!(
         (legend.center_y() - start.center_y()).abs() < 2.0 && legend.x > start.x,
         "{legend:?} {start:?}"
@@ -1186,7 +1188,7 @@ fn the_arrows_of_a_phone_stand_beside_the_line_or_in_the_top_row() {
         };
         shell.click_at(back);
         assert!(!present(&shell), "the left arrow, {width} wide");
-        assert!(shell.shows_text("Back to present"));
+        assert!(shell.shows_text("Return to latest"));
         shell.click_at(next);
         assert!(present(&shell), "the right arrow, {width} wide");
         shell.workspace_msg("section");
