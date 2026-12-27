@@ -146,6 +146,21 @@ impl App {
             ),
         ];
         let mut tools: Vec<_> = undo_redo.into_iter().filter(|_| !read_only).collect();
+        if !read_only && (gallery || self.page().class == SizeClass::Wide) {
+            let blocked = self.history_blocked();
+            let open = Message::History(HistoryMessage::Open);
+            tools.push(
+                Tool::new(
+                    icara::Icon::Recent,
+                    past::history_open(),
+                    false,
+                    blocked.is_none().then_some(open),
+                )
+                .search_names(texts::list(past::history_search()))
+                .help(Some(help(past::history_help())))
+                .tip(blocked),
+            );
+        }
         let shows_file = |tip: Option<&str>| {
             if read_only {
                 // The toolbar keeps it greyed, so its other tools stay in place from point to point.
@@ -188,21 +203,6 @@ impl App {
                     words::toolbar_print_help()
                 })))
                 .tip(history.print_tip),
-            );
-        }
-        if gallery && !read_only {
-            let blocked = self.history_blocked();
-            let open = Message::History(HistoryMessage::Open);
-            tools.push(
-                Tool::new(
-                    icara::Icon::Recent,
-                    past::history_open(),
-                    false,
-                    blocked.is_none().then_some(open),
-                )
-                .search_names(texts::list(past::history_search()))
-                .help(Some(help(past::history_help())))
-                .tip(blocked),
             );
         }
         if gallery {

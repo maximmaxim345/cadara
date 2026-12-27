@@ -3748,6 +3748,19 @@ impl ShellHarness {
     /// How far the rows of the branches scroll to show that of the selected point, from their
     /// first, `None` while they don't scroll.
     pub fn branch_rows_scroll(&mut self) -> Option<f32> {
+        self.app.shown_row = None;
+        let task = self.app.reveal_branch_row();
+        self.row_offset_after(task)
+    }
+
+    /// Picks a branch through its menu and runs the resulting scroll on rows scrolled to the top.
+    pub fn pick_branch_scroll(&mut self, name: &str) -> Option<f32> {
+        let message = self.app.debug_message(&format!("branchpick:{name}"))?;
+        let task = self.app.update(message);
+        self.row_offset_after(task)
+    }
+
+    fn row_offset_after(&self, task: iced::Task<crate::Message>) -> Option<f32> {
         use iced::advanced::widget::{operation, Operation};
         use iced::futures::{FutureExt, StreamExt};
 
@@ -3772,8 +3785,6 @@ impl ShellHarness {
             }
         }
 
-        self.app.shown_row = None;
-        let task = self.app.reveal_branch_row();
         let mut renderer = headless_renderer();
         let mut ui = iced_runtime::UserInterface::build(
             self.app.view(),

@@ -110,7 +110,11 @@ fn a_branch_starts_from_the_selected_point_as_it_showed() {
     let marks = marks(&shell);
     assert!(has(&marks, "Fork"), "{marks:?}");
     assert!(has(&marks, "\"Started Variant 1 from Main\""), "{marks:?}");
-    assert_eq!(marks.len(), 5, "{marks:?}");
+    assert_eq!(
+        marks.len(),
+        6,
+        "Main still shows its second datum: {marks:?}"
+    );
 
     shell.msg("present");
     shell.msg("branch:switch:Main");
@@ -297,15 +301,14 @@ fn all_branches_show_a_row_each_and_a_name_picks_its_branch() {
     shell.msg("branch:switch:Main");
     add_datum(&mut shell);
     shell.msg("history");
-    let one = marks(&shell).len();
-    shell.click_text("All branches");
-    assert!(shell.shows_text("One line"));
     let all = marks(&shell);
     assert_eq!(
         all.len(),
-        one + 2,
-        "the start of Tall and its change: {all:?}"
+        7,
+        "both branches share the first four changes: {all:?}"
     );
+    assert!(!shell.shows_text("All branches"));
+    assert!(!shell.shows_text("One line"));
 
     let says_purpose = |shell: &ShellHarness| {
         let texts = shell.texts();
@@ -316,14 +319,28 @@ fn all_branches_show_a_row_each_and_a_name_picks_its_branch() {
     assert!(says_purpose(&shell), "at the present of Main");
     shell.click_text("Tall");
     let dump = shell.history_dump();
-    assert!(has(&dump, "branch Tall, the project on Main, all branches"));
+    assert!(has(
+        &dump,
+        "branch Tall, the project on Main, arrows follow Tall"
+    ));
     assert!(!says_purpose(&shell), "at the end of Tall");
     // Back along Tall's row onto the row of Main it came from.
     shell.key("Home");
     let dump = shell.history_dump();
     assert!(has(&dump, "selected change 1 of"), "{dump:?}");
-    shell.click_text("One line");
-    assert_eq!(marks(&shell).len(), one);
+    shell.key("End");
+    assert!(has(
+        &shell.history_dump(),
+        "branch Tall, the project on Main"
+    ));
+    shell.msg("historydrag:4");
+    shell.msg("historyrest");
+    shell.msg("historynext");
+    assert!(has(
+        &shell.history_dump(),
+        "branch Main, the project on Main, arrows follow Main"
+    ));
+    assert!(has(&shell.history_dump(), "selected present"));
 }
 
 #[test]
@@ -456,18 +473,29 @@ fn the_rows_scroll_to_the_picked_branch() {
     let _serial = serial();
     let mut shell = with_branches(20);
     shell.msg("history");
-    shell.msg("allbranches");
     assert_eq!(shell.branch_rows_scroll(), Some(0.0));
     shell.msg("branchpick:B3");
     assert_eq!(shell.branch_rows_scroll(), Some(0.0), "four rows show");
+    shell.resize(390.0, 844.0);
+    assert_eq!(shell.branch_rows_scroll(), Some(30.0), "three rows show");
+    shell.resize(844.0, 390.0);
+    assert_eq!(shell.branch_rows_scroll(), Some(60.0), "two rows show");
+    shell.resize(1280.0, 800.0);
     shell.msg("branchpick:B15");
     assert_eq!(
         shell.branch_rows_scroll(),
         Some(360.0),
         "it is the last of them"
     );
-    shell.msg("allbranches");
-    assert_eq!(shell.branch_rows_scroll(), None);
+    assert_eq!(
+        shell.pick_branch_scroll("B15"),
+        Some(360.0),
+        "picking the same branch brings it back after scrolling away"
+    );
+    shell.key("Home");
+    assert_eq!(shell.branch_rows_scroll(), Some(0.0));
+    shell.key("End");
+    assert_eq!(shell.branch_rows_scroll(), Some(360.0));
 }
 
 #[test]
@@ -488,11 +516,31 @@ fn rows_of_branches_whose_parent_is_deleted_keep_its_changes() {
             let line = dump.iter().find(|line| line.contains("selected"));
             line.map(|line| line.split("selected").nth(1).unwrap().to_owned())
         };
-        shell.msg("historyprev");
-        let alone = selected(&shell);
-        shell.msg("allbranches");
-        assert_eq!(selected(&shell), alone, "{branch}");
-        shell.msg("allbranches");
+        let to_parent = |shell: &mut ShellHarness| {
+            if branch == "Low" {
+                shell.msg("historyprev");
+            }
+            shell.msg("historyprev");
+            shell.settle_view();
+        };
+        to_parent(&mut shell);
+        let parent = selected(&shell).expect("a mark");
+        assert!(parent.contains("Added Datum 3"), "{parent}");
+        shell.msg("branchfromhere");
+        assert!(
+            has(&shell.texts(), "as it was on Tall at "),
+            "{:?}",
+            shell.texts()
+        );
+        shell.msg("branchcancel");
+        shell.key("Home");
+        shell.key("End");
+        to_parent(&mut shell);
+        assert_eq!(selected(&shell).as_ref(), Some(&parent), "{branch}");
+        assert!(has(
+            &shell.history_dump(),
+            &format!("arrows follow {branch}")
+        ));
     }
 }
 
@@ -503,9 +551,177 @@ fn a_phone_held_sideways_has_the_buttons_in_the_top_row() {
     shell.resize(844.0, 390.0);
     shell.msg("history");
     shell.msg("branchpick:Main");
-    for text in ["All branches", "Branch from here", "Switch project"] {
+    for text in ["Branch from here", "Switch project", "Review merge…"] {
         assert!(shell.shows_text(text), "{text}");
     }
-    shell.msg("allbranches");
-    assert!(shell.shows_text("One line"));
+    assert!(!shell.shows_text("One line"));
+}
+
+#[test]
+fn forward_retraces_a_nested_branch_even_when_its_parent_has_no_later_change() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("branch:new:Narrow");
+    add_datum(&mut shell);
+    shell.msg("branch:switch:Main");
+    shell.msg("branch:new:Wide");
+    add_datum(&mut shell);
+    shell.msg("branch:switch:Narrow");
+    shell.msg("history");
+    let on = |shell: &ShellHarness, name| {
+        let dump = shell.history_dump();
+        assert!(
+            has(&dump, &format!("branch {name}, the project on Narrow")),
+            "{dump:?}"
+        );
+    };
+    on(&shell, "Narrow");
+    assert!(has(&shell.history_dump(), "selected present"));
+    shell.msg("historyprev");
+    shell.msg("historyprev");
+    on(&shell, "Tall");
+    shell.click_text("Switch project");
+    assert!(shell.shows_text("Switch New project to Tall?"));
+    shell.msg("branchcancel");
+    shell.msg("historyprev");
+    shell.msg("historyprev");
+    on(&shell, "Main");
+    shell.msg("historynext");
+    on(&shell, "Tall");
+    shell.key("End");
+    on(&shell, "Narrow");
+    assert!(has(&shell.history_dump(), "selected present"));
+    shell.key("Home");
+    on(&shell, "Main");
+    shell.key("End");
+    on(&shell, "Narrow");
+    shell.msg("historyprev");
+    shell.msg("historyprev");
+    shell.msg("branchpick:Tall");
+    shell.key("End");
+    on(&shell, "Tall");
+    shell.msg("present");
+    assert_eq!(shell.open_branch(), "Narrow");
+    assert_eq!(datums(&shell), 4);
+}
+
+#[test]
+fn a_fork_at_a_shared_change_starts_on_the_previewed_branch() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("newdoc");
+    add_datum(&mut shell);
+    shell.msg("tab:1");
+    shell.msg("history");
+    shell.msg("historyprev");
+    shell.msg("historyprev");
+    shell.msg("historyprev");
+    shell.msg("branchfromhere");
+    assert!(has(&shell.texts(), "as it is now on Main."));
+    shell.msg("branchaccept");
+    assert_eq!(shell.document_names(), ["Bracket"]);
+    assert_eq!(datums(&shell), 2);
+    shell.msg("history");
+    assert!(has(&marks(&shell), "Started Variant 1 from Main"));
+}
+
+#[test]
+fn the_wide_toolbar_opens_history_beside_redo() {
+    let _serial = serial();
+    let mut shell = bracket();
+    let redo = shell.text_bounds("Redo").expect("Redo sits in the header");
+    let history = shell
+        .text_bounds("History")
+        .expect("History sits in the header");
+    let export = shell
+        .text_bounds("Export")
+        .expect("Export sits in the header");
+    assert!(redo.x < history.x && history.x < export.x);
+    shell.click_text("History");
+    assert!(has(&shell.history_dump(), "selected present"));
+    shell.msg("present");
+    shell.resize(390.0, 844.0);
+    shell.msg("toolsearch");
+    shell.msg("toolsearch:type:history");
+    shell.msg("toolsearch:run");
+    assert!(has(&shell.history_dump(), "selected present"));
+}
+
+#[test]
+fn dragging_onto_another_branch_refreshes_the_merge_action() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("branch:switch:Main");
+    shell.msg("history");
+    shell.msg("historydrag:6");
+    shell.msg("historyrest");
+    shell.msg("branchmenu");
+    assert!(
+        shell.shows_text("Merge Tall into Main…"),
+        "{:?}",
+        shell.texts()
+    );
+    assert!(!has(
+        &shell.texts(),
+        "Tall has no changes Main doesn't have."
+    ));
+    shell.msg("escape");
+    shell.click_text("Review merge…");
+    assert!(
+        has(&shell.history_dump(), "review"),
+        "{:?}",
+        shell.history_dump()
+    );
+}
+
+#[test]
+fn a_drag_continues_when_the_preview_notice_appears() {
+    let _serial = serial();
+    let mut shell = with_branches(2);
+    shell.msg("history");
+    let row = |name| {
+        let bounds = shell.text_bounds(name).expect("a named row");
+        iced::Point::new(640.0, bounds.center_y())
+    };
+    let from = row("B1");
+    let to = row("B2");
+    shell.drag_and_hold(from, to, 0);
+    let dump = shell.history_dump();
+    assert!(has(&dump, "branch B2, the project on Main"), "{dump:?}");
+}
+
+#[test]
+fn a_drag_crosses_a_branch_without_the_document() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("branch:new:Tall");
+    shell.msg("newdoc");
+    add_datum(&mut shell);
+    shell.msg("branch:new:Narrow");
+    shell.msg("history");
+    let row = |name| {
+        let bounds = shell.text_bounds(name).expect("a named row");
+        iced::Point::new(640.0, bounds.center_y())
+    };
+    let from = row("Main");
+    let to = row("Tall");
+    shell.drag_and_hold(from, to, 0);
+    let dump = shell.history_dump();
+    assert!(has(&dump, "branch Tall, the project on Narrow"), "{dump:?}");
+}
+
+#[test]
+fn a_drag_past_the_right_edge_keeps_going_when_the_rows_scroll() {
+    let _serial = serial();
+    let mut shell = with_branches(5);
+    for _ in 0..12 {
+        add_datum(&mut shell);
+    }
+    shell.msg("history");
+    shell.key("Home");
+    shell.msg("historyzoom:8");
+    let y = shell.text_bounds("Main").unwrap().center_y();
+    shell.drag_and_hold(iced::Point::new(300.0, y), iced::Point::new(1279.0, y), 30);
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected present"), "{dump:?}");
 }

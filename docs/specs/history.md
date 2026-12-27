@@ -66,7 +66,8 @@ proposal: where the text below depends on one, it names the open point.
 
 ## 1. Opening and leaving
 
-- The tool search finds `History` by its name and by "timeline", "version",
+- On Wide, `History` sits beside Redo in the toolbar. On every
+  size the tool search finds `History` by its name and by "timeline", "version",
   "branch", "earlier", "changes", "previous version", "older version",
   "earlier version" and "version history". The tool comes before any matching
   how-to in search. The tool gallery lists it in the
@@ -221,10 +222,11 @@ proposal: where the text below depends on one, it names the open point.
     once it comes into view or the pointer rests on it.
 - Under the line, the dates ("Today", "Yesterday", "Tue 15 Dec", in another
   year "15 Dec 2025"), the time where work went on after a pause and at each
-  mark as the user zooms in, and `Present` at the last mark.
+  mark as the user zooms in, and on a single line `Present` at the last mark.
 - Under the line, a row of buttons holds `Branch from here`, and once the
-  project has two branches the branch menu and `Switch project` before it
-  and `All branches` after it (`branches.md` section 2).
+  project has two branches the branch menu before it. When previewing
+  another branch it also offers `Switch project` and `Review merge…`
+  (`branches.md` section 2).
 - At the right end of that row a legend names the marks: a solid dot with
   the document's name, cut short past 120 px, and where the timeline has
   them a grey dot "Used parts", a diamond "Branch start" and a square

@@ -1706,8 +1706,9 @@ zooms the timeline around the selected point, and `msg historytools`
 presses `Tools`, which opens the gallery with the tools History allows.
 The keys Left, Right, Home and End step too.
 
-`msg allbranches` presses `All branches` or `One line`, `msg branchmenu`
-opens the branch menu and `msg branchpick:<name>` picks a branch in it.
+History shows a row for each branch. `msg branchmenu` opens the branch menu
+and `msg branchpick:<name>` picks a branch in it. The dump names the branch
+under preview, the open branch and the one the arrows follow.
 `msg branchfromhere`, `msg branchrename:<name>`, `msg switchproject` (the
 previewed branch) and `msg branchdelete:<name>` open their dialogs, `msg
 branchname:<name>` types into the open one's name field, `_` for a space,
@@ -1735,9 +1736,10 @@ its own, the timeline's zoom and offset, what such a `Present` holds beyond
 the newest mark (`debug dump history: present Includes later changes of
 other documents`), and each mark with its kind (`Own`, `Used`,
 `Merge`, `Fork` or `Present`), log position and description (`debug dump history
-mark 2: Own position 2 "Renamed to Bracket"`). With two branches a line
-names the one shown (`debug dump history: branch Tall, the project on Main,
-one line`), and one says when the document doesn't exist at the point. One
+mark 2: Own position 2 "Renamed to Bracket"`). With multiple branches a line
+names the branch in view, the open branch and the path through forks
+(`debug dump history: branch Tall, the project on Main, arrows follow Narrow`).
+Another says when the document doesn't exist at the point. One
 counts the items the open branch has left (`debug dump history: 1 item left to
 review`). The last line counts the models kept for the points visited in all
 projects (`debug dump history: keeps 3 models of points visited, about 120

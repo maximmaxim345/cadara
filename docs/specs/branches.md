@@ -86,7 +86,7 @@ keeps the source frozen while the review is open (section 5).
   draft on any branch (section 1). A thumbnail the branch never drew shows
   the placeholder until the tab or the project page shows its document.
 - The bottom row of History has the branch menu, `Switch project`, `Branch
-  from here`, `All branches`, `Review merge…`, which opens the merge
+  from here`, `Review merge…`, which opens the merge
   review (section 6), and `Review 1 item`, which opens the items left to
   review (section 7). The count in the title box and `Show merge`, with the
   three states of a past merge, are not built.
@@ -142,7 +142,7 @@ keeps the source frozen while the review is open (section 5).
  │ Preview only. The project is still on Main.                               │
  │ Main   ──●──○──┬──────●──────────────○──────────■──                       │
  │ Tall           ╰───◆──────┃─────────○───────────╯                         │
- │ [Main ▾] [Switch project] [Branch from here] [One line] [Review merge…]   │
+ │ [Tall ▾] [Switch project] [Branch from here] [Review merge…]              │
  └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -152,14 +152,13 @@ keeps the source frozen while the review is open (section 5).
   hidden on Phone. So a project with only `Main` starts its first branch
   the way it starts every other. Once the project has more than one
   branch, the row holds the branch menu, `Switch project` while another
-  branch shows, `Branch from here`, `All branches` and `Review merge…`, in
+  branch shows, `Branch from here` and `Review merge…`, in
   this order at every size.
 - While the open branch has items to review, `Review 1 item` shows in the
   bottom row too, also in a project with one branch, where the items come
   from two people changing the same thing (section 7).
 - The branch menu (`Main ▾`) lists every branch with its name, who made it
-  and "open" on the open one. Picking one selects its newest point and, in
-  one line, shows that branch's line. Below the list `Merge Tall into
+  and "open" on the open one. Picking one selects its newest point. Below the list `Merge Tall into
   Main…`, while another branch than the open one shows, `Rename Tall` and
   `Delete Tall` act on the branch the timeline shows, so none needs a
   menu inside the menu, which a finger can't open. The first opens the
@@ -214,18 +213,26 @@ keeps the source frozen while the review is open (section 5).
   window takes only drafts it made or ended itself out of the recovery file
   (`saved-format.md` section 7), so it also shows once for a draft from an
   earlier run whose branch was deleted here.
-- History opens on the open branch as one line. `All branches` expands it
-  into one row per branch, named at its left, aligned in time, and then
-  reads `One line`. The open branch's row is the first, the others follow
-  in the order of the list. Four rows show at once, three on an upright
-  Phone and two on one held sideways, the others by scrolling. A press on
-  a name picks the branch like the menu. `One line` shows the branch of the
-  selected point.
+- History opens at the present of the open branch, even if another branch
+  has a newer change. A project with one branch shows a single line. With
+  two or more, every branch has a named row on the same timeline. The
+  open branch comes first, its name in the accent color. The rest follow
+  in menu order. Four rows show at once, three on an upright Phone and
+  two on one held sideways. Scroll for the others.
+- Pick a branch name to see its latest version, or a mark to see that
+  change. The arrows, Home and End follow the chosen branch back through
+  its parents and forward again. For example, going back from Tall to
+  the change on Main where Tall started, then forward, returns to Tall.
+  Picking a mark on Main explicitly makes the arrows follow Main instead.
+- The branch menu, switch and merge actions refer to the row under preview.
+  `Branch from here` always starts from the change being previewed, even
+  when the arrows lead back to a different branch.
 - A branch's row starts with the mark of its start (a black diamond),
   joined by a curve to the point of its parent's row it came from, and a
   merge (a square) joins the last point it took of its source to its mark
-  on its destination. In one line the changes from before the start show
-  first, those of the branch it came from, then the diamond, then its own.
+  on its destination. If the source changed after the review opened,
+  the line still starts at the last change in the review. Earlier changes
+  stay on the parent's row.
   The parent's line has no mark of the start, since nothing changed on it.
   A start shows in the timeline of every document that existed at it,
   since a branch starts from the whole project. A merge is black where it
@@ -244,8 +251,8 @@ keeps the source frozen while the review is open (section 5).
 - A document that doesn't exist at the selected point of a branch (made
   later, or deleted there) shows an empty view with "Table doesn't exist
   at this point of Tall." over it, without the panels, the tools greyed and
-  their keys off, and the timeline keeps working. `Branch from here`
-  works there too, since a branch is of the whole project.
+  their keys off. A drag across this row continues to the next one.
+  `Branch from here` works there too, since a branch is of the whole project.
 - The merge mark's description offers `Show merge`, which opens the review
   of that merge read only with the three states as they were.
 
@@ -660,10 +667,12 @@ say what a session is here and where a merge and its choices undo.
 
 ## 9. Screen sizes and touch
 
-- The expanded timeline gives each branch a row of its own. More rows
+- The timeline gives each branch a row of its own. More rows
   than fit in the timeline's height scroll in it by the wheel or by a
-  finger on the names, the open branch's row first. The dates stay below
-  them, and a branch picked in the menu scrolls into view.
+  finger on the names, the open branch's row first. The names of changes
+  stay above the rows and dates below them as the rows scroll. A branch
+  picked in the menu scrolls into view, even when it was already selected.
+  Turning a phone keeps the selected row in view.
 - On Phone held sideways the buttons of the bottom row stand in the top
   row before `‹` and `›`, where there is width but no height to spare, and
   "Preview only" follows the date.
@@ -695,7 +704,7 @@ say what a session is here and where a merge and its choices undo.
 - `msg branch:<new|switch|merge|rename|delete>` act on the project without
   History, and `dump` logs the branches with their authors, the open one
   marked (`docs/debug-driver.md`).
-- In History `msg allbranches` presses `All branches`, `msg branchmenu`
+- In History `msg branchmenu`
   opens the branch menu and `msg branchpick:<name>` picks a branch in it.
 - `msg branchfromhere`, `msg branchrename:<name>`, `msg switchproject` and
   `msg branchdelete:<name>` open their dialogs, `msg branchname:<name>`
@@ -757,7 +766,7 @@ say what a session is here and where a merge and its choices undo.
 
 - `history.md`: the bottom row of the timeline in every project with
   `Branch from here`, `Review 1 item` while items wait and the legend at
-  its right end, and with two branches the branch menu, `All branches`,
+  its right end, and with two branches the branch menu,
   `Switch project` and `Review merge…`, fork and merge marks, and the
   review's tag in place of History's.
 - `projects.md`: the Projects page shows each project on the user's open

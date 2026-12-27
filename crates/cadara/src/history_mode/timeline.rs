@@ -18,7 +18,7 @@ pub const LOW_HEIGHT: f32 = 44.0;
 /// Room left and right of the first and last mark.
 const PAD: f32 = 20.0;
 /// Where the line runs, from the top.
-const LINE_Y: f32 = 34.0;
+pub(super) const LINE_Y: f32 = 34.0;
 /// Where names and tips start, below a gap that sets them off from the description.
 const NAMES_Y: f32 = 6.0;
 const DOT: f32 = 9.0;
@@ -35,6 +35,8 @@ const BEND: f32 = 9.0;
 const UNDER: f32 = ROW / 2.0;
 /// Height of the dates below rows that scroll.
 pub const DATES: f32 = HEIGHT - LINE_Y - UNDER;
+/// Room above the rows for the change labels, fixed in place when the rows scroll.
+const NAMES: f32 = LINE_Y - ROW / 2.0;
 /// How far the dates run below the last row.
 const DATES_BELOW: f32 = 13.0;
 const SELECTED_DOT: f32 = 12.0;
@@ -302,7 +304,11 @@ pub struct State {
 
 impl<'a> Line<'a> {
     pub fn view<M: 'a>(self, on: impl Fn(Event) -> M + 'a) -> iced::Element<'a, M> {
-        let apart = if self.dates_apart() { DATES } else { 0.0 };
+        let apart = if self.dates_apart() {
+            DATES + NAMES
+        } else {
+            0.0
+        };
         let height = height(self.rows.len(), self.dates) - apart;
         canvas::Canvas::new(Program { line: self, on })
             .width(iced::Length::Fill)
@@ -310,15 +316,16 @@ impl<'a> Line<'a> {
             .into()
     }
 
-    /// The dates that stand below rows that scroll, `None` where the line itself shows them.
-    pub fn dates_below<M: 'a>(&self) -> Option<iced::Element<'a, M>> {
-        let dates = self.dates_apart().then_some(Dates {
+    /// The labels that stay above and below vertically scrolling branches.
+    pub fn labels<M: 'a>(&self, names: bool) -> Option<iced::Element<'a, M>> {
+        let labels = self.dates_apart().then_some(Labels {
             dots: self.dots,
             scale: self.scale,
             today: self.today,
+            names_at: names.then_some(self.selected),
         })?;
-        let dates = canvas::Canvas::new(dates).width(iced::Length::Fill);
-        Some(dates.height(DATES).into())
+        let labels = canvas::Canvas::new(labels).width(iced::Length::Fill);
+        Some(labels.height(if names { NAMES } else { DATES }).into())
     }
 
     const fn dates_apart(&self) -> bool {
@@ -399,7 +406,9 @@ impl Line<'_> {
 
     /// Where the line runs, from the top.
     pub const fn line_y(&self) -> f32 {
-        if self.dates {
+        if self.dates_apart() {
+            ROW / 2.0
+        } else if self.dates {
             LINE_Y
         } else {
             LOW_HEIGHT / 2.0
@@ -446,20 +455,27 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
         &self,
         state: &mut State,
         event: &touch::Event,
+        cursor: mouse::Cursor,
         bounds: Rectangle,
         scale: Scale,
     ) -> Option<canvas::Action<M>> {
         match event {
             touch::Event::FingerPressed { id, position } => {
-                if !bounds.contains(*position) {
+                // A scrollable translates only the cursor. Otherwise use the event itself:
+                // several touches in one frame can share a cursor or have none at all.
+                let at = if self.line.scrolls {
+                    cursor.position_in(bounds)?
+                } else if bounds.contains(*position) {
+                    within(*position, bounds)
+                } else {
                     return None;
-                }
+                };
                 state.fingers.retain(|(finger, _)| finger != id);
                 state.fingers.push((*id, *position));
                 let one = state.fingers.len() == 1;
-                state.drag = one.then_some(position.x - bounds.x);
+                state.drag = one.then_some(at.x);
                 if one {
-                    return Some(self.drag(scale, within(*position, bounds)));
+                    return Some(self.drag(scale, at));
                 }
                 Some(canvas::Action::capture())
             }
@@ -468,8 +484,13 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
                 let finger = state.fingers.iter_mut().find(|(finger, _)| finger == id)?;
                 finger.1 = *position;
                 if state.fingers.len() == 1 {
-                    state.drag = Some(position.x - bounds.x);
-                    return Some(self.drag(scale, within(*position, bounds)));
+                    let mut at = within(*position, bounds);
+                    if self.line.scrolls {
+                        // Once pressed, a drag can go past the scrollable's edges.
+                        at.y = cursor.land().position_from(bounds.position())?.y;
+                    }
+                    state.drag = Some(at.x);
+                    return Some(self.drag(scale, at));
                 }
                 let (mid_before, spread_before) = before?;
                 let (mid, spread) = midpoint_and_spread(&state.fingers)?;
@@ -541,7 +562,7 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if state.pressed {
-                    let at = cursor.position_from(bounds.position())?;
+                    let at = cursor.land().position_from(bounds.position())?;
                     state.drag = Some(at.x);
                     return Some(self.drag(scale, at));
                 }
@@ -574,7 +595,7 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                     Some(self.scroll(scale, -along))
                 }
             }
-            iced::Event::Touch(event) => self.finger(state, event, bounds, scale),
+            iced::Event::Touch(event) => self.finger(state, event, cursor, bounds, scale),
             _ => None,
         }
     }
@@ -641,17 +662,27 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
         }
         let above = if line.dates { NAMES_Y } else { 0.0 };
         let tip = hovered.map(|index| {
-            let at = Point::new(
-                x(index),
-                line.row_y(dots[index].row) - line.line_y() + above,
-            );
-            Tip::of(&dots[index].tip(), at, bounds.width)
+            let mark = Point::new(x(index), line.row_y(dots[index].row));
+            let text = dots[index].tip();
+            if line.dates_apart() {
+                Tip::beside(&text, mark, bounds.width)
+            } else {
+                let at = Point::new(mark.x, mark.y - line.line_y() + above);
+                Tip::of(&text, at, bounds.width)
+            }
         });
         if line.dates && !line.dates_apart() {
             let y = line.row_y(line.rows.len().saturating_sub(1)) + DATES_BELOW;
             draw_labels(&mut frame, dots, scale, bounds.width, y, one, line.today);
-            if one && spacing >= NAMED {
-                draw_names(&mut frame, line, scale, bounds.width, tip.as_ref());
+            if spacing >= NAMED {
+                draw_names(
+                    &mut frame,
+                    dots,
+                    line.selected,
+                    scale,
+                    bounds.width,
+                    tip.as_ref(),
+                );
             }
         }
         if let Some(tip) = tip {
@@ -674,14 +705,15 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
     }
 }
 
-/// The dates of the marks alone, below the rows of the branches.
-struct Dates<'a> {
+/// Names or dates that share the horizontal scroll of the marks.
+struct Labels<'a> {
+    names_at: Option<usize>,
     dots: &'a [Dot],
     scale: Scale,
     today: Local,
 }
 
-impl<M> canvas::Program<M> for Dates<'_> {
+impl<M> canvas::Program<M> for Labels<'_> {
     type State = ();
 
     fn draw(
@@ -698,7 +730,11 @@ impl<M> canvas::Program<M> for Dates<'_> {
             ..self.scale
         }
         .clamped(self.dots);
-        if !self.dots.is_empty() {
+        if let Some(selected) = self.names_at {
+            if scale.spacing(self.dots) >= NAMED {
+                draw_names(&mut frame, self.dots, selected, scale, bounds.width, None);
+            }
+        } else if !self.dots.is_empty() {
             draw_labels(
                 &mut frame,
                 self.dots,
@@ -962,18 +998,23 @@ fn draw_labels(
 
 /// What each change did above its mark, the selected one's first and in ink, a name too long for
 /// its room without its numbers.
-fn draw_names(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32, tip: Option<&Tip>) {
-    let spacing = scale.spacing(line.dots);
-    let others = scale
-        .named(line.dots)
-        .filter(|index| *index != line.selected);
+fn draw_names(
+    frame: &mut Frame,
+    dots: &[Dot],
+    selected: usize,
+    scale: Scale,
+    width: f32,
+    tip: Option<&Tip>,
+) {
+    let spacing = scale.spacing(dots);
+    let others = scale.named(dots).filter(|index| *index != selected);
     let mut taken: Vec<(f32, f32)> = Vec::new();
-    for index in std::iter::once(line.selected).chain(others) {
-        let at = scale.x(index, line.dots);
+    for index in std::iter::once(selected).chain(others) {
+        let at = scale.x(index, dots);
         if at < 0.0 || at > width {
             continue;
         }
-        let dot = &line.dots[index];
+        let dot = &dots[index];
         let short = icara::cut_to_width(&dot.short, TEXT_CAPTION, spacing - LABEL_GAP);
         for name in [&dot.name, &short] {
             let wide = icara::text_width(name, TEXT_CAPTION);
@@ -984,11 +1025,7 @@ fn draw_names(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32, tip:
             if wide > spacing - LABEL_GAP || !taken.iter().all(free) {
                 continue;
             }
-            let color = if index == line.selected {
-                INK
-            } else {
-                DIMMED_INK
-            };
+            let color = if index == selected { INK } else { DIMMED_INK };
             // A canvas draws its text over its shapes, so the panel of the tip hides none.
             if !tip.is_some_and(|tip| tip.covers(left, right)) {
                 frame.fill_text(canvas::Text {
@@ -1038,6 +1075,20 @@ impl Tip {
             at: Point::new(left, at.y),
             wide,
         }
+    }
+
+    /// In a scrolling row the space above a mark can be outside the visible area.
+    fn beside(text: &str, mark: Point, width: f32) -> Self {
+        let right = mark.x < width / 2.0;
+        let room = if right { width - mark.x } else { mark.x };
+        let mut tip = Self::of(text, mark, (room - DOT).max(12.0));
+        tip.at.x = if right {
+            mark.x + DOT
+        } else {
+            mark.x - DOT - tip.wide
+        };
+        tip.at.y = mark.y - 9.0;
+        tip
     }
 
     /// Whether it lies over what is drawn from `left` to `right`.
