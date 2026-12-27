@@ -13,6 +13,7 @@ struct Client {
     child: Child,
     replies: mpsc::Receiver<Value>,
     meta: Value,
+    request_id: u64,
 }
 
 impl Client {
@@ -37,6 +38,7 @@ impl Client {
             child,
             replies,
             meta: Value::Null,
+            request_id: 0,
         };
         if inline {
             client.meta = json!({
@@ -44,10 +46,9 @@ impl Client {
                 "io.modelcontextprotocol/clientInfo":info,
                 "io.modelcontextprotocol/clientCapabilities":{}
             });
-            client.call(1, "server/discover", json!({}));
+            client.call("server/discover", json!({}));
         } else {
             client.call(
-                1,
                 "initialize",
                 json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":info}),
             );
@@ -59,11 +60,12 @@ impl Client {
         writeln!(self.child.stdin.as_mut().unwrap(), "{message}").unwrap();
     }
 
-    fn call(&mut self, id: u64, method: &str, mut params: Value) {
+    fn call(&mut self, method: &str, mut params: Value) {
         if !self.meta.is_null() {
             params["_meta"] = self.meta.clone();
         }
-        self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+        self.request_id += 1;
+        self.send(json!({"jsonrpc":"2.0","id":self.request_id,"method":method,"params":params}));
     }
 
     fn receive(&self, window: &mut Listener) -> Value {
@@ -83,7 +85,10 @@ impl Client {
                 assert!(window.respond(request.channel.id, reply));
             }
             match self.replies.recv_timeout(Duration::from_millis(5)) {
-                Ok(value) => return value,
+                Ok(value) => {
+                    assert_eq!(value["id"], self.request_id, "{value}");
+                    return value;
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => panic!("stdio closed"),
                 Err(mpsc::RecvTimeoutError::Timeout) => (),
             }
@@ -108,7 +113,7 @@ fn exercise(inline: bool) {
         assert_eq!(response["result"]["protocolVersion"], "2025-11-25");
         client.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
     }
-    client.call(2, "tools/list", json!({}));
+    client.call("tools/list", json!({}));
     let list = client.receive(&mut window);
     let tools = list["result"]["tools"]
         .as_array()
@@ -134,17 +139,17 @@ fn exercise(inline: bool) {
         }
         assert_eq!(tool["annotations"]["readOnlyHint"], !write);
     }
-    client.call(3, "tools/call", json!({"name":"status"}));
+    client.call("tools/call", json!({"name":"status"}));
     let status = client.receive(&mut window);
     assert_eq!(
         status["result"]["structuredContent"]["label"],
         window.channels()[0].label,
         "{status}"
     );
-    client.call(4, "tools/call", json!({"name":"documents","arguments":{}}));
+    client.call("tools/call", json!({"name":"documents","arguments":{}}));
     let denied = client.receive(&mut window);
     assert_eq!(denied["result"]["isError"], true, "{denied}");
-    client.call(5, "tools/call", json!({"name":"unknown"}));
+    client.call("tools/call", json!({"name":"unknown"}));
     assert!(client.receive(&mut window)["error"].is_object());
     drop(client);
     drop(window);
@@ -163,7 +168,6 @@ fn inline_discover() {
 
 fn discover(client: &mut Client, window: &mut Listener, arguments: Value, error: bool) -> Value {
     client.call(
-        20,
         "tools/call",
         json!({"name":"capabilities","arguments":arguments}),
     );
