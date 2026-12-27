@@ -933,6 +933,8 @@ Extrude flow B, tool first:
 └────────────────┴─────────────────┘
 ```
 
+- The bottom sheet opens through Operation so the direction, taper and
+  choice of Add, Subtract or New body show together where space allows.
 - An extrude's depth is signed along the profile normal: outward for
   faces, the sketch plane's normal for sketches. Until Add, Subtract or New
   body is picked, a negative depth subtracts and a positive one adds

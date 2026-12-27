@@ -939,8 +939,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   and Joint dialogs), so a press on an option never moves
   the rows above it in a dialog or a side sheet (a bottom sheet grows upward by that line). Options that drop
   an input keep its row in place (Extrude's All shows a greyed Depth
-  reading "Through all" and its To next one reading "To next", and a short sheet ends at an Extrude or Hole To face's End face as
-  at Depth). A short sheet of a Midway Datum, which has no number, ends at
+  reading "Through all" and its To next one reading "To next").
+  Extrude opens through Operation. Hole opens through the numbers under
+  Extent, with End face in place of Depth for To face. A short sheet of a
+  Midway Datum, which has no number, ends at
   its Second plane, and that of a Split at its "Split with" field.
 - The camera frames the free area beside or above the sheet
   (the sheet counts as covering that side), and
@@ -1540,9 +1542,9 @@ Each step in its own command file with a short sleep, as the other specs.
     drawer is closed, no tab strip, the panel button and the switcher at the bottom
     left, Create ends in a `more` button, then `All tools`. A press on
     the `more` button opens a menu of the tools that left the row. Opening
-    Extrude shows a bottom
-    sheet at its short height with `All inputs` and a grab bar. Dragging
-    the grab bar up 100 px shows every input, down again the short height.
+    Extrude shows a bottom sheet with Operation in sight. Open Hole
+    on a body. Dragging the grab bar up 100 px shows More options,
+    down again the short height.
 13. `resize 390 844`: no header, the panel button and the switcher at the bottom left,
     Undo and Redo at the bottom right, the suggestion bar above them. Tap the Design tree row of
     a step in the drawer (touch commands): it selects. Long press on it:

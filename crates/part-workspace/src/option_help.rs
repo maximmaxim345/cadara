@@ -473,8 +473,6 @@ pub fn explained<'a>(
     option_help(rows, of_step(operation))
         .greyed("Flip", no_flip(operation))
         .greyed("Bottom", bottom)
-        .greyed("Fit", "Pick a metric screw size first")
-        .greyed("Threaded", "Pick a metric screw size first")
         .greyed("Hexagon", "It needs a flat face")
         .greyed("D shaft", "It needs a flat face")
         .greyed("Gap", "Only Subtract leaves a gap")

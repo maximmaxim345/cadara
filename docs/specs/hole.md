@@ -138,14 +138,13 @@ frames (sketch.md).
    Type, Extent or Bottom away and back keeps what the draft held
    (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
-   Flip, under Direction in More options, drills the other way, along the
-   face normal (`Hole::drill`).
+   Flip beside Depth (or End face for To face) drills the other way,
+   along the face normal (`Hole::drill`).
 8. Size, between Type and Diameter, sizes the hole for something bought. The
-   rows run Type, Size, Fit, Threaded, Diameter, Extent, Depth, the numbers of
-   the counterbore or countersink and More options, with Threaded beside Fit on
-   an upright phone, so it shows Size and Diameter without scrolling, held
-   sideways the upper half of Size. A hexagon has Across flats in the place of
-   Diameter. The
+   rows of a simple custom hole run Type, Size, Diameter, Extent,
+   Depth with Flip and More options. The short sheet on an upright phone opens through
+   the numbers below Extent, up to the sheet's height limit. A hexagon has
+   Across flats in the place of Diameter. The
    list of Size opens under the field at the size the hole has, with Custom
    first and then the sizes of one group, each with the diameter it gives.
    The tabs over the
@@ -153,12 +152,13 @@ frames (sketch.md).
    heat-set inserts from M2 to M5 named by thread and length like
    "M3 x 5.7", Wood, wood screws from 3 to 6 mm, and Nut, hexagon nuts from
    M2 to M8. A D shaft has a list of shafts without tabs. The rest of this
-   item is about metric screws, items 9 and 10 about the others. Fit under it
-   chooses the
-   clearance, Close, Normal or Loose, or Tap drill for the hole a coarse
-   thread is cut into. For anything but a metric screw it is greyed with
-   Threaded, and its caption says "Fit, for metric screws". A size picked
-   first is Normal. Picking a size fills Diameter, and for a Counterbore or
+   item is about metric screws, items 9 and 10 about the others.
+   Picking a metric screw shows Fit and Threaded under Size, side by side
+   where they fit on an upright phone. Fit chooses the clearance, Close,
+   Normal or Loose, or Tap drill for the hole a coarse thread is cut into.
+   A custom diameter with a thread keeps Threaded and the controls for a
+   printable thread. A size picked first is Normal. Picking a size fills
+   Diameter, and for a Counterbore or
    Countersink the recess that takes the head of a socket head or a socket
    countersunk screw flush, dropping the expressions of the numbers it fills
    (`StepTool::size_edits`), also when the size it has is picked again. Another
@@ -200,7 +200,7 @@ frames (sketch.md).
    a Simple one. A wood screw fills Diameter with its clearance hole, and
    the first one makes the hole a Countersink as wide as the screw's head,
    at 90 degrees. The type changed after stays with the next size of the
-   same group. Both take the thread away and grey Threaded and Fit. A screw
+   same group. Both remove the thread and hide Threaded and Fit. A screw
    picked after an insert or nut brings the Depth from before it back, typed
    or not, with its expression (`StepTool::own_depth`), or twice the diameter
    in a hole saved with the insert. A Depth typed over the insert's stays.
@@ -239,8 +239,8 @@ frames (sketch.md).
    second Hole on its round edge and pick the nut: it stays centered on the
    screw hole and follows it.
 11. Threaded, a checkbox under Fit or beside it, gives the hole the coarse thread of its
-   screw and switches Fit to Tap drill (`Hole::set_threaded`). It is greyed
-   without a metric size, unless the hole has a thread. The line under Size then names the
+   screw and switches Fit to Tap drill (`Hole::set_threaded`). It shows for
+   a metric size or a hole that already has a thread. The line under Size then names the
    thread, like "M5 x 0.8 thread", and so does the suggestion bar for a
    selected hole row. The model stays a plain hole: the view draws the
    thread as a right-hand helix on the wall and three quarters of a circle
