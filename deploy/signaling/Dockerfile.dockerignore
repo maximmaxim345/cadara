@@ -1,0 +1,10 @@
+# Cargo resolves the whole workspace even when building just signaling.
+**
+!Cargo.toml
+!Cargo.lock
+!crates/*/Cargo.toml
+!crates/*/build.rs
+!crates/*/src/lib.rs
+!crates/*/src/main.rs
+!crates/*/benches/*.rs
+!crates/signaling/src/*.rs

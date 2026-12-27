@@ -1,0 +1,27 @@
+# Only add this file after the public route and firewall have been reviewed.
+services:
+  tunnel:
+    image: cloudflare/cloudflared@sha256:${CLOUDFLARED_SHA256:?Pin the connector image}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    cpus: 1
+    mem_limit: 256m
+    logging:
+      driver: none
+    depends_on: [proxy]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run", "--token-file", "/run/secrets/tunnel"]
+    secrets: [tunnel]
+    networks:
+      ingress:
+        ipv4_address: 172.30.89.2
+      outbound: {}
+
+secrets:
+  tunnel:
+    file: ${TUNNEL_TOKEN_FILE:?Set the absolute path of the external token file}
+
+networks:
+  outbound: {}

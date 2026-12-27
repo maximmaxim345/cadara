@@ -5,8 +5,9 @@ other first, both ask a small service, `cadara-signaling` (crate
 `signaling`), which passes a few sealed messages between them. It can't read
 them, never sees a project and stores nothing.
 
-The repository names no service. Which one the app uses is set when the app
-is built or by its user.
+The app has no service by default. Which one it uses is set when the app
+is built or by its user. For an example with no inbound ports, see
+[Signaling through a private tunnel](signaling-tunnel.md).
 
 ## Run it
 
@@ -28,10 +29,9 @@ beyond the two ports, so it can run under a user of its own.
   }
   ```
 
-- `--stun` tells a device its public address, which it needs to be reached
-  from another network. It is UDP, so the web server can't pass it on: the port
-  is open to the internet, on the machine the name of the service points to.
-  Without it, only devices on one network or with public addresses connect.
+- `--stun` tells a device its public address. It uses UDP and needs a port
+  reachable at the service's hostname. Leave it off behind an HTTP tunnel.
+  Devices can still try a direct connection or use a relay of their own.
 - `--behind-proxy` counts people by the address the web server adds to
   `X-Forwarded-For`. Set it only behind a web server that adds it, or anybody
   can write one. Without it behind a web server, all people count as one address
