@@ -71,6 +71,8 @@ section 4), the camera convention of the compatibility promise
 ```
 
 - A click on a row recalls the view. A double click or F2 renames it.
+- Holding another row opens its menu and saves the name being typed.
+  Scrolling the list leaves the name open for typing.
 - The row menu: `Recall`, `Update to this view`, `Rename`, `Delete`.
   `Update to this view` saves what the user sees now into the view.
   Update, rename and delete are each one undo step ("Undo updating Front

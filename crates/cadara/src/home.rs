@@ -372,8 +372,8 @@ pub enum HomeMessage {
     OpenMenuAt(MenuTarget, iced::Point),
     HoverMenu(Option<usize>),
     DismissMenu,
-    /// An actual command chosen from the menu while a name is being typed.
-    ChooseMenuItem(Box<Message>),
+    /// A menu command or drawer button above the field of a name.
+    AfterNaming(Box<Message>),
     /// A control beside a project heading being renamed by the same tap.
     ProjectPanel(Box<Message>),
     StartRenameProject(PathBuf),
@@ -632,9 +632,9 @@ impl App {
         };
     }
 
-    /// The menu is above the editor, so the editor never sees the tap on a command.
+    /// The editor never sees a tap on a menu command or the floating drawer button.
     /// Settle its name here, leaving opening and dismissing the menu alone.
-    fn choose_menu_item(&mut self, mut command: Message) -> iced::Task<Message> {
+    fn after_naming(&mut self, mut command: Message) -> iced::Task<Message> {
         self.home.menu = None;
         let opens_page = self.home.draft.as_ref().is_some_and(Draft::opens_page);
         self.home.leaving = true;
@@ -719,7 +719,7 @@ impl App {
                     if let Some(menu) = self.home.menu.take() {
                         // A right press opened a menu and left the field together.
                         // Its target follows the same rename as a command chosen by touch.
-                        return self.choose_menu_item(Message::Home(HomeMessage::OpenMenuAt(
+                        return self.after_naming(Message::Home(HomeMessage::OpenMenuAt(
                             menu.target,
                             menu.position,
                         )));
@@ -772,7 +772,7 @@ impl App {
                 }
             }
             HomeMessage::DismissMenu => self.home.menu = None,
-            HomeMessage::ChooseMenuItem(command) => return self.choose_menu_item(*command),
+            HomeMessage::AfterNaming(command) => return self.after_naming(*command),
             HomeMessage::ProjectPanel(mut command) => {
                 if let Some(path) = command.project_operand() {
                     let Some(current) = self.home_view.project_path() else {
@@ -1801,10 +1801,15 @@ impl App {
         let upright_drawer = open && phone && !page.landscape;
         let left = row![]
             .push(side.is_some().then(|| {
+                let toggle = if !open && self.naming() {
+                    Message::Home(HomeMessage::AfterNaming(Box::new(Message::TogglePanels)))
+                } else {
+                    Message::TogglePanels
+                };
                 icara::shield(icara::panel_button(
                     page.panels,
                     icara::PanelButton::Round,
-                    Message::TogglePanels,
+                    toggle,
                 ))
             }))
             .push((!upright_drawer).then(|| icara::shield(self.switcher_button(false))))
@@ -2598,6 +2603,13 @@ impl App {
         ]
     }
 
+    fn naming(&self) -> bool {
+        self.home
+            .draft
+            .as_ref()
+            .is_some_and(|draft| !draft.is_text())
+    }
+
     /// The context menu of the Projects tab, when open.
     fn home_menu(&self) -> Option<iced::Element<'_, Message>> {
         use crate::explorer::ExplorerMessage as E;
@@ -2660,13 +2672,8 @@ impl App {
             }
         };
         let mut items = self.greyed_for_a_reader(items);
-        if self
-            .home
-            .draft
-            .as_ref()
-            .is_some_and(|draft| !draft.is_text())
-        {
-            let choose = |command| Message::Home(HomeMessage::ChooseMenuItem(Box::new(command)));
+        if self.naming() {
+            let choose = |command| Message::Home(HomeMessage::AfterNaming(Box::new(command)));
             items = items.into_iter().map(|item| item.map(&choose)).collect();
         }
         let height = icara::menu::menu_height(&items);

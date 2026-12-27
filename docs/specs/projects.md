@@ -348,6 +348,9 @@ a menu opened while renaming. A right press that finishes the rename
 opens its menu at the new name. If the rename fails, the pending menu
 command stops and the menu closes. The Project panel acts on the
 project under its new name after a tap finishes renaming its heading.
+Tapping the button that opens the drawer also finishes the name first.
+The drawer then shows the renamed project or collection. Creating a
+project opens its page instead of the drawer.
 The line under the field says
 "Enter creates it, Esc cancels.", at touch density "Tap outside to create
 it."

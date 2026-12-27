@@ -714,3 +714,60 @@ fn enter_closes_the_project_menu_when_its_collection_is_renamed() {
     assert!(!shell.shows_text("Save a copy"));
     assert!(shell.projects_dir().join("Survive/Hook").is_dir());
 }
+
+#[test]
+fn the_drawer_opens_on_the_renamed_project_and_copies_it() {
+    let mut shell = home(PHONE, 0);
+    shell.msg("newproject:Personal");
+    shell.settle_page();
+    tap(&mut shell, "New project");
+    shell.page_type("Survive");
+    shell.page_tap(iced::Point::new(35.0, 810.0));
+    tap(&mut shell, "Save a copy");
+    assert_eq!(shell.file_banner(), None);
+    assert!(shell.projects_dir().join("Survive").is_dir());
+    assert!(!shell.projects_dir().join("New project").exists());
+    assert!(shell
+        .texts()
+        .iter()
+        .any(|text| text.starts_with("Survive (")));
+}
+
+#[test]
+fn the_drawer_describes_the_renamed_collection() {
+    let mut shell = in_collection();
+    tap(&mut shell, "Shop");
+    shell.page_type("Survive");
+    shell.page_tap(iced::Point::new(35.0, 810.0));
+    tap(&mut shell, "Add description");
+    shell.page_type("Notes");
+    shell.page_key("Enter");
+    assert!(shell.projects_dir().join("Survive").is_dir());
+    assert!(!shell.projects_dir().join("Shop").exists());
+    assert!(shell.shows_text("Notes"), "{:?}", shell.texts());
+}
+
+#[test]
+fn tapping_the_drawer_button_while_naming_a_project_opens_that_project() {
+    let mut shell = in_collection();
+    tap(&mut shell, CARD);
+    shell.page_type("Survive");
+    shell.page_tap(iced::Point::new(35.0, 810.0));
+    assert!(shell.projects_dir().join("Shop/Survive").is_dir());
+    assert!(shell.shows_text(EMPTY));
+    assert!(!shell.panels_shown());
+}
+
+#[test]
+fn the_drawer_stays_closed_when_the_heading_rename_fails() {
+    let mut shell = home(PHONE, 0);
+    shell.msg("newproject:Personal");
+    shell.settle_page();
+    tap(&mut shell, "New project");
+    shell.page_type("Examples");
+    shell.page_tap(iced::Point::new(35.0, 810.0));
+    assert!(shell.file_banner().is_some());
+    assert!(!shell.panels_shown());
+    assert!(shell.projects_dir().join("Examples").is_dir());
+    assert!(shell.projects_dir().join("New project").is_dir());
+}
