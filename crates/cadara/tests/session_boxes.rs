@@ -503,7 +503,10 @@ fn the_join_notice_follows_the_service_of_the_host() {
     assert!(!says(&shell, "Cloudflare"));
     shell.msg("boxtype:code:4K7P_WQ2M,_signaling_service_wss://signal.hinagata.app/#example");
     assert!(says(&shell, "Cloudflare may log"));
-    assert!(says(&shell, "Used for this session only"));
+    assert!(says(
+        &shell,
+        "This address applies only to this session. Your saved settings won't change."
+    ));
     fits(&shell, "Join");
     shell.key("Escape");
     shell.msg("signaling:wss://signal.hinagata.app");
@@ -550,7 +553,10 @@ fn the_connection_settings_are_checked_and_kept() {
     let kept = Settings::stored(&root).unwrap();
     assert_eq!((kept.service, kept.relay), (None, None));
     shell.msg("invite");
-    assert!(says(&shell, "No signaling service is set"));
+    assert!(says(
+        &shell,
+        "add a signaling service in Connection settings"
+    ));
 }
 
 /// A service on this device that nobody runs.
@@ -570,10 +576,7 @@ fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
         || (),
         |shell| dumped(shell, "service Internet Unreachable") == 1,
     );
-    assert!(says(
-        &shell,
-        "Until it responds, nobody can join or reconnect."
-    ));
+    assert!(says(&shell, "Nobody can join or reconnect while we retry."));
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
 
@@ -586,10 +589,10 @@ fn a_browser_offers_no_way_over_the_local_network() {
     shell.msg("invite");
     assert!(says(
         &shell,
-        "only people on your local network can connect"
+        "Only people on your local network can connect"
     ));
     shell.msg("browserboxes");
-    assert!(says(&shell, "so sessions can't be found"));
+    assert!(says(&shell, "Use the same address on both devices."));
     shell.msg("connection");
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
@@ -673,7 +676,7 @@ fn a_guest_types_the_signs_of_a_code_one_by_one() {
     types(&mut shell, "pwq2");
 
     // Only Enter answers before the code is whole.
-    let short = "Session codes have 8 letters";
+    let short = "Enter all 8 characters";
     shell.click_text("Request to join");
     assert!(!says(&shell, short));
     shell.key_in_field("session-code", "Enter");
@@ -713,20 +716,23 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
     both.shell.msg("join");
     both.shell.msg(&format!("boxtype:code:{code}"));
     assert!(!both.shell.shows_text(HOSTS_SERVICE));
-    assert!(says(&both.shell, "No signaling service is set"));
-    both.shell
-        .click_text("The host uses another signaling service");
+    assert!(says(
+        &both.shell,
+        "add a signaling service in Connection settings"
+    ));
+    both.shell.click_text("Enter the host's signaling address");
     assert!(both.shell.shows_text(HOSTS_SERVICE));
-    assert!(!both
-        .shell
-        .shows_text("The host uses another signaling service"));
+    assert!(!both.shell.shows_text("Enter the host's signaling address"));
     assert_eq!(both.shell.join_fields(), (code, Some(String::new())));
 
     both.shell.msg("boxtype:hostservice:meet.example");
     both.shell.click_text("Request to join");
     assert!(says(&both.shell, "Enter an address that starts with"));
     both.shell.msg(&format!("boxtype:hostservice:{address}"));
-    assert!(!says(&both.shell, "No signaling service is set"));
+    assert!(!says(
+        &both.shell,
+        "add a signaling service in Connection settings"
+    ));
     asks_robin(&mut both);
 
     // The next session is one of another host.

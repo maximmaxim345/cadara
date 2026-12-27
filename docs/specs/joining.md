@@ -34,10 +34,10 @@ works.
 
 | When | What it says |
 |---|---|
-| Desktop, no service set | In the Invite, Session and Join boxes: "No signaling service is set, so only people on your local network can connect. Add one in Connection settings to reach others." |
-| Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "No signaling service is set, so sessions can't be found. Add one in Connection settings." |
-| The host's app can't reach the service | In the Session box: "Can't reach the signaling service. Retrying. Until it responds, only people on your local network can join." In a browser, or with the local network turned off: "Can't reach the signaling service. Retrying. Until it responds, nobody can join or reconnect. Check your internet connection or the address in Connection settings." |
-| The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "The signaling service is older than this version of CADara and can't be used until the service is updated." |
+| Desktop, no service set | In the Invite, Session and Join boxes: "Only people on your local network can connect. To reach others, add a signaling service in Connection settings." |
+| Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "To connect, add a signaling service in Connection settings. Use the same address on both devices." |
+| The host's app can't reach the service | In the Session box: "Can't reach the signaling service. Only people on your local network can join while we retry." In a browser, or with the local network turned off: "Can't reach the signaling service. Nobody can join or reconnect while we retry. Check your internet connection and the address in Connection settings." |
+| The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "This version of the signaling service is too old. Ask the operator to update it." |
 | The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session. Retrying." |
 | The guest's app can't reach the service | In the Join box, after `Request to join`: "Can't reach the signaling service. Check your internet connection or the address in Connection settings." Over a service of the host: "Can't reach the host's signaling service (wss://meet.example.com). Check your internet connection or ask the host if the address is right." |
 
@@ -73,9 +73,9 @@ works.
 
 | When | The guest sees |
 |---|---|
-| Enter is pressed before the code has 8 signs | "Session codes have 8 letters and numbers, such as 4K7P-WQ2M." |
-| No session has the first group | "No active session matches this code. Check the code and ask the host if the session is open." |
-| The second group is wrong | "This code isn't right. Check it and try again." |
+| Enter is pressed before the code has 8 signs | "Enter all 8 characters, as in 4K7P-WQ2M. You can leave out the dash." |
+| No session has the first group | "No open session matches that code. Check the code and ask the host if the session is still open." |
+| The second group is wrong | "The code doesn't match. Check both groups of four and try again." |
 | The code was replaced or the session ended | "This code is no longer valid. Ask the host for a new one." |
 | Too many people ask at once | "Too many people are trying to join at once. Try again in a moment." |
 
@@ -94,17 +94,17 @@ project's files.
   app was built with, or empty, and emptied it means none. Host and guest need
   the same one for a session. When the host uses their own, the Session box
   names it under the code as `Signaling service`, wss://meet.example.com, with
-  "Guests need this address along with the code." `Copy code` then reads `Copy both`,
+  "Send guests both the code and this address." `Copy code` then reads `Copy both`,
   and the copied text is "4K7P-WQ2M, signaling service
   wss://meet.example.com".
 - A guest pastes that text into `Session code` as it is. The code fills its boxes,
   and the address goes into a field of its own under it, `Host's signaling
-  service`. Without such a text the field shows after a press of `The host uses
-  another signaling service`, for an address the host reads out. The guest's
+  service`. To type the address instead, the guest selects
+  `Enter the host's signaling address`. The guest's
   app looks for the host over that service, and on the local network as always, for this
   session only, also when it comes back to it. The connection settings stay as
-  they are, which the field says: "Used for this session only. Your connection
-  settings stay as they are." Left empty, the guest's own service counts.
+  they are. The hint says "This address applies only to this session. Your
+  saved settings won't change." An empty field uses the guest's own service.
 - Only `wss://signal.hinagata.app` has a notice about Hinagata and Cloudflare.
   The comparison ignores a URL fragment such as `#example`. A different
   port, path or query identifies a different address.
@@ -133,9 +133,9 @@ off. The saved values stay untouched until the user presses `Save`.
 A guest can still use the host's address for one session, also
 when returning to it.
 
-When no direct connection is possible, the guest sees "This network needs
-a relay to reach the host. Add a relay address in Connection settings.",
-and with a relay set "Can't connect to the host, even through the relay. Check
+If a direct connection fails, the guest sees "Couldn't connect directly to
+the host. Try another network or add a relay in Connection settings."
+With a relay set, the message is "Can't connect to the host, even through the relay. Check
 the relay address in Connection settings." Once the app knows the host's name it
 stands in place of "the host".
 

@@ -113,10 +113,9 @@ word.
   (both under `Recent projects` on Phone,
   `ux-core.md` section 5.6) (open point 3). It opens the Join box with
   two fields: `Session code` and `Your display name` (open point 5).
-- The Join box says: "The host chooses what you can edit. Joining
-  downloads a local copy with all branches, history and attachments.
-  Everyone in the session sees your display name and your open drafts,
-  and your name stays with your changes in the project's history."
+- The Join box says: "The host chooses what you can edit. You get a copy of every branch,
+  the full history and all attachments. Everyone sees your display
+  name and open drafts. Your name stays with your changes in History."
   `Request to join` sends the request and is grey until the code has all
   its 8 signs and there is a name. The code only finds the session, it
   grants nothing.
@@ -215,8 +214,9 @@ word.
   half of the code and both sides' network addresses and passes no project
   data (`joining.md` section 4).
 - People in a session see each other's network address.
-- A network that needs a relay while none is set says "This network needs
-  a relay to reach Robin. Add a relay address in Connection settings.",
+- If a direct connection fails and no relay is set, the guest sees
+  "Couldn't connect directly to Robin. Try another network or add a relay
+  in Connection settings.",
   with `Connection settings…` in the box (open point 9). It has the
   `Signaling service`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by
@@ -676,8 +676,8 @@ plan step 32) needs.
    card reconnects to the host when it is reachable. Alternative: typing
    the code again.
 8. A host on an older version. Blocks step 32. Proposal: the guest sees
-   "Robin is using an older version of CADara. Robin needs to update before
-   you can join." and the host's request box says "Alex can't open Workshop yet,
+   "Ask Robin to update the app so you can join." and the host's request
+   box says "Alex can't open Workshop yet,
    since their CADara is newer than yours. Update CADara to let them in.".
    Alternative: only the guest is told.
 9. The relay setting. Blocks step 32. Proposal: `Connection settings…` in
