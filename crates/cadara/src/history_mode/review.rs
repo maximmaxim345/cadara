@@ -575,8 +575,8 @@ impl App {
             let with_id = |id| branches.iter().find(|branch| branch.id == id);
             let from = review.from.map(with_id);
             if from == Some(None) {
-                let [_, from] = &review.names;
-                let closed = words::merge_deleted(from);
+                let [into, from] = &review.names;
+                let closed = words::merge_deleted(from, into);
                 self.close_review(index);
                 self.show_notice(closed);
                 return false;

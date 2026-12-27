@@ -104,20 +104,35 @@ impl MergeReview {
     /// How much the merge brings and the items under the names of their documents. `short` marks
     /// the first item as the end of the sheet that opens.
     fn body(&self, width: f32, short: bool) -> iced::Element<'_, Message> {
-        let Some(listed) = &self.listed else {
-            let retry = icara::pill_button(words::merge_retry(), Some(press(ReviewMessage::Retry)));
-            return column![].push(self.failed.then_some(retry)).into();
-        };
-        let brings = (!listed.brings.is_empty())
-            .then(|| text(&listed.brings).size(TEXT_BODY).color(DIMMED_INK));
         let retry = self
             .failed
             .then(|| icara::pill_button(words::merge_retry(), Some(press(ReviewMessage::Retry))));
+        let Some(listed) = &self.listed else {
+            return column![].push(retry).into();
+        };
+        let brings = (!listed.brings.is_empty()).then(|| {
+            text(&listed.brings)
+                .size(TEXT_BODY)
+                .color(DIMMED_INK)
+                .wrapping(Wrapping::WordOrGlyph)
+        });
+        let choices = self.fields().next().map(|_| {
+            let [into, _] = &self.names;
+            let explanation = if self.of_left() {
+                words::merge_choices_now(into)
+            } else {
+                words::merge_choices(into)
+            };
+            text(explanation)
+                .size(TEXT_BODY)
+                .wrapping(Wrapping::WordOrGlyph)
+        });
         let nothing = (listed.review.groups.is_empty() && self.progress.is_none())
             .then(|| text(self.nothing()).size(TEXT_BODY));
         let groups = listed.review.groups.iter().enumerate();
         column![]
             .push(brings)
+            .push(choices)
             .push(retry)
             .push(nothing)
             .extend(groups.map(|(at, group)| self.group(group, width, short && at == 0)))
@@ -252,6 +267,7 @@ impl MergeReview {
         let chosen = self.chosen(field) == Some(offer.value);
         let side = offer.side.map(|side| {
             text(side)
+                .wrapping(Wrapping::WordOrGlyph)
                 .size(TEXT_SMALL)
                 .color_maybe((!chosen).then_some(DIMMED_INK))
         });

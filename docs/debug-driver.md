@@ -1743,7 +1743,7 @@ review`). The last line counts the models kept for the points visited in all
 projects (`debug dump history: keeps 3 models of points visited, about 120
 kB`). In the present it logs no History lines. While a review is open its lines take their place: the merge
 with the label of `Merge` (`grey` while it takes no press) and the view's
-tag (`debug dump review: merge Tall into Main, action "Merge, 1 left open",
+tag (`debug dump review: merge Tall into Main, action "Merge (1 open)",
 tag "Result preview"`) or the items left (`debug dump review: items left on
 Main, tag "Main"`), what the dialog says below, and each item with its
 document, object and text, a field with its label and its inputs, the chosen

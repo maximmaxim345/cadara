@@ -18,7 +18,7 @@ merge-result = Result
 # $count (number): differences left for later, for example 2.
 merge-accept = { $count ->
     [0] Merge
-   *[other] Merge, { $count } left open
+   *[other] Merge ({ $count } open)
 }
 
 # Button to run the same review again after an error.
@@ -33,7 +33,15 @@ merge-keep = Keep { $value }
 
 # Button to keep the current setting when it has no short name, such as a saved view.
 # $branch: the open branch with that setting, for example Main.
-merge-keep-current = Keep what { $branch } has now
+merge-keep-current = Keep the current value on { $branch }
+
+# Hint above competing values in a merge preview. A choice can still be changed.
+# $target: the branch that will receive the chosen values, for example Main.
+merge-choices = Your choices apply to { $target } when you merge. You can decide later in History.
+
+# Hint when reviewing outstanding items on one branch. No confirmation follows.
+# $branch: the open branch that will change, for example Main.
+merge-choices-now = Each choice updates { $branch } immediately.
 
 ## The model visible behind the dialog
 
@@ -93,21 +101,21 @@ merge-absent-before = { $document } doesn't exist in { $branch } before merge.
 ## Progress and counts
 
 # Error above the footer when the open branch's items could not be listed.
-merge-list-failed = Listing the items failed.
+merge-list-failed = Could not load the items for review.
 
 # Error above the footer when preparing a merge failed.
-merge-failed = Working out the merge failed. Nothing was changed.
+merge-failed = Could not preview the merge. Nothing was merged.
 
 # State while finding outstanding items on the open branch.
-merge-listing = Listing the items…
+merge-listing = Loading items…
 
 # State while preparing a preview of the merge.
-merge-working = Working out the merge…
+merge-working = Preparing merge preview…
 
 # State above the footer while checking models for problems.
 # $checked (number): models already checked, for example 2.
 # $total (number): all models to check, for example 5.
-merge-checking = Checking the models, { $checked } of { $total }.
+merge-checking = Checking models ({ $checked } of { $total }).
 
 # Notice when some models could not be checked.
 # $names: names of the models that failed to build, for example Table, Lamp.
@@ -118,13 +126,13 @@ merge-unbuilt = { $count ->
 }
 
 # State after settling the last outstanding difference on the open branch.
-merge-done = Nothing is left to review.
+merge-done = No items left to review.
 
 # State when the merge needs no attention.
-merge-empty = Nothing needs a look.
+merge-empty = No items to review.
 
 # State while model checks are still running and have found no items yet.
-merge-empty-so-far = Nothing to look at so far.
+merge-empty-so-far = No items to review so far.
 
 # Label for the number of outstanding differences in History.
 # $count (number): outstanding items, for example 3.
@@ -144,12 +152,12 @@ merge-left = { $count ->
 # $total (number): all items, including warnings, for example 3.
 # $left (number): items still awaiting a choice, for example 1.
 merge-count = { $total ->
-    [one] { $total } thing to look at
-   *[other] { $total } things to look at
+    [one] { $total } item
+   *[other] { $total } items
 }{ $left ->
     [0] .
-    [one] , { $left } waits for a choice.
-   *[other] , { $left } wait for a choice.
+    [one] , { $left } choice open.
+   *[other] , { $left } choices open.
 }
 
 ## Changes and recovery
@@ -161,41 +169,42 @@ merge-field = { $field } of { $object }
 
 # Notice when a change to the destination updated the preview.
 # $target: the branch receiving the merge, for example Main.
-merge-changed = { $target } changed, review the result again.
+merge-changed = { $target } changed. Check the new result before merging.
 
 # Notice when a choice no longer applies after another change.
 # $field: the setting the user chose, for example Depth of Extrude 1.
-merge-dropped = The choice for { $field } was given back.
+merge-dropped = Your choice for { $field } no longer applies.
 
 # Hint on a disabled merge action in History.
 # $source: the branch being previewed, for example Tall.
 # $target: the open branch, for example Main.
-merge-up-to-date = { $source } has no changes { $target } doesn't have.
+merge-up-to-date = { $target } already has all changes from { $source }.
 
 # Notice after Escape when the preview holds choices.
-merge-discard = Press { common-cancel } to discard the choices.
+merge-discard = Press { common-cancel } to discard your choices.
 
 # Notice when deletion of the source interrupts a merge review.
 # $source: the branch that was deleted, for example Tall.
-merge-deleted = { $source } was deleted, so its review closed. Nothing was merged.
+# $target: the branch that would have received the changes, for example Main.
+merge-deleted = { $source } was deleted. The review closed without merging into { $target }.
 
 # Notice after a merge. Undo on the Projects page reverses the merge itself.
 # $source: the branch whose changes were taken, for example Tall.
 # $target: the branch that received the changes, for example Main.
 # $count (number): items left to decide in History, for example 1.
 merge-merged = { $count ->
-    [0] Merged { $source } into { $target }. Undo it on the Projects page.
-    [one] Merged { $source } into { $target }. { $count } item left to review in History. Undo it on the Projects page.
-   *[other] Merged { $source } into { $target }. { $count } items left to review in History. Undo it on the Projects page.
+    [0] Merged { $source } into { $target }. Undo the merge on the Projects page.
+    [one] Merged { $source } into { $target }. Review { $count } item in History. Undo the merge on the Projects page.
+   *[other] Merged { $source } into { $target }. Review { $count } items in History. Undo the merge on the Projects page.
 }
 
 # Notice after a choice in the review of outstanding items.
 # $field: the setting that was chosen, for example Offset of Datum 1.
 # $document: the document whose Undo reverses this choice, for example Bracket.
-merge-settled = { $field } is settled. Undo it in { $document }.
+merge-settled = Applied your choice for { $field }. Undo it in { $document }.
 
 # Notice after a choice in a part modeled inside an assembly.
 # $field: the setting that was chosen, for example Offset of Datum 1.
 # $part: the inline part where Undo reverses this choice, for example Leg.
 # $assembly: the assembly that contains the part, for example Table.
-merge-settled-inline = { $field } is settled. Undo it in { $part } (in { $assembly }).
+merge-settled-inline = Applied your choice for { $field }. Undo it in { $part } (in { $assembly }).
