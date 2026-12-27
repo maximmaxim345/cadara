@@ -465,7 +465,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   sketch or body for Extrude).
 - Invalid tools are greyed with the reason as their tip, and a tool with a
   key names the key after its tip, or else after its name ("Line (L)").
-- A selection never greys a tool: picks no field takes are dropped, and
-  the tip says which.
+- A selection never greys a tool. If the tool skips any selected items,
+  its tip says what it uses and counts what it skips by kind. With one
+  flat face and two edges selected, it reads "Extrude uses sketch regions
+  or flat faces. It skips 2 edges." The skipped items stay in the model.
 - A press on a greyed tool shows that reason under it for 3 s
   (`icara::press_tip`).
