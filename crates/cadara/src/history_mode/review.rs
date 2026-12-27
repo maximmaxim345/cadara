@@ -15,6 +15,8 @@ mod work;
 
 pub use dialog::counted;
 
+texts::area!(words, "merge");
+
 use super::follow::{Follow, Landing};
 use super::HistoryMode;
 use crate::tabs::Tab;
@@ -212,10 +214,7 @@ impl MergeReview {
     }
 
     fn name_action(&mut self) {
-        self.action = match self.left() {
-            0 => "Merge".into(),
-            left => format!("Merge, {left} left open"),
-        };
+        self.action = words::merge_accept(self.left());
     }
 
     /// The field of `item` with its object, like "Depth of Extrude 1".
@@ -224,7 +223,7 @@ impl MergeReview {
         let (listed, field) = fields.find(|(_, field)| field.item.is_same_as(item))?;
         Some(listed.name.as_ref().map_or_else(
             || field.label.clone(),
-            |name| format!("{} of {name}", field.label),
+            |name| words::merge_field(&field.label, name),
         ))
     }
 
@@ -268,17 +267,9 @@ impl MergeReview {
         let [into, from] = &self.names;
         match state {
             _ if self.of_left() => into.clone(),
-            State::Before => format!("{into} before merge"),
+            State::Before => words::merge_before(into),
             State::Source => from.clone(),
-            State::Result => "Result preview".into(),
-        }
-    }
-
-    /// `state` as a place inside a sentence.
-    fn state_place(&self, state: State) -> String {
-        match state {
-            State::Result if !self.of_left() => "the result".into(),
-            _ => self.state_name(state),
+            State::Result => words::merge_preview().into(),
         }
     }
 
@@ -295,26 +286,33 @@ impl MergeReview {
             Some(_) if on_screen == Some(self.state) => {
                 let object = self.selected.as_ref().and_then(|place| place.name.as_ref());
                 match object.filter(|_| self.missing) {
-                    _ if missing => format!("{shown} · did not build"),
-                    _ if !landed => format!("{shown} · Building"),
-                    Some(object) => {
-                        let place = self.state_place(self.state);
-                        format!("{object} doesn't exist in {place}")
-                    }
+                    _ if missing => words::merge_build_failed(shown),
+                    _ if !landed => words::merge_building(shown),
+                    Some(object) => match self.state {
+                        _ if self.of_left() => words::merge_missing(object, shown),
+                        State::Before => words::merge_missing_before(object, &self.names[0]),
+                        State::Source => words::merge_missing(object, shown),
+                        State::Result => words::merge_missing_result(object),
+                    },
                     None => shown,
                 }
             }
-            Some(before) if missing => format!("{before} · {shown} did not build"),
-            Some(before) => format!("{before} · Building {shown}"),
-            None if missing => format!("{shown} · did not build"),
-            None => format!("{shown} · Building"),
+            Some(before) if missing => words::merge_next_failed(before, shown),
+            Some(before) => words::merge_building_next(before, shown),
+            None if missing => words::merge_build_failed(shown),
+            None => words::merge_building(shown),
         }
     }
 
     /// Why the view is empty.
     pub(super) fn absent_text(&self) -> String {
-        let place = self.state_place(self.state);
-        format!("{} doesn't exist in {place}.", self.document)
+        let [into, from] = &self.names;
+        match self.state {
+            _ if self.of_left() => words::merge_absent(&self.document, into),
+            State::Before => words::merge_absent_before(&self.document, into),
+            State::Source => words::merge_absent(&self.document, from),
+            State::Result => words::merge_absent_result(&self.document),
+        }
     }
 
     /// What tells the file of an export of the shown state from others.
@@ -326,7 +324,7 @@ impl MergeReview {
                 let safe = |c: char| if c.is_alphanumeric() { c } else { '-' };
                 Some(self.names[1].chars().map(safe).collect())
             }
-            State::Result => Some("merge preview".into()),
+            State::Result => Some(texts::untranslated("merge preview").into()),
         }
     }
 
@@ -364,7 +362,7 @@ impl MergeReview {
         }
         if std::mem::take(&mut self.moved) {
             let [into, _] = &self.names;
-            self.notes = vec![format!("{into} changed, review the result again.")];
+            self.notes = vec![words::merge_changed(into)];
         }
         let given_back = self.list(listed, &dropped);
         chosen &= refused.is_none();
@@ -392,7 +390,7 @@ impl MergeReview {
             }
         }
         for name in given_back.iter().flatten() {
-            let note = format!("The choice for {name} was given back.");
+            let note = words::merge_dropped(name);
             if !self.notes.contains(&note) {
                 self.notes.push(note);
             }
@@ -435,7 +433,7 @@ impl HistoryMode {
         let source = self.row();
         (!self.unmerged).then(|| {
             let open = self.branch_name(self.open);
-            format!("{} has no changes {open} doesn't have.", source.name)
+            words::merge_up_to_date(&source.name, open)
         })
     }
 }
@@ -509,7 +507,7 @@ impl App {
             return false;
         };
         if review.has_choices() && !review.of_left() {
-            self.show_notice("Press Cancel to discard the choices.".into());
+            self.show_notice(words::merge_discard().into());
         } else if let Some(index) = self.active_doc {
             self.close_review(index);
         }
@@ -577,9 +575,8 @@ impl App {
             let with_id = |id| branches.iter().find(|branch| branch.id == id);
             let from = review.from.map(with_id);
             if from == Some(None) {
-                let [_, from] = &review.names;
-                let closed =
-                    format!("{from} was deleted, so its review closed. Nothing was merged.");
+                let [into, from] = &review.names;
+                let closed = words::merge_deleted(from, into);
                 self.close_review(index);
                 self.show_notice(closed);
                 return false;
@@ -659,12 +656,7 @@ impl App {
         match session.accept(&mut self.project, &self.reg) {
             Ok(_) => {
                 let [into, from] = &review.names;
-                let left = match review.left() {
-                    0 => String::new(),
-                    left => format!(" {} left to review in History.", counted(left)),
-                };
-                let merged =
-                    format!("Merged {from} into {into}.{left} Undo it on the Projects page.");
+                let merged = words::merge_merged(from, into, review.left());
                 if let Some(history) = self.tabs[index].history.as_deref_mut() {
                     history.review = None;
                 }

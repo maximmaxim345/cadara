@@ -909,7 +909,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 - On Compact and Phone a step dialog becomes a sheet. In a portrait window
   it lies across the bottom, in a landscape window down the left side, so
-  the view keeps a square working area.
+  the view keeps a square working area. A long title wraps in the space
+  beside the sheet's button, so its label and arrow stay visible.
 - A bottom sheet has two heights: short (title, the inputs down to the
   first number field, else the first pick field or checkbox, the status
   block and the footer, `icara::first_input`, `icara::short_end`) and full

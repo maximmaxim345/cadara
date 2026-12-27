@@ -342,7 +342,7 @@ keeps the source frozen while the review is open (section 5).
   review of that branch into the open branch, never into another one: merging into another branch means switching to
   it first. It compares the newest state of both, whatever point of the
   source is selected. While the source has nothing the open branch lacks
-  both are greyed with "Tall has no changes Main doesn't have."
+  both are greyed with "Main already has all changes from Tall."
 - A merge always completes: every change of both branches is kept,
   applied in log order change by change, and where both branches set the
   same field the change later in the log wins. The plan's repairs are the
@@ -359,14 +359,14 @@ keeps the source frozen while the review is open (section 5).
   source's row after the merge's line, with "Not merged into Main yet" in
   its description.
 - If the open branch changes while the review is open (an edit in another
-  tab), the review updates its result and its items and shows "Main
-  changed, review the result again." before it can be accepted. The source
+  tab), the review updates its result and its items and says "Main
+  changed. Check the new result before merging." The source
   stays as it was taken. A choice stays while its field has the same
   competing inputs, also when the value the result uses changed, and is
   given back otherwise. Changes on other branches, the source among them,
   leave the review as it is. A renamed branch shows its new name.
 - When another tab deletes the source, the review closes with "Tall was
-  deleted, so its review closed. Nothing was merged." and History stays
+  deleted. The review closed without merging into Main." History stays
   open. When another tab switches the project, the review closes with
   History, and its tab says so once it shows: "The review closed because the project
   switched branches. Nothing was merged."
@@ -384,6 +384,11 @@ keeps the source frozen while the review is open (section 5).
  ┌ Merge Tall into Main ──────────────────┐
  │ [   Main   |   Tall   |  *Result*  ]   │
  │ Tall brings 4 changes to Leg and Table.│
+ │ Your choices apply to Main when you    │
+ │ merge. If you leave a conflict         │
+ │ unresolved, the merged design uses the │
+ │ value shown here. You can change it    │
+ │ later in History.                      │
  │ Leg                                    │
  │  Extrude 1 · Depth                     │
  │  Both branches changed this. The       │
@@ -393,9 +398,9 @@ keeps the source frozen while the review is open (section 5).
  │  Leg 3 to Top                          │
  │  Snap 1 was found by its position,     │
  │  check it.                             │
- │ Checking the models, 2 of 5.           │
+ │ Checking models (2 of 5).              │
  ├──────────────┬─────────────────────────┤
- │    Cancel    │   Merge, 1 left open    │
+ │    Cancel    │   Merge (1 open)        │
  └──────────────┴─────────────────────────┘
 ```
 
@@ -418,18 +423,21 @@ keeps the source frozen while the review is open (section 5).
   notice shows, and a state that fails shows its step errors, never the
   model of another state under its name.
 - Under the three buttons one sentence says how much the merge brings:
-  "Tall brings 4 changes to Leg and Table." With no items, "Nothing needs a
-  look." follows.
+  "Tall brings 4 changes to Leg and Table." When there are fields to choose,
+  the dialog says "Your choices apply to Main when you merge. If you leave
+  a conflict unresolved, the merged design uses the value shown here. You
+  can change it later in History." With no items it says "No items to
+  review."
 - On the desktop a thread works the merge out. On the web the page does it,
   the merge in one frame and the list in the next. Meanwhile the view keeps
   the point it showed, `Merge` is greyed, and after 0.3 s the line above the
-  footer reads "Working out the merge…". For two branches with 200 changes
+  footer reads "Preparing merge preview…". For two branches with 200 changes
   each, measured as WebAssembly on a server, the merge took 41 ms and the
   list 23 ms, and on 3,000 older changes 131 ms and 83 ms.
-  When it fails: "Working out the merge failed. Nothing was changed.", with
+  When it fails: "Could not preview the merge. Nothing was merged.", with
   `Try again`.
 - The models are checked after that, one at a time and the shown document
-  first: "Checking the models, 2 of 5." What they tell joins the list in one
+  first: "Checking models (2 of 5)." What they tell joins the list in one
   go when the last one is checked. `Merge` works meanwhile. A model whose
   build was stopped or crashed is named: "Table did not build, so problems
   in it may be missing here."
@@ -539,8 +547,8 @@ keeps the source frozen while the review is open (section 5).
   "Symmetric" chosen for an extent the merge left at All opens the item of
   its depth, and All chosen closes that item, as the result has no depth. A
   choice whose item another choice closes stays in the list when it was made
-  first, and is given back otherwise, which the review names: "The choice for
-  Depth of Extrude 1 was given back." A choice that can't be written says why
+  first. Otherwise the review says "Your choice for Depth of Extrude 1 no
+  longer applies." A choice that can't be written says why
   under its item and changes nothing. A `Merge` that waited for a choice given
   back or refused merges nothing.
 - The value an item names is the one the result has. Where that is not the
@@ -548,20 +556,20 @@ keeps the source frozen while the review is open (section 5).
   the result uses 20 mm.", as the limits of a joint hold its offset. Where the
   result no longer has the field: "The result no longer has this setting."
 - Esc closes the review while nothing is chosen. With a choice it says
-  "Press Cancel to discard the choices." Enter never merges.
+  "Press Cancel to discard your choices." Enter never merges.
 - The footer: `Cancel` writes nothing, closes the review and shows the point
   of History from before it. `Merge`
-  merges, and while items wait for a choice it reads `Merge, 1 left open`
+  merges, and while items wait for a choice it reads `Merge (1 open)`
   and merges the same way, leaving them open. Items that need no choice
   (a repaired pick, a new step error, a skipped joint, a loop) are listed
   in the review only, don't count as left open, and show afterwards where
   the app shows them today (the step's error, the snap's warning mark).
 - After a merge a notice says "Merged Tall into Main." or "Merged Tall
-  into Main. 1 item left to review in History.", followed by "Undo it on
-  the Projects page.", and the tab leaves History and shows the open branch. Where the
-  merge deletes the document of the tab, the tab closes and the notice shows
-  on the tab beside it, or on the Projects page after the last one. The review's
-  choices are written right after the merge, each as
+  into Main. Resolve 1 conflict in History.", followed by "Undo the merge
+  on the Projects page." The tab leaves History and shows the open branch.
+  Where the merge deletes the document of the tab, the tab closes and the
+  notice shows on the tab beside it, or on the Projects page after the
+  last one. The review's choices are written right after the merge, each as
   a change of the data holding its field (section 8).
 
 ## 7. Items left to review
@@ -578,11 +586,13 @@ keeps the source frozen while the review is open (section 5).
   branch has items left, whichever branch the timeline shows. It opens the
   dialog of section 6 titled "Review Main", with the items of every
   document of the project and one state, the branch as it is, so without
-  the switch above the list. A choice is written at once and shows in the
+  the switch above the list. While items remain the dialog says "Each choice
+  updates Main immediately." A choice is written at once and shows in the
   view, and the item leaves the list. The line above the footer says where
-  to take it back: "Offset of Datum 1 is settled. Undo it in Bracket.", for
+  to take it back, for example "Applied your choice for Offset of Datum 1.
+  Undo it in Bracket.", or for
   an inline part "Undo it in Leg (in Table)." It goes once the choice is
-  undone. With the last one settled the list says "Nothing is left to review."
+  undone. With the last one settled the list says "No items left to review."
 - The footer has only `Close`, across its whole width, as nothing waits to
   be written. `Close` and Esc show the point of History from before the
   review, or the present with the choices made when it was that.
@@ -598,7 +608,7 @@ keeps the source frozen while the review is open (section 5).
 - An item tells the current value too: "Both branches changed this: 720 mm
   on Main, 900 mm on Tall. Main has 760 mm now." Where that is none of the
   inputs, a further button `Keep 760 mm` keeps it, for a value no words fit,
-  such as a saved view, `Keep what Main has now`.
+  such as a saved view, `Keep the current value on Main`.
 - Reviewing the merge itself later, with its three states, is `Show merge`
   (section 2).
 - Choosing an input, or explicitly keeping the current value, is a
@@ -690,7 +700,7 @@ say what a session is here and where a merge and its choices undo.
   review. On Phone held upright the review opens as tall as its first item
   with its buttons, under its title and the `Main`, `Tall` and `Result`
   buttons, so the model stays in view above it. With more items below, a
-  line over the footer reads "3 things to look at, 1 waits for a choice."
+  line over the footer reads "3 items, 1 choice open."
   and `All items ⌃` opens them all, `Fewer ⌄` goes back. On Compact and on
   Phone held sideways it opens with its items. On the web the on-screen keyboard
   follows `web.md`.
