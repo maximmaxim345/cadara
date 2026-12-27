@@ -1,0 +1,1108 @@
+//! Exercise the window's grant and commit boundary with disposable projects.
+#![cfg(not(target_arch = "wasm32"))]
+
+#[path = "../src/assistants/authority.rs"]
+pub mod authority;
+
+use authority::{Authority, Completion, Dispatch, Open, Target, Work};
+use desktop_mcp::policy::{Call, Error, Role, Tool};
+use model_cache::ModelCache;
+use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::operation::{sketch::Sketch, ModelingOperation};
+use modeling_module::persistent_data::{ModelingTransaction, Step};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
+use modeling_module::ModelingModule;
+use project::{
+    Access, BranchId, ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectSource,
+};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use uuid::Uuid;
+
+struct Fixture {
+    reg: ModuleRegistry,
+    project: Project,
+    cache: Arc<ModelCache>,
+    document: DocumentId,
+    data: DataId,
+    parameter: Uuid,
+}
+
+fn cache() -> Arc<ModelCache> {
+    Arc::new(ModelCache::new(modules::kinds()))
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let reg = modules::registry();
+        let mut project = Project::new();
+        project.defer_arrivals(true);
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let mut part =
+            view.create_document::<ModelingModule>(&mut cb, "/Bracket".try_into().unwrap());
+        let (document, data) = (part.id, part.primary);
+        let width = Parameter::new("width", "20 mm");
+        let parameter = width.id;
+        part.primary_data::<ModelingModule>()
+            .apply_persistent(ModelingTransaction::SetParameter(width));
+        project.apply_changes(cb, &reg).unwrap();
+        Self {
+            reg,
+            project,
+            cache: cache(),
+            document,
+            data,
+            parameter,
+        }
+    }
+
+    fn target(&self) -> Target {
+        Target::new(
+            "/private/scratch".into(),
+            "Sample".into(),
+            &self.project,
+            &self.cache,
+            &self.project.create_view(&self.reg).unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn open(&mut self) -> Open<'_> {
+        Open {
+            project: &mut self.project,
+            cache: &self.cache,
+            reg: &self.reg,
+        }
+    }
+
+    fn admit(&mut self, auth: &mut Authority, label: &str, role: Role) -> Uuid {
+        let channel = Uuid::new_v4();
+        auth.connect(channel, label.into());
+        auth.report(channel, Some("Same client".into()));
+        let target = self.target();
+        if role == Role::Main {
+            auth.confirm_main(channel, &target, self.open(), || true)
+                .unwrap();
+        } else {
+            auth.approve(channel, &target, role, self.open(), || true)
+                .unwrap();
+        }
+        channel
+    }
+
+    fn dispatch(&self, auth: &mut Authority, channel: Uuid, call: Call) -> Result<Dispatch, Error> {
+        auth.begin(channel, &self.project, &self.cache, &self.reg, call)
+    }
+
+    fn work(&self, auth: &mut Authority, channel: Uuid, call: Call) -> Work {
+        let Dispatch::Run(work) = self.dispatch(auth, channel, call).unwrap() else {
+            panic!("unexpected retry")
+        };
+        *work
+    }
+
+    fn finish(
+        &mut self,
+        auth: &mut Authority,
+        channel: Uuid,
+        done: Completion,
+    ) -> Result<Value, Error> {
+        auth.finish(
+            channel,
+            &mut self.project,
+            &self.cache,
+            &self.reg,
+            done,
+            || true,
+        )
+    }
+
+    fn read(&mut self, auth: &mut Authority, channel: Uuid) -> Value {
+        let call = documents(auth, channel);
+        let job = self.work(auth, channel, call);
+        self.finish(auth, channel, job.run(read)).unwrap()
+    }
+
+    fn edit(&self, page: &Value, value: u32) -> Call {
+        Call::parse("change_parameter", json!({
+            "document":self.document.uuid(), "parameter":self.parameter, "value":value, "unit":"mm",
+            "grant":page["grant"], "revision":page["revision"], "request_id":Uuid::new_v4()
+        })).unwrap()
+    }
+
+    fn draft(&mut self) -> Draft {
+        let draft = Draft {
+            item: Step {
+                id: Uuid::new_v4(),
+                name: "Unfinished".into(),
+                operation: ModelingOperation::Sketch(Sketch::default()),
+                part_number: None,
+                expressions: vec![],
+                suppressed: false,
+                merged: false,
+                joins_touching: true,
+                piece_marks: vec![],
+            },
+            origin: DraftOrigin::New(None),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        };
+        let view = self.project.create_view(&self.reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        view.open_data_by_id::<ModelingModule>(self.data)
+            .unwrap()
+            .apply_session(SessionChange::OpenDraft(draft.clone()), &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        draft
+    }
+}
+
+fn documents(auth: &Authority, channel: Uuid) -> Call {
+    Call::parse("documents", json!({"grant":auth.get(channel).unwrap().id})).unwrap()
+}
+
+fn width(project: &Project) -> String {
+    let view = project.create_view(&modules::registry()).unwrap();
+    let part = view.open_data_by_type::<ModelingModule>().next().unwrap();
+    part.persistent
+        .parameters()
+        .iter()
+        .next()
+        .unwrap()
+        .expression
+        .text
+        .clone()
+}
+
+fn read(project: &mut Project, _: &Tool) -> Result<Value, Error> {
+    let view = project.create_view(&modules::registry()).unwrap();
+    assert!(view
+        .open_data_by_type::<ModelingModule>()
+        .all(|data| data.session_data.draft.is_none()));
+    Ok(
+        json!({"project":project.uuid(), "branch":project.current_branch().uuid(), "width":width(project)}),
+    )
+}
+
+fn change(project: &mut Project, tool: &Tool) -> Result<Value, Error> {
+    let Tool::ChangeParameter {
+        document, value, ..
+    } = tool
+    else {
+        return Err(Error::Invalid);
+    };
+    let reg = modules::registry();
+    let view = project.create_view(&reg).unwrap();
+    let primary = view
+        .open_document(DocumentId::from_uuid(*document))
+        .unwrap()
+        .primary();
+    let part = view.open_data_by_id::<ModelingModule>(primary).unwrap();
+    let mut width = part.persistent.parameters().iter().next().unwrap().clone();
+    width.expression = Expression::new(format!("{value} mm"), Units::default());
+    let mut cb = ChangeBuilder::from(&view);
+    part.apply_persistent(ModelingTransaction::SetParameter(width), &mut cb);
+    project.apply_changes_in(cb, primary, &reg).unwrap();
+    Ok(json!({"new":value}))
+}
+
+#[test]
+fn no_disclosure_before_approval_or_with_a_different_channels_grant() {
+    let mut auth = Authority::default();
+    let mut a = Fixture::new();
+    let mut b = Fixture::new();
+    let pending = Uuid::new_v4();
+    auth.connect(pending, "000A".into());
+    assert_eq!(
+        auth.status(pending).unwrap(),
+        json!({"approved":false,"label":"000A"})
+    );
+    assert!(auth
+        .approve(pending, &a.target(), Role::Main, a.open(), || true)
+        .is_err());
+    let first = a.admit(&mut auth, "000B", Role::View);
+    let second = b.admit(&mut auth, "000C", Role::Main);
+    assert_ne!(
+        auth.status(first).unwrap()["label"],
+        auth.status(second).unwrap()["label"]
+    );
+    let page = a.read(&mut auth, first);
+    assert_eq!(page["result"]["project"], json!(a.project.uuid()));
+    assert_eq!(
+        b.read(&mut auth, second)["result"]["project"],
+        json!(b.project.uuid())
+    );
+    let other = documents(&auth, second);
+    assert!(matches!(
+        a.dispatch(&mut auth, first, other),
+        Err(Error::Denied)
+    ));
+    assert!(matches!(
+        a.dispatch(&mut auth, first, a.edit(&page, 30)),
+        Err(Error::ReadOnly)
+    ));
+    let wrong = documents(&auth, first);
+    assert!(matches!(
+        b.dispatch(&mut auth, first, wrong),
+        Err(Error::Denied)
+    ));
+    assert!(auth.get(first).is_none());
+}
+
+#[test]
+fn two_main_edits_require_a_fresh_read_and_retries_are_idempotent() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let first = f.admit(&mut auth, "A", Role::Main);
+    let second = f.admit(&mut auth, "B", Role::Main);
+    let a = f.read(&mut auth, first);
+    let b = f.read(&mut auth, second);
+    let mut borrowed = a.clone();
+    borrowed["revision"] = b["revision"].clone();
+    assert!(matches!(
+        f.dispatch(&mut auth, first, f.edit(&borrowed, 35)),
+        Err(Error::Stale)
+    ));
+    let edit = f.edit(&a, 35);
+    let other = f.edit(&b, 60);
+    let done = f.work(&mut auth, first, edit.clone()).run(change);
+    let pending = f.work(&mut auth, second, other.clone()).run(change);
+    let response = f.finish(&mut auth, first, done).unwrap();
+    assert_eq!(
+        response,
+        json!({
+            "grant":a["grant"],"branch":BranchId::main().uuid(),
+            "branch_name":auth.status(first).unwrap()["branch_name"],"result":{"new":35.0},
+        })
+    );
+    let reused = Call::parse(
+        "change_parameter",
+        json!({
+            "grant":a["grant"],"revision":a["revision"],"request_id":edit.edit().unwrap().1,
+            "document":f.document.uuid(),"parameter":f.parameter,"value":99,"unit":"mm",
+        }),
+    )
+    .unwrap();
+    assert!(matches!(
+        f.dispatch(&mut auth, first, reused),
+        Err(Error::Reused)
+    ));
+    let len = f.project.log_len();
+    assert_eq!(f.finish(&mut auth, second, pending), Err(Error::Stale));
+    assert!(matches!(
+        f.dispatch(&mut auth, second, other),
+        Err(Error::Stale)
+    ));
+    let Dispatch::Retry(retry) = f.dispatch(&mut auth, first, edit.clone()).unwrap() else {
+        panic!("edit was applied twice")
+    };
+    assert_eq!(retry, response);
+    assert_eq!(f.project.log_len(), len);
+    assert_eq!(width(&f.project), "35 mm");
+    assert!(f.project.defers_arrivals());
+    let fresh = f.read(&mut auth, second);
+    let done = f.work(&mut auth, second, f.edit(&fresh, 60)).run(change);
+    f.finish(&mut auth, second, done).unwrap();
+    assert_eq!(width(&f.project), "60 mm");
+    f.read(&mut auth, first);
+    let Dispatch::Retry(retry) = f.dispatch(&mut auth, first, edit).unwrap() else {
+        panic!("receipt lost after a read and a different writer's edit")
+    };
+    assert_eq!(retry, response);
+    assert_eq!(width(&f.project), "60 mm");
+}
+
+#[test]
+fn own_branches_start_at_the_selected_branch_without_disturbing_host_undo_or_drafts() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let source = BranchId::new();
+    f.project
+        .create_branch(source, "Variation", &f.reg)
+        .unwrap();
+    change(
+        &mut f.project,
+        &Tool::ChangeParameter {
+            document: f.document.uuid(),
+            parameter: f.parameter,
+            value: 26.,
+            unit: "mm".into(),
+        },
+    )
+    .unwrap();
+    let draft = f.draft();
+    let session = f.project.current_session().unwrap();
+    let a = f.admit(&mut auth, "A", Role::Own);
+    let b = f.admit(&mut auth, "B", Role::Own);
+    let one = auth.get(a).unwrap().target.branch;
+    let two = auth.get(b).unwrap().target.branch;
+    assert_ne!(one, two);
+    let page = f.read(&mut auth, a);
+    assert_eq!(page["result"]["width"], "26 mm");
+    assert_eq!(page["result"]["branch"], json!(one.uuid()));
+    let edit = f.edit(&page, 40);
+    let done = f.work(&mut auth, a, edit).run(change);
+    f.finish(&mut auth, a, done).unwrap();
+    assert_eq!(f.read(&mut auth, b)["result"]["width"], "26 mm");
+    assert_eq!(f.read(&mut auth, a)["result"]["width"], "40 mm");
+    assert_eq!(f.project.current_branch(), source);
+    assert_eq!(f.project.current_session(), Some(session));
+    assert_eq!(width(&f.project), "26 mm");
+    let view = f.project.create_view(&f.reg).unwrap();
+    assert_eq!(
+        view.open_data_by_id::<ModelingModule>(f.data)
+            .unwrap()
+            .session_data
+            .draft,
+        Some(draft)
+    );
+    assert!(f.project.can_undo_in(f.data));
+    f.project.undo_in(f.data);
+    assert_eq!(width(&f.project), "20 mm");
+    let saved = f.project.to_bytes(&f.reg).unwrap();
+    let mut loaded = Project::from_bytes(&saved, &f.reg).unwrap();
+    let branches = loaded.branches(&f.reg).unwrap();
+    let first = branches.iter().find(|b| b.id == one).unwrap();
+    let second = branches.iter().find(|b| b.id == two).unwrap();
+    assert_eq!(first.parent, Some(source));
+    assert_ne!(first.author, second.author);
+    assert_eq!(first.author_name.as_deref(), Some("Assistant A"));
+    loaded.switch_branch(one);
+    assert_eq!(width(&loaded), "40 mm");
+    loaded.switch_branch(BranchId::main());
+    assert_eq!(width(&loaded), "20 mm");
+}
+
+#[test]
+fn confirmed_main_never_tracks_the_host_branch_and_cannot_be_retargeted() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let variation = BranchId::new();
+    f.project
+        .create_branch(variation, "Variation", &f.reg)
+        .unwrap();
+    let channel = f.admit(&mut auth, "A", Role::Main);
+    assert_eq!(auth.get(channel).unwrap().target.branch, BranchId::main());
+    assert_eq!(
+        auth.approve(channel, &f.target(), Role::Own, f.open(), || true),
+        Err(Error::Denied)
+    );
+    let page = f.read(&mut auth, channel);
+    let edit = f.edit(&page, 84);
+    let done = f.work(&mut auth, channel, edit).run(change);
+    f.finish(&mut auth, channel, done).unwrap();
+    assert_eq!(f.project.current_branch(), variation);
+    assert_eq!(width(&f.project), "20 mm");
+    f.project.switch_branch(BranchId::main());
+    assert_eq!(width(&f.project), "84 mm");
+    let viewer = f.admit(&mut auth, "B", Role::View);
+    f.project.switch_branch(variation);
+    assert_eq!(f.read(&mut auth, viewer)["result"]["width"], "84 mm");
+}
+
+#[test]
+fn stop_shutdown_disconnect_reapproval_loss_of_access_and_reopen_reject_pending_writes_and_reads() {
+    for case in [
+        "stop",
+        "shutdown",
+        "disconnect",
+        "reapprove",
+        "rights",
+        "reopen",
+        "branch",
+    ] {
+        let mut auth = Authority::default();
+        let mut f = Fixture::new();
+        let channel = f.admit(&mut auth, "A", Role::Own);
+        let page = f.read(&mut auth, channel);
+        let query = documents(&auth, channel);
+        let reading = f.work(&mut auth, channel, query).run(read);
+        let writing = f.work(&mut auth, channel, f.edit(&page, 31)).run(change);
+        match case {
+            "stop" => auth.stop(channel),
+            "shutdown" => auth.clear(),
+            "disconnect" => (),
+            "reapprove" => {
+                auth.stop(channel);
+                auth.connect(channel, "B".into());
+                auth.confirm_main(channel, &f.target(), f.open(), || true)
+                    .unwrap();
+                assert_ne!(page["grant"], json!(auth.get(channel).unwrap().id));
+            }
+            "rights" => f.project.set_access(Access::View),
+            "reopen" => {
+                let bytes = f.project.to_bytes(&f.reg).unwrap();
+                let id = f.project.uuid();
+                f.project = Project::from_bytes(&bytes, &f.reg).unwrap();
+                assert_eq!(id, f.project.uuid());
+                f.cache = cache();
+            }
+            "branch" => {
+                let branch = auth.get(channel).unwrap().target.branch;
+                f.project.delete_branch(branch, &f.reg).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        let length = f.project.log_len();
+        for done in [reading, writing] {
+            let result = auth.finish(channel, &mut f.project, &f.cache, &f.reg, done, || {
+                case != "disconnect"
+            });
+            assert_eq!(result, Err(Error::Denied), "{case}");
+        }
+        assert_eq!(f.project.log_len(), length, "{case}");
+        if case == "rights" {
+            f.project.set_access(Access::Edit);
+            assert!(auth.get(channel).is_none());
+        }
+    }
+}
+
+#[test]
+fn the_socket_must_still_be_live_after_preflight() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let channel = Uuid::new_v4();
+    auth.connect(channel, "A".into());
+    let length = f.project.log_len();
+    let live = std::cell::Cell::new(true);
+    assert_eq!(
+        auth.approve(channel, &f.target(), Role::Own, f.open(), || live
+            .replace(false)),
+        Err(Error::Denied)
+    );
+    assert!(auth.get(channel).is_none());
+    assert_eq!(f.project.log_len(), length);
+    auth.confirm_main(channel, &f.target(), f.open(), || true)
+        .unwrap();
+    let page = f.read(&mut auth, channel);
+    let writing = f.work(&mut auth, channel, f.edit(&page, 31)).run(change);
+    live.set(true);
+    assert_eq!(
+        auth.finish(channel, &mut f.project, &f.cache, &f.reg, writing, || live
+            .replace(false)),
+        Err(Error::Denied)
+    );
+    assert_eq!(f.project.log_len(), length);
+}
+
+#[test]
+fn read_only_previews_discard_edits_and_malformed_worker_proposals_do_not_commit() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let viewer = f.admit(&mut auth, "A", Role::View);
+    let writer = f.admit(&mut auth, "B", Role::Main);
+    let length = f.project.log_len();
+    let preview = Call::parse(
+        "preview_parameter",
+        json!({
+            "grant":auth.get(viewer).unwrap().id, "document":f.document.uuid(),
+            "parameter":f.parameter, "unit":"mm", "value":42,
+        }),
+    )
+    .unwrap();
+    let page = f.read(&mut auth, writer);
+    let edit = f.edit(&page, 42);
+    let done = f
+        .work(&mut auth, viewer, preview)
+        .run(|project, _| change(project, edit.tool()));
+    f.finish(&mut auth, viewer, done).unwrap();
+    let wrong = f
+        .work(&mut auth, writer, edit.clone())
+        .run(|project, tool| {
+            project.set_access(Access::Edit);
+            project
+                .create_branch(BranchId::new(), "Unapproved", &f.reg)
+                .unwrap();
+            change(project, tool)
+        });
+    assert!(f.finish(&mut auth, writer, wrong).is_err());
+    let failed = f.work(&mut auth, writer, edit).run(|project, tool| {
+        change(project, tool)?;
+        Err(Error::Failed)
+    });
+    assert_eq!(f.finish(&mut auth, writer, failed), Err(Error::Failed));
+    assert_eq!(f.project.log_len(), length);
+    assert_eq!(width(&f.project), "20 mm");
+}
+
+#[path = "../src/assistants/design/mod.rs"]
+mod design;
+
+impl Fixture {
+    fn invoke(
+        &mut self,
+        auth: &mut Authority,
+        channel: Uuid,
+        name: &str,
+        mut args: Value,
+    ) -> Result<Value, Error> {
+        args["grant"] = json!(auth.get(channel).unwrap().id);
+        let call = Call::parse(name, args)?;
+        match self.dispatch(auth, channel, call)? {
+            Dispatch::Retry(reply) => Ok(reply),
+            Dispatch::Run(work) => self.finish(
+                auth,
+                channel,
+                work.run(|p, t| design::execute(p, t, &cache())),
+            ),
+        }
+    }
+
+    fn write(
+        &mut self,
+        auth: &mut Authority,
+        channel: Uuid,
+        name: &str,
+        mut args: Value,
+    ) -> Result<Value, Error> {
+        let read = self.invoke(auth, channel, "documents", json!({}))?;
+        args["revision"] = read["revision"].clone();
+        args["request_id"] = json!(Uuid::new_v4());
+        self.invoke(auth, channel, name, args)
+    }
+}
+
+#[test]
+fn the_actual_tools_keep_design_history_and_comments_on_their_granted_branch() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let own = f.admit(&mut auth, "A", Role::Own);
+    let viewer = f.admit(&mut auth, "B", Role::View);
+    let branch = auth.get(own).unwrap().target.branch;
+    let box_call = json!({"name":"Candidate","width_mm":30,"depth_mm":20,"height_mm":10});
+    let created = f
+        .write(&mut auth, own, "create_box", box_call.clone())
+        .unwrap();
+    assert_eq!(created["branch"], json!(branch.uuid()));
+    assert_eq!(created["branch_name"], "Assistant A");
+    assert!(created.get("revision").is_none());
+    let document = &created["result"]["document"];
+    assert!(document.is_string());
+    let scope = json!({"document":document,"section":"parameters"});
+    let params = f.invoke(&mut auth, own, "inspect", scope.clone()).unwrap();
+    let parameter = &params["result"]["items"][0]["parameter"];
+    let mut change = json!({"document":document,"parameter":parameter,"unit":"mm","value":35});
+    let preview = f
+        .invoke(&mut auth, own, "preview_parameter", change.clone())
+        .unwrap();
+    change["revision"] = preview["revision"].clone();
+    change["request_id"] = json!(Uuid::new_v4());
+    let accepted = f
+        .invoke(&mut auth, own, "change_parameter", change)
+        .unwrap();
+    assert_eq!(accepted["result"]["after"], preview["result"]["after"]);
+    let comment = json!({"document":document,"text":"Check the clearance."});
+    let thread = f
+        .write(&mut auth, own, "start_thread", comment.clone())
+        .unwrap();
+    let reply = json!({"document":document,"thread":thread["result"]["thread"],"text":"Checked."});
+    f.write(&mut auth, own, "reply", reply.clone()).unwrap();
+    let comments = f
+        .invoke(
+            &mut auth,
+            own,
+            "inspect",
+            json!({"document":document,"section":"comments"}),
+        )
+        .unwrap();
+    let rows = comments["result"]["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["by_this_assistant"] == true));
+    assert_eq!(
+        f.write(&mut auth, viewer, "create_box", box_call),
+        Err(Error::ReadOnly)
+    );
+    assert_eq!(
+        f.write(&mut auth, viewer, "start_thread", comment),
+        Err(Error::ReadOnly)
+    );
+    assert_eq!(
+        f.write(&mut auth, viewer, "reply", reply),
+        Err(Error::ReadOnly)
+    );
+    assert!(f.invoke(&mut auth, viewer, "inspect", scope).is_err());
+    let image = json!({"document":document,"section":"image"});
+    assert!(f.invoke(&mut auth, viewer, "inspect", image).is_err());
+    for name in ["documents", "branches", "history"] {
+        let rows = f
+            .invoke(&mut auth, viewer, name, json!({}))
+            .unwrap()
+            .to_string();
+        assert!(!rows.contains("Candidate"));
+        assert!(!rows.contains(document.as_str().unwrap()));
+        assert!(!rows.contains(&branch.uuid().to_string()));
+        assert!(!rows.contains("Assistant A"));
+        assert!(!rows.contains("Check the clearance."));
+    }
+    assert_eq!(f.project.current_branch(), BranchId::main());
+    assert_eq!(
+        f.project.create_view(&f.reg).unwrap().documents().count(),
+        1
+    );
+    let mut copy = Project::from_bytes(&f.project.to_bytes(&f.reg).unwrap(), &f.reg).unwrap();
+    copy.switch_branch(branch);
+    let view = copy.create_view(&f.reg).unwrap();
+    let saved = view.documents().find(|d| d.name() == "Candidate").unwrap();
+    assert_eq!(
+        annotations::annotations(&view, saved.id)
+            .unwrap()
+            .threads()
+            .next()
+            .unwrap()
+            .1
+            .comments
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn resolving_a_thread_during_a_reply_never_reopens_it() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let channel = f.admit(&mut auth, "A", Role::Main);
+    let document = f.document.uuid();
+    let thread = f
+        .write(
+            &mut auth,
+            channel,
+            "start_thread",
+            json!({"document":document,"text":"Check the hole."}),
+        )
+        .unwrap();
+    let thread = &thread["result"]["thread"];
+    let page = f.read(&mut auth, channel);
+    let reply = json!({"document":document,"thread":thread,"text":"Confirmed."});
+    let mut request = reply.clone();
+    request["revision"] = page["revision"].clone();
+    request["request_id"] = json!(Uuid::new_v4());
+    request["grant"] = page["grant"].clone();
+    let done = f
+        .work(&mut auth, channel, Call::parse("reply", request).unwrap())
+        .run(|p, t| design::execute(p, t, &cache()));
+    let view = f.project.create_view(&f.reg).unwrap();
+    let id = Uuid::parse_str(thread.as_str().unwrap()).unwrap();
+    let resolve = annotations::annotations(&view, f.document)
+        .unwrap()
+        .thread(id)
+        .unwrap()
+        .resolve();
+    annotations::write_change(&mut f.project, &f.reg, f.document, resolve).unwrap();
+    assert_eq!(f.finish(&mut auth, channel, done), Err(Error::Stale));
+    assert!(f.write(&mut auth, channel, "reply", reply).is_err());
+    let view = f.project.create_view(&f.reg).unwrap();
+    let saved = annotations::annotations(&view, f.document)
+        .unwrap()
+        .thread(id)
+        .unwrap();
+    assert!(saved.is_resolved());
+    assert_eq!(saved.comments.len(), 1);
+}
+
+#[test]
+fn independent_branch_edits_in_flight_do_not_invalidate_each_other() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let first = f.admit(&mut auth, "A", Role::Own);
+    let second = f.admit(&mut auth, "B", Role::Own);
+    let a = f.read(&mut auth, first);
+    let b = f.read(&mut auth, second);
+    let one = f.work(&mut auth, first, f.edit(&a, 33)).run(change);
+    let two = f.work(&mut auth, second, f.edit(&b, 44)).run(change);
+    f.finish(&mut auth, first, one).unwrap();
+    f.finish(&mut auth, second, two).unwrap();
+    assert_eq!(f.read(&mut auth, first)["result"]["width"], "33 mm");
+    assert_eq!(f.read(&mut auth, second)["result"]["width"], "44 mm");
+    assert_eq!(width(&f.project), "20 mm");
+}
+
+#[test]
+fn queued_peer_changes_stay_deferred_and_block_a_worker_commit() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let channel = f.admit(&mut auth, "A", Role::Main);
+    let page = f.read(&mut auth, channel);
+    let edit = f.edit(&page, 31);
+    let done = f.work(&mut auth, channel, edit).run(change);
+    let mut peer = f.project.fork_replica(project::UserId::new());
+    change(&mut peer, f.edit(&page, 51).tool()).unwrap();
+    let len = f.project.log_len();
+    let entries = peer.missing_in(&f.project);
+    f.project.receive(&entries, &f.reg);
+    let waiting = f.project.awaiting_replay();
+    assert!(!waiting.is_empty());
+    assert_eq!(f.finish(&mut auth, channel, done), Err(Error::Busy));
+    assert_eq!(f.project.log_len(), len);
+    assert_eq!(f.project.awaiting_replay(), waiting);
+    assert!(f.project.defers_arrivals());
+    assert_eq!(width(&f.project), "20 mm");
+}
+
+#[test]
+fn confirmation_names_the_original_main_and_rejects_a_rename_during_approval() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let main = BranchId::main();
+    f.project.rename_branch(main, "Production", &f.reg).unwrap();
+    f.project
+        .create_branch(BranchId::new(), "Main", &f.reg)
+        .unwrap();
+    let target = f.target();
+    assert_eq!(target.branch_name, "Main");
+    assert_eq!(target.main_name, "Production");
+    let channel = Uuid::new_v4();
+    auth.connect(channel, "A".into());
+    f.project.rename_branch(main, "Release", &f.reg).unwrap();
+    assert_eq!(
+        auth.confirm_main(channel, &target, f.open(), || true),
+        Err(Error::Denied)
+    );
+    assert!(auth.get(channel).is_none());
+    auth.confirm_main(channel, &f.target(), f.open(), || true)
+        .unwrap();
+    assert_eq!(auth.status(channel).unwrap()["branch_name"], "Release");
+    assert_eq!(auth.get(channel).unwrap().target.branch, main);
+}
+
+#[test]
+fn a_new_grant_on_a_restored_branch_survives_its_historical_deletion_marker() {
+    let mut f = Fixture::new();
+    let branch = BranchId::new();
+    f.project.create_branch(branch, "Review", &f.reg).unwrap();
+    let mut peer = f.project.fork_replica(project::UserId::new());
+    f.project.switch_branch(BranchId::main());
+    f.project.delete_branch(branch, &f.reg).unwrap();
+    let edit = Tool::ChangeParameter {
+        document: f.document.uuid(),
+        parameter: f.parameter,
+        value: 31.,
+        unit: "mm".into(),
+    };
+    change(&mut peer, &edit).unwrap();
+    f.project.defer_arrivals(false);
+    f.project.merge_remote(&peer, &f.reg).unwrap();
+    f.project.defer_arrivals(true);
+    f.project.switch_branch(branch);
+    let mut auth = Authority::default();
+    let channel = f.admit(&mut auth, "A", Role::View);
+    change(
+        &mut f.project,
+        &Tool::ChangeParameter {
+            document: f.document.uuid(),
+            parameter: f.parameter,
+            value: 72.,
+            unit: "mm".into(),
+        },
+    )
+    .unwrap();
+    let view = f.project.create_view(&f.reg).unwrap();
+    assert!(f
+        .project
+        .branch_list_in(&view)
+        .unwrap()
+        .deleted
+        .contains(&branch));
+    auth.retain(|_, grant| {
+        grant
+            .unwrap()
+            .still_open(&f.project, &f.cache, &view, &f.reg)
+    });
+    assert_eq!(f.read(&mut auth, channel)["result"]["width"], "72 mm");
+    f.project.switch_branch(BranchId::main());
+    f.project.delete_branch(branch, &f.reg).unwrap();
+    let view = f.project.create_view(&f.reg).unwrap();
+    auth.retain(|_, grant| {
+        grant
+            .unwrap()
+            .still_open(&f.project, &f.cache, &view, &f.reg)
+    });
+    assert!(auth.get(channel).is_none());
+}
+
+#[test]
+fn disabling_drops_replies_but_retains_all_four_kernel_slots_until_the_jobs_end() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let mut release = Vec::new();
+    for label in ["A", "B", "C", "D"] {
+        let channel = f.admit(&mut auth, label, Role::Main);
+        let page = f.read(&mut auth, channel);
+        let request = f.edit(&page, 42);
+        let (send, wait) = std::sync::mpsc::channel::<()>();
+        release.push(send);
+        let worker = f
+            .work(&mut auth, channel, request)
+            .spawn(cache(), move |project, tool, _| {
+                let _ = wait.recv();
+                change(project, tool)
+            })
+            .unwrap();
+        auth.workers.push((channel, worker));
+    }
+    auth.clear();
+    assert!(auth.workers.is_empty());
+    let channel = f.admit(&mut auth, "E", Role::View);
+    let request = documents(&auth, channel);
+    assert!(matches!(
+        f.dispatch(&mut auth, channel, request),
+        Err(Error::Busy)
+    ));
+    drop(release);
+    workspace_kit::background::finish();
+    assert_eq!(f.read(&mut auth, channel)["result"]["width"], "20 mm");
+}
+
+#[derive(Default, Debug)]
+struct Walks(std::sync::Mutex<Vec<model_cache::PartStep>>);
+
+impl model_cache::Notes for Walks {
+    fn building(&self, steps: &[(model_cache::PartStep, std::time::Instant)]) {
+        self.0
+            .lock()
+            .unwrap()
+            .extend(steps.iter().map(|(step, _)| *step));
+    }
+
+    fn build_again(&self, _: DataId, _: Uuid) {
+        panic!("only the host may retry a step after a crash")
+    }
+}
+
+fn noted_box(
+    f: &mut Fixture,
+    auth: &mut Authority,
+    writer: Uuid,
+    reader: Uuid,
+) -> (model_cache::PartStep, Value, Call) {
+    let page = f.read(auth, writer);
+    let call = Call::parse(
+        "create_box",
+        json!({
+            "name":"Bracket2","width_mm":24,"height_mm":12,"depth_mm":10,
+            "grant":page["grant"],"revision":page["revision"],"request_id":Uuid::new_v4(),
+        }),
+    )
+    .unwrap();
+    let notes = Arc::new(Walks::default());
+    let cache = ModelCache::in_background(
+        modules::kinds(),
+        Arc::new(workspace_kit::background::Threads),
+    )
+    .with_notes(notes.clone(), []);
+    let created = f
+        .work(auth, writer, call)
+        .spawn(Arc::new(cache), design::execute)
+        .unwrap();
+    let created = f.finish(auth, writer, created.recv().unwrap()).unwrap();
+    let skipped = *notes.0.lock().unwrap().last().unwrap();
+    let inspect = Call::parse(
+        "inspect",
+        json!({
+            "grant":auth.get(reader).unwrap().id,
+            "document":created["result"]["document"],"section":"issues",
+        }),
+    )
+    .unwrap();
+    (skipped, created["result"]["document"].clone(), inspect)
+}
+
+#[test]
+fn a_viewer_can_inspect_issues_but_cannot_retry_a_step_skipped_after_a_crash() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "A", Role::Main);
+    let reader = f.admit(&mut auth, "B", Role::View);
+    let (skipped, _, inspect) = noted_box(&mut f, &mut auth, writer, reader);
+    let fresh = Arc::new(Walks::default());
+    let cache = ModelCache::in_background(
+        modules::kinds(),
+        Arc::new(workspace_kit::background::Threads),
+    )
+    .with_notes(fresh.clone(), [skipped]);
+    let result = f
+        .work(&mut auth, reader, inspect)
+        .spawn(Arc::new(cache), design::execute)
+        .unwrap();
+    let report = f.finish(&mut auth, reader, result.recv().unwrap()).unwrap();
+    assert_eq!(
+        report["result"]["items"][0]["step"],
+        json!(skipped.step.step)
+    );
+    assert!(!fresh.0.lock().unwrap().contains(&skipped));
+    workspace_kit::background::finish();
+}
+
+// Hold a model request at a known step without relying on the kernel's timing.
+#[derive(Debug)]
+struct Waiting;
+
+impl model_cache::Remote for Waiting {
+    fn send(&self, _: u64, _: Vec<u8>) {}
+    fn draw(&self, _: u64, _: Vec<u8>) {}
+    fn forget(&self, _: u64) {}
+    fn read(&self, _: u64, _: &[u8], _: bool) {}
+    fn drop_read(&self, _: u64) {}
+    fn compare(&self, _: u64, _: Vec<u8>) {}
+    fn restart(&self) {}
+    fn first_away(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_stop_while_the_assistant_is_working_blocks_disclosure_and_commit() {
+    let mut f = Fixture::new();
+    f.cache = Arc::new(ModelCache::remote(modules::kinds(), Arc::new(Waiting)));
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "A", Role::Main);
+    let reader = f.admit(&mut auth, "B", Role::View);
+    let (stopped, doc, inspect) = noted_box(&mut f, &mut auth, writer, reader);
+    let host = Arc::new(f.project.create_view(&f.reg).unwrap());
+    let _ = f.cache.shown_ready(&host, stopped.part);
+    f.cache
+        .walking(f.cache.served_request().unwrap(), Some(stopped));
+    let params = f
+        .invoke(
+            &mut auth,
+            writer,
+            "inspect",
+            json!({"document":doc,"section":"parameters"}),
+        )
+        .unwrap();
+    let edit = Call::parse("change_parameter",json!({
+        "grant":params["grant"],"revision":params["revision"],"request_id":Uuid::new_v4(),
+        "document":doc,"parameter":params["result"]["items"][0]["parameter"],"unit":"mm","value":35,
+    })).unwrap();
+    let report = f
+        .work(&mut auth, reader, inspect.clone())
+        .spawn(cache(), design::execute)
+        .unwrap();
+    let update = f
+        .work(&mut auth, writer, edit)
+        .spawn(cache(), design::execute)
+        .unwrap();
+    let len = f.project.log_len();
+    f.cache.stop(stopped.part);
+    assert_eq!(
+        f.cache.halt_snapshot()[&stopped],
+        model_cache::Halt::Stopped
+    );
+    for (channel, pending) in [(reader, report), (writer, update)] {
+        assert_eq!(
+            f.finish(&mut auth, channel, pending.recv().unwrap()),
+            Err(Error::Stale)
+        );
+    }
+    assert_eq!(f.project.log_len(), len);
+    let next = f
+        .work(&mut auth, reader, inspect)
+        .spawn(cache(), design::execute)
+        .unwrap();
+    let report = f.finish(&mut auth, reader, next.recv().unwrap()).unwrap();
+    assert_eq!(
+        report["result"]["items"][0]["step"],
+        json!(stopped.step.step)
+    );
+    workspace_kit::background::finish();
+}
+
+#[test]
+fn stopping_a_build_expires_a_completed_preview_before_the_next_write() {
+    let mut f = Fixture::new();
+    f.cache = Arc::new(ModelCache::remote(modules::kinds(), Arc::new(Waiting)));
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "A", Role::Main);
+    let (step, doc, _) = noted_box(&mut f, &mut auth, writer, writer);
+    let view = Arc::new(f.project.create_view(&f.reg).unwrap());
+    let _ = f.cache.shown_ready(&view, step.part);
+    f.cache
+        .walking(f.cache.served_request().unwrap(), Some(step));
+    let params = f
+        .invoke(
+            &mut auth,
+            writer,
+            "inspect",
+            json!({
+                "document":doc, "section":"parameters"
+            }),
+        )
+        .unwrap();
+    let mut args = json!({
+        "document":doc, "parameter":params["result"]["items"][0]["parameter"], "unit":"mm", "value":35
+    });
+    let preview = f
+        .invoke(&mut auth, writer, "preview_parameter", args.clone())
+        .unwrap();
+    args["revision"] = preview["revision"].clone();
+    args["request_id"] = json!(Uuid::new_v4());
+
+    let len = f.project.log_len();
+    f.cache.stop(step.part);
+    assert_eq!(
+        f.invoke(&mut auth, writer, "change_parameter", args),
+        Err(Error::Stale)
+    );
+    assert_ne!(f.read(&mut auth, writer)["revision"], preview["revision"]);
+    assert_eq!(f.project.log_len(), len);
+    workspace_kit::background::finish();
+}
+
+#[test]
+fn building_again_expires_a_completed_read_even_when_the_log_is_unchanged() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let seed = f.admit(&mut auth, "A", Role::Main);
+    let (step, _, _) = noted_box(&mut f, &mut auth, seed, seed);
+    auth.clear();
+    let mut restored = ModelCache::new(modules::kinds());
+    restored.inherit_halts(&std::collections::HashMap::from([(
+        step,
+        model_cache::Halt::Closed,
+    )]));
+    f.cache = Arc::new(restored);
+    let writer = f.admit(&mut auth, "B", Role::Main);
+    let read = f.read(&mut auth, writer);
+    let len = f.project.log_len();
+    f.cache.build_again(&std::collections::BTreeSet::from([(
+        step.part,
+        step.step.step,
+    )]));
+    assert!(matches!(
+        f.dispatch(&mut auth, writer, f.edit(&read, 34)),
+        Err(Error::Stale)
+    ));
+    let fresh = f.read(&mut auth, writer);
+    assert_ne!(read["revision"], fresh["revision"]);
+    assert!(matches!(
+        f.dispatch(&mut auth, writer, f.edit(&fresh, 34)),
+        Ok(Dispatch::Run(_))
+    ));
+    assert_eq!(f.project.log_len(), len);
+    workspace_kit::background::finish();
+}
+
+#[test]
+fn the_host_hint_tracks_documents_on_the_selected_branch_only() {
+    let mut f = Fixture::new();
+    assert!(f.target().has_documents);
+    f.project = Project::new();
+    let mut auth = Authority::default();
+    assert!(!f.target().has_documents);
+    let writer = f.admit(&mut auth, "A", Role::Own);
+    f.write(
+        &mut auth,
+        writer,
+        "create_box",
+        json!({
+            "name":"New","width_mm":24,"height_mm":12,"depth_mm":10,
+        }),
+    )
+    .unwrap();
+    assert!(!f.target().has_documents);
+    f.project
+        .switch_branch(auth.get(writer).unwrap().target.branch);
+    assert!(f.target().has_documents);
+}

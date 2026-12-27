@@ -1,0 +1,514 @@
+//! Window-owned, in-memory grants. Neither a reported name, a project path,
+//! nor a tab selection can identify a channel or confer access.
+#[path = "authority/changes.rs"]
+mod changes;
+
+use desktop_mcp::policy::{text, Call, Error, Role, Tool};
+use model_cache::{Halt, ModelCache, PartStep};
+use project::{Access, BranchId, LogEntry, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
+use serde_json::{json, Value};
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Weak};
+use uuid::Uuid;
+
+const MAX_WORKERS: usize = 4;
+
+/// The cache moves with the open project when switching tabs. A weak handle
+/// prevents address reuse without keeping a closed project alive.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub path: PathBuf,
+    pub name: String,
+    pub project: Uuid,
+    pub branch: BranchId,
+    pub branch_name: String,
+    pub main_name: String,
+    pub has_documents: bool,
+    instance: Weak<ModelCache>,
+    owner: UserId,
+}
+
+impl Target {
+    pub fn new(
+        path: PathBuf,
+        name: String,
+        project: &Project,
+        cache: &Arc<ModelCache>,
+        view: &project::ProjectView,
+    ) -> Option<Self> {
+        let branches = project.branch_list_in(view).unwrap_or_default();
+        Some(Self {
+            path,
+            name,
+            project: project.uuid(),
+            branch: project.current_branch(),
+            branch_name: branches.name(project.current_branch())?.to_owned(),
+            main_name: branches.name(BranchId::main())?.to_owned(),
+            has_documents: view.documents().next().is_some(),
+            instance: Arc::downgrade(cache),
+            owner: project.user(),
+        })
+    }
+
+    pub fn matches(&self, project: &Project, cache: &Arc<ModelCache>) -> bool {
+        self.instance.ptr_eq(&Arc::downgrade(cache))
+            && project.uuid() == self.project
+            && project.user() == self.owner
+            && project.access() == Access::Edit
+            && project.write_refusal_on(self.branch).is_none()
+    }
+
+    fn branch_name(&self, project: &Project, reg: &ModuleRegistry) -> Result<String, Error> {
+        project
+            .branches(reg)
+            .map_err(|_| Error::Failed)?
+            .into_iter()
+            .find(|b| b.id == self.branch)
+            .map(|b| b.name)
+            .ok_or(Error::Denied)
+    }
+}
+
+pub struct Open<'a> {
+    pub project: &'a mut Project,
+    pub cache: &'a Arc<ModelCache>,
+    pub reg: &'a ModuleRegistry,
+}
+
+pub struct Grant {
+    pub id: Uuid,
+    pub target: Target,
+    pub role: Role,
+    author: UserId,
+    checked: usize,
+    observed: usize,
+    // Two assistants can edit independent branches of the same project.
+    // Remember the log length at the last change to this branch. Other
+    // branches, user state and session-only entries do not expire reads.
+    version: usize,
+    applied: BTreeSet<LogKey>,
+    halts: HashMap<PartStep, Halt>,
+    read: Option<Uuid>,
+    // Replaying the latest response is sufficient. Earlier identical writes
+    // necessarily carry an expired revision, so cannot be applied twice.
+    last: Option<(Call, Value)>,
+}
+
+impl Grant {
+    /// This runs on every window update. No disk or socket I/O, and only
+    /// check for branch deletion if new entries reached this project.
+    pub fn still_open(
+        &mut self,
+        host: &Project,
+        cache: &Arc<ModelCache>,
+        view: &project::ProjectView,
+        reg: &ModuleRegistry,
+    ) -> bool {
+        if host.log_len() < self.observed || !self.target.matches(host, cache) {
+            return false;
+        }
+        let since = std::mem::replace(&mut self.observed, host.log_len());
+        if !host.changes_since(since) {
+            return true;
+        }
+        let list = host.branch_list_in(view).unwrap_or_default();
+        let branch = self.target.branch;
+        // An edit concurrent with deletion keeps a branch on the list.
+        // Consult the history only for branches with a deletion marker.
+        if list.deleted.contains(&branch) {
+            self.target.branch_name(host, reg).is_ok()
+        } else {
+            list.name(branch).is_some()
+        }
+    }
+}
+
+pub struct Connection {
+    pub id: Uuid,
+    pub label: String,
+    pub client: Option<String>,
+    grant: Option<Grant>,
+}
+
+#[derive(Default)]
+pub struct Authority {
+    // Keep the cards in arrival order so an incoming connection cannot
+    // displace the approval or Stop button under the pointer.
+    connections: Vec<Connection>,
+    pub workers: Vec<(Uuid, Receiver<Completion>)>,
+    // One strong reference per dispatched job. Only this window issues
+    // them. Jobs retain their place across Stop and disable until they exit.
+    slots: Arc<()>,
+}
+
+impl Authority {
+    pub fn connections(&self) -> impl Iterator<Item = &Connection> {
+        self.connections.iter()
+    }
+
+    pub fn connect(&mut self, channel: Uuid, label: String) {
+        if self.connection(channel).is_some() {
+            return;
+        }
+        self.connections.push(Connection {
+            id: channel,
+            label,
+            client: None,
+            grant: None,
+        });
+    }
+
+    fn connection(&self, channel: Uuid) -> Option<&Connection> {
+        self.connections.iter().find(|c| c.id == channel)
+    }
+
+    fn connection_mut(&mut self, channel: Uuid) -> Option<&mut Connection> {
+        self.connections.iter_mut().find(|c| c.id == channel)
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(Uuid, Option<&mut Grant>) -> bool) {
+        self.connections
+            .retain_mut(|c| keep(c.id, c.grant.as_mut()));
+    }
+
+    pub fn report(&mut self, channel: Uuid, client: Option<String>) {
+        if let Some(connection) = self.connection_mut(channel) {
+            // The first presented name is all the host was shown when approving.
+            if connection.client.is_none() && connection.grant.is_none() {
+                connection.client = client;
+            }
+        }
+    }
+
+    pub fn stop(&mut self, channel: Uuid) {
+        self.connections.retain(|c| c.id != channel);
+    }
+
+    pub fn clear(&mut self) {
+        self.connections.clear();
+        // Drop the reply channels. Counted kernel jobs keep their slots,
+        // but cannot deliver old results after re-enabling the listener.
+        self.workers.clear();
+    }
+
+    pub fn get(&self, channel: Uuid) -> Option<&Grant> {
+        self.connection(channel)?.grant.as_ref()
+    }
+
+    pub fn status(&self, channel: Uuid) -> Result<Value, Error> {
+        let connection = self.connection(channel).ok_or(Error::Denied)?;
+        let Some(grant) = &connection.grant else {
+            return Ok(json!({"label":connection.label, "approved":false}));
+        };
+        let target = &grant.target;
+        Ok(json!({
+            "label":connection.label, "approved":true, "grant":grant.id, "role":grant.role,
+            "project":target.project, "project_name":text(&target.name),
+            "branch":target.branch.uuid(), "branch_name":text(&target.branch_name),
+        }))
+    }
+
+    pub fn approve(
+        &mut self,
+        channel: Uuid,
+        target: &Target,
+        role: Role,
+        open: Open<'_>,
+        live: impl Fn() -> bool,
+    ) -> Result<(), Error> {
+        if role == Role::Main {
+            return Err(Error::Denied);
+        }
+        self.issue(channel, target.clone(), role, open, live)
+    }
+
+    pub fn confirm_main(
+        &mut self,
+        channel: Uuid,
+        target: &Target,
+        open: Open<'_>,
+        live: impl Fn() -> bool,
+    ) -> Result<(), Error> {
+        let mut main = target.clone();
+        main.branch = BranchId::main();
+        main.branch_name.clone_from(&target.main_name);
+        self.issue(channel, main, Role::Main, open, live)
+    }
+
+    fn issue(
+        &mut self,
+        channel: Uuid,
+        mut target: Target,
+        role: Role,
+        open: Open<'_>,
+        live: impl Fn() -> bool,
+    ) -> Result<(), Error> {
+        let connection = self.connection_mut(channel).ok_or(Error::Denied)?;
+        let Open {
+            project: host,
+            cache,
+            reg,
+        } = open;
+        if !live() || connection.grant.is_some() || !target.matches(host, cache) {
+            return Err(Error::Denied);
+        }
+        if target.branch_name != target.branch_name(host, reg)? {
+            return Err(Error::Denied);
+        }
+        let author = UserId::new();
+        if role == Role::Own {
+            let mut replica = replica(host, author, &connection.label, target.branch);
+            target.branch = BranchId::new();
+            let base = author_name(&connection.label);
+            let mut name = base.clone();
+            let mut number = 2;
+            let branches = host.branches(reg).map_err(|_| Error::Failed)?;
+            while branches.iter().any(|b| b.name.eq_ignore_ascii_case(&name)) {
+                name = format!("{base} {number}");
+                number += 1;
+            }
+            replica
+                .create_branch(target.branch, &name, reg)
+                .map_err(|_| Error::Failed)?;
+            changes::receive(host, &replica.log()[host.log_len()..], reg, live)?;
+            target.branch_name = name;
+        }
+        connection.grant = Some(Grant {
+            id: Uuid::new_v4(),
+            applied: host.applied_changes(reg, target.branch),
+            halts: cache.halt_snapshot(),
+            target,
+            role,
+            author,
+            checked: host.log_len(),
+            observed: host.log_len(),
+            version: host.log_len(),
+            read: None,
+            last: None,
+        });
+        Ok(())
+    }
+
+    /// Check the live target before disclosure as well as before dispatch
+    /// and commit. Once lost, a grant does not come back with its branch.
+    pub fn check(
+        &mut self,
+        channel: Uuid,
+        host: &Project,
+        cache: &Arc<ModelCache>,
+        reg: &ModuleRegistry,
+    ) -> Result<(), Error> {
+        let connection = self.connection_mut(channel).ok_or(Error::Denied)?;
+        let grant = connection.grant.as_mut().ok_or(Error::Denied)?;
+        if host.log_len() >= grant.checked && grant.target.matches(host, cache) {
+            // Stop and Build Again change what the project can build without
+            // appending to the log, even between a preview and its edit.
+            let halts = cache.halt_snapshot();
+            if grant.halts != halts {
+                grant.halts = halts;
+                grant.read = None;
+            }
+            if !host.changes_since(grant.checked) {
+                grant.checked = host.log_len();
+                return Ok(());
+            }
+            if let Ok(name) = grant.target.branch_name(host, reg) {
+                let applied = host.applied_changes(reg, grant.target.branch);
+                if applied != grant.applied || name != grant.target.branch_name {
+                    grant.applied = applied;
+                    grant.version = host.log_len();
+                    grant.read = None;
+                    grant.target.branch_name = name;
+                }
+                grant.checked = host.log_len();
+                return Ok(());
+            }
+        }
+        connection.grant = None;
+        Err(Error::Denied)
+    }
+
+    pub fn begin(
+        &mut self,
+        channel: Uuid,
+        host: &Project,
+        cache: &Arc<ModelCache>,
+        reg: &ModuleRegistry,
+        call: Call,
+    ) -> Result<Dispatch, Error> {
+        self.check(channel, host, cache, reg)?;
+        let connection = self.connection(channel).ok_or(Error::Denied)?;
+        let grant = connection
+            .grant
+            .as_ref()
+            .filter(|g| g.id == call.grant())
+            .ok_or(Error::Denied)?;
+        if let Some((revision, request)) = call.edit() {
+            if grant.role == Role::View {
+                return Err(Error::ReadOnly);
+            }
+            if let Some((previous, result)) = grant
+                .last
+                .as_ref()
+                .filter(|(previous, _)| previous.edit().is_some_and(|(_, id)| id == request))
+            {
+                return if previous == &call {
+                    Ok(Dispatch::Retry(result.clone()))
+                } else {
+                    Err(Error::Reused)
+                };
+            }
+            if grant.read != Some(revision) {
+                return Err(Error::Stale);
+            }
+        }
+        if Arc::strong_count(&self.slots) > MAX_WORKERS {
+            return Err(Error::Busy);
+        }
+        let branch = grant.target.branch;
+        let mut project = replica(host, grant.author, &connection.label, branch);
+        // Even a Main grant is limited to one branch. Previews may make
+        // changes on this disposable copy. Only a write can return entries.
+        project.set_access(Access::OwnBranch(branch));
+        Ok(Dispatch::Run(Box::new(Work {
+            _slot: Arc::clone(&self.slots),
+            channel,
+            call,
+            version: grant.version,
+            halts: grant.halts.clone(),
+            project,
+        })))
+    }
+
+    pub fn finish(
+        &mut self,
+        channel: Uuid,
+        host: &mut Project,
+        cache: &Arc<ModelCache>,
+        reg: &ModuleRegistry,
+        done: Completion,
+        live: impl Fn() -> bool,
+    ) -> Result<Value, Error> {
+        if channel != done.channel || !live() {
+            return Err(Error::Denied);
+        }
+        self.check(channel, host, cache, reg)?;
+        let grant = self
+            .connection_mut(channel)
+            .and_then(|c| c.grant.as_mut())
+            .filter(|g| g.id == done.call.grant())
+            .ok_or(Error::Denied)?;
+        if grant.version != done.version || grant.halts != done.halts {
+            return Err(Error::Stale);
+        }
+        let (result, entries) = done.result?;
+        if let Some((read, _)) = done.call.edit() {
+            if grant.role == Role::View || grant.read != Some(read) {
+                return Err(Error::Stale);
+            }
+            changes::receive(host, &entries, reg, live)?;
+            grant.version = host.log_len();
+            grant.read = None;
+            let response = json!({
+                "grant":grant.id, "branch":grant.target.branch.uuid(),
+                "branch_name":text(&grant.target.branch_name), "result":result,
+            });
+            grant.last = Some((done.call, response.clone()));
+            Ok(response)
+        } else {
+            let revision = grant.read.get_or_insert_with(Uuid::new_v4);
+            Ok(json!({"grant":grant.id,"revision":revision,"result":result}))
+        }
+    }
+}
+
+fn author_name(label: &str) -> String {
+    format!("{} {label}", texts::untranslated("Assistant"))
+}
+
+fn replica(host: &Project, author: UserId, label: &str, branch: BranchId) -> Project {
+    let mut project = host.fork_replica(author);
+    project.set_user(author, Some(author_name(label)));
+    project.switch_branch(branch);
+    project
+}
+
+pub enum Dispatch {
+    Retry(Value),
+    Run(Box<Work>),
+}
+
+pub struct Work {
+    _slot: Arc<()>,
+    channel: Uuid,
+    call: Call,
+    version: usize,
+    halts: HashMap<PartStep, Halt>,
+    project: Project,
+}
+
+pub struct Completion {
+    channel: Uuid,
+    call: Call,
+    version: usize,
+    halts: HashMap<PartStep, Halt>,
+    result: Result<(Value, Vec<LogEntry>), Error>,
+}
+
+impl Work {
+    /// Count all tools as kernel work. This protects kernel teardown even
+    /// if the listener has stopped and no longer expects a completion.
+    pub fn spawn(
+        self,
+        mut cache: Arc<ModelCache>,
+        execute: impl FnOnce(&mut Project, &Tool, &ModelCache) -> Result<Value, Error> + Send + 'static,
+    ) -> Result<Receiver<Completion>, Error> {
+        Arc::get_mut(&mut cache)
+            .ok_or(Error::Failed)?
+            .inherit_halts(&self.halts);
+        let (send, receive) = channel();
+        workspace_kit::background::spawn_kernel_work(move || {
+            let _ = send.send(self.run(move |project, tool| execute(project, tool, &cache)));
+        });
+        Ok(receive)
+    }
+
+    pub fn run(
+        mut self,
+        execute: impl FnOnce(&mut Project, &Tool) -> Result<Value, Error>,
+    ) -> Completion {
+        let tool = self.call.tool();
+        let project = &mut self.project;
+        let start = project.log_len();
+        let author = project.user();
+        let branch = project.current_branch();
+        let before = tool
+            .writes()
+            .then(|| project.create_view(&modules::registry()));
+        let result = execute(project, tool).and_then(|value| {
+            let entries = if let Some(view) = before {
+                let delta = project.log().get(start..).ok_or(Error::Failed)?;
+                changes::validate(
+                    delta,
+                    author,
+                    branch,
+                    tool,
+                    &view.map_err(|_| Error::Failed)?,
+                )?;
+                delta.to_vec()
+            } else {
+                Vec::new()
+            };
+            Ok((value, entries))
+        });
+        Completion {
+            channel: self.channel,
+            call: self.call,
+            version: self.version,
+            halts: self.halts,
+            result,
+        }
+    }
+}

@@ -1,0 +1,185 @@
+//! Check the small delta of a typed tool. No client can submit a log or
+//! choose an author, branch, transaction, attachment or merge target.
+
+use annotations::{AnnotationsChange, AnnotationsModule};
+use desktop_mcp::policy::{Error, Tool};
+use modeling_module::{
+    operation::{sketch::SketchChange, ModelingChange, ModelingOperation},
+    persistent_data::ModelingTransaction,
+    ModelingModule,
+};
+use project::{
+    BranchId, Change, DocumentId, LogEntry, LogPayload, ModuleId, ModuleRegistry, Project,
+    ProjectView, UserId,
+};
+
+pub(super) fn validate(
+    entries: &[LogEntry],
+    author: UserId,
+    branch: BranchId,
+    tool: &Tool,
+    before: &ProjectView,
+) -> Result<(), Error> {
+    let Some((start, edits)) = entries.split_first() else {
+        return Err(Error::Failed);
+    };
+    if !matches!(start.payload(), LogPayload::NewSession { user, branch: on, .. } if *user == author && *on == branch)
+    {
+        return Err(Error::Denied);
+    }
+    let mut changes = Vec::new();
+    for edit in edits {
+        let LogPayload::Changes(batch) = edit.payload() else {
+            return Err(Error::Denied);
+        };
+        if edit.key().session != start.key().session
+            || batch.is_empty()
+            || edit.scope() == Some(project::FORKS_SCOPE)
+        {
+            return Err(Error::Denied);
+        }
+        changes.extend(batch);
+    }
+    let allowed = match tool {
+        Tool::ChangeParameter {
+            document,
+            parameter,
+            ..
+        } => {
+            let [change @ Change::Transaction { id, .. }, settling @ ..] = changes.as_slice()
+            else {
+                return Err(Error::Denied);
+            };
+            let doc = before
+                .open_document(DocumentId::from_uuid(*document))
+                .ok_or(Error::Denied)?;
+            doc.primary() == *id &&
+                matches!(change.transaction::<ModelingModule>(), Some((_, ModelingTransaction::SetParameter(p))) if p.id == *parameter)
+                && settling.iter().all(|change| matches!(change, Change::Transaction { .. }) &&
+                    matches!(change.transaction::<ModelingModule>(), Some((on, edit)) if on == *id && settles(edit)))
+        }
+        Tool::StartThread {
+            document,
+            text,
+            placement,
+        } => {
+            let document = DocumentId::from_uuid(*document);
+            let doc = before.open_document(document).ok_or(Error::Denied)?;
+            let annotation = match changes.as_slice() {
+                [Change::EnsureData {
+                    id,
+                    module,
+                    owner: Some(owner),
+                    purpose,
+                }, change]
+                    if *module == project::fixed::ANNOTATIONS_MODULE
+                        && *owner == document
+                        && purpose == project::fixed::ANNOTATIONS =>
+                {
+                    (*id, *change)
+                }
+                [change] => (
+                    annotations::annotations_id(before, document).ok_or(Error::Denied)?,
+                    *change,
+                ),
+                _ => return Err(Error::Denied),
+            };
+            let target =
+                placement.map_or(annotations::Target::Whole, annotations::Target::Placement);
+            matches!(annotation.1, Change::Transaction { .. })
+                && matches!(annotation.1.transaction::<AnnotationsModule>(), Some((data, AnnotationsChange::AddThread { pin, comment, .. }))
+                    if data == annotation.0 && pin.data == doc.primary() && pin.on == target && comment.by == author && comment.text == *text)
+        }
+        Tool::Reply {
+            document,
+            thread,
+            text,
+        } => {
+            let [change @ Change::Transaction { .. }] = changes.as_slice() else {
+                return Err(Error::Denied);
+            };
+            let document = DocumentId::from_uuid(*document);
+            let open = annotations::annotations(before, document)
+                .and_then(|a| a.thread(*thread))
+                .is_some_and(|t| t.is_shown() && !t.is_resolved());
+            open && matches!(change.transaction::<AnnotationsModule>(), Some((id, AnnotationsChange::Answer { thread: to, comment }))
+                if Some(id) == annotations::annotations_id(before, document) && to == thread && comment.by == author && comment.text == *text)
+        }
+        Tool::CreateBox { name, .. } => new_part(&changes, name, before),
+        _ => false,
+    };
+    allowed.then_some(()).ok_or(Error::Denied)
+}
+
+const fn settles(edit: &ModelingTransaction) -> bool {
+    matches!(
+        edit,
+        ModelingTransaction::Edit {
+            change: ModelingChange::Sketch(SketchChange::SettleCopies),
+            ..
+        }
+    )
+}
+
+fn new_part(changes: &[&Change], name: &str, before: &ProjectView) -> bool {
+    let [Change::CreateDocument { id, path, primary }, Change::CreateData {
+        id: data,
+        module,
+        owner: Some(owner),
+    }, rest @ ..] = changes
+    else {
+        return false;
+    };
+    id == owner
+        && primary == data
+        && path.as_str().strip_prefix('/') == Some(name)
+        && *module == ModuleId::from_module::<ModelingModule>()
+        && before.open_document(*id).is_none()
+        && before.module_of(*data).is_none()
+        && !rest.is_empty()
+        && rest.iter().all(|change| {
+            if !matches!(change, Change::Transaction { .. }) {
+                return false;
+            }
+            let Some((on, edit)) = change.transaction::<ModelingModule>() else {
+                return false;
+            };
+            on == *data
+                && match edit {
+                    ModelingTransaction::SetParameter(_)
+                    | ModelingTransaction::SetExpression { .. } => true,
+                    ModelingTransaction::Create(step) => matches!(
+                        step.operation,
+                        ModelingOperation::Sketch(_) | ModelingOperation::Extrude(_)
+                    ),
+                    _ => settles(edit),
+                }
+        })
+}
+
+/// Check the entire delivery on a disposable replica before touching the
+/// host. Unlike `merge_remote`, `receive` keeps the host's undo sessions. Never
+/// expose a peer's deferred arrivals in the middle of a local commit.
+pub(super) fn receive(
+    host: &mut Project,
+    entries: &[LogEntry],
+    reg: &ModuleRegistry,
+    live: impl FnOnce() -> bool,
+) -> Result<(), Error> {
+    if host.waiting().next().is_some() {
+        return Err(Error::Busy);
+    }
+    let mut trial = host.fork_replica(host.user());
+    if trial.receive(entries, reg).exposed != entries.len() {
+        return Err(Error::Failed);
+    }
+    let deferred = host.defers_arrivals();
+    if !live() {
+        return Err(Error::Denied);
+    }
+    host.defer_arrivals(false);
+    let received = host.receive(entries, reg);
+    host.defer_arrivals(deferred);
+    debug_assert_eq!(received.exposed, entries.len());
+    Ok(())
+}
