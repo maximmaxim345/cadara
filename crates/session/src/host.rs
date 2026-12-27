@@ -600,7 +600,15 @@ impl HostSession {
     fn attach(&mut self, local: &Local) -> Result<(), ReadStateError> {
         if self.peer.is_none() {
             let bytes = lock(&self.kept).admission.clone();
-            let admission = Admission::from_bytes(&bytes, local.project, local.reg)?;
+            // Like the outer file, this record holds secrets which a JSON error can repeat.
+            let admission = Admission::from_bytes(&bytes, local.project, local.reg).map_err(
+                |error| match error {
+                    project::ReadBesideError::Body(project::FromBytesError::Json(_)) => {
+                        ReadStateError::Damaged
+                    }
+                    other => other.into(),
+                },
+            )?;
             let mut peer = Peer::new(local.reg);
             peer.host(admission);
             self.peer = Some(peer);
