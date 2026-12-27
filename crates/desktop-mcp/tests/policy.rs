@@ -1,0 +1,189 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+use desktop_mcp::policy::{client_name, text, Call, Error, Tool};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+fn writing(mut args: Value) -> Value {
+    args["grant"] = json!(Uuid::new_v4());
+    args["revision"] = json!(Uuid::new_v4());
+    args["request_id"] = json!(Uuid::new_v4());
+    args
+}
+
+#[test]
+fn the_window_accepts_only_the_listed_fields_of_the_named_operation() {
+    let grant = Uuid::new_v4();
+    let args = json!({"grant":grant});
+    let call = Call::parse("documents", args.clone()).unwrap();
+    assert_eq!(call.grant(), grant);
+    assert_eq!(call.tool(), &Tool::Documents { offset: 0 });
+    assert_eq!(call.edit(), None);
+    for name in [
+        "status",
+        "merge",
+        "export",
+        "open_project",
+        "create_branch",
+        "transaction",
+        "",
+    ] {
+        assert_eq!(Call::parse(name, args.clone()), Err(Error::Invalid));
+    }
+    for field in [
+        "path",
+        "role",
+        "branch",
+        "project",
+        "user",
+        "client",
+        "tool",
+        "request_id",
+        "revision",
+        "document",
+    ] {
+        let mut extra = args.clone();
+        extra[field] = json!("secret");
+        assert_eq!(Call::parse("documents", extra), Err(Error::Invalid));
+    }
+    for value in [
+        Value::Null,
+        json!(""),
+        json!({}),
+        json!({"grant":Uuid::nil()}),
+        json!({"grant":1}),
+    ] {
+        assert_eq!(Call::parse("history", value), Err(Error::Invalid));
+    }
+    for offset in [
+        json!(-1),
+        json!(1.5),
+        json!("0"),
+        json!(1_000_001),
+        json!(u64::MAX),
+    ] {
+        assert_eq!(
+            Call::parse("branches", json!({"grant":grant,"offset":offset})),
+            Err(Error::Invalid)
+        );
+    }
+}
+
+#[test]
+fn only_writes_take_a_revision_and_retry_id() {
+    let parameter =
+        json!({"document":Uuid::new_v4(),"parameter":Uuid::new_v4(),"value":12.5,"unit":"mm"});
+    let args = writing(parameter);
+    let call = Call::parse("change_parameter", args.clone()).unwrap();
+    assert!(call.tool().writes());
+    assert!(call.edit().is_some());
+    for field in [
+        "revision",
+        "request_id",
+        "grant",
+        "document",
+        "parameter",
+        "value",
+        "unit",
+    ] {
+        let mut missing = args.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(Call::parse("change_parameter", missing).is_err());
+    }
+    assert!(Call::parse("preview_parameter", args.clone()).is_err());
+    let mut read = args.clone();
+    for field in ["revision", "request_id"] {
+        read.as_object_mut().unwrap().remove(field);
+    }
+    assert!(Call::parse("preview_parameter", read).is_ok());
+    for (field, bad) in [
+        ("unit", json!("inch")),
+        ("value", json!("12mm")),
+        ("value", json!(1e80)),
+        ("request_id", json!(Uuid::nil())),
+        ("revision", Value::Null),
+    ] {
+        let mut invalid = args.clone();
+        invalid[field] = bad;
+        assert!(Call::parse("change_parameter", invalid).is_err());
+    }
+}
+
+#[test]
+fn no_paths_control_characters_or_extreme_dimensions() {
+    let args = writing(
+        json!({"name":"Écrou 1.5 (A)","width_mm":0.001,"depth_mm":20,"height_mm":1_000_000}),
+    );
+    assert!(Call::parse("create_box", args.clone()).is_ok());
+    for name in [
+        "",
+        "..",
+        "/a",
+        "b/c",
+        "b\\c",
+        "a:",
+        "a\0",
+        "a\nb",
+        "a\u{202e}b",
+        "a.",
+        "a ",
+        "a#",
+        "file://",
+        "~/x",
+        &"a".repeat(81),
+    ] {
+        let mut invalid = args.clone();
+        invalid["name"] = json!(name);
+        assert!(Call::parse("create_box", invalid).is_err(), "{name:?}");
+    }
+    for width in [-1., 0., 1e-8, 1_000_001.] {
+        let mut invalid = args.clone();
+        invalid["width_mm"] = json!(width);
+        assert!(Call::parse("create_box", invalid).is_err());
+    }
+}
+
+#[test]
+fn comments_and_names_are_bounded_and_do_not_spoof_labels() {
+    let args =
+        writing(json!({"document":Uuid::new_v4(),"text":"Here\nthere","placement":Uuid::new_v4()}));
+    assert!(Call::parse("start_thread", args.clone()).is_ok());
+    for placement in [Value::Null, json!(Uuid::nil()), json!(42), json!([])] {
+        let mut invalid = args.clone();
+        invalid["placement"] = placement;
+        assert!(Call::parse("start_thread", invalid).is_err());
+    }
+    for bad in ["", " \n ", "a\0b", "a\u{2066}b", &"x".repeat(1025)] {
+        let mut invalid = args.clone();
+        invalid["text"] = json!(bad);
+        assert!(Call::parse("start_thread", invalid).is_err());
+    }
+    assert_eq!(client_name(" Example ").as_deref(), Some("Example"));
+    for reported in [
+        " ",
+        "X\nID 123",
+        "X\u{200b}Y",
+        "X\u{202e}Y",
+        &"a".repeat(65),
+    ] {
+        assert!(client_name(reported).is_none());
+    }
+    assert_eq!(text(&"é".repeat(2048)).chars().count(), 1024);
+    assert_eq!(text("a\0b"), "a�b");
+}
+
+#[test]
+fn image_is_a_read_of_one_document_without_camera_or_filename_controls() {
+    let args = json!({"grant":Uuid::new_v4(),"document":Uuid::new_v4(),"section":"image"});
+    assert!(!Call::parse("inspect", args.clone())
+        .unwrap()
+        .tool()
+        .writes());
+    for name in [
+        "camera", "viewport", "path", "filename", "width", "height", "source",
+    ] {
+        let mut invalid = args.clone();
+        invalid[name] = json!("secret");
+        assert_eq!(Call::parse("inspect", invalid), Err(Error::Invalid));
+    }
+}

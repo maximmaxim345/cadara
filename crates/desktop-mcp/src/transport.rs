@@ -1,0 +1,53 @@
+//! One local connection per helper. Only the window can listen or assign a channel.
+//!
+//! The kernel identifies an OS account. A label helps a person match a connection,
+//! but neither that label nor anything in a request confers access.
+
+use std::io;
+
+use serde_json::Value;
+use uuid::Uuid;
+
+mod input;
+pub use input::BoundedInput;
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+mod local;
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub use local::{Client, Listener};
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+mod unavailable;
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub use unavailable::{Client, Listener};
+
+/// Largest input line in bytes, including the newline. Applies to stdio and IPC.
+pub const MAX_INPUT: usize = 64 * 1024;
+
+/// A live helper, named by the window. Reconnecting always gets a new identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Channel {
+    /// Opaque identifier within the app. Never accepted from the wire.
+    pub id: Uuid,
+    /// Short identifier also shown to the person using the helper.
+    pub label: String,
+}
+
+/// One outstanding call. Check `Listener::is_live` and the grant again before committing.
+pub struct Request {
+    /// The socket this came from.
+    pub channel: Channel,
+    /// The untrusted call, without any transport metadata.
+    pub value: Value,
+}
+
+fn invalid() -> io::Error {
+    io::ErrorKind::InvalidData.into()
+}
+
+fn object(line: &[u8]) -> io::Result<Value> {
+    let value = serde_json::from_slice::<Value>(line).map_err(|_| invalid())?;
+    if !value.is_object() {
+        return Err(invalid());
+    }
+    Ok(value)
+}
