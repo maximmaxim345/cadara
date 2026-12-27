@@ -48,7 +48,9 @@ what leaving the page writes in `saved-format.md` section 10.
 
 The project's Web Worker reads STEP files. The page itself reads images and
 `.cadara` files, so it stands still for a moment on a large one and shows no
-`Cancel`.
+`Cancel`. The picker leaves a file too large for a single buffer in the
+web app (more than 2,147,483,647 bytes) unread. If the file cannot be
+read in full, the import does not start.
 
 ## Leaving the page
 
