@@ -179,7 +179,7 @@ fn closing_a_read_only_project_after_only_looking_keeps_no_copy() {
         .expect("the failed save shows")
         .to_owned();
     assert!(
-        banner.contains("Closing Hinagata now tries to keep your changes as a copy"),
+        banner.contains("If you close Hinagata now, it will try to save a copy"),
         "{banner}"
     );
     shell.close_window();
@@ -246,7 +246,7 @@ fn the_first_close_with_nowhere_to_save_keeps_the_window_open() {
         assert!(shell.file_banner().is_some(), "the failed save shows");
         assert!(!shell.close_window(), "the changes are nowhere on disk");
         let banner = shell.file_banner().expect("the failure shows").to_owned();
-        assert!(banner.contains("copy failed too"), "{banner}");
+        assert!(banner.contains("couldn't save a copy either"), "{banner}");
         assert!(shell.close_window(), "closing again closes anyway");
     });
 }
@@ -312,7 +312,7 @@ fn closing_a_read_only_project_with_only_a_draft_keeps_it_in_a_copy() {
     shell.msg("save");
     let banner = shell.file_banner().expect("the failed save shows");
     assert!(
-        banner.contains("Closing Hinagata now tries to keep your changes as a copy"),
+        banner.contains("If you close Hinagata now, it will try to save a copy"),
         "{banner}"
     );
     assert!(shell.close_window(), "the draft is in a copy");
@@ -336,7 +336,7 @@ fn closing_after_another_app_took_the_project_away_keeps_its_open_draft() {
         shell.msg("save");
         let banner = shell.file_banner().expect("the failed save shows");
         assert!(
-            banner.contains("closing Hinagata tries to keep them as a new project"),
+            banner.contains("When you close Hinagata, it will try to save them as a new project"),
             "{banner}"
         );
         assert!(shell.close_window(), "the draft is in a copy");
@@ -356,7 +356,7 @@ fn the_first_close_with_nowhere_to_keep_a_draft_says_so() {
     shell.driver_msg("value:55");
     assert!(!shell.close_window(), "the draft is nowhere on disk");
     let banner = shell.file_banner().expect("the failure shows");
-    assert!(banner.contains("copy failed too"), "{banner}");
+    assert!(banner.contains("couldn't save a copy either"), "{banner}");
     assert!(shell.close_window(), "closing again closes anyway");
 }
 

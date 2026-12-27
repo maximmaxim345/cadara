@@ -92,7 +92,7 @@ projects-no-results = Nothing found
 projects-recent-documents = Recent documents
 
 # Hint in the list of recent documents before the first document is opened. One short line.
-projects-no-recent-documents = Documents you open show up here
+projects-no-recent-documents = Open a document to see it here.
 
 # Menu entry on the tab bar. It opens the last document closed.
 projects-reopen = Reopen closed document
@@ -122,7 +122,7 @@ projects-new-collection = + New collection
 projects-new-collection-hint = Group projects by topic.
 
 # Hint under New project on the last card of a collection.
-projects-new-in-collection = Start an empty project in this collection.
+projects-new-in-collection = Create a project in this collection.
 
 # Heading of the side panel on a collection page.
 projects-collection = Collection
@@ -149,7 +149,7 @@ projects-project-name = Project name
 projects-filter-documents = Filter documents
 
 # Hint above the buttons to create a Part, Assembly or Drawing in an empty project.
-projects-empty = This project has no documents yet. Start with a part.
+projects-empty = Create your first document.
 
 # Button above the document list. It creates a folder inside the project.
 projects-new-folder = + New folder
@@ -188,7 +188,7 @@ projects-duplicate = Duplicate
 projects-move-to = Move to
 
 # Hint on the disabled Rename and Delete entries for Personal, the root folder of all projects.
-projects-personal = The projects folder itself
+projects-personal = This is the main projects folder.
 
 # Menu entry in a folder. It opens a STEP or STL file as a document there.
 projects-import-here = Import STEP or STL here…
@@ -221,10 +221,10 @@ projects-collection-count = { $count ->
 ## Naming, descriptions and tags
 
 # Placeholder while writing the description of a project.
-projects-project-description = What this project is
+projects-project-description = Describe this project
 
 # Placeholder while writing the description of a collection.
-projects-collection-description = What this collection is for
+projects-collection-description = Describe this collection
 
 # Button below the description of a project or collection.
 projects-edit-description = Edit description
@@ -239,61 +239,61 @@ projects-add-tag = + Add tag
 projects-tag-example = 3D printing
 
 # Hint below the name field for a new project, collection or folder. One short line.
-projects-create-hint = Enter creates it, Esc cancels.
-    .touch = Tap outside to create it.
+projects-create-hint = Enter to create. Esc to cancel.
+    .touch = Tap outside the field to create it.
 
 # Hint below a description field. With the on-screen keyboard, Done is a key and Cancel a button.
-projects-description-hint = Enter saves it, Esc cancels.
-    .done = Done saves it.
+projects-description-hint = Enter to save. Esc to cancel.
+    .done = Tap Done to save.
 
 # Hint below a tag field. With the on-screen keyboard, Done is a key and Cancel a button.
-projects-tag-hint = Enter adds the tag, Esc closes.
-    .done = Done adds the tag.
+projects-tag-hint = Enter to add. Esc to close.
+    .done = Tap Done to add the tag.
 
 ## Project and collection errors
 
 # Error on the Projects page if the list of recent projects could not be updated.
 # $reason: what went wrong, for example "The file could not be read."
-projects-recent-failed = Updating the recents failed. { $reason }
+projects-recent-failed = Couldn't update Recent projects. { $reason }
 
 # Error on the Projects page when a new collection could not be created.
 # $reason: what went wrong, for example "The file could not be read."
-projects-create-collection-failed = Creating the collection failed. { $reason }
+projects-create-collection-failed = Couldn't create the collection. { $reason }
 
 # Error after editing the description of a project or collection.
 # $reason: what went wrong, for example "The file could not be read."
-projects-description-failed = Saving the description failed. { $reason }
+projects-description-failed = Couldn't save the description. { $reason }
 
 # Error after adding or removing project tags.
 # $reason: what went wrong, for example "The file could not be read."
-projects-tags-failed = Changing the tags failed. { $reason }
+projects-tags-failed = Couldn't update the tags. { $reason }
 
 # Error on the Projects page when a new project could not be saved.
 # $reason: what went wrong, for example "The file could not be read."
-projects-create-failed = Creating the project failed. { $reason }
+projects-create-failed = Couldn't create the project. { $reason }
 
 # Error on the Projects page when changing a project folder name on disk failed.
 # $reason: the system error, for example "Permission denied".
-projects-rename-failed = Renaming the project failed: { $reason }.
+projects-rename-failed = Couldn't rename the project. { $reason }.
 
 # Error on the Projects page after confirming deletion of a project.
 # $reason: the system error, for example "Permission denied".
-projects-delete-failed = Deleting the project failed: { $reason }.
+projects-delete-failed = Couldn't delete the project. { $reason }.
 
 # Error when a collection could not be renamed.
 # $reason: what went wrong, for example "The file could not be read."
-projects-rename-collection-failed = Renaming the collection failed. { $reason }
+projects-rename-collection-failed = Couldn't rename the collection. { $reason }
 
 # Error after confirming deletion of a collection.
 # $reason: what went wrong, for example "The file could not be read."
-projects-delete-collection-failed = Deleting the collection failed. { $reason }
+projects-delete-collection-failed = Couldn't delete the collection. { $reason }
 
 # Error when moving a project to another collection.
 # $reason: what went wrong, for example "The file could not be read."
-projects-move-failed = Moving the project failed. { $reason }
+projects-move-failed = Couldn't move the project. { $reason }
 
 # Error when creating or renaming a project. Neither a slash nor a backslash is allowed.
-projects-invalid-name = Project names can't be empty, start with a dot or contain slashes.
+projects-invalid-name = Enter a project name without slashes or backslashes. It can't start with a dot.
 
 # Error when another project in the same collection already has that name.
 # $project: the name typed, for example "Desk lamp".
@@ -303,7 +303,7 @@ projects-name-taken = A project named { $project } already exists here.
 
 # Error on a project card in place of its document count.
 # $reason: what went wrong, for example "The file could not be read."
-projects-card-error = Can't be opened. { $reason }
+projects-card-error = Can't open this project. { $reason }
 
 # Error in place of the documents on the page of a project that did not open.
 projects-unavailable = This project could not be opened.
@@ -313,52 +313,52 @@ projects-dismiss = Dismiss the message
 
 # Error after choosing a .cadara archive to import as a project.
 # $reason: what went wrong, for example "The file could not be read."
-projects-import-failed = Import failed. { $reason }
+projects-import-failed = Couldn't import the project. { $reason }
 
 # Error when opening a project could not restore a dialog for an unfinished modeling step.
 # $reason: what went wrong, for example "The file could not be read."
-projects-draft-failed = Reopening a step dialog failed. { $reason }
+projects-draft-failed = Couldn't reopen the dialog for an unfinished step. { $reason }
 
 # Error when a project did not open.
 # $reason: what went wrong, for example "The file could not be read."
-projects-open-failed = Opening failed. { $reason }
+projects-open-failed = Couldn't open the project. { $reason }
 
 # Error after choosing Save a copy on a project.
 # $reason: what went wrong, for example "The file could not be read."
-projects-copy-failed = Saving a copy failed. { $reason }
+projects-copy-failed = Couldn't save a copy of the project. { $reason }
 
 # Error when saving a .cadara archive.
 # $reason: what went wrong, for example "The file could not be read."
 projects-export-failed = Export failed. { $reason }
 
 # Error after Import failed when the contents of a .cadara archive could not be read.
-projects-damaged = The file is damaged, so nothing was imported.
+projects-damaged = The file is damaged.
 
 # Error when a command needs a project that is no longer open.
 projects-not-open = The project is not open.
 
 # Notice if the user moved on while a project was being imported. Projects is the tab name.
 # $project: the imported project name, for example "Desk lamp".
-projects-imported = { $project } was imported. You find it under Projects.
+projects-imported = Imported { $project }. Open it from the Projects tab.
 
 # Notice after exporting a project with missing attachments. The archive was written.
 # $count (number): how many files the archive lacks, for example 2.
 projects-export-incomplete = { $count ->
-    [one] Exported, but 1 attached file missing from this project is left out.
-   *[other] Exported, but { $count } attached files missing from this project are left out.
+    [one] Project exported without 1 missing attachment.
+   *[other] Project exported without { $count } missing attachments.
 }
 
 ## Backups and unsaved changes
 
 # Notice in the browser after the project was saved in a newer format. The original is kept too.
-projects-upgraded-web = This project was upgraded for this version of Hinagata. Its old version is kept in this browser.
+projects-upgraded-web = Hinagata upgraded this project and kept a backup in this browser.
 
 # Notice on a computer after the project was saved in a newer format. The original is kept too.
 # $backup: the path of the original project log, for example "backups/2026-12-01.log".
-projects-upgraded = This project was upgraded for this version of Hinagata. Its old version is kept as { $backup } in the project folder, for older versions.
+projects-upgraded = Hinagata upgraded this project. The original is saved as { $backup } in the project folder.
 
 # Notice while saving takes longer than usual, for instance on a network drive.
-projects-slow-save = Saving takes unusually long, so your latest changes are not saved yet. Check that the projects folder can be reached.
+projects-slow-save = Saving is taking longer than usual. Your latest changes aren't saved yet. Check that you can open the projects folder.
 
 # Error when saving a project failed.
 # $reason: what went wrong, for example "The file could not be written."
@@ -370,11 +370,11 @@ projects-retrying = Autosave failed, retrying. { $reason }
 
 # Error when closing the window would try to save a separate copy.
 # $failure: the full error, for example "Autosave failed. The file could not be written."
-projects-saving-copy = { $failure } Closing Hinagata now tries to keep your changes as a copy of the project beside it.
+projects-saving-copy = { $failure } If you close Hinagata now, it will try to save a copy next to the original project.
 
 # Error after closing the window could not save either the project or a copy.
 # $failure: the full error, for example "Autosave failed. The file could not be written."
-projects-unsaved = { $failure } Keeping your changes as a copy failed too. If neither works by then, closing Hinagata again loses them.
+projects-unsaved = { $failure } Hinagata couldn't save a copy either. If you close again and saving still fails, you'll lose your changes.
 
 # Error when the folder of an open project disappeared.
 # $project: the project name, for example "Desk lamp".
@@ -382,4 +382,4 @@ projects-gone = “{ $project }” was deleted or moved in another window or app
 
 # Error when a project with unsaved changes no longer has a folder.
 # $project: the project name, for example "Desk lamp".
-projects-gone-changes = “{ $project }” was deleted or moved in another window or app. Your unsaved changes stay open here, and closing Hinagata tries to keep them as a new project named “{ $project }” with the date and time.
+projects-gone-changes = “{ $project }” was deleted or moved in another window or app. Your changes are still open here. When you close Hinagata, it will try to save them as a new project named “{ $project }” followed by the date and time.

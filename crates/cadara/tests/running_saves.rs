@@ -91,7 +91,7 @@ fn poll_until(shell: &mut ShellHarness, what: &str, done: impl Fn(&ShellHarness)
 
 fn told_of_slow_save(shell: &ShellHarness) -> bool {
     let banner = shell.file_banner();
-    banner.is_some_and(|text| text.starts_with("Saving takes unusually long"))
+    banner.is_some_and(|text| text.starts_with("Saving is taking longer than usual"))
 }
 
 /// The shell on the Part of a new project telling of a save that still waits.
@@ -203,6 +203,6 @@ fn the_first_close_after_a_slow_save_that_fails_keeps_the_window_open() {
     allow(0o755);
     release.join().expect("the save went on");
     assert!(!first, "the changes are nowhere on disk");
-    assert!(banner.contains("copy failed too"), "{banner}");
+    assert!(banner.contains("couldn't save a copy either"), "{banner}");
     assert!(second, "closing again closes anyway");
 }

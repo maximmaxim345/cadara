@@ -137,7 +137,7 @@ fn a_message_of_changes_kept_as_a_copy_stays_until_closed() {
     assert!(
         shown
             .iter()
-            .any(|shown| shown.starts_with("Opening failed")),
+            .any(|shown| shown.starts_with("Couldn't open the project.")),
         "the original does not open here: {shown:?}"
     );
     first.msg("newproject:Personal");
@@ -219,7 +219,7 @@ fn a_project_deleted_elsewhere_says_so_and_where_the_changes_go() {
     shell.msg("save");
     let banner = shell.file_banner().expect("it still shows").to_owned();
     assert!(
-        banner.ends_with("closing Hinagata tries to keep them as a new project named \u{201c}New project\u{201d} with the date and time."),
+        banner.ends_with("When you close Hinagata, it will try to save them as a new project named \u{201c}New project\u{201d} followed by the date and time."),
         "{banner}"
     );
     assert!(!banner.contains("os error"), "{banner}");

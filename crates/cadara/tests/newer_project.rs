@@ -57,11 +57,11 @@ fn a_project_with_an_unknown_module_says_how_to_open_it_and_stays_as_it_is() {
 
     let mut window = shell.another_window();
     window.resize(1280.0, 800.0);
-    assert!(window.shows_text(&format!("Can't be opened. {WAY_OUT}")));
+    assert!(window.shows_text(&format!("Can't open this project. {WAY_OUT}")));
     window.msg("openproject:0");
     assert_eq!(
         window.file_banner(),
-        Some(format!("Opening failed. {WAY_OUT}").as_str())
+        Some(format!("Couldn't open the project. {WAY_OUT}").as_str())
     );
     window.msg("newdoc");
     window.msg("save");
@@ -92,7 +92,7 @@ fn the_banner_of_the_projects_page_leaves_the_bottom_buttons_of_a_phone_free() {
     window.resize(390.0, 844.0);
     window.msg("openproject:0");
     let banner = window
-        .text_bounds(&format!("Opening failed. {WAY_OUT}"))
+        .text_bounds(&format!("Couldn't open the project. {WAY_OUT}"))
         .expect("the banner shows");
     let buttons =
         844.0 - workspace_kit::view_frame::FLOAT_MARGIN - icara::floating::FLOATING_HEIGHT;
