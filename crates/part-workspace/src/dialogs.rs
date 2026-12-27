@@ -659,19 +659,9 @@ impl PartWorkspace {
                     } else {
                         step.operation.clone()
                     };
-                if to_face || hole.extent == ExtrudeExtent::ThroughAll {
-                    panel = panel.push(self.through_hole_fields(cx, &numbered, hole, to_face));
-                } else {
-                    let mut fields = column![].spacing(4);
-                    for number in Number::of(&numbered) {
-                        if number != width_of(hole)
-                            && !crate::more_options::folds(&numbered, number)
-                        {
-                            fields = fields.push(self.step_number_field(cx, &numbered, number));
-                        }
-                    }
-                    panel = panel.push(fields);
-                }
+                panel = panel.push(icara::short_end(
+                    self.hole_fields(cx, &numbered, hole, to_face),
+                ));
                 panel = panel.push(self.more_options(cx, &step, || {
                     self.hole_more_fields(cx, &numbered, hole, to_face)
                 }));
@@ -1044,12 +1034,7 @@ impl PartWorkspace {
                     .wrap(),
                 ));
                 if current == Some(ExtentKind::UpToFace) {
-                    // A short sheet ends at the End face field as at the Depth row it replaces.
-                    panel = panel.push(icara::short_end(self.pick_field(
-                        cx,
-                        PickField::EndFace,
-                        &step.operation,
-                    )));
+                    panel = panel.push(self.pick_field(cx, PickField::EndFace, &step.operation));
                 } else {
                     let depth: iced::Element<'_, Message> = match current {
                         // Holds the Depth row's place, so Operation stays under the pointer.
@@ -1061,25 +1046,17 @@ impl PartWorkspace {
                         }
                         _ => self.step_number_field(cx, &step.operation, Number::Depth),
                     };
-                    panel = panel.push(
-                        row![
-                            depth,
-                            icara::segment_button(
-                                "Flip",
-                                flipped == Some(true),
-                                flipped.map(|_| Message::Draft(DraftMessage::FlipExtrude)),
-                            ),
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center),
-                    );
+                    panel = panel.push(depth_row(depth, flipped, DraftMessage::FlipExtrude));
                 }
                 panel = panel.push(if current == Some(ExtentKind::Blind) {
                     self.step_number_field(cx, &step.operation, Number::Taper)
                 } else {
                     icara::value_field::<Message>(Number::Taper.label(), "Distance only", "").into()
                 });
-                panel = panel.push(caption("Operation", mode_row(extrude.mode())));
+                panel = panel.push(icara::short_end(inline_choices(
+                    "Operation",
+                    mode_row(extrude.mode()),
+                )));
             }
         }
         let to_face = self.dialog.end_face_pending
@@ -1730,7 +1707,7 @@ impl PartWorkspace {
         fields.into()
     }
 
-    /// The From edges, Bottom and Direction rows of a hole, which stand under More options.
+    /// The From edges and Bottom rows of a hole, which stand under More options.
     fn hole_more_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -1779,41 +1756,46 @@ impl PartWorkspace {
                 icara::value_field::<Message>(Number::TipAngle.label(), "No tip", "").into()
             })
         });
-        let flip = Some(Message::Draft(DraftMessage::FlipHole));
-        fields
-            .push(caption(
-                "Direction",
-                icara::segment_button("Flip", hole.flipped(), flip),
-            ))
-            .into()
+        fields.into()
     }
 
-    /// The numbers under the Extent row of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
-    fn through_hole_fields<'a>(
+    /// Keep a row for Depth under Extent, also when End face or Through all takes its place.
+    fn hole_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
         hole: &Hole,
         to_face: bool,
     ) -> iced::Element<'a, Message> {
-        let shown = Number::of(operation);
-        let blind = ModelingOperation::Hole(Hole {
-            extent: ExtrudeExtent::Blind { depth: 1.0 },
-            ..hole.clone()
-        });
+        let numbers = if to_face || hole.extent == ExtrudeExtent::ThroughAll {
+            Number::of(&ModelingOperation::Hole(Hole {
+                extent: ExtrudeExtent::Blind { depth: 1.0 },
+                ..hole.clone()
+            }))
+        } else {
+            Number::of(operation)
+        };
         let mut fields = iced::widget::column![].spacing(4);
-        for number in Number::of(&blind) {
+        for number in numbers {
             if number == width_of(hole) || crate::more_options::folds(operation, number) {
                 continue;
             }
-            fields = fields.push(if shown.contains(&number) {
-                self.step_number_field(cx, operation, number)
-            } else if to_face {
-                // A short sheet shows the End face field the hole needs.
-                icara::short_end(self.pick_field(cx, PickField::EndFace, operation))
-            } else {
+            if !matches!(number, Number::Depth | Number::HoleDepth) {
+                fields = fields.push(self.step_number_field(cx, operation, number));
+                continue;
+            }
+            let depth = if to_face {
+                self.pick_field(cx, PickField::EndFace, operation)
+            } else if hole.extent == ExtrudeExtent::ThroughAll {
                 icara::value_field::<Message>(number.label(), "Through all", "").into()
-            });
+            } else {
+                self.step_number_field(cx, operation, number)
+            };
+            fields = fields.push(depth_row(
+                depth,
+                Some(hole.flipped()),
+                DraftMessage::FlipHole,
+            ));
         }
         fields.into()
     }
@@ -2194,37 +2176,66 @@ fn hole_rows<'a>(
             fits.then_some(Message::Draft(DraftMessage::SetHoleType(kind))),
         )
     };
-    column![
-        caption(
-            if hole.on_cylinder().is_some() {
-                "Type, hexagon and D shaft for flat faces"
-            } else {
-                "Type"
-            },
-            column![
-                row![
-                    kind("Simple", HoleType::Simple),
-                    kind("Counterbore", HoleType::Counterbore),
-                    kind("Countersink", HoleType::Countersink),
-                ],
-                row![
-                    kind("Hexagon", HoleType::Hexagon),
-                    kind("D shaft", HoleType::DShaft),
-                ],
-            ]
-            .spacing(3),
-        ),
-        sizes,
-        caption(
-            "Extent",
-            row![
-                extent("Distance", HoleExtentKind::Distance),
-                extent("To face", HoleExtentKind::ToFace),
-                extent("All", HoleExtentKind::ThroughAll),
-            ],
+    let types = column![
+        row![
+            kind("Simple", HoleType::Simple),
+            kind("Counterbore", HoleType::Counterbore),
+            kind("Countersink", HoleType::Countersink),
+        ],
+        row![
+            kind("Hexagon", HoleType::Hexagon),
+            kind("D shaft", HoleType::DShaft),
+        ],
+    ]
+    .spacing(3);
+    let shapes = if hole.on_cylinder().is_some() {
+        caption("Type, hexagon and D shaft for flat faces", types)
+    } else {
+        inline_choices("Type", types)
+    };
+    let extents = row![
+        extent("Distance", HoleExtentKind::Distance),
+        extent("To face", HoleExtentKind::ToFace),
+        extent("All", HoleExtentKind::ThroughAll),
+    ];
+    column![shapes, sizes, inline_choices("Extent", extents)]
+        .spacing(3)
+        .into()
+}
+
+/// The depth or end of an Extrude or Hole, with Flip on the right.
+fn depth_row(
+    depth: iced::Element<'_, Message>,
+    flipped: Option<bool>,
+    flip: DraftMessage,
+) -> iced::Element<'_, Message> {
+    iced::widget::row![
+        depth,
+        icara::segment_button(
+            "Flip",
+            flipped == Some(true),
+            flipped.map(|_| Message::Draft(flip)),
         ),
     ]
-    .spacing(3)
+    .spacing(8)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
+/// Leave room for the help mark beside the label and wrap the choices below it on narrow sheets.
+fn inline_choices<'a>(
+    label: &'static str,
+    choices: impl Into<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    iced::widget::row![
+        iced::widget::text(label)
+            .size(icara::theme::TEXT_SMALL)
+            .width(86),
+        choices.into(),
+    ]
+    .spacing(2)
+    .align_y(iced::Alignment::Center)
+    .wrap()
     .into()
 }
 

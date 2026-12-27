@@ -414,11 +414,11 @@ neither a card nor a place on its list of plain labels.
 
 The Hole, Sweep and Coil dialogs show the rows everybody needs first and fold
 the others under one line, the last one above the footer. Closed, it names
-what is inside, like "More options: edges, bottom, direction".
+what is inside, like "More options: edges, bottom".
 
 | Dialog | Under More options |
 |---|---|
-| Hole | From edges with its numbers, Bottom, Tip angle, Direction with Flip |
+| Hole | From edges with its numbers, Bottom, Tip angle |
 | Sweep of a sketched profile | Type with Guide rail and Profile scaling, Orientation, Taper angle, Twist angle, Chain selection |
 | Coil | Size by, Height, Direction with Flip |
 
@@ -430,10 +430,11 @@ what is inside, like "More options: edges, bottom, direction".
   step edited with one opens with the rows in sight, and a pick or a drag in
   the view that changes one opens them. An expression and a text the number
   doesn't take count as changed too. An error or a warning that names one of
-  them, like "Press Flip to drill the other way", also opens them, so a message
-  never asks for a row out of sight. The line is then greyed and says "Stays
-  open while one of these is changed or needs a look". Changed back or fixed,
-  the rows stay until the dialog closes, so none leaves on its own.
+  them also opens them. The line is then greyed and says "Stays open while
+  one of these is changed or needs a look". Changed back or fixed, the rows
+  stay until the dialog closes, so none leaves on its own.
+- Flip on a Hole is always beside Depth or End face, so an error that asks
+  for Flip leaves More options alone.
 - Closing the line ends picking into From edges.
 - Digits and Tab go only to the numbers in sight.
 - In the Joint dialog the same line folds the limits (`assembly.md` section 9).

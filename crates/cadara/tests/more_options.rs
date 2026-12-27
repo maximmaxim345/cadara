@@ -4,7 +4,7 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 
-const FOLDED: &str = "More options: edges, bottom, direction";
+const FOLDED: &str = "More options: edges, bottom";
 const OPEN: &str = "More options";
 
 fn plate() -> WorkspaceHarness {
@@ -65,10 +65,12 @@ fn held(part: &mut WorkspaceHarness, line: &str) -> bool {
 fn a_new_hole_shows_what_everybody_needs_and_a_press_shows_the_rest() {
     let mut part = plate();
     hole(&mut part, [10.0, 5.0, 10.0]);
-    for text in ["Centers", "Type", "Size", "Diameter", "Extent", "Depth"] {
+    for text in [
+        "Centers", "Type", "Size", "Diameter", "Extent", "Flip", "Depth",
+    ] {
         assert!(shows(&mut part, text), "{text}");
     }
-    for text in ["From edges", "Bottom", "Tip angle", "Flip"] {
+    for text in ["From edges", "Bottom", "Tip angle"] {
         assert!(!shows(&mut part, text), "{text}");
     }
     let depth = part.ui_text("Depth");
@@ -247,7 +249,7 @@ fn an_error_that_asks_for_flip_shows_it() {
     let status = part.dump().join("\n");
     assert!(status.contains("or press Flip."), "{status}");
     assert!(shows(&mut part, "Flip"));
-    assert!(held(&mut part, OPEN));
+    assert!(shows(&mut part, FOLDED), "Flip needs no extra rows");
 
     part.msg("accept");
     part.msg("edit:4");
@@ -255,8 +257,13 @@ fn an_error_that_asks_for_flip_shows_it() {
     assert!(shows(&mut part, "Flip"), "and so does an edit");
     part.msg("hextent:distance");
     part.msg("fit");
-    assert!(shows(&mut part, "Flip"), "none leaves on its own");
-    assert!(!held(&mut part, OPEN));
+    assert!(shows(&mut part, "Flip"));
+    click(&mut part, "Flip");
+    assert!(shows(&mut part, FOLDED));
+    assert!(part
+        .ui_shows_controls()
+        .iter()
+        .any(|c| c.name == "Flip" && c.active));
 }
 
 #[test]
@@ -310,7 +317,7 @@ fn where_the_rows_do_not_fit_a_press_scrolls_to_them() {
     hole(&mut part, [10.0, 5.0, 10.0]);
     part.resize(390.0, 560.0, true);
     press_below(&mut part, FOLDED);
-    for text in [OPEN, "From edges", "Flip"] {
+    for text in [OPEN, "From edges", "Tip angle"] {
         assert!(in_sight(&mut part, text), "{text}");
     }
 
