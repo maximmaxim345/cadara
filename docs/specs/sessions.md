@@ -72,6 +72,9 @@ word.
   point 10). A replaced or ended code admits nobody: a
   guest trying it sees "This code is no longer valid. Ask the host for a
   new one."
+- If saving `End session` fails, the host keeps trying. Until it succeeds,
+  starting a session again in the same window shows the save error. Once
+  saved, the host can start again with a new code. Past guests ask again.
 - `Cancel` or Esc while the box still says `Starting…` starts no session.
 - Closing the box of a running session keeps it running. The project's menu
   then reads `Session…` and opens the same box, with the people in the
@@ -295,6 +298,14 @@ connected, with `Disconnect` and `Connect`.
   Changes the host already accepted from them stay in the project.
 - A changed role takes effect for the next write, also for edits made
   offline before it changed (section 6).
+- When the host changes an editor to `Edit own branch`, the guest can
+  only view the project until the host stores the new branch. If the
+  host changes the role again in the meantime, the latest choice holds.
+- When a desktop host closes the project after failing to save the
+  session, it tries once more unless another window took over. If that
+  fails too, or the app crashes before saving, the session can come
+  back with its last saved guest list and roles, even after `End session`.
+  Check them again before sharing.
 
 ## 4. Other people's drafts
 
