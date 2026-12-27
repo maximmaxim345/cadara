@@ -489,31 +489,30 @@ Builds on: the CRDT log of the `project` crate, attachments
   counts as such a change, also with nothing else to write. A dialog that
   was cancelled does not. The copy lists first under Recent projects. While
   such changes wait, the banner of the failed write adds
-  "Closing Hinagata now tries to keep your changes as a copy of the project
-  beside it." When the copy fails too, the window stays open and the banner
-  says "Keeping your changes as a copy failed too. If neither works by then,
-  closing Hinagata again loses them." The next close tries both again and then
+  "If you close Hinagata now, it will try to save a copy next to the original
+  project." When the copy fails too, the window stays open and the banner
+  says "Hinagata couldn't save a copy either. If you close again and saving
+  still fails, you'll lose your changes." The next close tries both again and then
   closes. When the project's folder is gone, since another window or app
   deleted or moved it, the banner says so in place of the error of the
   disk: "“<name>” was deleted or moved in another window or app. Your
-  unsaved changes stay open here, and closing Hinagata tries to keep them as
-  a new project named “<name>” with the date and time." Without unsaved
+  changes are still open here. When you close Hinagata, it will try to save
+  them as a new project named “<name>” followed by the date and time." Without unsaved
   changes it is the first sentence alone. User state alone is dropped at close, so a project in a read only
   folder that was only looked at leaves no copy.
 - Natively, while a save runs for more than 5 s, as when a network folder
-  no longer answers, the banner of a failed write says "Saving takes
-  unusually long, so your latest changes are not saved yet. Check that the
-  projects folder can be reached.", unless it shows why another write or
+  no longer answers, the banner of a failed write says "Saving is taking
+  longer than usual. Your latest changes aren't saved yet. Check that you
+  can open the projects folder.", unless it shows why another write or
   storing the user of the install failed. It goes once the save ends or its project is gone, and does not
   count as the warning that a save failed. Closing the window waits for
   that save.
 - After the write that kept the copy, the banner the file errors use says
   so once, in the calm style of a notice (the panel's paper and outline,
   not the error red), until it is closed or replaced or another page
-  shows: "This project was upgraded for this version of Hinagata. Its old
-  version is kept as backups/<date>.log in the project folder, for older
-  versions." In the browser: "This project was upgraded for this version
-  of Hinagata. Its old version is kept in this browser." Nothing blocks and
+  shows. It says "Hinagata upgraded this project. The original is saved as
+  backups/<date>.log in the project folder." In the browser it says
+  "Hinagata upgraded this project and kept a backup in this browser." Nothing blocks and
   nothing asks. Where the banner sits on the document page is in
   `ux-core.md` section 3.1.
 - A `.cadara` export holds the log as stored and no copies, so an upgraded

@@ -1,5 +1,6 @@
 //! Autosaving, opening, and importing projects.
 
+use crate::home::words;
 use crate::{App, Message};
 use std::sync::Arc;
 use workspace_kit::kinds::WorkspaceState;
@@ -40,19 +41,6 @@ pub enum Unsaved {
 /// How long closing the window tries again while another window saves the same project.
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Shown while a save runs for long.
-const SLOW_SAVE: &str = "Saving takes unusually long, so your latest changes are not saved yet. Check that the projects folder can be reached.";
-
-/// What a failed save adds to its message, outside the browser where closing ends the app.
-const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
-    ""
-} else {
-    " Closing Hinagata now tries to keep your changes as a copy of the project beside it."
-};
-
-/// What a failed save adds to its message after closing the window could keep no copy.
-const COPY_FAILED: &str = " Keeping your changes as a copy failed too. If neither works by then, closing Hinagata again loses them.";
-
 /// A project folder beside the project folder `path`, named for it and the local time.
 fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
     let now = std::time::Duration::from_secs(storage::layout::now_secs());
@@ -76,7 +64,7 @@ pub const MAX_JOINS: usize = 3;
 /// Error editing an open project.
 #[derive(Debug, thiserror::Error)]
 pub enum EditProjectError<E> {
-    #[error("The project is not open.")]
+    #[error("{}", words::projects_not_open())]
     NotOpen,
     /// The project takes no change now, for this reason.
     #[error("{0}")]
@@ -393,7 +381,7 @@ impl App {
                 Ok(()) => self.end_save_error(),
                 Err(e) => {
                     log::error!("autosave failed: {e}");
-                    let message = self.save_failure("Autosave failed, retrying.", &e);
+                    let message = self.save_failure(words::projects_retrying(&e), &e);
                     self.report_error_on(message, ErrorOn::Saving);
                 }
             }
@@ -414,7 +402,9 @@ impl App {
         match self.file_error {
             // The reason of a failed save says more, and a missing user is told of once.
             Some((_, false, ErrorOn::Saving | ErrorOn::User)) => {}
-            _ if slow => self.report_error_on(SLOW_SAVE.into(), ErrorOn::SlowSave),
+            _ if slow => {
+                self.report_error_on(words::projects_slow_save().into(), ErrorOn::SlowSave);
+            }
             _ => {}
         }
     }
@@ -429,7 +419,7 @@ impl App {
         {
             return;
         }
-        let message = self.save_failure("Autosave failed.", error);
+        let message = self.save_failure(words::projects_autosave(error), error);
         self.report_error_on(message, ErrorOn::Saving);
     }
 
@@ -826,18 +816,6 @@ impl App {
             .collect()
     }
 
-    /// What a failed save adds to its message: that closing tries to keep a copy, when it would,
-    /// or that it could not.
-    pub(crate) fn closing_keeps(&self) -> &'static str {
-        if self.unsaved_projects().is_empty() {
-            ""
-        } else if self.close_refused == Some(Unsaved::Changes) {
-            COPY_FAILED
-        } else {
-            CLOSING_KEEPS_A_COPY
-        }
-    }
-
     /// Writes every open project whose changes autosave could not store to a new project folder
     /// beside it, as the window closes. `None` when no project has such changes, else whether
     /// every one of them was kept.
@@ -1018,7 +996,7 @@ impl App {
                     }
                     Err(e) => {
                         log::error!("reading the kept drafts failed: {e}");
-                        self.report_file_error(format!("Reopening a step dialog failed. {e}"));
+                        self.report_file_error(words::projects_draft_failed(e));
                     }
                 }
                 let view = Arc::new(
@@ -1061,7 +1039,7 @@ impl App {
             }
             Err(e) => {
                 log::error!("loading failed: {e}");
-                self.report_file_error(format!("Opening failed. {e}"));
+                self.report_file_error(words::projects_open_failed(e));
                 false
             }
         }
@@ -1395,7 +1373,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(target) = rfd::FileDialog::new()
-                .add_filter("Hinagata project", &["cadara"])
+                .add_filter(texts::untranslated("Hinagata project"), &["cadara"])
                 .set_file_name(&file_name)
                 .save_file()
             {
@@ -1454,9 +1432,8 @@ impl App {
             return;
         };
         if let Err(e) = std::fs::write(target, bytes) {
-            self.report_file_error(format!(
-                "Export failed. {}",
-                storage::files::SaveError::from(e)
+            self.report_file_error(words::projects_export_failed(
+                storage::files::SaveError::from(e),
             ));
         }
     }
@@ -1481,7 +1458,7 @@ impl App {
         let target = match written {
             Ok(target) => target,
             Err(e) => {
-                self.report_file_error(format!("Saving a copy failed. {e}"));
+                self.report_file_error(words::projects_copy_failed(e));
                 return;
             }
         };
@@ -1506,9 +1483,8 @@ impl App {
         let project_file = match storage::fs::store().read(&storage::layout::log_path(path)) {
             Ok(bytes) => bytes,
             Err(e) => {
-                self.report_file_error(format!(
-                    "Export failed. {}",
-                    storage::files::LoadError::from(e)
+                self.report_file_error(words::projects_export_failed(
+                    storage::files::LoadError::from(e),
                 ));
                 return None;
             }
@@ -1533,19 +1509,12 @@ impl App {
         match archived {
             Ok(bytes) => {
                 if missing > 0 {
-                    self.report_file_error(if missing == 1 {
-                        "Exported, but 1 attached file missing from this project is left out."
-                            .to_string()
-                    } else {
-                        format!(
-                            "Exported, but {missing} attached files missing from this project are left out."
-                        )
-                    });
+                    self.report_file_error(words::projects_export_incomplete(missing));
                 }
                 Some(bytes)
             }
             Err(e) => {
-                self.report_file_error(format!("Export failed. {e}"));
+                self.report_file_error(words::projects_export_failed(e));
                 None
             }
         }
@@ -1634,7 +1603,7 @@ impl App {
                 icara::Icon::Close,
                 Some(Message::File(FileMessage::DismissFileError))
             )
-            .name("Dismiss the message"),
+            .name(words::projects_dismiss()),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
@@ -1653,16 +1622,13 @@ const BESIDE_MESSAGE: f32 = 96.0;
 /// What the file banner says once the log of a project was kept at `backup` before its upgrade.
 fn upgrade_notice(backup: &std::path::Path) -> String {
     if cfg!(target_arch = "wasm32") {
-        return "This project was upgraded for this version of Hinagata. Its old version is kept in this browser.".into();
+        return words::projects_upgraded_web().into();
     }
     let folder = backup.parent().and_then(std::path::Path::parent);
     let kept = folder
         .and_then(|folder| backup.strip_prefix(folder).ok())
         .unwrap_or(backup);
-    format!(
-        "This project was upgraded for this version of Hinagata. Its old version is kept as {} in the project folder, for older versions.",
-        kept.display()
-    )
+    words::projects_upgraded(kept.display())
 }
 
 /// Keeps the card of `project` when `autosave` just wrote its log.

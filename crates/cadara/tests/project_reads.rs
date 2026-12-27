@@ -123,7 +123,10 @@ fn a_file_that_is_no_project_leaves_nothing_behind() {
     pipe.feed(b"no project");
     shell.settle();
     let banner = shell.file_banner().unwrap_or_default();
-    assert!(banner.starts_with("Import failed."), "{banner}");
+    assert!(
+        banner.starts_with("Couldn't import the project."),
+        "{banner}"
+    );
     assert_eq!(files(&shell), before);
 }
 
@@ -136,7 +139,7 @@ fn a_project_read_while_the_user_works_elsewhere_does_not_take_the_page() {
     assert!(!shell.shows_text(OF_A_PROJECT), "the open document stays");
     assert_eq!(
         shell.file_banner(),
-        Some("Bench was imported. You find it under Projects.")
+        Some("Imported Bench. Open it from the Projects tab.")
     );
 }
 
@@ -161,7 +164,7 @@ fn a_damaged_project_says_so_without_the_words_of_a_parser() {
         shell.settle();
         assert_eq!(
             shell.file_banner(),
-            Some("Import failed. The file is damaged, so nothing was imported.")
+            Some("Couldn't import the project. The file is damaged.")
         );
         assert_eq!(files(&shell), before);
     }
@@ -177,6 +180,6 @@ fn a_project_file_that_is_gone_says_so_in_words() {
     shell.settle();
     assert_eq!(
         shell.file_banner(),
-        Some("Import failed. The file could not be read.")
+        Some("Couldn't import the project. The file could not be read.")
     );
 }

@@ -133,7 +133,7 @@ fn enter_opens_a_project_and_f2_renames_it() {
     assert_eq!(shell.field_count(), fields);
     until(&mut shell, "Tab", &first);
     shell.ui_key("Enter");
-    assert!(shell.shows_text("This project has no documents yet. Start with a part."));
+    assert!(shell.shows_text("Create your first document."));
 }
 
 #[test]

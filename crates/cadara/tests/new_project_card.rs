@@ -4,7 +4,7 @@
 use cadara_lib::harness::ShellHarness;
 
 const CARD: &str = "+ New project";
-const EMPTY: &str = "This project has no documents yet. Start with a part.";
+const EMPTY: &str = "Create your first document.";
 const DESKTOP: (f32, f32) = (1440.0, 900.0);
 const PHONE: (f32, f32) = (390.0, 844.0);
 
