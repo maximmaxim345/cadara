@@ -114,6 +114,7 @@ fn exercise(inline: bool) {
         .as_array()
         .unwrap_or_else(|| panic!("{list}"));
     assert!(tools.iter().any(|tool| tool["name"] == "inspect"));
+    catalog(&mut client, &mut window, tools);
     let change = tools
         .iter()
         .find(|t| t["name"] == "change_parameter")
@@ -158,4 +159,181 @@ fn legacy_initialize() {
 #[test]
 fn inline_discover() {
     exercise(true);
+}
+
+fn discover(client: &mut Client, window: &mut Listener, arguments: Value, error: bool) -> Value {
+    client.call(
+        20,
+        "tools/call",
+        json!({"name":"capabilities","arguments":arguments}),
+    );
+    let response = client.receive(window);
+    let result = &response["result"];
+    assert_eq!(
+        result["isError"].as_bool().unwrap_or(false),
+        error,
+        "{response}"
+    );
+    let info = &result["structuredContent"];
+    assert_eq!(info["version"], 1, "{response}");
+    assert!(response.to_string().len() < 65_536);
+    info.clone()
+}
+
+fn check_action(row: &Value, tools: &[Value], index: &Value) -> Option<String> {
+    let id = row["id"].as_str().unwrap();
+    assert!(!row["label"].as_str().unwrap().is_empty(), "{id}");
+    match row["state"].as_str().unwrap() {
+        "unsupported" | "human_only" => {
+            for field in ["tool", "inspection", "requires", "test"] {
+                assert!(row.get(field).is_none(), "{id}");
+            }
+            return None;
+        }
+        "partial" => assert!(!row["limit"].as_str().unwrap().is_empty(), "{id}"),
+        "supported" => (),
+        _ => panic!("Unknown state for {id}"),
+    }
+    assert!(row.get("future").is_none(), "{id}");
+    let name = row["tool"].as_str().unwrap();
+    let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+    let access = row["requires"].as_str().unwrap();
+    assert!(index["access"][access].is_array(), "{id}");
+    assert_eq!(
+        access == "write",
+        tool["annotations"]["readOnlyHint"] == false,
+        "{id}"
+    );
+    assert_eq!(
+        matches!(access, "read" | "write"),
+        tool["inputSchema"]["properties"]["grant"].is_object(),
+        "{id}"
+    );
+    let path = row["inspection"].as_str().unwrap();
+    if let Some(section) = path.strip_prefix("inspect.") {
+        let inspect = tools.iter().find(|t| t["name"] == "inspect").unwrap();
+        assert!(
+            inspect["inputSchema"]["properties"]["section"]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(section)),
+            "{id}"
+        );
+    } else {
+        assert!(
+            tools
+                .iter()
+                .any(|t| t["name"] == path && t["annotations"]["readOnlyHint"] == true),
+            "{id}"
+        );
+    }
+    let case = row["test"].as_str().unwrap();
+    assert!(
+        case == "stdio"
+            || include_str!("desktop_client.py").contains(&format!("async def {case}(")),
+        "{id}"
+    );
+    Some(name.to_owned())
+}
+
+fn catalog(client: &mut Client, window: &mut Listener, tools: &[Value]) {
+    let index = discover(client, window, json!({}), false);
+    assert_eq!(index["scope"], "static");
+    assert_eq!(
+        index["groups"],
+        json!([
+            "project",
+            "inspection",
+            "sketch",
+            "part",
+            "assembly",
+            "drawing",
+            "files"
+        ])
+    );
+    assert_eq!(index["guides"], index["groups"]);
+    assert_eq!(index["page_size"], 32);
+    assert_eq!(index["access"]["read"], json!(["view", "own", "main"]));
+    assert_eq!(index["access"]["write"], json!(["own", "main"]));
+    for name in [
+        "status",
+        "documents",
+        "branches",
+        "history",
+        "inspect",
+        "start_thread",
+        "reply",
+        "preview_parameter",
+        "change_parameter",
+        "preview_extrude",
+        "change_extrude",
+        "create_box",
+        "capabilities",
+    ] {
+        assert!(tools.iter().any(|t| t["name"] == name), "{name}");
+    }
+    for tool in tools {
+        if matches!(
+            tool["name"].as_str(),
+            Some("change_parameter" | "change_extrude")
+        ) {
+            assert!(tool["description"]
+                .as_str()
+                .unwrap()
+                .contains("optional preview"));
+        }
+        let detail = discover(client, window, json!({"tool":tool["name"]}), false);
+        assert_eq!(&detail["tool"], tool);
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    let mut covered = std::collections::BTreeSet::new();
+    for group in index["groups"].as_array().unwrap() {
+        let guide = discover(client, window, json!({"guide":group}), false);
+        assert!(!guide["steps"].as_array().unwrap().is_empty());
+        let mut offset = 0;
+        loop {
+            let page = discover(
+                client,
+                window,
+                json!({"group":group, "offset":offset}),
+                false,
+            );
+            let rows = page["items"].as_array().unwrap();
+            assert!((1..=32).contains(&rows.len()));
+            for row in rows {
+                let id = row["id"].as_str().unwrap();
+                assert!(id.starts_with(&format!("{}.", group.as_str().unwrap())));
+                assert!(ids.insert(id.to_owned()), "{id}");
+                if let Some(name) = check_action(row, tools, &index) {
+                    covered.insert(name);
+                }
+            }
+            offset += rows.len();
+            if page["next_offset"].is_null() {
+                break;
+            }
+            assert_eq!(page["next_offset"], offset);
+        }
+        let end = discover(
+            client,
+            window,
+            json!({"group":group,"offset":offset}),
+            false,
+        );
+        assert_eq!(end["items"], json!([]));
+        assert!(end["next_offset"].is_null());
+    }
+    assert_eq!(covered.len(), tools.len());
+    for bad in [
+        json!({"group":"unknown"}),
+        json!({"tool":"invented"}),
+        json!({"guide":"unknown"}),
+        json!({"group":"part","guide":"part"}),
+        json!({"offset":1}),
+        json!({"grant":"private-value"}),
+    ] {
+        let result = discover(client, window, bad, true);
+        assert!(result["next"].is_string());
+        assert!(!result.to_string().contains("private-value"));
+    }
 }

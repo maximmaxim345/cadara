@@ -1,0 +1,38 @@
+{
+  "name": "files",
+  "steps": [
+    "Check capabilities before requesting a handoff. Current grants give no file access. Never send local paths, archive contents or credentials.",
+    "Report the document and branch, requested format and remaining manual export. The designer chooses the destination and checks the result in the desktop app."
+  ],
+  "actions": [
+    {"id": "files.import_step", "label": "Import STEP", "state": "unsupported"},
+    {"id": "files.replace_step", "label": "Replace STEP", "state": "unsupported"},
+    {"id": "files.insert_step", "label": "Insert STEP", "state": "unsupported"},
+    {"id": "files.import_dxf", "label": "Import DXF", "state": "unsupported"},
+    {"id": "files.import_font", "label": "Import font", "state": "unsupported"},
+    {"id": "files.import_reference_image", "label": "Import reference image", "state": "unsupported"},
+    {"id": "files.export_step", "label": "Export STEP", "state": "unsupported"},
+    {"id": "files.export_stl", "label": "Export STL", "state": "unsupported"},
+    {"id": "files.export_3mf", "label": "Export 3MF", "state": "unsupported"},
+    {"id": "files.export_obj", "label": "Export OBJ", "state": "unsupported"},
+    {"id": "files.export_sketch_dxf", "label": "Export sketch DXF", "state": "unsupported"},
+    {"id": "files.export_flat_face_dxf", "label": "Export flat face DXF", "state": "unsupported"},
+    {"id": "files.export_flat_pattern_dxf", "label": "Export flat pattern DXF", "state": "unsupported"},
+    {"id": "files.export_drawing_pdf", "label": "Export drawing PDF", "state": "unsupported"},
+    {"id": "files.export_sheet_dxf", "label": "Export sheet DXF", "state": "unsupported"},
+    {"id": "files.export_view_dxf", "label": "Export view DXF", "state": "unsupported"},
+    {"id": "files.export_parts_separately", "label": "Export parts separately", "state": "unsupported"},
+    {"id": "files.print_3d", "label": "Print 3D", "state": "unsupported"},
+    {"id": "files.select_source", "label": "Select source", "state": "human_only"},
+    {"id": "files.select_destination", "label": "Select destination", "state": "human_only"},
+    {"id": "files.approve_overwrite", "label": "Approve overwrite", "state": "human_only"},
+    {"id": "files.open_slicer", "label": "Open slicer", "state": "human_only"},
+    {"id": "files.import_project_archive", "label": "Import project archive", "state": "human_only"},
+    {"id": "files.export_project_archive", "label": "Export project archive", "state": "human_only"},
+    {"id": "files.import_stl", "label": "Import STL", "state": "unsupported"},
+    {"id": "files.replace_stl", "label": "Replace STL", "state": "unsupported"},
+    {"id": "files.insert_stl", "label": "Insert STL", "state": "unsupported"},
+    {"id": "files.print_layout", "label": "Arrange parts on the print bed", "state": "unsupported"},
+    {"id": "files.approve_transfer", "label": "Approve a file transfer", "state": "human_only", "future": true}
+  ]
+}

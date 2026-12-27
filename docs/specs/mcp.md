@@ -88,6 +88,8 @@ History opens from a document. If you shared an empty project, create a
 document on your branch to reach History. Try these prompts in order.
 
 - “Call status and tell me the label. Wait for me to choose a project.”
+- “Check the Part guide and tell me which edits you can make to an existing
+  Extrude. Which ones would I need to do myself?”
 - “Create a Part called Bracket, 40 mm wide, 25 mm deep and 10 mm high.
   Show me its image, dimensions and volume.”
 - “Which features depend on height? Leave a comment on Bracket asking
@@ -110,6 +112,44 @@ for my approval.” For a plain 40 by 20 mm rectangle the volume increases
 from 8,000 to 9,600 mm³. In History, select the assistant branch to see
 the Extrude name and the old and new distances.
 
+An assistant can also write directly. Try “Read Bracket again. If its
+height is still a literal 12 mm, set it to 15 mm on your branch. Check the
+volume and report any rebuild issues.” This should give 15,000 mm³.
+
+## Discover actions and limits
+
+The helper answers `capabilities` from its built-in catalog, even before
+approval. The answer describes this build. Always check `status` for the
+connection's actual access. These requests take no project or grant.
+
+| Arguments | Result in version 1 |
+| --- | --- |
+| `{}` | Catalog version, groups, guide names, tools, page size and access requirements |
+| `{"group":"part"}` | Up to 32 actions. Pass `next_offset` as `offset` with the same group until null |
+| `{"guide":"part"}` | Steps for inspecting, editing and checking a Part |
+| `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
+
+Use the groups `project`, `inspection`, `sketch`, `part`, `assembly`, `drawing`
+and `files`. Each has a guide. An action ID like `part.edit_extrude` names a
+task. Get document IDs from `documents`. Use the `inspection` path to
+identify inputs or check the result of the named `tool`. For example,
+`inspect.steps` means call `inspect` with `section` set to `steps`.
+For a placement pin, get the placement ID from `inspect.items` and check
+the new thread in `inspect.comments`.
+
+- `supported` covers the named action. `partial` includes a `limit`.
+  Editing an Extrude currently covers only eligible blind distances.
+- `unsupported` and `human_only` have no tool. The latter reserves the
+  action for a person. A `future` flag marks a gap beyond the current editor.
+- `requires` distinguishes static help, connection status, reads (including
+  trials) and writes. The overview lists the roles for reads and writes.
+  Static help and status need no role. A tool can still refuse a request
+  for the current model or revision.
+
+Use one selector at a time. Send offsets as whole numbers from 0 to
+1,000,000 without a decimal point. Invalid combinations return `invalid`
+and unknown names return `unsupported` with a next step. Both set `isError`.
+
 ## Tools and results
 
 The helper uses the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk).
@@ -121,14 +161,14 @@ and a text copy. An image is a separate MCP image block.
 - `status` takes no arguments. Before approval it returns only `approved: false`
   and the label. After approval it adds `grant`, `role` (`view`, `own` or
   `main`), project and branch UUIDs and their names.
-- Send that connection's `grant` with every other operation. Reads return
+- Send that connection's `grant` with every project operation. Reads return
   `grant`, `revision` and `result`. Get IDs from the results. Names and row
   positions can change. List results have up to 32 `items`. Pass
   `next_offset` as `offset` until it is null. Restart if the revision changes.
 - Writes also require the latest reviewed `revision` and a fresh UUID as
   `request_id`. They return `grant`, `branch`, `branch_name` and `result`.
-  Preview is recommended for edits. An authorized writer can also use a
-  current revision from inspection. A preview never grants write access.
+  Preview is optional. Use a current revision from a read or a preview.
+  A preview never grants write access.
   Read again before the next write. If a reply was lost, retry the last
   write verbatim on the same connection. The window remembers its result.
   After disconnecting, check History before attempting a new write.
@@ -140,7 +180,7 @@ and a text copy. An image is a separate MCP image block.
 | `history` | Recent document edits, Undo and Redo on this branch, newest first |
 | `inspect` | A `document` and a `section` from the list below |
 | `preview_parameter` | A Part’s `document`, literal `parameter` ID, numeric `value` and its reported `unit` |
-| `change_parameter` | The same arguments plus the write fields. Review the preview first |
+| `change_parameter` | The same arguments plus the write fields |
 | `preview_extrude` | A Part’s `document`, a `step` ID from **steps** and the new positive `distance_mm` |
 | `change_extrude` | The same arguments plus the write fields. The direction is preserved |
 | `create_box` | A free root document `name`, `width_mm`, `depth_mm` and `height_mm`. Creates an editable constrained sketch, extrusion and three parameters |

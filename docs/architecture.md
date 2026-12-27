@@ -3087,6 +3087,12 @@ the CAD kernel or an iced application. The native shell only starts accepting
 connections on request in [App settings](specs/mcp.md). No helper, listener,
 grants or polling subscription are needed for ordinary startup or the web.
 
+The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
+one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
+Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
+These descriptions never read a project or identify a connection. Only
+`status` reports live access. The window does not accept a discovery request.
+
 1. `transport` accepts a bounded channel per helper on a private Unix socket
    with peer credentials on Linux and macOS, or a local, logon-restricted
    named pipe on Windows. The window assigns the channel identity and matching
@@ -3125,6 +3131,9 @@ The integration tests in `desktop-mcp/tests` drive the executable and
 the local transport. `cadara/tests/assistant_access.rs` exercises grants,
 concurrent edits and the delivery boundary. `assistant_design.rs` checks
 the actual Part, Assembly, Drawing, image and discussion results.
+`assistant_inventory.rs` checks the four toolbar groups against the
+catalog. `desktop-mcp/tests/desktop_client.py` drives the stdio helper
+against a hidden desktop window with disposable projects.
 
 ## 4. Rules that hold everywhere
 
@@ -4004,6 +4013,9 @@ edge preview and overlays on a depth image are in `overlay_depth.rs`.
 
 For a client of the open desktop app see section 3.15. Extend the MCP
 tool schema, the window's typed request and its allowed effect together.
+Register the schema in `server/tools.rs`, update the area's actions and
+guide, and record each limitation and its client test. Keep an explicit
+gap for a desktop command until the whole operation is available.
 Exercise it over stdio and against the real window with scratch projects
 ([debug driver](debug-driver.md)). Keep the helper independent of startup,
 project storage and the debug driver.

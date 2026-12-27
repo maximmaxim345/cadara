@@ -120,7 +120,7 @@ pub fn catalog() -> Vec<Tool> {
         ),
         tool(
             "change_parameter",
-            untranslated("Replace a literal Part parameter with the reviewed value and rebuild. Use the preview revision. Main access edits the original main branch directly."),
+            untranslated("Replace a literal Part parameter with the reviewed value and rebuild. Use a current read or optional preview revision. Main access edits the original main branch directly."),
             parameter,
             true,
         ),
@@ -132,7 +132,7 @@ pub fn catalog() -> Vec<Tool> {
         ),
         tool(
             "change_extrude",
-            untranslated("Set the reviewed one-sided Extrude distance in mm. Use the step ID and revision from preview_extrude. Main access edits the original main branch directly."),
+            untranslated("Set the reviewed one-sided Extrude distance in mm. Use the step ID and current revision from inspection or optional preview. Main access edits the original main branch directly."),
             extrude,
             true,
         ),
@@ -142,5 +142,6 @@ pub fn catalog() -> Vec<Tool> {
             &["name","width_mm","depth_mm","height_mm"],
             true,
         ),
+        super::discovery::schema(),
     ]
 }
