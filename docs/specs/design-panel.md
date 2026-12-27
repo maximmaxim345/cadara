@@ -672,7 +672,7 @@ Replaces the always-visible text input.
   - `Show lesson` while the running lesson is hidden (`lessons.md`)
   - `Export` (`export.md`) and `3D print` (`print.md`)
   - `History` (`history.md`), greyed with "Finish the sketch
-    first" while a sketch is open. In History `Back to present` takes its
+    first" while a sketch is open. In History `Return to latest` takes its
     place, at `Present` `Close History`, and the title box's small line
     reads "Read only" after the kind or "in Table". Outside History it names
     the open branch there once the project has two ("Assembly · Tall",

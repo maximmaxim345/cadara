@@ -30,7 +30,7 @@ const PREVIEW: f32 = 18.0;
 /// Names the scrolled rows of the branches.
 pub const ROWS_ID: &str = "branch-rows";
 /// Least room of a branch's name in the button of the menu.
-const LEAST_NAME: f32 = 40.0;
+const LEAST_NAME: f32 = 24.0;
 /// What of the timeline depends on the branches it shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Shape {
@@ -205,37 +205,44 @@ pub fn branch_buttons<'a>(
         buttons.push(button);
     };
     let start_label = words::history_start();
-    let switch_label = words::history_switch();
-    let several = history.branches.len() > 1;
-    if several {
-        let others =
-            button_width(start_label) + button_width(switch_label) + BUTTON_SIDES + CHEVRON;
-        let most = (room - others).clamp(LEAST_NAME, LEGEND_NAME);
+    if history.branches.len() > 1 {
+        // Shorten the menu first so the switch button can name its destination.
+        let available = room - button_width(start_label) - BUTTON_SIDES - CHEVRON;
+        let switch = history.preview().map(|row| {
+            let width = available - LEAST_NAME - button_width(&words::history_switch_to(""));
+            let name = icara::cut_to_width(&row.name, TEXT_BODY, width.clamp(40.0, LEGEND_NAME));
+            (row.branch, words::history_switch_to(name))
+        });
+        let taken = switch
+            .as_ref()
+            .map_or(0.0, |(_, label)| button_width(label));
+        let most = (available - taken).clamp(LEAST_NAME, LEGEND_NAME);
         let name = icara::cut_to_width(&history.row().name, TEXT_BODY, most);
         let menu = icara::anchored(
             icara::pill_menu_button(name.clone(), Some(Message::CloseMenu)),
             |at| Message::OpenMenu(ShellMenu::Branches, at),
         );
         push(menu.into(), &name, CHEVRON);
-    }
-    if let Some(row) = history.preview() {
-        let switch = Message::BranchDialog(DialogMessage::Switch(row.branch));
-        push(
-            icara::pill_button(switch_label, Some(switch)).into(),
-            switch_label,
-            0.0,
-        );
+        if let Some((branch, label)) = switch {
+            let switch = Message::BranchDialog(DialogMessage::Switch(branch));
+            push(
+                icara::pill_button(label.clone(), Some(switch)).into(),
+                &label,
+                0.0,
+            );
+        }
     }
     let start = icara::pill_button(start_label, Some(Message::BranchDialog(DialogMessage::New)));
     push(start.into(), start_label, 0.0);
     if let Some(row) = history.preview() {
-        let review_label = words::history_review();
+        let label = words::history_review(history.branch_name(history.open));
+        let review_label = icara::cut_to_width(&label, TEXT_BODY, LEGEND_NAME * 2.0);
         let review = Message::Review(ReviewMessage::Open(row.branch));
         let review = history.merge_blocked().map_or_else(
-            || icara::pill_button(review_label, Some(review)).into(),
-            |why| icara::tooltip(icara::pill_button(review_label, None), why),
+            || icara::pill_button(review_label.clone(), Some(review)).into(),
+            |why| icara::tooltip(icara::pill_button(review_label.clone(), None), why),
         );
-        push(review, review_label, 0.0);
+        push(review, &review_label, 0.0);
     }
     if history.left > 0 {
         let label = words::history_left(history.left);

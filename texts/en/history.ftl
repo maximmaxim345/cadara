@@ -19,7 +19,7 @@ history-sketch = Finish the sketch first
 history-in-place = Go back to the assembly first
 
 # Button to leave an earlier version or the preview of another branch. Keep short.
-history-back = Back to present
+history-back = Return to latest
 
 # Button to leave the timeline while looking at the current version. Keep short.
 history-close = Close History
@@ -82,24 +82,29 @@ history-deleted = a deleted branch
 ## Branch controls and legend
 
 # Button and heading of the dialog to start a branch at the selected point.
-history-start = Branch from here
+history-start = Create branch from here
 
-# Button to switch all tabs to the branch being previewed.
-history-switch = Switch project
+# Button to ask about switching all tabs to the branch being previewed.
+# $target: branch to open, for example Tall. Its name may be shortened.
+history-switch-to = Switch to { $target }
 
-# Button to compare another branch with the open one before merging.
-history-review = Review merge…
+# Button to confirm switching all tabs after the question names the branch.
+history-switch = Switch branch
 
-# Button to review differences left undecided in a merge.
-# $count (number): number of outstanding items, for example 2.
+# Button to compare the previewed branch with the open one before merging.
+# $target: branch that would receive the changes, for example Main.
+history-review = Review merge into { $target }…
+
+# Button to settle changes to the same field from a merge or other writers.
+# $count (number): number of unresolved conflicts on the open branch, for example 2.
 history-left = { $count ->
-    [one] Review { $count } item
-   *[other] Review { $count } items
+    [one] Resolve { $count } conflict
+   *[other] Resolve { $count } conflicts
 }
 
 # Notice below the timeline when previewing another branch.
 # $open: name of the branch still open for editing, for example Main.
-history-preview = Preview only. The project is still on { $open }.
+history-preview = Preview only. The active branch is { $open }.
 
 # Label for a hollow circle marking a change to a part used by this document.
 history-used = Used parts

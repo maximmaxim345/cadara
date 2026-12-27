@@ -95,14 +95,14 @@ fn the_buttons_of_history_scroll_under_a_finger() {
     shell.msg("branch:new:Alt");
     shell.msg("history");
     shell.msg("branchpick:Main");
-    for button in ["Branch from here", "Switch project"] {
+    for button in ["Create branch from here", "Switch to Main"] {
         let at = middle(&shell, button);
         swipe(&mut shell, at, Vector::new(-60.0, 0.0));
         assert!(!shell.shows_text("Branch name"), "{button} opened a dialog");
         assert!(!shell.shows_text("Create and switch"), "{button}");
         swipe(&mut shell, at, Vector::new(200.0, 0.0));
     }
-    let at = middle(&shell, "Branch from here");
+    let at = middle(&shell, "Create branch from here");
     swipe(&mut shell, at, Vector::ZERO);
     assert!(shell.shows_text("Branch name"), "a tap opens it");
 }

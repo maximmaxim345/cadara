@@ -81,7 +81,7 @@ pub struct ReadOnly {
 impl ReadOnly {
     /// The tab shows an earlier state in History.
     pub const HISTORY: Self = Self {
-        text: Cow::Borrowed("Viewing history. Back to present to edit."),
+        text: Cow::Borrowed("Leave History to edit this document."),
         short: "Read only in History",
     };
 }

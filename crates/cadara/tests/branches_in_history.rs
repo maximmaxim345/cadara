@@ -68,8 +68,8 @@ fn a_project_with_one_branch_offers_only_to_start_one() {
     let mut shell = bracket();
     assert!(!shell.shows_text("Main"));
     shell.msg("history");
-    assert!(shell.shows_text("Branch from here"));
-    for text in ["Main", "All branches", "Switch project"] {
+    assert!(shell.shows_text("Create branch from here"));
+    for text in ["Main", "All branches", "Switch to Main"] {
         assert!(!shell.shows_text(text), "{text}");
     }
 }
@@ -97,7 +97,7 @@ fn a_branch_starts_from_the_selected_point_as_it_showed() {
     let mut shell = bracket();
     shell.msg("history");
     shell.msg("historypoint:3");
-    shell.click_text("Branch from here");
+    shell.click_text("Create branch from here");
     assert!(shell.shows_text("Create and switch"));
     shell.msg("branchaccept");
     assert_eq!(shell.open_branch(), "Variant 1");
@@ -180,13 +180,13 @@ fn another_branch_is_a_preview_until_the_project_switches() {
     let mut shell = with_tall();
     shell.msg("branch:switch:Main");
     shell.msg("history");
-    assert!(!shell.shows_text("Switch project"));
+    assert!(!shell.shows_text("Switch to Tall"));
     shell.msg("branchpick:Tall");
     shell.settle_view();
     let dump = shell.history_dump();
     assert!(has(&dump, "branch Tall, the project on Main"), "{dump:?}");
     assert!(has(&dump, "Read only · Tall · Present"), "{dump:?}");
-    assert!(shell.shows_text("Preview only. The project is still on Main."));
+    assert!(shell.shows_text("Preview only. The active branch is Main."));
     assert_eq!(shell.open_branch(), "Main");
 
     shell.msg("present");
@@ -195,8 +195,9 @@ fn another_branch_is_a_preview_until_the_project_switches() {
     shell.msg("history");
     shell.msg("branchpick:Tall");
     shell.msg("historyprev");
-    shell.click_text("Switch project");
+    shell.click_text("Switch to Tall");
     assert!(shell.shows_text("Switch New project to Tall?"));
+    assert!(shell.shows_text("Switch branch"));
     shell.msg("branchcancel");
     assert_eq!(shell.open_branch(), "Main");
     shell.msg("switchproject");
@@ -220,12 +221,12 @@ fn the_questions_name_drafts_only_while_the_open_branch_has_one() {
             ""
         };
         shell.msg("history");
-        shell.click_text("Branch from here");
+        shell.click_text("Create branch from here");
         let new = format!("The new branch starts with the whole project \"New project\" as it is now on Main.{stay}");
         assert!(shell.shows_text(&new), "{new} {:?}", shell.texts());
         shell.msg("branchcancel");
         shell.msg("branchpick:Tall");
-        shell.click_text("Switch project");
+        shell.click_text("Switch to Tall");
         let switch =
             format!("All tabs in this project switch to the latest version of Tall.{stay}");
         assert!(shell.shows_text(&switch), "{switch} {:?}", shell.texts());
@@ -241,7 +242,7 @@ fn an_older_point_is_named_with_its_time() {
     shell.msg("history");
     shell.msg("historyprev");
     shell.settle_view();
-    shell.click_text("Branch from here");
+    shell.click_text("Create branch from here");
     let texts = shell.texts();
     let copies =
         "The new branch starts with the whole project \"New project\" as it was on Main at ";
@@ -279,7 +280,7 @@ fn a_new_branch_shows_what_was_hidden_and_cut_when_it_was_made() {
             shell.msg("historyprev");
             shell.settle_view();
         }
-        shell.click_text("Branch from here");
+        shell.click_text("Create branch from here");
         shell.msg("branchname:Tall");
         shell.click_text("Create and switch");
         assert_eq!(shell.open_branch(), "Tall");
@@ -408,7 +409,7 @@ fn the_menu_renames_and_deletes_a_branch() {
     assert_eq!(shell.branches(), ["Main"]);
     let dump = shell.history_dump();
     assert!(has(&dump, "selected present"), "{dump:?}");
-    assert!(!shell.shows_text("Preview only. The project is still on Main."));
+    assert!(!shell.shows_text("Preview only. The active branch is Main."));
 }
 
 #[test]
@@ -545,13 +546,46 @@ fn rows_of_branches_whose_parent_is_deleted_keep_its_changes() {
 }
 
 #[test]
+fn a_long_branch_name_leaves_room_to_switch_and_create_on_a_phone() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.resize(390.0, 844.0);
+    shell.msg("branch:new:Narrow");
+    let branch = "An alternative design with a longer name";
+    shell.msg(&format!("branch:new:{branch}"));
+    shell.msg("branch:switch:Main");
+    shell.msg("history");
+    shell.msg("branchpick:Narrow");
+    assert!(shell.shows_text("Switch to Narrow"));
+    shell.msg(&format!("branchpick:{branch}"));
+    let labels = shell.texts();
+    let switch = labels
+        .iter()
+        .find(|text| text.starts_with("Switch to "))
+        .expect("switch button");
+    assert!(switch.ends_with('…'), "{switch}");
+    let create = shell
+        .text_bounds("Create branch from here")
+        .expect("create button");
+    assert!(create.x + create.width <= 390.0, "{create:?}");
+    shell.click_text(switch);
+    assert!(shell.shows_text(&format!("Switch New project to {branch}?")));
+    shell.click_text("Switch branch");
+    assert_eq!(shell.open_branch(), branch);
+}
+
+#[test]
 fn a_phone_held_sideways_has_the_buttons_in_the_top_row() {
     let _serial = serial();
     let mut shell = with_tall();
     shell.resize(844.0, 390.0);
     shell.msg("history");
     shell.msg("branchpick:Main");
-    for text in ["Branch from here", "Switch project", "Review merge…"] {
+    for text in [
+        "Create branch from here",
+        "Switch to Main",
+        "Review merge into Tall…",
+    ] {
         assert!(shell.shows_text(text), "{text}");
     }
     assert!(!shell.shows_text("One line"));
@@ -580,7 +614,7 @@ fn forward_retraces_a_nested_branch_even_when_its_parent_has_no_later_change() {
     shell.msg("historyprev");
     shell.msg("historyprev");
     on(&shell, "Tall");
-    shell.click_text("Switch project");
+    shell.click_text("Switch to Tall");
     assert!(shell.shows_text("Switch New project to Tall?"));
     shell.msg("branchcancel");
     shell.msg("historyprev");
@@ -666,7 +700,7 @@ fn dragging_onto_another_branch_refreshes_the_merge_action() {
         "Tall has no changes Main doesn't have."
     ));
     shell.msg("escape");
-    shell.click_text("Review merge…");
+    shell.click_text("Review merge into Main…");
     assert!(
         has(&shell.history_dump(), "review"),
         "{:?}",

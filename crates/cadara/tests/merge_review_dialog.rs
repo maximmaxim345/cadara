@@ -96,10 +96,10 @@ fn a_review_takes_the_place_of_the_timeline_and_writes_nothing() {
     let mut shell = both_changed();
     preview_tall(&mut shell);
     let entries = shell.log_len();
-    shell.click_text("Review merge…");
+    shell.click_text("Review merge into Main…");
     assert!(shell.shows_text("Merge Tall into Main"));
     assert!(
-        !shell.shows_text("Branch from here"),
+        !shell.shows_text("Create branch from here"),
         "the timeline is gone"
     );
     shell.settle_review();
@@ -186,7 +186,7 @@ fn merge_writes_the_merge_with_the_choices_and_shows_the_open_branch() {
     assert!(shell.shows_text("Merge Tall into Main…"));
     assert!(shell.shows_text(blocked));
     shell.key("Escape");
-    shell.click_text("Review merge…");
+    shell.click_text("Review merge into Main…");
     assert!(review(&shell).is_empty(), "the button is grey");
 }
 
@@ -702,7 +702,7 @@ fn left_open() -> ShellHarness {
 fn review_left(shell: &mut ShellHarness) {
     shell.msg("history");
     shell.settle_view();
-    shell.click_text("Review 1 item");
+    shell.click_text("Resolve 1 conflict");
     shell.settle_review();
 }
 
@@ -716,7 +716,7 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     for text in ["Review Main", "Tall", "20 mm", "30 mm", "Close"] {
         assert!(texts.iter().any(|shown| shown == text), "{text}: {texts:?}");
     }
-    for text in ["Result", "Cancel", "Merge", "Branch from here"] {
+    for text in ["Result", "Cancel", "Merge", "Create branch from here"] {
         assert!(!texts.iter().any(|shown| shown == text), "{text}");
     }
     let dump = review(&shell);
@@ -725,7 +725,7 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     assert!(review(&shell).is_empty(), "Esc closes it");
     assert_eq!(shell.log_len(), entries, "looking writes nothing");
 
-    shell.click_text("Review 1 item");
+    shell.click_text("Resolve 1 conflict");
     shell.settle_review();
     shell.click_text("30 mm");
     assert_eq!(shell.log_len(), entries + 1, "one entry, at once");
@@ -741,7 +741,7 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     assert!(!has(&dump, "left to review"), "{dump:?}");
     let mark = "Datum 1 · Offset 20 to 30 mm";
     assert!(has(&dump, mark), "{dump:?}");
-    assert!(!shell.shows_text("Review 1 item"));
+    assert!(!shell.shows_text("Resolve 1 conflict"));
 
     shell.key("Escape");
     assert!(shell.history_dump().is_empty(), "back to the present");
@@ -749,13 +749,17 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     assert!(steps(&shell).contains("20.0"), "{}", steps(&shell));
     shell.msg("history");
     shell.settle_view();
-    assert!(shell.shows_text("Review 1 item"), "{:?}", shell.texts());
+    assert!(
+        shell.shows_text("Resolve 1 conflict"),
+        "{:?}",
+        shell.texts()
+    );
     shell.key("Escape");
     shell.msg("redo");
     assert!(steps(&shell).contains("30.0"), "{}", steps(&shell));
     shell.msg("history");
     shell.settle_view();
-    assert!(!shell.shows_text("Review 1 item"));
+    assert!(!shell.shows_text("Resolve 1 conflict"));
 }
 
 #[test]
@@ -780,7 +784,7 @@ fn an_item_undone_in_another_tab_is_listed_again() {
     merge(&mut shell, "Tall");
     shell.msg("history");
     shell.settle_view();
-    shell.click_text("Review 2 items");
+    shell.click_text("Resolve 2 conflicts");
     shell.settle_review();
     shell.msg("reviewchoose:2=2");
     shell.settle_review();
@@ -823,7 +827,7 @@ fn a_project_without_items_left_has_no_button_for_them() {
     let mut shell = both_changed();
     shell.msg("history");
     shell.settle_view();
-    assert!(shell.shows_text("Branch from here"));
+    assert!(shell.shows_text("Create branch from here"));
     assert!(
         !has(&shell.history_dump(), "left to review"),
         "{:?}",
