@@ -7,6 +7,8 @@ use iced::{time, Subscription};
 use std::sync::Arc;
 
 mod arrivals;
+#[cfg(not(target_arch = "wasm32"))]
+mod assistants;
 mod branch_dialog;
 mod branch_switch;
 mod build_notice;
@@ -140,6 +142,8 @@ struct App {
     boxes: session_boxes::Boxes,
     /// The settings of the app while their box is open.
     settings: Option<settings::SettingsBox>,
+    #[cfg(not(target_arch = "wasm32"))]
+    assistants: assistants::Assistants,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -361,6 +365,8 @@ enum Message {
     ToggleOthersDraft(uuid::Uuid),
     SessionBox(session_boxes::BoxMessage),
     Settings(settings::SettingsMessage),
+    #[cfg(not(target_arch = "wasm32"))]
+    Assistant(assistants::Action),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
     DebugAimShot(iced::window::Id),
@@ -375,6 +381,10 @@ impl Message {
     /// Whether this comes between a press and its release without being what the press does.
     const fn comes_during_a_press(&self) -> bool {
         use home::HomeMessage as H;
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(self, Self::Assistant(assistants::Action::Tick)) {
+            return true;
+        }
         #[cfg(debug_driver)]
         if matches!(self, Self::DebugTick) {
             return true;
@@ -475,6 +485,8 @@ impl App {
             others_drafts: others_drafts::OthersDrafts::default(),
             boxes: session_boxes::Boxes::default(),
             settings: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            assistants: assistants::Assistants::default(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
@@ -566,6 +578,8 @@ impl App {
             self.settle_draft();
         }
         let task = self.handle(message);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.prune_connections();
         self.end_message_of_left_page();
         if self.on_screen() != on_screen {
             self.close_drawer_over_another();
@@ -765,6 +779,8 @@ impl App {
             Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
             Message::SessionBox(message) => return self.update_session_boxes(message),
             Message::Settings(message) => self.update_settings(message),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::Assistant(action) => self.update_assistants(action),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
@@ -840,6 +856,13 @@ impl App {
         subscriptions.extend([web::keyboard_edits(), web::hides(), web::questions()]);
         subscriptions.push(builds::subscription());
         subscriptions.extend(self.session_ticks());
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.assistants.enabled() {
+            subscriptions.push(
+                time::every(time::Duration::from_millis(100))
+                    .map(|_| Message::Assistant(assistants::Action::Tick)),
+            );
+        }
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
         if self.waits_on_time()

@@ -1,0 +1,336 @@
+//! Local desktop assistants. The window owns the listener and every project grant.
+
+mod authority;
+mod design;
+#[path = "assistants/authority/host.rs"]
+mod host;
+
+use crate::{session_boxes, settings::SettingsMessage, App, Message};
+use authority::{Authority, Connection, Target};
+use desktop_mcp::{policy::Role, transport::Listener};
+use icara::theme::{DIMMED_INK, TEXT_ROW, TEXT_SMALL};
+use iced::widget::{column, row, text};
+use iced::Element;
+use uuid::Uuid;
+
+texts::area!(pub(crate) words, "assistants");
+
+#[derive(Default)]
+pub struct Assistants {
+    listener: Option<Listener>,
+    auth: Authority,
+    pub shown: bool,
+    choice: Option<Choice>,
+    error: Option<&'static str>,
+}
+
+struct Choice {
+    id: Uuid,
+    project: Target,
+    confirming: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum Action {
+    Open,
+    Enable,
+    Disable,
+    Choose(Uuid, Target),
+    Back,
+    Allow(Uuid, Role),
+    Confirm(Uuid),
+    Stop(Uuid),
+    Tick,
+}
+
+const fn send(action: Action) -> Message {
+    Message::Assistant(action)
+}
+
+impl Assistants {
+    pub const fn enabled(&self) -> bool {
+        self.listener.is_some()
+    }
+
+    pub fn close(&mut self) {
+        self.shown = false;
+        self.choice = None;
+        self.error = None;
+    }
+
+    pub fn stop_all(&mut self) {
+        self.listener = None;
+        self.auth.clear();
+        self.choice = None;
+    }
+
+    pub fn indicator(&self) -> String {
+        words::assistants_count(self.auth.connections().count())
+    }
+}
+
+impl App {
+    pub(crate) fn update_assistants(&mut self, action: Action) {
+        let mut state = std::mem::take(&mut self.assistants);
+        if !matches!(action, Action::Tick) {
+            state.error = None;
+        }
+        match action {
+            Action::Open => {
+                if self.settings.is_none() {
+                    self.update_settings(SettingsMessage::Open);
+                }
+                state.shown = true;
+            }
+            Action::Enable if state.shown && !state.enabled() => match Listener::start() {
+                Ok(listener) => state.listener = Some(listener),
+                Err(_) => state.error = Some(words::assistants_unavailable()),
+            },
+            Action::Disable => state.stop_all(),
+            Action::Tick => {
+                if let Some(listener) = &mut state.listener {
+                    self.poll_assistants(&mut state.auth, listener);
+                }
+            }
+            Action::Stop(id) => {
+                if let Some(listener) = &mut state.listener {
+                    listener.stop(id);
+                }
+                state.auth.stop(id);
+            }
+            Action::Choose(id, project) => {
+                state.choice = Some(Choice {
+                    id,
+                    project,
+                    confirming: false,
+                });
+            }
+            Action::Back => state.choice = None,
+            Action::Allow(id, role) if state.shown => {
+                if let (Some(listener), Some(mut choice)) =
+                    (&state.listener, state.choice.take().filter(|c| c.id == id))
+                {
+                    if role == Role::Main {
+                        choice.confirming = true;
+                        state.choice = Some(choice);
+                    } else if self
+                        .approve_assistant(&mut state.auth, listener, id, &choice.project, role)
+                        .is_err()
+                    {
+                        state.error = Some(words::assistants_failed());
+                    }
+                }
+            }
+            Action::Confirm(id) if state.shown => {
+                let choice = state.choice.take().filter(|c| c.id == id && c.confirming);
+                if let (Some(listener), Some(choice)) = (&state.listener, choice) {
+                    if self
+                        .confirm_assistant_main(&mut state.auth, listener, id, &choice.project)
+                        .is_err()
+                    {
+                        state.error = Some(words::assistants_failed());
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.assistants = state;
+    }
+
+    pub(crate) fn prune_connections(&mut self) {
+        if self.assistants.enabled() {
+            let mut state = std::mem::take(&mut self.assistants);
+            if let Some(listener) = &mut state.listener {
+                self.prune_assistants(&mut state.auth, listener);
+            }
+            self.assistants = state;
+        }
+    }
+
+    fn assistant_project_name(&self, target: &Target) -> String {
+        self.home_listing.project(&target.path).map_or_else(
+            || target.name.clone(),
+            |card| format!("{} / {}", card.collection, target.name),
+        )
+    }
+
+    pub(crate) fn assistants_box(&self) -> Element<'_, Message> {
+        let state = &self.assistants;
+        let mut body = column![].spacing(12);
+        if state.enabled() {
+            body = body
+                .push(hint(words::assistants_match()))
+                .push(hint(words::assistants_privacy()));
+            let targets = self.assistant_targets();
+            for connection in state.auth.connections() {
+                body = body.push(self.connection_card(connection, &targets));
+            }
+        } else {
+            body = body
+                .push(hint(words::assistants_setup()))
+                .push(hint(words::assistants_privacy()))
+                .push(button(words::assistants_enable(), Action::Enable));
+        }
+        if let Some(reason) = state.error {
+            body = body.push(icara::status_block([icara::StatusLine::error(reason)]));
+        }
+        let close = Message::Settings(SettingsMessage::Close);
+        let mut footer = row![icara::pill_button(
+            texts::common::common_close(),
+            Some(close.clone())
+        )]
+        .spacing(8);
+        if state.enabled() {
+            footer = footer.push(icara::link_button(
+                words::assistants_disable(),
+                Some(send(Action::Disable)),
+            ));
+        }
+        session_boxes::modal(
+            words::assistants_title().to_owned(),
+            body,
+            icara::lone_footer(footer.wrap()),
+            close,
+        )
+    }
+
+    fn connection_card(
+        &self,
+        connection: &Connection,
+        targets: &[Target],
+    ) -> Element<'static, Message> {
+        let id = connection.id;
+        let reported = connection.client.as_ref().map_or_else(
+            || words::assistants_unknown().to_owned(),
+            words::assistants_reported,
+        );
+        let mut body = column![
+            row![
+                text(connection.label.clone())
+                    .size(TEXT_ROW)
+                    .font(icara::fonts::SERIF_SEMIBOLD)
+                    .width(iced::Fill),
+                button(words::assistants_stop(), Action::Stop(id))
+            ]
+            .align_y(iced::Center),
+            hint(reported),
+        ]
+        .spacing(8);
+        if let Some(grant) = self.assistants.auth.get(id) {
+            let role = match grant.role {
+                Role::View => words::assistants_view(),
+                Role::Own => words::assistants_own(),
+                Role::Main => words::assistants_direct(),
+            };
+            body = body.push(
+                text(words::assistants_access(
+                    role,
+                    self.assistant_project_name(&grant.target),
+                    &grant.target.branch_name,
+                ))
+                .size(TEXT_ROW),
+            );
+            if grant.role == Role::Own {
+                body = body.push(hint(if grant.target.has_documents {
+                    words::assistants_review()
+                } else {
+                    words::assistants_first_document()
+                }));
+            }
+        } else if let Some(choice) = self.assistants.choice.as_ref().filter(|c| c.id == id) {
+            let name = self.assistant_project_name(&choice.project);
+            if choice.confirming {
+                body = body
+                    .push(
+                        text(words::assistants_confirm(
+                            &connection.label,
+                            &choice.project.main_name,
+                            name,
+                        ))
+                        .size(TEXT_ROW),
+                    )
+                    .push(button(words::assistants_allow(), Action::Confirm(id)));
+            } else {
+                body = body
+                    .push(
+                        text(words::assistants_project(name, &choice.project.branch_name))
+                            .size(TEXT_ROW),
+                    )
+                    .push(hint(words::assistants_levels(&choice.project.main_name)));
+                if !choice.project.has_documents {
+                    body = body.push(hint(words::assistants_first_document()));
+                }
+                body = body.push(
+                    row![
+                        button(words::assistants_view(), Action::Allow(id, Role::View)),
+                        button(words::assistants_own(), Action::Allow(id, Role::Own)),
+                        button(words::assistants_main(), Action::Allow(id, Role::Main)),
+                    ]
+                    .spacing(6)
+                    .wrap(),
+                );
+            }
+            body = body.push(icara::link_button(
+                words::assistants_back(),
+                Some(send(Action::Back)),
+            ));
+        } else {
+            body = body.push(hint(if targets.is_empty() {
+                words::assistants_empty()
+            } else {
+                words::assistants_choose()
+            }));
+            for target in targets {
+                let name = words::assistants_project(
+                    self.assistant_project_name(target),
+                    &target.branch_name,
+                );
+                body = body.push(button(name, Action::Choose(id, target.clone())));
+            }
+        }
+        column![iced::widget::rule::horizontal(1), body]
+            .spacing(10)
+            .into()
+    }
+}
+
+fn hint(words: impl Into<String>) -> iced::widget::Text<'static> {
+    text(words.into()).size(TEXT_SMALL).color(DIMMED_INK)
+}
+
+fn button(label: impl Into<String>, action: Action) -> Element<'static, Message> {
+    icara::pill_button(label.into(), Some(send(action))).into()
+}
+
+#[cfg(debug_driver)]
+impl App {
+    pub(crate) fn debug_assistant(&self, arg: &str) -> Option<Message> {
+        let mut args = arg.split('=');
+        let action = args.next()?;
+        let label = args.next().unwrap_or_default().replace('_', " ");
+        let channel = || {
+            self.assistants
+                .auth
+                .connections()
+                .find(|c| c.label == label)
+                .map(|c| c.id)
+        };
+        Some(send(match action {
+            "" => Action::Open,
+            "on" => Action::Enable,
+            "off" => Action::Disable,
+            "select" => Action::Choose(
+                channel()?,
+                self.assistant_targets()
+                    .into_iter()
+                    .nth(args.next()?.parse::<usize>().ok()?.checked_sub(1)?)?,
+            ),
+            "view" => Action::Allow(channel()?, Role::View),
+            "own" => Action::Allow(channel()?, Role::Own),
+            "main" => Action::Allow(channel()?, Role::Main),
+            "confirm" => Action::Confirm(channel()?),
+            "stop" => Action::Stop(channel()?),
+            _ => return None,
+        }))
+    }
+}

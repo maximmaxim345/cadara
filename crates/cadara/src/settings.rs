@@ -205,6 +205,8 @@ impl App {
 
     /// Closes the box, keeping what a field still holds.
     pub(crate) fn close_settings(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.assistants.close();
         let named = self.keep_typed_name();
         let sized = (self.settings.take()).and_then(|mut shown| shown.printer.commit_size());
         if let Some(why) = named.err().or(sized) {
@@ -215,6 +217,10 @@ impl App {
     /// The box over the page, `None` while it is closed.
     pub(crate) fn settings_box(&self) -> Option<Element<'_, Message>> {
         let shown = self.settings.as_ref()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.assistants.shown {
+            return Some(self.assistants_box());
+        }
         let units = LengthUnit::ALL.map(|unit| (unit, unit.name()));
         let documents = group(
             words::settings_documents(),
@@ -286,6 +292,11 @@ impl App {
                 ),
             ],
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let sessions = sessions.push(icara::link_button(
+            crate::assistants::words::assistants_title(),
+            Some(Message::Assistant(crate::assistants::Action::Open)),
+        ));
         let error = shown
             .error
             .clone()
@@ -306,6 +317,8 @@ impl App {
     #[cfg(debug_driver)]
     pub(crate) fn debug_settings_message(&self, head: &str, arg: &str) -> Option<Message> {
         Some(send(match (head, arg) {
+            #[cfg(not(target_arch = "wasm32"))]
+            ("assistants", arg) => return self.debug_assistant(arg),
             ("settings", "") => SettingsMessage::Open,
             ("settings", "close") => SettingsMessage::Close,
             ("newdocunits", unit) => {

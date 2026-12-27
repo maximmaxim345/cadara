@@ -880,6 +880,22 @@ impl App {
 
     /// The Projects tab followed by every document tab.
     pub(crate) fn tab_bar(&self) -> iced::Element<'_, Message> {
+        let strip = self.tab_strip();
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.assistants.enabled() {
+            let open = Message::Assistant(crate::assistants::Action::Open);
+            return iced::widget::row![
+                strip,
+                icara::link_button(self.assistants.indicator(), Some(open))
+            ]
+            .align_y(iced::Center)
+            .into();
+        }
+        strip
+    }
+
+    /// The sensor measures only the space available for tabs.
+    fn tab_strip(&self) -> iced::Element<'_, Message> {
         let on_projects = self.active_tab == home::ActiveTab::Projects;
         let target = match self.landing() {
             Some((crate::place_drop::Landing::Tab(index), Ok(_))) => Some(index),
@@ -1015,6 +1031,12 @@ impl App {
             (page.window.width - PHONE_ROW - finish).clamp(0.0, 90.0)
         } else {
             150.0
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let name = if self.assistants.enabled() {
+            format!("{} · {name}", self.assistants.indicator())
+        } else {
+            name
         };
         let button = icara::floating_menu_button(
             "Open documents",

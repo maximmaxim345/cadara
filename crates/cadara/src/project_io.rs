@@ -197,6 +197,8 @@ impl App {
                 iced::advanced::widget::operation::focusable::unfocus(),
             );
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.assistants.stop_all();
         self.submit_typed_text();
         self.close_settings();
         for index in 0..self.tabs.len() {
