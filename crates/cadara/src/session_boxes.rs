@@ -367,6 +367,12 @@ fn pasted(text: &str) -> (&str, Option<&str>) {
         .map_or((text, None), |(code, address)| (code, Some(address.trim())))
 }
 
+/// A URL fragment never reaches the server. The proxy accepts only the root without a query.
+fn hinagata_notice(service: &ServiceAddress) -> Option<&'static str> {
+    let endpoint = service.as_str().split('#').next();
+    (endpoint == Some("wss://signal.hinagata.app/")).then(words::sessions_hinagata_notice)
+}
+
 /// An address as people read it.
 fn shown_address(address: &ServiceAddress) -> &str {
     address.as_str().trim_end_matches('/')
@@ -1258,8 +1264,13 @@ impl App {
             icara::link_button(words::sessions_other_service(), shows)
         });
         let ready = form.code.len() == CODE.count() && !form.name.trim().is_empty();
-        let own = form.host_service.as_deref().unwrap_or_default();
-        let reach = own.trim().is_empty().then(|| self.reach_line()).flatten();
+        let host = form.host_service.as_deref().unwrap_or_default().trim();
+        let (reach, address) = if host.is_empty() {
+            (self.reach_line(), self.sessions.settings().service)
+        } else {
+            (None, ServiceAddress::parse(host).ok())
+        };
+        let notice = address.as_ref().and_then(hinagata_notice).map(hint);
         let has_service = service.is_some();
         let fields = column![code.push(link).spacing(4)]
             .push(service)
@@ -1273,6 +1284,7 @@ impl App {
         session_modal(
             title,
             column![said(words::sessions_join_explained()), fields]
+                .push(notice)
                 .push(error)
                 .push(reach)
                 .push(settings_link()),
@@ -1326,6 +1338,11 @@ impl App {
             &form.service,
             "wss://",
         );
+        let service_hint = ServiceAddress::parse(&form.service)
+            .as_ref()
+            .ok()
+            .and_then(hinagata_notice)
+            .unwrap_or_else(words::sessions_service_hint);
         let relay = field(
             words::sessions_relay(),
             RELAY_ID,
@@ -1348,7 +1365,7 @@ impl App {
             "",
         );
         let fields = column![
-            column![service, hint(words::sessions_service_hint())].spacing(4),
+            column![service, hint(service_hint)].spacing(4),
             column![relay, hint(words::sessions_relay_hint())].spacing(4),
             user,
             password,

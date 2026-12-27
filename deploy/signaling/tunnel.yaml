@@ -9,6 +9,9 @@ services:
     pids_limit: 64
     cpus: 1
     mem_limit: 256m
+    memswap_limit: 256m
+    ulimits:
+      core: 0
     logging:
       driver: none
     depends_on: [proxy]

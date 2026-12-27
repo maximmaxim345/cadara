@@ -35,11 +35,38 @@ for STUN. A [published HTTP route](https://developers.cloudflare.com/tunnel/conc
 cannot expose that UDP service, even when the connector uses QUIC.
 A successful introduction can still leave two networks unable to connect.
 
+## What the deployment keeps
+
+Keep no connection history, user data or operational logs on disk. All
+three containers have read-only roots and use Docker's
+[`none` logging driver](https://docs.docker.com/engine/logging/configure/#supported-logging-drivers).
+HAProxy has no access log or stats socket. Docker discards diagnostics
+and the signaling program's counts of connections and rooms. The connector's
+metrics listen on its own loopback. Keep only anonymous totals if measuring
+usage, with no labels for addresses, rooms, claims, links or users.
+
+The service needs rooms and links to introduce devices and counts by
+address to enforce the [limits](signaling.md#limits). These live in memory.
+Cleanup ends links after two minutes and releases a disconnected host's
+rooms and claims after ten minutes. It drops an address once its last
+connection closes and its one-minute counting window ends. HAProxy can keep the
+[last malformed HTTP request or response](https://docs.haproxy.org/3.2/management.html#show%20errors)
+in memory, including headers, until replaced or restarted.
+
+Check the Linux host before serving traffic. Verify that it enforces the
+[swap limits](https://docs.docker.com/engine/containers/resource_constraints/#prevent-a-container-from-using-swap)
+and has no [crash collector](https://man7.org/linux/man-pages/man5/core.5.html)
+that can bypass the zero core limit. Keep traffic logs, debug captures and
+memory snapshots off. Recreate existing containers to apply the logging
+driver and check separately for old logs or copies. These settings cannot
+control Cloudflare's own processing or retention.
+
 ## Check the files offline
 
-Run from the checkout root with Docker Compose. This only renders the two
-configurations. The dummy digests and nonexistent path are for this check
-alone. Nothing needs to be running.
+Run `python3 deploy/signaling/check.py` from the checkout root with Docker
+Compose installed. It checks both configurations for logging and storage
+without starting containers or reading a token. To inspect them yourself,
+render with the same dummy inputs.
 
 ```sh
 (
@@ -84,7 +111,10 @@ separately with `haproxy -c -f deploy/signaling/haproxy.cfg` using HAProxy 3.2.
    during the build to check it can start without shared libraries.
 3. In a disposable lab, run the base alone and check it before attaching
    any connector. Use reviewed local images. No public hostname, tunnel
-   or credentials are needed.
+   or credentials are needed. Check the running containers with
+   `docker inspect` for the `none` log driver, equal memory and swap limits
+   and zero soft and hard core limits. Repeat for the connector before
+   opening the public route.
 
    ```sh
    docker compose -f deploy/signaling/compose.yaml build signaling
@@ -139,8 +169,7 @@ Do this only after a separate deployment decision and the lab checks.
   the reported address. Treat the connector, tunnel configuration and
   Docker host as trusted. Cloudflare terminates TLS and can see IPs, room
   identifiers, claims, times and sizes. Confirm processing, retention and
-  notices before launch. Keep access and debug logs off. The connector
-  discards logs, its metrics stay on loopback and local logs are bounded.
+  notices before launch. Keep access and debug logs off.
 - Point `TUNNEL_TOKEN_FILE` at a protected absolute file outside the
   checkout. Only the connector receives the [file mount](https://docs.docker.com/compose/how-tos/use-secrets/).
   Allow its mapped UID 65532 to read it, with no group or world access.

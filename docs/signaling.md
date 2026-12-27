@@ -2,11 +2,14 @@
 
 Two people who share a project connect their devices directly. To find each
 other first, both ask a small service, `cadara-signaling` (crate
-`signaling`), which passes a few sealed messages between them. It can't read
-them, never sees a project and stores nothing.
+`signaling`), which passes messages between them. The devices encrypt
+their WebRTC offer and answer. The service never receives the project and
+keeps its rooms, links and rate limits in memory.
 
-The app has no service by default. Which one it uses is set when the app
-is built or by its user. For an example with no inbound ports, see
+The app has no service by default. The build or the user chooses one.
+The app recognizes Hinagata's address to show its
+[privacy notice](specs/joining.md#3-connection-settings).
+For an example with no inbound ports, see
 [Signaling through a private tunnel](signaling-tunnel.md).
 
 ## Run it
@@ -37,8 +40,11 @@ beyond the two ports, so it can run under a user of its own.
   can write one. Without it behind a web server, all people count as one address
   and soon meet the limits.
 
-Every ten minutes it logs how many connections and rooms there are. It logs no
-address, no room and no message. The web server in front logs on its own.
+The program reports how many connections and rooms there are every ten
+minutes. It also reports its listening address and operational errors.
+The [tunnel example](signaling-tunnel.md#what-the-deployment-keeps) discards
+this output. If running it yourself, check how the service manager and web
+server handle logs.
 
 ## What it does
 
