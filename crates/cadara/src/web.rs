@@ -224,10 +224,7 @@ pub fn safe_area() -> iced::Padding {
                 .unwrap_or_default()
         };
         // The on-screen keyboard covers the home indicator, which keeps its inset.
-        let keyboard = window.visual_viewport().is_some_and(|viewport| {
-            let height = window.inner_height().ok().and_then(|h| h.as_f64());
-            height.is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
-        });
+        let keyboard = keyboard_visible(&window);
         Some(iced::Padding {
             top: inset("top"),
             right: inset("right"),
@@ -236,6 +233,13 @@ pub fn safe_area() -> iced::Padding {
         })
     };
     read().unwrap_or(iced::Padding::ZERO)
+}
+
+fn keyboard_visible(window: &web_sys::Window) -> bool {
+    window.visual_viewport().is_some_and(|viewport| {
+        let height = window.inner_height().ok().and_then(|h| h.as_f64());
+        height.is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
+    })
 }
 
 fn utf16_offset(value: &str, byte: usize) -> u32 {
@@ -333,7 +337,15 @@ impl Shared {
             self.wanted.set(false);
             self.prepared.set(false);
             self.field.set(None);
-            self.blur(input);
+            if is_focused(input) {
+                self.blur(input);
+                // A tap outside leaves the next key to the app.
+                if let Some(canvas) =
+                    canvas().and_then(|c| c.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    let _ = canvas.focus();
+                }
+            }
         }
     }
 
@@ -355,9 +367,16 @@ struct WebKeyboard {
 
 impl WebKeyboard {
     fn new() -> Option<Self> {
+        let lines = Self::around("textarea")?;
+        let keyboard = Self::around("input")?;
+        keep_keyboard_focus(
+            &web_sys::window()?.document()?,
+            keyboard.input.clone(),
+            lines.input.clone(),
+        );
         Some(Self {
-            lines: Some(Box::new(Self::around("textarea")?)),
-            ..Self::around("input")?
+            lines: Some(Box::new(lines)),
+            ..keyboard
         })
     }
 
@@ -455,7 +474,10 @@ impl WebKeyboard {
                 let on_field = lifted_at(&event)
                     .zip(shared.field.get())
                     .is_some_and(|(at, field)| reach(field).contains(at));
-                if shared.expected.replace(false) || ((shared.wanted.get() || prepared) && on_field)
+                // A scroll cancels the prepared tap, even if it ends on the focused field.
+                if (shared.expected.replace(false) || (prepared && on_field))
+                    && !(is_focused(&input_ref)
+                        && web_sys::window().is_some_and(|w| keyboard_visible(&w)))
                 {
                     shared.blur(&input_ref);
                     focus(&input_ref);
@@ -468,6 +490,42 @@ impl WebKeyboard {
             lines: None,
         })
     }
+}
+
+/// winit calls `canvas.focus()` on every pointer down, before a finger has had a chance to
+/// scroll. Take the canvas out of the tab order just for the duration of that event. A canvas
+/// without a tabindex can't take focus, but still receives the pointer events.
+fn keep_keyboard_focus(
+    document: &web_sys::Document,
+    input: web_sys::HtmlInputElement,
+    lines: web_sys::HtmlInputElement,
+) {
+    let removed = Rc::new(Cell::new(None));
+    let restore = removed.clone();
+    let before =
+        Closure::<dyn FnMut(web_sys::PointerEvent)>::new(move |event: web_sys::PointerEvent| {
+            if event.pointer_type() != "touch" || !(is_focused(&input) || is_focused(&lines)) {
+                return;
+            }
+            let Some(canvas) = canvas().filter(|c| event.target() == Some(c.clone().into())) else {
+                return;
+            };
+            if let Some(index) = canvas.get_attribute("tabindex") {
+                let _ = canvas.remove_attribute("tabindex");
+                removed.set(Some((canvas, index)));
+            }
+        });
+    let _ = document.add_event_listener_with_callback_and_bool(
+        "pointerdown",
+        before.as_ref().unchecked_ref(),
+        true,
+    );
+    before.forget();
+    listen(document, "pointerdown", move |_| {
+        if let Some((canvas, index)) = restore.take() {
+            let _ = canvas.set_attribute("tabindex", &index);
+        }
+    });
 }
 
 /// Where the finger of a `touchend` lifted, in the canvas's coordinates.
@@ -540,7 +598,7 @@ impl Keyboard for WebKeyboard {
         self.shared.settle_later(&self.input);
         self.place(bounds);
         self.shared.edit.borrow_mut().take();
-        self.shared.prepared.set(false);
+        // A pointer lift can show the field before touchend gets to open the keyboard.
         self.shared.wanted.set(true);
         if !is_focused(&self.input) {
             focus(&self.input);

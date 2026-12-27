@@ -567,6 +567,7 @@ fn the_ring_leads_to_history_one_press_after_the_other() {
     for (size, panels) in [
         (DESKTOP, true),
         (DESKTOP, false),
+        ((1100.0, 800.0), true),
         (compact, false),
         (PHONE, false),
     ] {
@@ -579,18 +580,20 @@ fn the_ring_leads_to_history_one_press_after_the_other() {
             &mut part,
             &[&format!("goal:open:{title}"), "goal:show:History"],
         );
-        if !panels {
-            let button = part.goal_ring().expect("a ring around the panels button");
-            assert!(
-                button.width < 60.0 && button.x < 40.0,
-                "{size:?} {button:?}"
-            );
-            part.page_tap(button.center());
-            assert!(part.panels_shown());
+        if size != DESKTOP {
+            if !panels {
+                let button = part.goal_ring().expect("a ring around the panels button");
+                assert!(
+                    button.width < 60.0 && button.x < 40.0,
+                    "{size:?} {button:?}"
+                );
+                part.page_tap(button.center());
+                assert!(part.panels_shown());
+            }
+            let name = part.goal_ring().expect("a ring around the name");
+            assert!(beside(&mut part, "Untitled 1", name), "{size:?} {name:?}");
+            part.page_tap(name.center());
         }
-        let name = part.goal_ring().expect("a ring around the name");
-        assert!(beside(&mut part, "Untitled 1", name), "{size:?} {name:?}");
-        part.page_tap(name.center());
         let entry = part.goal_ring().expect("a ring around the entry");
         assert!(beside(&mut part, "History", entry), "{size:?} {entry:?}");
         part.page_tap(entry.center());
@@ -744,7 +747,7 @@ fn the_card_stays_until_closed() {
 }
 
 #[test]
-fn the_bar_lists_goals_while_nothing_is_selected() {
+fn empty_search_lists_every_guide_and_typing_still_finds_tools() {
     let _serial = serial();
     for size in [DESKTOP, PHONE] {
         let mut part = open(size, "newdoc");
@@ -753,24 +756,112 @@ fn the_bar_lists_goals_while_nothing_is_selected() {
                 add_box(&mut part);
                 ask(&mut part, &["escape"]);
             }
-            let tile = part
-                .text_bounds("How do I...")
-                .unwrap_or_else(|| panic!("{size:?}, made {made}: {:?}", part.texts()));
             if size == PHONE {
-                part.page_tap(tile.center());
+                let more = part.text_bounds("More").unwrap();
+                part.page_tap(more.center());
+                part.settle_page();
+                let guides = part.text_bounds("Guides").unwrap();
+                part.page_tap(guides.center());
             } else {
-                part.page_click(tile.center());
+                part.page_key("Space");
             }
             part.settle_page();
-            // Its keyboard would cover the list.
             assert_eq!(part.focused_tool_search(), size == DESKTOP, "{size:?}");
             let rows = part.search_rows();
-            assert_eq!(rows.len(), 8, "{size:?}: {rows:?}");
+            assert_eq!(rows.len(), ShellHarness::goals().len(), "{size:?}");
             assert!(rows.iter().all(|(_, goal, _)| *goal), "{rows:?}");
             assert_eq!(rows[0].0, "Turn a drawing into a solid");
-            ask(&mut part, &["toolsearch:type:lid"]);
+            assert!(rows[0].2);
+            part.page_type("lid");
             assert_eq!(part.search_rows()[0].0, "Lid", "typing searches as ever");
-            ask(&mut part, &["toolsearch:close"]);
+            part.page_key("Escape");
         }
     }
+}
+
+#[test]
+fn the_keyboard_can_reach_and_open_the_last_guide() {
+    let _serial = serial();
+    let mut part = open(DESKTOP, "newdoc");
+    part.page_key("Space");
+    let rows = part.search_rows();
+    let title = &rows.last().unwrap().0;
+    for _ in 1..rows.len() {
+        part.page_key("ArrowDown");
+    }
+    assert!(part.search_rows().last().unwrap().2);
+    let (_, at) = part
+        .texts_beside_card()
+        .into_iter()
+        .find(|(text, _)| text == title)
+        .expect("the last guide has scrolled into view");
+    assert!(at.y >= 0.0 && at.y + at.height <= DESKTOP.1, "{at:?}");
+    part.page_key("Enter");
+    assert!(part.goal().starts_with(&format!("{title:?}")));
+}
+
+#[test]
+fn a_tap_opens_a_guide_from_the_gallery_without_typing() {
+    let _serial = serial();
+    let mut part = open(PHONE, "newdoc");
+    ask(&mut part, &["gallery:more"]);
+    for name in ["Guides", "Make a lid for a box"] {
+        let at = part.text_bounds(name).unwrap();
+        part.page_tap(at.center());
+        part.settle_page();
+    }
+    assert_eq!(part.goal(), r#""Make a lid for a box", first MakeSolid"#);
+    assert!(part.search_rows().is_empty());
+}
+
+#[test]
+fn scrolling_the_guides_keeps_the_keyboard_down() {
+    use iced::touch::{Event, Finger};
+
+    let _serial = serial();
+    let mut part = open(PHONE, "newdoc");
+    ask(&mut part, &["gallery:more"]);
+    let guides = part.text_bounds("Guides").unwrap();
+    part.page_tap(guides.center());
+    part.settle_page();
+    let start = part
+        .text_bounds("Cut an opening or a pocket")
+        .unwrap()
+        .center();
+    let end = part.text_bounds("Make a lid for a box").unwrap().center();
+    let id = Finger(1);
+    for event in [
+        Event::FingerPressed {
+            id,
+            position: start,
+        },
+        Event::FingerMoved {
+            id,
+            position: start - iced::Vector::new(0.0, 20.0),
+        },
+        Event::FingerMoved { id, position: end },
+        Event::FingerLifted { id, position: end },
+    ] {
+        part.page_event(&iced::Event::Touch(event));
+        part.settle_page();
+        assert!(!part.focused_tool_search());
+    }
+    assert_eq!(part.goal(), "none");
+    assert!(part.texts_beside_card().iter().any(|(text, at)| {
+        text == "Cut an opening or a pocket" && at.center_y() < start.y - 100.0
+    }));
+}
+
+#[test]
+fn empty_search_puts_the_current_document_first_and_leaves_history_alone() {
+    let _serial = serial();
+    let mut assembly = open(DESKTOP, "newassembly");
+    assembly.page_key("Space");
+    let rows = assembly.search_rows();
+    let index = |name| rows.iter().position(|(title, _, _)| title == name).unwrap();
+    assert!(index("Make a hinge that turns") < index("Make a lid for a box"));
+    assembly.page_key("Escape");
+    ask(&mut assembly, &["history", "toolsearch"]);
+    assert!(assembly.search_rows().is_empty());
+    assert!(!assembly.shows_text("How do I"));
 }

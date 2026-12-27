@@ -656,8 +656,7 @@ fn a_switch_of_the_project_closes_the_review_with_a_notice() {
     shell.msg("tab:1");
     shell.catch_up();
     assert!(shell.history_dump().is_empty());
-    let closed =
-        "The review closed, since the project switched to another branch. Nothing was merged.";
+    let closed = "The review closed because the project switched branches. Nothing was merged.";
     assert!(shell.shows_text(closed), "{:?}", shell.texts());
 }
 
@@ -906,7 +905,7 @@ fn a_switch_closes_the_review_of_items_left() {
     shell.msg("branch:switch:Tall");
     shell.msg("tab:1");
     shell.catch_up();
-    let closed = "The review closed, since the project switched to another branch.";
+    let closed = "The review closed because the project switched branches.";
     assert!(shell.shows_text(closed), "{:?}", shell.texts());
 }
 
@@ -1053,4 +1052,51 @@ fn a_choice_for_an_inline_part_says_which_part_undoes_it() {
     assert!(steps(&shell).contains("30.0"));
     shell.msg("undo");
     assert!(steps(&shell).contains("20.0"), "{}", steps(&shell));
+}
+
+#[test]
+fn closing_the_review_at_a_fork_keeps_the_path_forward() {
+    let _serial = serial();
+    let mut shell = left_open();
+    shell.msg("branch:new:Wide");
+    shell.msg("branch:switch:Main");
+    shell.msg("history");
+    shell.msg("branchpick:Wide");
+    shell.msg("historyprev");
+    shell.settle_view();
+    assert!(has(
+        &shell.history_dump(),
+        "branch Main, the project on Main, arrows follow Wide"
+    ));
+    shell.msg("reviewleft");
+    shell.settle_review();
+    assert!(!review(&shell).is_empty());
+    shell.key("Escape");
+    shell.msg("historynext");
+    assert!(has(
+        &shell.history_dump(),
+        "branch Wide, the project on Main"
+    ));
+}
+
+#[test]
+fn settling_an_item_at_a_fork_shows_the_new_present() {
+    let _serial = serial();
+    let mut shell = left_open();
+    shell.msg("branch:new:Wide");
+    shell.msg("branch:switch:Main");
+    shell.msg("history");
+    shell.msg("branchpick:Wide");
+    shell.msg("historyprev");
+    shell.settle_view();
+    shell.msg("reviewleft");
+    shell.settle_review();
+    shell.click_text("30 mm");
+    shell.settle_review();
+    shell.click_text("Close");
+    shell.settle_view();
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected present"), "{dump:?}");
+    assert!(has(&dump, "arrows follow Main"), "{dump:?}");
+    assert!(steps(&shell).contains("30.0"), "{}", steps(&shell));
 }

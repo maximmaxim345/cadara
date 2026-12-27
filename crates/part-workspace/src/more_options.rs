@@ -3,6 +3,7 @@
 
 use crate::numbers::{Field, Number};
 use crate::selection::PickField;
+use crate::size_field::words;
 use crate::step_kind::{step_kind, StepKind};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use iced::widget::column;
@@ -25,9 +26,9 @@ pub const OPEN: &str = "More options";
 fn folded_line(operation: &ModelingOperation) -> Option<&'static str> {
     match operation {
         ModelingOperation::Hole(hole) if hole.face_plane().is_some() => {
-            Some("More options: edges, bottom, direction")
+            Some(words::hole_more_edges())
         }
-        ModelingOperation::Hole(_) => Some("More options: bottom, direction"),
+        ModelingOperation::Hole(_) => Some(words::hole_more_bottom()),
         ModelingOperation::Sweep(sweep) if sweep.round.is_none() => {
             Some("More options: guide rail, orientation, angles")
         }
@@ -54,7 +55,7 @@ pub const fn folds(operation: &ModelingOperation, number: Number) -> bool {
 /// What errors and warnings call the rows of `operation` under the line.
 const fn named(operation: &ModelingOperation) -> &'static [&'static str] {
     match operation {
-        ModelingOperation::Hole(_) => &["From edges", "Bottom", "Tip angle", "Flip"],
+        ModelingOperation::Hole(_) => &["From edges", "Bottom", "Tip angle"],
         // Its Flip stands beside Distance, in sight.
         ModelingOperation::Sweep(sweep) if sweep.round.is_none() => &[
             "guide rail",
@@ -81,7 +82,7 @@ fn changed(step: &Step) -> bool {
             let drill = matches!(hole.tip(), HoleTip::Angle { angle }
                 if (angle - Hole::DRILL_TIP_ANGLE).abs() < 1e-9);
             let from_edges = hole.face_plane().is_some() && !hole.references.is_empty();
-            from_edges || !(drill || hole.is_pocket()) || hole.flipped()
+            from_edges || !(drill || hole.is_pocket())
         }
         ModelingOperation::Sweep(sweep) if sweep.round.is_none() => {
             sweep.guide.is_some()

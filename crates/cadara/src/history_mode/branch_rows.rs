@@ -3,13 +3,14 @@
 //! lacks the document (`docs/specs/branches.md` sections 2 and 3).
 
 use super::{
-    span, timeline, HistoryMessage, HistoryMode, ReviewMessage, Row, LEGEND_NAME, PAD, TOP_GAP,
+    span, timeline, words, HistoryMessage, HistoryMode, ReviewMessage, Row, LEGEND_NAME, PAD,
+    TOP_GAP,
 };
 use crate::branch_dialog::DialogMessage;
 use crate::layout::{Page, SizeClass};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
-use icara::theme::{CANVAS, DIMMED_INK, INK, TEXT_BODY, TEXT_LARGE, TEXT_SMALL};
+use icara::theme::{ACCENT, CANVAS, DIMMED_INK, INK, TEXT_BODY, TEXT_LARGE, TEXT_SMALL};
 use iced::advanced::widget::{operation, Operation};
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::Length::Fill;
@@ -30,12 +31,6 @@ const PREVIEW: f32 = 18.0;
 pub const ROWS_ID: &str = "branch-rows";
 /// Least room of a branch's name in the button of the menu.
 const LEAST_NAME: f32 = 40.0;
-/// The labels of the button between one line and a row per branch.
-const ROWS_LABELS: [&str; 2] = ["All branches", "One line"];
-const START: &str = "Branch from here";
-const SWITCH: &str = "Switch project";
-const REVIEW: &str = "Review merge…";
-
 /// What of the timeline depends on the branches it shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Shape {
@@ -106,7 +101,7 @@ pub fn buttons_height(page: Page) -> f32 {
 pub fn preview_text(history: &HistoryMode) -> Option<String> {
     history.preview()?;
     let open = history.branch_name(history.open);
-    Some(format!("Preview only. The project is still on {open}."))
+    Some(words::history_preview(open))
 }
 
 /// [`preview_text`] under what the selected change did.
@@ -120,7 +115,9 @@ pub fn preview_line<'a>(page: Page, history: &HistoryMode) -> Option<iced::Eleme
 pub fn names(history: &HistoryMode, width: f32, line_y: f32) -> iced::Element<'_, Message> {
     let picked = history.row().branch;
     let name = |row: &Row| {
-        let ink = if row.branch == picked {
+        let ink = if row.branch == history.open {
+            ACCENT
+        } else if row.branch == picked {
             INK
         } else {
             DIMMED_INK
@@ -194,7 +191,7 @@ fn button_width(label: &str) -> f32 {
     icara::text_width(label, TEXT_BODY) + BUTTON_SIDES + BETWEEN
 }
 
-/// The buttons that pick, switch to and start a branch, show all of them, merge one and review
+/// The buttons that pick, switch to and start a branch, merge one and review
 /// what the open one has left, in this order at every size, scrolling sideways where they lack
 /// `room`, and the width they take whole. The name of the branch is cut so that the first three fit.
 pub fn branch_buttons<'a>(
@@ -207,9 +204,12 @@ pub fn branch_buttons<'a>(
         used += button_width(label) + more;
         buttons.push(button);
     };
+    let start_label = words::history_start();
+    let switch_label = words::history_switch();
     let several = history.branches.len() > 1;
     if several {
-        let others = button_width(START) + button_width(SWITCH) + BUTTON_SIDES + CHEVRON;
+        let others =
+            button_width(start_label) + button_width(switch_label) + BUTTON_SIDES + CHEVRON;
         let most = (room - others).clamp(LEAST_NAME, LEGEND_NAME);
         let name = icara::cut_to_width(&history.row().name, TEXT_BODY, most);
         let menu = icara::anchored(
@@ -220,28 +220,25 @@ pub fn branch_buttons<'a>(
     }
     if let Some(row) = history.preview() {
         let switch = Message::BranchDialog(DialogMessage::Switch(row.branch));
-        push(icara::pill_button(SWITCH, Some(switch)).into(), SWITCH, 0.0);
-    }
-    let start = icara::pill_button(START, Some(Message::BranchDialog(DialogMessage::New)));
-    push(start.into(), START, 0.0);
-    if several {
-        let rows = icara::steady_pill_button(
-            ROWS_LABELS[usize::from(history.lines.all)],
-            &ROWS_LABELS,
-            Some(Message::History(HistoryMessage::AllBranches)),
+        push(
+            icara::pill_button(switch_label, Some(switch)).into(),
+            switch_label,
+            0.0,
         );
-        push(rows.into(), ROWS_LABELS[0], 0.0);
     }
+    let start = icara::pill_button(start_label, Some(Message::BranchDialog(DialogMessage::New)));
+    push(start.into(), start_label, 0.0);
     if let Some(row) = history.preview() {
+        let review_label = words::history_review();
         let review = Message::Review(ReviewMessage::Open(row.branch));
         let review = history.merge_blocked().map_or_else(
-            || icara::pill_button(REVIEW, Some(review)).into(),
-            |why| icara::tooltip(icara::pill_button(REVIEW, None), why),
+            || icara::pill_button(review_label, Some(review)).into(),
+            |why| icara::tooltip(icara::pill_button(review_label, None), why),
         );
-        push(review, REVIEW, 0.0);
+        push(review, review_label, 0.0);
     }
     if history.left > 0 {
-        let label = format!("Review {}", super::review::counted(history.left));
+        let label = words::history_left(history.left);
         let open = Some(Message::Review(ReviewMessage::OpenLeft));
         push(icara::pill_button(label.clone(), open).into(), &label, 0.0);
     }
@@ -252,12 +249,11 @@ pub fn branch_buttons<'a>(
 }
 
 impl HistoryMode {
-    /// The name of a branch of the list.
+    /// Includes a deleted parent when starting a branch from one of its changes.
     pub(super) fn branch_name(&self, branch: project::BranchId) -> &str {
-        self.branches
-            .iter()
-            .find(|listed| listed.id == branch)
-            .map_or("Main", |listed| &listed.name)
+        self.list
+            .name(branch)
+            .unwrap_or_else(|| words::history_deleted())
     }
 
     /// The selected point as a new branch starts from it, with the name of its branch and its
@@ -325,19 +321,19 @@ impl App {
             (
                 shows(|kind| *kind == timeline::Kind::Used),
                 "○",
-                "Used parts".into(),
+                words::history_used().into(),
                 DIMMED_INK,
             ),
             (
                 shows(|kind| *kind == timeline::Kind::Fork),
                 "◆",
-                "Branch start".into(),
+                words::history_origin().into(),
                 INK,
             ),
             (
                 shows(|kind| matches!(kind, timeline::Kind::Merge { .. })),
                 "■",
-                "Merge".into(),
+                words::history_merge().into(),
                 INK,
             ),
         ];
@@ -370,11 +366,8 @@ impl App {
             .branches
             .iter()
             .map(|branch| {
-                let made = branch
-                    .author_name
-                    .as_ref()
-                    .map(|by| format!("Made by {by}"));
-                let open = (branch.id == history.open).then(|| "open".to_owned());
+                let made = branch.author_name.as_ref().map(words::history_author);
+                let open = (branch.id == history.open).then(|| words::history_current().to_owned());
                 let detail: Vec<_> = open.into_iter().chain(made).collect();
                 let item = icara::menu_item(
                     branch.name.clone(),
@@ -388,12 +381,12 @@ impl App {
             })
             .collect();
         let rename = icara::menu_item(
-            format!("Rename {}", picked.name),
+            words::history_rename(&picked.name),
             pick(Message::BranchDialog(DialogMessage::Rename(picked.branch))),
         );
-        let delete = format!("Delete {}", picked.name);
+        let delete = words::history_delete(&picked.name);
         let delete = if picked.branch == history.open {
-            icara::menu_item(delete, None).detail("Switch to another branch first.")
+            icara::menu_item(delete, None).detail(words::history_switch_first())
         } else {
             icara::menu_item(
                 delete,
@@ -401,11 +394,7 @@ impl App {
             )
         };
         let merge = history.preview().map(|row| {
-            let label = format!(
-                "Merge {} into {}…",
-                row.name,
-                history.branch_name(history.open)
-            );
+            let label = words::history_merge_into(&row.name, history.branch_name(history.open));
             match history.merge_blocked() {
                 None => {
                     let open = ReviewMessage::Open(row.branch);
@@ -423,24 +412,25 @@ impl App {
     /// Scrolls the rows of the branches to that of the selected point once it is on another.
     pub(crate) fn reveal_branch_row(&mut self) -> iced::Task<Message> {
         let page = self.page();
-        let scrolls = page.branches.scrolls(page);
+        let scrolls = page.timeline() && page.branches.scrolls(page);
         let shown = self.shown_history().filter(|_| scrolls).map(|history| {
             let row = history.points[history.selected].row;
             // A dialog on Phone takes the place of the rows, which come back at their first.
             let covered = self.branch_dialog.is_some();
-            (
-                self.tab().map(|tab| tab.data),
-                history.rows.len(),
+            super::ShownRow {
+                data: self.tab().map(|tab| tab.data),
+                rows: history.rows.len(),
                 covered,
-                row,
-            )
+                selected: row,
+                in_view: page.branches.in_view(page),
+            }
         });
         if shown == self.shown_row {
             return iced::Task::none();
         }
         self.shown_row = shown;
-        shown.map_or_else(iced::Task::none, |(.., row)| {
-            iced::advanced::widget::operate(reveal(row, page.branches.in_view(page)))
+        shown.map_or_else(iced::Task::none, |shown| {
+            iced::advanced::widget::operate(reveal(shown.selected, shown.in_view))
         })
     }
 
@@ -455,10 +445,9 @@ impl App {
         if let Some(review) = history.shown_review() {
             return Some(review.absent_text());
         }
-        Some(format!(
-            "{} doesn't exist at this point of {}.",
+        Some(words::history_absent(
             self.document_name(),
-            history.row().name
+            &history.row().name,
         ))
     }
 

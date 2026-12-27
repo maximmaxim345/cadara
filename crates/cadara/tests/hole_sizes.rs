@@ -276,10 +276,34 @@ fn a_click_on_threaded_drills_the_tap_drill_and_another_takes_the_thread_away() 
 }
 
 #[test]
-fn threaded_is_greyed_on_a_custom_hole() {
+fn only_a_screw_shows_fit_and_a_custom_diameter_keeps_its_thread_control() {
     let mut part = plate_with_hole_dialog();
+    assert!(part.ui_text("Tap drill").is_none());
+    assert!(part.ui_text("Threaded").is_none());
+    part.msg("hsize:m5");
+    assert!(part.ui_text("Tap drill").is_some());
+    click_text(&mut part, "Threaded");
+    part.msg("value:diameter=4.4");
+    assert_eq!(size(&part), "custom");
+    assert_eq!(thread(&part), "M5 x 0.8");
+    assert!(part.ui_text("Tap drill").is_none());
+    assert!(part.ui_text("Make printable").is_some());
     click_text(&mut part, "Threaded");
     assert_eq!(thread(&part), "none");
+    assert!(part.ui_text("Threaded").is_none());
+}
+
+#[test]
+fn the_diameter_keeps_the_caret_when_typing_hides_fit() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    let field = part.ui_field("step-number-Diameter").unwrap();
+    part.ui_click(field.center());
+    part.ui_type("7");
+    assert!(!shows(&mut part, "Tap drill"));
+    part.ui_type(".25");
+    part.ui_key("Enter");
+    assert_eq!(drafted(&part).kind, HoleKind::Simple { diameter: 7.25 });
 }
 
 #[test]

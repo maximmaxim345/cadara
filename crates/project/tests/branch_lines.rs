@@ -159,3 +159,26 @@ fn a_line_holds_only_points_at_which_the_document_exists() {
     assert_eq!(newest(BranchId::main()), "Create Part");
     assert_eq!(newest(tall), "Create Shaft");
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn the_merge_line_stops_at_the_reviewed_change_even_when_the_source_moves() {
+    let reg = registry();
+    let mut p = Project::new();
+    let part = document(&mut p, &reg, "/Part");
+    let tall = BranchId::new();
+    p.create_branch(tall, "Tall", &reg).unwrap();
+    let shown = edit(&mut p, &reg, part, 8);
+    let review = p.heads();
+    let later = edit(&mut p, &reg, part, 16);
+    p.open_branch(BranchId::main());
+    p.merge_branch_at(tall, BranchId::main(), review).unwrap();
+
+    let history = p.history(&reg).unwrap();
+    let merge = history.newest_on(BranchId::main()).unwrap();
+    let taken = history.merge_history(merge).unwrap();
+    assert!(taken.contains(&shown));
+    assert!(!taken.contains(&later));
+    assert!(history
+        .merge_history(history.position_of(shown).unwrap())
+        .is_none());
+}

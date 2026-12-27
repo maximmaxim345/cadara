@@ -3748,6 +3748,19 @@ impl ShellHarness {
     /// How far the rows of the branches scroll to show that of the selected point, from their
     /// first, `None` while they don't scroll.
     pub fn branch_rows_scroll(&mut self) -> Option<f32> {
+        self.app.shown_row = None;
+        let task = self.app.reveal_branch_row();
+        self.row_offset_after(task)
+    }
+
+    /// Picks a branch through its menu and runs the resulting scroll on rows scrolled to the top.
+    pub fn pick_branch_scroll(&mut self, name: &str) -> Option<f32> {
+        let message = self.app.debug_message(&format!("branchpick:{name}"))?;
+        let task = self.app.update(message);
+        self.row_offset_after(task)
+    }
+
+    fn row_offset_after(&self, task: iced::Task<crate::Message>) -> Option<f32> {
         use iced::advanced::widget::{operation, Operation};
         use iced::futures::{FutureExt, StreamExt};
 
@@ -3772,8 +3785,6 @@ impl ShellHarness {
             }
         }
 
-        self.app.shown_row = None;
-        let task = self.app.reveal_branch_row();
         let mut renderer = headless_renderer();
         let mut ui = iced_runtime::UserInterface::build(
             self.app.view(),
@@ -5107,8 +5118,10 @@ impl ShellHarness {
     pub fn typed_field(&mut self) -> Option<iced::Rectangle> {
         #[derive(Default)]
         struct Typed {
-            /// The lists so far: where each shows, its content and how far that is scrolled.
-            lists: Vec<(iced::Rectangle, iced::Rectangle, iced::Vector)>,
+            /// Only ancestors of the field clip it. An inner list may bring a field
+            /// into the outer one from beyond its unscrolled content bounds.
+            lists: Vec<(iced::Rectangle, iced::Vector)>,
+            next: Option<(iced::Rectangle, iced::Vector)>,
             shows: Option<iced::Rectangle>,
         }
         impl iced::advanced::widget::Operation for Typed {
@@ -5116,18 +5129,24 @@ impl ShellHarness {
                 &mut self,
                 operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
             ) {
-                operate(self);
+                if let Some(list) = self.next.take() {
+                    self.lists.push(list);
+                    operate(self);
+                    self.lists.pop();
+                } else {
+                    operate(self);
+                }
             }
 
             fn scrollable(
                 &mut self,
                 _id: Option<&iced::widget::Id>,
                 bounds: iced::Rectangle,
-                content: iced::Rectangle,
+                _content: iced::Rectangle,
                 translation: iced::Vector,
                 _state: &mut dyn iced::advanced::widget::operation::Scrollable,
             ) {
-                self.lists.push((bounds, content, translation));
+                self.next = Some((bounds, translation));
             }
 
             fn focusable(
@@ -5137,10 +5156,11 @@ impl ShellHarness {
                 state: &mut dyn iced::advanced::widget::operation::Focusable,
             ) {
                 if state.is_focused() {
-                    let around = self.lists.iter().rev();
-                    self.shows = around
-                        .filter(|(_, content, _)| content.contains(bounds.center()))
-                        .try_fold(bounds, |shown, (list, _, scrolled)| {
+                    self.shows = self
+                        .lists
+                        .iter()
+                        .rev()
+                        .try_fold(bounds, |shown, (list, scrolled)| {
                             (shown - *scrolled).intersection(list)
                         });
                 }

@@ -272,5 +272,85 @@ fn only_this_account_reads_a_file_with_secrets() {
     std::fs::write(&join, b"old").unwrap();
     DiskStore.write_atomic(&join, b"new").unwrap();
     assert_eq!(mode(&join), 0o600);
+    for path in [
+        storage::layout::viewer_path(&root),
+        storage::layout::connection_path(&root),
+    ] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        DiskStore.write_atomic(&path, b"first").unwrap();
+        assert_eq!(mode(&path), 0o600);
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o644)).unwrap();
+        DiskStore.write_atomic(&path, b"second").unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(DiskStore.read(&path).unwrap(), b"second");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn reading_an_older_secret_restricts_it_without_changing_other_files() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    use storage::layout;
+
+    let root = std::env::temp_dir().join(format!("cadara-stores-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(layout::library_dir(&root)).unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    for path in [
+        layout::host_state_path(&root),
+        layout::join_state_path(&root),
+        layout::viewer_path(&root),
+        layout::connection_path(&root),
+    ] {
+        std::fs::write(&path, b"old").unwrap();
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o444)).unwrap();
+        assert_eq!(DiskStore.read(&path).unwrap(), b"old");
+        assert_eq!(mode(&path), 0o400, "never add owner rights");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    let log = layout::log_path(&root);
+    std::fs::write(&log, b"log").unwrap();
+    std::fs::set_permissions(&log, PermissionsExt::from_mode(0o644)).unwrap();
+    assert_eq!(DiskStore.read(&log).unwrap(), b"log");
+    let viewer = layout::viewer_path(&root);
+    symlink(&log, &viewer).unwrap();
+    assert_eq!(DiskStore.read(&viewer).unwrap(), b"log");
+    let join = layout::join_state_path(&root);
+    std::fs::hard_link(&log, &join).unwrap();
+    assert_eq!(DiskStore.read(&join).unwrap(), b"log");
+    assert_eq!(mode(&log), 0o644);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn a_broken_link_to_connection_settings_is_not_a_missing_preference() {
+    let root = std::env::temp_dir().join(format!("cadara-stores-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(storage::layout::library_dir(&root)).unwrap();
+    let path = storage::layout::connection_path(&root);
+    assert_eq!(
+        DiskStore.read(&path).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+    std::os::unix::fs::symlink(root.join("missing"), &path).unwrap();
+    assert_ne!(
+        DiskStore.read(&path).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+    std::fs::remove_file(&path).unwrap();
+    let library = storage::layout::library_dir(&root);
+    std::fs::remove_dir(&library).unwrap();
+    let elsewhere = root.join("elsewhere");
+    std::os::unix::fs::symlink(&elsewhere, &library).unwrap();
+    assert_ne!(
+        DiskStore.read(&path).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+    std::fs::create_dir(elsewhere).unwrap();
+    assert_eq!(
+        DiskStore.read(&path).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }

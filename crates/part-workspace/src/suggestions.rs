@@ -150,8 +150,6 @@ pub enum Suggest {
     EditSketch(Uuid),
     /// Measures the selected faces and edges.
     Measure,
-    /// Lists what the user may want to make, with how it is done.
-    ShowGoals,
     /// Ends the armed tool the way Esc does.
     Done,
     /// A new datum plane on an origin plane or a datum.
@@ -205,6 +203,7 @@ type SuggestionKey = (
     bool,
     Option<Uuid>,
     bool,
+    texts::Language,
 );
 
 impl PartWorkspace {
@@ -226,6 +225,7 @@ impl PartWorkspace {
             self.dimension_unreadable(cx),
             state.outbox.closed_sketch,
             cx.layout.chip.is_some(),
+            texts::language(),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -553,31 +553,22 @@ impl PartWorkspace {
 
     /// The name and candidates while nothing at all is selected: what the part can take next.
     fn idle_part(cx: &ViewCx<'_>) -> (String, Vec<Candidate>) {
-        let mut candidates = vec![Candidate::Start(StepKind::Sketch, "Sketch")];
-        let goals = Candidate::Action(
-            "How do I...".into(),
-            Icon::Book,
-            Message::Suggest(Suggest::ShowGoals),
-        );
+        let start = |kind| Candidate::Start(kind, crate::step_kind::label(kind));
+        let mut candidates = vec![start(StepKind::Sketch)];
         if Self::steps(cx).is_empty() {
-            candidates.push(goals);
+            candidates.push(start(StepKind::Import));
             return (EMPTY_PART.into(), candidates);
         }
         if Self::parts(cx).is_empty() {
-            candidates.extend([
-                Candidate::Start(StepKind::Extrude, "Extrude"),
-                Candidate::Start(StepKind::Revolve, "Revolve"),
-                goals,
-            ]);
+            candidates.extend([start(StepKind::Extrude), start(StepKind::Revolve)]);
         } else {
             candidates.extend([
-                goals,
+                Candidate::Measure,
                 Candidate::Action(
                     "Export".into(),
                     Icon::Export,
                     Message::Export(ExportMessage::Open(None)),
                 ),
-                Candidate::Measure,
             ]);
         }
         (NOTHING_SELECTED.into(), candidates)
@@ -636,28 +627,28 @@ impl PartWorkspace {
         let fillet = Self::has_sharp_edge(cx, &faces)
             .then_some(Candidate::Tool(StepKind::Fillet, "Fillet edges"));
         let candidates: Vec<Option<Candidate>> = match (faces.len(), edges) {
-            (1, 0) if faces[0].planar => vec![
-                Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
-                Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
-                if Self::rim_picked(cx, state) {
-                    Some(Candidate::Tool(StepKind::Lid, "Lid"))
-                } else {
-                    Some(Candidate::Tool(StepKind::Shell, "Shell, face open"))
-                },
-                Some(Candidate::Tool(StepKind::Hole, "Hole")),
-                Some(Candidate::Tool(StepKind::DeleteFace, "Delete face")),
-                Some(Candidate::Measure),
-                Some(Candidate::Comment),
-                fillet,
-                Some(Candidate::Tool(StepKind::OffsetFace, "Offset face")),
-                Some(Candidate::Tool(StepKind::MoveFace, "Move face")),
-                Some(export_dxf()),
-            ],
+            (1, 0) if faces[0].planar => {
+                let rim = Self::rim_picked(cx, state);
+                vec![
+                    rim.then_some(Candidate::Tool(StepKind::Lid, "Lid")),
+                    Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
+                    Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
+                    Some(Candidate::Tool(StepKind::Hole, "Hole")),
+                    (!rim).then_some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
+                    Some(Candidate::Tool(StepKind::DeleteFace, "Delete face")),
+                    Some(Candidate::Measure),
+                    Some(Candidate::Comment),
+                    fillet,
+                    Some(Candidate::Tool(StepKind::OffsetFace, "Offset face")),
+                    Some(Candidate::Tool(StepKind::MoveFace, "Move face")),
+                    Some(export_dxf()),
+                ]
+            }
             (n, 0) if faces.iter().all(|f| f.planar) => vec![
+                (n == 2).then_some(Candidate::Measure),
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, faces open")),
                 Some(Candidate::Tool(StepKind::DeleteFace, "Delete faces")),
-                (n == 2).then_some(Candidate::Measure),
                 fillet,
             ],
             (n, 0) => round_face_candidates(n, fillet),
@@ -754,7 +745,7 @@ impl PartWorkspace {
         )
     }
 
-    /// A step row offers its actions in fixed places, then the repair of its error.
+    /// A step with a lost input offers its repair before the usual row actions.
     fn step_row_candidates(
         &self,
         cx: &ViewCx<'_>,
@@ -790,7 +781,6 @@ impl PartWorkspace {
                     Message::Suggest(Suggest::SketchOn(SketchPlane::Datum(datum))),
                 )
             });
-        // The repair of a step with an error takes the place among the five shown tiles.
         let pattern = (makes_features(kind) && !repair).then(|| {
             let (label, icon) = ("Pattern".into(), step_icon(StepKind::Pattern));
             if Self::model_in_view(cx).face_of_step(id).is_some() {
@@ -803,6 +793,7 @@ impl PartWorkspace {
         Some((
             step.name,
             [
+                repair.then_some(Candidate::Repair(id)),
                 sketch_on,
                 Some(Candidate::Edit(id, "Edit", step_icon(kind))),
                 pattern,
@@ -854,7 +845,6 @@ impl PartWorkspace {
                     Icon::Delete,
                     Message::Step(StepMessage::DeleteStep),
                 ),
-                repair.then_some(Candidate::Repair(id)),
             ]
             .into_iter()
             .flatten()
@@ -1079,7 +1069,6 @@ impl PartWorkspace {
                     });
                 self.press_constraint(cx, kind);
             }
-            Suggest::ShowGoals => cx.request(workspace::Request::ShowGoals),
             Suggest::Measure => {
                 self.update_analysis(
                     &cx.read(),
@@ -1241,6 +1230,7 @@ fn round_face_candidates(n: usize, fillet: Option<Candidate>) -> Vec<Option<Cand
     let by_count = |one, many| if n == 1 { one } else { many };
     let tool = |kind, label| Some(Candidate::Tool(kind, label));
     vec![
+        (n == 2).then_some(Candidate::Measure),
         tool(StepKind::Thread, "Thread"),
         fillet,
         tool(
@@ -1258,7 +1248,7 @@ fn round_face_candidates(n: usize, fillet: Option<Candidate>) -> Vec<Option<Cand
             by_count("Shell, face open", "Shell, faces open"),
         ),
         (n == 1).then_some(Candidate::Comment),
-        (n <= 2).then_some(Candidate::Measure),
+        (n == 1).then_some(Candidate::Measure),
     ]
 }
 

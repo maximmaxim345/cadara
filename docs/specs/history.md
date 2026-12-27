@@ -66,8 +66,11 @@ proposal: where the text below depends on one, it names the open point.
 
 ## 1. Opening and leaving
 
-- The tool search finds `History` by its name and by "timeline", "version",
-  "branch", "earlier" and "changes", and the tool gallery lists it in the
+- On Wide, `History` sits beside Redo in the toolbar. On every
+  size the tool search finds `History` by its name and by "timeline", "version",
+  "branch", "earlier", "changes", "previous version", "older version",
+  "earlier version" and "version history". The tool comes before any matching
+  how-to in search. The tool gallery lists it in the
   Document group, greyed with the same reason as in the title menu. In
   History neither lists it, since it is open.
 - The title menu of a Part, an Assembly and an inline part tab gets
@@ -166,9 +169,11 @@ proposal: where the text below depends on one, it names the open point.
   once the app knows users by name (one id and display name per install,
   plan decision 19), and only the date and time until then. At `Present`, where
   History opens, the row names the timeline's newest change and says below
-  it what History is for, in place of the date: "See how the design looked
-  before. To change it, close History.", on a Phone held upright only the
-  first sentence. At the end of another branch it reads "Present" there. In the short row of a Phone held sideways and the one
+  it how to preview a change in place of the date. On a wide screen it says
+  "Select a change to preview it. Close History to edit." On a narrow screen
+  it says "Pick a change to preview." If the timeline has no earlier point,
+  both sizes say "No earlier versions." At the end of another branch it reads
+  "Present" there. In the short row of a Phone held sideways and the one
   beside or above a dialog it reads "Present" there. While `Present` and the newest mark differ,
   "Includes later changes of other documents" follows where a later change
   was made in another document, else "Includes later changes without a mark
@@ -217,10 +222,11 @@ proposal: where the text below depends on one, it names the open point.
     once it comes into view or the pointer rests on it.
 - Under the line, the dates ("Today", "Yesterday", "Tue 15 Dec", in another
   year "15 Dec 2025"), the time where work went on after a pause and at each
-  mark as the user zooms in, and `Present` at the last mark.
+  mark as the user zooms in, and on a single line `Present` at the last mark.
 - Under the line, a row of buttons holds `Branch from here`, and once the
-  project has two branches the branch menu and `Switch project` before it
-  and `All branches` after it (`branches.md` section 2).
+  project has two branches the branch menu before it. When previewing
+  another branch it also offers `Switch project` and `Review merge…`
+  (`branches.md` section 2).
 - At the right end of that row a legend names the marks: a solid dot with
   the document's name, cut short past 120 px, and where the timeline has
   them a grey dot "Used parts", a diamond "Branch start" and a square

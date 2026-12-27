@@ -154,6 +154,11 @@ fn words<'a>(
     let text = (page.class == SizeClass::Phone)
         .then(on_phone)
         .flatten()
+        .or_else(|| {
+            (page.small() && case.is_empty())
+                .then(|| said.when.get("small"))
+                .flatten()
+        })
         .or_else(|| said.when.get(case))
         .unwrap_or(&said.words);
     let drawn = matches!(guide, Guide::Outline | Guide::Hole | Guide::Dimension) && !solid;

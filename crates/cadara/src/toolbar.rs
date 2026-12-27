@@ -1,8 +1,8 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
-use crate::history_mode::HistoryMessage;
+use crate::history_mode::{words as past, HistoryMessage};
 use crate::layout::{Gallery, SizeClass, STRIP_GAP};
-use crate::settings::{words, SettingsMessage};
+use crate::settings::{words as settings, SettingsMessage};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
@@ -17,36 +17,11 @@ const TOOLBAR_SPACING: f32 = 10.0;
 const LEAST_MENU: f32 = 220.0;
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
 
-/// What Export does, for its tip.
-const EXPORT: icara::ToolHelp = icara::ToolHelp {
-    frames: &[],
-    text: "Saves a file to use outside of CADara, like a PDF of a drawing, or a model \
-           for a 3D printer or another CAD program.",
-};
-/// What 3D print does and Export doesn't, for its tip.
-const PRINT: icara::ToolHelp = icara::ToolHelp {
-    frames: &[],
-    text: if cfg!(target_arch = "wasm32") {
-        "Lays parts flat for a 3D printer and downloads them for your slicer, the program \
-         that gets them ready to print. Export saves files as modeled."
-    } else {
-        "Lays parts flat for a 3D printer and hands them to your slicer, the program \
-         that gets them ready to print. Export saves files as modeled."
-    },
-};
+texts::area!(pub(crate) words, "toolbar");
 
-/// What History does, for its tip.
-const HISTORY: icara::ToolHelp = icara::ToolHelp {
-    frames: &[],
-    text: "Shows how this document came to be. Look at any earlier state, measure or export it, \
-           or start a branch from there.",
-};
-/// What App settings does, for its tip.
-const SETTINGS: icara::ToolHelp = icara::ToolHelp {
-    frames: &[],
-    text:
-        "Holds the unit of new documents, how scrolling moves the view, your name and the slicer.",
-};
+const fn help(text: &'static str) -> icara::ToolHelp {
+    icara::ToolHelp { frames: &[], text }
+}
 
 impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
@@ -142,34 +117,50 @@ impl App {
             })
         };
         let primary = icara::modifiers::primary_name();
-        let named = |verb: &str, name: Option<&String>| {
-            name.map_or_else(|| verb.into(), |name| format!("{verb} {name}"))
-        };
         let undo_redo = [
             tool(
                 icara::Icon::Undo,
-                "Undo",
-                format!(
-                    "{} ({primary}+Z)",
-                    named("Undo", history.undo_name.as_ref())
+                words::toolbar_undo(),
+                history.undo_name.as_ref().map_or_else(
+                    || words::toolbar_undo_key(primary),
+                    |name| words::toolbar_undo_change(name, primary),
                 ),
                 Message::Undo,
                 history.can_undo,
-                history.undo_tip.or_else(|| Some("Nothing to undo".into())),
+                history
+                    .undo_tip
+                    .or_else(|| Some(words::toolbar_no_undo().into())),
             ),
             tool(
                 icara::Icon::Redo,
-                "Redo",
-                format!(
-                    "{} ({primary}+Y)",
-                    named("Redo", history.redo_name.as_ref())
+                words::toolbar_redo(),
+                history.redo_name.as_ref().map_or_else(
+                    || words::toolbar_redo_key(primary),
+                    |name| words::toolbar_redo_change(name, primary),
                 ),
                 Message::Redo,
                 history.can_redo,
-                history.redo_tip.or_else(|| Some("Nothing to redo".into())),
+                history
+                    .redo_tip
+                    .or_else(|| Some(words::toolbar_no_redo().into())),
             ),
         ];
         let mut tools: Vec<_> = undo_redo.into_iter().filter(|_| !read_only).collect();
+        if !read_only && (gallery || self.page().class == SizeClass::Wide) {
+            let blocked = self.history_blocked();
+            let open = Message::History(HistoryMessage::Open);
+            tools.push(
+                Tool::new(
+                    icara::Icon::Recent,
+                    past::history_open(),
+                    false,
+                    blocked.is_none().then_some(open),
+                )
+                .search_names(texts::list(past::history_search()))
+                .help(Some(help(past::history_help())))
+                .tip(blocked),
+            );
+        }
         let shows_file = |tip: Option<&str>| {
             if read_only {
                 // The toolbar keeps it greyed, so its other tools stay in place from point to point.
@@ -182,15 +173,15 @@ impl App {
             tools.push(
                 Tool::new(
                     icara::Icon::Export,
-                    "Export",
+                    words::toolbar_export(),
                     false,
                     history
                         .export_tip
                         .is_none()
                         .then_some(Message::Workspace(export)),
                 )
-                .search_names(&["step", "stl", "3mf", "obj", "save as", "download"])
-                .help(Some(EXPORT))
+                .search_names(texts::list(words::toolbar_export_search()))
+                .help(Some(help(words::toolbar_export_help())))
                 .tip(history.export_tip),
             );
         }
@@ -198,43 +189,36 @@ impl App {
             tools.push(
                 Tool::new(
                     icara::Icon::Print,
-                    "3D print",
+                    words::toolbar_print(),
                     false,
                     history
                         .print_tip
                         .is_none()
                         .then_some(Message::Workspace(print)),
                 )
-                .search_names(&["printer", "slicer", "3mf", "plate"])
-                .help(Some(PRINT))
+                .search_names(texts::list(words::toolbar_print_search()))
+                .help(Some(help(if cfg!(target_arch = "wasm32") {
+                    words::toolbar_print_web()
+                } else {
+                    words::toolbar_print_help()
+                })))
                 .tip(history.print_tip),
-            );
-        }
-        if gallery && !read_only {
-            let blocked = self.history_blocked();
-            let open = Message::History(HistoryMessage::Open);
-            tools.push(
-                Tool::new(
-                    icara::Icon::Recent,
-                    "History",
-                    false,
-                    blocked.is_none().then_some(open),
-                )
-                .search_names(&["timeline", "version", "branch", "earlier", "changes"])
-                .help(Some(HISTORY))
-                .tip(blocked),
             );
         }
         if gallery {
             let open = Message::Settings(SettingsMessage::Open);
             let settings = Tool::new(
                 icara::Icon::Settings,
-                words::settings_app(),
+                settings::settings_app(),
                 false,
                 Some(open),
             );
-            let found_by = texts::list(words::settings_search());
-            tools.push(settings.search_names(found_by).help(Some(SETTINGS)));
+            let found_by = texts::list(settings::settings_search());
+            tools.push(
+                settings
+                    .search_names(found_by)
+                    .help(Some(help(words::toolbar_settings_help()))),
+            );
         }
         let mut groups = workspace.toolbar(show);
         crate::tool_places::set(&mut groups);

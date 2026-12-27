@@ -110,20 +110,17 @@ fn a_sketch_a_step_uses_offers_no_second_extrude() {
 #[test]
 fn a_part_with_nothing_selected_says_how_to_go_on() {
     let mut part = WorkspaceHarness::part();
-    assert_eq!(tiles(&part), ["Sketch", "How do I..."]);
+    assert_eq!(tiles(&part), ["Sketch", "Import"]);
 
     let mut drawn = sketching();
     rectangle(&mut drawn);
     drawn.msg("accept");
     drawn.msg("escape");
-    assert_eq!(
-        tiles(&drawn),
-        ["Sketch", "Extrude", "Revolve", "How do I..."]
-    );
+    assert_eq!(tiles(&drawn), ["Sketch", "Extrude", "Revolve"]);
     assert!(bar(&drawn).contains("detail=None"), "there is no face yet");
 
     part = extruded();
-    assert_eq!(tiles(&part), ["Sketch", "How do I...", "Export", "Measure"]);
+    assert_eq!(tiles(&part), ["Sketch", "Measure", "Export"]);
     let line = bar(&part);
     assert!(
         line.contains("Nothing selected") && line.contains("a face or an edge"),
@@ -187,4 +184,36 @@ fn more_calls_its_first_group_next_while_nothing_is_selected() {
     shell.msg("newassembly");
     shell.settle_page();
     assert!(more_says_next(&mut shell), "an empty assembly");
+}
+
+#[test]
+fn two_faces_offer_measure_first_and_both_are_picked() {
+    let mut part = extruded();
+    part.msg("fit");
+    part.click_world([20.0, 12.5, 10.0]);
+    part.click_world([20.0, 0.0, 5.0]);
+    assert_eq!(tiles(&part)[0], "Measure");
+    part.msg("suggest:1");
+    assert!(part
+        .dump()
+        .iter()
+        .any(|line| line.starts_with("debug dump measure:") && line.contains("picks=2")));
+}
+
+#[test]
+fn a_closed_region_offers_extrude_and_an_edge_offers_fillet_and_chamfer() {
+    let mut part = sketching();
+    rectangle(&mut part);
+    part.msg("finish");
+    part.msg("escape");
+    part.msg("fit");
+    part.click_world([20.0, 12.5, 0.0]);
+    assert_eq!(tiles(&part)[0], "Extrude");
+    part.msg("suggest:1");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("view:top");
+    part.msg("fit");
+    part.click_world([20.0, 0.0, 10.0]);
+    assert_eq!(&tiles(&part)[..2], ["Fillet", "Chamfer"]);
 }

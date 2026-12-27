@@ -240,6 +240,10 @@ Inline rename:
   scrolls to the field when its row is out of view.
 - Enter or clicking elsewhere commits (one undo entry named "Rename Sketch 1").
   Esc reverts. Empty or whitespace-only names revert.
+- Holding another row opens its menu without ending the edit. Choosing
+  Rename or Group into folder there keeps the name being typed before
+  editing the other row or the new folder. Opening Material and color from
+  the Parts panel also saves the name, even if the dialog is cancelled.
 - Duplicate names are allowed (Fusion allows them).
 
 Reorder drag:
@@ -551,6 +555,13 @@ Rules:
 - A new row's fields read Name and Value. Enter or a press outside closes it
   while both are empty. A value without a name stays, and the row says "Enter
   a name."
+- Tapping + Parameter finishes the previous row before starting a new
+  one. If the row has an error, it stays open with the error instead.
+  Holding or dragging on + Parameter leaves the edit alone. Choosing
+  Rename from another row's menu saves the current row first, or leaves
+  it open with its error so typing can continue. The panel
+  scrolls a new row into view even when the keyboard is already open.
+  The user can then scroll away and back without losing the edit.
 - What more typing can mend (no value yet, a name that is a unit or taken
   so far) shows under the row in red only once Enter or a press outside it
   tried to save it, and goes away with the next key. Every other error

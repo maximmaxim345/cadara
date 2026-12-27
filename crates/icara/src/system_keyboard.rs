@@ -208,6 +208,8 @@ struct State {
     shown: Option<(String, Range<usize>)>,
     /// A finger down on the field, which focuses it once it lifts in place.
     press: crate::pointer::HeldPress,
+    /// Only a tap changes focus, whether the finger started on this field or beside it.
+    tap: crate::tap_outside::Tap,
     /// The field has several lines.
     lines: bool,
 }
@@ -372,7 +374,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        use crate::pointer::Held;
+        use crate::pointer::{Held, Kind, Pointer};
         let for_field = crate::modifiers::for_text_fields(event);
         let event = for_field.as_ref().unwrap_or(event);
         let lines = matches!(self.field, Field::Lines { .. });
@@ -391,17 +393,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                 || (crate::pointer::last_kind() == crate::pointer::Kind::Touch
                     && with_keyboard(lines, |_| ()).is_some()
                     && focusable(&mut tree.children[0]).is_some_and(|f| f.is_focused())));
+        let tap = Pointer::from_event(event, cursor)
+            .is_some_and(|p| p.kind == Kind::Touch && state.tap.taps(p, true));
         let lifted = match state.press.update(event, cursor, layout.bounds(), shell) {
             Held::Pressed { offset } => {
                 state.offset = offset;
                 with_keyboard(lines, |k| k.prepare(Some(layout.bounds() + offset)));
                 return;
             }
-            Held::Dropped => {
-                with_keyboard(lines, |k| k.prepare(None));
-                false
-            }
-            Held::Tap { finger, position } => {
+            Held::Tap { finger, position } if tap => {
                 let focused = |tree: &mut Tree| input_state(tree).is_some_and(|i| i.is_focused());
                 let was_focused = focused(&mut tree.children[0]);
                 let button = mouse::Button::Left;
@@ -450,8 +450,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                 }
                 true
             }
+            Held::Dropped | Held::Tap { .. } => {
+                with_keyboard(lines, |k| k.prepare(None));
+                false
+            }
             Held::Pass => {
-                if lines && matches!(event, Event::Touch(touch::Event::FingerPressed { .. })) {
+                // iced would unfocus a text input as soon as the finger went down outside.
+                if matches!(event, Event::Touch(touch::Event::FingerPressed { .. })) {
+                    return;
+                }
+                if tap {
                     if let Some(field) = focusable(&mut tree.children[0]) {
                         field.unfocus();
                     }

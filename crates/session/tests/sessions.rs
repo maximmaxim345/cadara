@@ -239,6 +239,168 @@ fn a_removed_guest_keeps_the_project_and_stays_out() {
 }
 
 #[test]
+fn releasing_a_project_retries_failed_access_before_the_next_pump() {
+    for remove in [false, true] {
+        let mut table = Table::joined("release-access", Access::Edit);
+        let who = table.host.participants()[0].id;
+        let lock = std::fs::File::create(table.robin.folder.join("host.lock")).unwrap();
+        lock.lock().unwrap();
+        if remove {
+            table
+                .robin
+                .lend(|_, local| table.host.remove(who, local.unwrap()));
+        } else {
+            table.host.set_access(who, Access::View);
+        }
+        table.robin.pump_host(&mut table.host);
+        assert!(table.host.not_stored().is_some());
+        drop(lock);
+        // No intervening pump, even on a machine that took a second to get here.
+        table.host.release();
+        table.close_host();
+        table.robin.restart();
+        table.host = table.robin.host_again();
+        table.robin.pump_host(&mut table.host);
+        let person = &table.host.participants()[0];
+        assert_eq!(person.id, who);
+        assert_eq!(person.access, Access::View);
+        assert_eq!(person.is_removed, remove);
+    }
+}
+
+fn failed_end(test: &str) -> Table {
+    let mut table = Table::joined(test, Access::Edit);
+    let lock = std::fs::File::create(table.robin.folder.join("host.lock")).unwrap();
+    lock.lock().unwrap();
+    table.robin.lend(|_, local| table.host.end(local.unwrap()));
+    table.robin.pump_host(&mut table.host);
+    assert!(table.host.not_stored().is_some());
+    table
+}
+
+#[test]
+fn retrying_an_end_on_release_yields_to_another_window() {
+    for another in [false, true] {
+        let mut table = failed_end("release-end");
+        // A second host may already hold the session without having written anything yet.
+        let mut second = table.robin.another_window(None);
+        let other = another.then(|| second.host_again());
+        assert!(!other.as_ref().is_some_and(HostSession::is_elsewhere));
+        table.host.release();
+        drop(other);
+        let resumed = second.host_again();
+        assert!(!resumed.is_elsewhere());
+        assert_eq!(resumed.runs(), another);
+    }
+}
+
+#[test]
+fn the_last_pump_after_a_failed_end_yields_to_another_window() {
+    let mut table = failed_end("pump-end");
+    let mut second = table.robin.another_window(None);
+    let other = second.host_again();
+    assert!(!other.is_elsewhere());
+    // The clock can reach the next second before the usual check for another window.
+    table.robin.pump_host(&mut table.host);
+    assert!(table.host.is_elsewhere());
+    table.host.release();
+    drop(other);
+    assert!(second.host_again().runs());
+}
+
+#[test]
+fn the_store_left_after_release_yields_to_a_new_host() {
+    let mut table = failed_end("released-end");
+    table.host.release();
+    assert!(table.host.not_stored().is_none());
+    let mut second = table.robin.another_window(None);
+    let mut other = second.host_again();
+    assert!(!other.runs());
+    other.replace_code();
+    assert!(!other.is_elsewhere());
+    // The original pump still has a store queued. It must leave the new host able to write.
+    table.host.pump(None).unwrap();
+    assert!(table.host.is_elsewhere());
+    second.pump_host(&mut other);
+    assert!(other.not_stored().is_none());
+    assert!(!other.is_elsewhere());
+    drop(other);
+    assert!(second.host_again().runs());
+}
+
+#[test]
+fn retrying_on_release_keeps_what_another_host_stored() {
+    let mut table = failed_end("release-stale");
+    let path = storage::layout::host_state_path(&table.robin.folder);
+    let before = std::fs::read(&path).unwrap();
+    let mut second = table.robin.another_window(None);
+    let mut other = second.host_again();
+    assert!(!other.is_elsewhere());
+    other.replace_code();
+    second.pump_host(&mut other);
+    drop(other);
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes != before);
+    table.host.release();
+    assert!(std::fs::read(&path).unwrap() == bytes);
+    table.robin.pump_host(&mut table.host);
+    assert!(table.host.is_elsewhere());
+}
+
+#[test]
+fn a_role_lowered_or_removed_offline_survives_both_restarts() {
+    for remove in [false, true] {
+        let mut table = Table::joined("restart-access", Access::Edit);
+        table.guest.disconnect();
+        table.until("the guest to leave", |table| {
+            !table.host.participants()[0].is_connected
+        });
+        table.alex.draw("/Offline");
+        let offline = table.alex.parts();
+        let who = table.host.participants()[0].id;
+        if remove {
+            table
+                .robin
+                .lend(|_, local| table.host.remove(who, local.unwrap()));
+        } else {
+            table.host.set_access(who, Access::View);
+        }
+        table.robin.pump_host(&mut table.host);
+        assert!(table.host.not_stored().is_none());
+        table.close_host();
+        table.robin.restart();
+        table.host = table.robin.host_again();
+        table.robin.draw("/New");
+        let shared = table.robin.parts();
+        table.alex.restart();
+        table.guest =
+            GuestSession::resume(&table.alex.folder, table.alex.me.clone(), &table.alex.reg)
+                .unwrap()
+                .unwrap();
+        table.until("the offline edit to be refused", |table| {
+            !waited(table).refused.is_empty()
+        });
+        let person = &table.host.participants()[0];
+        assert_eq!(person.id, who);
+        assert_eq!(person.is_removed, remove);
+        assert_eq!(person.can_return, !remove);
+        assert_eq!(person.access, Access::View);
+        assert_eq!(table.alex.project().access(), Access::View);
+        if remove {
+            assert_eq!(table.alex.parts(), offline);
+        } else {
+            let both = offline.union(&shared).cloned().collect();
+            table.until("the viewer to see the new part", |table| {
+                table.alex.parts() == both
+            });
+        }
+        assert_eq!(table.robin.parts(), shared);
+        table.alex.restart();
+        assert_eq!(table.alex.project().access(), Access::View);
+    }
+}
+
+#[test]
 fn the_last_changes_of_a_guest_are_in_when_the_session_ends() {
     let mut table = Table::joined("last-changes", Access::Edit);
     // The host does not look at it before it ends the session.

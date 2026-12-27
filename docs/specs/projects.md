@@ -332,7 +332,26 @@ History (`branches.md` section 4). With view only access it does nothing.
 
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
-press outside while the name can't name it. The line under the field says
+press outside while the name can't name it. A finger counts only when it
+lifts in a tap. Scrolling keeps the name being typed. A tap outside a
+usable new project or collection name creates and opens the one being
+named, even on another card, the parent link or a heading. Holding a
+card to open a menu keeps the name being typed. Dismissing the menu
+keeps it too. Tapping a command counts as a tap outside the name.
+An unusable name closes and the tapped control acts. A tap that finishes
+a project or collection rename does so before opening another field or
+project. A menu command, including Save a copy, follows the new name.
+Choosing Rename on a folder while naming a new one creates the new
+folder first and then edits the folder the user held. Move follows a
+renamed destination too, including a folder inside it. Enter closes
+a menu opened while renaming. A right press that finishes the rename
+opens its menu at the new name. If the rename fails, the pending menu
+command stops and the menu closes. The Project panel acts on the
+project under its new name after a tap finishes renaming its heading.
+Tapping the button that opens the drawer also finishes the name first.
+The drawer then shows the renamed project or collection. Creating a
+project opens its page instead of the drawer.
+The line under the field says
 "Enter creates it, Esc cancels.", at touch density "Tap outside to create
 it."
 

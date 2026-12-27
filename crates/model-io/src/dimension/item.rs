@@ -417,8 +417,12 @@ fn with_its_holes<'a>(names: &NameRegistry, item: &'a ItemRef) -> (Cow<'a, TopoR
             // As many holes may also have moved on by one.
             sure &= !as_many;
         } else {
-            let next = |at| stands(at, before) || stands(at, after);
-            sure &= as_many && !now.get(&center).is_some_and(next);
+            sure &= as_many
+                && now.get(&center).is_some_and(|at| {
+                    !stands(at, before)
+                        && !stands(at, after)
+                        && (was.count == 1 || resized_together(was, center, now))
+                });
         }
     }
     if moved.is_empty() {
@@ -431,6 +435,38 @@ fn with_its_holes<'a>(names: &NameRegistry, item: &'a ItemRef) -> (Cow<'a, TopoR
         ..item.on.clone()
     };
     (Cow::Owned(on), sure)
+}
+
+/// Moving every hole can leave the same axes as removing one and adding another.
+/// Keep trusting the name on a resize only when the saved neighbors bear out
+/// the same change of scale from the part origin in each coordinate.
+fn resized_together(was: &HoleSpot, center: u32, now: &BTreeMap<u32, [f64; 3]>) -> bool {
+    let [before, own, after] = was.axes;
+    if own.is_none() || (before.is_none() && after.is_none()) {
+        return false;
+    }
+    let indices = [center.checked_sub(1), Some(center), center.checked_add(1)];
+    let mut previous = [[0.0; 3]; 3];
+    let mut current = [[0.0; 3]; 3];
+    for (i, axis) in was.axes.into_iter().enumerate() {
+        let Some(axis) = axis else { continue };
+        let Some(at) = indices[i].and_then(|index| now.get(&index)) else {
+            return false;
+        };
+        previous[i] = axis.map(Finite::get);
+        current[i] = *at;
+    }
+    (0..3).all(|i| {
+        let from = Vector3::from(previous.map(|p| p[i]));
+        let to = Vector3::from(current.map(|p| p[i]));
+        // The picked hole itself can be at zero in this coordinate.
+        let largest = from.iamax();
+        if from[largest].abs() < SAME_AXIS {
+            return to.amax() < SAME_AXIS;
+        }
+        let scale = to[largest] / from[largest];
+        scale > 0.0 && (to - from * scale).amax() < SAME_AXIS
+    })
 }
 
 /// `item` of `model` as `looking` shows it, and how it was found. `None` when it is gone and

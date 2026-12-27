@@ -109,8 +109,11 @@ fn the_bar_drills_the_selected_face() {
     let mut part = plate();
     part.click_world([12.0, 9.0, 10.0]);
     let bar = dumped(&part, "debug dump suggestions:");
-    assert!(bar.contains(r#""Shell, face open", "Hole""#), "{bar}");
-    part.msg("suggest:4");
+    assert!(
+        bar.contains(r#"["Sketch on face", "Extrude", "Hole""#),
+        "{bar}"
+    );
+    part.msg("suggest:3");
     part.ui_type("7");
     part.ui_key("Enter");
     part.ui_key("Enter");
