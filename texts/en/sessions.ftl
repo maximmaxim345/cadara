@@ -51,7 +51,7 @@ sessions-copy-both = Copy both
 
 # Hint below the address of the signaling service, in the box of a host with one of their own. "It"
 # is the address, "the code" is the one of the session above it.
-sessions-service-with-code = Guests need this address along with the code.
+sessions-service-with-code = Send guests both the code and this address.
 
 # Button in the place of "Copy code" right after the code was copied. One word.
 sessions-code-copied = Copied
@@ -74,7 +74,7 @@ sessions-not-stored = The session could not be saved. CADara is retrying, and th
 
 # Error when the host tries to invite again while the app retries saving End session.
 # $why: a sentence with the reason, for example "The disk is full."
-sessions-end-not-stored = CADara couldn't save the end of the last session. Wait for it to save before inviting anyone again. { $why }
+sessions-end-not-stored = The last session ended, but that change hasn't been saved yet. Wait for it to save before inviting anyone again. { $why }
 
 # Hint in the box of the host, in the place of the list of guests while it is empty.
 sessions-nobody = Nobody has joined yet.
@@ -91,17 +91,17 @@ sessions-network-unreachable = People on your local network can't find this sess
 
 # Notice in the box of the host. The signaling service is a server in the internet through which the
 # devices of a session find each other. The app tries again by itself.
-sessions-service-unreachable = Can't reach the signaling service. Retrying. Until it responds, only people on your local network can join.
+sessions-service-unreachable = Can't reach the signaling service. Only people on your local network can join while we retry.
 
 # Notice in the box of a host whom people on the local network can't find either, as in a browser. It
 # shows in the place of the one above. To come back is to join again after the connection broke.
-sessions-service-unreachable-alone = Can't reach the signaling service. Retrying. Until it responds, nobody can join or reconnect. Check your internet connection or the address in { sessions-connection }.
+sessions-service-unreachable-alone = Can't reach the signaling service. Nobody can join or reconnect while we retry. Check your internet connection and the address in { sessions-connection }.
 
 # Notice in the box of the host: the signaling service is newer than this app.
 sessions-service-newer = Update CADara to reach people over the signaling service.
 
 # Notice in the box of the host: the signaling service is older than this app.
-sessions-service-older = The signaling service is older than this version of CADara and can't be used until the service is updated.
+sessions-service-older = This version of the signaling service is too old. Ask the operator to update it.
 
 ## A guest in the list of the host
 
@@ -202,7 +202,7 @@ sessions-join = Join a session
 
 # Sentence at the top of the box in which the user joins. "Drafts" are dialogs that are open and not
 # accepted yet.
-sessions-join-explained = The host chooses what you can edit. Joining downloads a local copy with all branches, history and attachments. Everyone in the session sees your display name and your open drafts, and your name stays with your changes in the project's history.
+sessions-join-explained = The host chooses what you can edit. You get a copy of every branch, the full history and all attachments. Everyone sees your display name and open drafts. Your name stays with your changes in History.
 
 # Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
@@ -210,13 +210,13 @@ sessions-code = Session code
 # Link below the text field for the code. It shows one more field, for the address of the signaling
 # service of the host. "Service" is the signaling service, a server in the internet through which
 # the devices of a session find each other.
-sessions-other-service = The host uses another signaling service
+sessions-other-service = Enter the host's signaling address
 
 # Label over the text field for the address of the signaling service that the host uses.
 sessions-host-service = Host's signaling service
 
 # Hint below that field, in the box where a guest joins with a code.
-sessions-host-service-hint = Used for this session only. Your connection settings stay as they are.
+sessions-host-service-hint = This address applies only to this session. Your saved settings won't change.
 
 # Button that asks the host to let the user in. A few short words.
 sessions-ask = Request to join
@@ -274,12 +274,12 @@ sessions-receiving-hint = The project will open once the download finishes.
 # itself.
 # $host: the host, for example "Robin".
 # $project: the name of the project, for example "Desk lamp".
-sessions-receiving-lost = Lost connection to { $host }. CADara will resume downloading { $project } once the connection returns.
+sessions-receiving-lost = Lost connection to { $host }. The download of { $project } will resume when you reconnect.
 
 # Notice while the project comes from the host and the connection broke, where the name of the host is
 # not known. The app tries again by itself.
 # $project: the name of the project, for example "Desk lamp".
-sessions-receiving-lost-unnamed = Lost connection to the host. CADara will resume downloading { $project } once the connection returns.
+sessions-receiving-lost-unnamed = Lost connection to the host. The download of { $project } will resume when you reconnect.
 
 # Link below that notice. It opens the box for a code again.
 sessions-join-another = Join another session
@@ -370,21 +370,21 @@ sessions-no-way-over-relay-unnamed = Can't connect to the host, even through the
 # Error: the two devices can't connect directly. A relay is a server that passes data on between
 # them.
 # $host: the host, for example "Robin".
-sessions-no-way = This network needs a relay to reach { $host }. Add a relay address in { sessions-connection }.
+sessions-no-way = Couldn't connect directly to { $host }. Try another network or add a relay in { sessions-connection }.
 
 # Error: the two devices can't connect directly, and the name of the host is not known. A relay is a
 # server that passes data on between them.
-sessions-no-way-unnamed = This network needs a relay to reach the host. Add a relay address in { sessions-connection }.
+sessions-no-way-unnamed = Couldn't connect directly to the host. Try another network or add a relay in { sessions-connection }.
 
 # Error after the user pressed Enter before the code had all its signs. A code is written in two
 # groups of four with a dash between, as in the example.
-sessions-no-code = Session codes have 8 letters and numbers, such as 4K7P-WQ2M.
+sessions-no-code = Enter all 8 characters, as in 4K7P-WQ2M. You can leave out the dash.
 
 # Error after the user typed a code.
-sessions-absent = No active session matches this code. Check the code and ask the host if the session is open.
+sessions-absent = No open session matches that code. Check the code and ask the host if the session is still open.
 
 # Error after the user typed a code.
-sessions-wrong-code = This code isn't right. Check it and try again.
+sessions-wrong-code = The code doesn't match. Check both groups of four and try again.
 
 # Error after the user typed a code that the host replaced or that is too old.
 sessions-ended = This code is no longer valid. Ask the host for a new one.
@@ -422,10 +422,10 @@ sessions-update = Update CADara to join this session.
 
 # Error: the app of the host is older than the one of the user.
 # $host: the host, for example "Robin".
-sessions-host-older = { $host } is using an older version of CADara. { $host } needs to update before you can join.
+sessions-host-older = Ask { $host } to update the app so you can join.
 
 # Error: the app of the host is older than the one of the user. The name of the host is not known.
-sessions-host-older-unnamed = The host is using an older version of CADara. The host needs to update before you can join.
+sessions-host-older-unnamed = Ask the host to update the app so you can join.
 
 # Error with a guess after it: somebody on the same local network has a newer app, which may be the
 # host.
@@ -485,11 +485,11 @@ sessions-connection-unread = Your saved connection settings could not be read. {
 sessions-save = Save
 
 # Notice in the boxes that start and join a session, while no server is set in Connection settings.
-sessions-only-nearby = No signaling service is set, so only people on your local network can connect. Add one in { sessions-connection } to reach others.
+sessions-only-nearby = Only people on your local network can connect. To reach others, add a signaling service in { sessions-connection }.
 
 # Notice in the boxes that start and join a session, while no server is set in Connection settings and
 # people on the local network can't be found either.
-sessions-no-reach = No signaling service is set, so sessions can't be found. Add one in { sessions-connection }.
+sessions-no-reach = To connect, add a signaling service in { sessions-connection }. Use the same address on both devices.
 
 ## The box that asks the host to let somebody in
 
