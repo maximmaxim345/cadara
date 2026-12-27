@@ -237,10 +237,17 @@ pub enum HomeMessage {
     Back,
     Forward,
     Navigate(HomeView),
+    /// A link to the current page follows a rename completed by the same tap.
+    ReopenPage,
     OpenProject(PathBuf),
+    /// A card in the collection the same tap may have renamed.
+    OpenAfterRename {
+        path: PathBuf,
+        collection: String,
+    },
     Filter(String),
     StartNewCollection,
-    StartNewProject(String),
+    StartNewProject,
     /// Creates `New project` in the collection right away.
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     CreateProject(String),
@@ -249,8 +256,6 @@ pub enum HomeMessage {
     CancelDraft,
     /// A press outside the field: keeps what was typed unless it is a name that can't name the item.
     LeaveDraft,
-    /// Which new card the tap left, as the same tap may open the other one.
-    LeaveNewCard(std::mem::Discriminant<Draft>),
     CursorMoved(iced::Point),
     Resized(iced::Size),
     OpenMenu(MenuTarget),
@@ -523,7 +528,20 @@ impl App {
             HomeMessage::Back => self.step_history(false),
             HomeMessage::Forward => self.step_history(true),
             HomeMessage::Navigate(view) => self.navigate(view),
+            HomeMessage::ReopenPage => self.show_page(self.home_view.clone()),
             HomeMessage::OpenProject(path) => {
+                self.home.menu = None;
+                self.open_project_file(&path);
+            }
+            HomeMessage::OpenAfterRename { path, collection } => {
+                // A failed rename leaves the original card in the listing.
+                let path = if self.home_listing.project(&path).is_some() {
+                    path
+                } else {
+                    storage::layout::projects_root()
+                        .join(collection)
+                        .join(project_name(&path))
+                };
                 self.home.menu = None;
                 self.open_project_file(&path);
             }
@@ -531,7 +549,12 @@ impl App {
             HomeMessage::StartNewCollection => {
                 return self.start_draft(Draft::NewCollection(String::new()));
             }
-            HomeMessage::StartNewProject(collection) => {
+            HomeMessage::StartNewProject => {
+                // The tap may just have renamed the collection this card belongs to.
+                let collection = match &self.home_view {
+                    HomeView::Collection(name) => name.clone(),
+                    _ => storage::layout::PERSONAL.to_owned(),
+                };
                 return self.start_draft(Draft::NewProject {
                     collection,
                     name: NEW_PROJECT.into(),
@@ -559,9 +582,7 @@ impl App {
                 }
             }
             HomeMessage::CancelDraft => self.home.draft = None,
-            HomeMessage::LeaveNewCard(kind)
-                if self.home.draft.as_ref().map(std::mem::discriminant) != Some(kind) => {}
-            HomeMessage::LeaveDraft | HomeMessage::LeaveNewCard(_) => {
+            HomeMessage::LeaveDraft => {
                 self.home.leaving = true;
                 // Closing its field moves what is below it from under the pointer, and a new tag
                 // the crosses of the others.
@@ -651,6 +672,13 @@ impl App {
                 if self.refuses_on_page(&path) => {}
             HomeMessage::StartDescription(of) => {
                 self.home.menu = None;
+                // The same tap can finish renaming the collection in the heading.
+                let of = match (&self.home_view, of) {
+                    (HomeView::Collection(name), Described::Collection(_)) => {
+                        Described::Collection(name.clone())
+                    }
+                    (_, of) => of,
+                };
                 let from = self.description_of(&of);
                 let text = icara::Paragraph::new(&from);
                 return self.start_draft(Draft::Description { of, from, text });
@@ -1492,6 +1520,16 @@ impl App {
         if let Some(menu) = self.tab_menu() {
             layers = layers.push(menu);
         }
+        if let Some(draft) = &self.home.draft {
+            // Creating a project or collection opens its own page, consuming the tap.
+            let opens_page = matches!(draft, Draft::NewProject { .. } | Draft::NewCollection(_))
+                && draft.usable();
+            return icara::two_finger_tap::commit_before_tap(
+                layers,
+                |m| matches!(m, Message::Home(HomeMessage::LeaveDraft)),
+                opens_page,
+            );
+        }
         icara::two_finger_tap(
             layers,
             self.page_takes_tap()
@@ -1647,6 +1685,16 @@ impl App {
         }
     }
 
+    fn collection_link(&self, name: &str) -> Message {
+        Message::Home(
+            if matches!(&self.home_view, HomeView::Collection(shown) if shown == name) {
+                HomeMessage::ReopenPage
+            } else {
+                HomeMessage::Navigate(HomeView::Collection(name.to_owned()))
+            },
+        )
+    }
+
     /// Breadcrumb segments of the current page.
     pub(crate) fn breadcrumb(&self) -> Vec<(String, Message)> {
         let nav = |view: HomeView| Message::Home(HomeMessage::Navigate(view));
@@ -1660,7 +1708,8 @@ impl App {
                 .map(|p| p.collection.clone()),
         };
         if let Some(collection) = collection {
-            segments.push((collection.clone(), nav(HomeView::Collection(collection))));
+            let open = self.collection_link(&collection);
+            segments.push((collection, open));
         }
         if let HomeView::Project { path, folder } = &self.home_view {
             segments.push((
@@ -1990,8 +2039,7 @@ impl App {
             }
             _ => {
                 let menu = MenuTarget::Collection(c.name.clone());
-                let open =
-                    self.card_action(HomeMessage::Navigate(HomeView::Collection(c.name.clone())));
+                let open = self.collection_link(&c.name);
                 let card = icara::card(
                     described_title(icara::card_title(c.name.clone()), described),
                     body,
@@ -2030,19 +2078,6 @@ impl App {
             .into()
     }
 
-    /// Creating a project or collection opens its page. A tap on another card finishes the
-    /// name instead of opening both pages, whichever card sees the finger lift first.
-    fn card_action(&self, action: HomeMessage) -> Message {
-        match &self.home.draft {
-            Some(draft @ (Draft::NewProject { .. } | Draft::NewCollection(_)))
-                if draft.usable() =>
-            {
-                Message::Home(HomeMessage::LeaveDraft)
-            }
-            _ => Message::Home(action),
-        }
-    }
-
     /// A trailing "+ New" card, or its name field while typing.
     fn new_card(
         &self,
@@ -2052,8 +2087,7 @@ impl App {
         start: HomeMessage,
     ) -> iced::Element<'_, Message> {
         if editing {
-            let draft = self.home.draft.as_ref().expect("editing this card");
-            let name = draft.text();
+            let name = self.home.draft.as_ref().map_or_default(Draft::text);
             return icara::card(
                 icara::commit_outside(
                     icara::name_field(
@@ -2066,7 +2100,7 @@ impl App {
                         .size(icara::theme::TEXT_TITLE),
                         &name,
                     ),
-                    Message::Home(HomeMessage::LeaveNewCard(std::mem::discriminant(draft))),
+                    Message::Home(HomeMessage::LeaveDraft),
                     Message::Home(HomeMessage::DismissMenu),
                 ),
                 draft_hint(),
@@ -2077,7 +2111,7 @@ impl App {
             .into();
         }
         let name = format!("+ {title}");
-        let start = self.card_action(start);
+        let start = Message::Home(start);
         let card = icara::card(
             icara::card_title(name.clone()),
             body,
@@ -2094,8 +2128,7 @@ impl App {
             &self.home.draft,
             Some(Draft::NewProject { collection: into, .. }) if into == collection
         );
-        let start = HomeMessage::StartNewProject(collection.to_string());
-        self.new_card(NEW_PROJECT, body, naming, start)
+        self.new_card(NEW_PROJECT, body, naming, HomeMessage::StartNewProject)
     }
 
     /// One project card: name, description, document count, tags, collection, and the
@@ -2129,6 +2162,17 @@ impl App {
         .spacing(8)
         .align_y(iced::Alignment::End);
         let footer = iced::widget::column![].push(sync).push(place).spacing(4);
+        let open = Message::Home(match &self.home.draft {
+            Some(Draft::RenameCollection { from, name })
+                if *from == p.collection && storage::layout::valid_name(name.trim()) =>
+            {
+                HomeMessage::OpenAfterRename {
+                    path: p.path.clone(),
+                    collection: name.trim().to_owned(),
+                }
+            }
+            _ => HomeMessage::OpenProject(p.path.clone()),
+        });
         let card = if let Some(name) = renaming {
             icara::card(
                 described_title(
@@ -2165,7 +2209,7 @@ impl App {
                 body,
                 footer,
                 aside,
-                Some(self.card_action(HomeMessage::OpenProject(p.path.clone()))),
+                Some(open.clone()),
             )
         };
         let menu = MenuTarget::Project(p.path.clone());
@@ -2175,7 +2219,6 @@ impl App {
         let card = if renaming.is_some() {
             card.into()
         } else {
-            let open = self.card_action(HomeMessage::OpenProject(p.path.clone()));
             card_control(card, p.name.clone(), open, Some(menu))
         };
         iced::widget::mouse_area(card)

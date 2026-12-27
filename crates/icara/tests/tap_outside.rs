@@ -117,3 +117,21 @@ fn a_click_outside_counts_and_a_mouse_drag_does_not() {
     let moved = Event::Mouse(Mouse::CursorMoved { position: FAR });
     assert_eq!(taps(&[press, (moved, FAR), (release, FAR)]), 0);
 }
+
+#[test]
+fn a_second_finger_is_not_a_tap_even_if_the_first_is_inside_or_has_moved() {
+    for start in [INSIDE, OUTSIDE] {
+        let second = |event: touch::Event| (Event::Touch(event), OUTSIDE);
+        let pinch = [
+            finger(press, start),
+            finger(travel, FAR),
+            second(press(TWO, OUTSIDE)),
+            finger(lift, FAR),
+            second(lift(TWO, OUTSIDE)),
+        ];
+        assert_eq!(taps(&pinch), 0);
+        let mut then_tap = pinch.to_vec();
+        then_tap.extend([finger(press, OUTSIDE), finger(lift, OUTSIDE)]);
+        assert_eq!(taps(&then_tap), 1);
+    }
+}

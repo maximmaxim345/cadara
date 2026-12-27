@@ -333,9 +333,12 @@ History (`branches.md` section 4). With view only access it does nothing.
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
 press outside while the name can't name it. A finger counts only when it
-lifts in a tap. Scrolling keeps the name being typed. Tapping another
-card while naming a new project or collection creates and opens the one
-being named. If the name is unusable, the tapped card opens instead.
+lifts in a tap. Scrolling keeps the name being typed. A tap outside a
+usable new project or collection name creates and opens the one being
+named, even on another card, the parent link or a heading. An unusable
+name closes and the tapped control acts. A tap that finishes a rename
+does so before opening another field or project, following the renamed
+collection.
 The line under the field says
 "Enter creates it, Esc cancels.", at touch density "Tap outside to create
 it."

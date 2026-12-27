@@ -534,6 +534,7 @@ impl PartWorkspace {
             note: edit.and_then(|edit| Self::edit_note(cx, edit)),
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
+            is_commit: |m| matches!(m, Message::Params(ParamMessage::Commit)),
             on_menu: |name, at| Message::OpenMenu(MenuTarget::Parameter(name), at),
             toggle: Message::Panel(PanelMessage::Fold(LookUp::Parameters)),
             escape: Message::Escape,

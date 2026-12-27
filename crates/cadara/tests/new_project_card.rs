@@ -183,3 +183,179 @@ fn without_projects_the_card_stands_alone() {
         assert!(card.y + card.height < size.1, "{size:?}: {card:?}");
     }
 }
+
+fn tap(shell: &mut ShellHarness, label: &str) {
+    let bounds = shell
+        .text_bounds(label)
+        .unwrap_or_else(|| panic!("{label}: {:?}", shell.texts()));
+    shell.page_tap(bounds.center());
+}
+
+fn in_collection() -> ShellHarness {
+    let mut shell = home(PHONE, 0);
+    tap(&mut shell, "+ New collection");
+    shell.page_type("Shop");
+    shell.page_key("Enter");
+    shell
+}
+
+#[test]
+fn the_rename_finishes_before_the_tapped_project_field_starts() {
+    let mut shell = in_collection();
+    shell.msg("nav:0");
+    shell.msg("renamecollection:Shop");
+    shell.msg("draft:Tools");
+    shell.settle_page();
+    tap(&mut shell, CARD);
+    assert!(shell.projects_dir().join("Tools").is_dir());
+    assert!(!shell.projects_dir().join("New project").exists());
+    assert!(shell.typed_field().is_some());
+    shell.page_type("Hook");
+    shell.page_key("Enter");
+    assert!(shell.projects_dir().join("Hook").is_dir());
+}
+
+#[test]
+fn tapping_the_parent_or_heading_finishes_the_project_in_its_original_collection() {
+    for label in ["‹ CADara", "Shop"] {
+        let mut shell = in_collection();
+        tap(&mut shell, CARD);
+        shell.page_type("Hook");
+        tap(&mut shell, label);
+        assert!(shell.projects_dir().join("Shop/Hook").is_dir(), "{label}");
+        assert!(shell.shows_text(EMPTY));
+        assert!(shell.typed_field().is_none());
+    }
+}
+
+#[test]
+fn a_second_finger_beside_the_name_does_not_finish_it() {
+    for outside in [iced::Point::new(8.0, 330.0), iced::Point::new(90.0, 140.0)] {
+        pinch_beside_name(outside);
+    }
+}
+
+fn pinch_beside_name(outside: iced::Point) {
+    use iced::touch::{Event, Finger};
+
+    let mut shell = home(PHONE, 0);
+    tap(&mut shell, CARD);
+    shell.page_type("Hook");
+    let inside = shell.typed_field().expect("typing").center();
+    let moved = inside - iced::Vector::new(0.0, 60.0);
+    for event in [
+        Event::FingerPressed {
+            id: Finger(1),
+            position: inside,
+        },
+        Event::FingerPressed {
+            id: Finger(2),
+            position: outside,
+        },
+        Event::FingerMoved {
+            id: Finger(1),
+            position: moved,
+        },
+        Event::FingerLifted {
+            id: Finger(1),
+            position: moved,
+        },
+        Event::FingerLifted {
+            id: Finger(2),
+            position: outside,
+        },
+    ] {
+        shell.page_event(&iced::Event::Touch(event));
+        shell.settle_page();
+    }
+    assert_eq!(
+        shell.typed_field().expect("still typing").center(),
+        inside,
+        "the list jumped from one finger to the other"
+    );
+    assert!(!shell.projects_dir().join("Hook").exists());
+    shell.page_type("s");
+    shell.page_tap(iced::Point::new(8.0, 330.0));
+    assert!(shell.projects_dir().join("Hooks").is_dir());
+}
+
+#[test]
+fn a_new_project_follows_the_collection_renamed_by_the_same_tap() {
+    let mut shell = in_collection();
+    tap(&mut shell, "Shop");
+    shell.page_type("Tools");
+    tap(&mut shell, CARD);
+    assert!(shell.projects_dir().join("Tools").is_dir());
+    shell.page_type("Hook");
+    shell.page_key("Enter");
+    assert!(shell.projects_dir().join("Tools/Hook").is_dir());
+    assert!(!shell.projects_dir().join("Shop").exists());
+}
+
+#[test]
+fn tapping_a_project_while_renaming_its_collection_opens_it_at_the_new_path() {
+    for recent in [true, false] {
+        let mut shell = in_collection();
+        tap(&mut shell, CARD);
+        shell.page_type("Hook");
+        shell.page_key("Enter");
+        if recent {
+            shell.msg("nav:0");
+            shell.msg("renamecollection:Shop");
+            shell.msg("draft:Tools");
+            shell.settle_page();
+        } else {
+            shell.msg("nav:1");
+            shell.settle_page();
+            tap(&mut shell, "Shop");
+            shell.page_type("Tools");
+        }
+        tap(&mut shell, "Hook");
+        assert!(
+            shell.projects_dir().join("Tools/Hook").is_dir(),
+            "recent={recent}: {:?}",
+            shell.texts()
+        );
+        assert!(shell.shows_text(EMPTY), "{:?}", shell.texts());
+    }
+}
+
+#[test]
+fn the_next_field_still_describes_the_renamed_collection() {
+    let mut shell = in_collection();
+    shell.resize(DESKTOP.0, DESKTOP.1);
+    shell.msg("renamecollection:Shop");
+    shell.msg("draft:Tools");
+    shell.settle_page();
+    tap(&mut shell, "Add description");
+    shell.msg("draft:Work bench");
+    shell.msg("submitdraft");
+    assert!(shell.shows_text("Work bench"), "{:?}", shell.texts());
+}
+
+#[test]
+fn the_collection_link_does_not_take_a_rename_back_to_the_old_path() {
+    for breadcrumb in [true, false] {
+        let mut shell = in_collection();
+        shell.resize(1280.0, 800.0);
+        shell.msg("renamecollection:Shop");
+        shell.msg("draft:Tools");
+        shell.settle_page();
+        let link = if breadcrumb {
+            shell
+                .top_text_bounds("Shop")
+                .expect("the breadcrumb")
+                .center()
+        } else {
+            let panel = shell.text_bounds("Collection").expect("the side panel");
+            panel.center() + iced::Vector::new(0.0, 50.0)
+        };
+        shell.page_tap(link);
+        assert!(shell.shows_text("Tools"), "{:?}", shell.texts());
+        tap(&mut shell, CARD);
+        shell.page_type("Hook");
+        shell.page_key("Enter");
+        assert!(shell.projects_dir().join("Tools/Hook").is_dir());
+        assert!(!shell.projects_dir().join("Shop").exists());
+    }
+}

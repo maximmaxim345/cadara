@@ -665,6 +665,7 @@ impl AssemblyWorkspace {
             note: edit.and_then(|edit| Self::edit_note(cx, edit)),
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
+            is_commit: |m| matches!(m, Message::Params(ParamMessage::Commit)),
             on_menu: Message::ParamMenu,
             toggle: Message::FoldLookUp(LookUp::Parameters),
             escape: Message::Escape,

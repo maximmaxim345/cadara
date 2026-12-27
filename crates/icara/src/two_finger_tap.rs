@@ -19,18 +19,61 @@ pub fn two_finger_tap<'a, Message: Clone + 'a>(
     Element::new(TwoFingerTap {
         content: content.into(),
         on_tap,
+        editor: None,
     })
+}
+
+/// Finishes the editor before the action of a tap outside it.
+///
+/// The tapped control can precede the editor in the layout and send its message first.
+/// When the commit changes the page or refuses the edit, it takes the whole tap.
+pub fn commit_before_tap<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    is_commit: fn(&Message) -> bool,
+    takes_tap: bool,
+) -> Element<'a, Message> {
+    Element::new(TwoFingerTap {
+        content: content.into(),
+        on_tap: None,
+        editor: Some(Editor {
+            is_commit,
+            takes_tap,
+        }),
+    })
+}
+
+struct Editor<Message> {
+    is_commit: fn(&Message) -> bool,
+    takes_tap: bool,
+}
+
+impl<Message> Editor<Message> {
+    fn publish(&self, mut messages: Vec<Message>, shell: &mut Shell<'_, Message>) {
+        if let Some(at) = messages.iter().position(self.is_commit) {
+            shell.publish(messages.remove(at));
+            if self.takes_tap {
+                shell.capture_event();
+                return;
+            }
+        }
+        for message in messages {
+            shell.publish(message);
+        }
+    }
 }
 
 struct TwoFingerTap<'a, Message> {
     content: Element<'a, Message>,
     on_tap: Option<Message>,
+    editor: Option<Editor<Message>>,
 }
 
 #[derive(Default)]
 struct State {
     /// The fingers down with where they touched.
     down: Vec<(touch::Finger, Point)>,
+    /// Once fingers overlap, neither may activate a control beside the editor on lift.
+    multiple: bool,
     /// When the first finger touched, `None` once the fingers can no longer tap.
     since: Option<Instant>,
     /// The finger still down after a tap, whose events the content doesn't see.
@@ -62,6 +105,7 @@ impl State {
                     _ => self.since = None,
                 }
                 self.down.push((id, position));
+                self.multiple = self.down.len() > 1;
                 Step::Pass
             }
             touch::Event::FingerMoved { .. } => {
@@ -208,6 +252,30 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TwoFingerT
                 viewport,
             );
         };
+        if let (Some(editor), Event::Touch(touch)) = (&self.editor, event) {
+            if state.multiple {
+                // A scrollable only remembers one position. Cancel the first finger before
+                // the second can replace it and turn their separation into a scroll.
+                state.left = None;
+                if matches!(touch, touch::Event::FingerPressed { .. }) && state.down.len() == 2 {
+                    let (id, position) = state.down[0];
+                    update(
+                        &Event::Touch(touch::Event::FingerLost { id, position }),
+                        shell,
+                    );
+                }
+                return;
+            }
+            if matches!(touch, touch::Event::FingerLifted { .. }) && !shell.is_event_captured() {
+                let (captured, messages) =
+                    crate::scrollable::collect_messages(shell, |inner| update(event, inner));
+                if captured {
+                    shell.capture_event();
+                }
+                editor.publish(messages, shell);
+                return;
+            }
+        }
         match (step, &self.on_tap) {
             (Step::Tap(fingers), Some(on_tap)) => {
                 for (id, position) in fingers {

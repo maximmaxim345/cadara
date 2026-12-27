@@ -42,6 +42,8 @@ struct TapOutside<'a, Message> {
 
 #[derive(Default)]
 pub(crate) struct Tap {
+    /// A finger inside the field or already moving still makes a second press a pinch.
+    down: Vec<iced::touch::Finger>,
     /// The press that may still become a tap.
     press: Option<(Pointer, Instant)>,
 }
@@ -49,12 +51,20 @@ pub(crate) struct Tap {
 impl Tap {
     /// Whether `pointer` ends a tap whose press was on the target.
     pub(crate) fn taps(&mut self, pointer: Pointer, on_target: bool) -> bool {
+        if let Some(id) = pointer.finger {
+            match pointer.phase {
+                Phase::Press => {
+                    if !self.down.contains(&id) {
+                        self.down.push(id);
+                    }
+                }
+                Phase::Cancel | Phase::Release => self.down.retain(|finger| *finger != id),
+                Phase::Move => {}
+            }
+        }
         match pointer.phase {
             Phase::Press => {
-                // A second finger makes it a pinch.
-                let pinch = self
-                    .press
-                    .is_some_and(|(press, _)| press.finger != pointer.finger);
+                let pinch = self.down.len() > 1;
                 self.press = (!pinch && on_target && pointer.is_primary_press())
                     .then(|| (pointer, Instant::now()));
                 false
@@ -169,7 +179,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TapOutside
                     shell.publish(on_tap.clone());
                 }
             }
-            (None, _) => state.press = None,
+            (None, _) => *state = Tap::default(),
             _ => {}
         }
         self.content.as_widget_mut().update(

@@ -551,6 +551,8 @@ Rules:
 - A new row's fields read Name and Value. Enter or a press outside closes it
   while both are empty. A value without a name stays, and the row says "Enter
   a name."
+- Tapping + Parameter finishes the previous row before starting a new
+  one. If the row has an error, it stays open with the error instead.
 - What more typing can mend (no value yet, a name that is a unit or taken
   so far) shows under the row in red only once Enter or a press outside it
   tried to save it, and goes away with the next key. Every other error

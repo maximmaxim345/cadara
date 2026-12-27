@@ -116,6 +116,18 @@ fn uncaptured<Message>(
     shell: &mut Shell<'_, Message>,
     update: impl FnOnce(&mut Shell<'_, Message>),
 ) -> bool {
+    let (captured, messages) = collect_messages(shell, update);
+    for message in messages {
+        shell.publish(message);
+    }
+    captured
+}
+
+/// Passes on the requests of an update, leaving its messages and capture to the caller.
+pub(crate) fn collect_messages<Message>(
+    shell: &mut Shell<'_, Message>,
+    update: impl FnOnce(&mut Shell<'_, Message>),
+) -> (bool, Vec<Message>) {
     let mut messages = Vec::new();
     let mut inner = Shell::new(&mut messages);
     update(&mut inner);
@@ -128,10 +140,7 @@ fn uncaptured<Message>(
     if inner.are_widgets_invalid() {
         shell.invalidate_widgets();
     }
-    for message in messages {
-        shell.publish(message);
-    }
-    captured
+    (captured, messages)
 }
 
 /// Finds the field with the caret in the list it meets first.

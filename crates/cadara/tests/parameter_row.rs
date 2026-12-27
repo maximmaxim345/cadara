@@ -109,3 +109,31 @@ fn enter_in_the_name_of_an_old_row_saves_its_new_name() {
         );
     }
 }
+
+#[test]
+fn tapping_add_saves_the_previous_row_before_opening_the_next() {
+    for mut workspace in new_rows() {
+        workspace.ui_type("wall");
+        workspace.ui_key("Enter");
+        workspace.ui_type("4");
+        let add = workspace.ui_text("+ Parameter").expect("a new row");
+        workspace.ui_tap(add.center());
+        assert_eq!(
+            parameters(&workspace),
+            [("wall".to_owned(), "4".to_owned())]
+        );
+        assert_eq!(workspace.ui_field_texts(), ["Name", "Value"]);
+    }
+}
+
+#[test]
+fn tapping_add_leaves_an_unfinished_parameter_in_place_with_its_error() {
+    for mut workspace in new_rows() {
+        workspace.ui_type("wall");
+        let add = workspace.ui_text("+ Parameter").expect("a new row");
+        workspace.ui_tap(add.center());
+        assert_eq!(workspace.ui_field_texts(), ["wall", "Value"]);
+        assert!(workspace.ui_text(NO_VALUE).is_some());
+        assert!(parameters(&workspace).is_empty());
+    }
+}

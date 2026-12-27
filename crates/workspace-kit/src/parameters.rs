@@ -720,6 +720,8 @@ pub struct Panel<'a, M> {
     pub note: Option<String>,
     pub selected: Option<&'a str>,
     pub wrap: fn(ParamMessage) -> M,
+    /// Recognizes the editor's commit among the messages of a tap on another row.
+    pub is_commit: fn(&M) -> bool,
     pub on_menu: fn(String, iced::Point) -> M,
     pub toggle: M,
     pub escape: M,
@@ -888,8 +890,16 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         if look_ups.folded(LookUp::Parameters) {
             return folded().into();
         }
+        let is_commit = self.is_commit;
+        let refuses = self.error.is_some() && self.edit.is_some_and(|edit| !edit.is_blank());
+        let panel = self.view();
+        let panel = if typing {
+            icara::two_finger_tap::commit_before_tap(panel, is_commit, refuses)
+        } else {
+            icara::two_finger_tap(panel, None)
+        };
         workspace::SidePanel {
-            panel: self.view(),
+            panel,
             folded: (look_ups.folds(LookUp::Parameters) && !typing).then(folded),
         }
     }

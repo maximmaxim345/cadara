@@ -1364,8 +1364,11 @@ switcher next to the panel button, on the Projects page too (5.6).
   `<input>` placed over the field (transparent, font size 16 px so iOS
   doesn't zoom), so the browser opens its keyboard.
 - Scrolling from the field or beside it keeps the focus, selection and
-  draft. A tap beside it leaves the field on lift. A mouse press still
-  leaves it at once.
+  draft. A tap beside it leaves the field on lift. When two fingers
+  overlap, lifting either one cannot finish the edit. On the Projects
+  page and in the Parameters panel, a second finger stops a scroll while
+  typing so the list cannot jump between fingers. A mouse press still
+  leaves the field at once.
 - Each `input` event replaces the iced field's text and caret with the
   hidden input's value and selection. That carries autocorrect, IME
   composition and backspace without translating key events. Enter and Esc
