@@ -91,17 +91,17 @@ sessions-network-unreachable = People on your local network can't find this sess
 
 # Notice in the box of the host. The signaling service is a server in the internet through which the
 # devices of a session find each other. The app tries again by itself.
-sessions-service-unreachable = Can't reach the signaling service. Only people on your local network can join while we retry.
+sessions-service-unreachable = Can't reach the session server. Only people on your local network can join while we retry.
 
 # Notice in the box of a host whom people on the local network can't find either, as in a browser. It
 # shows in the place of the one above. To come back is to join again after the connection broke.
-sessions-service-unreachable-alone = Can't reach the signaling service. Nobody can join or reconnect while we retry. Check your internet connection and the address in { sessions-connection }.
+sessions-service-unreachable-alone = Can't reach the session server. Nobody can join or reconnect while we retry. Check your internet connection and the address in { sessions-connection }.
 
 # Notice in the box of the host: the signaling service is newer than this app.
-sessions-service-newer = Update Hinagata to reach people over the signaling service.
+sessions-service-newer = Update Hinagata to connect to the session server.
 
 # Notice in the box of the host: the signaling service is older than this app.
-sessions-service-older = This version of the signaling service is too old. Ask the operator to update it.
+sessions-service-older = The session server needs an update. Ask whoever runs it to update it.
 
 ## A guest in the list of the host
 
@@ -207,13 +207,14 @@ sessions-join-explained = The host chooses what you can edit. You get a copy of 
 # Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
 
-# Link below the text field for the code. It shows one more field, for the address of the signaling
-# service of the host. "Service" is the signaling service, a server in the internet through which
-# the devices of a session find each other.
-sessions-other-service = Enter the host's signaling address
+# Opens the host's optional server field and the link to Connection settings.
+sessions-advanced = Advanced
+
+# Link when the app has no default server, uses another one or couldn't connect.
+sessions-other-service = Use a different server
 
 # Label over the text field for the address of the signaling service that the host uses.
-sessions-host-service = Host's signaling service
+sessions-host-service = Host's server address
 
 # Hint below that field, in the box where a guest joins with a code.
 sessions-host-service-hint = This address applies only to this session. Your saved settings won't change.
@@ -346,17 +347,17 @@ sessions-looking-for-host-unnamed = Looking for the host…
 ## Why the user is not in the session
 
 # Error: no server in the internet through which the devices find each other answers.
-sessions-no-service = Can't reach the signaling service. Check your internet connection or the address in { sessions-connection }.
+sessions-no-service = Can't reach the session server. Check your internet connection or the address in { sessions-connection }.
 
 # Error of a guest: the signaling service of the host, whose address the guest typed or pasted, does
 # not answer.
 # $host: the host, for example "Robin".
 # $address: the address of the service, for example "wss://meet.example.com".
-sessions-no-host-service = Can't reach { $host }'s signaling service ({ $address }). Check your internet connection or ask { $host } if the address is right.
+sessions-no-host-service = Can't reach { $host }'s server ({ $address }). Check your internet connection or ask { $host } if the address is right.
 
 # Error of a guest, the same as the one above, where the name of the host is not known.
 # $address: the address of the service, for example "wss://meet.example.com".
-sessions-no-host-service-unnamed = Can't reach the host's signaling service ({ $address }). Check your internet connection or ask the host if the address is right.
+sessions-no-host-service-unnamed = Can't reach the host's server ({ $address }). Check your internet connection or ask the host if the address is right.
 
 # Error: the two devices can't reach each other. A relay is a server that passes data on between
 # devices which can't connect directly.
@@ -450,7 +451,7 @@ sessions-open-connection = { sessions-connection }…
 
 # Label over the text field for the address of the signaling service, a server in the internet
 # through which the devices of a session find each other.
-sessions-service = Signaling service
+sessions-service = Session server
 
 # Hint below the address of the signaling service. "It" is the service.
 sessions-service-hint = Helps devices find each other. It sees network addresses and the first half of the session code, but does not carry project data.
@@ -485,11 +486,11 @@ sessions-connection-unread = Your saved connection settings could not be read. {
 sessions-save = Save
 
 # Notice in the boxes that start and join a session, while no server is set in Connection settings.
-sessions-only-nearby = Only people on your local network can connect. To reach others, add a signaling service in { sessions-connection }.
+sessions-only-nearby = Only people on your local network can connect. To reach others, enter a server address in { sessions-connection }.
 
 # Notice in the boxes that start and join a session, while no server is set in Connection settings and
 # people on the local network can't be found either.
-sessions-no-reach = To connect, add a signaling service in { sessions-connection }. Use the same address on both devices.
+sessions-no-reach = To connect, enter a server address in { sessions-connection }. Use the same address on both devices.
 
 ## The box that asks the host to let somebody in
 

@@ -34,12 +34,12 @@ works.
 
 | When | What it says |
 |---|---|
-| Desktop, no service set | In the Invite, Session and Join boxes: "Only people on your local network can connect. To reach others, add a signaling service in Connection settings." |
-| Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "To connect, add a signaling service in Connection settings. Use the same address on both devices." |
-| The host's app can't reach the service | In the Session box: "Can't reach the signaling service. Only people on your local network can join while we retry." In a browser, or with the local network turned off: "Can't reach the signaling service. Nobody can join or reconnect while we retry. Check your internet connection and the address in Connection settings." |
-| The host's app and the service are of different versions | In the Session box: "Update Hinagata to reach people over the signaling service.", or "This version of the signaling service is too old. Ask the operator to update it." |
+| Desktop, no service set | In the Invite, Session and Join boxes: "Only people on your local network can connect. To reach others, enter a server address in Connection settings." |
+| Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "To connect, enter a server address in Connection settings. Use the same address on both devices." |
+| The host's app can't reach the service | In the Session box: "Can't reach the session server. Only people on your local network can join while we retry." In a browser, or with the local network turned off: "Can't reach the session server. Nobody can join or reconnect while we retry. Check your internet connection and the address in Connection settings." |
+| The host's app and the service are of different versions | In the Session box: "Update Hinagata to connect to the session server.", or "The session server needs an update. Ask whoever runs it to update it." |
 | The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session. Retrying." |
-| The guest's app can't reach the service | In the Join box, after `Request to join`: "Can't reach the signaling service. Check your internet connection or the address in Connection settings." Over a service of the host: "Can't reach the host's signaling service (wss://meet.example.com). Check your internet connection or ask the host if the address is right." |
+| The guest's app can't reach the service | In the Join box, after `Request to join`: "Can't reach the session server. Check your internet connection or the address in Connection settings." Over a service of the host: "Can't reach the host's server (wss://meet.example.com). Check your internet connection or ask the host if the address is right." |
 
 ## 2. The code
 
@@ -90,27 +90,27 @@ settings of the app (`settings.md`) opens the fields below, and `Save` keeps
 them. They belong to the install, not to a project, and are never part of a
 project's files.
 
-- `Signaling service`: the address of the service. It starts with the one the
+- `Session server`: the address of the service. It starts with the one the
   app was built with, or empty, and emptied it means none. Host and guest need
   the same one for a session. When the host uses their own, the Session box
-  names it under the code as `Signaling service`, wss://meet.example.com, with
+  names it under the code as `Session server`, wss://meet.example.com, with
   "Send guests both the code and this address." `Copy code` then reads `Copy both`,
   and the copied text is "4K7P-WQ2M, signaling service
   wss://meet.example.com".
-- A guest pastes that text into `Session code` as it is. The code fills its boxes,
-  and the address goes into a field of its own under it, `Host's signaling
-  service`. To type the address instead, the guest selects
-  `Enter the host's signaling address`. The guest's
-  app looks for the host over that service, and on the local network as always, for this
-  session only, also when it comes back to it. The connection settings stay as
-  they are. The hint says "This address applies only to this session. Your
-  saved settings won't change." An empty field uses the guest's own service.
+- Pasting the invitation fills in `Session code` and `Host's server address`.
+  To type an address instead, select `Advanced` when using Hinagata's server
+  or `Use a different server` otherwise. After a failed attempt the box
+  shows the server options directly. Leaving the field empty uses the
+  guest's saved server. A different address applies to this session only,
+  including when the guest returns. Local discovery works as usual.
+  The hint reads "This address applies only to this session. Your saved
+  settings won't change."
 - Only `wss://signal.hinagata.app` has a notice about Hinagata and Cloudflare.
   The comparison ignores a URL fragment such as `#example`. A different
   port, path or query identifies a different address.
-  Connection settings shows it while that address is in the field. Join
-  shows it when it will use that service. An address the guest types or
-  pastes with the code takes precedence over the saved setting. Showing
+  Connection settings shows it while that address is in the field.
+  Invite and Join show it before connecting through that service.
+  An address the guest types or pastes with the code takes precedence over the saved setting. Showing
   the notice contacts neither service.
   When connecting, both services see the device's IP address. Cloudflare
   may log connection details.

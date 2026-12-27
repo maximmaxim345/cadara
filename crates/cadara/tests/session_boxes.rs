@@ -495,6 +495,20 @@ fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
 }
 
 #[test]
+fn the_host_sees_the_notice_before_starting_a_session() {
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.resize(PHONE.width, PHONE.height);
+    shell.msg("signaling:wss://signal.hinagata.app/");
+    shell.msg("invite");
+    assert!(says(&shell, "Cloudflare may log"));
+    assert!(!says(&shell, "signaling"));
+    shell.key("Escape");
+    shell.msg("signaling:wss://meet.example.com");
+    shell.msg("invite");
+    assert!(!says(&shell, "Cloudflare"));
+}
+
+#[test]
 fn the_join_notice_follows_the_service_of_the_host() {
     let mut shell = ShellHarness::new();
     shell.resize(PHONE.width, PHONE.height);
@@ -511,6 +525,13 @@ fn the_join_notice_follows_the_service_of_the_host() {
     shell.key("Escape");
     shell.msg("signaling:wss://signal.hinagata.app");
     shell.msg("join");
+    assert!(says(&shell, "Cloudflare may log"));
+    assert!(!says(&shell, "signaling"));
+    assert!(!says(&shell, "Connection settings"));
+    assert!(!shell.shows_text(HOSTS_SERVICE));
+    shell.click_text("Advanced");
+    assert!(shell.shows_text(HOSTS_SERVICE));
+    assert!(says(&shell, "Connection settings"));
     assert!(says(&shell, "Cloudflare may log"));
     shell.msg("boxtype:hostservice:wss://meet.example.com");
     assert!(!says(&shell, "Cloudflare"));
@@ -555,7 +576,7 @@ fn the_connection_settings_are_checked_and_kept() {
     shell.msg("invite");
     assert!(says(
         &shell,
-        "add a signaling service in Connection settings"
+        "enter a server address in Connection settings"
     ));
 }
 
@@ -622,7 +643,7 @@ fn a_code_goes_with_the_signaling_service_of_its_host() {
     host.msg("boxtype:name:Kim");
     host.click_text("Start session");
     until(&mut host, "the service", || (), is_reached);
-    assert!(host.shows_text("Signaling service") && host.shows_text(address));
+    assert!(host.shows_text("Session server") && host.shows_text(address));
     let code = host.session_code().unwrap();
     assert!(host.shows_text(&code), "the code stands alone");
     let invitation = host.session_invitation().unwrap();
@@ -691,7 +712,7 @@ fn a_guest_types_the_signs_of_a_code_one_by_one() {
     assert!(!shell.shows_text("Session code"));
 }
 
-const HOSTS_SERVICE: &str = "Host's signaling service";
+const HOSTS_SERVICE: &str = "Host's server address";
 
 #[test]
 fn a_host_with_the_service_of_the_build_names_none() {
@@ -701,7 +722,7 @@ fn a_host_with_the_service_of_the_build_names_none() {
     shell.msg("boxtype:name:Robin");
     shell.click_text("Start session");
     assert!(shell.shows_text("Copy code"), "{:#?}", shell.texts());
-    assert!(!shell.shows_text("Signaling service"));
+    assert!(!shell.shows_text("Session server"));
     assert_eq!(shell.session_invitation(), shell.session_code());
 }
 
@@ -718,11 +739,11 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
     assert!(!both.shell.shows_text(HOSTS_SERVICE));
     assert!(says(
         &both.shell,
-        "add a signaling service in Connection settings"
+        "enter a server address in Connection settings"
     ));
-    both.shell.click_text("Enter the host's signaling address");
+    both.shell.click_text("Use a different server");
     assert!(both.shell.shows_text(HOSTS_SERVICE));
-    assert!(!both.shell.shows_text("Enter the host's signaling address"));
+    assert!(!both.shell.shows_text("Use a different server"));
     assert_eq!(both.shell.join_fields(), (code, Some(String::new())));
 
     both.shell.msg("boxtype:hostservice:meet.example");
@@ -731,7 +752,7 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
     both.shell.msg(&format!("boxtype:hostservice:{address}"));
     assert!(!says(
         &both.shell,
-        "add a signaling service in Connection settings"
+        "enter a server address in Connection settings"
     ));
     asks_robin(&mut both);
 
@@ -751,7 +772,7 @@ fn a_service_of_the_host_that_cannot_be_reached_is_named() {
     ));
     assert_eq!(both.shell.join_fields().0, "4K7PWQ2M", "a space is fine");
     both.shell.click_text("Request to join");
-    let why = format!("Can't reach the host's signaling service ({NOBODY}).");
+    let why = format!("Can't reach the host's server ({NOBODY}).");
     both.until("the answer", |shell, _, _| says(shell, &why));
 }
 

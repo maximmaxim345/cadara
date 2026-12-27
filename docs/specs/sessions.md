@@ -218,7 +218,7 @@ word.
   "Couldn't connect directly to Robin. Try another network or add a relay
   in Connection settings.",
   with `Connection settings…` in the box (open point 9). It has the
-  `Signaling service`, `Relay address`, `Relay username`, `Relay password` and,
+  `Session server`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by
   default. Sessions on one local network need no relay. Saved settings count
   at once, also in a session that runs: people who are connected stay on the

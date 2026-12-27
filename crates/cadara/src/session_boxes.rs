@@ -959,6 +959,14 @@ impl App {
         session_modal(
             words::sessions_invite(title),
             column![said(words::sessions_invite_explained())]
+                .push(
+                    self.sessions
+                        .settings()
+                        .service
+                        .as_ref()
+                        .and_then(hinagata_notice)
+                        .map(hint),
+                )
                 .push(self.keep_open_line())
                 .push(self.name_field())
                 .push(self.error_line())
@@ -1259,10 +1267,6 @@ impl App {
             ]
             .spacing(4)
         });
-        let link = service.is_none().then(|| {
-            let shows = Some(boxed(BoxMessage::OtherService));
-            icara::link_button(words::sessions_other_service(), shows)
-        });
         let ready = form.code.len() == CODE.count() && !form.name.trim().is_empty();
         let host = form.host_service.as_deref().unwrap_or_default().trim();
         let (reach, address) = if host.is_empty() {
@@ -1272,7 +1276,16 @@ impl App {
         };
         let notice = address.as_ref().and_then(hinagata_notice).map(hint);
         let has_service = service.is_some();
-        let fields = column![code.push(link).spacing(4)]
+        let simple = notice.is_some() && !has_service && error.is_none();
+        let other_server = (!has_service).then(|| {
+            let label = if simple {
+                words::sessions_advanced()
+            } else {
+                words::sessions_other_service()
+            };
+            icara::link_button(label, Some(boxed(BoxMessage::OtherService)))
+        });
+        let fields = column![code]
             .push(service)
             .push(self.name_field())
             .spacing(12);
@@ -1287,7 +1300,8 @@ impl App {
                 .push(notice)
                 .push(error)
                 .push(reach)
-                .push(settings_link()),
+                .push(other_server)
+                .push((!simple).then(settings_link)),
             icara::dialog_footer(
                 (common_cancel(), Some(boxed(BoxMessage::Close))),
                 (
