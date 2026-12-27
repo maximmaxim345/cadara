@@ -192,11 +192,11 @@ merge-deleted = { $source } was deleted. The review closed without merging into 
 # Notice after a merge. Undo on the Projects page reverses the merge itself.
 # $source: the branch whose changes were taken, for example Tall.
 # $target: the branch that received the changes, for example Main.
-# $count (number): items left to decide in History, for example 1.
+# $count (number): field conflicts left unresolved by this merge, for example 1.
 merge-merged = { $count ->
     [0] Merged { $source } into { $target }. Undo the merge on the Projects page.
-    [one] Merged { $source } into { $target }. Review { $count } item in History. Undo the merge on the Projects page.
-   *[other] Merged { $source } into { $target }. Review { $count } items in History. Undo the merge on the Projects page.
+    [one] Merged { $source } into { $target }. Resolve { $count } conflict in { history-open }. Undo the merge on the Projects page.
+   *[other] Merged { $source } into { $target }. Resolve { $count } conflicts in { history-open }. Undo the merge on the Projects page.
 }
 
 # Notice after a choice in the review of outstanding items.

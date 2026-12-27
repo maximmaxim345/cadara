@@ -245,7 +245,18 @@ fn a_merge_with_an_open_item_keeps_the_previewed_value_and_reports_the_count() {
     shell.settle_review();
     let steps = steps(&shell);
     assert!(steps.contains("20.0") && !steps.contains("30.0"), "{steps}");
-    let told = "Merged Tall into Main. Review 1 item in History. \
+    let told = "Merged Tall into Main. Resolve 1 conflict in History. \
+                Undo the merge on the Projects page.";
+    assert!(shell.shows_text(told), "{:?}", shell.texts());
+}
+
+#[test]
+fn the_merge_notice_counts_unresolved_conflicts_across_documents() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    let told = "Merged Tall into Main. Resolve 2 conflicts in History. \
                 Undo the merge on the Projects page.";
     assert!(shell.shows_text(told), "{:?}", shell.texts());
 }

@@ -565,11 +565,11 @@ keeps the source frozen while the review is open (section 5).
   in the review only, don't count as left open, and show afterwards where
   the app shows them today (the step's error, the snap's warning mark).
 - After a merge a notice says "Merged Tall into Main." or "Merged Tall
-  into Main. Review 1 item in History.", followed by "Undo the merge on
-  the Projects page." The tab leaves History and shows the open branch. Where the
-  merge deletes the document of the tab, the tab closes and the notice shows
-  on the tab beside it, or on the Projects page after the last one. The review's
-  choices are written right after the merge, each as
+  into Main. Resolve 1 conflict in History.", followed by "Undo the merge
+  on the Projects page." The tab leaves History and shows the open branch.
+  Where the merge deletes the document of the tab, the tab closes and the
+  notice shows on the tab beside it, or on the Projects page after the
+  last one. The review's choices are written right after the merge, each as
   a change of the data holding its field (section 8).
 
 ## 7. Items left to review
