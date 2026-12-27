@@ -432,7 +432,17 @@ impl GuestSession {
         {
             self.store();
         }
-        if self.visiting.is_none() && self.again.is_some_and(|again| Instant::now() >= again) {
+        // An attempt that has not connected yet holds a copy of the old relay.
+        // On a settings conflict drop it too. Existing connections stay up.
+        if device.settings.needs_relay_password() && self.link.is_none() && self.visiting.is_some()
+        {
+            self.visiting = None;
+            self.connect();
+        }
+        if self.visiting.is_none()
+            && !device.settings.needs_relay_password()
+            && self.again.is_some_and(|again| Instant::now() >= again)
+        {
             self.again = None;
             self.visiting = Some(Visiting::new(
                 device.network.clone(),

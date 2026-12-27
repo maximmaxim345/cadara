@@ -472,6 +472,33 @@ sessions-relay-user = Relay username
 # Label over the text field for the password the relay asks for.
 sessions-relay-password = Relay password
 
+# Hint below Relay password in the browser's Connection settings.
+sessions-relay-password-hint = This tab keeps the password in memory if you enter one. Enter it here again after a reload or in a new tab. Close older versions that may still save it.
+
+# Notice on opening a page that could not read or clean the connection settings.
+sessions-connection-unchecked = Connections are paused. An old relay password may still be saved. Close older tabs, reload and check { sessions-connection }.
+
+# Notice when the stored relay address is invalid or contained credentials.
+sessions-relay-invalid = Connections are paused. Fix or clear the relay address in { sessions-connection }.
+
+# Hint below the address when a saved relay needs repair.
+sessions-relay-repair = Enter a valid relay address, or clear the address to remove the relay.
+
+# Error after another tab changed the connection settings.
+sessions-connection-changed = Another tab changed the connection settings. Connections are paused. Reload to review the new settings before saving.
+
+# Error if checking or saving the settings failed in browser storage.
+sessions-connection-save-failed = Couldn’t check or save the connection settings. Connections are paused. Close older tabs and reload to try again.
+
+# Notice in the session boxes after the page forgot a relay password.
+sessions-relay-paused = Connections are paused. Enter your relay password or change the relay in { sessions-connection }.
+
+# Label for the browser checkbox that explicitly replaces a protected relay.
+sessions-relay-without-password = Use this relay without a password
+
+# Error on saving Connection settings with a previously protected relay and no password.
+sessions-relay-required = Enter the relay password or clear the address to remove the relay. If the relay needs no password, check the box.
+
 # Label of a checkbox. With it people on the same local network find each other without the signaling
 # service.
 sessions-find-nearby = Find people on the local network

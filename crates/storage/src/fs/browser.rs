@@ -5,7 +5,10 @@
 // JS values are bound to the browser thread, so its futures never need `Send`.
 #![allow(clippy::future_not_send)]
 
+mod connection;
 mod folders;
+
+pub use connection::save_connection;
 
 use super::{
     Blob, Change, Changed, Entry, FolderChange, GuardedWriteError, MemoryFs, Node, Revision,
@@ -28,13 +31,19 @@ const BLOBS: &str = "blobs";
 const FIRST_RETRY_WAIT: Duration = Duration::from_millis(250);
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(5);
 
+struct UnreadableConnection {
+    path: PathBuf,
+    /// Only known if the read transaction committed.
+    revision: Option<Revision>,
+}
+
 struct State {
     /// Names the tab, so what it asked storage for reports to it.
     tab: u32,
     fs: MemoryFs,
     db: Option<IdbDatabase>,
     /// Settings that couldn't enter the mirror. Treating them as absent would enable defaults.
-    unreadable_connection: Option<PathBuf>,
+    unreadable_connection: Option<UnreadableConnection>,
     /// Message for the file error banner not shown yet.
     failure: Option<String>,
     /// Retried writes all went through since the last poll.
@@ -307,7 +316,7 @@ pub(super) async fn finish(request: &IdbRequest) -> Result<JsValue, JsValue> {
     request.result()
 }
 
-async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<PathBuf>), JsValue> {
+async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<UnreadableConnection>), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     if let Ok(promise) = window.navigator().storage().persist() {
         // Handles a refusal without waiting for the answer.
@@ -369,20 +378,33 @@ async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<PathBuf>), JsVa
     let keys: js_sys::Array = finish(&keys).await?.dyn_into()?;
     let values: js_sys::Array = finish(&values).await?.dyn_into()?;
     let connection = crate::layout::connection_path(&crate::layout::projects_root());
-    let mut unreadable = None;
+    // Never mirror a legacy password from this snapshot. Read just that file again
+    // inside the transaction that cleans it, including writes from older tabs.
     let records = keys.iter().zip(values.iter()).filter_map(|(key, value)| {
         let path = PathBuf::from(key.as_string()?);
-        match decode(&value) {
-            Some(node) => Some((path, node)),
-            None => {
-                if path == connection {
-                    unreadable = Some(path);
-                }
-                None
-            }
+        if path == connection {
+            return None;
         }
+        Some((path, decode(&value)?))
     });
-    Ok((db, MemoryFs::from_records(records), unreadable))
+    let mut fs = MemoryFs::from_records(records);
+    // A settings failure blocks connections, never project saves.
+    let unreadable = match connection::load(&db, &connection).await {
+        Ok(connection::Record::Stored(file)) => {
+            fs.put(connection, file);
+            None
+        }
+        Ok(connection::Record::Missing) => None,
+        Ok(connection::Record::Damaged(revision)) => Some(UnreadableConnection {
+            path: connection,
+            revision: Some(revision),
+        }),
+        Err(_) => Some(UnreadableConnection {
+            path: connection,
+            revision: None,
+        }),
+    };
+    Ok((db, fs, unreadable))
 }
 
 /// Loads the stored files, noting a failure for the banner when browser storage is unavailable.
@@ -521,7 +543,9 @@ fn change(apply: impl FnOnce(&mut MemoryFs) -> io::Result<Vec<Change>>) -> io::R
         }
         let changes = apply(&mut state.fs)?;
         let fs = &state.fs;
-        state.unreadable_connection.take_if(|path| fs.exists(path));
+        state
+            .unreadable_connection
+            .take_if(|unread| fs.exists(&unread.path));
         state
             .rewrites
             .retain(|path, _| path.parent().is_none_or(|dir| fs.exists(dir)));
@@ -580,7 +604,11 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
         if state.db.is_none() && path.file_name() == Some(crate::layout::CONNECTION.as_ref()) {
             return Err(io::Error::other("Browser storage is unavailable"));
         }
-        if state.unreadable_connection.as_deref() == Some(path) {
+        if state
+            .unreadable_connection
+            .as_ref()
+            .is_some_and(|unread| unread.path == path)
+        {
             return Err(io::ErrorKind::InvalidData.into());
         }
         state.fs.read(path)

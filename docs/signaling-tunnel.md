@@ -224,8 +224,9 @@ HTTPS broker. There is no credential endpoint here.
    per user on demand with an explicit short lifetime, for example 15
    minutes. Return only allowed ICE servers, temporary credentials and
    expiry with caching disabled. Keep them in memory. Respect a user's own
-   TURN first. Today's clients take one relay and save its password in
-   `connection.json`. Never insert managed credentials there.
+   TURN first. The desktop client saves a custom relay password in
+   `connection.json`. The browser keeps it in the current tab's memory.
+   Never insert managed credentials in the settings file.
 3. Recheck authorization before renewal, for example at minute 10.
    Refresh both client implementations, restarting ICE or reconnecting
    if needed. Recheck on wake and reconnect. Discard expired credentials
