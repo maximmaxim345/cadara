@@ -207,7 +207,7 @@ sessions-join-explained = The host chooses what you can edit. You get a copy of 
 # Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
 
-# Opens the host's optional server field and the link to Connection settings.
+# Link in the Join dialog that reveals the host's server address field and Connection settings.
 sessions-advanced = Advanced
 
 # Link when the app has no default server, uses another one or couldn't connect.
