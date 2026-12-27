@@ -144,8 +144,20 @@ fn a_list_that_gets_shorter_shows_the_field_typed_into() {
     // The field's bottom at 280 px and half its height below it.
     assert!((resized([400.0, 120.0], 6, true) - 180.0).abs() < 0.5);
     assert!(resized([400.0, 120.0], 1, true).abs() < 0.5, "it shows");
-    let lower_than_the_field = resized([400.0, 30.0], 6, true);
-    assert!((lower_than_the_field - 220.0).abs() < 0.5, "its top shows");
+}
+
+#[test]
+fn a_short_list_shows_the_text_before_leaving_space_around_the_field() {
+    // Row 6 fills 240..280. With 10 px of padding, its text fills 250..270.
+    let field_top = 240.0;
+    for height in [30.0, 40.0, 50.0] {
+        let top = field_top - resized([400.0, height], 6, true);
+        assert!(top >= -0.5, "the top of the field shows at {height} px");
+        assert!(top + 30.0 <= height + 0.5, "the text fits at {height} px");
+        if height >= 40.0 {
+            assert!(top + 40.0 <= height + 0.5, "the field fits at {height} px");
+        }
+    }
 }
 
 #[test]

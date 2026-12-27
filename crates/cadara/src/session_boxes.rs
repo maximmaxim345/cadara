@@ -499,7 +499,7 @@ pub fn modal<'a>(
     close: Message,
 ) -> Element<'a, Message> {
     // Where it scrolls the bar stands beside the content, not over it.
-    let content = scrollable(content.width(Fill)).spacing(SCROLLBAR_GAP);
+    let content = icara::scrollable(content.width(Fill)).spacing(SCROLLBAR_GAP);
     let panel = icara::footed_panel(title, content, footer);
     let panel = panel.width(Fill).max_width(BOX_WIDTH);
     let covering = icara::shield(container(panel).padding(MARGIN).center(Fill));
@@ -565,7 +565,8 @@ impl App {
                 form.local_network = settings.local_network;
                 self.boxes.settings = true;
                 self.boxes.error = None;
-                return icara::system_keyboard::focus(SERVICE_ID);
+                return icara::system_keyboard::focus(SERVICE_ID)
+                    .chain(icara::scrollable::show_focused());
             }
             BoxMessage::Close => self.close_session_box(),
             BoxMessage::Type(field, Typed(typed)) => {
@@ -587,7 +588,8 @@ impl App {
             }
             BoxMessage::OtherService => {
                 self.boxes.form.host_service.get_or_insert_default();
-                return icara::system_keyboard::focus(HOST_SERVICE_ID);
+                return icara::system_keyboard::focus(HOST_SERVICE_ID)
+                    .chain(icara::scrollable::show_focused());
             }
             BoxMessage::LocalNetwork(on) => self.boxes.form.local_network = on,
             BoxMessage::Submit => return self.submit_session_box(),
@@ -647,7 +649,7 @@ impl App {
             NAME_ID
         };
         self.boxes.shown = Some(shown);
-        icara::system_keyboard::focus(first)
+        icara::system_keyboard::focus(first).chain(icara::scrollable::show_focused())
     }
 
     /// Closes every menu and search a box would lie over.

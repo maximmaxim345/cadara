@@ -1394,9 +1394,15 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A field of several lines (`icara::text_area`) uses a hidden `<textarea>`
   in the same way. Its return key starts a new line.
 - When the keyboard opens, `visualViewport` shrinks, and the shell moves an
-  open sheet above the keyboard. A list that gets shorter this way (a
-  dialog, a side panel, the drawer) scrolls the field with the caret into
-  view. On the Projects page this leaves room for the floating buttons
+  open sheet above the keyboard. The window behind the keyboard still
+  determines the size class and orientation. A bottom sheet keeps its
+  focused field even if the remaining space is wider than it is tall.
+  A dialog, side panel or drawer that gets shorter scrolls the field with
+  the caret into view. If space is tight, the list reduces the margin
+  around the field so the text stays visible.
+  Opening Connection settings with the keyboard up
+  shows the first field even if the previous dialog was scrolled down.
+  On the Projects page this leaves room for the floating buttons
   at the bottom, so they don't cover the caret.
 - The bridge works around the framework (iced has no on-screen keyboard
   support on the web), which is fine inside the app. It lives in the
