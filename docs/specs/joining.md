@@ -63,8 +63,6 @@ works.
   and the Session box shows "This code was disabled after too many wrong
   attempts. Replace it to let others join." in its place. People already
   admitted notice nothing.
-  Tries with a replaced code count the same way. After 20 of them the host
-  no longer answers for it.
 - A request is sent to at most 5 hosts that show the same first group. With a
   service set, one of the 5 is kept for the host found over it. When
   the connection breaks while a host is answering, the app doesn't try the
@@ -76,12 +74,12 @@ works.
 | Enter is pressed before the code has 8 signs | "Enter all 8 characters, as in 4K7P-WQ2M. You can leave out the dash." |
 | No session has the first group | "No open session matches that code. Check the code and ask the host if the session is still open." |
 | The second group is wrong | "The code doesn't match. Check both groups of four and try again." |
-| The code was replaced or the session ended | "This code is no longer valid. Ask the host for a new one." |
+| A request already in progress receives an end notice, including from an older host | "This code is no longer valid. Ask the host for a new one." |
 | Too many people ask at once | "Too many people are trying to join at once. Try again in a moment." |
 
-Only the host's app knows that a code was replaced or its session ended. It
-says so for 30 days, or until 20 tries with a wrong second group. After
-that, and while it is closed, such a code reads as one nobody hosts.
+The host stops listening on the old code as soon as it replaces or closes
+it. A later request normally finds no open session. Another host may use
+the same first group. An older host may still say the code is invalid.
 
 ## 3. Connection settings
 
@@ -187,12 +185,19 @@ stands in place of "the host".
 
 ## 6. Ending, and when the host is away
 
-- `End session` tells everyone connected: "Robin ended the session of
-  Workshop. Your copy stays on this device." Someone who was away
-  learns it when they connect again within 30 days while the host's app is
-  open. After that they stay `Offline`.
-- `Replace code` changes only the code. People already admitted stay and
-  come back as before.
+- `End session` tries to tell everyone connected "Robin ended the session of
+  Workshop. Your copy stays on this device." The host closes this session's
+  rooms and connections immediately, even while saving. It stops announcing
+  itself nearby when its last hosted session ends. It never reconnects for
+  an ended session. A guest who misses the notice stays `Offline` with
+  their local work. As when the host is away, their app can still try to
+  reconnect while the project is open.
+- `Replace code` changes the invitation. People already admitted stay and
+  come back as before. Requests already shown stay. The signaling service
+  gets a new random claim for the new invitation. The claim used to reclaim
+  returning guests' rooms lasts for this session, including restarts.
+  Starting another session makes new claims. The service can still associate
+  rooms on one connection and observe addresses and timing.
 - A session goes on until the host ends it. When the host's app is closed,
   everyone is `Offline` and keeps working (`sessions.md` section 6). When it
   starts again its sessions go on, without opening the project first, and
@@ -225,8 +230,8 @@ stands in place of "the host".
    restarted: no request box, the access the host gives now.
 8. A guest without the secret but with the same user id: a request box that
    says it can't be proven, never a silent return.
-9. `End session` while a guest is away: the guest learns it at the next
-   connection.
+9. After `End session`, the host makes no further connection for it, even
+   after restarting. A guest who was away keeps their local work offline.
 10. A `.cadara` export, a saved copy and a duplicate of a hosted and of a
     joined project hold no code and no secret.
 

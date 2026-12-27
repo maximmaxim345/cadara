@@ -54,7 +54,7 @@ fn a_guest_joins_comes_back_and_hears_of_the_end() {
     table.host.change(Host::end);
     assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
     let mut guest = table.visit(&service, way, "Alex");
-    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Absent));
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn who_is_not_let_in_hears_why() {
 
     table.host.change(Host::new_code);
     let mut guest = table.visit(&service, Way::Code(code), "Sam");
-    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Absent));
 
     let (mut guest, caller) = table.ask(&service, "Kim");
     table.admit(&mut guest, caller, ALEX);
@@ -172,6 +172,38 @@ fn with_a_disk(service: &Here) -> (Table, Arc<Mutex<bool>>) {
 }
 
 #[test]
+fn a_returning_guest_needs_a_current_host_even_on_an_open_service() {
+    let service = Here::start();
+    let (mut table, refused) = with_a_disk(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let way = table.admit(&mut guest, caller, ALEX);
+    drop(guest);
+    table.host_says("the guest to leave", |event| {
+        matches!(event, HostEvent::Disconnected { .. }).then_some(())
+    });
+    // The other tab took over on a different service. The old room
+    // is still reachable and Alex still holds the original pass.
+    *refused.lock().unwrap() = true;
+    let mut guest = table.visit(&service, way, "Alex");
+    table.bell.wait("the check before Welcome", || {
+        assert!(guest.pump(now()).is_empty());
+        let events = table.host.pump(now());
+        assert!(table.host.connection(ALEX).is_none());
+        events
+            .iter()
+            .any(|e| matches!(e, HostEvent::NotStored(_)))
+            .then_some(())
+    });
+    // A temporary write failure on the current host can recover.
+    *refused.lock().unwrap() = false;
+    assert!(matches!(
+        table.guest_says(&mut guest),
+        GuestEvent::Welcome { .. }
+    ));
+    table.talk(&mut guest, ALEX);
+}
+
+#[test]
 fn nobody_gets_a_pass_the_host_can_not_store() {
     let service = Here::start();
     let (mut table, full) = with_a_disk(&service);
@@ -212,10 +244,14 @@ fn with_slow_writes(service: &Here) -> (Table, Writes) {
     let host = Host::new(name("Robin"), now());
     table.host = Hosting::new(host, table.network.clone(), None, store);
     table.host.listen(NET, service.address());
+    assert!(table.host.pump(now()).is_empty());
+    end(&writes, Some(Ok(())));
     table.host_says("the service", |event| {
         matches!(event, HostEvent::Service { .. }).then_some(())
     });
+    // The service greeted the host. Finish the check for opening rooms.
     end(&writes, Some(Ok(())));
+    table.said.extend(table.host.pump(now()));
     (table, writes)
 }
 
@@ -260,6 +296,30 @@ fn nobody_gets_a_pass_before_a_slow_write_is_done() {
     assert!(matches!(event, GuestEvent::Admitted { .. }), "{event:?}");
     let told = |event: &&HostEvent| matches!(event, HostEvent::NotStored(_));
     assert_eq!(table.said.iter().filter(told).count(), 1);
+}
+
+#[test]
+fn a_takeover_cancels_an_admission_even_when_its_write_succeeded() {
+    let service = Here::start();
+    let (mut table, writes) = with_slow_writes(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+    table.host.pump(now());
+    end(&writes, Some(Ok(())));
+    // Replaced arrives before the host picks up the completed write.
+    let room = table.code().room;
+    table
+        .host
+        .change(|host| host.service(NET, signaling::FromService::Replaced { room }));
+    assert!(matches!(
+        table.host.pump(now()).as_slice(),
+        [HostEvent::Elsewhere]
+    ));
+    assert!(table.host.connection(ALEX).is_none());
+    assert!(!matches!(
+        table.guest_says(&mut guest),
+        GuestEvent::Admitted { .. }
+    ));
 }
 
 #[test]
@@ -451,4 +511,25 @@ fn a_host_that_quits_still_says_that_the_session_ended() {
     // The app of the host is gone, so this arrived before.
     let last = their_bell.wait("the end", || guest.pump(now()).pop());
     assert_eq!(last, refused(Refusal::Ended));
+}
+
+#[test]
+fn replacing_a_code_closes_the_old_room_even_when_the_new_one_cannot_be_saved() {
+    let service = Here::start();
+    let (mut table, full) = with_a_disk(&service);
+    let code = table.code();
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let pass = table.admit(&mut guest, caller, ALEX);
+    *full.lock().unwrap() = true;
+    table.host.change(Host::new_code);
+    let mut stale = table.visit(&service, Way::Code(code), "Sam");
+    assert_eq!(table.guest_says(&mut stale), refused(Refusal::Absent));
+    table.talk(&mut guest, ALEX);
+    *full.lock().unwrap() = false;
+    drop(guest);
+    let mut back = table.visit(&service, pass, "Alex");
+    assert!(matches!(
+        table.guest_says(&mut back),
+        GuestEvent::Welcome { .. }
+    ));
 }

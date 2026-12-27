@@ -406,17 +406,22 @@ fn nobody_can_tell_the_request_code_before_the_host_sees_the_request() {
 
 #[test]
 #[wasm_bindgen_test]
-fn wrong_endings_of_a_replaced_code_count_too() {
+fn a_replaced_code_no_longer_answers_even_a_wrong_ending() {
     let mut world = World::new();
     let (old, wrong) = (world.code(), Way::Code(common::wrong_ending(&world.host)));
-    // Those before it was replaced count as well.
+    // Replacing stops further attempts against the retired code.
     for n in 0..MOST_WRONG {
         if n == 5 {
             world.host(Host::new_code);
         }
         world.now += 60;
         let i = world.visit(wrong.clone(), "Mallory");
-        assert_eq!(world.guests[i].refusal(), Some(Refusal::Wrong), "try {n}");
+        let why = if n < 5 {
+            Refusal::Wrong
+        } else {
+            Refusal::Absent
+        };
+        assert_eq!(world.guests[i].refusal(), Some(why), "try {n}");
         assert_eq!(world.stored, *world.host.state());
     }
     assert!(!world.steps.contains(&HostStep::CodeClosed));
@@ -439,10 +444,10 @@ fn a_guest_on_its_way_with_a_replaced_code_never_asks() {
         let asked = world.requests().len();
         world.host(Host::new_code);
         assert_eq!(world.requests().len(), asked, "after {messages} messages");
-        let expected = (asked == 0).then_some(Refusal::Ended);
+        // Only an already proven caller can receive an authenticated end notice.
         assert_eq!(
-            world.guests[i].refusal(),
-            expected,
+            world.guests[i].refusal().is_some(),
+            asked == 0,
             "after {messages} messages"
         );
     }

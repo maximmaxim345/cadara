@@ -13,9 +13,6 @@ use uuid::Uuid;
 /// Tries with a wrong ending after which a code is closed.
 pub const MOST_WRONG: u32 = 20;
 
-/// Seconds a host tells those who come that a code was replaced or a session ended, 30 days.
-pub const ENDED_FOR: u64 = 30 * 24 * 60 * 60;
-
 /// Guests that connect or wait for the host's user with the code at the same time.
 const MOST_ASKING: usize = 8;
 
@@ -24,9 +21,6 @@ const MOST_PROVING: usize = 64;
 
 /// Seconds from the first message of a guest to its request.
 const HASTE: u64 = 120;
-
-/// Replaced codes that are still answered.
-const MOST_OLD_CODES: usize = 20;
 
 /// Times a code is changed on one connection to a service because another host has its room.
 const MOST_CHANGES: u32 = 5;
@@ -49,18 +43,9 @@ struct Known {
     participant: Uuid,
     user: Uuid,
     pass: Pass,
-    /// Since the session ended, until when it is told so.
-    #[serde(default)]
+    /// Older hosts kept passes for answering after the end. Never open those rooms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     ended: Option<u64>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct OldCode {
-    code: Code,
-    until: u64,
-    /// Tries with a wrong ending, also from when it was valid.
-    #[serde(default)]
-    wrong: u32,
 }
 
 /// What a host keeps, beside the project and never with it: whoever reads it can come back as any
@@ -69,12 +54,26 @@ struct OldCode {
 pub struct HostState {
     /// Whether the session runs, also without a code.
     running: bool,
+    /// The claim for returning guests lasts for this session, including restarts.
     claim: Claim,
+    /// Earlier builds opened the invitation with the session claim too.
+    #[serde(default)]
+    invite_claim: Option<Claim>,
     code: Option<Code>,
     /// Tries with a wrong ending of `code`.
     wrong: u32,
+    /// Ignore retired invites on read. Older readers require an array.
+    #[serde(skip_deserializing)]
+    old: [(); 0],
     known: Vec<Known>,
-    old: Vec<OldCode>,
+}
+
+impl HostState {
+    /// Whether this file is for a session that still runs.
+    #[must_use]
+    pub const fn runs(&self) -> bool {
+        self.running
+    }
 }
 
 /// What the caller does next, in this order.
@@ -175,6 +174,8 @@ impl Call {
 /// A connection to a service.
 #[derive(Default)]
 struct Waiting {
+    /// Includes opens the service may have received but has yet to confirm.
+    requested: HashSet<Room>,
     opened: HashSet<Room>,
     /// When the rooms were asked for the last time.
     asked: u64,
@@ -201,17 +202,24 @@ impl Host {
         let state = HostState {
             running: true,
             claim: crate::random_name(),
+            invite_claim: Some(crate::random_name()),
             code: Some(Code::random()),
             wrong: 0,
+            old: [],
             known: Vec::new(),
-            old: Vec::new(),
         };
         Self::with(state, name, now)
     }
 
     /// The session of an earlier start of the app.
     #[must_use]
-    pub fn with(state: HostState, name: Name, now: u64) -> Self {
+    pub fn with(mut state: HostState, name: Name, now: u64) -> Self {
+        state.known.retain(|known| known.ended.is_none());
+        if !state.running {
+            state.code = None;
+            state.invite_claim = None;
+            state.known.clear();
+        }
         Self {
             state,
             name,
@@ -234,7 +242,7 @@ impl Host {
         self.state.code.as_ref()
     }
 
-    /// Whether the session runs. After its end the host still tells those who come.
+    /// Whether the session runs.
     #[must_use]
     pub const fn runs(&self) -> bool {
         self.state.running
@@ -243,8 +251,7 @@ impl Host {
     /// Whether `participant` can come back with its pass. After the end of the session nobody can.
     #[must_use]
     pub fn lets_back(&self, participant: Uuid) -> bool {
-        let known = self.known(participant);
-        known.is_some_and(|known| known.ended.is_none())
+        self.known(participant).is_some()
     }
 
     /// Calls the host `name` to who comes from now on.
@@ -255,7 +262,7 @@ impl Host {
     /// Whether anybody may still come, so that it has to stay connected to its services.
     #[must_use]
     pub const fn is_needed(&self) -> bool {
-        self.runs() || !self.state.known.is_empty() || !self.state.old.is_empty()
+        self.runs()
     }
 
     /// Says that `via` is the service of this device, which is announced as `place` on the local
@@ -274,20 +281,13 @@ impl Host {
 
     /// The rooms this host waits in at `via`, as many as a service gives one host, the most important first.
     fn rooms(&self, via: Via) -> Vec<Room> {
-        let HostState {
-            code, known, old, ..
-        } = &self.state;
-        let known = |ended: bool| {
-            let known = known
-                .iter()
-                .filter(move |known| known.ended.is_some() == ended);
-            known.map(|known| self.room_of(via, &known.pass))
-        };
-        let code = code.iter().map(|code| code.room.clone());
-        let old = old.iter().rev().map(|old| old.code.room.clone());
-        code.chain(known(false))
-            .chain(old)
-            .chain(known(true))
+        let code = self.state.code.iter().map(|code| code.room.clone());
+        let known = self
+            .state
+            .known
+            .iter()
+            .map(|known| self.room_of(via, &known.pass));
+        code.chain(known)
             .take(Limits::default().rooms_per_host)
             .collect()
     }
@@ -295,12 +295,13 @@ impl Host {
     /// Opens the rooms every connected service does not have, and closes those no longer needed.
     fn sync_rooms(&mut self) -> Vec<HostStep> {
         let mut rooms: HashMap<_, _> = self.services.keys().map(|v| (*v, self.rooms(*v))).collect();
-        let claim = &self.state.claim;
+        let state = &self.state;
         let mut out = Vec::new();
         for (via, waiting) in &mut self.services {
             let rooms = rooms.remove(via).unwrap_or_default();
             waiting.asked = self.now;
-            waiting.opened.retain(|room| {
+            waiting.opened.retain(|room| rooms.contains(room));
+            waiting.requested.retain(|room| {
                 let needed = rooms.contains(room);
                 if !needed {
                     let room = room.clone();
@@ -308,8 +309,15 @@ impl Host {
                 }
                 needed
             });
+            waiting.requested.extend(rooms.iter().cloned());
             let missing = rooms.iter().filter(|room| !waiting.opened.contains(*room));
             out.extend(missing.map(|room| {
+                let invite = state.code.as_ref().is_some_and(|code| code.room == *room);
+                let claim = if invite {
+                    state.invite_claim.as_ref().unwrap_or(&state.claim)
+                } else {
+                    &state.claim
+                };
                 let (room, claim) = (room.clone(), claim.clone());
                 HostStep::Service(*via, ToService::Open { room, claim })
             }));
@@ -324,49 +332,42 @@ impl Host {
         out
     }
 
-    /// Makes a new code, and lets the session run again if it ended. Those who come with the old
-    /// one, or are on their way with it, are told that it is no longer valid. Requests the host's
-    /// user already sees stay.
+    /// Replaces the invitation. Requests already shown and admitted guests stay.
     pub fn new_code(&mut self) -> Vec<HostStep> {
-        let old = self.state.code.clone().map(Who::Code);
-        self.retire_code();
-        self.state.running = true;
-        self.take_new_code();
+        if !self.runs() {
+            self.state.claim = crate::random_name();
+            self.state.running = true;
+        }
+        let old = self.state.code.take();
+        self.state.code = std::iter::repeat_with(Code::random)
+            .find(|new| old.as_ref().is_none_or(|old| new.room != old.room));
+        self.state.invite_claim = Some(crate::random_name());
+        self.state.wrong = 0;
         let mut out = self.changed();
-        let on_its_way = |call: &Call| {
-            Some(&call.who) == old.as_ref()
-                && !matches!(call.stage, Stage::Asking(_) | Stage::In(_))
-        };
-        out.extend(self.dismiss(on_its_way, &ToGuest::Ended));
+        out.extend(self.cancel_pending_invites());
         out
     }
 
-    fn take_new_code(&mut self) {
-        let old = &self.state.old;
-        let free = |code: &Code| old.iter().all(|old| old.code.room != code.room);
-        self.state.code = std::iter::repeat_with(Code::random).find(free);
-        self.state.wrong = 0;
+    fn cancel_pending_invites(&mut self) -> Vec<HostStep> {
+        let pending = |call: &Call| {
+            matches!(call.who, Who::Code(_))
+                && !matches!(call.stage, Stage::Asking(_) | Stage::In(_))
+        };
+        let mut out = self.cut_all(|call| pending(call) && call.is_unproven());
+        out.extend(self.dismiss(pending, &ToGuest::Ended));
+        out
     }
 
-    fn retire_code(&mut self) {
-        if let Some(code) = self.state.code.take() {
-            let until = self.now.saturating_add(ENDED_FOR);
-            let wrong = self.state.wrong;
-            self.state.old.push(OldCode { code, until, wrong });
-            let more = self.state.old.len().saturating_sub(MOST_OLD_CODES);
-            self.state.old.drain(..more);
-        }
-    }
-
-    /// Ends the session for everyone.
+    /// Ends the session for everyone. Only callers already here can hear the notice.
     pub fn end(&mut self) -> Vec<HostStep> {
-        self.retire_code();
         self.state.running = false;
-        let until = self.now.saturating_add(ENDED_FOR);
-        for known in &mut self.state.known {
-            known.ended.get_or_insert(until);
-        }
+        self.state.claim = crate::random_name();
+        self.state.code = None;
+        self.state.invite_claim = None;
+        self.state.known.clear();
+        self.state.wrong = 0;
         let mut out = self.changed();
+        out.extend(self.cut_all(Call::is_unproven));
         out.extend(self.dismiss(|_| true, &ToGuest::Ended));
         out
     }
@@ -473,8 +474,7 @@ impl Host {
         self.dismiss(is_in, why)
     }
 
-    /// Tells the time, about once a second. Gives up on guests that went silent on their way, and
-    /// forgets what is over for long.
+    /// Gives up on silent callers and retries rooms the service did not give us yet.
     pub fn tick(&mut self, now: u64) -> Vec<HostStep> {
         self.now = now;
         let slow = |call: &Call| {
@@ -483,24 +483,18 @@ impl Host {
         };
         let mut out = self.cut_all(slow);
 
-        let before = self.state.known.len() + self.state.old.len();
-        self.state
-            .known
-            .retain(|known| known.ended.is_none_or(|until| until > now));
-        self.state.old.retain(|old| old.until > now);
-        if self.state.known.len() + self.state.old.len() < before {
-            out.extend(self.changed());
-        } else {
-            let again = |waiting: &Waiting| now.saturating_sub(waiting.asked) >= OPEN_AGAIN;
-            if self.services.values().any(again) {
-                out.extend(self.sync_rooms());
-            }
+        let again = |waiting: &Waiting| now.saturating_sub(waiting.asked) >= OPEN_AGAIN;
+        if self.services.values().any(again) {
+            out.extend(self.sync_rooms());
         }
         out
     }
 
     /// Takes a message of the service `via`.
     pub fn service(&mut self, via: Via, message: FromService) -> Vec<HostStep> {
+        if !self.runs() {
+            return Vec::new();
+        }
         match message {
             // It says so once on a connection.
             FromService::Hello { protocol, .. }
@@ -558,9 +552,7 @@ impl Host {
             return Vec::new();
         };
         waiting.changes += 1;
-        self.state.code = None;
-        self.take_new_code();
-        let mut out = self.changed();
+        let mut out = self.new_code();
         out.push(HostStep::CodeChanged);
         out
     }
@@ -572,9 +564,7 @@ impl Host {
     }
 
     fn guest(&mut self, via: Via, room: &Room, link: LinkId) -> Vec<HostStep> {
-        let codes = self.state.code.iter();
-        let mut codes = codes.chain(self.state.old.iter().map(|old| &old.code));
-        let code = codes.find(|code| code.room == *room);
+        let code = self.code().filter(|code| code.room == *room);
         let mut known = self.state.known.iter();
         let known = known.find(|known| self.room_of(via, &known.pass) == *room);
         let known = known.map(|known| Who::Known(known.participant));
@@ -666,7 +656,7 @@ impl Host {
     ) -> Vec<HostStep> {
         let valid = match &who {
             Who::Code(code) => self.code() == Some(code),
-            Who::Known(id) => self.known(*id).is_some_and(|known| known.ended.is_none()),
+            Who::Known(id) => self.lets_back(*id),
         };
         let asking = self.calls.values().filter(|call| call.asks()).count();
         let refusal = if !valid {
@@ -685,33 +675,23 @@ impl Host {
         Self::pass_reply(via, link, seal, &refusal)
     }
 
-    /// Tells a guest that it used a wrong ending, and counts it, also for a code that is no longer
-    /// valid: whoever knows one could wait in place of the host for those who still come with it.
+    /// Counts a wrong ending only against the invitation it was tried with.
     fn wrong(&mut self, via: Via, link: LinkId, who: &Who) -> Vec<HostStep> {
         // Nothing opens an empty text, which is how the guest sees it.
         let told = Self::pass_last(via, link, &[]);
         let Who::Code(code) = who else { return told };
-        let is_valid = self.code() == Some(code);
-        let mut old = self.state.old.iter_mut();
-        let count = if is_valid {
-            Some(&mut self.state.wrong)
-        } else {
-            let old = old.find(|old| old.code == *code);
-            old.map(|old| &mut old.wrong)
-        };
-        let Some(count) = count else { return told };
-        *count += 1;
-        if *count < MOST_WRONG {
+        if self.code() != Some(code) {
+            return told;
+        }
+        self.state.wrong += 1;
+        if self.state.wrong < MOST_WRONG {
             return [vec![HostStep::Store], told].concat();
         }
-        if is_valid {
-            self.state.code = None;
-        } else {
-            self.state.old.retain(|old| old.code != *code);
-        }
+        self.state.code = None;
+        self.state.invite_claim = None;
         let mut out = [self.changed(), told].concat();
-        out.extend(self.cut_all(|call| call.who == *who && call.is_unproven()));
-        out.extend(is_valid.then_some(HostStep::CodeClosed));
+        out.extend(self.cancel_pending_invites());
+        out.push(HostStep::CodeClosed);
         out
     }
 

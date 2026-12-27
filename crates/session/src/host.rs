@@ -10,8 +10,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use storage::fs::{Hold, Revision};
-use storage::layout::now_secs;
+use storage::fs::{record_host_end, Hold, Revision};
+use storage::layout::{now_secs, END_MARKER};
 use sync::{Channel, Disconnected, Event, LinkError, LinkId, Local, Peer, Transport};
 use uuid::Uuid;
 use web_time::{Duration, Instant};
@@ -44,6 +44,9 @@ struct File<S> {
     folder: PathBuf,
     /// Moves with every write, so each one finds out whether another window wrote since.
     written: u64,
+    /// The last end recorded in the projects root when this session started.
+    #[serde(default)]
+    generation: Option<Uuid>,
     session: S,
     /// What [`Admission::to_bytes`] gives, in base64.
     admission: String,
@@ -51,12 +54,22 @@ struct File<S> {
     codes: BTreeMap<Uuid, RequestCode>,
 }
 
-/// A failed write that `Hosting` still has queued.
-enum Retry {
-    Failed(String),
-    /// Release saved it, but a later pump can still try the queued write.
-    #[cfg(not(target_arch = "wasm32"))]
-    SavedOnRelease,
+/// A restored project folder can contain a copy of the active file from before End.
+/// Keep just one random value per project outside the folder, never sent to any service.
+fn generation(path: &Path) -> io::Result<Option<Uuid>> {
+    match storage::fs::store().read(path) {
+        Ok(bytes) => Uuid::from_slice(&bytes).map(Some).map_err(io::Error::other),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// A new session has no state to retire until its first guarded write succeeds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ownership {
+    Starting,
+    Resuming,
+    Confirmed(Revision),
 }
 
 /// What the file holds beside the state of `joining`, and how its last write went.
@@ -64,6 +77,9 @@ struct Kept {
     folder: PathBuf,
     project: Uuid,
     user: Uuid,
+    generation: Option<Uuid>,
+    /// A failed end must retry this write too, even if the project file was locked.
+    ending: Option<PathBuf>,
     admission: Vec<u8>,
     codes: BTreeMap<Uuid, RequestCode>,
     written: u64,
@@ -71,40 +87,90 @@ struct Kept {
     base: Option<Revision>,
     /// The first file, while a browser finds out whether another tab made one.
     creating: Option<Vec<u8>>,
-    /// Whether a write of this window went through.
-    wrote: bool,
+    ownership: Ownership,
     /// Another window wrote the file since this one did.
     replaced: bool,
     /// Told once the browser stored the file, which began then.
     writing: Option<(Sender<io::Result<()>>, Instant)>,
-    retry: Option<Retry>,
+    retry: Option<String>,
 }
 
 impl Kept {
+    /// A disconnected host can still talk directly to its guests after a
+    /// takeover. An End notice would make them give up on the new host.
+    fn can_notify(&self, marker: &Path) -> bool {
+        let Ownership::Confirmed(confirmed) = self.ownership else {
+            return false;
+        };
+        if self.replaced || !generation(marker).is_ok_and(|last| last == self.generation) {
+            return false;
+        }
+        let host = storage::layout::host_state_path(&self.folder);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // The project may just have been moved to the trash under our hold.
+            !storage::fs::store().exists(&self.folder)
+                || storage::fs::take_host_write(&host, self.base.unwrap_or(confirmed))
+                    .unwrap_or(false)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            // The mirror can already hold our next write. Until it lands
+            // only the last confirmed revision can speak for this tab.
+            storage::fs::has_host_notice(confirmed)
+                || (self.writing.is_some()
+                    && !storage::fs::store().unsettled(&host)
+                    && self.base.is_some_and(|base| {
+                        storage::fs::take_host_write(&host, base).unwrap_or(false)
+                    }))
+        }
+    }
+
+    /// Invalidate copies before waiting for a previous browser write or the project lock.
+    fn mark_end(&mut self) -> io::Result<()> {
+        let Some(path) = &self.ending else {
+            return Ok(());
+        };
+        let host = storage::layout::host_state_path(&self.folder);
+        let base = if storage::fs::store().exists(&self.folder) {
+            self.base
+        } else {
+            None
+        };
+        record_host_end(path, self.generation, &host, base)?;
+        self.ending = None;
+        Ok(())
+    }
+
     /// Writes the file unless another window did meanwhile.
     fn write(&mut self, session: &HostState) -> io::Result<()> {
-        self.written += 1;
+        let marked = self.mark_end();
+        self.written = self.written.wrapping_add(1);
         let file = File {
             version: VERSION,
             project: self.project,
             user: self.user,
             folder: self.folder.clone(),
             written: self.written,
+            generation: self.generation,
             session,
             admission: data_encoding::BASE64.encode(&self.admission),
             codes: self.codes.clone(),
         };
         let bytes = serde_json::to_vec(&file)?;
-        let Some(base) = self.base else {
-            return self.create(bytes);
-        };
+        // The browser checks the end marker in the same transaction, also
+        // for the first write, where it requires the file to be absent.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.base.is_none() {
+            return self.create(bytes).and(marked);
+        }
         let path = storage::layout::host_state_path(&self.folder);
-        let written = storage::fs::store().write_guarded(&path, &bytes, Some(base), None);
+        let written = storage::fs::store().write_guarded(&path, &bytes, self.base, None);
         if !written.map_err(io::Error::other)? {
             return Err(self.refused());
         }
         self.base = Some(Revision::of(&bytes));
-        Ok(())
+        marked
     }
 
     /// Writes `bytes` as the first file, unless another window made one.
@@ -138,14 +204,16 @@ impl Kept {
     }
 
     fn note(&mut self, result: &io::Result<()>) {
-        self.wrote |= result.is_ok();
-        self.retry = result.as_ref().err().map(|e| Retry::Failed(e.to_string()));
+        if result.is_ok() {
+            self.ownership = Ownership::Confirmed(self.base.expect("the first write has finished"));
+        }
+        self.retry = result.as_ref().err().map(ToString::to_string);
     }
 
     /// Says that the browser stored the file, once it stored everything. A write that failed stays
     /// under way there until it worked.
-    fn finish(&mut self) {
-        if self.writing.is_none() {
+    fn finish(&mut self, running: bool) {
+        if self.writing.is_none() || self.replaced {
             return;
         }
         let created = self.creating.take().map(|bytes| self.create(bytes));
@@ -153,7 +221,20 @@ impl Kept {
         if result.is_ok() && (self.creating.is_some() || storage::fs::store().busy()) {
             return;
         }
-        self.note(&result);
+        // A successful write can already be obsolete when this tab wakes.
+        // An end has no network work to release and checks the owner itself.
+        let result = result.and_then(|()| {
+            let base = self.base.expect("the first write has finished");
+            self.ownership = Ownership::Confirmed(base);
+            if running {
+                let path = storage::layout::host_state_path(&self.folder);
+                if !storage::fs::take_host_write(&path, base)? {
+                    return Err(self.refused());
+                }
+            }
+            Ok(())
+        });
+        self.retry = result.as_ref().err().map(ToString::to_string);
         if let Some((written, _)) = self.writing.take() {
             let _ = written.send(result);
         }
@@ -245,6 +326,8 @@ pub struct HostedElsewhere;
 pub enum NotStarted {
     #[error(transparent)]
     Elsewhere(#[from] HostedElsewhere),
+    #[error("The last end of this session could not be read: {0}")]
+    LastEnd(#[from] io::Error),
     #[error("The session could not be stored: {0}")]
     Format(#[from] project::ToBytesError),
 }
@@ -310,7 +393,8 @@ impl HostSession {
     /// [`HostSession::resume`] did not go on with.
     ///
     /// # Errors
-    /// Returns [`NotStarted`] when another window hosts it, or what it keeps does not serialize.
+    /// Returns [`NotStarted`] when another window hosts it, its last end cannot be read,
+    /// or what it keeps does not serialize.
     pub fn start(
         device: &mut Device,
         folder: &Path,
@@ -322,12 +406,17 @@ impl HostSession {
             folder: folder.to_path_buf(),
             project: project.uuid(),
             user: me.user,
+            generation: generation(
+                &storage::layout::hosting_path(&device.root, project.uuid())
+                    .with_extension(END_MARKER),
+            )?,
+            ending: None,
             admission: Admission::new(project).to_bytes()?,
             codes: BTreeMap::new(),
             written: 0,
             base: left.ok().as_deref().map(Revision::of),
             creating: None,
-            wrote: false,
+            ownership: Ownership::Starting,
             replaced: false,
             writing: None,
             retry: None,
@@ -340,8 +429,8 @@ impl HostSession {
     }
 
     /// Goes on with the session `me` hosted for the project in the folder `folder`, or `None` when
-    /// there is none, or one of another install, whose folder was copied here. It also answers
-    /// those who still come to one that ended.
+    /// there is none, or one of another install, whose folder was copied here. An ended session
+    /// never reaches a service, even from a backup of this folder.
     ///
     /// While another window hosts it this one is [`HostSession::is_elsewhere`]. For a project
     /// that is open already the caller passes what [`Device::hold`] gave it before it read what
@@ -361,29 +450,72 @@ impl HostSession {
         if file.user != me.user {
             return Ok(None);
         }
+        let place = storage::layout::hosting_path(&device.root, file.project);
+        let marker = place.with_extension(END_MARKER);
+        let last = generation(&marker)?;
+        let mut host = Host::with(file.session, me.name, now_secs());
+        if !host.runs() || file.generation != last {
+            // An older host had no marker, or the inactive file landed but the
+            // marker did not. Only the original folder can finish that end.
+            if !host.runs() && file.generation == last && file.folder == folder {
+                if let Some(_hold) = hold.or_else(|| device.hold(file.project)) {
+                    if read(folder)?.is_some_and(|(_, current)| current == base) {
+                        let path = storage::layout::host_state_path(folder);
+                        record_host_end(&marker, last, &path, Some(base))?;
+                    }
+                }
+            }
+            // Leave a guarded, inert record. Deleting it would let a stale guarded writer
+            // recreate an active session, since a missing file accepts any revision.
+            if host.runs() || !file.admission.is_empty() || !file.codes.is_empty() {
+                host.end();
+                let clean = File {
+                    version: VERSION,
+                    project: file.project,
+                    user: file.user,
+                    folder: file.folder,
+                    written: file.written.wrapping_add(1),
+                    generation: file.generation,
+                    session: host.state(),
+                    admission: String::new(),
+                    codes: BTreeMap::new(),
+                };
+                let bytes = serde_json::to_vec(&clean).map_err(|_| ReadStateError::Damaged)?;
+                let path = storage::layout::host_state_path(folder);
+                storage::fs::store()
+                    .write_guarded(&path, &bytes, Some(base), None)
+                    .map_err(io::Error::other)?;
+            }
+            return Ok(None);
+        }
         let admission = data_encoding::BASE64.decode(file.admission.as_bytes());
         let kept = Kept {
             folder: folder.to_path_buf(),
             project: file.project,
             user: file.user,
+            generation: file.generation,
+            ending: None,
             admission: admission.map_err(|_| ReadStateError::Damaged)?,
             codes: file.codes,
             written: file.written,
             base: Some(base),
             creating: None,
-            wrote: false,
+            ownership: Ownership::Resuming,
             replaced: false,
             writing: None,
             retry: None,
         };
-        let host = Host::with(file.session, me.name, now_secs());
         Ok(Some(Self::run(device, host, kept, hold)))
     }
 
     /// The project whose session the folder `folder` keeps.
     #[must_use]
     pub fn project_in(folder: &Path) -> Option<Uuid> {
-        read(folder).ok().flatten().map(|(file, _)| file.project)
+        read(folder)
+            .ok()
+            .flatten()
+            .filter(|(file, _)| file.session.runs())
+            .map(|(file, _)| file.project)
     }
 
     /// Whether the folder `folder` had its session at this place already, so it is no copy of
@@ -400,7 +532,6 @@ impl HostSession {
         let keep = Arc::clone(&kept);
         let store: Store = Box::new(move |session| lock(&keep).store(session));
         let (network, relay) = (device.network.clone(), device.settings.relay.clone());
-        let runs = host.runs();
         let mut session = Self {
             hosting: Hosting::new(host, network, relay, store),
             kept,
@@ -409,7 +540,7 @@ impl HostSession {
             requests: Vec::new(),
             services: BTreeMap::new(),
             elsewhere: hold.is_none().then_some(Elsewhere::Held),
-            hold: hold.filter(|_| runs),
+            hold,
             lock: place,
             looked: Instant::now(),
             since: Instant::now(),
@@ -423,7 +554,7 @@ impl HostSession {
     /// Waits for guests where the settings of `device` say, also after they changed. Who is
     /// connected stays on the way they came.
     pub fn listen(&mut self, device: &mut Device) {
-        if self.is_elsewhere() {
+        if self.is_elsewhere() || !self.runs() {
             return;
         }
         self.hosting.use_relay(device.settings.relay.clone());
@@ -451,11 +582,10 @@ impl HostSession {
         self.hosting.host().runs()
     }
 
-    /// Whether anybody may still come, also to hear that it ended. One nobody needs any more is
-    /// dropped with its file ([`HostSession::forget`]).
+    /// Remains only for local retries while an end is being stored.
     #[must_use]
-    pub const fn is_needed(&self) -> bool {
-        self.hosting.host().is_needed()
+    pub fn is_needed(&self) -> bool {
+        self.runs() || self.hosting.storing()
     }
 
     /// Whether another window has the session. This one does nothing then, so the caller refuses
@@ -539,12 +669,9 @@ impl HostSession {
     pub fn not_stored(&self) -> Option<String> {
         let kept = lock(&self.kept);
         let slow = kept.writing.as_ref();
-        let slow = slow.filter(|(_, since)| since.elapsed() >= SLOW);
+        let slow = slow.filter(|(_, since)| !self.runs() || since.elapsed() >= SLOW);
         let slow = slow.map(|_| "The browser did not store it yet.".to_owned());
-        match &kept.retry {
-            Some(Retry::Failed(why)) => Some(why.clone()),
-            _ => slow,
-        }
+        kept.retry.clone().or(slow)
     }
 
     /// Everybody who was let in, without those who came back as somebody new. Nobody while the
@@ -608,34 +735,21 @@ impl HostSession {
         self.peer = None;
     }
 
-    /// End let go of the hold. A retry can come before the next check for another window.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn hold_for_retry(&self) -> Result<Option<Hold>, HostedElsewhere> {
-        if self.hold.is_some() || lock(&self.kept).retry.is_none() {
-            return Ok(None);
-        }
-        storage::fs::store()
-            .hold(&self.lock)
-            .map(Some)
-            .ok_or(HostedElsewhere)
-    }
-
     /// The last pump can be in the same second as a failed write, before the next retry.
     #[cfg(not(target_arch = "wasm32"))]
     fn retry_on_release(&self) {
-        let Ok(_hold) = self.hold_for_retry() else {
+        if self.hold.is_none() {
             return;
-        };
+        }
         let mut kept = lock(&self.kept);
-        if !matches!(kept.retry, Some(Retry::Failed(_))) || kept.replaced || kept.writing.is_some()
-        {
+        if kept.retry.is_none() || kept.replaced || kept.writing.is_some() {
             return;
         }
         let result = kept.write(self.hosting.host().state());
         kept.note(&result);
-        match result {
-            Ok(()) => kept.retry = Some(Retry::SavedOnRelease),
-            Err(error) => log::error!("storing a session on close failed: {error}"),
+        drop(kept);
+        if let Err(error) = result {
+            log::error!("storing a session on close failed: {error}");
         }
     }
 
@@ -672,23 +786,19 @@ impl HostSession {
         if self.is_elsewhere() {
             return Ok(news);
         }
-        if let Some(local) = local.as_deref() {
+        if let Some(local) = local.as_deref().filter(|_| self.runs()) {
             self.attach(local)?;
         }
+        lock(&self.kept).finish(self.runs());
         if self.look_for_another() {
             return Ok(news);
         }
-        lock(&self.kept).finish();
         // First, since what follows may end a connection.
         self.exchange(local.as_deref_mut(), Reads::All, &mut news);
-        let events = {
-            #[cfg(not(target_arch = "wasm32"))]
-            let Ok(_hold) = self.hold_for_retry() else {
-                self.leave_to(Elsewhere::Held);
-                return Ok(news);
-            };
-            self.hosting.pump(now_secs())
-        };
+        let events = self.hosting.pump(now_secs());
+        if !self.is_needed() {
+            self.hold = None;
+        }
         for event in events {
             self.take(event, &mut news);
         }
@@ -703,21 +813,17 @@ impl HostSession {
     fn look_for_another(&mut self) -> bool {
         let (replaced, wrote) = {
             let kept = lock(&self.kept);
-            (kept.replaced, kept.wrote)
+            (
+                kept.replaced,
+                matches!(kept.ownership, Ownership::Confirmed(_)),
+            )
         };
         if replaced && !self.is_elsewhere() {
-            self.leave_to(if wrote {
+            self.leave_to(if wrote || !self.runs() {
                 Elsewhere::Taken
             } else {
                 Elsewhere::Outdated
             });
-        }
-        // One that ended keeps nobody out, so another window may have it run again.
-        if !self.is_elsewhere() && !self.runs() && self.looked.elapsed() >= LOOK_AGAIN {
-            self.looked = Instant::now();
-            if storage::fs::store().hold(&self.lock).is_none() {
-                self.leave_to(Elsewhere::Held);
-            }
         }
         self.is_elsewhere()
     }
@@ -857,6 +963,9 @@ impl HostSession {
         title: &str,
         local: &Local,
     ) -> Result<ParticipantId, NotLetIn> {
+        if !self.runs() {
+            return Err(NotAdmitted::Gone.into());
+        }
         self.attach(local)
             .expect("the session was pumped with this project");
         let mut requests = self.requests.iter();
@@ -903,6 +1012,9 @@ impl HostSession {
 
     /// Changes who may write what, and stores that.
     fn change_admission(&mut self, change: impl FnOnce(&mut Admission)) {
+        if !self.runs() {
+            return;
+        }
         let Some(admission) = self.peer.as_mut().and_then(Peer::admission_mut) else {
             return;
         };
@@ -930,36 +1042,70 @@ impl HostSession {
         news
     }
 
-    /// Makes a new code in place of the one there is, and has an ended session run again unless
-    /// another window does.
+    /// Replaces the invitation of a running session. After End use [`Self::start`].
     pub fn replace_code(&mut self) {
-        if !self.is_elsewhere() && !self.runs() {
-            self.hold = storage::fs::store().hold(&self.lock);
-            if self.hold.is_none() {
-                self.leave_to(Elsewhere::Held);
-            }
-        }
-        if !self.is_elsewhere() {
+        if self.runs() && !self.is_elsewhere() {
             self.hosting.change(Host::new_code);
         }
     }
 
     /// Ends the session for everyone, best after [`HostSession::take_rest`], and like
-    /// [`HostSession::remove`] reads nothing more. Those who were away hear so when they come back.
+    /// [`HostSession::remove`] reads nothing more. Only connected guests can hear the notice.
     pub fn end(&mut self, local: &mut Local) -> Vec<HostNews> {
         let mut news = Vec::new();
         self.exchange(Some(local), Reads::Nothing, &mut news);
-        self.requests.clear();
-        self.hosting.change(Host::end);
-        self.hold = None;
+        self.shutdown();
         news
     }
 
-    /// Removes what the project folder kept of the session.
-    pub fn forget(self) {
-        let path = storage::layout::host_state_path(&lock(&self.kept).folder);
-        if let Err(e) = storage::fs::store().remove_file(&path) {
-            log::error!("removing what an ended session kept failed: {e}");
+    /// Ends even when the project is no longer available to lend.
+    pub fn shutdown(&mut self) {
+        if self.is_elsewhere() || !self.runs() {
+            return;
+        }
+        let marker = self.lock.with_extension(END_MARKER);
+        let notify = lock(&self.kept).can_notify(&marker);
+        self.hosting.change(|host| {
+            let mut steps = host.end();
+            if !notify {
+                // Hosting drops all connections either way. The guarded
+                // writes still decide whether this window can retire the file.
+                steps.retain(|step| matches!(step, HostStep::Store));
+            }
+            steps
+        });
+        self.leave_all();
+        self.requests.clear();
+        self.services.clear();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.nearby = None;
+        }
+        let mut kept = lock(&self.kept);
+        kept.codes.clear();
+        kept.admission.clear();
+        // A new session may still lose its first write. The queued end runs
+        // after that result, and only the winner may advance the marker.
+        if kept.ownership == Ownership::Starting && kept.writing.is_none() {
+            kept.retry = None;
+            self.hosting.stop();
+            self.hold = None;
+            return;
+        }
+        // An in-flight host write can still lose, even with the same bytes
+        // as a competing resume. Other project saves need not hold up End.
+        kept.ending = Some(marker);
+        let store = storage::fs::store();
+        let exists = store.exists(&kept.folder);
+        let settled = matches!(kept.ownership, Ownership::Confirmed(_))
+            && (!exists || !store.unsettled(&storage::layout::host_state_path(&kept.folder)));
+        if !kept.replaced && (kept.writing.is_none() || settled) {
+            let _ = kept.mark_end();
+        }
+        drop(kept);
+        if exists {
+            // Do not wait for the next app tick to replace the active file.
+            let _ = self.pump(None);
         }
     }
 }

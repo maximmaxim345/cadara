@@ -880,7 +880,13 @@ the file format.
   host's sessions go on when the app starts, a guest's when its project
   opens. Before a session ends or a guest is removed, `take_rest` reads,
   replays (`finish_arrivals`) and stores what they had already sent, so they
-  hear that it is stored.
+  hear that it is stored. End discards pending admissions and opens. Before
+  sending final notices, `Kept::can_notify` checks the host revision on disk
+  or its notice in the browser. A guest on a direct connection can otherwise
+  hear End from a window that missed the takeover. Either way End drops all
+  connections and its share of `Nearby` at once. Only local writes can
+  keep an ended host in the app. A per-project value in `.library/hosting`
+  changes on end so a stale `host.state` cannot restart that session.
   A guest's `Peer` tells what waits (`Peer::waited`) from what the host said
   to hold (`Told`), which `join.state` keeps over a restart.
   `sync_status.rs` turns that into the line on the card and in the title
@@ -901,10 +907,29 @@ the file format.
   bounded before it is parsed, read once per state
   (`Workspace::read_draft`), and what doesn't read or fit shows nothing.
   One window hosts a project. It has the `Hold` of the project while the
-  session runs, and
-  `host.state` is written against the revision it last read or wrote, so it
-  also notices another window where nothing locks. A `HostSession` without
-  the session `is_elsewhere`: it closed every connection, and the app refuses
+  session runs, and writes `host.state` against the revision it last read
+  or wrote, so it also notices another window where nothing locks.
+  `Hosting` waits for a guarded write before each connection to a service,
+  including retries, since a disconnected host can miss `Replaced`.
+  It checks again for room opens after the greeting or a timeout, and for
+  a guest coming back on an existing connection. A `Replaced` on any line
+  discards the queued work of all lines before pending writes can release it.
+  A browser tab can sleep between a successful write and the pump that
+  takes its result. The guarded write leaves a notice in `localStorage`
+  for that revision. The pump checks it synchronously and keeps it for End.
+  A successor, End or project deletion invalidates it inside the transaction
+  that owns the file. An abort can force another guarded write.
+  End during startup stops local work immediately. Only a successful first
+  save gives a new session a generation to retire. In a browser the end
+  marker and the host revision are checked in the same transaction before
+  advancing the marker, also on recovery. Both `folders::end_host` and
+  `folders::write_host` follow project moves in that IndexedDB transaction.
+  A refusal leaves the project log alone. Only `remove_stored` retires a
+  deleted host, while it has the file being removed. A stale folder name
+  cannot establish deletion. Restoring edits from a tab's mirror leaves out
+  the deleted host.
+  A `HostSession` without the session `is_elsewhere`: it closed every
+  connection, and the app refuses
   changes to it. A project that is open already has one way into hosting,
   `App::host_once_read`: take the `Hold`, read the log other windows stored,
   then host, and wait while that read failed. A host refuses entries of its

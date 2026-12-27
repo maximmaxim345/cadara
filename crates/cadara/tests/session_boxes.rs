@@ -902,7 +902,7 @@ fn a_guest_who_is_not_let_in_reads_why() {
     both.robin.until_found(host);
     both.shell.msg(&format!("boxtype:code:{code}"));
     both.shell.click_text("Request to join");
-    let ended = "This code is no longer valid. Ask the host for a new one.";
+    let ended = "No open session matches that code. Check the code and ask the host if the session is still open.";
     both.until("the refusal", |shell, _, _| shell.shows_text(ended));
     assert!(both.host.requests().is_empty());
     assert_eq!(both.shell.file_banner(), None);

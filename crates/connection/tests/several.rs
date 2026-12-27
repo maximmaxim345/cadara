@@ -8,7 +8,7 @@ use connection::{
     Found, GuestEvent, HostEvent, Hosting, Network, NotJoined, Search, ServiceAddress, Socket,
     Stored, Visiting,
 };
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use joining::{Code, Host, HostState, Refusal, Via, Way, MOST_HOSTS};
 use signaling::{Claim, FromService, ToService};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -281,7 +281,7 @@ fn silent_hosts_hold_the_right_one_up_for_a_moment() {
 }
 
 #[test]
-fn an_ended_session_is_told_at_once() {
+fn an_ended_session_is_absent_nearby_too() {
     let (network, bell) = network();
     let mut right = Neighbour::new(&network, &bell, Host::new(name("Robin"), 1));
     let way = Way::Code(right.host.host().code().unwrap().clone());
@@ -290,9 +290,12 @@ fn an_ended_session_is_told_at_once() {
     found.push(right.found());
     let search = Some(Search::found_already(&network, found));
     let mut guest = Visiting::new(network, None, search, None, way, person("Alex"));
-    // At a time that never gets later, the guest would look for others for ever.
-    let event = says(&bell, &mut [right], &mut guest);
-    assert_eq!(event, ended(Refusal::Ended));
+    assert!(guest.pump(1).is_empty());
+    let event = bell.wait("no host", || {
+        right.pump();
+        guest.pump(5).pop()
+    });
+    assert_eq!(event, ended(Refusal::Absent));
 }
 
 #[test]
@@ -366,4 +369,219 @@ fn nobody_around_takes_a_moment_to_tell() {
     assert_eq!(guest.pump(100), []);
     let event = bell.wait("the end", || guest.pump(104).pop());
     assert_eq!(event, ended(Refusal::Absent));
+}
+
+#[test]
+fn a_stale_host_rejected_by_storage_never_dials() {
+    let runtime = Runtime::new().unwrap();
+    let listener = runtime.block_on(TcpListener::bind(HERE)).unwrap();
+    let address =
+        ServiceAddress::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+    let (network, _bell) = network();
+    let mut host = Hosting::new(
+        Host::new(name("Robin"), 1),
+        network,
+        None,
+        Box::new(|_| Stored::Now(Err(std::io::Error::other("A newer file exists.")))),
+    );
+    host.listen(Via(1), address);
+    assert!(matches!(host.pump(1).as_slice(), [HostEvent::NotStored(_)]));
+    for now in [2, 65, 3600] {
+        host.pump(now);
+    }
+    runtime.block_on(async {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn a_disconnected_host_checks_again_before_redialing() {
+    let runtime = Runtime::new().unwrap();
+    let listener = runtime.block_on(TcpListener::bind(HERE)).unwrap();
+    let address =
+        ServiceAddress::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+    let (network, bell) = network();
+    let (done, later) = std::sync::mpsc::channel();
+    let mut later = Some(later);
+    let mut first = true;
+    let mut host = Hosting::new(
+        Host::new(name("Robin"), 1),
+        network,
+        None,
+        Box::new(move |_| {
+            if std::mem::take(&mut first) {
+                Stored::Now(Ok(()))
+            } else {
+                Stored::Later(later.take().unwrap())
+            }
+        }),
+    );
+    host.listen(Via(1), address);
+    host.pump(1);
+    // Drop the first connection before the service can tell us another tab took over.
+    runtime.block_on(async {
+        drop(
+            tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+    });
+    bell.wait("the lost service", || {
+        host.pump(1)
+            .into_iter()
+            .find(|event| matches!(event, HostEvent::Service { .. }))
+    });
+    assert!(host.pump(2).is_empty());
+    assert!(host.storing());
+    done.send(Err(std::io::Error::other("Another tab ended the session.")))
+        .unwrap();
+    assert!(matches!(host.pump(2).as_slice(), [HostEvent::NotStored(_)]));
+    runtime.block_on(async {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn a_late_hello_cannot_reopen_rooms_after_takeover() {
+    let runtime = Runtime::new().unwrap();
+    let listener = runtime.block_on(TcpListener::bind(HERE)).unwrap();
+    let address =
+        ServiceAddress::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+    let (network, bell) = network();
+    let (done, later) = std::sync::mpsc::channel();
+    let mut later = Some(later);
+    let mut first = true;
+    let mut host = Hosting::new(
+        Host::new(name("Robin"), 1),
+        network,
+        None,
+        Box::new(move |_| {
+            if std::mem::take(&mut first) {
+                Stored::Now(Ok(()))
+            } else if let Some(later) = later.take() {
+                Stored::Later(later)
+            } else {
+                Stored::Now(Err(std::io::Error::other("Another tab ended the session.")))
+            }
+        }),
+    );
+    host.listen(Via(1), address);
+    host.pump(1);
+    let mut socket = runtime.block_on(async {
+        let (stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        tokio_tungstenite::accept_async(stream).await.unwrap()
+    });
+    // A write already in progress when Hello arrives cannot authorize the
+    // rooms. It succeeded before takeover, but its result was delayed.
+    host.change(Host::new_code);
+    host.pump(1);
+    assert!(host.storing());
+    let hello = FromService::Hello {
+        protocol: signaling::PROTOCOL,
+        stun: None,
+    };
+    runtime
+        .block_on(socket.send(Message::text(hello.to_json())))
+        .unwrap();
+    bell.wait("the delayed Hello", || {
+        host.pump(1)
+            .into_iter()
+            .find(|e| matches!(e, HostEvent::Service { .. }))
+    });
+    done.send(Ok(())).unwrap();
+    assert!(matches!(host.pump(1).as_slice(), [HostEvent::NotStored(_)]));
+    runtime.block_on(async {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), socket.next())
+                .await
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn the_host_closes_even_unconfirmed_rooms_and_never_redials() {
+    let runtime = Runtime::new().unwrap();
+    let listener = runtime.block_on(TcpListener::bind(HERE)).unwrap();
+    let address =
+        ServiceAddress::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+    let (sent, received) = std::sync::mpsc::channel();
+    let watch = runtime.spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let hello = FromService::Hello {
+            protocol: signaling::PROTOCOL,
+            stun: None,
+        };
+        socket.send(Message::text(hello.to_json())).await.unwrap();
+        while let Some(Ok(message)) = socket.next().await {
+            if let Message::Text(text) = message {
+                sent.send(ToService::parse(&text).unwrap()).unwrap();
+            }
+        }
+        listener
+    });
+    let (network, bell) = network();
+    let mut host = Hosting::new(
+        Host::new(name("Robin"), 1),
+        network.clone(),
+        None,
+        Box::new(|_| Stored::Now(Ok(()))),
+    );
+    host.listen(Via(1), address.clone());
+    let open = bell.wait("the invitation", || {
+        host.pump(1);
+        received.try_recv().ok()
+    });
+    let ToService::Open { room, .. } = open else {
+        panic!("no invitation")
+    };
+    // Never acknowledge the open. End must close it without waiting for another pump.
+    host.change(Host::end);
+    assert_eq!(
+        received.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ToService::Close { room }
+    );
+    let listener = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), watch)
+            .await
+            .unwrap()
+            .unwrap()
+    });
+    assert!(received.try_recv().is_err());
+    let ended = host.host().state().clone();
+    for mut host in [
+        host,
+        Hosting::new(
+            Host::with(ended, name("Robin"), 1),
+            network.clone(),
+            None,
+            Box::new(|_| Stored::Now(Ok(()))),
+        ),
+    ] {
+        host.listen(Via(1), address.clone());
+        for now in [2, 65, 3600, 31 * 86400] {
+            assert!(host.pump(now).is_empty());
+        }
+    }
+    network.finish();
+    runtime.block_on(async {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), listener.accept())
+                .await
+                .is_err()
+        );
+    });
 }

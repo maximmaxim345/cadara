@@ -69,9 +69,9 @@ word.
   person on their own (section 2).
 - `End session`, left in the box's footer beside `Close`, ends the session
   for everyone, and `Replace code` beside `Copy code` makes a new code (open
-  point 10). A replaced or ended code admits nobody: a
-  guest trying it sees "This code is no longer valid. Ask the host for a
-  new one."
+  point 10). The host stops listening on the old code immediately and
+  never listens for the guests of an ended session. A later attempt
+  normally finds no open session (`joining.md` section 6).
 - If saving `End session` fails, the host keeps trying. Until it succeeds,
   starting a session again in the same window shows the save error. Once
   saved, the host can start again with a new code. Past guests ask again.
@@ -95,6 +95,17 @@ word.
   tab is closed, guests have no host until `Invite…` is pressed in the
   older one or the page is opened again. The window that lost the session
   says so in a notice, and its `Session…` box offers `Move session here`.
+  A tab that was offline when another took over checks again before
+  reconnecting, opening rooms or letting a guest back in. It cannot
+  bring back a session the other tab ended. Ending the session in the
+  old tab leaves the new host running. Guests still connected to the old
+  tab can reconnect to the new host. This also holds if the new host
+  renamed the project and the old tab deletes it under its old name.
+  If another tab only moved the project, the host can still end the session
+  before it learns the new name.
+  When two tabs start separate sessions at once, only the first one
+  stored wins. Pressing `End session` in the other tab during startup
+  leaves the winner running.
 - A session goes on by itself only for the install that started it. In a
   project folder that was copied or synced to somebody else, `Invite…`
   starts a new session. Of a project and copies of its folder on one device
@@ -304,8 +315,10 @@ connected, with `Disconnect` and `Connect`.
 - When a desktop host closes the project after failing to save the
   session, it tries once more unless another window took over. If that
   fails too, or the app crashes before saving, the session can come
-  back with its last saved guest list and roles, even after `End session`.
-  Check them again before sharing.
+  back with its last saved guest list and roles. Ending records a separate
+  local marker so a stale project file cannot restart it. Restoring the
+  whole projects root also restores the marker, and if neither write could
+  be stored the last saved state may return. Check before sharing.
 
 ## 4. Other people's drafts
 
@@ -488,8 +501,10 @@ connected, with `Disconnect` and `Connect`.
   the session is over: it lies in the host's project folder and joins the
   log later. So it goes into no offline copy.
 - `End session` and `Remove` never delete anything on a guest's device.
-  An editor's own changes that never arrived become an offline copy at once,
-  like refused work (open point 11). Changes of others never do. What this
+  On receiving the notice, an editor's own changes that never arrived become
+  an offline copy at once, like refused work (open point 11). Without that
+  notice they stay in the local project as waiting work. Changes of others
+  never make an offline copy. What this
   device wrote as a user it lost since, as when `user.json` couldn't be read,
   counts as the editor's own.
 
@@ -542,8 +557,8 @@ where the driver runs there, and passes when the stated result holds.
    sees two requests with different request codes, each the code that
    guest's screen shows, admits the one with the invited Alex's code as
    `View only` and declines the other, who receives no project data.
-2. A replaced code and an ended code: a guest trying either sees "This
-   code is no longer valid.", and the host sees no request.
+2. A guest trying a replaced or ended code finds no matching session when
+   nobody else hosts that first group. The host sees no request.
 3. A guest on an older app: refused with "Update Hinagata to join this
    session.", nothing sent.
 4. A transfer cut halfway through a file, the guest's app restarted: the

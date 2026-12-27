@@ -87,6 +87,11 @@ async fn host(network: &connection::Network, bell: &Bell) -> Hosting {
         Some(())
     };
     bell.wait("the service", reached).await;
+    bell.wait("the host check after Hello", || {
+        host.pump(now());
+        (!host.storing()).then_some(())
+    })
+    .await;
     host
 }
 

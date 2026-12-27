@@ -278,69 +278,215 @@ fn failed_end(test: &str) -> Table {
     table
 }
 
+fn resume(app: &mut App) -> Option<HostSession> {
+    HostSession::resume(&mut app.device, &app.folder, app.me.clone(), None).unwrap()
+}
+
+fn start(app: &mut App) -> HostSession {
+    HostSession::start(
+        &mut app.device,
+        &app.folder,
+        app.me.clone(),
+        app.project.as_ref().unwrap(),
+    )
+    .unwrap()
+}
+
 #[test]
-fn retrying_an_end_on_release_yields_to_another_window() {
-    for another in [false, true] {
+fn ending_before_the_first_save_leaves_another_start_alone() {
+    let mut app = App::new("early-end", "Robin", None);
+    app.keep(project::Project::new());
+    app.draw("/Lid");
+    // Both started from an empty folder. Different lock directories stand in for two tabs.
+    let mut other = App::new("early-end-other", "Robin", None);
+    other.folder.clone_from(&app.folder);
+    other.restart();
+    let mut losing = start(&mut app);
+    let mut winner = start(&mut other);
+    winner.pump(None).unwrap();
+    let code = winner.code().unwrap().clone();
+    losing.shutdown();
+    assert!(!losing.is_needed());
+    drop(winner);
+    assert_eq!(resume(&mut app).unwrap().code(), Some(&code));
+}
+
+#[test]
+fn an_inactive_file_repairs_a_failed_later_end_only_once() {
+    let mut app = App::new("later-end", "Robin", None);
+    app.keep(project::Project::new());
+    app.draw("/Lid");
+    let mut first = start(&mut app);
+    first.pump(None).unwrap();
+    first.shutdown();
+    let root = app.folder.parent().unwrap().parent().unwrap();
+    let marker = storage::layout::hosting_path(root, app.project().uuid())
+        .with_extension(storage::layout::END_MARKER);
+    let previous = std::fs::read(&marker).unwrap();
+    let mut second = start(&mut app);
+    second.pump(None).unwrap();
+    let path = storage::layout::host_state_path(&app.folder);
+    let active = std::fs::read(&path).unwrap();
+    let lock = std::fs::File::create(marker.with_extension("lock")).unwrap();
+    lock.lock().unwrap();
+    second.shutdown();
+    assert!(second.not_stored().is_some());
+    assert_eq!(std::fs::read(&marker).unwrap(), previous);
+    assert!(HostSession::project_in(&app.folder).is_none());
+    drop(second);
+    drop(lock);
+
+    app.restart();
+    assert!(resume(&mut app).is_none());
+    let repaired = std::fs::read(&marker).unwrap();
+    assert_ne!(repaired, previous);
+    assert!(resume(&mut app).is_none());
+    assert_eq!(std::fs::read(&marker).unwrap(), repaired);
+    std::fs::write(path, active).unwrap();
+    assert!(resume(&mut app).is_none());
+    assert_eq!(std::fs::read(&marker).unwrap(), repaired);
+}
+
+#[test]
+fn a_confirmed_host_cannot_end_the_session_another_tab_resumed() {
+    let mut app = App::new("resumed-elsewhere", "Robin", None);
+    app.keep(project::Project::new());
+    app.draw("/Lid");
+    let mut old = start(&mut app);
+    old.pump(None).unwrap();
+    // In a browser the new tab takes over without a file lock. The old
+    // tab is disconnected, so it never hears Replaced from the service.
+    let mut current = HostSession::resume(
+        &mut app.device,
+        &app.folder,
+        app.me.clone(),
+        Some(storage::fs::Hold::default()),
+    )
+    .unwrap()
+    .unwrap();
+    current.pump(None).unwrap();
+    let code = current.code().unwrap().clone();
+    let path = storage::layout::host_state_path(&app.folder);
+    let active = std::fs::read(&path).unwrap();
+    let root = app.folder.parent().unwrap().parent().unwrap();
+    let marker = storage::layout::hosting_path(root, old.project())
+        .with_extension(storage::layout::END_MARKER);
+    old.shutdown();
+    assert!(!old.runs() && old.is_elsewhere());
+    assert!(std::fs::read(&path).unwrap() == active);
+    assert!(!marker.exists());
+    drop(current);
+    app.restart();
+    assert_eq!(app.parts().len(), 1);
+    assert_eq!(resume(&mut app).unwrap().code(), Some(&code));
+}
+
+#[test]
+fn a_stale_window_cannot_end_or_restore_a_session_after_another_window_ended_it() {
+    let mut app = App::new("stale-end", "Robin", None);
+    app.keep(project::Project::new());
+    let mut first = start(&mut app);
+    first.pump(None).unwrap();
+    // In a browser both tabs can hold the project and read the same active file.
+    let mut stale = || {
+        HostSession::resume(
+            &mut app.device,
+            &app.folder,
+            app.me.clone(),
+            Some(storage::fs::Hold::default()),
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let mut saving = stale();
+    let mut ending = stale();
+    first.shutdown();
+    let path = storage::layout::host_state_path(&app.folder);
+    let ended = std::fs::read(&path).unwrap();
+    saving.pump(None).unwrap();
+    assert!(saving.is_elsewhere());
+    assert!(std::fs::read(&path).unwrap() == ended);
+    assert!(resume(&mut app).is_none());
+
+    let mut next = start(&mut app);
+    next.pump(None).unwrap();
+    let current = std::fs::read(&path).unwrap();
+    app.draw("/Lid");
+    ending.shutdown();
+    assert!(ending.is_elsewhere());
+    assert!(std::fs::read(&path).unwrap() == current);
+    drop(next);
+    app.restart();
+    assert_eq!(app.parts().len(), 1);
+    assert!(resume(&mut app).unwrap().runs());
+}
+
+#[test]
+fn an_older_end_also_retires_an_active_backup() {
+    let mut table = Table::joined("older-end", Access::Edit);
+    table.close_host();
+    let path = storage::layout::host_state_path(&table.robin.folder);
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file.as_object_mut().unwrap().remove("generation");
+    file["session"]
+        .as_object_mut()
+        .unwrap()
+        .remove("invite_claim");
+    let active = file.to_string();
+    let session = &mut file["session"];
+    session["running"] = false.into();
+    session["known"][0]["ended"] = u64::MAX.into();
+    session["old"] = serde_json::json!([{"code":session["code"].take(), "until": u64::MAX}]);
+    std::fs::write(&path, file.to_string()).unwrap();
+    assert!(resume(&mut table.robin).is_none());
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["session"]["old"], serde_json::json!([]));
+    assert_eq!(saved["session"]["known"], serde_json::json!([]));
+    assert_eq!(saved["admission"], "");
+    std::fs::write(&path, active).unwrap();
+    table.robin.restart();
+    assert!(resume(&mut table.robin).is_none());
+}
+
+#[test]
+fn even_a_failed_end_stops_before_a_restart_or_a_second_window() {
+    for release in [false, true] {
         let mut table = failed_end("release-end");
-        // A second host may already hold the session without having written anything yet.
-        let mut second = table.robin.another_window(None);
-        let other = another.then(|| second.host_again());
-        assert!(!other.as_ref().is_some_and(HostSession::is_elsewhere));
-        table.host.release();
-        drop(other);
-        let resumed = second.host_again();
-        assert!(!resumed.is_elsewhere());
-        assert_eq!(resumed.runs(), another);
+        assert!(table.host.is_needed(), "retry only the local write");
+        table.host.listen(&mut table.robin.device);
+        assert!(table.host.services().next().is_none());
+        assert!(!table.host.participants()[0].is_connected);
+        if release {
+            table.host.release();
+            assert!(table.host.not_stored().is_none());
+        }
+        // A crash before any retry leaves an active project file.
+        table.close_host();
+        let mut second = table.robin.another_window(Some(&table.service));
+        assert!(resume(&mut second).is_none());
+        assert!(resume(&mut table.robin).is_none());
+        let path = storage::layout::host_state_path(&second.folder);
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(file["session"]["running"], false);
+        assert_eq!(file["session"]["known"], serde_json::json!([]));
+        assert_eq!(file["admission"], "");
+        assert!(file["codes"].as_object().unwrap().is_empty());
     }
 }
 
 #[test]
-fn the_last_pump_after_a_failed_end_yields_to_another_window() {
-    let mut table = failed_end("pump-end");
-    let mut second = table.robin.another_window(None);
-    let other = second.host_again();
-    assert!(!other.is_elsewhere());
-    // The clock can reach the next second before the usual check for another window.
-    table.robin.pump_host(&mut table.host);
-    assert!(table.host.is_elsewhere());
-    table.host.release();
-    drop(other);
-    assert!(second.host_again().runs());
-}
-
-#[test]
-fn the_store_left_after_release_yields_to_a_new_host() {
-    let mut table = failed_end("released-end");
-    table.host.release();
-    assert!(table.host.not_stored().is_none());
-    let mut second = table.robin.another_window(None);
-    let mut other = second.host_again();
-    assert!(!other.runs());
-    other.replace_code();
-    assert!(!other.is_elsewhere());
-    // The original pump still has a store queued. It must leave the new host able to write.
-    table.host.pump(None).unwrap();
-    assert!(table.host.is_elsewhere());
-    second.pump_host(&mut other);
-    assert!(other.not_stored().is_none());
-    assert!(!other.is_elsewhere());
-    drop(other);
-    assert!(second.host_again().runs());
-}
-
-#[test]
-fn retrying_on_release_keeps_what_another_host_stored() {
+fn a_failed_end_cannot_overwrite_a_newer_file() {
     let mut table = failed_end("release-stale");
     let path = storage::layout::host_state_path(&table.robin.folder);
-    let before = std::fs::read(&path).unwrap();
-    let mut second = table.robin.another_window(None);
-    let mut other = second.host_again();
-    assert!(!other.is_elsewhere());
-    other.replace_code();
-    second.pump_host(&mut other);
-    drop(other);
+    // As on a system without locks, another window already wrote a new revision.
+    // The stale retry must yield to the revision of the new file.
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["written"] = 1000.into();
+    std::fs::write(&path, file.to_string()).unwrap();
     let bytes = std::fs::read(&path).unwrap();
-    assert!(bytes != before);
     table.host.release();
     assert!(std::fs::read(&path).unwrap() == bytes);
     table.robin.pump_host(&mut table.host);
@@ -417,8 +563,9 @@ fn the_last_changes_of_a_guest_are_in_when_the_session_ends() {
     });
     assert_eq!(waited(&table).missing, []);
     assert!(!table.host.participants()[0].can_return);
-    // A new code lets it run again, but not those from before come back.
+    // A queued Replace command cannot reopen an ended session.
     table.host.replace_code();
+    assert!(!table.host.runs());
     assert!(!table.host.participants()[0].can_return);
 }
 
@@ -453,20 +600,24 @@ fn an_ended_session_keeps_no_other_window_from_running_it() {
     robin.restart();
     let host = &mut table.host;
     table.robin.lend(|_, local| host.end(local.unwrap()));
-    let mut second = robin.host_again();
-    assert!(!second.is_elsewhere());
-    second.replace_code();
+    table.robin.pump_host(host);
+    assert!(!host.is_needed());
+    assert!(resume(&mut robin).is_none());
+    let mut second = start(&mut robin);
     assert!(second.runs() && !second.is_elsewhere());
-    // The first one answers nobody any more, and does not run it as well.
-    std::thread::sleep(Duration::from_millis(1100));
-    table.pump();
-    assert!(table.host.is_elsewhere() && table.host.waits());
+    robin.pump_host(&mut second);
+    let code = second.code().unwrap().clone();
+    assert!(second.participants().is_empty());
+    // The first window no longer has a listener or a write that can disturb the second.
     table.host.replace_code();
+    table.pump();
     assert!(!table.host.runs());
+    drop(second);
+    assert_eq!(robin.host_again().code(), Some(&code));
 }
 
 #[test]
-fn who_was_away_hears_later_that_the_session_ended() {
+fn who_was_away_finds_no_host_after_the_end() {
     let mut table = Table::joined("ended-away", Access::Edit);
     table.guest.disconnect();
     table.until("the guest to leave", |table| {
@@ -475,14 +626,16 @@ fn who_was_away_hears_later_that_the_session_ended() {
     let host = &mut table.host;
     table.robin.lend(|_, local| host.end(local.unwrap()));
     table.guest.connect();
-    table.until("the end", |table| {
-        matches!(table.guest.stage(), Stage::Over(Over::Ended))
-    });
+    table.until("no host", is_away);
+    assert!(
+        table.guest.can_connect(),
+        "absence is not an authenticated end"
+    );
     assert_eq!(table.alex.parts().len(), 1);
 }
 
 #[test]
-fn what_was_drawn_offline_is_named_once_the_session_is_over() {
+fn what_was_drawn_offline_stays_when_the_end_notice_was_missed() {
     let mut table = Table::joined("offline-ended", Access::Edit);
     table.until("all to be stored", |table| {
         let (peer, link) = table.guest.peer();
@@ -507,9 +660,11 @@ fn what_was_drawn_offline_is_named_once_the_session_is_over() {
     let host = &mut table.host;
     table.robin.lend(|_, local| host.end(local.unwrap()));
     table.guest.connect();
-    table.until("the end", |table| {
-        matches!(table.guest.stage(), Stage::Over(Over::Ended))
-    });
+    table.until("no host", is_away);
+    assert!(
+        table.guest.can_connect(),
+        "absence is not an authenticated end"
+    );
     assert_eq!(waited(&table).missing, drawn);
 }
 
@@ -672,6 +827,15 @@ fn a_new_code_keeps_who_is_in() {
     assert_ne!(table.code(), old);
     table.robin.draw("/Box");
     table.until_alike();
+    table.guest.disconnect();
+    table.close_host();
+    table.robin.restart();
+    table.host = table.robin.host_again();
+    table.guest.connect();
+    table.until("the guest to return", |table| {
+        matches!(table.guest.stage(), Stage::In)
+    });
+    assert_eq!(table.host.participants()[0].access, Access::Edit);
     let (me, reg) = (table.alex.me.clone(), &table.alex.reg);
     let kept = std::mem::replace(
         &mut table.guest,
@@ -787,6 +951,37 @@ fn a_window_whose_file_another_one_wrote_leaves_the_session() {
 }
 
 #[test]
+fn ending_in_a_disconnected_host_leaves_its_direct_guest_to_the_new_host() {
+    let mut table = Table::joined("stale-farewell", Access::Edit);
+    table.robin.device.settings.service = None;
+    table.host.listen(&mut table.robin.device);
+    let mut robin = App::new("stale-farewell-other", "Robin", Some(&table.service));
+    robin.folder.clone_from(&table.robin.folder);
+    robin.restart();
+    let mut newer = robin.host_again();
+    robin.until_found(&mut newer);
+    assert!(table.host.participants()[0].is_connected);
+    table.host.shutdown();
+    assert!(!table.host.runs());
+    until_other(&mut table, (&mut robin, &mut newer), |table, newer| {
+        assert!(!matches!(table.guest.stage(), Stage::Over(Over::Ended)));
+        matches!(table.guest.stage(), Stage::In) && newer.participants()[0].is_connected
+    });
+    table.alex.draw("/Lid");
+    until_other(&mut table, (&mut robin, &mut newer), |table, _| {
+        table.guest.peer().1.is_some_and(|link| {
+            table
+                .guest
+                .peer()
+                .0
+                .waiting(link, table.alex.project())
+                .is_empty()
+        })
+    });
+    assert_eq!(robin.parts().len(), 2);
+}
+
+#[test]
 fn a_host_replaced_at_the_service_lets_its_guests_go() {
     let mut table = Table::joined("host-replaced", Access::Edit);
     // The same folder with another projects root, so with a lock of its own.
@@ -882,4 +1077,35 @@ fn a_relay_set_while_a_session_runs_serves_who_comes_then() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(matches!(table.guest.stage(), Stage::In));
+}
+
+#[test]
+fn ending_one_project_leaves_the_other_on_the_same_device() {
+    let mut table = Table::joined("end-one", Access::Edit);
+    let mut second = App::new("end-other", "Robin", None);
+    second.keep(project::Project::new());
+    let folder = second.folder.clone();
+    let mut host = HostSession::start(
+        &mut table.robin.device,
+        &folder,
+        person("Robin"),
+        second.project(),
+    )
+    .unwrap();
+    second.until_found(&mut host);
+    let code = host.code().unwrap().clone();
+    table.host.shutdown();
+    table.pump();
+    assert!(!table.host.is_needed());
+    let mut kim = App::new("end-one", "Kim", Some(&table.service));
+    let mut guest = kim.join(code);
+    let end = Instant::now() + Duration::from_secs(40);
+    while host.requests().is_empty() {
+        assert!(Instant::now() < end);
+        table.pump();
+        second.pump_host(&mut host);
+        kim.pump_guest(&mut guest);
+    }
+    assert!(table.host.services().next().is_none());
+    assert!(table.host.requests().is_empty());
 }
