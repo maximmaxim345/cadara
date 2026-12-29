@@ -30,6 +30,8 @@ struct Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
+        // Windows keeps a directory in use while a grant holds its handle.
+        self.auth.clear();
         std::fs::remove_dir_all(&self.dir).unwrap();
     }
 }

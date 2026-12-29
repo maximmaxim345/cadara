@@ -399,14 +399,37 @@ fn the_drilled_plate_requires_confirmation_only_for_the_replaced_hole() {
         .unwrap()
         .persistent
         .clone();
-    module::DataSection::apply(&mut drawing, repair.writes[0].clone());
-    assert_eq!(
-        &drawing,
-        confirmed
-            .open_data_by_id::<DrawingModule>(data)
-            .unwrap()
-            .persistent
+    let saved = confirmed
+        .open_data_by_id::<DrawingModule>(data)
+        .unwrap()
+        .persistent;
+    let hole = &drawing.sheets()[0].dimensions()[0];
+    let projection = drawing_edit::projection(&replaced, &cache, document, hole.view).unwrap();
+    let pick =
+        model_io::dimension::confirmed(&projection.model, hole.measures.items().next().unwrap())
+            .unwrap();
+    let mut expected = saved.clone();
+    let drawing_module::Measures::Diameter(reference) = &saved.dimension(hole.id).unwrap().measures
+    else {
+        panic!("the plate marks the diameter of the first hole");
+    };
+    // A rebuild can round a circle's length or center differently across platforms.
+    // Check that fingerprint geometrically and every other field exactly.
+    let mut local = reference.clone();
+    assert!(local.on.fingerprint.matches(&pick.on.fingerprint));
+    local.on.fingerprint = pick.on.fingerprint;
+    assert_eq!(local, pick);
+    module::DataSection::apply(
+        &mut expected,
+        drawing_module::DrawingTransaction::EditDimension {
+            id: hole.id,
+            change: drawing_module::DimensionChange::SetMeasures(Box::new(
+                drawing_module::Measures::Diameter(local),
+            )),
+        },
     );
+    module::DataSection::apply(&mut drawing, repair.writes[0].clone());
+    assert_eq!(drawing, expected);
     assert_eq!(rows(&confirmed)[2]["trust"], "sure");
 }
 
