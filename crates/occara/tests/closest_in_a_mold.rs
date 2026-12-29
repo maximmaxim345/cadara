@@ -162,20 +162,47 @@ fn tight_spot_in_an_even_gap_is_found() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-#[test]
-#[ignore = "takes about ten minutes on every core"]
-fn tight_spot_in_an_even_gap_is_found_in_300_cases() {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    let next = AtomicU64::new(0);
-    std::thread::scope(|scope| {
-        for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
-            scope.spawn(|| loop {
-                let seed = next.fetch_add(1, Ordering::SeqCst);
-                if seed >= 300 {
-                    break;
+mod tight_spot_in_an_even_gap_is_found_in_300_cases {
+    // Let the test runner share the cores and time each batch separately.
+    macro_rules! batches {
+        ($($name:ident: $seeds:expr,)*) => {
+            $(
+                #[test]
+                #[ignore = "searching the whole mold takes several minutes"]
+                fn $name() {
+                    for seed in $seeds {
+                        super::check(seed, 17, true);
+                    }
                 }
-                check(seed, 17, true);
-            });
-        }
-    });
+            )*
+
+            #[test]
+            fn every_seed_runs_once() {
+                assert!([$($seeds),*].into_iter().flatten().eq(0..300));
+            }
+        };
+    }
+
+    batches! {
+        seeds_000_to_014: 0..=14,
+        seeds_015_to_029: 15..=29,
+        seeds_030_to_044: 30..=44,
+        seeds_045_to_059: 45..=59,
+        seeds_060_to_074: 60..=74,
+        seeds_075_to_089: 75..=89,
+        seeds_090_to_104: 90..=104,
+        seeds_105_to_119: 105..=119,
+        seeds_120_to_134: 120..=134,
+        seeds_135_to_149: 135..=149,
+        seeds_150_to_164: 150..=164,
+        seeds_165_to_179: 165..=179,
+        seeds_180_to_194: 180..=194,
+        seeds_195_to_209: 195..=209,
+        seeds_210_to_224: 210..=224,
+        seeds_225_to_239: 225..=239,
+        seeds_240_to_254: 240..=254,
+        seeds_255_to_269: 255..=269,
+        seeds_270_to_284: 270..=284,
+        seeds_285_to_299: 285..=299,
+    }
 }
