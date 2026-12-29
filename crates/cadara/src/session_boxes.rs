@@ -1308,6 +1308,12 @@ impl App {
         )
     }
 
+    fn nearby_notice(&self) -> Option<&'static str> {
+        self.boxes
+            .finds_nearby(&self.sessions.settings())
+            .then(words::sessions_nearby_ip)
+    }
+
     fn join_box(&self) -> Element<'_, Message> {
         let title = words::sessions_join().to_owned();
         if self.asks_for_code() {
@@ -1331,6 +1337,7 @@ impl App {
                     |host| words::sessions_request_code_explained(host),
                     words::sessions_request_code_explained_unnamed
                 )),
+                hint(words::sessions_guest_ip()),
             ],
             Stage::In => column![said(about(
                 host,
@@ -1411,11 +1418,16 @@ impl App {
         };
         session_modal(
             title,
-            column![said(words::sessions_join_explained()), fields]
-                .push(notice)
-                .push(error)
-                .push(reach)
-                .push(settings_link()),
+            column![
+                said(words::sessions_join_explained()),
+                fields,
+                hint(words::sessions_guest_ip())
+            ]
+            .push(self.nearby_notice().map(hint))
+            .push(notice)
+            .push(error)
+            .push(reach)
+            .push(settings_link()),
             icara::dialog_footer(
                 (common_cancel(), Some(boxed(BoxMessage::Close))),
                 (
@@ -1583,10 +1595,12 @@ impl App {
             text(words::sessions_request_code(asked.request.code.as_str()))
                 .size(icara::theme::TEXT_HEADING),
             said(words::sessions_check(name, &title)),
-            access.spacing(2),
-            said(role_text(asked.role, name)),
-            hint(words::sessions_roles_all()),
+            hint(words::sessions_host_ip()),
         ]
+        .push(self.nearby_notice().map(hint))
+        .push(access.spacing(2))
+        .push(said(role_text(asked.role, name)))
+        .push(hint(words::sessions_roles_all()))
         .push(same)
         .push(others);
         let settles = asked.settles();

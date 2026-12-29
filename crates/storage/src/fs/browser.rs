@@ -84,6 +84,8 @@ struct State {
 
 /// A file whose content is made from what storage holds.
 struct Rewriting {
+    /// An end marker also depends on the revision of the host file.
+    host: Option<(PathBuf, Revision)>,
     /// The last call's, which any later write of the file uses.
     rewrite: Rc<dyn Fn(&[Vec<u8>]) -> io::Result<Rewritten>>,
     /// What this tab last stored.
@@ -987,7 +989,11 @@ fn mirror(state: &mut State, path: &Path, bytes: Option<&[u8]>) -> io::Result<()
 ///
 /// # Errors
 /// Returns the error of `rewrite` or an [`io::Error`] when browser storage is unavailable.
-fn rewrite(path: &Path, rewrite: Rewrite) -> io::Result<()> {
+pub(super) fn rewrite(
+    path: &Path,
+    rewrite: Rewrite,
+    host: Option<(PathBuf, Revision)>,
+) -> io::Result<()> {
     STATE.with_borrow_mut(|state| {
         if state.db.is_none() {
             return Err(io::Error::other("Browser storage is unavailable"));
@@ -1002,6 +1008,7 @@ fn rewrite(path: &Path, rewrite: Rewrite) -> io::Result<()> {
         };
         mirror(state, path, bytes.as_deref())?;
         let rewriting = Rewriting {
+            host,
             rewrite: rewrite.into(),
             put: bytes,
             missed: Vec::new(),
@@ -1014,13 +1021,24 @@ fn rewrite(path: &Path, rewrite: Rewrite) -> io::Result<()> {
         }
         if !state.unstored_blobs.is_empty() || folders::must_wait(state, path) {
             state.held.insert(path.to_path_buf());
-        } else if same {
+        } else if same || is_end_marker(path) {
+            // Even a temporary overwrite could retire a newer session in a tab
+            // that loads before we repair it, or survive if this tab closes.
             settle(state, path.to_path_buf(), false);
         } else {
             put_rewritten(state, path.to_path_buf(), held);
         }
         Ok(())
     })
+}
+
+fn is_end_marker(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|dir| dir.ends_with(".library/hosting"))
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(crate::layout::END_MARKER))
 }
 
 /// Stores the file at `path` as the mirror holds it, where storage should hold `expected`.
@@ -1081,6 +1099,10 @@ fn settle(state: &mut State, path: PathBuf, retry: bool) {
     if retry {
         state.retries_in_flight += 1;
     }
+    if let Some(owner) = state.rewrites.get(&path).and_then(|r| r.host.clone()) {
+        folders::end_host(state, path, owner, retry);
+        return;
+    }
     let tab = state.tab;
     let issued = (|| {
         let transaction = db.transaction_with_str_and_mode(STORE, IdbTransactionMode::Readwrite)?;
@@ -1090,10 +1112,12 @@ fn settle(state: &mut State, path: PathBuf, retry: bool) {
         let (reading, aborting, settling) = (stored.clone(), transaction.clone(), path.clone());
         let within = folder.clone();
         let read = wasm_bindgen::closure::Closure::once_into_js(move || {
-            if is_missing(&within) {
+            if is_missing(&within) && !is_end_marker(&settling) {
                 return;
             }
-            let settled = in_tab(tab, |state| settle_from(state, &files, &settling, &reading));
+            let settled = in_tab(tab, |state| {
+                settle_from(state, &files, &settling, file_of(&reading)?.as_deref())
+            });
             if let Err(e) = settled {
                 log::error!("joining what another tab stored failed: {}", describe(&e));
                 let _ = aborting.abort();
@@ -1113,10 +1137,13 @@ fn settle(state: &mut State, path: PathBuf, retry: bool) {
     when_over(state, &transaction, move |state, error| {
         rewrite_in_flight(state, &path, -1);
         if let Some(error) = error {
-            // The mirror may hold what was taken in and did not land.
-            let held = state.fs.read(&path).ok();
-            if let Some(rewriting) = state.rewrites.get_mut(&path) {
-                rewriting.missed.push(held);
+            // The mirror may hold drafts taken in that did not land. An end
+            // marker, however, must always compare with storage on retry.
+            if !is_end_marker(&path) {
+                let held = state.fs.read(&path).ok();
+                if let Some(rewriting) = state.rewrites.get_mut(&path) {
+                    rewriting.missed.push(held);
+                }
             }
             failed(state, vec![path], &error.message, retry);
             return;
@@ -1124,7 +1151,7 @@ fn settle(state: &mut State, path: PathBuf, retry: bool) {
         if retry {
             retry_succeeded(state);
         }
-        if is_missing(&folder) {
+        if is_missing(&folder) && !is_end_marker(&path) {
             folders::look(state, &crate::layout::log_path(&folder_of(&path)), None);
         }
     });
@@ -1146,21 +1173,20 @@ fn is_missing(read: &IdbRequest) -> bool {
     read.result().is_ok_and(|record| record.is_undefined())
 }
 
-/// Writes the file at `path` as [`Rewriting::rewrite`] makes it now that `stored` was read.
+/// Writes the file at `path` as [`Rewriting::rewrite`] makes it from the bytes found there.
 fn settle_from(
     state: &mut State,
     files: &web_sys::IdbObjectStore,
     path: &Path,
-    stored: &IdbRequest,
+    found: Option<&[u8]>,
 ) -> Result<(), JsValue> {
-    let found = file_of(stored)?;
     let Some(rewriting) = state.rewrites.get_mut(path) else {
         return Ok(());
     };
     let mut versions = std::mem::take(&mut rewriting.missed);
     // What this tab stored itself may hold drafts another tab ended before.
-    if versions.is_empty() || found != rewriting.put {
-        versions.push(found.clone());
+    if versions.is_empty() || found != rewriting.put.as_deref() {
+        versions.push(found.map(<[u8]>::to_vec));
     }
     let versions: Vec<Vec<u8>> = versions.into_iter().flatten().collect();
     let made = (rewriting.rewrite)(&versions).map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -1169,10 +1195,14 @@ fn settle_from(
         Rewritten::Bytes(bytes) => Some(bytes),
         Rewritten::Removed => None,
     };
+    let host = rewriting.host.as_ref().map(|(_, base)| *base);
     rewriting.put.clone_from(&bytes);
     mirror(state, path, bytes.as_deref()).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    if bytes == found {
+    if bytes.as_deref() == found {
         return Ok(());
+    }
+    if let Some(base) = host {
+        cancel_host_write(base);
     }
     match current_change(&state.fs, path.to_path_buf()) {
         Change::Put(path, node) => files.put_with_key(&encode(&node)?, &key(&path))?,
@@ -1398,6 +1428,40 @@ fn unsettled(path: &Path) -> bool {
 
 const ASIDE: &str = "cadara aside ";
 
+/// Keep the revision hash while a direct guest can still hear End,
+/// including after the pump that took the result of this write.
+fn pending_host(revision: Revision) -> String {
+    format!("cadara pending host {}", revision.hex())
+}
+
+fn cancel_host_write(revision: Revision) {
+    if let Ok(storage) = local_storage() {
+        let _ = storage.remove_item(&pending_host(revision));
+    }
+}
+
+/// Whether a host revision still has its notice. Only a tab that won the
+/// guarded write may use it, even when two tabs proposed identical bytes.
+#[must_use]
+pub fn has_host_notice(revision: Revision) -> bool {
+    local_storage().is_ok_and(|storage| {
+        storage
+            .get_item(&pending_host(revision))
+            .is_ok_and(|item| item.is_some())
+    })
+}
+
+pub(super) fn take_host_write(path: &Path, revision: Revision) -> io::Result<bool> {
+    if Revision::of(&read(path)?) != revision {
+        return Ok(false);
+    }
+    // A competing transaction may still abort. A missing notice makes the
+    // host try a fresh guarded write, which decides whether it lost ownership.
+    has_host_notice(revision)
+        .then_some(true)
+        .ok_or_else(|| io::Error::other("The host write needs checking again."))
+}
+
 /// Where a page finds the file `path` of this tab if this one goes away now, without the moves
 /// that have not landed.
 fn stored_at(path: &Path) -> PathBuf {
@@ -1498,6 +1562,10 @@ fn start_guarded(state: &mut State, path: &Path) {
     let Some(db) = state.db.clone() else {
         return;
     };
+    let host = path.ends_with(crate::layout::HOST_STATE);
+    if host && folders::must_wait(state, path) {
+        return;
+    }
     let Some(guard) = state.guarded.get_mut(path) else {
         return;
     };
@@ -1508,6 +1576,10 @@ fn start_guarded(state: &mut State, path: &Path) {
         return;
     };
     guard.in_flight = true;
+    if host {
+        folders::write_host(state, path, write);
+        return;
+    }
     let id = guard.id;
     let node = state.fs.node(path).cloned();
     let issued = (|| {
@@ -1847,7 +1919,7 @@ impl super::Store for BrowserStore {
     }
 
     fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()> {
-        self::rewrite(path, rewrite)
+        self::rewrite(path, rewrite, None)
     }
 
     fn report_replaced(&self, path: &Path, base: Revision) -> bool {

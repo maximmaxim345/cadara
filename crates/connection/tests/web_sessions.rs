@@ -11,7 +11,7 @@ use connection::{
     Connection, ConnectionEvent, GuestEvent, HostEvent, Hosting, Ice, NotJoined, Relay,
     ServiceAddress, ServiceState, Socket, Stored, Visiting,
 };
-use joining::{Code, Description, Host, Name, Person, Refusal, Via, Way};
+use joining::{Code, Description, GuestStep, Host, Name, Person, Refusal, Via, Way};
 use js_sys::{Array, Date, Function};
 use page::{event, network, pair, sleep, Bell};
 use raw::Raw;
@@ -87,6 +87,11 @@ async fn host(network: &connection::Network, bell: &Bell) -> Hosting {
         Some(())
     };
     bell.wait("the service", reached).await;
+    bell.wait("the host check after Hello", || {
+        host.pump(now());
+        (!host.storing()).then_some(())
+    })
+    .await;
     host
 }
 
@@ -152,6 +157,65 @@ fn listen_to_console() -> Function {
     listen.call0(&listen).unwrap().into()
 }
 
+fn watch_connections() -> Function {
+    // Count constructors, including a connection the adapter has not exposed to sync yet.
+    let watch = Function::new_no_args(
+        "
+        const original = window.RTCPeerConnection;
+        let count = 0;
+        window.RTCPeerConnection = new Proxy(original, {
+            construct(target, args) {
+                count++;
+                return Reflect.construct(target, args);
+            }
+        });
+        return finish => { if (finish) window.RTCPeerConnection = original; return count; };",
+    );
+    watch.call0(&watch).unwrap().into()
+}
+
+#[wasm_bindgen_test]
+async fn a_removed_guest_starts_no_connection_on_either_page() {
+    let (network, bell) = network();
+    let mut host = host(&network, &bell).await;
+    let visit =
+        |way: Way| Visiting::new(network.clone(), Some(service()), None, None, way, person());
+    let mut guest = loop {
+        let mut guest = visit(Way::Code(host.host().code().unwrap().clone()));
+        match guest_says(&bell, &mut host, &mut guest).await {
+            GuestEvent::Ended(NotJoined::Refused(Refusal::Absent)) => {}
+            GuestEvent::Waiting { .. } => break guest,
+            other => panic!("{other:?}"),
+        }
+    };
+    let GuestEvent::Admitted { pass, .. } = guest_says(&bell, &mut host, &mut guest).await else {
+        panic!("no pass");
+    };
+    host.change(|host| host.remove(ALEX));
+    let removed = GuestEvent::Ended(NotJoined::Refused(Refusal::Removed));
+    assert_eq!(guest_says(&bell, &mut host, &mut guest).await, removed);
+    let created = watch_connections();
+    let mut guest = visit(Way::Pass(pass.clone()));
+    let event = guest_says(&bell, &mut host, &mut guest).await;
+    let keys = joining::Inquiry(vec![(1, ALEX)]);
+    let mut guest = visit(Way::Receipts(pass, keys.clone()));
+    let receipt = bell
+        .wait("the receipt", || {
+            host.pump_with(now(), |id, user, inquiry| {
+                assert_eq!((id, user, inquiry), (ALEX, ALEX, Some(&keys)));
+                joining::Return::Receipts(vec![joining::Receipt::Held])
+            });
+            guest.pump(now()).pop()
+        })
+        .await;
+    assert_eq!(receipt, GuestEvent::Receipts(vec![joining::Receipt::Held]));
+    assert_eq!(
+        created.call1(&created, &true.into()).unwrap().as_f64(),
+        Some(0.0)
+    );
+    assert_eq!(event, removed);
+}
+
 #[wasm_bindgen_test]
 async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
     let console = listen_to_console();
@@ -160,6 +224,8 @@ async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
     let code = host.host().code().unwrap().clone();
     let visit =
         |way: Way| Visiting::new(network.clone(), Some(service()), None, None, way, person());
+
+    let created = watch_connections();
 
     // The host may not have its room yet.
     let absent = GuestEvent::Ended(NotJoined::Refused(Refusal::Absent));
@@ -171,10 +237,15 @@ async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
         }
     };
     assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
+    assert_eq!(created.call0(&created).unwrap().as_f64(), Some(0.0));
     let event = guest_says(&bell, &mut host, &mut guest).await;
     let GuestEvent::Admitted { pass, .. } = event else {
         panic!("{event:?}");
     };
+    assert_eq!(
+        created.call1(&created, &true.into()).unwrap().as_f64(),
+        Some(2.0)
+    );
     let own = guest.connection().unwrap();
     own.send(Channel::Reliable, b"hello".to_vec()).unwrap();
     let arrived = receive(&bell, host.connection(ALEX).unwrap()).await;
@@ -213,13 +284,35 @@ async fn a_guest_that_floods_a_page_before_it_is_let_in_is_cut_off() {
     let (network, bell) = network();
     let mut host = host(&network, &bell).await;
     let way = Way::Code(host.host().code().unwrap().clone());
-    let mut guest = Raw::new(&network, &service(), way, person());
+    let visit = || Raw::new(&network, &service(), way.clone(), person());
+    let mut guest = visit();
     let asked = || {
-        guest.pump();
+        // The socket can be ready before the service has registered the room.
+        for step in guest.pump() {
+            if let GuestStep::Refused(why) = step {
+                assert_eq!(why, Refusal::Absent);
+                guest = visit();
+            }
+        }
         let mut events = host.pump(now()).into_iter();
-        events.find_map(|event| matches!(event, HostEvent::Asks { .. }).then_some(()))
+        events.find_map(|event| match event {
+            HostEvent::Asks { caller, .. } => Some(caller),
+            _ => None,
+        })
     };
-    bell.wait("the request", asked).await;
+    let caller = bell.wait("the request", asked).await;
+    assert!(guest.connection.is_none());
+    guest.hold_confirmation = true;
+    host.admit(caller, ALEX, name("Workshop")).unwrap();
+    bell.wait("the direct channel", || {
+        host.pump(now());
+        guest
+            .pump()
+            .iter()
+            .any(|step| matches!(step, GuestStep::Control(_)))
+            .then_some(())
+    })
+    .await;
     // The host's page is busy from now on.
     let mut connection = guest.connection.take().unwrap();
     let mut sent = 0;
@@ -235,11 +328,8 @@ async fn a_guest_that_floods_a_page_before_it_is_let_in_is_cut_off() {
         (event == ConnectionEvent::Closed).then_some(())
     };
     bell.wait("the end", end).await;
-    let gone = || {
-        let mut events = host.pump(now()).into_iter();
-        events.find_map(|event| matches!(event, HostEvent::Withdrawn(_)).then_some(()))
-    };
-    bell.wait("the request is gone", gone).await;
+    assert!(host.pump(now()).is_empty());
+    assert!(host.connection(ALEX).is_none());
 }
 
 fn said(console: &Function) -> String {

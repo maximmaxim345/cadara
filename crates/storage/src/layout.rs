@@ -26,6 +26,9 @@ pub const VIEWER: &str = "viewer.state";
 /// for it. It is in no export and no copy of the project.
 pub const HOST_STATE: &str = "host.state";
 
+/// Extension of a project's last session end, separate from the hosting lock.
+pub const END_MARKER: &str = "end.bin";
+
 /// Name of the file inside a project folder holding what brings a guest back to the session the
 /// project is from. It is in no export and no copy of the project.
 pub const JOIN_STATE: &str = "join.state";

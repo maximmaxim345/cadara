@@ -678,9 +678,6 @@ impl App {
     fn run_session(&mut self, path: &Path, name: Name) -> Result<(), String> {
         if let Some(host) = self.sessions.hosts.get_mut(path) {
             host.rename(name);
-            if !host.runs() {
-                host.replace_code();
-            }
             return if host.is_elsewhere() {
                 Err(HostedElsewhere.to_string())
             } else {
@@ -782,12 +779,10 @@ impl App {
             Ok(Some(host)) if host.is_elsewhere() => {
                 self.sessions.hosts.insert(path.to_path_buf(), host);
             }
-            Ok(Some(host)) if !host.is_needed() => host.forget(),
             Ok(Some(host)) => {
-                let runs = host.runs();
                 self.sessions.hosts.insert(path.to_path_buf(), host);
                 // Its people can only work with it once it opens.
-                if runs && !self.ensure_open(path) {
+                if !self.ensure_open(path) {
                     self.sessions.hosts.remove(path);
                 }
             }
@@ -803,6 +798,9 @@ impl App {
         }
         match GuestSession::resume(path, self.known_person(), &self.reg) {
             Ok(Some(guest)) => {
+                if let Some((project, _, _)) = self.open_project_mut(path) {
+                    guest.restore_access(project);
+                }
                 self.sessions.guests.insert(path.to_path_buf(), guest);
             }
             Ok(None) => {}
@@ -916,8 +914,6 @@ impl App {
         }
         if host.is_needed() || host.is_elsewhere() {
             self.sessions.hosts.insert(path.to_path_buf(), host);
-        } else {
-            host.forget();
         }
     }
 
@@ -1331,7 +1327,9 @@ impl App {
         self.sessions.returning.remove(path);
         let task = self.take_rest(path);
         if let Some(mut host) = self.sessions.hosts.remove(path) {
-            self.lend(path, |local| host.end(local));
+            if self.lend(path, |local| host.end(local)).is_none() {
+                host.shutdown();
+            }
             self.sessions.hosts.insert(path.to_path_buf(), host);
         }
         task
@@ -1349,7 +1347,9 @@ impl App {
     pub(crate) fn end_deleted_session(&mut self, path: &Path) {
         if let Some(mut host) = self.sessions.hosts.remove(path) {
             // Who is connected hears it at once. Its file went with the folder.
-            self.lend(path, |local| host.end(local));
+            if self.lend(path, |local| host.end(local)).is_none() {
+                host.shutdown();
+            }
         }
         self.sessions.leave(path);
     }

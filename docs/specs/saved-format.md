@@ -2382,16 +2382,33 @@ Two more files in the project folder keep the session a project is in
 folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
-    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
+    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
     join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
-  each was admitted with. It stays after the session ended, so a guest who
-  comes back later still hears so, and goes once nobody is left to hear it.
+  each was admitted with. On end a guarded write leaves an inactive record
+  without the code, passes, admission keys or request codes. Removing it
+  would let a stale writer replace a missing file. Older lists of retired
+  codes and passes marked ended are discarded before opening any rooms.
+  An older invitation without its own claim keeps using the session claim
+  until replaced.
+  A pass also records `removed`. Where missing the project admission
+  decides. A replaced participant's pass has both `removed` and an expiry
+  `retired_until`. It can learn only of the removal, and only while the
+  session runs.
   `user` is the user of the install that hosts, and no other one goes on
   with it. `folder` tells the project from a copy of its folder. `written`
   moves with every write.
+- `generation` is the value of `.library/hosting/<project>.end.bin` when
+  hosting starts, absent or null before the first end. End replaces this
+  value with a fresh random UUID (16 bytes), even during a project save.
+  If a host write can still lose to another tab, End stops the host at
+  once but changes the marker only after that write succeeds. On restart
+  an inactive record in its original folder finishes a failed marker
+  write only while the marker still matches its generation.
+  A session held by a stale copy of the folder
+  with a different value never resumes. Nothing sends this value.
 - One window hosts a project: it holds the lock of
   `.library/hosting/<project>.lock` in the projects root, which the system
   gives back however the app ends. The lock isn't in the project folder,
@@ -2399,6 +2416,23 @@ nothing of them reaches the log:
   browser, and in any case beside them, `host.state` is only written over
   what the window last read or wrote (`Store::write_guarded`). A window that
   finds another file there leaves the session to who wrote it.
+  In the browser End checks the saved generation and the revision of
+  `host.state` in one transaction before changing the marker. Another tab
+  can resume the same generation while the old tab is offline. Both End
+  and a write of `host.state` follow moves by the project id. When a project
+  is deleted, the transaction removing its host file retires its generation.
+  An empty folder at the old name gives no right to change the marker.
+  Each write checks its revision and the marker together. The first write
+  requires the file to be absent. An older tab can still save its edits to
+  the project after another tab ends a session and starts the next one.
+- A browser host about to let a guest in or open rooms also checks that
+  the successful write was not replaced while its tab slept. The write
+  leaves an empty `cadara pending host <hash of host.state>` entry in
+  `localStorage` until the revision is replaced, ended or deleted. Only the
+  tab that won that write can use the entry. Without it the host retries
+  before opening rooms or admitting guests. End checks it too, closing
+  silently if ownership is uncertain so guests can try the new host.
+  End and project saves do not wait for room in `localStorage`.
 - `join.state` lies with a guest: the service the session was joined over
   (`null` on the local network), the pass that brings it back and, once it
   doesn't come back any more, why. `told` is what the host said to have
@@ -2412,6 +2446,14 @@ nothing of them reaches the log:
   while in the session, more than one when the install lost its user. The
   entries of all of them are the guest's own. It may be missing as well, and
   one that doesn't read counts as missing.
+- While a removed guest checks its entries, `join.state` holds
+  `"checking":true` (absent in older files, then false). Each batch updates
+  `told` for the keys it answers. A restart checks the keys again. Once
+  finished, `over` is `"removed"` even if the host ended the session during
+  the check. Both states make this project view only on opening, even if
+  autosave left an older grant in `viewer.state`. The guest keeps the
+  receipts so it can recover the same offline work if the shorter log
+  didn't reach disk.
 - On Unix the app writes `host.state`, `join.state`, `viewer.state` and
   `.library/connection.json` with mode 0600, including the temporary file
   used to replace each one. On reading an older file it tries to remove
