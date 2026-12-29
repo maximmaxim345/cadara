@@ -431,6 +431,7 @@ impl Host {
             pass: pass.clone(),
             ended: None,
         });
+        call.who = Who::Known(participant);
         call.stage = Stage::In(participant);
         let mut out = self.changed();
         let message = ToGuest::Admitted { pass, project };
@@ -732,6 +733,12 @@ impl Host {
         let (hash, host) = (hash.into(), self.name.clone());
         let commit = control::say(&ToGuest::Commit { hash, host });
         vec![HostStep::Control(caller, commit)]
+    }
+
+    /// Drop even a pending admission without notifying the guest. The
+    /// session may have moved to another window that still admits them.
+    pub fn disconnect_participant(&mut self, participant: Uuid) -> Vec<HostStep> {
+        self.cut_all(|call| call.who == Who::Known(participant))
     }
 
     /// The connection of `caller` ended, or could not be made.

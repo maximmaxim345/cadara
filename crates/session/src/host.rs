@@ -98,31 +98,32 @@ struct Kept {
 impl Kept {
     /// A disconnected host can still talk directly to its guests after a
     /// takeover. An End notice would make them give up on the new host.
-    fn can_notify(&self, marker: &Path) -> bool {
+    fn can_notify(&self, marker: &Path) -> io::Result<bool> {
         let Ownership::Confirmed(confirmed) = self.ownership else {
-            return false;
+            return Ok(false);
         };
-        if self.replaced || !generation(marker).is_ok_and(|last| last == self.generation) {
-            return false;
+        if self.replaced || generation(marker)? != self.generation {
+            return Ok(false);
         }
         let host = storage::layout::host_state_path(&self.folder);
         #[cfg(not(target_arch = "wasm32"))]
         {
             // The project may just have been moved to the trash under our hold.
-            !storage::fs::store().exists(&self.folder)
-                || storage::fs::take_host_write(&host, self.base.unwrap_or(confirmed))
-                    .unwrap_or(false)
+            if !storage::fs::store().exists(&self.folder) {
+                return Ok(true);
+            }
+            storage::fs::take_host_write(&host, self.base.unwrap_or(confirmed))
         }
         #[cfg(target_arch = "wasm32")]
         {
             // The mirror can already hold our next write. Until it lands
             // only the last confirmed revision can speak for this tab.
-            storage::fs::has_host_notice(confirmed)
+            Ok(storage::fs::has_host_notice(confirmed)
                 || (self.writing.is_some()
                     && !storage::fs::store().unsettled(&host)
                     && self.base.is_some_and(|base| {
                         storage::fs::take_host_write(&host, base).unwrap_or(false)
-                    }))
+                    })))
         }
     }
 
@@ -795,6 +796,9 @@ impl HostSession {
         }
         // First, since what follows may end a connection.
         self.exchange(local.as_deref_mut(), Reads::All, &mut news);
+        if self.is_elsewhere() {
+            return Ok(news);
+        }
         let events = self.hosting.pump(now_secs());
         if !self.is_needed() {
             self.hold = None;
@@ -874,10 +878,50 @@ impl HostSession {
         }
     }
 
+    /// A direct link survives losing the service, including its takeover
+    /// notice. Check the owner even when this window has no write pending.
+    fn can_exchange(&mut self) -> bool {
+        if self.connected.is_empty() {
+            return false;
+        }
+        let kept = lock(&self.kept);
+        match kept.can_notify(&self.lock.with_extension(END_MARKER)) {
+            // A deleted project can still send End, but no more edits.
+            Ok(true) => return storage::fs::store().exists(&kept.folder),
+            // A read failure pauses the exchange. Keep the hold and any
+            // pending End so a later pump can still write it.
+            Err(_) => return false,
+            Ok(false) => {}
+        }
+        #[cfg(target_arch = "wasm32")]
+        if !kept.replaced {
+            drop(kept);
+            // The notice may be gone because our own write is in flight,
+            // or another tab's transaction may still abort. Pause both
+            // directions until a guarded write settles the question.
+            if !self.hosting.storing() {
+                self.hosting.change(|_| vec![HostStep::Store]);
+            }
+            return false;
+        }
+        drop(kept);
+        self.leave_to(Elsewhere::Taken);
+        false
+    }
+
     /// Moves what everybody who is connected wrote, without waiting.
-    fn exchange(&mut self, local: Option<&mut Local>, reads: Reads, news: &mut Vec<HostNews>) {
+    /// Returns false if the caller must not drain any more messages.
+    fn exchange(
+        &mut self,
+        local: Option<&mut Local>,
+        reads: Reads,
+        news: &mut Vec<HostNews>,
+    ) -> bool {
+        if !self.can_exchange() {
+            return false;
+        }
         let (Some(local), Some(peer)) = (local, &mut self.peer) else {
-            return;
+            return false;
         };
         let now = u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX);
         let mut over = Vec::new();
@@ -918,6 +962,7 @@ impl HostSession {
             self.hosting.disconnect(participant);
             self.leave(participant);
         }
+        true
     }
 
     /// Takes all that arrived, for a second at most, before the session ends for somebody or
@@ -927,8 +972,7 @@ impl HostSession {
         let mut news = Vec::new();
         let start = Instant::now();
         while start.elapsed() < LAST_PUMPS {
-            self.exchange(Some(local), Reads::All, &mut news);
-            if !self.has_message() {
+            if !self.exchange(Some(local), Reads::All, &mut news) || !self.has_message() {
                 break;
             }
         }
@@ -998,10 +1042,24 @@ impl HostSession {
             }
         }
         for old in before {
+            self.guard_revocation(old);
             self.hosting.change(|host| host.forget(old));
         }
         self.requests.retain(|other| other.caller != request.caller);
         Ok(id)
+    }
+
+    /// Even a guest who hasn't opened a direct connection could still
+    /// be waiting for approval. A stale refusal would end their session
+    /// with the new host. Close silently until the guarded write succeeds.
+    fn guard_revocation(&mut self, participant: Uuid) {
+        if !lock(&self.kept)
+            .can_notify(&self.lock.with_extension(END_MARKER))
+            .unwrap_or(false)
+        {
+            self.hosting
+                .change(|host| host.disconnect_participant(participant));
+        }
     }
 
     /// Does not let the person `caller` is from in.
@@ -1037,6 +1095,10 @@ impl HostSession {
     pub fn remove(&mut self, who: ParticipantId, local: &mut Local) -> Vec<HostNews> {
         let mut news = Vec::new();
         self.exchange(Some(local), Reads::Nothing, &mut news);
+        if self.is_elsewhere() {
+            return news;
+        }
+        self.guard_revocation(who.uuid());
         self.change_admission(|admission| admission.remove(who));
         self.hosting.change(|host| host.remove(who.uuid()));
         news
@@ -1064,7 +1126,7 @@ impl HostSession {
             return;
         }
         let marker = self.lock.with_extension(END_MARKER);
-        let notify = lock(&self.kept).can_notify(&marker);
+        let notify = lock(&self.kept).can_notify(&marker).unwrap_or(false);
         self.hosting.change(|host| {
             let mut steps = host.end();
             if !notify {

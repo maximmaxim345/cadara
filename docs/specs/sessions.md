@@ -96,11 +96,13 @@ word.
   older one or the page is opened again. The window that lost the session
   says so in a notice, and its `Session…` box offers `Move session here`.
   A tab that was offline when another took over checks again before
-  reconnecting, opening rooms or letting a guest back in. It cannot
-  bring back a session the other tab ended. Ending the session in the
-  old tab leaves the new host running. Guests still connected to the old
-  tab can reconnect to the new host. This also holds if the new host
-  renamed the project and the old tab deletes it under its old name.
+  reconnecting, opening rooms or letting a guest back in. Even on a
+  connection that stayed open, it neither sends nor accepts edits until
+  it knows it still hosts. It cannot bring back a session the other tab
+  ended. Ending the session in the old tab leaves the new host running.
+  Guests still connected to the old tab can reconnect to the new host.
+  This also holds if the new host renamed the project and the old tab
+  deletes it under its old name.
   If another tab only moved the project, the host can still end the session
   before it learns the new name.
   When two tabs start separate sessions at once, only the first one

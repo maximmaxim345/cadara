@@ -957,6 +957,44 @@ async fn an_aborted_end_checks_the_owner_again_after_a_move() {
 }
 
 #[wasm_bindgen_test]
+async fn a_host_losing_its_notice_cannot_use_an_identical_refresh_by_another_tab() {
+    let (_, mut other, folder, data) = two_tabs().await;
+    let store = fs::store();
+    let project = Writer::open(&folder, data, registry(false)).project.uuid();
+    let host = storage::layout::host_state_path(&folder);
+    let active = host_record(project, None, true, 1);
+    let base = Revision::of(&active);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    assert!(fs::take_host_write(&host, base).unwrap());
+
+    fs::swap_tab(&mut other);
+    store.load().await;
+    let refresh = host_record(project, None, true, 2);
+    assert!(store
+        .write_guarded(&host, &refresh, Some(base), None)
+        .unwrap());
+    stored().await;
+    assert!(fs::take_host_write(&host, Revision::of(&refresh)).unwrap());
+
+    // The old tab missed the takeover and still has a direct guest.
+    // Its next guarded write can propose exactly the winner's bytes.
+    fs::swap_tab(&mut other);
+    assert!(!fs::has_host_notice(base));
+    assert!(store
+        .write_guarded(&host, &refresh, Some(base), None)
+        .unwrap());
+    assert!(fs::has_host_notice(Revision::of(&refresh)));
+    assert!(store.unsettled(&host));
+    assert_eq!(changed().await[0].stored, refresh);
+    assert!(store.unsettled(&host));
+
+    fs::swap_tab(&mut other);
+    assert!(!store.unsettled(&host));
+    assert!(fs::has_host_notice(Revision::of(&refresh)));
+}
+
+#[wasm_bindgen_test]
 async fn a_confirmed_tab_cannot_end_a_session_resumed_in_the_same_generation() {
     let (_, mut other, folder, data) = two_tabs().await;
     let store = fs::store();

@@ -916,7 +916,10 @@ the file format.
   discards the queued work of all lines before pending writes can release it.
   A browser tab can sleep between a successful write and the pump that
   takes its result. The guarded write leaves a notice in `localStorage`
-  for that revision. The pump checks it synchronously and keeps it for End.
+  for that revision. Each exchange with existing guests checks it too,
+  including the final drain before Remove or End. While a notice is missing,
+  the tab pauses the exchange and tries a guarded write. If another tab
+  has taken over, the old tab drops its connections without saying End.
   A successor, End or project deletion invalidates it inside the transaction
   that owns the file. An abort can force another guarded write.
   End during startup stops local work immediately. Only a successful first

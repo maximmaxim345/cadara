@@ -927,6 +927,59 @@ fn only_one_window_hosts_and_the_other_takes_over_once_it_is_gone() {
     assert_eq!((people[0].id, people[0].access), (id, Access::View));
 }
 
+fn change_host_revision(table: &Table) {
+    let path = storage::layout::host_state_path(&table.robin.folder);
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["written"] = 1000.into();
+    std::fs::write(&path, file.to_string()).unwrap();
+}
+
+#[test]
+fn a_stale_window_cannot_revoke_a_pending_admission() {
+    let mut table = Table::new("stale-pending");
+    // The guest is waiting for the admission write.
+    let id = table.admit(Access::View, false).unwrap();
+    change_host_revision(&table);
+    table
+        .robin
+        .lend(|_, local| table.host.remove(id, local.unwrap()));
+    table.until("the guest to lose the host", |table| {
+        matches!(table.guest.stage(), Stage::NotJoined(_))
+    });
+    assert!(table.host.is_elsewhere());
+    assert!(
+        matches!(
+            table.guest.stage(),
+            Stage::NotJoined(NotJoined::Refused(Refusal::Broken))
+        ),
+        "{:?}",
+        table.guest.stage()
+    );
+}
+
+#[test]
+fn replacing_a_guest_in_a_stale_window_does_not_remove_them() {
+    let mut table = Table::joined("stale-replacement", Access::Edit);
+    let mut next = App::new("other-replacement", "Alex", Some(&table.service));
+    let mut newer = next.join(table.code());
+    std::mem::swap(&mut table.alex, &mut next);
+    std::mem::swap(&mut table.guest, &mut newer);
+    table.until("the second request", |table| {
+        !table.host.requests().is_empty()
+    });
+    change_host_revision(&table);
+    table.admit(Access::View, true).unwrap();
+    table.alex = next;
+    table.guest = newer;
+    table.until("the old host to leave", |table| {
+        assert!(!matches!(table.guest.stage(), Stage::Over(_)));
+        is_away(table)
+    });
+    assert!(table.host.is_elsewhere());
+    assert_eq!(table.alex.project().access(), Access::Edit);
+}
+
 #[test]
 fn a_window_whose_file_another_one_wrote_leaves_the_session() {
     let mut table = Table::joined("outdated-host", Access::Edit);
@@ -948,6 +1001,85 @@ fn a_window_whose_file_another_one_wrote_leaves_the_session() {
     assert_eq!(std::fs::read(&path).unwrap(), stored);
     assert!(!table.host.participants()[0].is_connected);
     table.until("the guest to leave", is_away);
+}
+
+#[test]
+fn a_read_failure_pauses_exchange_but_keeps_the_end_to_retry() {
+    let mut table = Table::joined("unreadable-owner", Access::Edit);
+    table.send_unread("/Lid");
+    let path = storage::layout::host_state_path(&table.robin.folder);
+    let aside = path.with_extension("aside");
+    // Make reads and writes fail, even when running as root.
+    std::fs::rename(&path, &aside).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let news = table.robin.lend(|_, local| {
+        let local = local.unwrap();
+        let news = table.host.take_rest(local);
+        table.host.end(local);
+        news
+    });
+    assert!(!news.iter().any(|e| matches!(e, HostNews::Received)));
+    assert_eq!(table.robin.parts().len(), 1);
+    assert!(!table.host.is_elsewhere());
+    assert!(!table.host.runs());
+    assert!(table.host.not_stored().is_some());
+    assert!(!table.host.participants()[0].is_connected);
+
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::rename(&aside, &path).unwrap();
+    table.host.release();
+    assert!(table.host.not_stored().is_none());
+    table.close_host();
+    table.robin.restart();
+    assert!(resume(&mut table.robin).is_none());
+}
+
+#[test]
+fn a_disconnected_host_cannot_exchange_after_the_new_host_ends_or_removes() {
+    for remove in [false, true] {
+        let mut table = Table::joined("stale-exchange", Access::Edit);
+        let id = table.host.participants()[0].id;
+        table.robin.device.settings.service = None;
+        table.host.listen(&mut table.robin.device);
+        table.send_unread("/Lid");
+
+        // As in two browser tabs, both can hold the folder. Neither has a
+        // signaling line, so the first hears nothing of the takeover.
+        let mut newer = HostSession::resume(
+            &mut table.robin.device,
+            &table.robin.folder,
+            table.robin.me.clone(),
+            Some(storage::fs::Hold::default()),
+        )
+        .unwrap()
+        .unwrap();
+        table.robin.pump_host(&mut newer);
+        if remove {
+            table
+                .robin
+                .lend(|_, local| newer.remove(id, local.unwrap()));
+            table.robin.pump_host(&mut newer);
+            assert!(newer.participants()[0].is_removed);
+        } else {
+            newer.shutdown();
+        }
+        assert!(table.host.participants()[0].is_connected);
+        table.robin.draw("/Private");
+        let news = if remove {
+            table
+                .robin
+                .lend(|_, local| table.host.take_rest(local.unwrap()))
+        } else {
+            table.robin.pump_host(&mut table.host)
+        };
+        assert!(!news.iter().any(|e| matches!(e, HostNews::Received)));
+        assert!(table.host.is_elsewhere());
+        assert!(!table.host.participants()[0].is_connected);
+        table.until("the guest to leave", is_away);
+        assert_eq!(table.robin.parts().len(), 2);
+        assert_eq!(table.alex.parts().len(), 2);
+        assert!(!waited(&table).missing.is_empty());
+    }
 }
 
 #[test]
