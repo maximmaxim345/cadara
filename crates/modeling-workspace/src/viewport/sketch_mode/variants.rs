@@ -226,43 +226,7 @@ fn center_rectangle(
         changes: vec![add_point(opposite_id, opposite_pos)],
         inferred: vec![],
     };
-    let Some((mut output, [p0, p1, p2, p3])) = rectangle(&corner, &opposite, ids) else {
-        proposal.guide = vec![
-            p,
-            Point2D::new(opposite_pos.x, p.y),
-            opposite_pos,
-            Point2D::new(p.x, opposite_pos.y),
-            p,
-        ];
-        return;
-    };
-    proposal.pending = vec![];
-    // The sides away from the cursor hold the sizes, so their values stay reachable.
-    proposal.sizes = super::sizes::rectangle_sizes((p2, p3), (p1, p2), p, opposite_pos);
-    let (center_changes, center_inferred) = placed_changes([center]);
-    output.changes.extend(center_changes);
-    output.inferred.extend(center_inferred);
-    let (d1, d2) = (ids.take(), ids.take());
-    output.changes.extend([
-        line(d1, p0, p2),
-        line(d2, p1, p3),
-        SketchChange::SetConstruction {
-            id: d1,
-            construction: true,
-        },
-        SketchChange::SetConstruction {
-            id: d2,
-            construction: true,
-        },
-    ]);
-    output.changes.push(constrain(
-        ids,
-        SketchConstraint::Midpoint {
-            point: center.point,
-            line: d1,
-        },
-    ));
-    proposal.output = output;
+    rectangle(&corner, &opposite, Some(center), ids, proposal);
 }
 
 fn three_point_rectangle(

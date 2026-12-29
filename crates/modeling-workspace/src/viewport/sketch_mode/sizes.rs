@@ -182,29 +182,6 @@ pub fn hold_side_up(tool: SketchTool, state: &mut ToolState, [finger, placed]: [
     }
 }
 
-/// The width and height of the rectangle with opposite corners `c0` and `c2`, on the sides `width` and `height`.
-pub(super) fn rectangle_sizes(
-    width: (Uuid, Uuid),
-    height: (Uuid, Uuid),
-    c0: Point2D,
-    c2: Point2D,
-) -> Vec<SketchConstraint> {
-    vec![
-        SketchConstraint::Distance {
-            a: width.0,
-            b: width.1,
-            value: (c2.x - c0.x).abs(),
-            axis: DistanceAxis::Aligned,
-        },
-        SketchConstraint::Distance {
-            a: height.0,
-            b: height.1,
-            value: (c2.y - c0.y).abs(),
-            axis: DistanceAxis::Aligned,
-        },
-    ]
-}
-
 /// The length of the line with ends `ends` at `start` and `end`.
 pub(super) fn line_sizes(
     ends: (Uuid, Uuid),
