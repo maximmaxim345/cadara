@@ -195,6 +195,16 @@ impl Solid {
         })
     }
 
+    /// Input to the projection of one placement, counting the solid, its
+    /// vertices, triangles, faces and the samples used to project its edges.
+    #[must_use]
+    pub fn projection_items(&self) -> usize {
+        let mesh = 1 + self.vertices.len() + self.triangles.len() + self.faces.len();
+        self.edges.iter().fold(mesh, |total, edge| {
+            total.saturating_add(edge.points.len().saturating_mul(edge.finer).max(1))
+        })
+    }
+
     pub(crate) fn normal(&self, vertex: u32) -> V3 {
         self.normals[vertex as usize].map(f64::from)
     }

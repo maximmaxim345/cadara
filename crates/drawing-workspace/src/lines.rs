@@ -12,6 +12,7 @@ use model_io::page::{Line, Pen};
 use model_io::sheet::{centers, seen, view};
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
@@ -420,6 +421,9 @@ impl Picture {
     /// It has hidden lines when they are to be `hidden`, and center marks when `marked`. Its middle
     /// is that of the visible lines, whatever else is drawn, so a view and its side
     /// views stay in line.
+    ///
+    /// # Panics
+    /// If the stroke count exceeds the address space.
     #[must_use]
     pub fn of(lines: &[ViewLine], factor: f64, hidden: bool, marked: bool) -> Self {
         let marks = marked.then(|| centers(lines, factor, [0.0; 2], hidden));
@@ -431,28 +435,44 @@ impl Picture {
             (from, drawn)
         });
         Self {
-            strokes: strokes(shown.chain(marks)),
+            strokes: strokes(shown.chain(marks), usize::MAX)
+                .expect("the stroke count fits the address space"),
             size: seen(lines).size().map(|side| side * factor),
         }
     }
 
     /// What stands on a sheet beside its views.
+    ///
+    /// # Panics
+    /// If the stroke count exceeds the address space.
     #[must_use]
     pub fn around(page: &model_io::page::Page) -> Self {
-        Self {
-            strokes: strokes(page.lines.iter().map(|line| (None, line.clone()))),
+        Self::around_bounded(page, usize::MAX).expect("the stroke count fits the address space")
+    }
+
+    /// Like [`Self::around`], refusing a page before its strokes exceed `limit`.
+    #[must_use]
+    pub fn around_bounded(page: &model_io::page::Page, limit: usize) -> Option<Self> {
+        Some(Self {
+            strokes: strokes(page.lines.iter().map(|line| (None, line)), limit)?,
             size: page.size,
-        }
+        })
     }
 }
 
 /// `lines` in straight pieces by pen.
-fn strokes(lines: impl Iterator<Item = (Option<Source>, Line)>) -> Vec<Stroke> {
+fn strokes<T: Borrow<Line>>(
+    lines: impl Iterator<Item = (Option<Source>, T)>,
+    limit: usize,
+) -> Option<Vec<Stroke>> {
     let mut strokes = Vec::new();
-    for (from, Line { pen, curve }) in lines {
+    for (from, line) in lines {
+        let line = line.borrow();
+        let pen = line.pen;
         let period: f64 = pen.dashes().map_or(1.0, |dashes| dashes.iter().sum());
         let mut run = 0.0;
-        for ends in curve.points(CHORD).windows(2) {
+        let points = (limit - strokes.len()).saturating_add(1);
+        for ends in line.curve.points_bounded(CHORD, points)?.windows(2) {
             let [start, end] = [ends[0], ends[1]];
             strokes.push(Stroke {
                 pen,
@@ -465,7 +485,7 @@ fn strokes(lines: impl Iterator<Item = (Option<Source>, Line)>) -> Vec<Stroke> {
         }
     }
     strokes.sort_by_key(|stroke| stroke.pen);
-    strokes
+    Some(strokes)
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]

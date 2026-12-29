@@ -435,3 +435,67 @@ fn drawing_projection_uses_committed_geometry_while_a_draft_is_open() {
         before
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_projection_budget_counts_overlapping_placements_before_dropping_duplicate_lines() {
+    use model_cache::ProjectionBudget;
+
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let assembly = f.assembly();
+    for id in 1..=64 {
+        f.place(assembly, id, part, 0.0);
+    }
+    let view = f.view();
+    let cache = ModelCache::new(modules::kinds());
+    let from = Direction::Front.frame();
+    let draw = |data, budget: &mut ProjectionBudget| {
+        cache.drawing_projection_bounded(&view, data, None, from, true, budget)
+    };
+    let initial = ProjectionBudget {
+        inputs: 1_000_000,
+        looks: 16_000_000,
+    };
+    let mut part_left = initial;
+    let single = draw(part, &mut part_left).unwrap();
+    let one = initial.inputs - part_left.inputs;
+    let mut small = ProjectionBudget {
+        inputs: one * 64 - 1,
+        ..initial
+    };
+    assert_eq!(draw(assembly, &mut small), Err(LinesError::CutOff));
+    assert_eq!(small.looks, initial.looks, "the grid was never started");
+
+    // Enough to project the vertices and examine the triangles, but
+    // counting all their overlapping grid cells runs out partway through.
+    let mut grid = ProjectionBudget {
+        looks: one * 64,
+        ..initial
+    };
+    assert_eq!(draw(assembly, &mut grid), Err(LinesError::CutOff));
+    assert!(grid.looks < one * 64);
+
+    let mut left = initial;
+    let all = draw(assembly, &mut left).unwrap();
+    assert_eq!(all.len(), single.len());
+    assert_eq!(initial.inputs - left.inputs, 64 * one);
+    let work = initial.looks - left.looks;
+    assert!(work > 64 * (initial.looks - part_left.looks));
+    let mut across_views = ProjectionBudget {
+        looks: work,
+        ..initial
+    };
+    assert_eq!(draw(assembly, &mut across_views), Ok(all));
+    assert_eq!(across_views.looks, 0);
+    let before = across_views.inputs;
+    assert_eq!(draw(part, &mut across_views), Err(LinesError::CutOff));
+    assert_eq!(
+        across_views.inputs, before,
+        "no input read for another view"
+    );
+    assert_eq!(
+        cache.drawing_projection(&view, part, None, from, true),
+        Ok(single)
+    );
+}

@@ -1,6 +1,8 @@
 //! Software rendering of document thumbnails and orthographic model images
 //! on a transparent background.
 
+use std::ops::Range;
+
 /// Width of a stored thumbnail in pixels.
 pub const WIDTH: u32 = 128;
 /// Height of a stored thumbnail in pixels.
@@ -82,7 +84,7 @@ pub fn render(
         .iter()
         .map(|p| [dot(*p, right), dot(*p, up), dot(*p, eye)])
         .collect();
-    if projected.is_empty() {
+    if projected.is_empty() || width == 0 || height == 0 {
         return vec![0; (width * height * 4) as usize];
     }
     let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
@@ -100,7 +102,12 @@ pub fn render(
         pixels_per_unit: scale / f64::from(SUPERSAMPLE),
         cut: None,
     };
-    draw(&frame, positions, &projected, indices, base, u64::MAX, 0.0)
+    let mesh = Triangles {
+        positions,
+        projected: &projected,
+        indices,
+    };
+    draw(&frame, [0..width, 0..height], &mesh, base, u64::MAX, 0.0)
         .expect("an in-memory thumbnail fits the unrestricted sample budget")
 }
 
@@ -117,7 +124,9 @@ impl Cut {
     // a back face where the ray enters a solid through the cutting plane.
     // Tint the paper and ink so a highlighted body still stands out.
     fn cap(self, x: u32, y: u32, base: [f32; 3]) -> [f32; 4] {
-        let line = self.hatch && (x + y) % (12 * SUPERSAMPLE) < 2 * SUPERSAMPLE;
+        let line = self.hatch
+            && (u64::from(x) + u64::from(y)) % u64::from(12 * SUPERSAMPLE)
+                < u64::from(2 * SUPERSAMPLE);
         let [red, green, blue] = base.map(|c| {
             if line {
                 c * 0.4
@@ -152,17 +161,45 @@ impl Frame {
         base: impl Fn(usize) -> [f32; 3],
         budget: u64,
     ) -> Option<Vec<u8>> {
-        let samples = self
-            .width
-            .checked_mul(self.height)?
-            .checked_mul(SUPERSAMPLE * SUPERSAMPLE)?;
-        if samples == 0 || u64::from(samples) > budget {
+        self.render_tile(
+            [0..self.width, 0..self.height],
+            projected,
+            indices,
+            base,
+            budget,
+        )
+    }
+
+    /// Render columns and rows of this frame, measured from the top left.
+    /// Empty or out-of-frame ranges and tiles over budget return None.
+    /// Only the tile needs storage, even when the frame is much larger.
+    #[must_use]
+    pub fn render_tile(
+        &self,
+        tile: [Range<u32>; 2],
+        projected: &[[f64; 3]],
+        indices: &[usize],
+        base: impl Fn(usize) -> [f32; 3],
+        budget: u64,
+    ) -> Option<Vec<u8>> {
+        if tile[0].end > self.width || tile[1].end > self.height {
             return None;
         }
+        let mesh = Triangles {
+            positions: projected,
+            projected,
+            indices,
+        };
         // Both triangles sharing an edge can round an on-edge weight
         // slightly negative, letting the back face show as a false cap.
-        draw(self, projected, projected, indices, base, budget, -1e-12)
+        draw(self, tile, &mesh, base, budget, -1e-12)
     }
+}
+
+struct Triangles<'a> {
+    positions: &'a [[f64; 3]],
+    projected: &'a [[f64; 3]],
+    indices: &'a [usize],
 }
 
 #[allow(
@@ -172,32 +209,41 @@ impl Frame {
 )]
 fn draw(
     frame: &Frame,
-    positions: &[[f64; 3]],
-    projected: &[[f64; 3]],
-    indices: &[usize],
+    [columns, rows]: [Range<u32>; 2],
+    mesh: &Triangles<'_>,
     base: impl Fn(usize) -> [f32; 3],
     mut budget: u64,
     min_weight: f64,
 ) -> Option<Vec<u8>> {
-    let Frame {
-        width,
-        height,
-        center,
-        pixels_per_unit,
-        cut,
-    } = *frame;
-    let (sw, sh) = (width * SUPERSAMPLE, height * SUPERSAMPLE);
-    let scale = pixels_per_unit * f64::from(SUPERSAMPLE);
+    let Triangles {
+        positions,
+        projected,
+        indices,
+    } = *mesh;
+    // Clip and shade in full-frame coordinates. Only buffer indices are local,
+    // so rounding along shared edges and the hatch phase match a single image.
+    let width = columns.end.checked_sub(columns.start)?;
+    let height = rows.end.checked_sub(rows.start)?;
+    let right = columns.end.checked_mul(SUPERSAMPLE)?;
+    let bottom = rows.end.checked_mul(SUPERSAMPLE)?;
+    let (left, top) = (columns.start * SUPERSAMPLE, rows.start * SUPERSAMPLE);
+    let sw = right - left;
+    let count = sw.checked_mul(bottom - top)?;
+    if count == 0 || u64::from(count) > budget {
+        return None;
+    }
+    let scale = frame.pixels_per_unit * f64::from(SUPERSAMPLE);
     let light = normalize([0.4, -0.8, 1.0]);
-    let mut samples = vec![[0.0f32; 4]; (sw * sh) as usize];
+    let mut samples = vec![[0.0f32; 4]; count as usize];
+    let half = |n| f64::from(n) * f64::from(SUPERSAMPLE) / 2.0;
     let to_screen = |p: [f64; 3]| {
         [
-            (p[0] - center[0]).mul_add(scale, f64::from(sw) / 2.0),
-            (center[1] - p[1]).mul_add(scale, f64::from(sh) / 2.0),
+            (p[0] - frame.center[0]).mul_add(scale, half(frame.width)),
+            (frame.center[1] - p[1]).mul_add(scale, half(frame.height)),
             p[2],
         ]
     };
-    let mut depth = vec![f64::MIN; (sw * sh) as usize];
+    let mut depth = vec![f64::MIN; count as usize];
     for (n, triangle) in indices.as_chunks::<3>().0.iter().enumerate() {
         let (Some(va), Some(vb), Some(vc)) = (
             positions.get(triangle[0]),
@@ -219,14 +265,14 @@ fn draw(
         if area.abs() < 1e-12 {
             continue;
         }
-        let x0 = p0[0].min(p1[0]).min(p2[0]).floor().max(0.0) as u32;
-        let x1 = (p0[0].max(p1[0]).max(p2[0]).ceil() as u32).min(sw - 1);
-        let y0 = p0[1].min(p1[1]).min(p2[1]).floor().max(0.0) as u32;
-        let y1 = (p0[1].max(p1[1]).max(p2[1]).ceil() as u32).min(sh - 1);
+        let x0 = (p0[0].min(p1[0]).min(p2[0]).floor() as u32).max(left);
+        let x1 = (p0[0].max(p1[0]).max(p2[0]).ceil() as u32).min(right - 1);
+        let y0 = (p0[1].min(p1[1]).min(p2[1]).floor() as u32).max(top);
+        let y1 = (p0[1].max(p1[1]).max(p2[1]).ceil() as u32).min(bottom - 1);
         if x0 > x1 || y0 > y1 {
             continue;
         }
-        let section = cut.map(|plane| {
+        let section = frame.cut.map(|plane| {
             let sides = triangle.map(|index| dot(projected[index], plane.normal) - plane.distance);
             (plane, sides)
         });
@@ -250,7 +296,7 @@ fn draw(
                     continue;
                 }
                 let here = l0.mul_add(p0[2], l1.mul_add(p1[2], l2 * p2[2]));
-                let index = (y * sw + x) as usize;
+                let index = ((y - top) * sw + (x - left)) as usize;
                 if here > depth[index] {
                     let mut sample = color;
                     if let Some((plane, [d0, d1, d2])) = section {

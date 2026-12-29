@@ -145,3 +145,30 @@ fn a_view_reaches_as_far_as_its_visible_trails() {
     lines.push(line(LineKind::Trail, true, [[5.0, -30.0], [5.0, 0.0]]));
     assert_eq!(Picture::of(&lines, 1.0, false, false).size, [20.0, 30.0]);
 }
+
+#[test]
+fn the_stroke_limit_counts_every_chord_before_allocating_the_next_curve() {
+    use model_io::page::{Line, Page};
+    let mut page = Page::default();
+    assert_eq!(Picture::around_bounded(&page, 0), Some(Picture::default()));
+    let circle = |radius| Line {
+        pen: Pen::Visible,
+        curve: Curve2::Arc {
+            center: [0.; 2],
+            radius,
+            start: 0.,
+            sweep: std::f64::consts::TAU,
+        },
+    };
+    page.lines.push(circle(10.));
+    page.lines.push(Line {
+        pen: Pen::Hidden,
+        curve: Curve2::Polyline(vec![[0., 0.], [1., 0.], [1., 1.]]),
+    });
+    let all = Picture::around(&page);
+    let count = all.strokes.len();
+    assert_eq!(Picture::around_bounded(&page, count - 1), None);
+    assert_eq!(Picture::around_bounded(&page, count), Some(all));
+    page.lines.push(circle(f64::MAX));
+    assert_eq!(Picture::around_bounded(&page, count + 1), None);
+}

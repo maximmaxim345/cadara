@@ -177,6 +177,22 @@ pub enum LinesError {
 
 pub type Lines = Result<Arc<Vec<ViewLine>>, LinesError>;
 
+/// Work left across the views of a drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectionBudget {
+    /// Placed mesh inputs ([`Solid::projection_items`]) and trail points.
+    pub inputs: usize,
+    /// Visits to mesh elements, grid cells and line segments ([`Work::looks`]).
+    pub looks: usize,
+}
+
+impl ProjectionBudget {
+    pub const UNLIMITED: Self = Self {
+        inputs: usize::MAX,
+        looks: usize::MAX,
+    };
+}
+
 /// The lines asked for, which stop being worked out once this is dropped.
 #[derive(Debug)]
 pub struct AskedLines {
@@ -269,6 +285,29 @@ impl ModelCache {
         from: Frame,
         smooth: bool,
     ) -> Lines {
+        let mut budget = ProjectionBudget::UNLIMITED;
+        self.drawing_projection_bounded(view, data, explosion, from, smooth, &mut budget)
+    }
+
+    /// Like [`Self::drawing_projection`], charging each placed solid before
+    /// projecting it and checking the work after each slice.
+    ///
+    /// # Errors
+    /// As for [`Self::drawing_projection`], also returning [`LinesError::CutOff`]
+    /// when `budget` is exhausted. Reading one solid cannot stop halfway.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn drawing_projection_bounded(
+        &self,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        explosion: Option<Uuid>,
+        from: Frame,
+        smooth: bool,
+        budget: &mut ProjectionBudget,
+    ) -> Lines {
+        if budget.inputs == 0 || budget.looks == 0 {
+            return Err(LinesError::CutOff);
+        }
         let shown = self
             .entry(
                 view,
@@ -285,7 +324,8 @@ impl ModelCache {
             from,
             smooth,
         };
-        now(task.run(async || true)).ok_or(LinesError::CutOff)?
+        let budget = (*budget != ProjectionBudget::UNLIMITED).then_some(budget);
+        now(task.run_with(async || true, budget)).ok_or(LinesError::CutOff)?
     }
 
     /// Works out the visible and hidden lines of `parts` of `data` seen from `from` as `view`
@@ -416,10 +456,23 @@ impl LinesTask {
     ///
     /// # Panics
     /// Panics when an instance is stretched or mirrored, which no placement does.
-    pub async fn run(self, mut go_on: impl AsyncFnMut() -> bool) -> Option<Lines> {
+    pub async fn run(self, go_on: impl AsyncFnMut() -> bool) -> Option<Lines> {
+        self.run_with(go_on, None).await
+    }
+
+    async fn run_with(
+        self,
+        mut go_on: impl AsyncFnMut() -> bool,
+        mut budget: Option<&mut ProjectionBudget>,
+    ) -> Option<Lines> {
         let Some(Scene { parts, trails }) = self.scene else {
             return Some(Err(LinesError::Model));
         };
+        if let Some(left) = budget.as_deref_mut() {
+            for trail in &trails {
+                left.inputs = left.inputs.checked_sub(trail.len())?;
+            }
+        }
         let mut solids = Vec::new();
         for (shape, places) in parts {
             let places = Arc::new(places);
@@ -427,10 +480,14 @@ impl LinesTask {
                 if !go_on().await {
                     return None;
                 }
-                match Solid::read(&body) {
-                    Ok(solid) => solids.push((solid, Arc::clone(&places))),
-                    Err(_) => return Some(Err(LinesError::Kernel)),
+                let Ok(solid) = Solid::read(&body) else {
+                    return Some(Err(LinesError::Kernel));
+                };
+                if let Some(left) = budget.as_deref_mut() {
+                    let cost = solid.projection_items().checked_mul(places.len())?;
+                    left.inputs = left.inputs.checked_sub(cost)?;
                 }
+                solids.push((solid, Arc::clone(&places)));
             }
         }
         let placed = solids.iter().flat_map(|(solid, places)| {
@@ -449,7 +506,14 @@ impl LinesTask {
                 return None;
             }
             let start = Instant::now();
-            if let Some(lines) = work.advance(|| start.elapsed() > SLICE) {
+            let before = work.looks();
+            // The synchronous path checks every slice, including the last
+            // grid count before the allocation. UI tasks still yield by time.
+            let lines = work.advance(|| budget.is_some() || start.elapsed() > SLICE);
+            if let Some(left) = budget.as_deref_mut() {
+                left.looks = left.looks.checked_sub(work.looks() - before)?;
+            }
+            if let Some(lines) = lines {
                 return Some(Ok(Arc::new(lines)));
             }
         }
