@@ -181,6 +181,7 @@ pub fn catalog() -> Vec<Tool> {
             false,
         ),
         render::schema(),
+        render::sheet_schema(),
         super::discovery::schema(),
     ];
     tools.extend(batch::catalog());

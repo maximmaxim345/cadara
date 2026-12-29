@@ -24,10 +24,7 @@ pub fn build(
     let doc = document(&view, id)?;
     let data = doc.primary();
     let bytes = match format {
-        ExportFormat::Pdf => drawing_pdf::pdf(&view, cache, id, |source| {
-            complete(cache, &view, source)?;
-            Ok(())
-        })?,
+        ExportFormat::Pdf => drawing_pdf::pdf(&view, cache, id)?,
         ExportFormat::Step => {
             let built = complete(cache, &view, data)?;
             let name = doc.name().into_owned();

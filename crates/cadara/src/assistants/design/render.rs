@@ -1,7 +1,7 @@
 //! Draw a disposable mesh of the approved model. All coordinates, including
 //! crops and cuts of placed parts, refer to the document's world frame.
 use super::{inspect, problem, Answer, Error};
-use desktop_mcp::policy::render::{Focus, Mode, Render, Standard, View};
+use desktop_mcp::policy::render::{Focus, Mode, Render, Standard, Tile, View};
 use glam::{DMat3, DVec3};
 use modeling_module::persistent_data::BuiltModel;
 use nalgebra::{Isometry3, Point3};
@@ -135,8 +135,7 @@ impl Mesh {
         Ok(mesh)
     }
 
-    fn fit(&self, request: &Render) -> (DVec3, f64) {
-        let focus = request.focus.as_ref().is_some_and(|f| f.mode == Mode::Fit);
+    fn fit(&self, width: u32, height: u32, focus: bool) -> (DVec3, f64) {
         let mut min = DVec3::splat(f64::MAX);
         let mut max = DVec3::splat(f64::MIN);
         for (i, &index) in self.indices.iter().enumerate() {
@@ -147,8 +146,7 @@ impl Mesh {
             }
         }
         let span = max - min;
-        let mm_per_px =
-            (span.x / f64::from(request.width_px)).max(span.y / f64::from(request.height_px)) / 0.9;
+        let mm_per_px = (span.x / f64::from(width)).max(span.y / f64::from(height)) / 0.9;
         ((min + max) * 0.5, mm_per_px.max(1e-12))
     }
 }
@@ -158,12 +156,25 @@ pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
     let project = axes.transpose();
     let mesh = Mesh::of(model, request.focus.as_ref(), project)?;
     let (width, height) = (request.width_px, request.height_px);
+    let tile = request.tile.unwrap_or(Tile {
+        full_width_px: width,
+        full_height_px: height,
+        x_px: 0,
+        y_px: 0,
+    });
+    let mode = request.focus.as_ref().map(|f| f.mode);
     let (center, mm_per_px) = request.crop.map_or_else(
-        || mesh.fit(request),
+        || {
+            mesh.fit(
+                tile.full_width_px,
+                tile.full_height_px,
+                mode == Some(Mode::Fit),
+            )
+        },
         |crop| {
             (
                 project * DVec3::from(crop.center_mm),
-                crop.width_mm / f64::from(width),
+                crop.width_mm / f64::from(tile.full_width_px),
             )
         },
     );
@@ -181,16 +192,13 @@ pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
         }
     });
     let frame = Frame {
-        width,
-        height,
+        width: tile.full_width_px,
+        height: tile.full_height_px,
         center: [center.x, center.y],
         pixels_per_unit: mm_per_px.recip(),
         cut,
     };
-    let highlight = request
-        .focus
-        .as_ref()
-        .is_some_and(|f| f.mode != Mode::Isolate);
+    let highlight = mode.is_some_and(|mode| mode != Mode::Isolate);
     let base = |i: usize| {
         if highlight && mesh.selected[i] {
             [255., 122., 40.]
@@ -198,14 +206,15 @@ pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
             thumbnail::BASE
         }
     };
+    let region = [tile.x_px..tile.x_px + width, tile.y_px..tile.y_px + height];
     let rgba = frame
-        .render(&mesh.projected, &mesh.indices, base, 96_000_000)
+        .render_tile(region, &mesh.projected, &mesh.indices, base, 96_000_000)
         .ok_or_else(|| {
             problem(untranslated(
                 "Too many projected triangles. Reduce the image size or isolate a placement.",
             ))
         })?;
-    if !rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
+    if request.tile.is_none() && !rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
         return Err(problem(untranslated(
             "No surfaces visible in this view. Check the crop and section direction.",
         )));
@@ -216,11 +225,21 @@ pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
             "The image is too large. Reduce the pixel dimensions.",
         )));
     }
-    Ok(json!({
+    // center_mm always locates the returned PNG. Pixel rows run against up.
+    let offset = DVec3::new(
+        f64::from(tile.x_px) - f64::from(frame.width - width) / 2.0,
+        f64::from(frame.height - height) / 2.0 - f64::from(tile.y_px),
+        0.0,
+    );
+    let mut result = json!({
         "image_png":png, "width_px":width,"height_px":height,
         "projection":"orthographic","view":request.view,
         "right":axes.x_axis.to_array(),"up":axes.y_axis.to_array(),"eye":axes.z_axis.to_array(),
-        "center_mm":(axes*center).to_array(),"mm_per_px":mm_per_px,
+        "center_mm":(axes*(center + offset * mm_per_px)).to_array(),"mm_per_px":mm_per_px,
         "focus":request.focus,"section":request.section,
-    }))
+    });
+    if request.tile.is_some() {
+        result["tile"] = json!(tile);
+    }
+    Ok(result)
 }

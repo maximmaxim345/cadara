@@ -1,10 +1,15 @@
-//! One transient, orthographic image of a committed model.
+//! One transient image of a committed model or drawing sheet.
 use super::{valid_distance_mm, MAX_VALUE};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub const DEFAULT_WIDTH_PX: u32 = 800;
+pub const DEFAULT_HEIGHT_PX: u32 = 600;
+pub const MIN_SIDE: u32 = 64;
 pub const MAX_SIDE: u32 = 1536;
 pub const MAX_PIXELS: u32 = 1024 * 1024;
+/// A tiled view only uses the full dimensions for projection.
+pub const MAX_CANVAS_SIDE: u32 = 16_384;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,6 +35,25 @@ pub enum View {
 pub struct Crop {
     pub center_mm: [f64; 3],
     pub width_mm: f64,
+}
+
+/// Top-left pixel of the requested PNG within a larger orthographic view.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tile {
+    pub full_width_px: u32,
+    pub full_height_px: u32,
+    pub x_px: u32,
+    pub y_px: u32,
+}
+
+// Serde also accepts a struct's fields as a positional array. Require the
+// named canvas dimensions and offsets advertised by the tool schema.
+fn tile<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Tile>, D::Error> {
+    let fields = serde_json::Map::deserialize(d)?;
+    Tile::deserialize(serde_json::Value::Object(fields))
+        .map(Some)
+        .map_err(serde::de::Error::custom)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -73,10 +97,10 @@ const fn yes() -> bool {
     true
 }
 const fn width() -> u32 {
-    800
+    DEFAULT_WIDTH_PX
 }
 const fn height() -> u32 {
-    600
+    DEFAULT_HEIGHT_PX
 }
 const fn iso() -> View {
     View::Standard(Standard::Isometric)
@@ -93,8 +117,39 @@ pub struct Render {
     #[serde(default = "iso")]
     pub view: View,
     pub crop: Option<Crop>,
+    #[serde(default, deserialize_with = "tile")]
+    pub tile: Option<Tile>,
     pub section: Option<Cut>,
     pub focus: Option<Focus>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderSheet {
+    pub document: Uuid,
+    pub sheet: Uuid,
+    #[serde(default = "width")]
+    pub width_px: u32,
+    #[serde(default = "height")]
+    pub height_px: u32,
+}
+
+impl RenderSheet {
+    pub(super) const fn valid(&self) -> bool {
+        !self.document.is_nil()
+            && !self.sheet.is_nil()
+            && valid_dimensions(self.width_px, self.height_px)
+    }
+}
+
+/// Check both side lengths and the total pixel limit before rendering a PNG.
+#[must_use]
+pub const fn valid_dimensions(width_px: u32, height_px: u32) -> bool {
+    width_px >= MIN_SIDE
+        && width_px <= MAX_SIDE
+        && height_px >= MIN_SIDE
+        && height_px <= MAX_SIDE
+        && width_px * height_px <= MAX_PIXELS
 }
 
 fn bounded(v: [f64; 3]) -> bool {
@@ -107,13 +162,18 @@ fn squared([x, y, z]: [f64; 3]) -> f64 {
 
 impl Render {
     pub(super) fn valid(&self) -> bool {
-        if self.document.is_nil()
-            || ![self.width_px, self.height_px]
-                .iter()
-                .all(|n| (64..=MAX_SIDE).contains(n))
-            || self.width_px * self.height_px > MAX_PIXELS
-        {
+        if self.document.is_nil() || !valid_dimensions(self.width_px, self.height_px) {
             return false;
+        }
+        if let Some(tile) = self.tile {
+            for (origin, side, full) in [
+                (tile.x_px, self.width_px, tile.full_width_px),
+                (tile.y_px, self.height_px, tile.full_height_px),
+            ] {
+                if !(side..=MAX_CANVAS_SIDE).contains(&full) || origin > full - side {
+                    return false;
+                }
+            }
         }
         if let View::Camera { eye, up } = self.view {
             let ([ex, ey, ez], [ux, uy, uz]) = (eye, up);

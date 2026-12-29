@@ -152,6 +152,7 @@ pub enum Tool {
         offset: usize,
     },
     Render(Box<render::Render>),
+    RenderSheet(render::RenderSheet),
     Geometry {
         document: Uuid,
         snapshot: Option<Uuid>,
@@ -294,6 +295,7 @@ impl Tool {
             | Self::History { .. }
             | Self::Inspect { .. }
             | Self::Render(_)
+            | Self::RenderSheet(_)
             | Self::PreviewParameter { .. }
             | Self::PreviewExtrude { .. }
             | Self::Geometry { .. }
@@ -327,6 +329,7 @@ impl Tool {
                 offset,
             } => valid_page(*document, *snapshot, *offset),
             Self::Render(request) => request.valid(),
+            Self::RenderSheet(request) => request.valid(),
             Self::Snapshot {
                 document,
                 snapshot,

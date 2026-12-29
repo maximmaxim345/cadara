@@ -21,7 +21,17 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 fn render(f: &Fixture, document: DocumentId, options: Value) -> Result<(Value, RgbaImage), Error> {
-    let mut args = json!({"grant":Uuid::new_v4(),"document":document,"width_px":200,"height_px":200,"view":"top"});
+    render_size(f, document, options, 200, 200)
+}
+
+fn render_size(
+    f: &Fixture,
+    document: DocumentId,
+    options: Value,
+    width: u32,
+    height: u32,
+) -> Result<(Value, RgbaImage), Error> {
+    let mut args = json!({"grant":Uuid::new_v4(),"document":document,"width_px":width,"height_px":height,"view":"top"});
     args.as_object_mut()
         .unwrap()
         .extend(options.as_object().unwrap().clone());
@@ -42,8 +52,90 @@ fn render(f: &Fixture, document: DocumentId, options: Value) -> Result<(Value, R
     let image = image::load_from_memory(&png).unwrap().to_rgba8();
     assert_eq!(result["width_px"], image.width());
     assert_eq!(result["height_px"], image.height());
-    assert_eq!(image.dimensions(), (200, 200));
+    assert_eq!(image.dimensions(), (width, height));
     Ok((result, image))
+}
+
+#[test]
+fn adjacent_tiles_match_every_pixel_of_a_single_render() {
+    let mut f = Fixture::new();
+    let (doc, _) = f.part(11.0);
+    for options in [
+        json!({"view":"isometric","focus":{"body_step":Uuid::from_u128(2),"mode":"fit"}}),
+        json!({"view":{"eye":[2,-3,1],"up":[0,0,1]},"crop":{"center_mm":[11.5,0.5,0.5],"width_mm":1.75}}),
+        json!({"section":{"normal":[0,0,1],"offset_mm":0.5}}),
+    ] {
+        let (meta, full) = render_size(&f, doc, options.clone(), 211, 187).unwrap();
+        assert!(meta.get("tile").is_none());
+        // Odd boundaries split supersampled edges and cross the hatch pattern.
+        for (x, width) in [(0, 79), (79, 132)] {
+            for (y, height) in [(0, 103), (103, 84)] {
+                let mut request = options.clone();
+                let tile = json!({"full_width_px":211,"full_height_px":187,"x_px":x,"y_px":y});
+                request["tile"] = tile.clone();
+                let (details, piece) = render_size(&f, doc, request, width, height).unwrap();
+                assert_eq!(details["tile"], tile);
+                for key in ["mm_per_px", "right", "up", "eye"] {
+                    assert_eq!(details[key], meta[key]);
+                }
+                let expected = image::imageops::crop_imm(&full, x, y, width, height);
+                assert!(piece == expected.to_image(), "{options}, {tile}");
+            }
+        }
+    }
+}
+
+#[test]
+fn large_canvas_uses_the_world_crop_and_keeps_empty_tiles_transparent() {
+    let mut f = Fixture::new();
+    let (doc, _) = f.part(0.0);
+    let tile = |x, y| {
+        render_size(
+            &f,
+            doc,
+            json!({"crop":{"center_mm":[0.5,0.5,0],"width_mm":16},
+                "tile":{"full_width_px":16384,"full_height_px":8192,"x_px":x,"y_px":y}}),
+            64,
+            64,
+        )
+        .unwrap()
+    };
+    let (meta, center) = tile(8192, 4096);
+    assert_eq!(meta["mm_per_px"], 1.0 / 1024.0);
+    assert_eq!(meta["center_mm"], json!([0.53125, 0.46875, 0.0]));
+    assert!(center.pixels().all(|p| p[3] == 255));
+    let (_, corner) = tile(16384 - 64, 8192 - 64);
+    assert!(corner.pixels().all(|p| p[3] == 0));
+}
+
+#[test]
+fn each_projected_triangle_charges_only_its_clipped_tile_rectangle() {
+    let frame = workspace_kit::ui::thumbnail::Frame {
+        width: 16384,
+        height: 16384,
+        center: [0.0; 2],
+        pixels_per_unit: 8192.0,
+        cut: None,
+    };
+    let corners = [
+        [-1.0, -1.0, 0.0],
+        [1.0, -1.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [-1.0, 1.0, 0.0],
+    ];
+    let tile = |budget| {
+        frame.render_tile(
+            [8192..8256, 8192..8256],
+            &corners,
+            &[0, 1, 2, 0, 2, 3],
+            |_| [255.0; 3],
+            budget,
+        )
+    };
+    // Both triangle bounds cover every pixel, at four samples per pixel.
+    let cost = 2 * 64 * 64 * 4;
+    assert!(tile(cost - 1).is_none());
+    assert_eq!(tile(cost).unwrap().len(), 64 * 64 * 4);
 }
 
 #[test]

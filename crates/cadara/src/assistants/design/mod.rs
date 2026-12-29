@@ -15,6 +15,7 @@ pub mod extrusion;
 mod inspect;
 pub mod inspection;
 mod render;
+pub mod sheet_image;
 
 use assembly_module::AssemblyModule;
 use desktop_mcp::policy::{text, Error, Tool, PAGE_SIZE};
@@ -187,6 +188,7 @@ fn dispatch(
         Tool::History { offset } => {
             history(project, &reg, *offset, &std::collections::BTreeSet::new())
         }
+        Tool::RenderSheet(request) => sheet_image::render(&view, cache, request),
         Tool::Render(_) | Tool::Inspect { .. } => inspect::read(cache, &view, tool),
         Tool::StartThread { document: id, .. } | Tool::Reply { document: id, .. } => {
             comments::write(project, &reg, &document(&view, *id)?, tool)

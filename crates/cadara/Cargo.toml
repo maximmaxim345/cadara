@@ -74,6 +74,7 @@ accesskit_unix.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 desktop-mcp.workspace = true
 design-tools.workspace = true
+tiny-skia.workspace = true
 sketch-solver.workspace = true
 data-encoding.workspace = true
 drawing-module.workspace = true
