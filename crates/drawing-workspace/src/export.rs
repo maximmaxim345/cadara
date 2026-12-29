@@ -97,12 +97,15 @@ enum ExportError {
     Save(#[from] SaveError),
 }
 
+/// Projected lines shared by the sheet preview and file builder.
+pub type SheetLines = Arc<Vec<ViewLine>>;
+
 /// What is written onto the sheet beside its views.
 #[derive(Default)]
-struct Written {
+pub struct Written {
     /// By view, from its middle.
-    marks: Vec<(Uuid, Mark)>,
-    notes: Vec<page::Text>,
+    pub marks: Vec<(Uuid, Mark)>,
+    pub notes: Vec<page::Text>,
 }
 
 /// What a file is made of.
@@ -490,10 +493,10 @@ impl DrawingWorkspace {
 
 /// `sheet` of `drawing` with the lines of its `views`, whose size `size_of` gives, and what is
 /// `written` beside them.
-fn page_of(
+pub fn page_of(
     drawing: &Drawing,
     sheet: &Sheet,
-    views: &[(&View, Arc<Vec<ViewLine>>)],
+    views: &[(&View, SheetLines)],
     written: Written,
     document: &str,
     size_of: impl Fn(&View) -> [f64; 2],

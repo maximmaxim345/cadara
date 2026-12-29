@@ -37,7 +37,7 @@ mod words;
 pub use boundary::{DialogMessage, Message};
 pub use dialog::List;
 pub use dimension_dialog::DimensionMessage;
-pub use export::ExportMessage;
+pub use export::{page_of, ExportMessage, SheetLines, Written};
 pub use note_dialog::free_place as note_place;
 pub use sheet_dialog::{Choice as SheetChoice, SheetMessage};
 pub use sizes::measure as model_size;

@@ -9,6 +9,7 @@ pub mod sketch_edit;
 
 mod comments;
 pub mod edit;
+pub mod export;
 pub mod extrusion;
 mod inspect;
 pub mod inspection;
@@ -18,7 +19,7 @@ use assembly_module::AssemblyModule;
 use desktop_mcp::policy::{text, Error, Tool, PAGE_SIZE};
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
-use modeling_module::ModelingModule;
+use modeling_module::{expression::LengthUnit, ModelingModule};
 use project::{
     DocumentId, DocumentView, EntryKind, ModuleId, ModuleRegistry, Project, ProjectView,
 };
@@ -117,7 +118,12 @@ fn inspect_sketch(
     sketch_edit::inspect(part.persistent, &model, sketch, offset)
 }
 
-pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer {
+pub fn execute(
+    project: &mut Project,
+    tool: &Tool,
+    cache: &ModelCache,
+    length: LengthUnit,
+) -> Answer {
     // A preview exercises exactly the write path, with no edit in the returned replica.
     let mut trial;
     let preview = matches!(
@@ -130,10 +136,16 @@ pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer
     } else {
         project
     };
-    dispatch(project, tool, cache, preview)
+    dispatch(project, tool, cache, preview, length)
 }
 
-fn dispatch(project: &mut Project, tool: &Tool, cache: &ModelCache, preview: bool) -> Answer {
+fn dispatch(
+    project: &mut Project,
+    tool: &Tool,
+    cache: &ModelCache,
+    preview: bool,
+    length: LengthUnit,
+) -> Answer {
     let reg = modules::registry();
     let view = Arc::new(project.create_view(&reg).map_err(|_| Error::Failed)?);
     match tool {
@@ -159,7 +171,9 @@ fn dispatch(project: &mut Project, tool: &Tool, cache: &ModelCache, preview: boo
             section: wire::Section::Assembly,
             offset,
         } => assembly_edit::inspect(project, &reg, cache, *document, *offset),
-        Tool::DrawingItems { .. }
+        Tool::RequestExport { .. }
+        | Tool::ExportFile { .. }
+        | Tool::DrawingItems { .. }
         | Tool::Geometry { .. }
         | Tool::Snapshot { .. }
         | Tool::StageChunk { .. }
@@ -212,6 +226,9 @@ fn dispatch(project: &mut Project, tool: &Tool, cache: &ModelCache, preview: boo
             distance_mm: *distance_mm,
         }
         .apply(project, &reg, &view, cache, preview),
+        Tool::CreateDocument { name, kind } => {
+            edit::create_document(project, &reg, &view, name, *kind, length)
+        }
         Tool::CreateBox {
             name,
             width_mm,
@@ -223,6 +240,7 @@ fn dispatch(project: &mut Project, tool: &Tool, cache: &ModelCache, preview: boo
             &view,
             cache,
             name,
+            length,
             [*width_mm, *depth_mm, *height_mm],
         ),
     }

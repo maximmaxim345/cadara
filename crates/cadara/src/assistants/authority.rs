@@ -2,6 +2,8 @@
 //! nor a tab selection can identify a channel or confer access.
 #[path = "authority/changes.rs"]
 mod changes;
+#[path = "authority/export.rs"]
+mod export;
 #[path = "authority/jobs.rs"]
 mod jobs;
 #[path = "authority/revert.rs"]
@@ -15,6 +17,7 @@ use desktop_mcp::policy::Selection;
 
 use desktop_mcp::policy::{text, Call, Error, Role, Tool};
 use model_cache::{Halt, ModelCache, PartStep};
+use modeling_module::expression::LengthUnit;
 use project::{Access, BranchId, LogEntry, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -104,6 +107,7 @@ pub struct Grant {
     files: BTreeSet<project::AttachmentId>,
     available: BTreeSet<project::AttachmentId>,
     scope: scope::Scope,
+    pub export: Option<export::Export>,
     job: Option<jobs::Job>,
     reserved: BTreeSet<Uuid>,
     batches: BTreeSet<LogKey>,
@@ -146,6 +150,9 @@ pub struct Connection {
     pub label: String,
     pub client: Option<String>,
     grant: Option<Grant>,
+    // Captured at serialization. An approval or another writer can invalidate
+    // this before the next poll even if that poll observes no new changes.
+    reply: Option<(Uuid, usize)>,
 }
 
 #[derive(Default)]
@@ -174,6 +181,7 @@ impl Authority {
             label,
             client: None,
             grant: None,
+            reply: None,
         });
     }
 
@@ -215,7 +223,44 @@ impl Authority {
         self.connection(channel)?.grant.as_ref()
     }
 
-    pub fn generation(&self, channel: Uuid) -> Option<(Uuid, usize)> {
+    pub fn respond(
+        &mut self,
+        listener: &mut desktop_mcp::transport::Listener,
+        channel: Uuid,
+        reply: Value,
+    ) {
+        let generation = self.generation(channel);
+        if let Some(connection) = self.connection_mut(channel) {
+            connection.reply = generation;
+            listener.respond(channel, reply);
+        }
+    }
+
+    /// The listener can flush more bytes on every poll. Compare with the
+    /// generation saved when the reply began, even if a different check
+    /// already observed the intervening edit.
+    pub fn guard_replies(
+        &mut self,
+        listener: &mut desktop_mcp::transport::Listener,
+        mut check: impl FnMut(&mut Self, Uuid) -> Result<(), Error>,
+    ) {
+        for channel in listener.channels() {
+            let id = channel.id;
+            if !listener.sending(id) {
+                continue;
+            }
+            if (self.get(id).is_some() && check(self, id).is_err())
+                || self
+                    .connection(id)
+                    .is_none_or(|c| c.reply != self.generation(id))
+            {
+                listener.stop(id);
+                self.stop(id);
+            }
+        }
+    }
+
+    fn generation(&self, channel: Uuid) -> Option<(Uuid, usize)> {
         self.get(channel).map(|g| (g.id, g.version))
     }
 
@@ -303,6 +348,7 @@ impl Authority {
             files,
             scope: scope::Scope::default(),
             job: None,
+            export: None,
             reserved: BTreeSet::new(),
             batches: BTreeSet::new(),
             id: Uuid::new_v4(),
@@ -408,6 +454,9 @@ impl Authority {
                 return Err(Error::Stale);
             }
         }
+        if let Some(value) = grant.export_request(call.tool(), host, reg)? {
+            return Ok(Dispatch::Retry(value));
+        }
         if let Some(value) = grant.control(&call)? {
             return Ok(Dispatch::Retry(value));
         }
@@ -466,6 +515,7 @@ impl Authority {
         project.set_access(Access::OwnBranch(branch));
         Ok(Dispatch::Run(Box::new(Work {
             _slot: Arc::clone(&self.slots),
+            export: grant.start_export(&tool)?,
             batches: matches!(tool, Tool::History { .. }).then(|| grant.batches.clone()),
             channel,
             call,
@@ -498,6 +548,9 @@ impl Authority {
             .ok_or(Error::Denied)?;
         if grant.version != done.version || grant.halts != done.halts {
             return Err(Error::Stale);
+        }
+        if let Tool::ExportFile { handle } = done.call.tool() {
+            return grant.deliver_export(*handle, done.file.ok_or(Error::Failed)?, live);
         }
         let job = done.job();
         if job.is_some_and(|id| !grant.running(id)) {
@@ -613,6 +666,7 @@ pub enum Dispatch {
 
 pub struct Work {
     _slot: Arc<()>,
+    export: Option<export::Stage>,
     batches: Option<BTreeSet<LogKey>>,
     tool: Tool,
     geometry: Option<scope::Geometry>,
@@ -625,6 +679,7 @@ pub struct Work {
 }
 
 pub struct Completion {
+    file: Option<Result<Arc<export::Staged>, Error>>,
     token: Option<Uuid>,
     picks: Vec<(Selection, scope::Evidence)>,
     channel: Uuid,
@@ -655,16 +710,40 @@ impl Work {
     /// if the listener has stopped and no longer expects a completion.
     pub fn spawn(
         self,
+        cache: Arc<ModelCache>,
+        new_document_length: LengthUnit,
+        execute: impl FnOnce(&mut Project, &Tool, &ModelCache, LengthUnit) -> Result<Value, Error>
+            + Send
+            + 'static,
+    ) -> Result<Receiver<Completion>, Error> {
+        self.spawn_with_sync(
+            cache,
+            new_document_length,
+            execute,
+            cap_std::fs::File::sync_all,
+        )
+    }
+
+    pub fn spawn_with_sync(
+        self,
         mut cache: Arc<ModelCache>,
-        execute: impl FnOnce(&mut Project, &Tool, &ModelCache) -> Result<Value, Error> + Send + 'static,
+        new_document_length: LengthUnit,
+        execute: impl FnOnce(&mut Project, &Tool, &ModelCache, LengthUnit) -> Result<Value, Error>
+            + Send
+            + 'static,
+        sync: impl FnOnce(&cap_std::fs::File) -> std::io::Result<()> + Send + 'static,
     ) -> Result<Receiver<Completion>, Error> {
         Arc::get_mut(&mut cache)
             .ok_or(Error::Failed)?
             .inherit_halts(&self.halts);
         let (send, receive) = channel();
         workspace_kit::background::spawn_kernel_work(move || {
-            let _ = send
-                .send(self.run_with_cache(&cache, |project, tool| execute(project, tool, &cache)));
+            let _ = send.send(self.run_with_cache(
+                &cache,
+                new_document_length,
+                sync,
+                |project, tool| execute(project, tool, &cache, new_document_length),
+            ));
         });
         Ok(receive)
     }
@@ -672,6 +751,8 @@ impl Work {
     fn run_with_cache(
         mut self,
         cache: &ModelCache,
+        new_document_length: LengthUnit,
+        sync: impl FnOnce(&cap_std::fs::File) -> std::io::Result<()>,
         execute: impl FnOnce(&mut Project, &Tool) -> Result<Value, Error>,
     ) -> Completion {
         let tool = &self.tool;
@@ -683,7 +764,11 @@ impl Work {
         let before = (typed.is_none() && (tool.writes() || matches!(tool, Tool::Batch { .. })))
             .then(|| project.create_view(&modules::registry()));
         let mut picks = Vec::new();
-        let value = if let Some((operations, preview)) = typed {
+        let mut file = None;
+        let value = if let Some(stage) = self.export {
+            file = Some(stage.run(project, cache, sync));
+            Ok(Value::Null)
+        } else if let Some((operations, preview)) = typed {
             typed::apply(project, cache, operations, preview)
         } else if let (Tool::History { offset }, Some(keys)) = (tool, self.batches) {
             super::design::history(project, &modules::registry(), *offset, &keys)
@@ -707,9 +792,10 @@ impl Work {
                 let delta = project.log().get(start..).ok_or(Error::Failed)?;
                 changes::validate(
                     delta,
-                    author,
-                    branch,
+                    (author, branch),
                     tool,
+                    new_document_length,
+                    &value,
                     &view.map_err(|_| Error::Failed)?,
                     project,
                 )?;
@@ -726,6 +812,7 @@ impl Work {
             Ok((value, entries))
         });
         Completion {
+            file,
             token: self.token,
             picks,
             channel: self.channel,

@@ -76,7 +76,8 @@ fn lookup(query: Query, catalog: &[Tool]) -> Option<Value> {
             "page_size":PAGE_SIZE,
             "access":{
                 "static":[], "connection":[],
-                "read":["view","own","main"], "write":["own","main"]
+                "read":["view","own","main"], "write":["own","main"],
+                "export":["view","own","main"]
             },
             "next":untranslated("Use guide with a group name. Only supported or partial actions have tools. Check status for the current grant. A preview is optional.")
         }),

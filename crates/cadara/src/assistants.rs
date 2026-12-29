@@ -10,7 +10,10 @@ mod host;
 
 use crate::{session_boxes, settings::SettingsMessage, App, Message};
 use authority::{Authority, Connection, Target};
-use desktop_mcp::{policy::Role, transport::Listener};
+use desktop_mcp::{
+    policy::{ExportFormat, Role},
+    transport::Listener,
+};
 use icara::theme::{DIMMED_INK, TEXT_ROW, TEXT_SMALL};
 use iced::widget::{column, row, text};
 use iced::Element;
@@ -44,6 +47,10 @@ pub enum Action {
     Allow(Uuid, Role),
     Confirm(Uuid),
     Stop(Uuid),
+    Export(Uuid, Uuid),
+    CancelExport(Uuid, Uuid),
+    #[cfg(debug_driver)]
+    ExportTo(Uuid, Uuid, std::path::PathBuf),
     Tick,
 }
 
@@ -109,6 +116,28 @@ impl App {
                     self.poll_assistants(&mut state.auth, listener);
                 }
             }
+            Action::CancelExport(id, handle) => state.auth.dismiss_export(id, handle),
+            Action::Export(id, handle) if state.shown => {
+                if let Some(export) = state
+                    .auth
+                    .get(id)
+                    .and_then(|g| g.export.as_ref())
+                    .filter(|e| e.handle == handle && e.destination().is_none())
+                {
+                    let ext = export.extension();
+                    let chosen = rfd::FileDialog::new()
+                        .add_filter(ext.to_ascii_uppercase(), &[ext])
+                        .set_file_name(format!("export.{ext}"))
+                        .save_file();
+                    if let Some(path) = chosen {
+                        self.allow_export(&mut state, id, handle, &path);
+                    }
+                }
+            }
+            #[cfg(debug_driver)]
+            Action::ExportTo(id, handle, path) if state.shown => {
+                self.allow_export(&mut state, id, handle, &path);
+            }
             Action::Stop(id) => {
                 if let Some(listener) = &mut state.listener {
                     listener.stop(id);
@@ -152,6 +181,18 @@ impl App {
             _ => {}
         }
         self.assistants = state;
+    }
+
+    fn allow_export(&self, state: &mut Assistants, id: Uuid, handle: Uuid, path: &std::path::Path) {
+        if !state
+            .listener
+            .as_ref()
+            .is_some_and(|listener| listener.is_live(id))
+            || self.check_assistant(&mut state.auth, id).is_err()
+            || state.auth.approve_export(id, handle, path).is_err()
+        {
+            state.error = Some(words::assistants_export_failed());
+        }
     }
 
     pub(crate) fn prune_connections(&mut self) {
@@ -247,6 +288,9 @@ impl App {
                 ))
                 .size(TEXT_ROW),
             );
+            if let Some(card) = export_card(grant, id) {
+                body = body.push(card);
+            }
             if grant.role == Role::Own {
                 body = body.push(hint(if grant.target.has_documents {
                     words::assistants_review()
@@ -311,6 +355,35 @@ impl App {
     }
 }
 
+fn export_card(grant: &authority::Grant, id: Uuid) -> Option<Element<'static, Message>> {
+    let export = grant.export.as_ref()?;
+
+    let question = match export.format {
+        ExportFormat::Step => words::assistants_step(&export.name),
+        ExportFormat::Pdf => words::assistants_pdf(&export.name),
+    };
+    let mut body = column![text(question).size(TEXT_ROW)].spacing(8);
+    let mut actions = row![].spacing(6);
+    if let Some(path) = export.destination() {
+        body = body.push(hint(words::assistants_approved_file(path.display())));
+    } else {
+        body = body.push(hint(words::assistants_export_once()));
+        actions = actions.push(button(
+            words::assistants_destination(),
+            Action::Export(id, export.handle),
+        ));
+    }
+    body = body.push(
+        actions
+            .push(button(
+                words::assistants_cancel_export(),
+                Action::CancelExport(id, export.handle),
+            ))
+            .wrap(),
+    );
+    Some(body.into())
+}
+
 fn hint(words: impl Into<String>) -> iced::widget::Text<'static> {
     text(words.into()).size(TEXT_SMALL).color(DIMMED_INK)
 }
@@ -322,7 +395,7 @@ fn button(label: impl Into<String>, action: Action) -> Element<'static, Message>
 #[cfg(debug_driver)]
 impl App {
     pub(crate) fn debug_assistant(&self, arg: &str) -> Option<Message> {
-        let mut args = arg.split('=');
+        let mut args = arg.splitn(3, '=');
         let action = args.next()?;
         let label = args.next().unwrap_or_default().replace('_', " ");
         let channel = || {
@@ -347,6 +420,11 @@ impl App {
             "main" => Action::Allow(channel()?, Role::Main),
             "confirm" => Action::Confirm(channel()?),
             "stop" => Action::Stop(channel()?),
+            "export" => {
+                let id = channel()?;
+                let handle = self.assistants.auth.get(id)?.export.as_ref()?.handle;
+                Action::ExportTo(id, handle, args.next()?.into())
+            }
             _ => return None,
         }))
     }

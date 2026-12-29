@@ -1,7 +1,7 @@
 """Run from the root with freshly built native debug binaries and Python 3.11+ with MCP 1.26.0.
 
-The driver only sets up disposable models and approves connections. Every
-inspection, edit and assertion below uses the example stdio client configuration.
+The driver sets up disposable models and approves connections and exports.
+The client inspects and edits the design through the example stdio configuration.
 """
 
 import asyncio
@@ -711,6 +711,141 @@ async def curve_workflow(call, doc):
     print("curve_workflow passed. Checked trim, extend, construction and sketch relations.")
 
 
+async def enclosure_workflow(call):
+    """Build the case below the hinge plane, with the lid above it."""
+    async def write(tool, **fields):
+        revision = (await call("documents"))["revision"]
+        return (await call(tool, revision=revision, **fields))["result"]
+
+    def op(group, doc, action, alias=None, **fields):
+        item = {"op": group + "_edit", "document": doc, "edit": dict(action=action, **fields)}
+        if alias:
+            item["as"] = alias
+        return item
+
+    size = dict(width_mm=80, depth_mm=50)
+    case = (await write("create_box", name="Case", **size, height_mm=20))["document"]
+    lid = (await write("create_document", kind="part", name="Lid"))["document"]
+    steps = await call("inspect", document=case, section="steps")
+    footprint = steps["result"]["items"][0]["step"]
+
+    def rectangle(doc, alias, inset, height):
+        profile = {"ref": alias}
+        sketch = [op("sketch", doc, "create", alias, name=alias, plane="xy", offset_mm=height)]
+        corners = [(inset, inset), (80 - inset, inset), (80 - inset, 50 - inset), (inset, 50 - inset)]
+        for corner, xy in zip("abcd", corners, strict=True):
+            sketch.append(op("sketch", doc, "point", corner, sketch=profile, xy_mm=list(xy), fixed=True))
+        for start, end in zip("abcd", "bcda", strict=True):
+            sketch.append(op("sketch", doc, "line", sketch=profile,
+                             start={"ref": start}, end={"ref": end}))
+        return sketch
+
+    await write("batch", operations=[
+        op("sketch", case, "offset", sketch=footprint, offset_mm=-20),
+        *rectangle(case, "Pocket", 2, -18),
+        op("part", case, "extrude", sketch={"ref": "Pocket"}, name="Hollow",
+           mode="subtract", depth_mm=20),
+    ])
+    await write("batch", operations=[
+        *rectangle(lid, "Outline", 0, 0),
+        op("part", lid, "extrude", sketch={"ref": "Outline"}, name="Cover",
+           mode="new_body", depth_mm=2),
+    ])
+    shape = await call("inspect", document=case, section="geometry")
+    solid, = shape["result"]["items"]
+    assert solid["bodies"] == 1 and math.isclose(solid["volume_mm3"], 80 * 50 * 20 - 76 * 46 * 18)
+    faces = await call("geometry", document=case, query="faces")
+
+    def floor(area):
+        face, = [f for f in faces["result"]["items"] if math.isclose(f["area_mm2"], area)]
+        return face["selection"]
+
+    thickness = await call("geometry", document=case, snapshot=faces["snapshot"],
+                           query="measure", first=floor(80 * 50), second=floor(76 * 46))
+    assert any(math.isclose(q.get("distance_mm", 0), 2)
+               for q in thickness["result"]["quantities"])
+    await call("render", document=case, view="front",
+               section=dict(normal=[0, -1, 0], offset_mm=-25))
+    assembly = (await write("create_document", kind="assembly", name="Enclosure"))["document"]
+    drawing = (await write("create_document", kind="drawing", name="Case drawing"))["document"]
+    position = dict(translation_mm=[0, 0, 0], rotation_deg=[0, 0, 0])
+    joint = dict(joint={"ref": "hinge"}, field="angle_deg")
+    result = await write("batch", operations=[
+        op("assembly", assembly, "insert", "base", source_document=case, **position),
+        op("assembly", assembly, "insert", "cover", source_document=lid, **position),
+        op("assembly", assembly, "create_joint", "hinge", first={"ref": "cover"},
+           second={"ref": "base"}, kind="revolute", axis="x", flip=True),
+        op("assembly", assembly, "set_limit", **joint, bound="min", value=0),
+        op("assembly", assembly, "set_limit", **joint, bound="max", value=90),
+        op("drawing", drawing, "start_sheet", source_document=assembly, direction="front"),
+    ])
+    ids = {key: obj["id"] for key, obj in result["aliases"].items()}
+    motion = dict(joint=ids["hinge"], field="angle_deg", values=[0, 45, 90],
+                  check_pair=[ids["base"], ids["cover"]])
+    poses = await call("sample_motion", document=assembly, motion=motion)
+    for angle, pose in zip(motion["values"], poses["result"]["samples"], strict=True):
+        assert math.isclose(pose["motion"]["reached"], angle, abs_tol=1e-6)
+        assert pose["comparison"]["status"] == "contact", pose
+    for angle in [60, 0]:
+        await write("batch", operations=[
+            op("assembly", assembly, "drive_joint", joint=ids["hinge"], field="angle_deg", value=angle)
+        ])
+        await call("render", document=assembly, view="isometric",
+                   focus=dict(mode="highlight", path=[ids["cover"]]))
+    page = await call("inspect", document=drawing, section="drawing")
+    sheet, = [r["sheet"] for r in page["result"]["items"] if r["type"] == "sheet"]
+    front, = [r for r in page["result"]["items"] if r["type"] == "view"]
+    assert front["source_document"] == assembly and front["status"] == "projected"
+    await write("batch", operations=[
+        op("drawing", drawing, "set_title", sheet=sheet, field="number", text="ENC-01"),
+        op("drawing", drawing, "add_side", sheet=sheet, parent=front["view"], side="right",
+           gap_mm=15),
+    ])
+    revised = await call("inspect", document=drawing, section="drawing")
+    views = [r for r in revised["result"]["items"] if r["type"] == "view"]
+    assert len(views) == 2 and all(r["status"] == "projected" for r in views)
+    page = await call("drawing_items", document=drawing)
+    edges = list(page["result"]["items"])
+    while (offset := page["result"]["next_offset"]) is not None:
+        page = await call("drawing_items", document=drawing, snapshot=page["snapshot"], offset=offset)
+        edges.extend(page["result"]["items"])
+
+    def width(view):
+        low, high = view["bounds_mm"]
+        bottom, = [e for e in edges if e["view"] == view["view"]
+                   and "aligned" in e["single_kinds"]
+                   and math.dist(e["bounds_mm"][0], low) < .001
+                   and math.dist(e["bounds_mm"][1], [high[0], low[1]]) < .001]
+        return op("drawing", drawing, "add_dimension", sheet=sheet, view=view["view"],
+                  picks=[bottom["selection"]], kind="aligned",
+                  at_mm=[(low[0] + high[0]) / 2, low[1] - 12])
+
+    await call("batch", revision=page["revision"], operations=[width(view) for view in views])
+    annotated = await call("inspect", document=drawing, section="drawing")
+    dims = [r for r in annotated["result"]["items"] if r["type"] == "dimension"]
+    assert all(r["trust"] == "sure" for r in dims)
+    assert sorted(round(r["value_mm"], 6) for r in dims) == [50, 80]
+    print("enclosure_workflow passed. Measured a 2 mm base, checked three lid poses and dimensioned two views.")
+    return assembly, drawing
+
+
+async def export_workflow(call, command, label, tmp, assembly, drawing):
+    for document, fmt, signature in [(assembly, "step", b"ISO-10303-21"), (drawing, "pdf", b"%PDF-")]:
+        revision = (await call("documents"))["revision"]
+        request = await call("request_export", document=document, revision=revision, format=fmt)
+        handle = request["result"]["handle"]
+        path = tmp / f"enclosure.{fmt}"
+        assert (await call("export_file", handle=handle))["result"]["state"] == "pending"
+        assert not path.exists()
+        await command(f"msg assistants:export={label}={path}")
+        receipt = (await call("export_file", handle=handle))["result"]
+        assert receipt["state"] == "exported" and receipt["document"] == document
+        assert receipt["format"] == fmt and receipt["bytes"] == path.stat().st_size
+        assert path.read_bytes().startswith(signature)
+        await call("export_file", handle=handle, expect_error=True)
+    print("export_workflow passed. Checked STEP and PDF, approval and one-use handles.")
+
+
 async def exercise(tmp, app):
     async def command(lines):
         assert app.poll() is None
@@ -753,7 +888,7 @@ async def exercise(tmp, app):
         async def call(tool, /, *, expect_error=False, **args):
             if tool not in ("status", "capabilities"):
                 args["grant"] = grant
-            if "revision" in args and "request_id" not in args:
+            if tool != "request_export" and "revision" in args and "request_id" not in args:
                 args["request_id"] = str(uuid.uuid4())
             schemas[tool].validate(args)
             for op in args.get("operations", []):
@@ -837,6 +972,8 @@ async def exercise(tmp, app):
         await run_case(sketch_workflow, box)
         await run_case(profile_workflow, box)
         await run_case(curve_workflow, box)
+        case, sheet = await run_case(enclosure_workflow)
+        await run_case(export_workflow, command, label, tmp, case, sheet)
         assert {a["test"] for a in actions} == exercised
         # These require an automatic constraint, legacy joint or repaired dimension.
         # Their successful paths use purpose-built Rust fixtures.

@@ -65,3 +65,20 @@ assistants-first-document = To review an assistant branch, create a document on 
 assistants-revert = Revert
 # Error when a batch can no longer be reversed safely in History.
 assistants-conflict = Could not revert this batch. Check for later edits, changed references or a rebuild failure. Nothing was changed.
+# Question under the assistant’s project and branch.
+# $name: the name of the Part or Assembly, for example Enclosure.
+assistants-step = Export “{ $name }” as STEP? This includes the complete model.
+# Question under the assistant’s project and branch.
+# $name: the name of the Drawing, for example Lid details.
+assistants-pdf = Export “{ $name }” as PDF? This includes all sheets.
+# Hint about one-time approval before choosing a file.
+assistants-export-once = Choosing a new file allows this export once within five minutes of the request. Existing files are never replaced. The assistant gets no path or file contents.
+# Button that opens the native Save dialog to approve one export.
+assistants-destination = Choose file and allow once
+# Button for refusing a pending export or revoking an approved one.
+assistants-cancel-export = Cancel export
+# State after a file was chosen.
+# $path: the destination shown only in this window, for example /Designs/Lid.pdf.
+assistants-approved-file = Allowed once to “{ $path }”
+# Error after the file picker closes without a valid new destination.
+assistants-export-failed = Check that this request is still current and choose a new file with the requested extension.

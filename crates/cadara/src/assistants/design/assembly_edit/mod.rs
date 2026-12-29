@@ -50,7 +50,7 @@ fn primary(view: &ProjectView, document: Uuid) -> Result<DataId, Error> {
         .ok_or(Error::Stale)
 }
 
-fn build(
+pub(super) fn build(
     cache: &ModelCache,
     view: &Arc<ProjectView>,
     data: DataId,
@@ -59,6 +59,26 @@ fn build(
         .shown(view, data)
         .and_then(|s| s.output::<BuiltAssembly>())
         .ok_or(Error::Failed)
+}
+
+/// A flexible placement can have different failures from its source document.
+pub(super) fn each_subassembly(
+    cache: &ModelCache,
+    view: &Arc<ProjectView>,
+    built: &BuiltAssembly,
+    mut visit: impl FnMut(Uuid, &BuiltAssembly) -> Result<(), Error>,
+) -> Result<(), Error> {
+    for part in built.model.occurrences.iter().filter(|o| o.copy.is_none()) {
+        if view.open_data_by_id::<AssemblyModule>(part.data).is_none() {
+            continue;
+        }
+        let inner = match built.inside(part.id) {
+            Some(placed) => Arc::clone(placed),
+            None => build(cache, view, part.data)?,
+        };
+        visit(part.id, &inner)?;
+    }
+    Ok(())
 }
 
 /// Prepare an edit and verify its persisted pose, using the caller's fresh ID

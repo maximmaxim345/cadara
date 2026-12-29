@@ -38,12 +38,14 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
         let schema = match field {
             "offset" => json!({"type":"integer","minimum":0,"maximum":1_000_000,"default":0,
                 "description":untranslated("Use next_offset from the previous page.")}),
+            "format" => json!({"type":"string","enum":["step","pdf"]}),
             "section" => {
                 json!({"type":"string","enum":["steps","parameters","geometry","image","issues","comments","items","assembly","drawing"]})
             }
             "text" => json!({"type":"string","minLength":1,"maxLength":1024}),
             "name" => json!({"type":"string","minLength":1,"maxLength":80,
                 "description":untranslated("Start with a letter or digit. Spaces, underscores, dots, hyphens and parentheses are allowed. End with a character other than a space or dot.")}),
+            "kind" => json!({"type":"string","enum":["part","assembly","drawing"]}),
             "unit" => json!({"type":"string","enum":["mm","deg","scalar"]}),
             "value" => json!({"type":"number","minimum":-1_000_000,"maximum":1_000_000}),
             "width_mm" | "depth_mm" | "height_mm" | "distance_mm" => {
@@ -82,7 +84,7 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
     )
     .with_annotations(
         ToolAnnotations::new()
-            .read_only(!write)
+            .read_only(!write && !matches!(name, "request_export" | "export_file"))
             .open_world(false)
             .destructive(matches!(name, "change_parameter" | "change_extrude")),
     )
@@ -159,10 +161,28 @@ pub fn catalog() -> Vec<Tool> {
             true,
         ),
         tool(
+            "create_document",
+            untranslated("Create an empty document at the project root without opening a tab. Choose an unused name. Read documents again before editing the returned document ID."),
+            &["name","kind"],
+            true,
+        ),
+        tool(
             "create_box",
             untranslated("Create a Part with an editable rectangular sketch and extrusion. Supply width (X), depth (Y) and height (Z) in mm."),
             &["name","width_mm","depth_mm","height_mm"],
             true,
+        ),
+        tool(
+            "request_export",
+            untranslated("Ask the designer in Assistants to choose one new file for this revision. STEP exports a Part or Assembly, PDF all sheets of a Drawing. No paths. Use the handle with export_file within five minutes."),
+            &["document","format","revision"],
+            false,
+        ),
+        tool(
+            "export_file",
+            untranslated("Deliver the approved file once. Pending means wait for approval and try the same handle. Exported returns the byte count, never the path or file contents."),
+            &["handle"],
+            false,
         ),
         render::schema(),
         super::discovery::schema(),

@@ -18,6 +18,8 @@ pub use drawing::{Contents, DrawingChoices};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use job::finish_files;
 pub use job::{running, Job, Making, Progress};
+#[cfg(not(target_arch = "wasm32"))]
+pub use job::{unfinished, Unfinished};
 #[cfg(target_arch = "wasm32")]
 pub use job::{Away, AWAY};
 pub use outline::{counted, flat_notes, Outline, OutlineCache, OutlineError, Picked};

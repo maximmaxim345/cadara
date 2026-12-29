@@ -136,6 +136,7 @@ impl Editor<'_> {
             looking,
             model,
             size,
+            ..
         } = projection;
         let flats = looking.items(&model, &items).ok_or(Error::Stale)?;
         let kinds = looking.kinds(&flats, decimals);

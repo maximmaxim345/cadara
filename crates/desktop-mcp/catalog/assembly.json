@@ -1,6 +1,7 @@
 {
   "name": "assembly",
   "steps": [
+    "To start from scratch, call create_document with kind assembly and a new name. Read documents again before editing the returned document ID.",
     "Use documents to choose an Assembly. Read inspect with section assembly through next_offset. Identify each direct placement by instance and each joint by joint. Repeated parts share a source_document.",
     "Use batch with op assembly_edit, the document and an edit object with an action. Use as on a new placement, joint or link to name its ID for a later ref in the batch. A preview is optional.",
     "Insert a whole Part or Assembly source_document with translation_mm and rotation_deg in XYZ order. The first placement is grounded. Move only a free root. Rotations apply about the origin around X, then Y, then Z, before translation.",
@@ -21,7 +22,7 @@
     {"id": "assembly.comments", "label": "Comments", "state": "partial", "tool": "inspect", "requires": "read", "inspection": "inspect.comments", "test": "assembly_drawing", "limit": "Visible text and partial pin context."},
     {"id": "assembly.pin_placement", "label": "Comment on a direct placement", "state": "supported", "tool": "start_thread", "requires": "write", "inspection": "inspect.items", "test": "assembly_drawing", "toolbar": "Comment"},
     {"id": "assembly.reply", "label": "Reply to an open discussion", "state": "supported", "tool": "reply", "requires": "write", "inspection": "inspect.comments", "test": "assembly_drawing"},
-    {"id": "assembly.create", "label": "Create an Assembly", "state": "unsupported"},
+    {"id": "assembly.create", "label": "Create an Assembly", "state": "supported", "tool": "create_document", "requires": "write", "inspection": "documents", "test": "enclosure_workflow"},
     {"id": "assembly.duplicate", "label": "Duplicate an Assembly", "state": "unsupported"},
     {"id": "assembly.rename", "label": "Rename an Assembly", "state": "unsupported"},
     {"id": "assembly.move_document", "label": "Move document", "state": "unsupported"},

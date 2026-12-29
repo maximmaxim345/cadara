@@ -32,6 +32,7 @@ fn render(f: &Fixture, document: DocumentId, options: Value) -> Result<(Value, R
         &mut project,
         call.tool(),
         &ModelCache::new(modules::kinds()),
+        Default::default(),
     );
     assert_eq!(history, project.log_len());
     let result = result?;

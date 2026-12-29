@@ -361,7 +361,10 @@ Use its `status` label in `msg assistants:select=LABEL=1` (one-based project
 in the displayed order), then `msg assistants:own=LABEL`,
 `msg assistants:view=LABEL` or `msg assistants:main=LABEL`. Main needs
 `msg assistants:confirm=LABEL` too. `msg assistants:stop=LABEL` disconnects
-one helper. For a debug build on macOS or Linux, set `CADARA_MCP_DIR` on
+one helper. With Assistants open, `msg assistants:export=LABEL=PATH`
+approves the pending export to a new absolute scratch path ending in
+`.step` or `.pdf`, skipping the native picker. The client must still call
+`export_file`. For a debug build on macOS or Linux, set `CADARA_MCP_DIR` on
 both processes to a new short path under the scratch directory to isolate
 the test from other windows. Use the normal `CADARA_PROJECTS_DIR` and
 `CADARA_BACKGROUND` precautions on the app.

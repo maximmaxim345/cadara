@@ -110,6 +110,38 @@ fn only_writes_take_a_revision_and_retry_id() {
 }
 
 #[test]
+fn create_document_requires_an_explicit_kind_and_write_authority() {
+    let args = writing(json!({"name":"Écrou 1.5 (A)","kind":"assembly"}));
+    for kind in ["part", "assembly", "drawing"] {
+        let mut valid = args.clone();
+        valid["kind"] = json!(kind);
+        let call = Call::parse("create_document", valid).unwrap();
+        assert!(call.tool().writes());
+        assert!(call.edit().is_some());
+    }
+    for field in ["grant", "revision", "request_id", "name", "kind"] {
+        let mut missing = args.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert_eq!(Call::parse("create_document", missing), Err(Error::Invalid));
+    }
+    for (field, value) in [
+        ("kind", json!("project")),
+        ("kind", json!("Assembly")),
+        ("kind", json!(0)),
+        ("kind", json!({"part":null})),
+        ("document", json!(Uuid::new_v4())),
+        ("branch", json!(Uuid::new_v4())),
+        ("path", json!("/Other")),
+        ("overwrite", json!(true)),
+        ("open", json!(true)),
+    ] {
+        let mut invalid = args.clone();
+        invalid[field] = value;
+        assert_eq!(Call::parse("create_document", invalid), Err(Error::Invalid));
+    }
+}
+
+#[test]
 fn no_paths_control_characters_or_extreme_dimensions() {
     let args = writing(
         json!({"name":"Écrou 1.5 (A)","width_mm":0.001,"depth_mm":20,"height_mm":1_000_000}),
@@ -135,6 +167,8 @@ fn no_paths_control_characters_or_extreme_dimensions() {
         let mut invalid = args.clone();
         invalid["name"] = json!(name);
         assert!(Call::parse("create_box", invalid).is_err(), "{name:?}");
+        let invalid = writing(json!({"name":name,"kind":"part"}));
+        assert!(Call::parse("create_document", invalid).is_err(), "{name:?}");
     }
     for width in [-1., 0., 1e-8, 1_000_001.] {
         let mut invalid = args.clone();

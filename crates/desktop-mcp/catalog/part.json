@@ -1,6 +1,7 @@
 {
   "name": "part",
   "steps": [
+    "To start from scratch, call create_document with kind part and a new name. Read documents again before editing the returned document ID.",
     "Read documents and inspect steps, parameters and issues. Match the requested feature by ID. Clarify multiple matches and missing references. Preserve formulas unless the request calls for replacing them.",
     "Use batch op part_edit with document and edit. Action extrude takes a sketch, name, mode add, subtract or new_body, and signed depth_mm. It uses every region. Action through_hole drills both ways from a world plane with centers_mm and diameter_mm. Revolve uses a world axis and angle_deg. Reorder a step before another step or omit before to move it to the end. Use folder.id from steps to rename or ungroup a folder.",
     "For a numeric input use action number with step, field, value and unit. Copy field and field_unit from the dimension into field and unit. Action expression sets a formula. Use mm and deg, or the field's count, percent, turns or scalar unit. Add and edit parameters by expression, rename by parameter ID, and check every linked value. Removing a parameter substitutes its evaluated value.",
@@ -51,7 +52,7 @@
     {"id": "part.create_contour_flange", "label": "Create Contour flange", "state": "unsupported", "toolbar": "Contour flange"},
     {"id": "part.create_convert_to_sheet", "label": "Create Convert to sheet", "state": "unsupported", "toolbar": "Convert to sheet"},
     {"id": "part.interference", "label": "Interference", "state": "unsupported", "toolbar": "Interference"},
-    {"id": "part.create_empty", "label": "Create an empty Part", "state": "unsupported"},
+    {"id": "part.create_empty", "label": "Create an empty Part", "state": "supported", "tool": "create_document", "requires": "write", "inspection": "documents", "test": "enclosure_workflow"},
     {"id": "part.create_extrude", "label": "Create Extrude", "state": "partial", "toolbar": "Extrude", "tool": "batch", "requires": "write", "inspection": "inspect.steps", "test": "sketch_workflow", "limit": "All regions of one sketch, blind signed depth or symmetric total depth."},
     {"id": "part.edit_extent", "label": "Edit extent", "state": "partial", "tool": "batch", "requires": "write", "inspection": "inspect.steps", "test": "sketch_workflow", "limit": "Use number or expression for blind or symmetric depth. No extent kind change."},
     {"id": "part.flip_extrude", "label": "Flip Extrude direction", "state": "unsupported"},

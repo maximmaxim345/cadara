@@ -352,6 +352,7 @@ pub(super) fn page(
 impl Grant {
     pub(super) fn invalidate(&mut self) {
         self.read = None;
+        self.export = None;
         self.reserved.clear();
         self.version = self.version.wrapping_add(1);
         self.scope = Scope::default();
@@ -391,7 +392,7 @@ impl Receipt {
             | Tool::ChangeParameter { document, .. }
             | Tool::StartThread { document, .. }
             | Tool::Reply { document, .. } => *document,
-            Tool::CreateBox { .. } => {
+            Tool::CreateDocument { .. } | Tool::CreateBox { .. } => {
                 serde_json::from_value(self.value["result"]["document"].clone())
                     .map_err(|_| Error::Denied)?
             }

@@ -11,9 +11,11 @@ impl Work {
         execute: impl FnOnce(&mut Project, &Tool) -> Result<Value, Error> + Send + 'static,
     ) -> Completion {
         let cache = Arc::new(ModelCache::new(modules::kinds()));
-        self.spawn(cache, move |project, tool, _| execute(project, tool))
-            .unwrap()
-            .recv()
-            .unwrap()
+        self.spawn(cache, Default::default(), move |project, tool, _, _| {
+            execute(project, tool)
+        })
+        .unwrap()
+        .recv()
+        .unwrap()
     }
 }

@@ -1,12 +1,15 @@
-//! Rebuild a proposed Part before the window can accept it.
+//! Create documents and rebuild proposed Part edits before the window can accept them.
 
 use super::{
     document, extrusion, inspect, problem, Answer, Error, ModelingModule, ModuleRegistry, Project,
     ProjectView,
 };
+use assembly_workspace::AssemblyWorkspace;
+use desktop_mcp::policy::DocumentKind;
+use drawing_workspace::DrawingWorkspace;
 use model_cache::ModelCache;
 use modeling_module::{
-    expression::{is_literal, Expression, Parameter, Units, Values},
+    expression::{is_literal, Expression, LengthUnit, Parameter, Units, Values},
     number::{Input, Number},
     operation::{
         extrude::{Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection},
@@ -18,11 +21,13 @@ use modeling_module::{
     },
     persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData},
 };
+use part_workspace::PartWorkspace;
 use project::{Change, ChangeBuilder, DataId};
 use serde_json::json;
 use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
+use workspace_kit::kinds::Kind;
 
 pub(super) struct Adjustment<'a> {
     pub document: Uuid,
@@ -268,23 +273,50 @@ fn solid_volume(model: &BuiltModel, batch: bool) -> Result<f64, Error> {
         .ok_or_else(bad)
 }
 
-pub(super) fn create_box(
-    project: &mut Project,
-    reg: &ModuleRegistry,
-    view: &ProjectView,
-    cache: &ModelCache,
-    name: &str,
-    size: [f64; 3],
-) -> Answer {
+fn unused_path(view: &ProjectView, name: &str) -> Result<project::Path, Error> {
     let path = format!("/{name}").try_into().map_err(|_| Error::Invalid)?;
     if view.path_taken(&path) {
         return Err(problem(untranslated(
             "A document or folder has this name. Choose another name.",
         )));
     }
+    Ok(path)
+}
+
+pub(super) fn create_document(
+    project: &mut Project,
+    reg: &ModuleRegistry,
+    view: &ProjectView,
+    name: &str,
+    kind: DocumentKind,
+    length: LengthUnit,
+) -> Answer {
+    let path = unused_path(view, name)?;
     let mut changes = ChangeBuilder::from(view);
-    let doc = view.create_document::<ModelingModule>(&mut changes, path);
-    let (id, data) = (doc.id, doc.primary);
+    let workspace = match kind {
+        DocumentKind::Part => Kind::of_workspace::<PartWorkspace>(),
+        DocumentKind::Assembly => Kind::of_workspace::<AssemblyWorkspace>(),
+        DocumentKind::Drawing => Kind::of_workspace::<DrawingWorkspace>(),
+    };
+    let (id, _) = workspace.create(view, &mut changes, path, length);
+    project
+        .apply_changes(changes, reg)
+        .map_err(|_| Error::Failed)?;
+    Ok(json!({"document":id}))
+}
+
+pub(super) fn create_box(
+    project: &mut Project,
+    reg: &ModuleRegistry,
+    view: &ProjectView,
+    cache: &ModelCache,
+    name: &str,
+    length: LengthUnit,
+    size: [f64; 3],
+) -> Answer {
+    let path = unused_path(view, name)?;
+    let mut changes = ChangeBuilder::from(view);
+    let (id, data) = Kind::of_workspace::<PartWorkspace>().create(view, &mut changes, path, length);
     for tx in box_steps(id.uuid(), size) {
         changes.push(Change::new_transaction::<ModelingModule>(data, tx));
     }

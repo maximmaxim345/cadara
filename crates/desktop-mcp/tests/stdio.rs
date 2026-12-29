@@ -212,14 +212,18 @@ fn check_action(row: &Value, tools: &[Value], index: &Value) -> Option<String> {
     let access = row["requires"].as_str().unwrap();
     assert!(index["access"][access].is_array(), "{id}");
     assert_eq!(
-        access == "write",
+        matches!(access, "write" | "export"),
         tool["annotations"]["readOnlyHint"] == false,
         "{id}"
     );
     assert_eq!(
-        matches!(access, "read" | "write"),
+        matches!(access, "read" | "write" | "export"),
         tool["inputSchema"]["properties"]["grant"].is_object(),
         "{id}"
+    );
+    assert_eq!(
+        access == "export",
+        matches!(name, "request_export" | "export_file")
     );
     let path = row["inspection"].as_str().unwrap();
     if let Some(section) = path.strip_prefix("inspect.") {

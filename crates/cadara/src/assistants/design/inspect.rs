@@ -196,6 +196,22 @@ pub(super) fn assembly_issues<'a>(
     result: &'a BuiltAssembly,
     failures: &'a Failures,
 ) -> impl Iterator<Item = (Value, Value)> + 'a {
+    let positions = failures.placements().map(|id| {
+        (
+            json!({"severity":"error","kind":"position","id":id}),
+            Value::Null,
+        )
+    });
+    let omitted = failures.omitted_placements().map(|id| {
+        (
+            json!({"severity":"error","kind":"placement","id":id}),
+            Value::Null,
+        )
+    });
+    direct_issues(result).chain(positions).chain(omitted)
+}
+
+pub(super) fn direct_issues(result: &BuiltAssembly) -> impl Iterator<Item = (Value, Value)> + '_ {
     fn errors<'a, T: serde::Serialize>(
         kind: &'static str,
         entries: &'a [(Uuid, T)],
@@ -209,18 +225,17 @@ pub(super) fn assembly_issues<'a>(
     }
 
     // Failures compares the two snaps and each nested position separately.
-    let summary = |kind, id| (json!({"severity":"error","kind":kind,"id":id}), Value::Null);
-    let joints = result
-        .joint_errors
-        .iter()
-        .map(move |(id, _)| summary("joint", *id));
-    let positions = failures.placements().map(move |id| summary("position", id));
+    let joints = result.joint_errors.iter().map(|(id, _)| {
+        (
+            json!({"severity":"error","kind":"joint","id":id}),
+            Value::Null,
+        )
+    });
     errors("placement", &result.instance_errors)
         .chain(joints)
         .chain(errors("link", &result.link_errors))
         .chain(errors("pattern", &result.pattern_errors))
         .chain(errors("input", &result.input_errors))
-        .chain(positions)
 }
 
 pub(super) fn build(

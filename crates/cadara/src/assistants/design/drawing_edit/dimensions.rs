@@ -22,6 +22,7 @@ pub(super) const fn kind(value: input::Kind) -> Kind {
 }
 
 pub(super) struct Projection {
+    pub lines: drawing_workspace::SheetLines,
     pub model: Arc<BuiltModel>,
     pub looking: Looking,
     pub size: [f64; 2],
@@ -102,6 +103,7 @@ impl Editor<'_> {
             apart,
         };
         Ok(Projection {
+            lines,
             model,
             looking,
             size: area.size().map(|v| v * factor),

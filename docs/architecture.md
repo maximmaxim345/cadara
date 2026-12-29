@@ -3172,6 +3172,17 @@ These descriptions never read a project or identify a connection. Only
    `authority/revert.rs` checks the entry and its original History heads,
    compares later effective edits and builds a compensating change for
    the designer. A session marker grants no permissions.
+9. `authority/export.rs` holds one expiring export request and its locally
+   chosen destination inside the grant. `design/export.rs` builds STEP
+   products or drawing pages from the scoped replica with the desktop
+   export code. The worker stages a private file through the approved
+   directory handle while the window continues to accept cancellation.
+   Staging shares the export dialog's shutdown counter. Revocation and
+   window close remove the temporary name even during a blocked sync.
+   The window checks the grant, revision, directory identity, liveness
+   and expiry again, then links it into place without replacing a file.
+   Only a receipt goes to the client. Before each partial reply resumes,
+   the window checks the generation recorded when that reply began.
 
 For exact measurements, `design/inspection` walks committed placements
 through the model cache. It transforms measurements into the root document's

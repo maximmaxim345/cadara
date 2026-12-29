@@ -239,7 +239,8 @@ fn delayed_workers_cannot_replace_the_first_page_or_outlive_an_edit() {
             .unwrap()
             .spawn(
                 Arc::new(ModelCache::new(modules::kinds())),
-                |_, _, _| unreachable!(),
+                Default::default(),
+                |_, _, _, _| unreachable!(),
             )
             .unwrap()
     };

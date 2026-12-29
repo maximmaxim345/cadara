@@ -10,7 +10,12 @@ use serde_json::Value;
 use uuid::Uuid;
 
 fn execute(project: &mut Project, tool: &Tool) -> Result<Value, desktop_mcp::policy::Error> {
-    design::execute(project, tool, &ModelCache::new(modules::kinds()))
+    design::execute(
+        project,
+        tool,
+        &ModelCache::new(modules::kinds()),
+        Default::default(),
+    )
 }
 
 fn id(value: &Value) -> Uuid {

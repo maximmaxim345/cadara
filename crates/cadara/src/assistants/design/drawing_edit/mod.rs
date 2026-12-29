@@ -1,6 +1,8 @@
 //! Field edits for one Drawing on the current batch replica. The caller owns
 //! the revision, alias bindings, ID allocation and atomic project change.
 mod dimensions;
+mod pdf;
+pub use pdf::pdf;
 mod picks;
 pub use picks::{candidates, validate_picks};
 mod read;

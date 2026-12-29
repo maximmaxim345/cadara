@@ -48,6 +48,7 @@ fn inspect(f: &Fixture, doc: DocumentId, section: Section) -> Result<Value, Erro
         &mut f.project().fork_replica(f.project().user()),
         &tool,
         &ModelCache::new(modules::kinds()),
+        Default::default(),
     )
 }
 
@@ -430,6 +431,7 @@ fn check_images((f, doc): (Fixture, DocumentId)) {
         &mut project,
         call.tool(),
         &ModelCache::new(modules::kinds()),
+        Default::default(),
     );
     assert!(matches!(rendered, Err(Error::Design(_))));
     assert!(matches!(
@@ -510,4 +512,74 @@ fn check_clearance((mut f, doc): (Fixture, DocumentId)) {
     assert!(
         matches!(drive(Some(pair)), Err(Error::Design(message)) if message.contains("incomplete placement"))
     );
+}
+
+fn nested_parts() -> (Fixture, DocumentId, project::DataId, project::DataId) {
+    let mut f = Fixture::new();
+    let (_, part) = f.part(0.);
+    let (_, empty) = f.document::<modeling_module::ModelingModule>();
+    let inner = f.assembly();
+    f.place(inner, 1, part, 0.);
+    let (outer, assembly) = f.document::<AssemblyModule>();
+    f.place(assembly, 30, part, 0.);
+    f.place(assembly, 31, inner, 4.);
+    (f, outer, inner, empty)
+}
+
+#[test]
+fn an_empty_nested_source_blocks_images_and_clearance_for_its_placement() {
+    let (mut f, doc, inner, empty) = nested_parts();
+    f.place(inner, 3, empty, 4.);
+    let report = inspect(&f, doc, Section::Assembly).unwrap();
+    assert_eq!(report["items"][0]["failed"], false);
+    assert_eq!(report["items"][1]["failed"], true);
+    assert_eq!(
+        inspect(&f, doc, Section::Issues).unwrap()["items"],
+        json!([{"severity":"error","kind":"placement","id":id(31)}])
+    );
+    check_images((f, doc));
+
+    let (mut f, doc, inner, empty) = nested_parts();
+    f.place(inner, 3, empty, 4.);
+    check_clearance((f, doc));
+}
+
+#[test]
+fn exports_require_each_nested_part_even_when_the_assembly_has_other_solids() {
+    use desktop_mcp::policy::ExportFormat;
+    use drawing_module::DrawingModule;
+    use project::{Change, ChangeBuilder};
+
+    let (mut f, outer, inner, empty) = nested_parts();
+    let (drawing, _) = f.document::<DrawingModule>();
+    let cache = ModelCache::new(modules::kinds());
+    let edit = serde_json::from_value(
+        json!({"action":"start_sheet","source_document":outer.uuid(),"direction":"front"}),
+    )
+    .unwrap();
+    let sheet =
+        design::drawing_edit::plan(&f.view(), &cache, drawing.uuid(), &edit, id(10)).unwrap();
+    let mut changes = ChangeBuilder::from(f.view().as_ref());
+    for tx in sheet.writes {
+        changes.push(Change::new_transaction::<DrawingModule>(sheet.data, tx));
+    }
+
+    let export = |fixture: &Fixture, doc: DocumentId, format| {
+        let mut replica = fixture.project().fork_replica(fixture.project().user());
+        replica
+            .apply_changes(changes.clone(), fixture.registry())
+            .unwrap();
+        design::export::build(&replica, &cache, doc.uuid(), format)
+    };
+    let outputs = [(outer, ExportFormat::Step), (drawing, ExportFormat::Pdf)];
+    for (doc, format) in outputs {
+        assert!(!export(&f, doc, format).unwrap().is_empty());
+    }
+    f.change(inner, Tx::AddInstance(instance(3, empty, 4.)));
+    for (doc, format) in outputs {
+        assert!(
+            matches!(export(&f, doc, format), Err(Error::Failed)),
+            "{format:?}"
+        );
+    }
 }

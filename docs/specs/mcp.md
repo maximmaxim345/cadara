@@ -64,7 +64,8 @@ Main needs a second confirmation naming the connection, project and actual
 branch, even when the main branch was renamed. It applies to future writes
 too. A writer can remove steps, placements, joints, views and annotations.
 The assistant cannot delete projects, documents or branches, merge, switch
-branches, invite people, export files, run commands or operate the UI.
+branches, invite people, run commands or operate the UI. Each file export
+needs separate approval, including on Main.
 A grant covers the committed design on that branch, including its documents,
 relevant history and comments.
 The client cannot list the library, inspect other branches, read drafts or
@@ -82,6 +83,38 @@ disconnecting or quitting ends access. Reopening the same project requires
 fresh approval. Settings, grants and retry records last only for this run.
 Already committed changes and comments stay in the project and autosave
 normally. Stopping a connection cannot take back data already delivered.
+
+## Approve a file export
+
+Any connection with project access can ask for one new file. Check its
+label, project, branch, document and format in **Assistants (MCP)**. Choose
+**Choose file and allow once** and pick a new filename ending in `.step`
+or `.pdf`. The app shows the destination only to you. **Cancel export**
+withdraws the request or approval up to delivery. Closing the picker leaves
+the request pending. Stop ends the connection and its approval.
+Quitting cancels unfinished exports and removes their temporary files.
+
+- Call `documents` and check the design. Send `request_export` with `grant`,
+  `revision`, `document` and `format`. Use `step` for the complete Part or
+  Assembly, or `pdf` for all sheets of a Drawing. Check model issues, view
+  placement, title blocks and notes first. Missing sources, incomplete
+  models, empty sheets and unconfirmed dimensions can block an export.
+  A PDF can contain up to 32 sheets and 128 views in total.
+- Keep the returned `result.handle`. One request can be outstanding per
+  connection. The same request returns the same handle. It expires five
+  minutes after the first request. A change to the approved revision,
+  including a build stop or a change to available input files, invalidates it.
+- Call `export_file` with only `grant` and `handle`. While `result.state` is
+  `pending`, wait for the person before trying again. After approval one
+  call consumes it. Success returns `exported`, the document ID, format
+  and byte count. If the reply is lost, check with the designer before
+  requesting another export.
+- The app checks access again before placing the file. It refuses to
+  replace existing files, including files created after approval. Replacing
+  the chosen folder also blocks delivery. Delivery
+  requires a folder supporting hard links and a result at most 64 MiB.
+  The assistant cannot specify a destination, receive file bytes or paths,
+  import files or export a project archive.
 
 ## Try it
 
@@ -116,8 +149,45 @@ from 8,000 to 9,600 mm³. In History, select the assistant branch to see
 the Extrude name and the old and new distances.
 
 An assistant can also write directly. Try “Read Bracket again. If its
-height is still a literal 12 mm, set it to 15 mm on your branch. Check the
+height parameter still reads 12 mm, set it to 15 mm on your branch. Check the
 volume and report any rebuild issues.” This should give 15,000 mm³.
+
+### Build a hinged enclosure
+
+Try this in a fresh project on the assistant’s own branch.
+
+> Make an 80 × 50 × 20 mm case with 2 mm walls and floor. Add a separate
+> 2 mm lid. Put the hinge along the long edge at the origin and limit its
+> travel to 90°. Show me a section through the middle and measure the
+> floor. Check the lid at 0°, 45° and 90°. Show me the open and closed
+> assembly. Make a drawing with front and right views and dimension the
+> width and depth. Request approval for a STEP file of the assembly and
+> then a PDF of the drawing.
+
+The [example client](../../crates/desktop-mcp/tests/desktop_client.py)
+starts with the top of the case at Z = 0. Its pocket starts 18 mm below
+that plane and cuts upwards. The remaining solid should measure
+17,072 mm³. Compare the inner and outer floor faces with `geometry`.
+The hatching in the section shows where the plane cuts the walls.
+A revolute joint connects the two origins about X. This models the travel
+of the lid. It doesn’t create hinge hardware. Checking three positions
+doesn’t rule out a collision between them. The finished drawing should
+show 80 mm across the front and 50 mm on the side. Check both dimensions
+against their projected edges before approving the PDF.
+
+### Run the desktop client checks
+
+On macOS or Linux, run these from the repository root with Python 3.11
+or later and uv. Both checks use a hidden debug app, temporary projects
+and an isolated local connection. The first uses the debug driver to
+approve exports to the temporary folder. The second runs five clients
+to test project and branch isolation and stopping one connection.
+
+```sh
+cargo build -p cadara -p desktop-mcp
+uv run --no-project --with mcp==1.26.0 python crates/desktop-mcp/tests/desktop_client.py
+uv run --no-project --with mcp==1.26.0 python crates/desktop-mcp/tests/concurrent_clients.py
+```
 
 ## Discover actions and limits
 
@@ -146,7 +216,8 @@ the new thread in `inspect.comments`.
 - `unsupported` and `human_only` have no tool. The latter reserves the
   action for a person. A `future` flag marks a gap beyond the current editor.
 - `requires` distinguishes static help, connection status, reads (including
-  trials) and writes. The overview lists the roles for reads and writes.
+  trials), writes and separately approved exports. The overview lists the
+  roles that can request each.
   Static help and status need no role. A tool can still refuse a request
   for the current model or revision.
 
@@ -192,6 +263,7 @@ and a text copy. An image is a separate MCP image block.
 | `change_parameter` | The same arguments plus the write fields |
 | `preview_extrude` | A Part’s `document`, a `step` ID from **steps** and the new positive `distance_mm` |
 | `change_extrude` | The same arguments plus the write fields. The direction is preserved |
+| `create_document` | An unused root `name` and `kind` of `part`, `assembly` or `drawing`. Returns the new empty document ID without switching tabs |
 | `create_box` | A free root document `name`, `width_mm`, `depth_mm` and `height_mm`. Creates an editable constrained sketch, extrusion and three parameters |
 | `start_thread` | Part or Assembly `document` and `text`, optionally an Assembly `placement` ID |
 | `reply` | An open `thread` ID, its `document` and `text` |
@@ -369,9 +441,10 @@ edit only the acknowledgement remains. Read again before writing.
   expression could not be evaluated. Use `change_parameter` for literal
   Part parameters and `part_edit` to edit a Part formula.
 - **assembly** gives direct placement IDs, joints, limits and solved poses.
-  A failed flexible position marks the placement containing it, even inside
-  a rigid assembly. The assistant cannot render that model or check clearance
-  for a pair that includes the failed placement.
+  If a nested part is empty or fails to build, or a flexible position fails,
+  inspect the placement marked as failed. This also applies inside a rigid
+  assembly. The assistant cannot render or export the incomplete assembly,
+  export a drawing of it or check clearance for a pair that includes that placement.
   Each motion sample starts from the same model. A clear pair at the sampled
   poses cannot prove clearance throughout the motion.
 - **drawing** gives sheets, views, effective scales, notes and dimension

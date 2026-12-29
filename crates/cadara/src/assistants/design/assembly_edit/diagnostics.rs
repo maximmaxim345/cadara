@@ -1,13 +1,12 @@
 //! Evidence kept inside the desktop. Reports name only the direct placement or joint.
-use super::{
-    Arc, Assembly, AssemblyModule, BuiltAssembly, Error, JointError, ModelCache, ProjectView, Uuid,
-};
-use assembly_module::motion_link::LinkError;
+use super::{Arc, Assembly, BuiltAssembly, Error, JointError, ModelCache, ProjectView, Uuid};
+use assembly_module::{build::SourceError, motion_link::LinkError};
 
 #[derive(Default)]
 pub struct Failures {
     joints: Vec<(Uuid, Option<usize>, JointError)>,
     positions: Vec<Position>,
+    omitted: Vec<(Vec<Uuid>, Uuid, SourceError)>,
 }
 
 #[derive(PartialEq)]
@@ -29,7 +28,7 @@ impl Failures {
         for (id, error) in &built.joint_errors {
             failures.record_joint(assembly, built, *id, error);
         }
-        failures.collect_positions(cache, view, built, &mut Vec::new())?;
+        failures.collect_nested(cache, view, built, &mut Vec::new())?;
         Ok(failures)
     }
 
@@ -37,9 +36,18 @@ impl Failures {
         self.positions.iter().map(|p| p.path[0])
     }
 
+    pub fn omitted_placements(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.omitted.iter().map(|(path, _, _)| path[0])
+    }
+
     pub fn check(&self, before: &Self) -> Result<(), Error> {
         if let Some((_, _, error)) = self.joints.iter().find(|e| !before.joints.contains(e)) {
             return Err(super::joint_error(error));
+        }
+        if super::new(&before.omitted, &self.omitted) {
+            return Err(super::problem(texts::untranslated(
+                "A nested placement is incomplete. Inspect the source assembly.",
+            )));
         }
         if super::new(&before.positions, &self.positions) {
             return Err(super::problem(texts::untranslated(
@@ -82,7 +90,7 @@ impl Failures {
         }
     }
 
-    fn collect_positions(
+    fn collect_nested(
         &mut self,
         cache: &ModelCache,
         view: &Arc<ProjectView>,
@@ -92,19 +100,20 @@ impl Failures {
         // The builder attributes only new failures to flexible placements.
         // Visit each source as placed, including rigid ones, and count a failure
         // once where it occurs, ignoring copies propagated up a flexible chain.
-        for part in built.model.occurrences.iter().filter(|o| o.copy.is_none()) {
-            if view.open_data_by_id::<AssemblyModule>(part.data).is_none() {
-                continue;
+        super::each_subassembly(cache, view, built, |placement, inner| {
+            path.push(placement);
+            // Empty sources can disappear without a propagated build failure.
+            // Keep the full path private so swapping one failure for another
+            // under the same placement still invalidates an edit.
+            for &(id, error) in &inner.instance_errors {
+                if matches!(error, SourceError::Empty | SourceError::Fails) {
+                    self.omitted.push((path.clone(), id, error));
+                }
             }
-            let inner = match built.inside(part.id) {
-                Some(placed) => Arc::clone(placed),
-                None => super::build(cache, view, part.data)?,
-            };
-            path.push(part.id);
             for (_, failed) in built
                 .position_failures
                 .iter()
-                .filter(|(p, _)| p.as_slice() == [part.id])
+                .filter(|(p, _)| p.as_slice() == [placement])
             {
                 let joint = inner.joint_errors.iter().find(|(id, _)| id == failed);
                 let link = inner.link_errors.iter().find(|(id, _)| id == failed);
@@ -115,9 +124,9 @@ impl Failures {
                     link: link.map(|(_, why)| why.clone()),
                 });
             }
-            self.collect_positions(cache, view, &inner, path)?;
+            self.collect_nested(cache, view, inner, path)?;
             path.pop();
-        }
-        Ok(())
+            Ok(())
+        })
     }
 }

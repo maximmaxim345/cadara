@@ -171,7 +171,9 @@ impl App {
     pub(crate) fn prune_assistants(&self, auth: &mut Authority, listener: &mut Listener) {
         auth.retain(|id, grant| {
             let open = grant.is_none_or(|grant| {
-                grant.expire_job(std::time::Instant::now());
+                let now = std::time::Instant::now();
+                grant.expire_job(now);
+                grant.expire_export(now);
                 self.open_for_assistant(&grant.target.path)
                     .is_some_and(|(host, cache, view)| {
                         grant.still_open(host, cache, view, &self.reg)
@@ -184,7 +186,7 @@ impl App {
         });
     }
 
-    fn check_assistant(&self, auth: &mut Authority, channel: Uuid) -> Result<(), Error> {
+    pub(super) fn check_assistant(&self, auth: &mut Authority, channel: Uuid) -> Result<(), Error> {
         let grant = auth.get(channel).ok_or(Error::Denied)?;
         let (host, cache) = self
             .local_assistant_project(&grant.target.path)
@@ -203,16 +205,7 @@ impl App {
             }
             live
         });
-        for channel in listener.channels() {
-            let id = channel.id;
-            if listener.sending(id) && auth.get(id).is_some() {
-                let before = auth.generation(id);
-                if self.check_assistant(auth, id).is_err() || before != auth.generation(id) {
-                    listener.stop(id);
-                    auth.stop(id);
-                }
-            }
-        }
+        auth.guard_replies(listener, |auth, id| self.check_assistant(auth, id));
         let requests = listener.poll();
         for channel in listener.channels() {
             auth.connect(channel.id, channel.label);
@@ -223,10 +216,12 @@ impl App {
             }
             match worker.try_recv() {
                 Err(TryRecvError::Empty) => auth.workers.push((channel, worker)),
-                Err(TryRecvError::Disconnected) => respond(listener, channel, Err(Error::Failed)),
+                Err(TryRecvError::Disconnected) => {
+                    respond(auth, listener, channel, Err(Error::Failed));
+                }
                 Ok(done) => {
                     let result = self.finish_assistant(auth, listener, channel, done);
-                    respond(listener, channel, result);
+                    respond(auth, listener, channel, result);
                 }
             }
         }
@@ -235,8 +230,8 @@ impl App {
             if listener.is_live(channel) {
                 match self.start_assistant_call(auth, channel, request.value) {
                     Ok(None) => {}
-                    Ok(Some(value)) => respond(listener, channel, Ok(value)),
-                    Err(error) => respond(listener, channel, Err(error)),
+                    Ok(Some(value)) => respond(auth, listener, channel, Ok(value)),
+                    Err(error) => respond(auth, listener, channel, Err(error)),
                 }
             }
         }
@@ -296,7 +291,11 @@ impl App {
                 // Give this replica its own cache with the window's crash
                 // exclusions and build notes, never the host's drafts.
                 let job = work.job();
-                let worker = work.spawn(self.builds.model_cache(), design::execute)?;
+                let worker = work.spawn(
+                    self.builds.model_cache(),
+                    self.new_document_length,
+                    design::execute,
+                )?;
                 if let Some(job) = job {
                     auth.background.push((channel, job, worker));
                     Ok(Some(
@@ -330,7 +329,12 @@ fn locally_owned(path: &Path) -> bool {
     !std::fs::exists(storage::layout::join_state_path(path)).unwrap_or(true)
 }
 
-fn respond(listener: &mut Listener, channel: Uuid, result: Result<Value, Error>) {
+fn respond(
+    auth: &mut Authority,
+    listener: &mut Listener,
+    channel: Uuid,
+    result: Result<Value, Error>,
+) {
     let reply = match result {
         Ok(value) => json!({"result":value}),
         Err(error) => {
@@ -342,5 +346,5 @@ fn respond(listener: &mut Listener, channel: Uuid, result: Result<Value, Error>)
             reply
         }
     };
-    listener.respond(channel, reply);
+    auth.respond(listener, channel, reply);
 }

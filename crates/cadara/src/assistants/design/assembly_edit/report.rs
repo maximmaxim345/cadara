@@ -57,7 +57,10 @@ pub(super) fn changes(
 fn failed_placement(built: &BuiltAssembly, failures: &Failures, id: Uuid) -> bool {
     built.instance_errors.iter().any(|(item, _)| *item == id)
         || built.failures.iter().any(|e| e.instance == id)
-        || failures.placements().any(|item| item == id)
+        || failures
+            .placements()
+            .chain(failures.omitted_placements())
+            .any(|item| item == id)
 }
 
 fn comparison(

@@ -3,8 +3,11 @@
 
 use super::super::design::extrusion;
 use annotations::{AnnotationsChange, AnnotationsModule};
-use desktop_mcp::policy::{Error, Tool};
+use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
+use desktop_mcp::policy::{DocumentKind, Error, Tool};
+use drawing_module::DrawingModule;
 use modeling_module::{
+    expression::LengthUnit,
     operation::{
         extrude::{ExtrudeChange, ExtrudeExtent},
         ModelingChange, ModelingOperation,
@@ -16,13 +19,15 @@ use project::{
     BranchId, Change, DocumentId, LogEntry, LogPayload, ModuleId, ModuleRegistry, Project,
     ProjectSource, ProjectView, UserId,
 };
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub(super) fn validate(
     entries: &[LogEntry],
-    author: UserId,
-    branch: BranchId,
+    (author, branch): (UserId, BranchId),
     tool: &Tool,
+    length: LengthUnit,
+    result: &Value,
     before: &ProjectView,
     proposal: &Project,
 ) -> Result<(), Error> {
@@ -104,14 +109,9 @@ pub(super) fn validate(
             open && matches!(change.transaction::<AnnotationsModule>(), Some((id, AnnotationsChange::Answer { thread: to, comment }))
                 if Some(id) == annotations::annotations_id(before, document) && to == thread && comment.by == author && comment.text == *text)
         }
-        Tool::CreateBox {
-            name,
-            width_mm,
-            depth_mm,
-            height_mm,
-        } => {
+        Tool::CreateDocument { name, .. } | Tool::CreateBox { name, .. } => {
             matches!(entries,[_,edit] if edit.scope().is_none())
-                && new_part(&changes, name, before, [*width_mm, *depth_mm, *height_mm])
+                && new_document(&changes, name, before, tool, length, result)
         }
         _ => false,
     };
@@ -205,7 +205,14 @@ fn distance_edit(
             == Some(&wanted))
 }
 
-fn new_part(changes: &[&Change], name: &str, before: &ProjectView, size: [f64; 3]) -> bool {
+fn new_document(
+    changes: &[&Change],
+    name: &str,
+    before: &ProjectView,
+    tool: &Tool,
+    length: LengthUnit,
+    result: &Value,
+) -> bool {
     let [Change::CreateDocument { id, path, primary }, Change::CreateData {
         id: data,
         module,
@@ -214,18 +221,46 @@ fn new_part(changes: &[&Change], name: &str, before: &ProjectView, size: [f64; 3
     else {
         return false;
     };
-    let expected = super::super::design::edit::box_steps(id.uuid(), size);
-    id == owner
-        && primary == data
-        && path.as_str().strip_prefix('/') == Some(name)
-        && *module == ModuleId::from_module::<ModelingModule>()
-        && before.open_document(*id).is_none()
-        && before.module_of(*data).is_none()
-        && expected.len() == rest.len()
-        && rest.iter().zip(&expected).all(|(c, tx)| {
-            matches!(c, Change::Transaction { .. })
-                && c.transaction::<ModelingModule>() == Some((*data, tx))
-        })
+    if id != owner
+        || primary != data
+        || path.as_str().strip_prefix('/') != Some(name)
+        || before.path_taken(path)
+        || before.open_document(*id).is_some()
+        || before.module_of(*data).is_some()
+        || !rest.iter().all(|c| matches!(c, Change::Transaction { .. }))
+    {
+        return false;
+    }
+    let steps = match tool {
+        Tool::CreateDocument { kind, .. } if *result == json!({"document":id}) => match kind {
+            DocumentKind::Drawing => {
+                return *module == ModuleId::from_module::<DrawingModule>() && rest.is_empty()
+            }
+            DocumentKind::Assembly => {
+                let expected = AssemblyTransaction::start_in(length);
+                return *module == ModuleId::from_module::<AssemblyModule>()
+                    && rest
+                        .iter()
+                        .map(|c| c.transaction::<AssemblyModule>())
+                        .eq(expected.iter().map(|tx| Some((*data, tx))));
+            }
+            DocumentKind::Part => Vec::new(),
+        },
+        Tool::CreateBox {
+            width_mm,
+            depth_mm,
+            height_mm,
+            ..
+        } => super::super::design::edit::box_steps(id.uuid(), [*width_mm, *depth_mm, *height_mm]),
+        _ => return false,
+    };
+    let start = ModelingTransaction::start_in(length);
+    let expected = start.iter().chain(&steps);
+    *module == ModuleId::from_module::<ModelingModule>()
+        && rest
+            .iter()
+            .map(|c| c.transaction::<ModelingModule>())
+            .eq(expected.map(|tx| Some((*data, tx))))
 }
 
 /// Check the entire delivery on a disposable replica before touching the

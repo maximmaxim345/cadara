@@ -9,7 +9,7 @@ pub mod authority;
 use authority::{Authority, Completion, Dispatch, Open, Target, Work};
 use desktop_mcp::policy::{Call, Error, Role, Tool};
 use model_cache::ModelCache;
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{Expression, LengthUnit, Parameter, Units};
 use modeling_module::operation::{sketch::Sketch, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
@@ -549,7 +549,7 @@ impl Fixture {
             Dispatch::Run(work) => self.finish(
                 auth,
                 channel,
-                work.run(|p, t| design::execute(p, t, &cache())),
+                work.run(|p, t| design::execute(p, t, &cache(), LengthUnit::default())),
             ),
         }
     }
@@ -566,6 +566,212 @@ impl Fixture {
         args["request_id"] = json!(Uuid::new_v4());
         self.invoke(auth, channel, name, args)
     }
+}
+
+#[test]
+fn empty_documents_are_inspectable_only_on_the_granted_branch_and_retry_once() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let own = f.admit(&mut auth, "Writer", Role::Own);
+    let viewer = f.admit(&mut auth, "Reader", Role::View);
+    let initial = f.project.log_len();
+    assert_eq!(
+        f.write(
+            &mut auth,
+            viewer,
+            "create_document",
+            json!({"name":"New","kind":"part"})
+        ),
+        Err(Error::ReadOnly)
+    );
+    assert_eq!(f.project.log_len(), initial);
+    for (name, kind, section) in [
+        ("Base", "Part", "steps"),
+        ("Case", "Assembly", "assembly"),
+        ("Print", "Drawing", "drawing"),
+    ] {
+        let read = f.invoke(&mut auth, own, "documents", json!({})).unwrap();
+        let args = json!({"name":name,"kind":kind.to_lowercase(),
+            "revision":read["revision"],"request_id":Uuid::new_v4()});
+        let created = f
+            .invoke(&mut auth, own, "create_document", args.clone())
+            .unwrap();
+        let document = &created["result"]["document"];
+        assert!(document.is_string());
+        let committed = f.project.log_len();
+        assert_eq!(
+            f.invoke(&mut auth, own, "create_document", args).unwrap(),
+            created
+        );
+        assert_eq!(f.project.log_len(), committed);
+        let docs = f.invoke(&mut auth, own, "documents", json!({})).unwrap();
+        assert!(docs["result"]["items"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"document":document,"name":name,"kind":kind})));
+        let page = f
+            .invoke(
+                &mut auth,
+                own,
+                "inspect",
+                json!({"document":document,"section":section}),
+            )
+            .unwrap();
+        assert_eq!(page["result"]["items"], json!([]));
+    }
+    let docs = f.invoke(&mut auth, viewer, "documents", json!({})).unwrap();
+    assert_eq!(
+        docs["result"]["items"],
+        json!([{"document":f.document,"name":"Bracket","kind":"Part"}])
+    );
+    assert_eq!(f.project.current_branch(), BranchId::main());
+}
+
+#[test]
+fn new_documents_follow_the_desktop_unit_and_box_sizes_stay_in_mm() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "Writer", Role::Main);
+    for (tool, mut args) in [
+        ("create_document", json!({"name":"Base","kind":"part"})),
+        ("create_document", json!({"name":"Case","kind":"assembly"})),
+        (
+            "create_box",
+            json!({"name":"Lid","width_mm":25.4,"depth_mm":20,"height_mm":5}),
+        ),
+    ] {
+        let read = f.invoke(&mut auth, writer, "documents", json!({})).unwrap();
+        args["grant"] = read["grant"].clone();
+        args["revision"] = read["revision"].clone();
+        args["request_id"] = json!(Uuid::new_v4());
+        let request = Call::parse(tool, args.clone()).unwrap();
+        let original = f.project.log_len();
+        for wrong in [LengthUnit::Millimeter, LengthUnit::Meter] {
+            let done = f
+                .work(&mut auth, writer, request.clone())
+                .spawn(cache(), LengthUnit::Inch, move |p, t, cache, _| {
+                    design::execute(p, t, cache, wrong)
+                })
+                .unwrap()
+                .recv()
+                .unwrap();
+            assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Denied));
+            assert_eq!(f.project.log_len(), original);
+        }
+        let done = f
+            .work(&mut auth, writer, request)
+            .spawn(cache(), LengthUnit::Inch, design::execute)
+            .unwrap()
+            .recv()
+            .unwrap();
+        let reply = f.finish(&mut auth, writer, done).unwrap();
+        let document = serde_json::from_value(reply["result"]["document"].clone()).unwrap();
+        let view = f.project.create_view(&f.reg).unwrap();
+        let data = view.open_document(document).unwrap().primary();
+        let units = if args["kind"] == "assembly" {
+            view.open_data_by_id::<assembly_module::AssemblyModule>(data)
+                .unwrap()
+                .persistent
+                .units()
+        } else {
+            view.open_data_by_id::<ModelingModule>(data)
+                .unwrap()
+                .persistent
+                .units()
+        };
+        assert_eq!(units.length, LengthUnit::Inch);
+        if tool == "create_box" {
+            let volume = reply["result"]["geometry"]["volume_mm3"].as_f64().unwrap();
+            assert!((volume - 2540.0).abs() < 1e-4);
+        }
+    }
+}
+
+#[test]
+fn creating_documents_never_replaces_a_document_folder_or_concurrent_edit() {
+    let mut f = Fixture::new();
+    let view = f.project.create_view(&f.reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.create_folder(&mut cb, "/Parts".try_into().unwrap())
+        .unwrap();
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "Writer", Role::Main);
+    let initial = f.project.log_len();
+    for name in ["Bracket", "Parts"] {
+        assert!(matches!(
+            f.write(
+                &mut auth,
+                writer,
+                "create_document",
+                json!({"name":name,"kind":"drawing"})
+            ),
+            Err(Error::Design(_))
+        ));
+    }
+    assert_eq!(f.project.log_len(), initial);
+    let read = f.read(&mut auth, writer);
+    let call = Call::parse(
+        "create_document",
+        json!({"name":"Case","kind":"assembly",
+        "revision":read["revision"],"request_id":Uuid::new_v4(),"grant":read["grant"]}),
+    )
+    .unwrap();
+    let done = f
+        .work(&mut auth, writer, call)
+        .run(|p, t| design::execute(p, t, &cache(), LengthUnit::default()));
+    let other = f.admit(&mut auth, "Other", Role::Main);
+    f.write(
+        &mut auth,
+        other,
+        "create_document",
+        json!({"name":"Case","kind":"part"}),
+    )
+    .unwrap();
+    let committed = f.project.log_len();
+    assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Stale));
+    assert_eq!(f.project.log_len(), committed);
+}
+
+#[test]
+fn document_creation_rejects_a_substituted_kind_nonempty_part_or_wrong_receipt() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "Writer", Role::Main);
+    let read = f.read(&mut auth, writer);
+    let initial = f.project.log_len();
+    let request = || {
+        Call::parse(
+            "create_document",
+            json!({"name":"Case","kind":"part",
+        "revision":read["revision"],"request_id":Uuid::new_v4(),"grant":read["grant"]}),
+        )
+        .unwrap()
+    };
+    for substitute in [
+        Tool::CreateDocument {
+            name: "Case".into(),
+            kind: desktop_mcp::policy::DocumentKind::Assembly,
+        },
+        Tool::CreateBox {
+            name: "Case".into(),
+            width_mm: 10.,
+            depth_mm: 10.,
+            height_mm: 10.,
+        },
+    ] {
+        let done = f.work(&mut auth, writer, request()).run(move |p, _| {
+            let result = design::execute(p, &substitute, &cache(), LengthUnit::default())?;
+            Ok(json!({"document":result["document"]}))
+        });
+        assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Denied));
+    }
+    let done = f.work(&mut auth, writer, request()).run(|p, t| {
+        design::execute(p, t, &cache(), LengthUnit::default())?;
+        Ok(json!({"document":Uuid::new_v4()}))
+    });
+    assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Denied));
+    assert_eq!(f.project.log_len(), initial);
 }
 
 #[test]
@@ -712,7 +918,7 @@ fn resolving_a_thread_during_a_reply_never_reopens_it() {
     request["grant"] = page["grant"].clone();
     let done = f
         .work(&mut auth, channel, Call::parse("reply", request).unwrap())
-        .run(|p, t| design::execute(p, t, &cache()));
+        .run(|p, t| design::execute(p, t, &cache(), LengthUnit::default()));
     let view = f.project.create_view(&f.reg).unwrap();
     let id = Uuid::parse_str(thread.as_str().unwrap()).unwrap();
     let resolve = annotations::annotations(&view, f.document)
@@ -865,10 +1071,14 @@ fn disabling_drops_replies_but_retains_all_four_kernel_slots_until_the_jobs_end(
         release.push(send);
         let worker = f
             .work(&mut auth, channel, request)
-            .spawn(cache(), move |project, tool, _| {
-                let _ = wait.recv();
-                change(project, tool)
-            })
+            .spawn(
+                cache(),
+                LengthUnit::default(),
+                move |project, tool, _, _| {
+                    let _ = wait.recv();
+                    change(project, tool)
+                },
+            )
             .unwrap();
         auth.workers.push((channel, worker));
     }
@@ -924,7 +1134,7 @@ fn noted_box(
     .with_notes(notes.clone(), []);
     let created = f
         .work(auth, writer, call)
-        .spawn(Arc::new(cache), design::execute)
+        .spawn(Arc::new(cache), LengthUnit::default(), design::execute)
         .unwrap();
     let created = f.finish(auth, writer, created.recv().unwrap()).unwrap();
     let skipped = *notes.0.lock().unwrap().last().unwrap();
@@ -954,7 +1164,7 @@ fn a_viewer_can_inspect_issues_but_cannot_retry_a_step_skipped_after_a_crash() {
     .with_notes(fresh.clone(), [skipped]);
     let result = f
         .work(&mut auth, reader, inspect)
-        .spawn(Arc::new(cache), design::execute)
+        .spawn(Arc::new(cache), LengthUnit::default(), design::execute)
         .unwrap();
     let report = f.finish(&mut auth, reader, result.recv().unwrap()).unwrap();
     assert_eq!(
@@ -1008,11 +1218,11 @@ fn a_stop_while_the_assistant_is_working_blocks_disclosure_and_commit() {
     })).unwrap();
     let report = f
         .work(&mut auth, reader, inspect.clone())
-        .spawn(cache(), design::execute)
+        .spawn(cache(), LengthUnit::default(), design::execute)
         .unwrap();
     let update = f
         .work(&mut auth, writer, edit)
-        .spawn(cache(), design::execute)
+        .spawn(cache(), LengthUnit::default(), design::execute)
         .unwrap();
     let len = f.project.log_len();
     f.cache.stop(stopped.part);
@@ -1029,7 +1239,7 @@ fn a_stop_while_the_assistant_is_working_blocks_disclosure_and_commit() {
     assert_eq!(f.project.log_len(), len);
     let next = f
         .work(&mut auth, reader, inspect)
-        .spawn(cache(), design::execute)
+        .spawn(cache(), LengthUnit::default(), design::execute)
         .unwrap();
     let report = f.finish(&mut auth, reader, next.recv().unwrap()).unwrap();
     assert_eq!(
@@ -1165,6 +1375,7 @@ mod extrude {
                     height_mm: 5.,
                 },
                 &cache(),
+                LengthUnit::default(),
             )
             .unwrap();
             let document = created["document"].as_str().unwrap().parse().unwrap();
@@ -1346,7 +1557,7 @@ mod extrude {
         let edit = target.request(&own_page, 9.);
         let done = f
             .work(&mut auth, own, edit.clone())
-            .run(|p, t| design::execute(p, t, &cache()));
+            .run(|p, t| design::execute(p, t, &cache(), LengthUnit::default()));
         let receipt = f.finish(&mut auth, own, done).unwrap();
         assert_eq!(
             receipt["result"]["geometry_after"],
@@ -1367,7 +1578,7 @@ mod extrude {
         let main_page = target.inspect(&mut f, &mut auth, main);
         let done = f
             .work(&mut auth, main, target.request(&main_page, 7.))
-            .run(|p, t| design::execute(p, t, &cache()));
+            .run(|p, t| design::execute(p, t, &cache(), LengthUnit::default()));
         f.finish(&mut auth, main, done).unwrap();
         assert_eq!(literal_depth(&target.saved(&f.project)), Some(-7.));
         assert_eq!(
@@ -1439,7 +1650,7 @@ mod extrude {
         let call = target.request(&page, 8.);
         let tool = f
             .work(&mut auth, writer, call.clone())
-            .run(|p, t| design::execute(p, t, &cache()));
+            .run(|p, t| design::execute(p, t, &cache(), LengthUnit::default()));
         assert!(f.finish(&mut auth, writer, tool).is_err());
         let forced = f.work(&mut auth, writer, call).run(move |p, _| {
             target.apply(p, [target.extent(8.)]);
@@ -1839,7 +2050,7 @@ mod extrude {
         let job = &first["result"]["job"];
         let call=Call::parse("finalize_batch",json!({"grant":read["grant"],"revision":read["revision"],"request_id":request,"job":job,"chunks":1})).unwrap();
         let work = f.work(&mut auth, writer, call);
-        let done = work.run(|p, t| design::execute(p, t, &cache()));
+        let done = work.run(|p, t| design::execute(p, t, &cache(), LengthUnit::default()));
         f.invoke(&mut auth, writer, "cancel_job", json!({"job":job}))
             .unwrap();
         assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Cancelled));
@@ -1853,7 +2064,7 @@ mod extrude {
         let done = f
             .work(&mut auth, writer, Call::parse("batch", args).unwrap())
             .run(|p, t| {
-                design::execute(p, t, &cache())?;
+                design::execute(p, t, &cache(), LengthUnit::default())?;
                 Ok(json!("x".repeat(desktop_mcp::transport::MAX_REPLY)))
             });
         assert_eq!(f.finish(&mut auth, writer, done), Err(Error::TooLarge));
@@ -1970,7 +2181,7 @@ fn an_edit_followed_by_undo_expires_history_even_when_the_values_match() {
     let call = Call::parse("history", json!({"grant":read["grant"]})).unwrap();
     let done = f
         .work(&mut auth, writer, call)
-        .run(|p, t| design::execute(p, t, &cache()));
+        .run(|p, t| design::execute(p, t, &cache(), LengthUnit::default()));
     let edit = f.edit(&read, 33);
     change(&mut f.project, edit.tool()).unwrap();
     f.project.undo_in(f.data);
@@ -1999,7 +2210,7 @@ fn wrong_parameter_or_box_dimensions_cannot_pass_worker_validation() {
                 unreachable!()
             };
             *width_mm = 11.;
-            design::execute(p, &other, &cache())
+            design::execute(p, &other, &cache(), LengthUnit::default())
         });
     assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Denied));
     assert_eq!(f.project.log_len(), len);

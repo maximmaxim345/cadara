@@ -1,18 +1,19 @@
 {
   "name": "drawing",
   "steps": [
+    "To start from scratch, call create_document with kind drawing and a new name. Read documents again before editing the returned document ID.",
     "Inspect the Drawing with section drawing. Read every page. Rows have type sheet, view, dimension or note. Use the sheet and object IDs from the same document. Positions are paper mm from the lower left, X right and Y up.",
     "Use batch with op drawing_edit, document and edit. The edit has an action, sheet and the fields to change. For example, set_sheet takes scale [1, 2] for half size and projection_angle first or third. Paper mm stay the same when length_unit is inch. Use a fresh inspection before the next batch. To start an existing empty Drawing use start_sheet with source_document and direction, omitting sheet.",
     "For add_base supply source_document, direction and at_mm. For add_side use parent, side and gap_mm. Check effective_scale and bounds_mm after moving views. Deleting a view removes its sides and their dimensions.",
     "Use set_title with field and text. An empty title follows the document name. Use add_note or edit_note with up to eight lines. An earlier note named with as can be used as a ref in the same batch. Read back the text and at_mm.",
     "Call drawing_items for dimension picks on the chosen view. Continue with the same snapshot and next_offset. Give add_dimension or repick_dimension one or two ordered selections in picks. Never use a pick from another view or a previous revision. Read again if its source or view changed.",
-    "Review dimension trust before using a number. A repaired reference needs checking against the intended feature. A lost label can show a historical number and is omitted from export. Check the source model before using this drawing. Use confirm_dimension only after checking a repaired reference."
+    "Review dimension trust before using a number. A repaired reference needs checking against the intended feature. A lost label can show a historical number and is omitted from export. Check the source model before using this drawing. Use confirm_dimension only after checking a repaired reference. PDF export through Assistants refuses lost or unconfirmed repaired dimensions. See the files guide for the approval steps."
   ],
   "actions": [
     {"id": "drawing.list", "label": "List Drawing documents", "state": "supported", "tool": "documents", "requires": "read", "inspection": "documents", "test": "assembly_drawing"},
     {"id": "drawing.sheets", "label": "List sheets", "state": "supported", "tool": "inspect", "requires": "read", "inspection": "inspect.drawing", "test": "drawing_workflow"},
     {"id": "drawing.views", "label": "List drawing views", "state": "supported", "tool": "inspect", "requires": "read", "inspection": "inspect.drawing", "test": "drawing_workflow"},
-    {"id": "drawing.create_empty", "label": "Create an empty Drawing", "state": "unsupported"},
+    {"id": "drawing.create_empty", "label": "Create an empty Drawing", "state": "supported", "tool": "create_document", "requires": "write", "inspection": "documents", "test": "enclosure_workflow"},
     {"id": "drawing.create_from_model", "label": "Create a Drawing from a Part or Assembly", "state": "unsupported"},
     {"id": "drawing.inspect_sheet", "label": "Inspect sheet", "state": "partial", "tool": "inspect", "requires": "read", "inspection": "inspect.drawing", "test": "drawing_workflow", "limit": "Paper, title, border, room, projection and units. No text clipping check."},
     {"id": "drawing.inspect_source", "label": "Inspect source", "state": "partial", "tool": "inspect", "requires": "read", "inspection": "inspect.drawing", "test": "drawing_workflow", "limit": "Reports the primary source document. No inline source identification."},
@@ -53,7 +54,7 @@
     {"id": "drawing.move_note", "label": "Move note", "state": "supported", "tool": "batch", "requires": "write", "inspection": "inspect.drawing", "test": "drawing_workflow"},
     {"id": "drawing.delete_note", "label": "Delete note", "state": "supported", "tool": "batch", "requires": "write", "inspection": "inspect.drawing", "test": "drawing_workflow"},
     {"id": "drawing.inspect_history", "label": "Inspect an earlier sheet and its source models", "state": "unsupported"},
-    {"id": "drawing.export_pdf", "label": "Export PDF", "state": "unsupported"},
+    {"id": "drawing.export_pdf", "label": "Export drawing PDF", "state": "partial", "tool": "export_file", "requires": "export", "inspection": "documents", "test": "export_workflow", "limit": "All sheets together with resolved views and confirmed dimensions. No overwrite."},
     {"id": "drawing.export_sheet_dxf", "label": "Export sheet DXF", "state": "unsupported"},
     {"id": "drawing.export_view_dxf", "label": "Export view DXF", "state": "unsupported"},
     {"id": "drawing.add_section", "label": "Add section", "state": "unsupported", "future": true},

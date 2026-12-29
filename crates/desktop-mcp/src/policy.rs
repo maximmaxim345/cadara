@@ -101,9 +101,33 @@ pub enum Section {
     Drawing,
 }
 
+/// Only single-document deliverables. The destination stays in the window.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFormat {
+    Step,
+    Pdf,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentKind {
+    Part,
+    Assembly,
+    Drawing,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Tool {
+    RequestExport {
+        document: Uuid,
+        format: ExportFormat,
+        revision: Uuid,
+    },
+    ExportFile {
+        handle: Uuid,
+    },
     Sketch {
         document: Uuid,
         sketch: Uuid,
@@ -216,12 +240,25 @@ pub enum Tool {
         step: Uuid,
         distance_mm: f64,
     },
+    CreateDocument {
+        name: String,
+        kind: DocumentKind,
+    },
     CreateBox {
         name: String,
         width_mm: f64,
         depth_mm: f64,
         height_mm: f64,
     },
+}
+
+fn document_name(name: &str) -> bool {
+    name.chars().count() <= 80
+        && name.starts_with(char::is_alphanumeric)
+        && !name.ends_with([' ', '.'])
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " _-.()".contains(c))
 }
 
 fn valid_page(document: Uuid, snapshot: Option<Uuid>, offset: usize) -> bool {
@@ -232,6 +269,7 @@ fn valid_page(document: Uuid, snapshot: Option<Uuid>, offset: usize) -> bool {
 }
 
 impl Tool {
+    /// Changes the project log. File delivery needs its own one-use permission.
     #[must_use]
     pub const fn writes(&self) -> bool {
         match self {
@@ -240,8 +278,11 @@ impl Tool {
             | Self::Reply { .. }
             | Self::ChangeParameter { .. }
             | Self::ChangeExtrude { .. }
+            | Self::CreateDocument { .. }
             | Self::CreateBox { .. } => true,
-            Self::Documents { .. }
+            Self::RequestExport { .. }
+            | Self::ExportFile { .. }
+            | Self::Documents { .. }
             | Self::Branches { .. }
             | Self::History { .. }
             | Self::Inspect { .. }
@@ -262,6 +303,10 @@ impl Tool {
 
     fn valid(&self) -> bool {
         match self {
+            Self::RequestExport {
+                document, revision, ..
+            } => !document.is_nil() && !revision.is_nil(),
+            Self::ExportFile { handle } => !handle.is_nil(),
             Self::Geometry { .. } => geometry::valid(self),
             Self::Sketch {
                 document,
@@ -336,18 +381,14 @@ impl Tool {
                 step,
                 distance_mm,
             } => !document.is_nil() && !step.is_nil() && valid_distance_mm(*distance_mm),
+            Self::CreateDocument { name, .. } => document_name(name),
             Self::CreateBox {
                 name,
                 width_mm,
                 depth_mm,
                 height_mm,
             } => {
-                name.chars().count() <= 80
-                    && name.starts_with(char::is_alphanumeric)
-                    && !name.ends_with([' ', '.'])
-                    && name
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || " _-.()".contains(c))
+                document_name(name)
                     && [width_mm, depth_mm, height_mm]
                         .into_iter()
                         .all(|n| valid_distance_mm(*n))
@@ -372,6 +413,10 @@ impl Call {
     /// Returns a generic input error without reflecting any supplied data.
     pub fn parse(name: &str, mut arguments: Value) -> Result<Self, Error> {
         let fields = arguments.as_object_mut().ok_or(Error::Invalid)?;
+        // Serde also accepts a unit enum as an object such as {"part":null}.
+        if name == "create_document" && !fields.get("kind").is_some_and(Value::is_string) {
+            return Err(Error::Invalid);
+        }
         if fields.values().any(Value::is_null)
             || fields
                 .insert("tool".into(), Value::String(name.into()))
@@ -380,7 +425,11 @@ impl Call {
             return Err(Error::Invalid);
         }
         let grant = id(fields.remove("grant"))?;
-        let revision = fields.remove("revision");
+        let revision = if name == "request_export" {
+            None // Part of the file request, never a project edit.
+        } else {
+            fields.remove("revision")
+        };
         let request = fields.remove("request_id");
         let tool: Tool = serde_json::from_value(arguments).map_err(|_| Error::Invalid)?;
         if !tool.valid() {
