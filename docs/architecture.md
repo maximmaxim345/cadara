@@ -37,6 +37,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
+| `desktop-mcp` | Local desktop transport and typed tool requests, and the separate `cadara-mcp` stdio executable (section 3.15) |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
@@ -3091,6 +3092,81 @@ stop halfway.
   shows lines through parts that touch. `tests/opposite.rs` needs neither the
   kernel nor a record: a view from the other side draws the same lines.
 
+### 3.15 Desktop assistants (`desktop-mcp`, `cadara/src/assistants`)
+
+A client starts `cadara-mcp` over stdio. The binary uses `rmcp` for MCP
+discovery, schemas, calls and results. Its library has the local transport
+and the request types the window accepts. Neither needs the project store,
+the CAD kernel or an iced application. The native shell only starts accepting
+connections on request in [App settings](specs/mcp.md). No helper, listener,
+grants or polling subscription are needed for ordinary startup or the web.
+
+The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
+one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
+Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
+These descriptions never read a project or identify a connection. Only
+`status` reports live access. The window does not accept a discovery request.
+
+1. `transport` accepts a bounded channel per helper on a private Unix socket
+   with peer credentials on Linux and macOS, or a local, logon-restricted
+   named pipe on Windows. The window assigns the channel identity and matching
+   label. Account checks do not identify an assistant. The window makes the
+   user choose an open, locally owned project for each live channel. Multiple
+   conversations using the same stdio process share its access.
+2. `assistants.rs` has the connection controls. `authority/host.rs` connects
+   them to the window's open projects. `authority.rs` pins a grant to the
+   project instance, user, branch, access and channel. View and Own branch
+   start from the chosen branch. Main requires confirmation of the original
+   main branch by its current name. The grant and read revision live in this
+   window only. A tab change never retargets them.
+3. `policy` decodes the limited operation again in the window. A counted
+   kernel worker runs `design` on a disposable `Project::fork_with_files`
+   with an assistant author. Only referenced attachments added by
+   effective edits on this branch supply bytes to the worker. Its model cache uses the native build notes and
+   respects halted steps. A model image comes from a fresh mesh and the
+   thumbnail renderer. Only the approved branch supplies results. The client
+   sends no changes, log entries, paths, attachments or UI commands.
+4. Parameter edits use `PersistentData::settled` and rebuild the Part.
+   A literal one-sided Extrude edit uses `ExtrudeChange::SetExtent` on
+   the identified step and preserves its direction. Discovery, preview
+   and delivery share the eligibility check in `design/extrusion.rs`.
+   Comments go through `annotations::write_change`. A preview discards its
+   trial. For a write, `authority/changes.rs` checks the resulting entries
+   against the operation and tries the complete delivery on a replica.
+   On the app thread the live grant and the effective branch revision must
+   still match before returning data or accepting work. A retry of the latest
+   successful write can return its result without adding entries.
+5. The window uses `Project::receive` to preserve the host's session and Undo.
+   It refreshes outdated views and lets autosave pick up the new log entries,
+   without switching the user's branch or replacing drafts. A stopped
+   connection loses its pending results. Its worker still counts toward
+   the concurrency limit and safe kernel shutdown until it finishes.
+
+6. `authority/scope.rs` retains issued selection tuples and evidence per
+   grant. Branch History, build stops and changes to committed file
+   availability expire reads, selections and staged jobs. The window
+   also checks buffered replies before flushing more bytes.
+   `authority/jobs.rs` binds ordered chunks and cancellation to one
+   request. Finalization runs the same `design/batch.rs` as a direct call.
+   It checks intermediate edits on a private trial, replays the ordered
+   transactions into one change and compares dependent diagnostics.
+   The worker checks the exact delta. The host checks the entire reply
+   size and tries delivery on a replica before its final live check.
+7. For each batch the new session's user UUID derives from the project,
+   branch and request UUID. This lets History recognize a past edit after
+   reopening without saving access credentials or changing the format.
+   `authority/revert.rs` checks the entry and its original History heads,
+   compares later effective edits and builds a compensating change for
+   the designer. A session marker grants no permissions.
+
+The integration tests in `desktop-mcp/tests` drive the executable and
+the local transport. `cadara/tests/assistant_access.rs` exercises grants,
+concurrent edits and the delivery boundary. `assistant_design.rs` checks
+the actual Part, Assembly, Drawing, image and discussion results.
+`assistant_inventory.rs` checks the four toolbar groups against the
+catalog. `desktop-mcp/tests/desktop_client.py` drives the stdio helper
+against a hidden desktop window with disposable projects.
+
 ## 4. Rules that hold everywhere
 
 **Saved versus session.** Saved: the log (persistent and user transactions
@@ -3966,6 +4042,15 @@ left out and the triangles the clip keeps:
 edge preview and overlays on a depth image are in `overlay_depth.rs`.
 
 ### 7.6 A new front end
+
+For a client of the open desktop app see section 3.15. Extend the MCP
+tool schema, the window's typed request and its allowed effect together.
+Register the schema in `server/tools.rs`, update the area's actions and
+guide, and record each limitation and its client test. Keep an explicit
+gap for a desktop command until the whole operation is available.
+Exercise it over stdio and against the real window with scratch projects
+([debug driver](debug-driver.md)). Keep the helper independent of startup,
+project storage and the debug driver.
 
 **Extension point.** The tools of section 3.2 for the step dialogs and
 the assembly dialogs, whose inputs are there for Extrude and the Joint.

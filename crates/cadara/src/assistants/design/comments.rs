@@ -1,0 +1,103 @@
+//! Comments use the same fixed data and thread semantics as the Comments panel.
+
+use super::{
+    page, problem, text, Answer, AssemblyModule, DocumentView, Error, ModuleRegistry, Project, Tool,
+};
+use annotations::{annotations, write_change, AnnotationsChange, Comment, Pin, Target};
+use modeling_module::ModelingModule;
+use project::ModuleId;
+use serde_json::{json, Value};
+use std::time::{SystemTime, UNIX_EPOCH};
+use texts::untranslated;
+use uuid::Uuid;
+
+pub(super) fn read(doc: &DocumentView<'_>, offset: usize) -> Value {
+    let threads = annotations(doc.project, doc.id)
+        .into_iter()
+        .flat_map(annotations::Annotations::threads);
+    let rows = threads.flat_map(|(number, thread)| {
+        let pin = match &thread.pin.on {
+            Target::Whole => json!({"kind": "document"}),
+            Target::Placement(id) => json!({"kind": "placement", "placement": id}),
+            Target::Item {
+                instance, on, at, ..
+            } => json!({
+                "kind": on.name.kind, "placement": instance,
+                "step": on.name.step, "local_point_mm": at
+            }),
+        };
+        thread.comments.iter().filter(|c| !c.deleted).map(move |c| {
+            json!({
+                "thread": thread.id, "number": number, "resolved": thread.is_resolved(),
+                "pin": pin, "comment": c.id, "text": text(&c.text), "edited": c.edited,
+                "by_this_assistant": c.by == doc.project.user()
+            })
+        })
+    });
+    page(offset, rows)
+}
+
+pub(super) fn write(
+    project: &mut Project,
+    reg: &ModuleRegistry,
+    doc: &DocumentView<'_>,
+    tool: &Tool,
+) -> Answer {
+    if doc.kind() != Some(ModuleId::from_module::<ModelingModule>())
+        && doc.kind() != Some(ModuleId::from_module::<AssemblyModule>())
+    {
+        return Err(problem(untranslated(
+            "Open a Part or Assembly to discuss its design.",
+        )));
+    }
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| Error::Failed)?;
+    let at = u64::try_from(at.as_millis()).map_err(|_| Error::Failed)?;
+    let comment = |words: &str| Comment::new(project.user(), at, words.to_owned());
+    let change = match tool {
+        Tool::StartThread {
+            text, placement, ..
+        } => {
+            let on = if let Some(id) = placement {
+                let found = doc
+                    .open_data_by_id::<AssemblyModule>(doc.primary())
+                    .is_some_and(|a| a.persistent.instances().iter().any(|i| i.id == *id));
+                if !found {
+                    return Err(problem(untranslated(
+                        "Placement not found. Inspect Assembly items again.",
+                    )));
+                }
+                Target::Placement(*id)
+            } else {
+                Target::Whole
+            };
+            AnnotationsChange::AddThread {
+                thread: Uuid::new_v4(),
+                pin: Pin {
+                    data: doc.primary(),
+                    on,
+                },
+                comment: comment(text),
+            }
+        }
+        Tool::Reply { thread, text, .. } => {
+            let open = annotations(doc.project, doc.id)
+                .and_then(|a| a.thread(*thread))
+                .is_some_and(|thread| thread.is_shown() && !thread.is_resolved());
+            if !open {
+                return Err(problem(untranslated(
+                    "Thread missing or resolved. Inspect comments for an open thread.",
+                )));
+            }
+            AnnotationsChange::Answer {
+                thread: *thread,
+                comment: comment(text),
+            }
+        }
+        _ => return Err(Error::Invalid),
+    };
+    let thread = change.thread();
+    write_change(project, reg, doc.id, change).map_err(|_| Error::Failed)?;
+    Ok(json!({"document":doc.id,"thread":thread,"review":"comments"}))
+}

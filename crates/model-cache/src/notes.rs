@@ -34,6 +34,25 @@ impl ModelCache {
         }
     }
 
+    /// Steps that this project currently skips, including steps stopped
+    /// since the window opened. A disposable build can compare its snapshot
+    /// before publishing its result, since a stop does not edit the project.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn halt_snapshot(&self) -> HashMap<PartStep, Halt> {
+        self.halts().clone()
+    }
+
+    /// Before the first build of a fresh cache, add the steps another cache
+    /// skips. Keep the new cache's own crash notes as well.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn inherit_halts(
+        &mut self,
+        snapshot: &HashMap<PartStep, Halt, impl std::hash::BuildHasher>,
+    ) {
+        self.halts().extend(snapshot);
+    }
+
     /// Notes that the build in `claim` starts `step`, or with `None` that it ended.
     pub(crate) fn note(&self, claim: Option<u64>, step: Option<PartStep>) {
         let (Some(hears), Some(claim)) = (&self.notes, claim) else {

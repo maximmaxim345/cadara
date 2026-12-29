@@ -472,7 +472,11 @@ fn single(point: [f64; 2]) -> [f32; 2] {
 }
 
 /// The direction as the line work knows it.
-pub(crate) fn frame_of(seen: Seen) -> Frame {
+///
+/// # Panics
+/// Panics if a caller supplies axes that are not perpendicular.
+#[must_use]
+pub fn frame_of(seen: Seen) -> Frame {
     match seen {
         Seen::Iso => view_lines::Direction::Iso.frame(),
         Seen::Along { right, up } => Frame::new(right.map(f64::from), up.map(f64::from))

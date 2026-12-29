@@ -30,11 +30,15 @@ workflow:
    it (`ci/release-check.sh`), so commits merged after it change nothing,
    checks `Cargo.lock`, the last published release, the format and module
    versions and the five runs above. A failed lookup stops the run.
-2. Writes the license notices once (`ci/release-notices.sh`).
-3. Builds the app on macOS arm64, Windows x64 and Linux x86_64 from that
-   commit, packs it with the notices (`ci/release-package.sh`: a zipped
+2. Writes the license notices once (`ci/release-notices.sh`), including
+   the Rust crates of the desktop assistant helper.
+3. Builds the app and `cadara-mcp` on macOS arm64, Windows x64 and Linux
+   x86_64 from that commit, packs both with the notices (`ci/release-package.sh`: a zipped
    ad hoc signed `cadara.app`, a zip and a tarball) and starts the packed app.
-   Builds the web app and packs it into a zip, with the notices beside it.
+   The helper sits beside the executable, inside `Contents/MacOS` on macOS,
+   where it is signed before the bundle. Windows checks both executables for
+   runtime imports. See [setting up an assistant](specs/mcp.md).
+   Builds the web app and packs it into a zip with the notices and no helper.
 4. Tags the commit `vX.Y.Z`, writes the notes up to it with release-drafter
    and uploads everything with `SHA256SUMS` into a draft of its own, marked
    as a pre-release, which keeps release-drafter from rewriting it
@@ -89,7 +93,8 @@ moves it to the next version.
 
 `ci/release-rehearsal.sh` rehearses the scripts on a scratch repository and
 a stand-in for the GitHub API, and runs on every pull request that changes
-them.
+them. `ci/release-package-test.sh` exercises the native layout on synthetic
+archives, including the signed app bundle when run on macOS.
 
 There is no rehearsal on GitHub before the first release. The first real
 run is the rehearsal: it makes a draft that nobody sees until a person
