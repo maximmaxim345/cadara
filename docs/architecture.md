@@ -37,6 +37,8 @@ Node, those of `crates/web-check/tests/` in a browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
+| `design-commands` | Typed edits, references, input checks and optional JSON schemas for four editing guides |
+| `design-tools` | Plan changes to sketches, Parts, Assemblies and Drawings, query geometry and lay out sheets without a window (section 7.6) |
 | `desktop-mcp` | Local desktop transport and typed tool requests, and the separate `cadara-mcp` stdio executable (section 3.15) |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
@@ -87,6 +89,15 @@ flowchart TD
     cadara --> part-workspace
     cadara --> assembly-workspace
     cadara --> drawing-workspace
+    cadara --> design-tools
+    cadara --> desktop-mcp
+    desktop-mcp --> design-commands
+    design-tools --> design-commands
+    design-tools --> model-cache
+    design-tools --> drawing-module
+    design-tools --> assembly-module
+    design-tools --> modeling-module
+    drawing-workspace --> design-tools
     cadara --> workspace-kit
     cadara --> texts
     cadara --> modeling-workspace
@@ -2045,8 +2056,10 @@ so the assembly rebuilds with the played joints in place of the stored ones
 while the placed parts and their meshes come from the model cache and the
 mesh cache. Stopping commits an empty list, which puts the parts back.
 
-**Drawing workspace** (`crates/drawing-workspace`). It does not use the
-modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
+**Drawing workspace** (`crates/drawing-workspace`). The interactive tools and
+the Drawing planner share `design_tools::layout` for the first sheet, view
+placement, note sizes and sheet changes. The workspace owns the dialogs,
+painting and PDF export. It does not use the modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
 with a pipeline of its own (`sheet_view/paint.rs`, `sheet.wgsl`): one quad per
 stroke, in millimeters of paper around the middle of its view, so panning,
 zooming and dragging write only offsets. The shader leaves out the spaces of
@@ -3104,9 +3117,14 @@ grants or polling subscription are needed for ordinary startup or the web.
 The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
 one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
 Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
-The four editor guides serve full operation schemas. The two batch tools
+The four editor guides can describe one action or a whole operation.
+The `schema` feature of `design-commands` derives the shapes from the Rust
+types and adds the bounds and conditions in `schema.rs`. The two batch tools
 derive their compact action and field lists from those schemas so discovery
 replies stay under 64 KiB.
+For compact replies `server/compact.rs` removes repeated or unrequested
+fields after the window has checked the result. A retry can get the full
+reply. The window always verifies complete picks and retains full receipts.
 These descriptions never read a project or identify a connection. Only
 `status` reports live access. The window does not accept a discovery request.
 
@@ -3161,7 +3179,7 @@ These descriptions never read a project or identify a connection. Only
    The worker checks the exact delta. The host checks the entire reply
    size and tries delivery on a replica before its final live check.
 7. For editor operations `design/batch/planner.rs` resolves aliases in
-   document scope and runs the sketch, Part, Assembly and Drawing planners
+   document scope and runs the four planners in `design-tools`
    on successive views of a private replica. It replays their transactions
    together and compares the resulting data and dependent diagnostics.
    `authority/typed.rs` checks the ordered groups before delivery. A batch
@@ -3184,7 +3202,7 @@ These descriptions never read a project or identify a connection. Only
    Only a receipt goes to the client. Before each partial reply resumes,
    the window checks the generation recorded when that reply began.
 
-For exact measurements, `design/inspection` walks committed placements
+For exact measurements, `design_tools::inspection` walks committed placements
 through the model cache. It transforms measurements into the root document's
 frame. The worker keeps kernel objects local. The window retains bounded
 selection evidence in `authority/scope/geometry.rs`, including the placement
@@ -4075,6 +4093,38 @@ left out and the triangles the clip keeps:
 edge preview and overlays on a depth image are in `overlay_depth.rs`.
 
 ### 7.6 A new front end
+
+Run `cargo run -p design-tools --example plate` to build a plate in
+memory and change its width. The [example](../crates/design-tools/examples/plate.rs)
+checks the resulting volume without opening a window or connecting to MCP.
+The [rectangle tests](../crates/design-tools/tests/rectangle.rs) cover
+constraints and resizing.
+
+Construct an edit from `design_tools::commands`,
+check its inputs and resolve references against earlier results in the same
+document. Give the planner fresh IDs and the build for that project view.
+Apply its transactions to a private copy and rebuild before planning the
+next edit. The front end owns access, stale view checks, validation of the
+finished model and recording the accepted changes in the project.
+
+The sketch tool and the planner share the rectangle construction in
+`modeling-module`. A front end can query sketch freedom there too. Interactive
+selection, previews and dialog state still belong to the workspaces.
+A new toolbar action needs an explicit command before other front ends
+can use it.
+
+The drawing workspace and the drawing planner use the same page layout
+in `design-tools`. Layout also builds for the web. The synchronous commands
+that project views from a model run on native targets. In the desktop app,
+`assistants/design/drawing_pdf.rs` prepares the same page for PDF export
+and sheet inspection. For a PNG, `sheet_image.rs` uses the drawing
+workspace's stroke renderer and rasterizes the font outlines with
+`tiny-skia`. The client receives the selected page without a screen capture
+or a file handle. Each assistant request shares a projection budget across
+views. The model cache counts mesh inputs before scheduling projection
+work and checks the accumulated work between slices, including before
+reserving space for the projected grid. The interactive workspace keeps
+its own scheduling and cancellation behavior.
 
 For a client of the open desktop app see section 3.15. Extend the MCP
 tool schema, the window's typed request and its allowed effect together.

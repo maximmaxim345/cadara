@@ -99,7 +99,8 @@ Quitting cancels unfinished exports and removes their temporary files.
   Assembly, or `pdf` for all sheets of a Drawing. Check model issues, view
   placement, title blocks and notes first. Missing sources, incomplete
   models, empty sheets and unconfirmed dimensions can block an export.
-  A PDF can contain up to 32 sheets and 128 views in total.
+  A PDF can contain up to 32 sheets and 128 views in total. The limits
+  for drawing images below apply across all pages in a PDF.
 - Keep the returned `result.handle`. One request can be outstanding per
   connection. The same request returns the same handle. It expires five
   minutes after the first request. A change to the approved revision,
@@ -189,6 +190,28 @@ uv run --no-project --with mcp==1.26.0 python crates/desktop-mcp/tests/desktop_c
 uv run --no-project --with mcp==1.26.0 python crates/desktop-mcp/tests/concurrent_clients.py
 ```
 
+To compare two ways to build the same hinged enclosure, run
+
+```sh
+uv run --no-project --python 3.14 --with mcp==1.26.0 --with tiktoken python crates/desktop-mcp/tests/efficient_client.py
+```
+
+The client compares tool arguments and one structured result per call
+using `o200k_base`. It excludes setup, discovery, transport, duplicate text,
+images and verification. It checks the resulting Parts, Assembly poses and
+drawing dimensions separately. It also widens the parametric case from
+80 to 100 mm and checks that the base and four walls stay 2 mm thick.
+
+For a second example, build a mounting plate, dimension it and change its
+width from 96 to 120 mm. The client checks that both sketches have no free
+motion, the four holes remain 10 mm from the edges and all ten dimensions
+still refer to the intended geometry. Compare the model and sheet images
+before and after the edit.
+
+```sh
+uv run --no-project --python 3.14 --with mcp==1.26.0 --with tiktoken python crates/desktop-mcp/tests/bracket_client.py
+```
+
 ## Discover actions and limits
 
 The helper answers `capabilities` from its built-in catalog, even before
@@ -200,6 +223,7 @@ connection's actual access. These requests take no project or grant.
 | `{}` | Catalog version, groups, guide names, tools, page size and access requirements |
 | `{"group":"part"}` | Up to 32 actions. Pass `next_offset` as `offset` with the same group until null |
 | `{"guide":"part"}` | Workflow and the full `operation_schema` for one `part_edit` |
+| `{"guide":"sketch","action":"rectangle"}` | Just the schema for the rectangle edit. Use the edit name, without a group prefix |
 | `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
 
 Use the groups `project`, `inspection`, `sketch`, `part`, `assembly`, `drawing`
@@ -248,12 +272,29 @@ and a text copy. An image is a separate MCP image block.
   write verbatim on the same connection. The window remembers its result.
   After disconnecting, check History before attempting a new write.
 
+For smaller replies, set `detail` on individual calls. Omit it or use
+`"full"` to get all fields. These choices leave the edit and its checks
+unchanged.
+
+- `documents` with `"revision"` returns just the grant and revision. Use
+  this when you already know the documents. If another edit intervened,
+  inspect the affected items again before writing.
+- `inspect` and `sketch` with `"compact"` omit details such as frames and
+  label positions. Request full details to work in a particular frame.
+- For compact `geometry`, `snapshot` and `drawing_items` pages, reconstruct
+  each pick with `{**result.get("selection_base", {}), **item["selection"]}`
+  in Python. Use the base from that page alone. Send the complete pick.
+- Compact `sample_motion`, `batch` and `job_result` keep motion checks
+  and joint warnings but omit solved placements. Use full replies to
+  check poses.
+
 | Tool | What to request |
 | --- | --- |
 | `documents` | Document IDs, names and kinds on the approved branch |
 | `branches` | The approved branch’s ID, name and whether it is the original main branch |
 | `history` | Recent document edits, Undo and Redo on this branch, newest first |
 | `inspect` | A `document` and a `section` from the list below |
+| `render_sheet` | A Drawing `document`, a `sheet` ID and optional `width_px` and `height_px` |
 | `render` | A Part or Assembly `document` and an optional view, pixel size, crop, focus or section |
 | `geometry` | A `document`, a `query` and an optional placement `path` for a component in an Assembly |
 | `sketch` | A Part’s `document` and `sketch` step ID. Returns points, curves, constraints, solver state and dependent steps |
@@ -272,6 +313,25 @@ and a text copy. An image is a separate MCP image block.
 | `stage_chunk` | The same fields as a batch and a consecutive `index`, starting at zero |
 | `finalize_batch` | The same grant, revision, request ID and preview choice, the returned `job` and the total number of `chunks` |
 | `job_status`, `job_result`, `cancel_job` | The grant and `job`. Cancel pending work before it commits |
+
+### Drawing images
+
+Call `inspect` with `section` set to `drawing` to find the sheet ID.
+With read access, `render_sheet` returns a PNG of that sheet, including
+the views, dimensions, notes and title block. It fits the paper into
+800 by 600 pixels by default. Each side can be 64 to 1536 pixels with
+at most 1,048,576 pixels in total. The reply gives the paper size and
+center in mm and the scale in `mm_per_px`.
+
+Check the image for label placement. Use the dimension values and trust
+states from inspection for measurements. If a reference is lost or needs
+confirmation, inspect the source before trying again. Each request can
+include up to 128 views, 262,144 projected line segments, 4,096 notes and
+dimensions combined and 16,384 characters of drawing text. Projection also
+limits the total mesh size and work across views. For a complex assembly,
+try a sheet with fewer views or a simpler source. Reducing the PNG size
+only helps with raster and reply limits. This tool writes no file.
+To deliver a PDF, request export approval.
 
 ### Model images
 
@@ -304,6 +364,13 @@ plate that runs from Z = 0 mm to Z = 8 mm.
 - The image defaults to 800 by 600 pixels. Each side can be 64 to 1536
   pixels, with at most 1,048,576 pixels in total. Reduce the size for
   complex models or if the PNG would exceed the 2 MiB reply limit.
+- For a larger image, request adjacent tiles. For example, set
+  `width_px` and `height_px` to 1024 and pass
+  `"tile":{"full_width_px":2048,"full_height_px":2048,"x_px":1024,"y_px":0}`
+  for the upper right quarter. Each canvas side can reach 16,384 pixels.
+  The tile must fit inside the canvas and meet the usual image limits.
+  Keep the view and other options identical. Discard the set if the grant
+  or revision changes between tiles.
 - The orthographic camera fits the model before cutting, keeping the
   framing steady across sections. To crop, supply a world point
   `crop.center_mm` and horizontal span `crop.width_mm`. The height follows
@@ -367,8 +434,61 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
 | `part` | `part_edit` | Extrude or revolve a whole sketch, drill through holes, edit feature numbers and formulas, manage parameters, steps and folders |
-| `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, join placement origins, set limits, drive joints and link motion |
+| `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints and link motion |
 | `drawing` | `drawing_edit` | Start the first sheet in an empty Drawing, set paper and title, edit views, notes and associative dimensions. Use paper mm even for inch dimensions |
+
+For a rectangular pocket, create a sketch named `pocket` with `as` and
+use this edit in the next `sketch_edit` operation. Here the Part already
+has length parameters named `width` and `depth`.
+
+```json
+{"action":"rectangle","sketch":{"ref":"pocket"},"anchor":"corner","xy_mm":[2,2],"width_mm":"width - 4 mm","height_mm":"depth - 4 mm"}
+```
+
+`corner` places the lower left corner at `xy_mm`. Use `center` to locate
+the center instead. Width and height take positive lengths in mm or
+expressions. The rectangle has editable dimensions and geometric relations.
+Read `sketch` after the edit. Check `solver.dof` and compare it with
+`diagnostics.dof_without_fixes` to see how much freedom fixed geometry
+hides. An unavailable estimate is null. A fully constrained sketch can
+still express the wrong intent. Change a driving parameter in a trial
+and check which dimensions follow it.
+
+`diagnostics` counts driving, driven and formula dimensions and relations.
+It reports anchors, fixed constraints, free points, free entities and
+conflicts with counts and up to four IDs per sample. For sketches with
+1 to 256 moving points, motion analysis can suggest local directions or
+groups of points that move together. The summary shows at most two groups.
+Check `local_slide` and `motion_group` on the point rows for details.
+
+Use the sketch's origin ID as a point and its axis IDs as infinite lines
+in relations. To align two points, use `horizontal_points` or
+`vertical_points`. Use `midpoint_between` for a point halfway between
+two others, `equal_distance` for two pairs of points, or `symmetric` to
+mirror two points about a line. If a line already joins the points,
+look for the resulting constraint on the line. For `tangent`, give two
+circles, arcs or ellipses, or one of those curves and a line. Check which
+side touches after solving.
+
+For features that depend on existing geometry, read the current selections
+before the batch.
+
+- Use `geometry` on the Part and give `fillet` or `chamfer` the selected
+  `edges`. Give `shell` the `faces` to leave open. Use 1 to 32 distinct
+  selections from one snapshot and make this the first edit to the Part.
+- For `create_joint`, read the Assembly's faces or edges with the direct
+  Part placement as the path. Supply one pick per selected side in `picks`.
+  Omit a side to use its origin. Use `repick_snap` to change one side.
+  `set_override` and `reset_override` affect only the chosen placement.
+  Check `length_unit` and `angle_unit` on the saved override. Make units
+  explicit when copying an expression. A new override interprets bare
+  lengths in mm and angles in degrees.
+- For `add_base`, set `at_mm` to `"auto"` to look for space on the sheet.
+  For `add_dimension` or `repick_dimension`, use `"picks":{"overall":"width"}`
+  or `"picks":{"overall":"height"}` and omit `kind`. This requires a complete
+  orthographic view with visible straight edges spanning the requested
+  extent. Exploded views are excluded. The dimension stays attached to
+  the chosen edges. Repick it if a different feature becomes the extreme.
 
 For example, these operations create a round profile and a 4 mm high body
 in an existing Part. Replace each placeholder with the same document ID.

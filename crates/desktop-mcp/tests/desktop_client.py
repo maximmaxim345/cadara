@@ -88,6 +88,20 @@ async def render_views(call, doc):
     front = await render(view="front")
     assert front["result"]["eye"] == [0, -1, 0]
     assert math.isclose(front["result"]["mm_per_px"], 40 / 432)
+    tile = dict(full_width_px=1920, full_height_px=1280, x_px=480, y_px=320)
+    for crop in [None, dict(center_mm=[18, 12, 6], width_mm=24)]:
+        options = dict(crop=crop) if crop else {}
+        tile_reply = await render(view="front", tile=tile, **options)
+        assert tile_reply["revision"] == front["revision"]
+        detail = tile_reply["result"]
+        scale = crop["width_mm"] / 1920 if crop else front["result"]["mm_per_px"] / 4
+        x, y, z = (crop or front["result"])["center_mm"]
+        assert detail["tile"] == tile and math.isclose(detail["mm_per_px"], scale)
+        assert (detail["width_px"], detail["height_px"]) == (480, 320)
+        # This tile's center is 240 pixels left and 160 pixels above canvas center.
+        assert math.dist(detail["center_mm"], [x - 240 * scale, y, z + 160 * scale]) < 1e-6
+    outside = await render(view="front", tile=dict(tile, x_px=1441), expect_error=True)
+    assert outside["code"] == "invalid"
     bodies = await call("geometry", document=doc, query="bodies")
     step = bodies["result"]["items"][0]["step"]
     for mode in ("highlight", "isolate", "fit"):
@@ -104,7 +118,7 @@ async def render_views(call, doc):
                              section={"normal": [0, 0, 1], "offset_mm": 6, "flip": flip})
         assert image["revision"] == front["revision"]
         assert image["result"]["section"]["hatch"]
-    print("render_views passed. Checked views, body focus, crop and two section directions.")
+    print("render_views passed. Checked views, tiles, body focus, crop and two section directions.")
 
 
 async def discussion(call, doc, **anchor):
@@ -238,7 +252,7 @@ async def nested_workflow(call, source, empty):
     print("nested_workflow passed. Checked atomic failure, nested placement and first sheet.")
 
 
-async def assembly_workflow(call, doc, assembly):
+async def assembly_workflow(call, doc, assembly, box):
 
     async def read():
         return await call("inspect", document=assembly, section="assembly")
@@ -344,10 +358,85 @@ async def assembly_workflow(call, doc, assembly):
     restored, = [row for row in final["result"]["items"] if row.get("joint") == joint]
     assert restored["kind"] == "rigid" and not restored["error"]
     assert math.isclose(restored["angle_deg"], 0, abs_tol=1e-6)
-    print("assembly_workflow passed. Checked a hinge at three poses and a linked screw.")
+
+    # Override the Bracket on just this placement. The source stays 40 x 25 x 12 mm.
+    params = await call("inspect", document=box, section="parameters")
+    height, = [p["parameter"] for p in params["result"]["items"] if p["name"] == "height"]
+    placed = await batch(params,
+                         op("insert", "block", source_document=box,
+                            translation_mm=[200, 0, 0], rotation_deg=[0, 0, 0]),
+                         op("rename_instance", instance={"ref": "block"}, name="Carriage"),
+                         op("set_override", instance={"ref": "block"}, parameter=height,
+                            expression="16 mm"))
+    block = placed[0]["id"]
+
+    async def volume():
+        bodies = await call("geometry", document=assembly, query="bodies", path=[block])
+        body, = bodies["result"]["items"]
+        props = await call("geometry", document=assembly, query="properties",
+                           snapshot=bodies["snapshot"], first=body["selection"])
+        return props["result"]["volume_mm3"]
+
+    changed = await read()
+    rows = changed["result"]["items"]
+    carriage, = [r for r in rows if r.get("instance") == block]
+    assert carriage["name"] == "Carriage" and carriage["override_count"] == 1
+    override, = [r for r in rows if r.get("override_of") == block]
+    assert override["parameter"] == height and override["expression"] == "16 mm"
+    assert math.isclose(await volume(), 16000)
+    source = await call("inspect", document=box, section="geometry")
+    assert math.isclose(source["result"]["items"][0]["volume_mm3"], 12000)
+    await batch(changed, op("reset_override", instance=block, parameter=height))
+    reset = (await read())["result"]["items"]
+    assert not any(r.get("override_of") == block for r in reset)
+    assert math.isclose(await volume(), 12000)
+
+    # Join the block to a circular rim on the plate, then move that snap to a face.
+    fixed = base["instance"]
+    faces = await call("geometry", document=assembly, query="faces", path=[block])
+    bottom = min(faces["result"]["items"], key=lambda f: f["centroid_mm"][2])
+    edges = await call("geometry", document=assembly, query="edges", path=[fixed],
+                       snapshot=faces["snapshot"])
+    rim = next(e for e in edges["result"]["items"] if e["geometry"]["type"] == "circle")
+    joined = await batch(
+        edges,
+        op("create_joint", "screw", first=block, second=fixed, kind="cylindrical",
+           axis="z", flip=False, picks=[bottom["selection"], rim["selection"]]),
+        op("rename_joint", joint=screw, name="Feed screw"),
+        op("create_link", "ratio", sides=[dict(joint=screw, field="angle_deg", per=360),
+                                          dict(joint=screw, field="offset_mm", per=2)],
+           reversed=False),
+        op("rename_link", link=ratio, name="Pitch"),
+    )
+    screw_id, link_id = joined[0]["id"], joined[2]["id"]
+    linked = await read()
+    rows = linked["result"]["items"]
+    feed, = [r for r in rows if r.get("joint") == screw_id]
+    pitch, = [r for r in rows if r.get("link") == link_id]
+    assert feed["name"] == "Feed screw" and not feed["error"]
+    assert pitch["name"] == "Pitch" and not pitch["failed"]
+    assert feed["first"]["kind"] == "face_center" and feed["second"]["kind"] == "circle_center"
+    assert math.dist(feed["second"]["frame"]["translation_mm"], rim["centroid_mm"]) < 1e-6
+    stale = await call("batch", revision=linked["revision"], expect_error=True, operations=[
+        op("repick_snap", joint=screw_id, side="second", instance=fixed, picks=[rim["selection"]])])
+    assert stale["code"] == "stale" and stale["operation_index"] == 0
+    faces = await call("geometry", document=assembly, query="faces", path=[fixed])
+    top = max(faces["result"]["items"], key=lambda f: f["centroid_mm"][2])
+    await batch(faces, op("repick_snap", joint=screw_id, side="second", instance=fixed,
+                          picks=[top["selection"]]))
+    repicked = await read()
+    moved, = [r for r in repicked["result"]["items"] if r.get("joint") == screw_id]
+    assert not moved["error"] and moved["second"]["kind"] == "face_center"
+    assert moved["first"]["instance"] == block and moved["second"]["instance"] == fixed
+    assert moved["axis"] == feed["axis"] and moved["flip"] == feed["flip"]
+    assert math.dist(moved["second"]["frame"]["translation_mm"], top["centroid_mm"]) < 1e-6
+    await batch(repicked, op("remove_link", link=link_id), op("remove_joint", joint=screw_id),
+                op("remove_instance", instance=block))
+    assert (await read())["result"] == final["result"]
+    print("assembly_workflow passed. Checked hinge poses, linked motion, overrides and snaps.")
 
 
-async def drawing_workflow(call, doc):
+async def drawing_workflow(call, doc, part):
     async def read():
         return await call("inspect", document=doc, section="drawing")
 
@@ -359,7 +448,7 @@ async def drawing_workflow(call, doc):
     assert base["direction"] == "front" and base["source_document"]
     assert base["at_mm"] == [153.5, 116]
     docs = (await call("documents"))["result"]["items"]
-    part = next(row["document"] for row in docs if row["kind"] == "Part")
+    assert any(row["document"] == part and row["kind"] == "Part" for row in docs)
 
     def change(action, **fields):
         return {"op": "drawing_edit", "document": doc,
@@ -390,11 +479,14 @@ async def drawing_workflow(call, doc):
     side, = [r for r in rows if r.get("parent") == base["view"]]
     top, = [r for r in rows if r.get("direction") == "top"]
     assert side["effective_scale"] == [1, 4] and side["gap_mm"] == 20
+    assert side["source_document"] == front["source_document"]
+    assert side["effective_direction"] == "right"
     assert side["at_mm"][0] > front["at_mm"][0]
     assert side["at_mm"][1] == front["at_mm"][1]
     assert abs(side["bounds_mm"][0][0] - front["bounds_mm"][1][0] - 20) < .001
     note, = [r for r in rows if r["type"] == "note"]
     assert note["text"] == "Gauge\n\nAfter bending" and note["at_mm"] == [50, 70]
+    assert note["bounds_mm"] and note["collision"] is None
     await call("batch", revision=updated["revision"], operations=[
         change("edit_view", view=top["view"], source_document=part,
                direction="back", at_mm=[101, 305], scale=[1, 2],
@@ -463,7 +555,38 @@ async def drawing_workflow(call, doc):
     restored, = [r for r in fixed["result"]["items"] if r["type"] == "dimension"]
     assert restored["dimension"] == dim["dimension"] and restored["trust"] == "sure"
     assert math.isclose(restored["value_mm"], 8) and restored["at_mm"] != radius["at_mm"]
+    # Overall spans stay in model millimeters on this half-scale, inch-labelled view.
     await call("batch", revision=fixed["revision"], operations=[
+        change("add_dimension", view=top["view"], picks={"overall": "width"}),
+        change("repick_dimension", dimension=dim["dimension"], picks={"overall": "height"},
+               at_mm=[135, 305]),
+        change("add_base", source_document=part, direction="right", at_mm="auto"),
+    ])
+    spans = await read()
+    rows = spans["result"]["items"]
+    width, = [r for r in rows if r["type"] == "dimension" and r["dimension"] != dim["dimension"]]
+    height, = [r for r in rows if r.get("dimension") == dim["dimension"]]
+    for mark, length in [(width, 80), (height, 50)]:
+        assert mark["view"] == top["view"] and math.isclose(mark["value_mm"], length)
+        assert mark["trust"] == "sure" and mark["display_unit"] == "inch"
+        assert mark["label_bounds_mm"] and mark["collision"] is None
+    assert math.dist(height["at_mm"], [135, 305]) < .01
+    auto, = [r for r in rows if r.get("direction") == "right"]
+    assert auto["source_document"] == part and auto["collision"] is None
+    image = await call("render_sheet", document=doc, sheet=sheet["sheet"], width_px=600, height_px=840)
+    assert image["revision"] == spans["revision"]
+    assert image["result"]["sheet"] == sheet["sheet"]
+    assert image["result"]["paper_mm"] == [297, 420]
+    assert image["result"]["mm_per_px"] >= .5
+    await call("render_sheet", document=doc, sheet=str(uuid.uuid4()), expect_error=True)
+    low, high = auto["bounds_mm"]
+    for row in rows:
+        if row != auto and "bounds_mm" in row:
+            a, b = row["bounds_mm"]
+            assert any(high[i] <= a[i] or low[i] >= b[i] for i in (0, 1))
+    await call("batch", revision=spans["revision"], operations=[
+        change("delete_view", view=auto["view"]),
+        change("delete_dimension", dimension=width["dimension"]),
         change("delete_dimension", dimension=dim["dimension"]),
         change("delete_view", view=top["view"]), change("delete_note", note=note["note"])
     ])
@@ -472,6 +595,49 @@ async def drawing_workflow(call, doc):
     assert any(r.get("view") == side["view"] for r in final)
     assert not any(r["type"] == "dimension" for r in final)
     print("drawing_workflow passed. Checked sheet, views, title, notes, dimensions and paper placement.")
+
+
+async def part_commands(call, doc):
+    """Apply each finish to the same 40 x 25 x 12 mm Bracket, resize it and remove it."""
+    def part(action, **fields):
+        return dict(op="part_edit", document=doc, edit=dict(action=action, **fields))
+
+    async def volume(expected):
+        size = await call("inspect", document=doc, section="geometry")
+        solid, = size["result"]["items"]
+        assert solid["bodies"] == 1 and math.isclose(solid["volume_mm3"], expected), solid
+        assert not (await call("inspect", document=doc, section="issues"))["result"]["items"]
+
+    for action, field, removed in [
+        ("fillet", "radius", lambda r: 12 * (1 - math.pi / 4) * r**2),
+        ("chamfer", "distance", lambda d: 12 * d**2 / 2),
+        ("shell", "thickness", lambda t: (40 - 2 * t) * (25 - 2 * t) * (12 - t)),
+    ]:
+        query = "faces" if action == "shell" else "edges"
+        page = await call("geometry", document=doc, query=query)
+        # Open the top or finish the upright edge at the origin.
+        center = [20, 12.5, 12] if query == "faces" else [0, 0, 6]
+        pick, = [r["selection"] for r in page["result"]["items"]
+                 if math.dist(r["centroid_mm"], center) < 1e-6]
+        create = part(action, name="Finish", **{query: [pick], field + "_mm": 1})
+        result = await call("batch", revision=page["revision"], operations=[create])
+        step = result["result"]["operations"][0]["object"]
+        await volume(12000 - removed(1))
+        steps = await call("inspect", document=doc, section="steps")
+        feature = steps["result"]["items"][-1]
+        assert feature["step"] == step and feature["kind"].lower() == action
+        number, = [d for d in feature["dimensions"] if d.get("field") == field]
+        assert number["value"] == 1 and number["field_unit"] == "mm"
+        stale = await call("batch", revision=steps["revision"], operations=[create],
+                           expect_error=True)
+        assert stale["code"] == "stale" and stale["operation_index"] == 0
+        await call("batch", revision=steps["revision"], operations=[
+            part("number", step=step, field=field, unit=number["field_unit"], value=2)])
+        await volume(12000 - removed(2))
+        fresh = await call("inspect", document=doc, section="steps")
+        await call("batch", revision=fresh["revision"], operations=[part("remove", step=step)])
+        await volume(12000)
+    print("part_commands passed. Resized a fillet, chamfer and shell and rejected stale picks.")
 
 
 async def sketch_workflow(call, doc):
@@ -560,6 +726,10 @@ async def sketch_workflow(call, doc):
              if s["name"] == "Boss profile"]
     result = (await read("sketch", sketch=boss))["result"]
     assert result["solver"]["state"] == "under_constrained"
+    quality = result["diagnostics"]
+    assert result["solver"]["dof"] == 1 and quality["dof_without_fixes"] == 3
+    assert quality["free_points"]["count"] == 0 and quality["free_entities"]["count"] == 1
+    assert quality["hints"]
     assert any(r["kind"] == "dependent_step" for r in result["items"])
     assert all(not r["conflicting"] for r in result["items"] if "conflicting" in r)
     print("sketch_workflow passed. Preserved IDs, linked dimensions, cut a hole and built a boss.")
@@ -685,10 +855,15 @@ async def curve_workflow(call, doc):
     circles = dict(a=ids["left"], b=ids["right"])
     for kind, args in [
         ("horizontal", dict(line=ids["run"])), ("vertical", dict(line=ids["stop"])),
+        ("horizontal_points", dict(a=ids["k"], b=ids["m"])),
+        ("vertical_points", dict(a=ids["a"], b=ids["i"])),
         ("parallel", pair), ("collinear", pair), ("equal_length", pair),
         ("perpendicular", dict(a=ids["run"], b=ids["stop"])),
         ("angle", dict(a=ids["run"], b=ids["stop"], angle_deg=90, reversed=False)),
-        ("equal_radius", circles), ("concentric", circles),
+        ("equal_radius", circles), ("concentric", circles), ("tangent", circles),
+        ("symmetric", dict(a=ids["a"], b=ids["e"], axis=ids["stop"])),
+        ("midpoint_between", dict(point=ids["h"], a=ids["k"], b=ids["m"])),
+        ("equal_distance", dict(a=[ids["a"], ids["b"]], b=[ids["i"], ids["j"]])),
         ("fix", dict(geometry=ids["guide"])),
         ("coincident", dict(a=ids["a"], b=ids["i"])),
         ("midpoint", dict(point=ids["i"], line=ids["run"])),
@@ -709,6 +884,79 @@ async def curve_workflow(call, doc):
     await call("batch", revision=updated["revision"], operations=[remove])
     assert all(r["id"] != constraint for r in (await read())["result"]["items"])
     print("curve_workflow passed. Checked trim, extend, construction and sketch relations.")
+
+
+async def rectangle_workflow(call):
+    """Resize both profiles of a tray through one parameter and remeasure every wall."""
+    docs = await call("documents")
+    created = await call("create_document", revision=docs["revision"], kind="part", name="Tray")
+    doc = created["result"]["document"]
+
+    def part(action, **fields):
+        return dict(op="part_edit", document=doc, edit=dict(action=action, **fields))
+
+    def profile(name, offset, width, depth, mode):
+        ref = {"ref": name}
+        return [
+            {"op": "sketch_edit", "document": doc, "as": name,
+             "edit": dict(action="create", plane="xy", name=name, offset_mm=offset)},
+            dict(op="sketch_edit", document=doc,
+                 edit=dict(action="rectangle", sketch=ref, anchor="center", xy_mm=[0, 0],
+                           width_mm=width, height_mm=depth)),
+            part("extrude", sketch=ref, name=mode, mode=mode, depth_mm=20),
+        ]
+
+    start = await call("inspect", document=doc, section="steps")
+    built = await call("batch", revision=start["revision"], operations=[
+        part("add_parameter", name="width", expression="80 mm"),
+        part("add_parameter", name="depth", expression="50 mm"),
+        part("add_parameter", name="wall", expression="2 mm"),
+        *profile("Outside", 0, "width", "depth", "new_body"),
+        *profile("Pocket", 2, "width - 2 * wall", "depth - 2 * wall", "subtract"),
+    ])
+    profiles = [op for op in built["result"]["operations"] if "corners" in op]
+
+    async def check(width):
+        for name, outline, inset in zip(["Outside", "Pocket"], profiles, [0, 2], strict=True):
+            step = built["result"]["aliases"][name]["id"]
+            sketch = (await call("sketch", document=doc, sketch=step))["result"]
+            assert sketch["solver"]["state"] == "fully_constrained"
+            quality = sketch["diagnostics"]
+            assert quality["anchors"]["count"] == quality["fix_constraints"]["count"] == 0
+            assert quality["dof_without_fixes"] == 0 and quality["formula_dimensions"] == 2
+            rows = {r["id"]: r for r in sketch["items"]}
+            size = rows[outline["width_constraint"]]
+            assert size["expression"] == ("width - 2 * wall" if inset else "width")
+            assert not size["driven"] and math.isclose(size["value"], width - 2 * inset)
+            x, y = width / 2 - inset, 25 - inset
+            corners = [(-x, -y), (x, -y), (x, y), (-x, y)]
+            for point, xy in zip(outline["corners"], corners, strict=True):
+                assert not rows[point]["fixed"] and math.dist(rows[point]["xy_mm"], xy) < 1e-6
+        shape = await call("inspect", document=doc, section="geometry")
+        solid, = shape["result"]["items"]
+        expected = width * 50 * 20 - (width - 4) * 46 * 18
+        assert solid["bodies"] == 1 and math.isclose(solid["volume_mm3"], expected, rel_tol=1e-7)
+        faces = await call("geometry", document=doc, query="faces")
+        for axis in range(3):
+            planes = sorted((f for f in faces["result"]["items"]
+                             if abs(f["geometry"]["normal"][axis]) > .99),
+                            key=lambda f: f["centroid_mm"][axis])
+            # X and Y each have two walls. In Z the third face is the open rim.
+            assert len(planes) == (3 if axis == 2 else 4)
+            for i in range(0, len(planes) - 1, 2):
+                measured = await call("geometry", document=doc, query="measure",
+                                      snapshot=faces["snapshot"], first=planes[i]["selection"],
+                                      second=planes[i + 1]["selection"])
+                assert any(math.isclose(q.get("distance_mm", 0), 2, abs_tol=1e-6)
+                           for q in measured["result"]["quantities"])
+
+    await check(80)
+    params = await call("inspect", document=doc, section="parameters")
+    width, = [p for p in params["result"]["items"] if p["name"] == "width"]
+    await call("change_parameter", document=doc, revision=params["revision"],
+               parameter=width["parameter"], unit="mm", value=100)
+    await check(100)
+    print("rectangle_workflow passed. Widened a tray from 80 to 100 mm and kept its 2 mm walls.")
 
 
 async def enclosure_workflow(call):
@@ -846,7 +1094,34 @@ async def export_workflow(call, command, label, tmp, assembly, drawing):
     print("export_workflow passed. Checked STEP and PDF, approval and one-use handles.")
 
 
-async def exercise(tmp, app):
+def check_angle_schemas(editors, tools):
+    """Check both sides of each conditional bound in the advertised schemas."""
+    document, item = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def accepts(op, **edit):
+        return editors[op].is_valid(dict(op=op, document=document, edit=edit))
+
+    dim = dict(action="dimension", sketch=item, constraint=str(uuid.uuid4()))
+    assert accepts("sketch_edit", **dim, unit="mm", value=181)
+    assert accepts("sketch_edit", **dim, unit="deg", value=180)
+    assert not accepts("sketch_edit", **dim, unit="deg", value=181)
+    for value in (-360, -180, -0.001, -0.0009, 0, 0.0009, 0.001, 180, 360, 361):
+        relation = dict(kind="angle", a=item, b=document, angle_deg=value, reversed=False)
+        assert accepts("sketch_edit", action="constrain", sketch=item,
+                       relation=relation) == (0.001 <= abs(value) <= 180), value
+        assert accepts("part_edit", action="revolve", name="Ring", sketch=item,
+                       axis="y", mode="new_body", angle_deg=value) == (0.001 <= abs(value) <= 360), value
+    drive = dict(action="drive_joint", joint=item)
+    sample = Draft202012Validator(tools["sample_motion"].inputSchema["properties"]["motion"])
+    assert accepts("assembly_edit", **drive, field="angle_deg", value=-1)
+    assert sample.is_valid(dict(joint=item, field="angle_deg", values=[-1]))
+    for value, valid in [(-1, False), (0, True), (180, True), (181, False)]:
+        assert accepts("assembly_edit", **drive, field="tilt_deg", value=value) == valid
+        motion = dict(joint=item, field="tilt_deg", values=[90, value])
+        assert sample.is_valid(motion) == valid
+
+
+async def exercise(tmp, app, extra_workflow=None):
     async def command(lines):
         assert app.poll() is None
         (tmp / "next").write_text(lines + "\n")
@@ -900,7 +1175,7 @@ async def exercise(tmp, app):
                 for op in args["operations"]:
                     if "edit" in op:
                         (rejected if expect_error else accepted).add((op["op"], op["edit"]["action"]))
-            if not expect_error and (tool == "render" or args.get("section") == "image"):
+            if not expect_error and (tool in ("render", "render_sheet") or args.get("section") == "image"):
                 image, = [c for c in result.content if c.type == "image"]
                 assert image.mimeType == "image/png" and "image_png" not in result.structuredContent["result"]
                 png = base64.b64decode(image.data, validate=True)
@@ -919,6 +1194,10 @@ async def exercise(tmp, app):
                 schema = guide["operation_schema"]
                 Draft202012Validator.check_schema(schema)
                 editors[f"{group}_edit"] = Draft202012Validator(schema)
+                for variant in schema["properties"]["edit"]["oneOf"]:
+                    action = variant["properties"]["action"]["const"]
+                    single = await call("capabilities", guide=group, action=action)
+                    assert single["operation_schema"]["properties"]["edit"]["oneOf"] == [variant]
             offset = 0
             while offset is not None:
                 page = await call("capabilities", group=group, offset=offset)
@@ -926,6 +1205,7 @@ async def exercise(tmp, app):
                 if page["next_offset"] is not None:
                     assert page["next_offset"] == offset + overview["page_size"]
                 offset = page["next_offset"]
+        check_angle_schemas(editors, tools)
         schema = await call("capabilities", tool="change_parameter")
         assert schema["tool"]["inputSchema"] == tools["change_parameter"].inputSchema
         missing = await client.call_tool("capabilities", {"tool": "invented"})
@@ -938,6 +1218,8 @@ async def exercise(tmp, app):
         status = await call("status")
         assert status["role"] == "own"
         grant = status["grant"]
+        if extra_workflow is not None:
+            return await extra_workflow(call)
 
         # Match every advertised design route to actual successful client calls.
         exercised = {"stdio"}
@@ -963,17 +1245,23 @@ async def exercise(tmp, app):
         plate, assembly, drawing, empty = await run_case(assembly_drawing)
         await run_case(literal_extrude, plate)
         await run_case(edit_batch, plate)
-        await run_case(assembly_workflow, plate, assembly)
-        await run_case(drawing_workflow, drawing)
-        await run_case(nested_workflow, assembly, empty)
         box = await run_case(desktop_workflow)
+        await run_case(assembly_workflow, plate, assembly, box)
+        await run_case(drawing_workflow, drawing, plate)
+        await run_case(nested_workflow, assembly, empty)
         await run_case(exact_geometry, box)
         await run_case(render_views, box)
+        await run_case(part_commands, box)
         await run_case(sketch_workflow, box)
         await run_case(profile_workflow, box)
         await run_case(curve_workflow, box)
-        case, sheet = await run_case(enclosure_workflow)
-        await run_case(export_workflow, command, label, tmp, case, sheet)
+        await run_case(rectangle_workflow)
+        case, private_drawing = await run_case(enclosure_workflow)
+        own = await call("inspect", document=private_drawing, section="drawing")
+        private_sheet, = [r["sheet"] for r in own["result"]["items"] if r["type"] == "sheet"]
+        private_page = dict(document=private_drawing, sheet=private_sheet)
+        await call("render_sheet", **private_page)
+        await run_case(export_workflow, command, label, tmp, case, private_drawing)
         assert {a["test"] for a in actions} == exercised
         # These require an automatic constraint, legacy joint or repaired dimension.
         # Their successful paths use purpose-built Rust fixtures.
@@ -1001,6 +1289,13 @@ async def exercise(tmp, app):
                     section={"normal": [0, 0, 1], "offset_mm": 4})
         visible = await viewer.call_tool("render", dict(view, document=plate))
         assert not visible.isError and any(c.type == "image" for c in visible.content)
+        read = await viewer.call_tool("inspect", dict(grant=access["grant"], document=drawing, section="drawing"))
+        paper, = [r["sheet"] for r in read.structuredContent["result"]["items"] if r["type"] == "sheet"]
+        picture = dict(grant=access["grant"], document=drawing, sheet=paper)
+        shown = await viewer.call_tool("render_sheet", picture)
+        assert not shown.isError and any(c.type == "image" for c in shown.content)
+        hidden = await viewer.call_tool("render_sheet", dict(grant=access["grant"], **private_page))
+        assert hidden.isError and not any(c.type == "image" for c in hidden.content)
         denied = await viewer.call_tool("create_box", dict(
             grant=access["grant"], revision=visible.structuredContent["revision"],
             request_id=str(uuid.uuid4()), name="Denied", width_mm=1, depth_mm=1, height_mm=1))
