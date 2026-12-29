@@ -416,3 +416,22 @@ fn lines_that_can_not_be_had_say_why() {
         .unwrap();
     assert_eq!(run(task, || true), Some(Err(LinesError::Model)));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn drawing_projection_uses_committed_geometry_while_a_draft_is_open() {
+    let mut f = Fixture::new();
+    let part = f.part(3.0).1;
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let before = ask(&cache, &f.view(), part, ViewParts::All).get().unwrap();
+    assert_eq!(across(&before), [3.0, 4.0]);
+    f.open_depth_draft(part, uuid::Uuid::from_u128(2), 7.0);
+    let view = f.view();
+    let draft = cache.shown(&view, part).unwrap();
+    let (_, high) = draft.model().bodies[0].shape.bounding_box().unwrap();
+    assert!((high[2] - 7.0).abs() < 1e-5);
+    assert_eq!(
+        cache.drawing_projection(&view, part, None, Direction::Front.frame(), true),
+        before
+    );
+}

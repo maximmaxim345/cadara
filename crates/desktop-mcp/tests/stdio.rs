@@ -115,6 +115,10 @@ fn exercise(inline: bool) {
     }
     client.call("tools/list", json!({}));
     let list = client.receive(&mut window);
+    assert!(
+        list.to_string().len() < 65_536,
+        "tools/list exceeds the discovery budget"
+    );
     let tools = list["result"]["tools"]
         .as_array()
         .unwrap_or_else(|| panic!("{list}"));
@@ -169,7 +173,7 @@ fn inline_discover() {
 fn discover(client: &mut Client, window: &mut Listener, arguments: Value, error: bool) -> Value {
     client.call(
         "tools/call",
-        json!({"name":"capabilities","arguments":arguments}),
+        json!({"name":"capabilities","arguments":&arguments}),
     );
     let response = client.receive(window);
     let result = &response["result"];
@@ -180,7 +184,11 @@ fn discover(client: &mut Client, window: &mut Listener, arguments: Value, error:
     );
     let info = &result["structuredContent"];
     assert_eq!(info["version"], 1, "{response}");
-    assert!(response.to_string().len() < 65_536);
+    let size = response.to_string().len();
+    assert!(
+        size < 65_536,
+        "capabilities({arguments}) returned {size} bytes"
+    );
     info.clone()
 }
 
@@ -240,6 +248,97 @@ fn check_action(row: &Value, tools: &[Value], index: &Value) -> Option<String> {
     Some(name.to_owned())
 }
 
+fn check_example(op: &str, variants: &[Value]) {
+    use desktop_mcp::policy::Call;
+    let id = Uuid::new_v4();
+    let edit = match op {
+        "sketch_edit" => json!({"action":"point","sketch":id,"xy_mm":[1,2],"fixed":true}),
+        "part_edit" => {
+            json!({"action":"extrude","name":"Panel","mode":"new_body","sketch":id,"depth_mm":2.5})
+        }
+        "assembly_edit" => {
+            json!({"action":"drive_joint","joint":id,"field":"angle_deg","value":42})
+        }
+        "drawing_edit" => {
+            json!({"action":"add_note","sheet":id,"text":"See detail","at_mm":[10,20]})
+        }
+        _ => panic!("missing example for {op}"),
+    };
+    let schema = variants
+        .iter()
+        .find(|v| v["properties"]["action"]["const"] == edit["action"])
+        .unwrap();
+    for field in schema["required"].as_array().unwrap() {
+        assert!(edit.get(field.as_str().unwrap()).is_some(), "{op} {field}");
+    }
+    for key in edit.as_object().unwrap().keys() {
+        assert!(schema["properties"].get(key).is_some(), "{op} {key}");
+    }
+    let mut args = json!({"grant":Uuid::new_v4(),"revision":Uuid::new_v4(),"request_id":Uuid::new_v4(),
+        "operations":[{"op":op,"document":Uuid::new_v4(),"edit":edit}]});
+    for tool in ["batch", "stage_chunk"] {
+        if tool == "stage_chunk" {
+            args["index"] = json!(0);
+        }
+        assert!(Call::parse(tool, args.clone()).is_ok(), "{tool} {op}");
+        let mut bad = args.clone();
+        bad["operations"][0]["document"] = json!({"ref":"profile"});
+        assert!(Call::parse(tool, bad).is_err(), "{tool} {op}");
+    }
+}
+
+fn check_editor(guide: &Value, tools: &[Value]) {
+    let name = guide["guide"].as_str().unwrap();
+    let schema = &guide["operation_schema"];
+    if !matches!(name, "sketch" | "part" | "assembly" | "drawing") {
+        assert!(schema.is_null(), "{name}");
+        return;
+    }
+    let op = format!("{name}_edit");
+    assert_eq!(schema["properties"]["op"]["const"], op);
+    assert_eq!(
+        schema["properties"]["document"],
+        json!({"type":"string","format":"uuid"})
+    );
+    assert_eq!(schema["additionalProperties"], false);
+    let operation = |tool: &str| {
+        let listed = tools.iter().find(|t| t["name"] == tool).unwrap();
+        listed["inputSchema"]["properties"]["operations"]["items"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["properties"]["op"]["const"] == op)
+            .unwrap()
+    };
+    let brief = operation("batch");
+    assert_eq!(brief, operation("stage_chunk"));
+    assert_eq!(
+        brief["properties"]["document"],
+        schema["properties"]["document"]
+    );
+    assert_eq!(brief["required"], schema["required"]);
+    let edit = &brief["properties"]["edit"];
+    assert_eq!(edit["required"], json!(["action"]));
+    assert_eq!(edit["additionalProperties"], false);
+    let fields = &edit["properties"];
+    let mut names = Vec::new();
+    let variants = schema["properties"]["edit"]["oneOf"].as_array().unwrap();
+    check_example(&op, variants);
+    for variant in variants {
+        assert_eq!(variant["additionalProperties"], false);
+        for key in variant["properties"].as_object().unwrap().keys() {
+            assert!(
+                fields.get(key).is_some(),
+                "{name}.{key} missing from tools/list"
+            );
+        }
+        let action = &variant["properties"]["action"]["const"];
+        assert!(action.is_string() && !names.contains(action));
+        names.push(action.clone());
+    }
+    assert_eq!(fields["action"]["enum"], json!(names));
+}
+
 fn catalog(client: &mut Client, window: &mut Listener, tools: &[Value]) {
     let index = discover(client, window, json!({}), false);
     assert_eq!(index["scope"], "static");
@@ -294,6 +393,7 @@ fn catalog(client: &mut Client, window: &mut Listener, tools: &[Value]) {
     for group in index["groups"].as_array().unwrap() {
         let guide = discover(client, window, json!({"guide":group}), false);
         assert!(!guide["steps"].as_array().unwrap().is_empty());
+        check_editor(&guide, tools);
         let mut offset = 0;
         loop {
             let page = discover(

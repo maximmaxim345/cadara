@@ -6,8 +6,16 @@ use serde_json::Value;
 use texts::untranslated;
 use uuid::Uuid;
 
+pub mod assembly_edit;
 mod batch;
+pub mod drawing_edit;
+pub mod part_edit;
+pub mod sketch_edit;
+
+mod geometry;
+pub mod render;
 pub use batch::{Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS};
+pub use geometry::GeometryQuery;
 
 pub const PAGE_SIZE: usize = 32;
 const MAX_OFFSET: usize = 1_000_000;
@@ -89,11 +97,42 @@ pub enum Section {
     Issues,
     Comments,
     Items,
+    Assembly,
+    Drawing,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Tool {
+    Sketch {
+        document: Uuid,
+        sketch: Uuid,
+        #[serde(default)]
+        offset: usize,
+    },
+    SampleMotion {
+        document: Uuid,
+        motion: assembly_edit::Sample,
+    },
+    DrawingItems {
+        document: Uuid,
+        snapshot: Option<Uuid>,
+        #[serde(default)]
+        offset: usize,
+    },
+    Render(Box<render::Render>),
+    Geometry {
+        document: Uuid,
+        snapshot: Option<Uuid>,
+        #[serde(default)]
+        path: Vec<Uuid>,
+        query: GeometryQuery,
+        #[serde(default)]
+        offset: usize,
+        sketch: Option<Uuid>,
+        first: Option<Selection>,
+        second: Option<Selection>,
+    },
     Snapshot {
         document: Uuid,
         snapshot: Option<Uuid>,
@@ -185,6 +224,13 @@ pub enum Tool {
     },
 }
 
+fn valid_page(document: Uuid, snapshot: Option<Uuid>, offset: usize) -> bool {
+    !document.is_nil()
+        && snapshot.is_none_or(|id| !id.is_nil())
+        && offset <= MAX_OFFSET
+        && (offset == 0 || snapshot.is_some())
+}
+
 impl Tool {
     #[must_use]
     pub const fn writes(&self) -> bool {
@@ -199,8 +245,13 @@ impl Tool {
             | Self::Branches { .. }
             | Self::History { .. }
             | Self::Inspect { .. }
+            | Self::Render(_)
             | Self::PreviewParameter { .. }
             | Self::PreviewExtrude { .. }
+            | Self::Geometry { .. }
+            | Self::Sketch { .. }
+            | Self::SampleMotion { .. }
+            | Self::DrawingItems { .. }
             | Self::Snapshot { .. }
             | Self::StageChunk { .. }
             | Self::JobStatus { .. }
@@ -211,18 +262,25 @@ impl Tool {
 
     fn valid(&self) -> bool {
         match self {
+            Self::Geometry { .. } => geometry::valid(self),
+            Self::Sketch {
+                document,
+                sketch,
+                offset,
+            } => !document.is_nil() && !sketch.is_nil() && *offset <= MAX_OFFSET,
+            Self::SampleMotion { document, motion } => !document.is_nil() && motion.valid(),
+            Self::DrawingItems {
+                document,
+                snapshot,
+                offset,
+            } => valid_page(*document, *snapshot, *offset),
+            Self::Render(request) => request.valid(),
             Self::Snapshot {
                 document,
                 snapshot,
                 offset,
                 lookup,
-            } => {
-                !document.is_nil()
-                    && snapshot.is_none_or(|id| !id.is_nil())
-                    && lookup.is_none_or(|id| !id.is_nil())
-                    && *offset <= MAX_OFFSET
-                    && (*offset == 0 || snapshot.is_some())
-            }
+            } => valid_page(*document, *snapshot, *offset) && lookup.is_none_or(|id| !id.is_nil()),
             Self::StageChunk { index, .. } if *index >= MAX_OPERATIONS => false,
             Self::Batch { operations, .. } | Self::StageChunk { operations, .. } => {
                 !operations.is_empty()

@@ -9,8 +9,8 @@ use modeling_module::{
     ModelingModule,
 };
 use project::{
-    BranchId, Change, DataId, LogEntry, LogKey, LogPayload, ModuleRegistry, Project, ProjectSource,
-    ProjectView, UserId,
+    BranchId, Change, DataId, EntryKind, LogEntry, LogKey, LogPayload, ModuleRegistry, Project,
+    ProjectSource, ProjectView, UserId,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{
@@ -22,6 +22,13 @@ use uuid::Uuid;
 // A new assistant session for each batch. The request names a past change
 // even after reopening. This marker grants no access and never selects a branch.
 const BATCH: [u8; 4] = *b"MCB1";
+// Distinguish the richer inverse even for a plan that only sets an extent.
+const TYPED: [u8; 4] = *b"MCT1";
+pub fn typed_author(project: Uuid, branch: BranchId, request: Uuid) -> UserId {
+    let mut bytes = author(project, branch, request).uuid().into_bytes();
+    bytes[..4].copy_from_slice(&TYPED);
+    UserId::from_uuid(Uuid::from_bytes(bytes))
+}
 pub fn author(project: Uuid, branch: BranchId, request: Uuid) -> UserId {
     let namespace = Uuid::new_v5(&project, branch.uuid().as_bytes());
     let mut bytes = Uuid::new_v5(&namespace, request.as_bytes()).into_bytes();
@@ -30,14 +37,24 @@ pub fn author(project: Uuid, branch: BranchId, request: Uuid) -> UserId {
 }
 
 pub fn is_batch(user: UserId) -> bool {
-    user.uuid().get_version_num() == 5 && user.uuid().as_bytes().starts_with(&BATCH)
+    user.uuid().get_version_num() == 5
+        && [BATCH, TYPED]
+            .iter()
+            .any(|tag| user.uuid().as_bytes().starts_with(tag))
 }
 
 pub fn committed(project: &Project, request: Uuid) -> bool {
-    let user = author(project.uuid(), project.current_branch(), request);
+    committed_on(project, project.current_branch(), request)
+}
+
+pub(super) fn committed_on(project: &Project, on: BranchId, request: Uuid) -> bool {
+    let authors = [
+        author(project.uuid(), on, request),
+        typed_author(project.uuid(), on, request),
+    ];
     project.log().iter().any(|entry| {
         matches!(entry.payload(),LogPayload::NewSession{user:by,branch,..}
-            if *by==user && *branch==project.current_branch())
+            if authors.contains(by) && *branch==on)
             && batch_entry(project, entry).is_some()
     })
 }
@@ -54,6 +71,10 @@ fn batch_entry<'a>(project: &'a Project, start: &LogEntry) -> Option<&'a LogEntr
     let LogPayload::Changes(changes) = edit.payload() else {
         return None;
     };
+    if matches!(start.payload(),LogPayload::NewSession{user,..} if user.uuid().as_bytes().starts_with(&TYPED))
+    {
+        return super::typed::allowed(changes).then_some(edit);
+    }
     if changes.is_empty() || changes.len() > desktop_mcp::policy::MAX_OPERATIONS {
         return None;
     }
@@ -177,6 +198,21 @@ pub fn proposal(
     cache: &ModelCache,
 ) -> Result<Vec<LogEntry>, Error> {
     let reg = modules::registry();
+    let typed = project.log().iter().find(|entry| {
+        let LogPayload::NewSession { user, branch, .. } = entry.payload() else {
+            return false;
+        };
+        entry.key().session == key.session
+            && is_batch(*user)
+            && user.uuid().as_bytes().starts_with(&TYPED)
+            && *branch == project.current_branch()
+    });
+    if let Some(start) = typed {
+        let entry = batch_entry(&project, start)
+            .filter(|e| e.key() == key)
+            .ok_or(Error::Denied)?;
+        return super::typed::compensate(&project, &reg, cache, entry);
+    }
     let operations = inverse(&project, &reg, key)?;
     let start = project.log_len();
     batch::apply(&mut project, &reg, cache, &operations, false)?;
@@ -257,27 +293,72 @@ fn check_later(
 ) -> Result<(), Error> {
     let branch = project.current_branch();
     let applied = project.applied_changes(reg, branch);
+    let check = |change: &Change| {
+        if let Some((
+            data,
+            ModelingTransaction::Edit {
+                step_id,
+                change: ModelingChange::Extrude(ExtrudeChange::SetExtent(_)),
+            },
+        )) = change.transaction::<ModelingModule>()
+        {
+            if targets.contains(&(data, *step_id)) {
+                return Err(Error::Stale);
+            }
+        }
+        Ok(())
+    };
     for e in project
         .log()
         .iter()
         .filter(|e| e.key() != key && !seen.contains(&e.key()) && applied.contains(&e.key()))
     {
         if let LogPayload::Changes(later) = e.payload() {
-            for c in later {
-                if let Some((
-                    data,
-                    ModelingTransaction::Edit {
-                        step_id,
-                        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(_)),
-                    },
-                )) = c.transaction::<ModelingModule>()
-                {
-                    if targets.contains(&(data, *step_id)) {
-                        return Err(Error::Stale);
-                    }
-                }
-            }
+            later.iter().try_for_each(check)?;
         }
     }
-    Ok(())
+    check_redo(project, reg, key, check)
+}
+
+// A direct inverse can also hide an edit that is currently undone. History
+// identifies the exact edit reached by each Undo. A new edit or merge
+// clears Redo only in its own session and scope.
+pub(super) fn check_redo(
+    project: &Project,
+    reg: &ModuleRegistry,
+    batch: LogKey,
+    check: impl FnMut(&Change) -> Result<(), Error>,
+) -> Result<(), Error> {
+    if !project
+        .log()
+        .iter()
+        .any(|e| e.key() > batch && matches!(e.payload(), LogPayload::Undo))
+    {
+        return Ok(());
+    }
+    let history = project.history(reg).map_err(|_| Error::Failed)?;
+    let mut cleared = BTreeSet::new();
+    let mut pending = BTreeSet::new();
+    for entry in history.entries().iter().rev().take_while(|e| e.key > batch) {
+        if entry.branch != Some(project.current_branch()) {
+            continue;
+        }
+        let stack = (entry.key.session, entry.scope);
+        match entry.kind {
+            EntryKind::Edit { .. } | EntryKind::Merge { .. } => {
+                cleared.insert(stack);
+            }
+            EntryKind::Undo { target: Some(i) } if !cleared.contains(&stack) => {
+                let edit = &history.entries()[i];
+                if edit.key > batch && matches!(edit.kind, EntryKind::Edit { undone: true, .. }) {
+                    pending.insert(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    pending
+        .into_iter()
+        .flat_map(|i| history.changes(i))
+        .try_for_each(check)
 }

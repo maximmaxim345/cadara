@@ -38,7 +38,10 @@ pub use boundary::{DialogMessage, Message};
 pub use dialog::List;
 pub use dimension_dialog::DimensionMessage;
 pub use export::ExportMessage;
-pub use sheet_dialog::SheetMessage;
+pub use note_dialog::free_place as note_place;
+pub use sheet_dialog::{Choice as SheetChoice, SheetMessage};
+pub use sizes::measure as model_size;
+pub use start::first_sheet;
 pub use start::{start, NoShape};
 pub use view_dialog::ViewMessage;
 

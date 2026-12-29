@@ -96,7 +96,8 @@ impl NoteDialog {
 
 /// Where a new note starts: on the left of `sheet` just above the title block, or above the notes
 /// there, with room for two more lines.
-fn free_place(sheet: &Sheet) -> [Finite; 2] {
+#[must_use]
+pub fn free_place(sheet: &Sheet) -> [Finite; 2] {
     let room = sheet.room();
     let x = room.low[0] + INSET;
     let taken = |y: f64| {

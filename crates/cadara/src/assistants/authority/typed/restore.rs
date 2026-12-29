@@ -1,0 +1,396 @@
+//! Recover the state immediately preceding the batch using normal module
+//! transactions. Never restore an entire log, session, user view or document.
+//! The caller verifies the exact replay on a disposable project.
+use super::{
+    Assembly as A, AssemblyModule, Change, DataId, DrawingModule, Error, ModelingModule, Part as P,
+    ProjectView,
+};
+use assembly_module::assembly::Assembly;
+use drawing_module::{Drawing, DrawingTransaction as D};
+use modeling_module::{
+    operation::{sketch::SketchChange, ModelingChange, ModelingOperation},
+    persistent_data::{Create, Delete, PersistentData, Reorder, Settled, Step},
+};
+use module::{DataSection, Module};
+use project::FieldWrites;
+
+#[path = "drawing.rs"]
+mod drawing;
+#[path = "later.rs"]
+mod later;
+pub(super) use later::Later;
+
+type Transaction<M> = <<M as Module>::PersistentData as DataSection>::Args;
+
+// Undo additions in place alongside the module's field writes. Replacing an
+// existing object would also replace fields the designer can still undo.
+// A structural change or a solve may require restoring an object instead.
+fn fields<M: FieldWrites>(
+    id: DataId,
+    edits: &[Change],
+    old: &M::PersistentData,
+    new: &M::PersistentData,
+    direct: impl Fn(&Transaction<M>) -> Option<Transaction<M>>,
+    unchanged: impl Fn(&M::PersistentData, &M::PersistentData, &Transaction<M>) -> bool,
+) -> Option<Vec<Transaction<M>>> {
+    let mut trial = new.clone();
+    let mut writes = Vec::new();
+    for (target, edit) in edits.iter().rev().filter_map(Change::transaction::<M>) {
+        // Writing back a value the batch already restored would override
+        // earlier history when the designer undoes or redoes a later edit.
+        if target != id || unchanged(old, new, edit) {
+            continue;
+        }
+        if let Some(write) = direct(edit) {
+            trial.apply(write.clone());
+            writes.push(write);
+        } else {
+            for field in M::field_writes(edit) {
+                let value = M::field_value(old, &field.target, &field.value)?;
+                let write = M::write_field(&trial, &field.target, &value)?;
+                trial.apply(write.clone());
+                writes.push(write);
+            }
+        }
+        if writes.len() > super::MAX_WRITES {
+            return None;
+        }
+    }
+    (trial == *old).then_some(writes)
+}
+
+fn undo_part(old: &PersistentData, edit: &P) -> Option<P> {
+    if let P::Create(c) = edit {
+        return Some(P::Delete(Delete {
+            id: c.id,
+            name: c.name.clone(),
+        }));
+    }
+    let P::Edit {
+        step_id,
+        change: ModelingChange::Sketch(change),
+    } = edit
+    else {
+        return None;
+    };
+    let change = match *change {
+        SketchChange::AddPoint { id, .. } => SketchChange::DeletePoint { id },
+        SketchChange::AddEntity { id, .. } => SketchChange::DeleteEntity { id },
+        SketchChange::AddConstraint { id, .. } => SketchChange::DeleteConstraint { id },
+        SketchChange::MovePoint { id, .. } => {
+            let step = old.steps().iter().find(|step| step.id == *step_id)?;
+            let ModelingOperation::Sketch(sketch) = &step.operation else {
+                return None;
+            };
+            SketchChange::MovePoint {
+                id,
+                pos: sketch.point_position(id)?,
+            }
+        }
+        _ => return None,
+    };
+    Some(P::Edit {
+        step_id: *step_id,
+        change: ModelingChange::Sketch(change),
+    })
+}
+
+const fn undo_assembly(edit: &A) -> Option<A> {
+    match edit {
+        A::AddInstance(i) => Some(A::RemoveInstance(i.id)),
+        A::AddJoint(j) => Some(A::RemoveJoint(j.id)),
+        A::AddMotionLink(l) => Some(A::RemoveMotionLink(l.id)),
+        _ => None,
+    }
+}
+
+fn data<M: Module>(view: &ProjectView, id: DataId) -> Result<&M::PersistentData, Error> {
+    view.open_data_by_id::<M>(id)
+        .map(|d| d.persistent)
+        .ok_or(Error::Stale)
+}
+
+pub(super) fn equal(id: DataId, left: &ProjectView, right: &ProjectView, later: &Later) -> bool {
+    fn same<M: Module>(id: DataId, left: &ProjectView, right: &ProjectView, later: &Later) -> bool {
+        later
+            .projected::<M>(id, left)
+            .is_ok_and(|wanted| data::<M>(right, id).is_ok_and(|actual| *wanted == *actual))
+    }
+    same::<ModelingModule>(id, left, right, later)
+        || same::<AssemblyModule>(id, left, right, later)
+        || same::<DrawingModule>(id, left, right, later)
+}
+
+// Build the inverse from the batch's own snapshots only. Use later edits
+// to check the replay, never as a source of values for the compensation.
+pub(super) fn append(
+    id: DataId,
+    before: &ProjectView,
+    after: &ProjectView,
+    out: &mut Vec<Change>,
+    edits: &[Change],
+    later: &Later,
+) -> Result<(), Error> {
+    if let Ok(old) = data::<ModelingModule>(before, id) {
+        let new = data::<ModelingModule>(after, id)?;
+        let writes = if let Some(writes) = fields::<ModelingModule>(
+            id,
+            edits,
+            old,
+            new,
+            |edit| undo_part(old, edit),
+            |a, b, tx| later::part(a, b, tx, std::iter::empty()),
+        ) {
+            writes
+        } else {
+            let writes = part(old, new)?;
+            later.check_rebuild::<ModelingModule>(
+                id,
+                new,
+                writes
+                    .iter()
+                    .filter(|w| matches!(w, P::Delete(_) | P::DeleteParameter { .. })),
+                |a, b, tx| later::part(a, b, tx, std::iter::empty()),
+            )?;
+            writes
+        };
+        out.extend(
+            writes
+                .into_iter()
+                .map(|t| Change::new_transaction::<ModelingModule>(id, t)),
+        );
+    } else if let Ok(old) = data::<AssemblyModule>(before, id) {
+        let new = data::<AssemblyModule>(after, id)?;
+        let writes = if let Some(writes) =
+            fields::<AssemblyModule>(id, edits, old, new, undo_assembly, later::assembly)
+        {
+            writes
+        } else {
+            let writes = assembly(old, new);
+            later.check_rebuild::<AssemblyModule>(
+                id,
+                new,
+                writes.iter().filter(|w| {
+                    matches!(
+                        w,
+                        A::RemoveInstance(_) | A::RemoveJoint(_) | A::RemoveMotionLink(_)
+                    )
+                }),
+                later::assembly,
+            )?;
+            writes
+        };
+        out.extend(
+            writes
+                .into_iter()
+                .map(|t| Change::new_transaction::<AssemblyModule>(id, t)),
+        );
+    } else {
+        let old = data::<DrawingModule>(before, id)?;
+        let new = data::<DrawingModule>(after, id)?;
+        let writes = if let Some(writes) = drawing::inverse(id, edits, old, new) {
+            writes
+        } else {
+            let writes = drawing(old, new);
+            later.check_rebuild::<DrawingModule>(
+                id,
+                new,
+                writes.iter().filter(|w| matches!(w, D::RemoveSheet(_))),
+                later::drawing,
+            )?;
+            writes
+        };
+        out.extend(
+            writes
+                .into_iter()
+                .map(|t| Change::new_transaction::<DrawingModule>(id, t)),
+        );
+    }
+    if out.len() > super::MAX_WRITES {
+        return Err(Error::TooLarge);
+    }
+    Ok(())
+}
+
+// The module appends these objects. Restore only from the first difference,
+// removing dependent objects before their sources and then adding in order.
+fn common<T: PartialEq>(old: &[T], new: &[T]) -> usize {
+    old.iter().zip(new).take_while(|(a, b)| a == b).count()
+}
+
+fn assembly(old: &Assembly, new: &Assembly) -> Vec<A> {
+    let mut writes = Vec::new();
+    let instances = common(old.instances(), new.instances());
+    let mut joints = common(old.joints(), new.joints());
+    let mut links = common(old.motion_links(), new.motion_links());
+    if instances < new.instances().len() {
+        // Removing a placement can drop its joints and the links on them.
+        joints = joints.min(
+            new.joints()
+                .iter()
+                .position(|joint| {
+                    new.instances()[instances..]
+                        .iter()
+                        .any(|i| joint.uses(i.id))
+                })
+                .unwrap_or(joints),
+        );
+    }
+    if joints < new.joints().len() {
+        links = links.min(
+            new.motion_links()
+                .iter()
+                .position(|link| {
+                    link.motion
+                        .sides
+                        .iter()
+                        .flatten()
+                        .any(|s| new.joints()[joints..].iter().any(|j| j.id == s.joint))
+                })
+                .unwrap_or(links),
+        );
+    }
+    writes.extend(
+        new.motion_links()[links..]
+            .iter()
+            .map(|l| A::RemoveMotionLink(l.id)),
+    );
+    writes.extend(new.joints()[joints..].iter().map(|j| A::RemoveJoint(j.id)));
+    writes.extend(
+        new.instances()[instances..]
+            .iter()
+            .map(|i| A::RemoveInstance(i.id)),
+    );
+    writes.extend(
+        old.instances()[instances..]
+            .iter()
+            .cloned()
+            .map(A::AddInstance),
+    );
+    writes.extend(old.joints()[joints..].iter().cloned().map(A::AddJoint));
+    writes.extend(
+        old.motion_links()[links..]
+            .iter()
+            .cloned()
+            .map(A::AddMotionLink),
+    );
+    writes
+}
+
+fn drawing(old: &Drawing, new: &Drawing) -> Vec<D> {
+    let mut writes = Vec::new();
+    if old.length() != new.length() {
+        writes.push(D::SetLength(old.length()));
+    }
+    if old.angle() != new.angle() {
+        writes.push(D::SetAngle(old.angle()));
+    }
+    let sheets = common(old.sheets(), new.sheets());
+    writes.extend(new.sheets()[sheets..].iter().map(|s| D::RemoveSheet(s.id)));
+    writes.extend(old.sheets()[sheets..].iter().cloned().map(D::AddSheet));
+    writes
+}
+
+fn create(s: &Step, before: Option<uuid::Uuid>, writes: &mut Vec<P>) {
+    writes.push(P::Create(Create {
+        id: s.id,
+        before,
+        name: s.name.clone(),
+        operation: s.operation.clone(),
+        part_number: s.part_number,
+        joins_touching: s.joins_touching,
+        folder: None,
+    }));
+    if s.suppressed {
+        writes.push(P::Suppress {
+            step_id: s.id,
+            suppressed: true,
+        });
+    }
+    if !s.piece_marks.is_empty() {
+        writes.push(P::MarkPieces {
+            step_id: s.id,
+            marks: s.piece_marks.clone(),
+        });
+    }
+    for (input, expr) in &s.expressions {
+        writes.push(P::SetExpression {
+            step_id: s.id,
+            input: *input,
+            expression: Some(expr.clone()),
+            settled: Some(Settled::default()),
+        });
+    }
+}
+
+fn part(old: &PersistentData, new: &PersistentData) -> Result<Vec<P>, Error> {
+    let mut writes = Vec::new();
+    let parameters = common(old.parameters(), new.parameters());
+    for parameter in &new.parameters()[parameters..] {
+        writes.push(P::DeleteParameter {
+            name: parameter.name.clone(),
+            value: None,
+            settled: Some(vec![]),
+        });
+    }
+    writes.extend(
+        old.parameters()[parameters..]
+            .iter()
+            .cloned()
+            .map(P::SetParameter),
+    );
+    let mut trial = new.clone();
+    for write in &writes {
+        trial.apply(write.clone());
+    }
+    // An edited sketch may have solver changes beyond the requested field.
+    // Recreate that exact step and its expressions under the original ID.
+    let mut folders = old.folders() != trial.folders();
+    let changed = |step: &Step| !old.steps().contains(step);
+    for step in trial.steps().iter().filter(|s| changed(s)) {
+        folders |= trial.folder_of(step.id).is_some();
+        writes.push(P::Delete(Delete {
+            id: step.id,
+            name: step.name.clone(),
+        }));
+    }
+    if folders {
+        writes.extend(trial.folders().iter().map(|f| P::Ungroup {
+            id: f.id,
+            name: f.name.clone(),
+        }));
+    }
+    let mut remaining = trial
+        .steps()
+        .iter()
+        .filter(|s| !changed(s))
+        .map(|s| s.id)
+        .collect::<Vec<_>>();
+    let mut before = None;
+    for step in old.steps().iter().rev() {
+        if let Some(position) = remaining.iter().position(|id| *id == step.id) {
+            if position + 1 != remaining.len() {
+                writes.push(P::Reorder(Reorder {
+                    id: step.id,
+                    before,
+                    folder: None,
+                }));
+            }
+            remaining.remove(position);
+        } else {
+            create(step, before, &mut writes);
+        }
+        before = Some(step.id);
+        if writes.len() > super::MAX_WRITES {
+            return Err(Error::TooLarge);
+        }
+    }
+    if folders {
+        writes.extend(old.folders().iter().map(|f| P::Group {
+            id: f.id,
+            name: f.name.clone(),
+            steps: f.steps.clone(),
+        }));
+    }
+    Ok(writes)
+}

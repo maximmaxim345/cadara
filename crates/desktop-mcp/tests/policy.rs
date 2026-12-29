@@ -319,3 +319,75 @@ fn batches_accept_only_complete_typed_operations_and_scoped_picks() {
     )
     .is_ok());
 }
+
+#[test]
+fn drawing_and_step_continuations_require_a_snapshot() {
+    let grant = Uuid::new_v4();
+    let document = Uuid::new_v4();
+    let snapshot = Uuid::new_v4();
+    for tool in ["drawing_items", "snapshot"] {
+        let first = json!({"grant":grant,"document":document});
+        assert!(Call::parse(tool, first.clone()).is_ok());
+        let mut next = first;
+        next["offset"] = json!(32);
+        assert_eq!(Call::parse(tool, next.clone()), Err(Error::Invalid));
+        next["snapshot"] = json!(snapshot);
+        assert!(Call::parse(tool, next.clone()).is_ok());
+        for (field, invalid) in [
+            ("snapshot", json!(Uuid::nil())),
+            ("document", json!(Uuid::nil())),
+            ("offset", json!(1_000_001)),
+            ("lookup", json!(Uuid::nil())),
+        ] {
+            let mut bad = next.clone();
+            bad[field] = invalid;
+            assert_eq!(Call::parse(tool, bad), Err(Error::Invalid));
+        }
+    }
+}
+
+#[test]
+fn geometry_queries_require_consistent_units_of_selection_and_paging() {
+    let grant = Uuid::new_v4();
+    let document = Uuid::new_v4();
+    let snapshot = Uuid::new_v4();
+    let pick = json!({"snapshot":snapshot,"document":document,"kind":"face","id":Uuid::new_v4(),"path":[]});
+    let parse = |fields: Value| {
+        let mut args = json!({"grant":grant,"document":document});
+        args.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        Call::parse("geometry", args)
+    };
+    for query in [
+        "bodies",
+        "faces",
+        "edges",
+        "vertices",
+        "datums",
+        "lost",
+        "dependencies",
+        "diagnostics",
+    ] {
+        let read = parse(json!({"query":query})).unwrap();
+        assert!(!read.tool().writes());
+        assert_eq!(read.edit(), None);
+        assert!(parse(json!({"query":query,"snapshot":snapshot,"offset":32})).is_ok());
+    }
+    assert!(parse(json!({"query":"regions","sketch":Uuid::new_v4()})).is_ok());
+    assert!(parse(json!({"query":"measure","snapshot":snapshot,"first":pick})).is_ok());
+    for bad in [
+        json!({"query":"regions"}),
+        json!({"query":"edges","offset":32}),
+        json!({"query":"measure","first":pick}),
+        json!({"query":"properties","snapshot":snapshot,"first":pick}),
+        json!({"query":"measure","snapshot":Uuid::new_v4(),"first":pick}),
+        json!({"query":"measure","snapshot":snapshot,"first":pick,"path":[Uuid::new_v4()]}),
+        json!({"query":"measure","snapshot":snapshot,"first":pick,"document":Uuid::new_v4()}),
+        json!({"query":"measure","snapshot":snapshot,"second":pick}),
+        json!({"query":"vertices","path":[Uuid::nil()]}),
+        json!({"query":"faces","snapshot":snapshot,"first":pick}),
+    ] {
+        assert_eq!(parse(bad), Err(Error::Invalid));
+    }
+}

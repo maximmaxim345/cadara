@@ -1,0 +1,133 @@
+//! Restore individual drawing objects. Replacing a whole sheet would copy
+//! later notes into the compensation, defeating the designer's own Undo.
+use super::{Change, DataId, Drawing, DrawingModule, D};
+use drawing_module::{DimensionChange, NoteChange, SheetChange, Shows, ViewChange};
+use module::DataSection;
+
+pub(super) fn inverse(
+    id: DataId,
+    edits: &[Change],
+    old: &Drawing,
+    current: &Drawing,
+) -> Option<Vec<D>> {
+    let mut trial = current.clone();
+    let mut writes = Vec::new();
+    for (target, edit) in edits
+        .iter()
+        .rev()
+        .filter_map(Change::transaction::<DrawingModule>)
+    {
+        if target != id || super::later::drawing(old, current, edit) {
+            continue;
+        }
+        let write = match *edit {
+            D::SetAngle(_) => D::SetAngle(old.angle()),
+            D::SetLength(_) => D::SetLength(old.length()),
+            D::AddSheet(ref sheet) => D::RemoveSheet(sheet.id),
+            D::AddView { ref view, .. } => D::RemoveView(view.id),
+            D::AddNote { ref note, .. } => D::RemoveNote(note.id),
+            D::AddDimension(ref d) => D::RemoveDimension(d.id),
+            D::EditSheet { id, ref change } => {
+                let Some(sheet) = old.sheet(id) else { continue };
+                let change = sheet_field(sheet, change);
+                D::EditSheet { id, change }
+            }
+            D::EditView { id, ref change } => {
+                let Some((_, view)) = old.view(id) else {
+                    continue;
+                };
+                let change = view_field(view, change, &mut trial, &mut writes)?;
+                D::EditView { id, change }
+            }
+            D::EditNote { id, ref change } => {
+                let Some(note) = old.note(id) else { continue };
+                let change = match change {
+                    NoteChange::SetText(_) => NoteChange::SetText(note.text.clone()),
+                    NoteChange::SetPlace(_) => NoteChange::SetPlace(note.at),
+                };
+                D::EditNote { id, change }
+            }
+            D::EditDimension { id, ref change } => {
+                let Some(d) = old.dimension(id) else { continue };
+                let change = match change {
+                    DimensionChange::SetMeasures(_) => {
+                        DimensionChange::SetMeasures(Box::new(d.measures.clone()))
+                    }
+                    DimensionChange::SetPlace(_) => DimensionChange::SetPlace(d.at),
+                    DimensionChange::SetDecimals(_) => DimensionChange::SetDecimals(d.decimals),
+                };
+                D::EditDimension { id, change }
+            }
+            D::RemoveDimension(id) => D::AddDimension(Box::new(old.dimension(id)?.clone())),
+            D::RemoveNote(id) => {
+                let note = old.note(id)?.clone();
+                let sheet = old.sheets().iter().find(|s| s.notes().contains(&note))?.id;
+                D::AddNote { sheet, note }
+            }
+            D::RemoveView(id) => {
+                let (sheet, view) = old.view(id)?;
+                D::AddView {
+                    sheet: sheet.id,
+                    view: view.clone(),
+                }
+            }
+            D::RemoveSheet(id) => D::AddSheet(old.sheet(id)?.clone()),
+        };
+        trial.apply(write.clone());
+        writes.push(write);
+    }
+    (trial == *old).then_some(writes)
+}
+
+pub(super) fn sheet_field(sheet: &drawing_module::Sheet, change: &SheetChange) -> SheetChange {
+    match change {
+        SheetChange::Rename(_) => SheetChange::Rename(sheet.name.clone()),
+        SheetChange::SetPaper(_) => SheetChange::SetPaper(sheet.paper),
+        SheetChange::SetLandscape(_) => SheetChange::SetLandscape(sheet.landscape),
+        SheetChange::SetScale(_) => SheetChange::SetScale(sheet.scale),
+        SheetChange::SetTitle { field, .. } => SheetChange::SetTitle {
+            field: *field,
+            text: sheet.title[*field].clone(),
+        },
+    }
+}
+
+fn view_field(
+    view: &drawing_module::View,
+    change: &ViewChange,
+    trial: &mut Drawing,
+    writes: &mut Vec<D>,
+) -> Option<ViewChange> {
+    let id = view.id;
+    Some(match (change, &view.shows) {
+        (ViewChange::SetScale(_), _) => ViewChange::SetScale(view.scale),
+        (ViewChange::SetHidden(_), _) => ViewChange::SetHidden(view.hidden),
+        (ViewChange::SetSmooth(_), _) => ViewChange::SetSmooth(view.smooth),
+        (ViewChange::SetCenters(_), _) => ViewChange::SetCenters(view.centers),
+        (ViewChange::SetSide(_), Shows::Side { side, .. }) => ViewChange::SetSide(*side),
+        (ViewChange::SetGap(_), Shows::Side { gap, .. }) => ViewChange::SetGap(*gap),
+        (ViewChange::SetPlace(_), Shows::Model { at, .. }) => ViewChange::SetPlace(*at),
+        (ViewChange::SetDirection(_), Shows::Model { direction, .. }) => {
+            ViewChange::SetDirection(*direction)
+        }
+        (ViewChange::SetExplosion(_), Shows::Model { explosion, .. }) => {
+            ViewChange::SetExplosion(*explosion)
+        }
+        (
+            ViewChange::SetSource(_),
+            Shows::Model {
+                source, explosion, ..
+            },
+        ) => {
+            // Changing the source also clears its exploded view.
+            let source = D::EditView {
+                id,
+                change: ViewChange::SetSource(*source),
+            };
+            trial.apply(source.clone());
+            writes.push(source);
+            ViewChange::SetExplosion(*explosion)
+        }
+        _ => return None,
+    })
+}

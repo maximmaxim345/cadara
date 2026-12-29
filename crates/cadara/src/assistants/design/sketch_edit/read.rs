@@ -1,0 +1,194 @@
+//! Bounded, explicit design records. Projected curves expose their resolved
+//! geometry without exposing recovery probes or topology internals.
+use super::{
+    sketch, solver, unique, BuiltModel, Constraint, Entity, Error, Input, PersistentData, Plane,
+    Sketch, SketchPlane, Step,
+};
+use desktop_mcp::policy::{text, PAGE_SIZE};
+use modeling_module::operation::{
+    sketch::{DistanceAxis, ORIGIN, X_AXIS, Y_AXIS},
+    sketch_commit::constraint_value,
+    sketch_solve::sketch_definition,
+};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+fn curve(c: &Entity) -> Value {
+    match c {
+        Entity::Line { start, end } => json!({"kind":"line","start":start,"end":end}),
+        Entity::Circle { center, radius } => {
+            json!({"kind":"circle","center":center,"radius_mm":radius})
+        }
+        Entity::Arc { center, start, end } => {
+            json!({"kind":"arc","center":center,"start":start,"end":end})
+        }
+        Entity::Ellipse {
+            center,
+            major,
+            minor,
+        } => json!({"kind":"ellipse","center":center,"major":major,"minor_mm":minor}),
+        Entity::EllipticalArc {
+            center,
+            major,
+            minor,
+            start,
+            end,
+        } => {
+            json!({"kind":"elliptical_arc","center":center,"major":major,"minor_mm":minor,"start":start,"end":end})
+        }
+        Entity::Projected { .. } => json!({"kind":"projected"}),
+        Entity::Curve(_) => json!({"kind":"curve"}),
+        Entity::Text(_) => json!({"kind":"text"}),
+        Entity::Spline { through, closed } => {
+            json!({"kind":"spline","closed":closed,"point_count":through.len()})
+        }
+    }
+}
+
+const fn relation(c: &Constraint) -> &'static str {
+    match c {
+        Constraint::Horizontal { .. } => "horizontal",
+        Constraint::Vertical { .. } => "vertical",
+        Constraint::Distance { .. } => "distance",
+        Constraint::PointLineDistance { .. } => "point_line_distance",
+        Constraint::Radius { .. } => "radius",
+        Constraint::Angle { .. } => "angle",
+        Constraint::ArmLength { .. } => "arm_length",
+        Constraint::Fix { .. } => "fix",
+        Constraint::Coincident { .. } => "coincident",
+        Constraint::Parallel { .. } => "parallel",
+        Constraint::Collinear { .. } => "collinear",
+        Constraint::Perpendicular { .. } => "perpendicular",
+        Constraint::EqualLength { .. } => "equal_length",
+        Constraint::Tangent { .. } => "tangent",
+        Constraint::PointOnEntity { .. } => "point_on_entity",
+        Constraint::Symmetric { .. } => "symmetric",
+        Constraint::Midpoint { .. } => "midpoint",
+        Constraint::MidpointBetween { .. } => "midpoint_between",
+        Constraint::EqualRadius { .. } => "equal_radius",
+        Constraint::Concentric { .. } => "concentric",
+        Constraint::HorizontalPoints { .. } => "horizontal_points",
+        Constraint::VerticalPoints { .. } => "vertical_points",
+        Constraint::EqualDistance { .. } => "equal_distance",
+    }
+}
+
+fn constraint(step: &Step, shown: &Sketch, id: Uuid, c: &Constraint) -> Value {
+    let mut row = json!({"kind":"constraint","id":id,"relation":relation(c),"references":c.refs(),
+        "automatic":shown.is_automatic(id),"snapped":shown.snapped(id),"driven":shown.is_driven(id),"fillet":shown.fillet_owning(id)});
+    if let Constraint::Distance { axis, .. } = c {
+        row["axis"] = json!(match axis {
+            DistanceAxis::Horizontal => "horizontal",
+            DistanceAxis::Vertical => "vertical",
+            DistanceAxis::Aligned => "aligned",
+        });
+    }
+    if let Constraint::Tangent { internal, .. } = c {
+        row["internal"] = json!(internal);
+    }
+    if let Constraint::Angle { reversed, .. } = c {
+        row["reversed"] = json!(reversed);
+    }
+    let measured = shown.is_driven(id).then(|| c.measured(shown)).flatten();
+    let value = if shown.is_driven(id) {
+        measured.as_ref().and_then(constraint_value)
+    } else {
+        constraint_value(c)
+    };
+    if let Some(value) = value {
+        let angle = matches!(c, Constraint::Angle { .. });
+        let diameter = shown.shows_diameter(id);
+        row["value"] = json!(if angle {
+            value.to_degrees().abs()
+        } else if diameter {
+            value * 2.
+        } else {
+            value
+        });
+        row["unit"] = json!(if angle { "deg" } else { "mm" });
+        row["diameter"] = json!(diameter);
+        if angle {
+            row["signed_deg"] = json!(value.to_degrees());
+        }
+        if let Some(at) = shown.dimension_label(id) {
+            row["label"] = json!({"along_mm":at.along,"across_mm":at.across});
+        }
+        if let Some(formula) = step.formula(&Input::Dimension(id)) {
+            row["expression"] = json!(text(&formula.text));
+            row["length_unit"] = json!(formula.units.length.suffix());
+            row["angle_unit"] = json!(formula.units.angle.suffix());
+        }
+    }
+    row
+}
+
+/// Read one page of committed sketch items, with the matching solver state when built.
+///
+/// # Errors
+/// Reject missing, ambiguous or non-sketch step IDs.
+pub fn inspect(
+    part: &PersistentData,
+    model: &BuiltModel,
+    id: Uuid,
+    offset: usize,
+) -> Result<Value, Error> {
+    let step = super::super::part_edit::step(part, id)?;
+    let stored = sketch(step)?;
+    let built = match unique(&model.sketches, id) {
+        Ok(s) => Some(s),
+        Err(Error::Stale) => None,
+        Err(e) => return Err(e),
+    };
+    let shown = built.unwrap_or(stored);
+    let definition = built.map(sketch_definition);
+    let points = shown.points.iter().map(|(i, p)| {
+        json!({
+            "kind":"point","id":i,"xy_mm":[p.pos.x,p.pos.y],"fixed":p.fixed,
+            "free":definition.as_ref().map(|d|d.free_points.contains(i)),
+            "lone":definition.as_ref().map(|d|d.lone.contains(i)),
+            "projected":stored.is_projected_point(*i),
+        })
+    });
+    let entities=shown.entities.iter().map(|(i,e)|json!({
+        "kind":"entity","id":i,"curve":curve(e),"construction":shown.construction.contains(i),
+        "projected":stored.is_projected(*i),"defined":definition.as_ref().map(|d|d.defined.contains(i)),
+        "conflicting":definition.as_ref().map(|d|d.conflicting.contains(i)),
+        "pattern":shown.pattern_copy(*i).map(|p|json!({"id":p.pattern,"source":p.source,"instance":p.index})),
+        "fillet":shown.fillet_owning(*i),"polygon":shown.polygon_of(*i).map(|(id,_)|id),
+    }));
+    let constraints = shown.constraints.iter().map(|(i, c)| {
+        let mut row = constraint(step, shown, *i, c);
+        row["conflicting"] = json!(definition.as_ref().map(|d| d.conflicts.contains(i)));
+        row
+    });
+    let dependents = part
+        .dependents(&[id])
+        .into_iter()
+        .map(|i| json!({"kind":"dependent_step","id":i}));
+    let mut items = points
+        .chain(entities)
+        .chain(constraints)
+        .chain(dependents)
+        .skip(offset)
+        .take(PAGE_SIZE + 1)
+        .collect::<Vec<_>>();
+    let next = (items.len() > PAGE_SIZE).then(|| offset + PAGE_SIZE);
+    items.truncate(PAGE_SIZE);
+    let frame=model.sketch_frames.iter().find(|(i,_)|*i==id).map(|(_,f)| json!({
+        "origin_mm":[f.origin.x,f.origin.y,f.origin.z],"x":[f.x_axis.x,f.x_axis.y,f.x_axis.z],
+        "y":[f.y_axis.x,f.y_axis.y,f.y_axis.z],"normal":[f.normal.x,f.normal.y,f.normal.z]
+    }));
+    let plane = match shown.plane.base() {
+        SketchPlane::World(plane) => {
+            json!({"kind":"world","plane":match plane {Plane::XY=>"xy",Plane::XZ=>"xz",Plane::YZ=>"yz"}})
+        }
+        SketchPlane::Datum(datum) => json!({"kind":"datum","id":datum}),
+        SketchPlane::Face { .. } => json!({"kind":"face"}),
+        SketchPlane::Offset { .. } => return Err(Error::Invalid),
+    };
+    Ok(
+        json!({"sketch":id,"suppressed":step.suppressed,"resolved":built.is_some(),
+       "plane":plane,"offset_mm":shown.plane.offset(),"frame":frame,"origin":ORIGIN,"x_axis":X_AXIS,"y_axis":Y_AXIS,
+       "solver":built.map(|s|solver(s).1),"items":items,"next_offset":next}),
+    )
+}

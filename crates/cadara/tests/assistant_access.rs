@@ -1,6 +1,8 @@
 //! Exercise the window's grant and commit boundary with disposable projects.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "common/assistant_work.rs"]
+mod assistant_work;
 #[path = "../src/assistants/authority.rs"]
 pub mod authority;
 
@@ -505,16 +507,17 @@ fn read_only_previews_discard_edits_and_malformed_worker_proposals_do_not_commit
     .unwrap();
     let page = f.read(&mut auth, writer);
     let edit = f.edit(&page, 42);
+    let preview_edit = edit.clone();
     let done = f
         .work(&mut auth, viewer, preview)
-        .run(|project, _| change(project, edit.tool()));
+        .run(move |project, _| change(project, preview_edit.tool()));
     f.finish(&mut auth, viewer, done).unwrap();
     let wrong = f
         .work(&mut auth, writer, edit.clone())
         .run(|project, tool| {
             project.set_access(Access::Edit);
             project
-                .create_branch(BranchId::new(), "Unapproved", &f.reg)
+                .create_branch(BranchId::new(), "Unapproved", &modules::registry())
                 .unwrap();
             change(project, tool)
         });
@@ -529,7 +532,7 @@ fn read_only_previews_discard_edits_and_malformed_worker_proposals_do_not_commit
 }
 
 #[path = "../src/assistants/design/mod.rs"]
-mod design;
+pub mod design;
 
 impl Fixture {
     fn invoke(
@@ -563,6 +566,33 @@ impl Fixture {
         args["request_id"] = json!(Uuid::new_v4());
         self.invoke(auth, channel, name, args)
     }
+}
+
+#[test]
+fn renders_need_only_view_and_cannot_follow_a_document_to_another_branch() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let main = f.admit(&mut auth, "Writer", Role::Main);
+    let own = f.admit(&mut auth, "Private", Role::Own);
+    let dimensions = json!({"name":"Candidate","width_mm":30,"depth_mm":20,"height_mm":10});
+    let visible = f
+        .write(&mut auth, main, "create_box", dimensions.clone())
+        .unwrap();
+    let private = f.write(&mut auth, own, "create_box", dimensions).unwrap();
+    let viewer = f.admit(&mut auth, "Reader", Role::View);
+    let render = |created: &Value| {
+        json!({"document":created["result"]["document"],
+        "width_px":160,"height_px":120,"section":{"normal":[0,0,1],"offset_mm":5}})
+    };
+    let history = f.project.log_len();
+    let image = f
+        .invoke(&mut auth, viewer, "render", render(&visible))
+        .unwrap();
+    assert!(image["result"]["image_png"].is_string());
+    assert!(f
+        .invoke(&mut auth, viewer, "render", render(&private))
+        .is_err());
+    assert_eq!(f.project.log_len(), history);
 }
 
 #[test]
@@ -1374,7 +1404,7 @@ mod extrude {
             (target, vec![target.extent(8.), mode]),
             (target, vec![target.extent(8.), settling]),
         ] {
-            let done = f.work(&mut auth, writer, call.clone()).run(|p, _| {
+            let done = f.work(&mut auth, writer, call.clone()).run(move |p, _| {
                 on.apply(p, edits);
                 Ok(Value::Null)
             });
@@ -1384,7 +1414,7 @@ mod extrude {
             .work(&mut auth, writer, call.clone())
             .run(|_, _| Ok(Value::Null));
         assert!(f.finish(&mut auth, writer, ignored).is_err());
-        let failed = f.work(&mut auth, writer, call).run(|p, _| {
+        let failed = f.work(&mut auth, writer, call).run(move |p, _| {
             target.apply(p, [target.extent(8.)]);
             Err(Error::Failed)
         });
@@ -1411,7 +1441,7 @@ mod extrude {
             .work(&mut auth, writer, call.clone())
             .run(|p, t| design::execute(p, t, &cache()));
         assert!(f.finish(&mut auth, writer, tool).is_err());
-        let forced = f.work(&mut auth, writer, call).run(|p, _| {
+        let forced = f.work(&mut auth, writer, call).run(move |p, _| {
             target.apply(p, [target.extent(8.)]);
             Ok(Value::Null)
         });
@@ -1683,6 +1713,37 @@ mod extrude {
     }
 
     #[test]
+    fn reverting_a_batch_cannot_mask_redo_of_a_designers_extrude() {
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        target.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        f.write(
+            &mut auth,
+            writer,
+            "batch",
+            json!({"operations":[{"op":"change_extrude","document":target.document,
+                                 "step":target.step,"distance_mm":7}]}),
+        )
+        .unwrap();
+        let key = f.project.log().last().unwrap().key();
+        target.apply(&mut f.project, [target.extent(9.)]);
+        f.project.undo_in(target.data);
+        assert_eq!(literal_depth(&target.saved(&f.project)), Some(7.));
+        assert!(matches!(
+            authority::revert::proposal(
+                f.project.fork_replica(project::UserId::new()),
+                key,
+                &cache()
+            ),
+            Err(Error::Stale)
+        ));
+        f.project.redo_in(target.data);
+        assert_eq!(literal_depth(&target.saved(&f.project)), Some(9.));
+    }
+
+    #[test]
     fn revert_checks_older_edits_brought_in_by_a_later_merge() {
         let mut f = Fixture::new();
         let target = TargetStep::add(&mut f, "Plate");
@@ -1801,13 +1862,39 @@ mod extrude {
     }
 }
 
-#[test]
-fn only_referenced_committed_files_are_visible_and_late_bytes_expire_reads() {
+fn reference_image(cb: &mut ChangeBuilder, data: DataId, image: project::AttachmentId) -> Uuid {
     use modeling_module::operation::{
         reference_image::ReferenceImage,
         sketch::{Plane, SketchPlane},
     };
     use modeling_module::persistent_data::Create;
+    let step = Uuid::new_v4();
+    cb.push(project::Change::new_transaction::<ModelingModule>(
+        data,
+        ModelingTransaction::Create(Create {
+            id: step,
+            before: None,
+            name: "Guide".into(),
+            operation: ModelingOperation::ReferenceImage(ReferenceImage {
+                image,
+                pixels: [2, 2],
+                plane: SketchPlane::World(Plane::XY),
+                center: [0.; 2],
+                rotation_deg: 0.,
+                width: 1.,
+                flipped: false,
+                opacity: 50.,
+            }),
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        }),
+    ));
+    step
+}
+
+#[test]
+fn only_referenced_committed_files_are_visible_and_late_bytes_expire_reads() {
     let mut f = Fixture::new();
     let mut auth = Authority::default();
     let own = f.admit(&mut auth, "branch", Role::Own);
@@ -1822,34 +1909,13 @@ fn only_referenced_committed_files_are_visible_and_late_bytes_expire_reads() {
     let needed = cb.add_attachment(bytes.clone());
     let unrelated = cb.add_attachment(vec![8, 9]);
     for image in [needed, hidden] {
-        let operation = ModelingOperation::ReferenceImage(ReferenceImage {
-            image,
-            pixels: [2, 2],
-            plane: SketchPlane::World(Plane::XY),
-            center: [0.; 2],
-            rotation_deg: 0.,
-            width: 1.,
-            flipped: false,
-            opacity: 50.,
-        });
-        cb.push(project::Change::new_transaction::<ModelingModule>(
-            f.data,
-            ModelingTransaction::Create(Create {
-                id: Uuid::new_v4(),
-                before: None,
-                name: "Guide".into(),
-                operation,
-                part_number: None,
-                joins_touching: true,
-                folder: None,
-            }),
-        ));
+        reference_image(&mut cb, f.data, image);
     }
     f.project.apply_changes(cb, &f.reg).unwrap();
     let main = f.admit(&mut auth, "main", Role::Main);
     let held = f.project.hold_attachment(vec![9, 8, 7]);
     let read = documents(&auth, main);
-    let done = f.work(&mut auth, main, read.clone()).run(|p, _| {
+    let done = f.work(&mut auth, main, read.clone()).run(move |p, _| {
         assert!(p.attachment(needed).is_some());
         for excluded in [held, unrelated, hidden] {
             assert!(p.attachment(excluded).is_none())
@@ -1866,7 +1932,7 @@ fn only_referenced_committed_files_are_visible_and_late_bytes_expire_reads() {
     ));
     let page = f.read(&mut auth, new);
     let query = documents(&auth, new);
-    let done = f.work(&mut auth, new, query).run(|p, _| {
+    let done = f.work(&mut auth, new, query).run(move |p, _| {
         assert!(p.attachment(needed).is_none());
         Ok(Value::Null)
     });
@@ -1919,9 +1985,10 @@ fn wrong_parameter_or_box_dimensions_cannot_pass_worker_validation() {
     let writer = f.admit(&mut auth, "A", Role::Main);
     let read = f.read(&mut auth, writer);
     let len = f.project.log_len();
+    let wrong = f.edit(&read, 34);
     let done = f
         .work(&mut auth, writer, f.edit(&read, 33))
-        .run(|p, _| change(p, f.edit(&read, 34).tool()));
+        .run(move |p, _| change(p, wrong.tool()));
     assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Denied));
     let args = json!({"name":"Wrong","width_mm":10,"depth_mm":20,"height_mm":30,"revision":read["revision"],"request_id":Uuid::new_v4(),"grant":read["grant"]});
     let done = f
@@ -1983,4 +2050,41 @@ fn loss_of_access_during_reply_preflight_discards_the_read() {
             .replace(false)),
         Err(Error::Denied)
     );
+}
+
+#[test]
+fn removing_a_reference_withdraws_its_bytes_until_the_designer_reverts() {
+    let mut f = Fixture::new();
+    let mut cb = ChangeBuilder::from(&f.project);
+    let image = cb.add_attachment(vec![1, 2, 3]);
+    let other = cb.add_attachment(vec![4, 5, 6]);
+    let step = reference_image(&mut cb, f.data, image);
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    let mut auth = Authority::default();
+    let main = f.admit(&mut auth, "main", Role::Main);
+    let own = f.admit(&mut auth, "branch", Role::Own);
+    let check = |f: &mut Fixture, auth: &mut Authority, channel, visible| {
+        let read = documents(auth, channel);
+        let done = f.work(auth, channel, read).run(move |p, _| {
+            assert_eq!(p.attachment(image).is_some(), visible);
+            assert!(p.attachment(other).is_none());
+            Ok(Value::Null)
+        });
+        f.finish(auth, channel, done).unwrap();
+    };
+    check(&mut f, &mut auth, own, true);
+    let ops =
+        json!([{"op":"part_edit","document":f.document,"edit":{"action":"remove","step":step}}]);
+    f.write(&mut auth, own, "batch", json!({"operations":ops}))
+        .unwrap();
+    let key = f.project.log().last().unwrap().key();
+    check(&mut f, &mut auth, own, false);
+    check(&mut f, &mut auth, main, true);
+    let branch = auth.get(own).unwrap().target.branch;
+    let mut trial = f.project.fork_replica(project::UserId::new());
+    trial.switch_branch(branch);
+    let entries = authority::revert::proposal(trial, key, &cache()).unwrap();
+    f.project.defer_arrivals(false);
+    assert_eq!(f.project.receive(&entries, &f.reg).exposed, 2);
+    check(&mut f, &mut auth, own, true);
 }

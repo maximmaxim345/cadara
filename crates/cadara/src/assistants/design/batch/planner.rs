@@ -1,0 +1,207 @@
+//! Resolve names and rebuild in order on a private copy. The caller checks and
+//! delivers the exact groups together, without replaying the editing commands.
+use super::super::{assembly_edit, drawing_edit, part_edit, sketch_edit};
+use super::{
+    dependents, document, inspect, problem, AssemblyModule, Change, ChangeBuilder, DrawingModule,
+    Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project, ProjectView,
+};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use texts::untranslated;
+use uuid::Uuid;
+
+struct Step {
+    writes: Vec<Change>,
+    id: Uuid,
+    changed: BTreeSet<Uuid>,
+    result: Value,
+}
+
+struct Trial<'a> {
+    original: Arc<ProjectView>,
+    project: Project,
+    registry: &'a ModuleRegistry,
+    cache: &'a ModelCache,
+    aliases: BTreeMap<String, (Uuid, Uuid)>,
+}
+
+impl Trial<'_> {
+    fn resolve(&self, op: &mut Operation) -> Result<(Uuid, Option<String>), Error> {
+        let (doc, name) = match &*op {
+            Operation::PartEdit {
+                document, output, ..
+            }
+            | Operation::SketchEdit {
+                document, output, ..
+            }
+            | Operation::AssemblyEdit {
+                document, output, ..
+            }
+            | Operation::DrawingEdit {
+                document, output, ..
+            } => (*document, output.clone()),
+            Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
+        };
+        if name
+            .as_ref()
+            .is_some_and(|alias| self.aliases.contains_key(alias))
+        {
+            return Err(Error::Invalid);
+        }
+        let resolve = |alias: &str| {
+            self.aliases
+                .get(alias)
+                .filter(|(root, _)| *root == doc)
+                .map(|(_, id)| *id)
+        };
+        let resolved = match op {
+            Operation::SketchEdit { edit, .. } => edit.resolve(resolve),
+            Operation::PartEdit { edit, .. } => edit.resolve(resolve),
+            Operation::AssemblyEdit { edit, .. } => edit.resolve(resolve),
+            Operation::DrawingEdit { edit, .. } => edit.resolve(resolve),
+            Operation::ChangeExtrude { .. } => false,
+        };
+        if !resolved {
+            return Err(Error::Invalid);
+        }
+        Ok((doc, name))
+    }
+
+    fn step(&mut self, mut op: Operation, index: usize) -> Result<Step, Error> {
+        let (doc, name) = self.resolve(&mut op)?;
+        let current = Arc::new(
+            self.project
+                .create_view(self.registry)
+                .map_err(|_| Error::Failed)?,
+        );
+        let ordinal = u32::try_from(index).map_err(|_| Error::TooLarge)?;
+        let seed = Uuid::new_v5(&self.project.user().uuid(), &ordinal.to_be_bytes());
+        let next = match &op {
+            Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
+                let data = document(&current, doc)?.primary();
+                let part = current
+                    .open_data_by_id::<ModelingModule>(data)
+                    .ok_or(Error::Invalid)?
+                    .persistent;
+                let model = inspect::build(self.cache, &current, data)?;
+                let (writes, id, result) = match &op {
+                    Operation::SketchEdit { edit, .. } => {
+                        sketch_edit::plan(part, &model, edit, seed)?
+                    }
+                    Operation::PartEdit { edit, .. } => part_edit::plan(part, &model, edit, seed)?,
+                    _ => return Err(Error::Invalid),
+                };
+                Step {
+                    writes: writes
+                        .into_iter()
+                        .map(|tx| Change::new_transaction::<ModelingModule>(data, tx))
+                        .collect(),
+                    id,
+                    changed: BTreeSet::from([id]),
+                    result,
+                }
+            }
+            Operation::AssemblyEdit { edit, .. } => {
+                let plan =
+                    assembly_edit::plan(&self.project, self.registry, self.cache, doc, edit, seed)?;
+                Step {
+                    writes: plan
+                        .writes
+                        .into_iter()
+                        .map(|tx| Change::new_transaction::<AssemblyModule>(plan.data, tx))
+                        .collect(),
+                    id: plan.id,
+                    changed: plan.changed_ids,
+                    result: plan.result,
+                }
+            }
+            Operation::DrawingEdit { edit, .. } => {
+                if !edit.selections().is_empty() {
+                    drawing_edit::validate_picks(&self.original, self.cache, doc, edit)?;
+                }
+                let plan = drawing_edit::plan(&current, self.cache, doc, edit, seed)?;
+                Step {
+                    writes: plan
+                        .writes
+                        .into_iter()
+                        .map(|tx| Change::new_transaction::<DrawingModule>(plan.data, tx))
+                        .collect(),
+                    id: plan.id,
+                    changed: plan.changed_ids.into_iter().collect(),
+                    result: plan.result,
+                }
+            }
+            Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
+        };
+        if next.writes.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let mut cb = ChangeBuilder::from(current.as_ref());
+        for write in &next.writes {
+            cb.push(write.clone());
+        }
+        self.project
+            .apply_changes(cb, self.registry)
+            .map_err(|_| Error::Failed)?;
+        if let Some(name) = name {
+            self.aliases.insert(name, (doc, next.id));
+        }
+        Ok(next)
+    }
+}
+
+pub fn plan(
+    project: &Project,
+    registry: &ModuleRegistry,
+    cache: &ModelCache,
+    operations: &[Operation],
+    preview: bool,
+) -> Result<(Value, Vec<Vec<Change>>), Error> {
+    let original = Arc::new(project.create_view(registry).map_err(|_| Error::Failed)?);
+    let mut trial = Trial {
+        original: original.clone(),
+        project: project.fork_replica(project.user()),
+        registry,
+        cache,
+        aliases: BTreeMap::new(),
+    };
+    let mut changed = BTreeSet::new();
+    let mut results = Vec::new();
+    let mut groups = Vec::new();
+    let mut combined = ChangeBuilder::from(original.as_ref());
+    for (index, op) in operations.iter().enumerate() {
+        let next = trial.step(op.clone(), index).map_err(|e| e.at(index))?;
+        for write in &next.writes {
+            combined.push(write.clone());
+        }
+        groups.push(next.writes);
+        changed.extend(next.changed);
+        results.push(next.result);
+    }
+    let mut replay = project.fork_replica(project.user());
+    replay
+        .apply_changes(combined, registry)
+        .map_err(|_| Error::Failed)?;
+    let after = Arc::new(replay.create_view(registry).map_err(|_| Error::Failed)?);
+    let staged = trial
+        .project
+        .create_view(registry)
+        .map_err(|_| Error::Failed)?;
+    if !after.outdated_since(&staged).is_empty() || !staged.outdated_since(&after).is_empty() {
+        return Err(Error::Failed);
+    }
+    let (affected, diagnostics) = dependents(cache, &original, &after)?;
+    if affected.is_empty() {
+        return Err(problem(untranslated("The batch made no change.")));
+    }
+    let aliases = trial
+        .aliases
+        .into_iter()
+        .map(|(name, (doc, id))| (name, json!({"document":doc,"id":id})))
+        .collect::<BTreeMap<_, _>>();
+    Ok((
+        json!({"preview":preview,"aliases":aliases,"operations":results,"affected_documents":affected,"changed_ids":changed,"diagnostics":diagnostics}),
+        groups,
+    ))
+}

@@ -30,8 +30,13 @@ Mark a task beyond the current editor with `future: true`. Reserve
 3. Exercise it through the helper. `stdio` means the protocol case in
    `tests/stdio.rs`. Other case names refer to functions in
    `tests/desktop_client.py`. The Rust tests check every page, guide and
-   schema. The Python client checks the design results in the real app.
-   Run both when changing a supported action.
+   schema. Keep the full schema for each editor in its guide. The batch
+   tools derive a compact summary from it so every discovery reply fits
+   within 64 KiB.
+4. The Python client checks requests against the listed tool schemas and
+   the guides’ operation schemas, then checks the results in the real app.
+   It tests refusal for three actions that need special starting data.
+   Run the matching Rust fixtures for their successful paths too.
 
 From the repository root on macOS or Linux with Python 3.11 or newer,
 build native debug binaries and run the fixture in an isolated environment.
@@ -40,6 +45,7 @@ build native debug binaries and run the fixture in an isolated environment.
 cargo build --locked -p cadara -p desktop-mcp
 cargo nextest run -p desktop-mcp --test stdio --test discovery_query
 cargo nextest run -p cadara --test assistant_inventory --test toolbar_fits
+cargo nextest run -p cadara --test assistant_sketch_edit --test assistant_assembly_edit --test assistant_drawing
 uv run --with mcp==1.26.0 python crates/desktop-mcp/tests/desktop_client.py
 ```
 

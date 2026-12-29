@@ -117,6 +117,7 @@ pub struct Measured {
     /// number counts.
     pub anchor: P,
     shape: Shape,
+    value: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -217,7 +218,8 @@ impl Looking {
             Err(Unmeasured::Gone)
         };
         match shape {
-            Ok(shape) => Measured {
+            Ok((shape, value)) => Measured {
+                value: (!gone && value.is_finite()).then_some(value),
                 trust,
                 anchor,
                 shape,
@@ -226,6 +228,7 @@ impl Looking {
                 trust: Trust::Lost(if gone { Unmeasured::Gone } else { why }),
                 anchor,
                 shape: Shape::Bare("?".into()),
+                value: None,
             },
         }
     }
@@ -246,8 +249,8 @@ impl Looking {
         };
         let slanted = ways(items).is_some_and(|[a, b]| !parallel(a, b, PARALLEL));
         let has = |kind: &Kind| match self.shape(*kind, items, NO_RAYS, writing) {
-            Ok(Shape::Between { ends: [a, b], .. }) => (a.at - b.at).abs() > NEAR && !slanted,
-            Ok(Shape::Corner { words, .. }) => !matches!(degrees(&words), Some(0.0 | 180.0)),
+            Ok((Shape::Between { ends: [a, b], .. }, _)) => (a.at - b.at).abs() > NEAR && !slanted,
+            Ok((Shape::Corner { words, .. }, _)) => !matches!(degrees(&words), Some(0.0 | 180.0)),
             shape => shape.is_ok(),
         };
         let mut kinds: Vec<_> = (order.into_iter()).filter(has).collect();
@@ -340,7 +343,7 @@ impl Looking {
     pub fn true_length(&self, items: &[Flat], writing: Writing) -> Option<String> {
         let shown = self.shape(Kind::Aligned, items, NO_RAYS, writing);
         match (items, shown) {
-            ([only], Ok(Shape::Between { words, .. })) => {
+            ([only], Ok((Shape::Between { words, .. }, _))) => {
                 Some(writing.length(only.length)).filter(|own| *own != words)
             }
             _ => None,
@@ -353,7 +356,7 @@ impl Looking {
         items: &[Flat],
         rays: [Ray; 2],
         writing: Writing,
-    ) -> Result<Shape, Unmeasured> {
+    ) -> Result<(Shape, f64), Unmeasured> {
         if stand_apart(items) {
             return Err(Unmeasured::Apart);
         }
@@ -365,7 +368,13 @@ impl Looking {
                 else {
                     return Err(Unmeasured::Turned);
                 };
-                return Ok(round_shape(round, kind == Kind::Diameter, writing));
+                let diameter = kind == Kind::Diameter;
+                let value = if diameter {
+                    round.radius * 2.0
+                } else {
+                    round.radius
+                };
+                return Ok((round_shape(round, diameter, writing, value), value));
             }
             Kind::Angle => return self.corner(items, rays, writing),
             Kind::Aligned => Along::Aligned,
@@ -380,7 +389,7 @@ impl Looking {
         items: &[Flat],
         rays: [Ray; 2],
         writing: Writing,
-    ) -> Result<Shape, Unmeasured> {
+    ) -> Result<(Shape, f64), Unmeasured> {
         if self.seen == Seen::Iso {
             return Err(Unmeasured::Shortened);
         }
@@ -406,11 +415,15 @@ impl Looking {
             }
         });
         let between = dot(sides[0].way, sides[1].way).clamp(-1.0, 1.0).acos();
-        Ok(Shape::Corner {
-            corner,
-            sides,
-            words: writing.angle(between.to_degrees()),
-        })
+        let degrees = between.to_degrees();
+        Ok((
+            Shape::Corner {
+                corner,
+                sides,
+                words: writing.angle(degrees),
+            },
+            degrees,
+        ))
     }
 
     fn distance(
@@ -418,7 +431,7 @@ impl Looking {
         items: &[Flat],
         along: Along,
         writing: Writing,
-    ) -> Result<Shape, Unmeasured> {
+    ) -> Result<(Shape, f64), Unmeasured> {
         let iso = self.seen == Seen::Iso;
         if iso && (items.len() > 1 || along != Along::Aligned) {
             return Err(Unmeasured::Shortened);
@@ -471,11 +484,14 @@ impl Looking {
         } else {
             (ends[1].at - ends[0].at).abs() / self.factor
         };
-        Ok(Shape::Between {
-            along: way,
-            ends,
-            words: writing.length(apart),
-        })
+        Ok((
+            Shape::Between {
+                along: way,
+                ends,
+                words: writing.length(apart),
+            },
+            apart,
+        ))
     }
 }
 
@@ -560,11 +576,11 @@ pub fn anchor(kind: Kind, items: &[Flat]) -> P {
     }
 }
 
-fn round_shape(round: &Round, across_it: bool, writing: Writing) -> Shape {
+fn round_shape(round: &Round, across_it: bool, writing: Writing, value: f64) -> Shape {
     let words = if across_it {
-        format!("Ø{}", writing.length(round.radius * 2.0))
+        format!("Ø{}", writing.length(value))
     } else {
-        format!("R{}", writing.length(round.radius))
+        format!("R{}", writing.length(value))
     };
     match &round.shows {
         &RoundShows::Circle { center, radius } if across_it => Shape::Across {
@@ -689,6 +705,13 @@ impl Writing {
 }
 
 impl Measured {
+    /// The unrounded number in millimeters, or degrees for an angle.
+    /// A lost association has no current value, even if its old label remains.
+    #[must_use]
+    pub const fn value(&self) -> Option<f64> {
+        self.value
+    }
+
     /// It drawn with its number `at` a place counted from [`Self::anchor`].
     #[must_use]
     pub fn mark(&self, at: P) -> Mark {

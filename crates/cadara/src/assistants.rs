@@ -3,6 +3,8 @@
 mod authority;
 pub use authority::revert::is_batch;
 mod design;
+#[cfg(debug_driver)]
+pub use design::inspection;
 #[path = "assistants/authority/host.rs"]
 mod host;
 

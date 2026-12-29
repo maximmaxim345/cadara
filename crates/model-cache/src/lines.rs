@@ -255,6 +255,39 @@ struct Question {
 }
 
 impl ModelCache {
+    /// Projects committed geometry synchronously for a drawing on a worker.
+    /// The model ignores session drafts, rollback, visibility and temporary poses.
+    ///
+    /// # Errors
+    /// Returns a model or projection error when no current lines can be made.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn drawing_projection(
+        &self,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        explosion: Option<Uuid>,
+        from: Frame,
+        smooth: bool,
+    ) -> Lines {
+        let shown = self
+            .entry(
+                view,
+                data,
+                Build::Built,
+                crate::PlacedWith::NOTHING,
+                &crate::Chain::default(),
+            )
+            .value
+            .map_err(|_| LinesError::Model)?;
+        let parts = explosion.map_or(ViewParts::All, ViewParts::Apart);
+        let task = LinesTask {
+            scene: Some(parts.scene(&shown, view, data)),
+            from,
+            smooth,
+        };
+        now(task.run(async || true)).ok_or(LinesError::CutOff)?
+    }
+
     /// Works out the visible and hidden lines of `parts` of `data` seen from `from` as `view`
     /// builds it, with the edges between tangent faces when they are to be `smooth`.
     ///

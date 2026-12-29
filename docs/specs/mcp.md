@@ -56,15 +56,17 @@ time. Stop it and reconnect to change projects or access.
 
 | Access | What the assistant can do | Where the result goes |
 | --- | --- | --- |
-| View only | Inspect the chosen branch, read discussions and preview a parameter or Extrude change | The trial is discarded |
+| View only | Inspect the chosen branch, read discussions and preview edits, including batches | The trial is discarded |
 | Own branch | Inspect, comment, reply and model on a new branch from the selected project’s current branch | `Assistant <label>` in History |
 | Main | The same tools directly on the original main branch | Saved to that branch after you grant direct access |
 
 Main needs a second confirmation naming the connection, project and actual
 branch, even when the main branch was renamed. It applies to future writes
-too. The assistant cannot merge, switch branches, delete work, invite people,
-export files, run commands or operate the UI. A grant covers the committed
-design on that branch, including its documents, relevant history and comments.
+too. A writer can remove steps, placements, joints, views and annotations.
+The assistant cannot delete projects, documents or branches, merge, switch
+branches, invite people, export files, run commands or operate the UI.
+A grant covers the committed design on that branch, including its documents,
+relevant history and comments.
 The client cannot list the library, inspect other branches, read drafts or
 capture the window. An image shows only the model.
 
@@ -127,7 +129,7 @@ connection's actual access. These requests take no project or grant.
 | --- | --- |
 | `{}` | Catalog version, groups, guide names, tools, page size and access requirements |
 | `{"group":"part"}` | Up to 32 actions. Pass `next_offset` as `offset` with the same group until null |
-| `{"guide":"part"}` | Steps for inspecting, editing and checking a Part |
+| `{"guide":"part"}` | Workflow and the full `operation_schema` for one `part_edit` |
 | `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
 
 Use the groups `project`, `inspection`, `sketch`, `part`, `assembly`, `drawing`
@@ -139,7 +141,8 @@ For a placement pin, get the placement ID from `inspect.items` and check
 the new thread in `inspect.comments`.
 
 - `supported` covers the named action. `partial` includes a `limit`.
-  Editing an Extrude currently covers only eligible blind distances.
+  For example, `change_extrude` covers eligible blind distances. A
+  `part_edit` can change other numeric fields and their expressions.
 - `unsupported` and `human_only` have no tool. The latter reserves the
   action for a person. A `future` flag marks a gap beyond the current editor.
 - `requires` distinguishes static help, connection status, reads (including
@@ -180,6 +183,11 @@ and a text copy. An image is a separate MCP image block.
 | `branches` | The approved branch’s ID, name and whether it is the original main branch |
 | `history` | Recent document edits, Undo and Redo on this branch, newest first |
 | `inspect` | A `document` and a `section` from the list below |
+| `render` | A Part or Assembly `document` and an optional view, pixel size, crop, focus or section |
+| `geometry` | A `document`, a `query` and an optional placement `path` for a component in an Assembly |
+| `sketch` | A Part’s `document` and `sketch` step ID. Returns points, curves, constraints, solver state and dependent steps |
+| `drawing_items` | A Drawing’s `document`. Continue with its `snapshot` and `next_offset` as `offset` to find dimension picks |
+| `sample_motion` | An Assembly’s `document` and a `motion` with `joint`, `field`, up to 16 `values` and optionally two direct placement IDs in `check_pair` |
 | `preview_parameter` | A Part’s `document`, literal `parameter` ID, numeric `value` and its reported `unit` |
 | `change_parameter` | The same arguments plus the write fields |
 | `preview_extrude` | A Part’s `document`, a `step` ID from **steps** and the new positive `distance_mm` |
@@ -193,6 +201,81 @@ and a text copy. An image is a separate MCP image block.
 | `finalize_batch` | The same grant, revision, request ID and preview choice, the returned `job` and the total number of `chunks` |
 | `job_status`, `job_result`, `cancel_job` | The grant and `job`. Cancel pending work before it commits |
 
+### Model images
+
+Use `inspect` with `section` set to `image` for the fixed 384 by 288
+isometric overview. For other views, call `render` once per PNG with the
+same grant and document. Compare revisions before comparing images.
+Both tools show only committed geometry on a transparent background.
+They never capture the desktop, move the user's camera, change visibility
+in the app, save sections or write files.
+
+For example, add these fields to a request for a top view through a
+plate that runs from Z = 0 mm to Z = 8 mm.
+
+```json
+{
+  "view": "top",
+  "width_px": 960,
+  "height_px": 640,
+  "section": {"normal": [0, 0, 1], "offset_mm": 4}
+}
+```
+
+- Choose `isometric` (default), `front`, `back`, `left`, `right`, `top`
+  or `bottom`. Front looks from negative Y with Z up. Top looks from
+  positive Z with Y up. For a custom `view`, give `eye` and `up` as XYZ
+  directions in the document frame. Eye points toward the viewer.
+  Up sets the roll. Use nonparallel vectors of length at least 0.000001.
+  To inspect a planar face head on, use its normal from `geometry` as
+  the eye direction. Reverse it to see the other side.
+- The image defaults to 800 by 600 pixels. Each side can be 64 to 1536
+  pixels, with at most 1,048,576 pixels in total. Reduce the size for
+  complex models or if the PNG would exceed the 2 MiB reply limit.
+- The orthographic camera fits the model before cutting, keeping the
+  framing steady across sections. To crop, supply a world point
+  `crop.center_mm` and horizontal span `crop.width_mm`. The height follows
+  the image proportions. The result gives the normalized `right`, `up`
+  and `eye` axes, `center_mm` and `mm_per_px`. Pixels run right and down.
+- For `focus`, give a visible placement `path` from the outermost Assembly
+  inwards, or a `body_step` from the `step` of a `geometry` bodies result.
+  For a placed body give both. The step must identify one body in that
+  Part. Choose `mode` of `highlight` to tint visible surfaces orange,
+  `fit` to frame and highlight them with their surroundings, or `isolate`
+  to render just the chosen body or placement and its descendants.
+  A crop and `fit` are mutually exclusive.
+- A temporary `section` cuts closed solids along one world plane. For
+  unit normal N, keep points P where N dot P is at most `offset_mm`.
+  The offset is signed from the origin. Set `flip` to true to keep the
+  other half. Look from the removed side to see the caps. Set `hatch`
+  to false to fill them without lines. An empty view gives an error.
+
+A cap shows the cut through the display mesh. It has no face ID.
+Use exact measurements to check geometry. An image cannot prove
+clearance or detect interference between overlapping solids.
+
+### Exact measurements
+
+Start with `geometry` and a query such as `faces`. For a placed Part, use the
+placement IDs from the outermost Assembly down to the Part as `path`.
+Use the returned `snapshot` for the next page of the same query, passing
+`next_offset` as `offset`. Keep that snapshot when picking a second item.
+
+- List `bodies`, `faces`, `edges`, `vertices` or `datums`. Use `regions` with
+  the `sketch` step ID to find closed profiles. Use `dependencies`, `lost`
+  and `diagnostics` to investigate broken references and build failures.
+- For `measure`, pass the snapshot and one complete selection as `first`.
+  Add `second` for a measurement between two items. Both must belong to
+  the same document. Their selections already include the placement paths.
+  You can inspect a datum axis and read its origin and direction. Measure
+  accepts datum points and planes, and reports axes as unsupported.
+- For `properties`, pass one body selection as `first`. A missing density
+  or an open shape can prevent a mass or volume result. Treat missing
+  values as unknown. Never infer a zero.
+
+After a change, read fresh selections. A stale or ambiguous selection
+cannot be replaced by the closest face or a row number.
+
 ### Batches and recovery
 
 Use `snapshot` to inspect a Part. Pass the returned `snapshot` together
@@ -200,7 +283,34 @@ with each subsequent `offset` on that document. This token identifies
 the inspected model. The separate `revision` authorizes an edit under
 the grant. Use a fresh request ID for each trial and each write.
 
-A batch currently accepts only `change_extrude`. Each operation takes a
+A batch can combine edits to existing documents on the approved branch.
+For each operation send `op`, the `document` UUID and an `edit` object with
+an `action`. The `batch` and `stage_chunk` schemas list action and field names.
+Get each action’s required fields, types and units from `operation_schema`
+in the matching `capabilities` guide. Use a unique `as` name to refer to an
+earlier output in the same document, including across staged chunks.
+A trial’s new IDs belong to the trial. Read fresh IDs after committing.
+
+| Guide | Operation | Examples and limits |
+| --- | --- | --- |
+| `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
+| `part` | `part_edit` | Extrude or revolve a whole sketch, drill through holes, edit feature numbers and formulas, manage parameters, steps and folders |
+| `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, join placement origins, set limits, drive joints and link motion |
+| `drawing` | `drawing_edit` | Start the first sheet in an empty Drawing, set paper and title, edit views, notes and associative dimensions. Use paper mm even for inch dimensions |
+
+For example, these operations create a round profile and a 4 mm high body
+in an existing Part. Replace each placeholder with the same document ID.
+
+```json
+[
+  {"op":"sketch_edit","document":"<part UUID>","as":"profile","edit":{"action":"create","plane":"xy","name":"Boss profile"}},
+  {"op":"sketch_edit","document":"<part UUID>","as":"center","edit":{"action":"point","sketch":{"ref":"profile"},"xy_mm":[55,10],"fixed":true}},
+  {"op":"sketch_edit","document":"<part UUID>","edit":{"action":"circle","sketch":{"ref":"profile"},"center":{"ref":"center"},"radius_mm":5}},
+  {"op":"part_edit","document":"<part UUID>","edit":{"action":"extrude","sketch":{"ref":"profile"},"mode":"new_body","depth_mm":4,"name":"Boss"}}
+]
+```
+
+Keep `change_extrude` in a separate batch. Each such operation takes a
 document UUID, a step UUID or the complete returned selection, and a
 positive distance in mm. Keep a selection's snapshot, document, kind,
 opaque ID and placement path together. For a Part step the path is empty.
@@ -214,13 +324,18 @@ its unique alias or use the known step UUID. A previous pick is stale.
 ]
 ```
 
-The example shows the `operations` array with UUID placeholders. The
-window checks the proposed Part changes and rebuilds affected models
-and drawings before accepting one change across all documents. Inspect
-the aliases, measured volumes, affected documents and diagnostics.
-New build errors or broken dimensions prevent delivery. A repair can
-leave existing issues. The original and proposed literal distances must
-both be within 0.001 to 1,000,000 mm so that Revert can restore them.
+Both examples show the `operations` array. The window checks the proposed
+changes in order and rebuilds affected models and drawings before accepting
+one change across all documents. Inspect the aliases, operation results,
+affected documents and diagnostics. Use `inspect` to check the resulting
+geometry. New build errors or broken dimensions prevent delivery. A repair
+can leave existing issues. Each missing joint snap counts separately.
+A batch can restore either snap but cannot lose the other one.
+Losing a repaired dimension counts as a new
+failure because the dimension would disappear from the exported sheet.
+For `change_extrude` the original and proposed
+literal distances must both be within 0.001 to 1,000,000 mm so that Revert
+can restore them.
 A failure can include a zero-based `operation_index` alongside `code`
 and `next`.
 
@@ -238,17 +353,30 @@ edit only the acknowledgement remains. Read again before writing.
 ### Inspection sections
 
 - **steps** gives Part feature IDs, suppression, expressions and up to 12
-  input dimensions per feature, with the full count. A numeric
+  input dimensions per feature, with the full count. Use `folder.id` for
+  grouped steps. Copy a numeric input’s `field` and `field_unit` into
+  `field` and `unit` for `part_edit`. To replace a linked value with a
+  literal, explicitly set `replace_expression` to true. A numeric
   `editable_distance_mm` marks a one-sided Extrude from a sketch with a
   literal distance, no taper and no expression on either input. Leave
-  other extents and suppressed steps alone. The result must rebuild without
+  other extents and suppressed steps alone when using `change_extrude`.
+  The standalone change must rebuild without
   errors or warnings, keep the body count and change the solid volume
   beyond measurement tolerance. A longer cut already through the stock
   will be refused.
 - **parameters** gives Part and Assembly expressions and evaluated values.
   Use the reported unit (`mm`, `deg` or `scalar`). A missing value means the
-  expression could not be evaluated. Only literal Part parameters can be
-  changed. A formula stays linked to its inputs.
+  expression could not be evaluated. Use `change_parameter` for literal
+  Part parameters and `part_edit` to edit a Part formula.
+- **assembly** gives direct placement IDs, joints, limits and solved poses.
+  A failed flexible position marks the placement containing it, even inside
+  a rigid assembly. The assistant cannot render that model or check clearance
+  for a pair that includes the failed placement.
+  Each motion sample starts from the same model. A clear pair at the sampled
+  poses cannot prove clearance throughout the motion.
+- **drawing** gives sheets, views, effective scales, notes and dimension
+  values and trust. Use complete `drawing_items` selections to add or repick
+  dimensions. Check a repaired reference before confirming it.
 - **items** gives Assembly placements, source documents and joints, or
   Drawing sheets, paper sizes, scales, counts of dimensions and notes, and views.
 - **geometry**, **image** and **issues** build a Part or Assembly. Geometry
@@ -259,8 +387,8 @@ edit only the acknowledgement remains. Read again before writing.
   context. Existing face and edge pins identify the generating step and
   local point. New threads can target a document or placement.
 
-A preview and a successful change both report before and after
-values and geometry of the rebuilt Part. Check dependent Assemblies
+Standalone parameter and Extrude previews and changes report before and
+after values and geometry of the rebuilt Part. Check dependent Assemblies
 separately. A failed rebuild discards the proposal. A stale revision means
 another edit reached the branch. Inspect the new value and ask the user
 before replacing it. On a busy response wait for the pending call and read

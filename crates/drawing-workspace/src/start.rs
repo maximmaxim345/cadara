@@ -55,6 +55,9 @@ pub fn start(
 
 /// The first sheet of a drawing, level A4, with a view of `source`, a model of `sides`, in the
 /// middle of the room above the title block.
+///
+/// # Errors
+/// Returns [`NoShape`] for an empty model.
 pub fn first_sheet(
     source: DataId,
     direction: Direction,

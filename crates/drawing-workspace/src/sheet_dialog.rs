@@ -126,11 +126,29 @@ impl SheetDialog {
     /// What Accept writes. On other paper the views keep their share of the room above the title
     /// block.
     pub fn changes(&self, drawing: &Drawing) -> Vec<DrawingTransaction> {
-        let Steps { now, opened, .. } = &self.choices;
-        let sheet = |change| DrawingTransaction::EditSheet {
-            id: self.id,
-            change,
-        };
+        self.choices
+            .now
+            .changes(self.id, &self.choices.opened, drawing)
+    }
+}
+
+impl Choice {
+    #[must_use]
+    pub const fn of(drawing: &Drawing, sheet: &Sheet) -> Self {
+        Self {
+            paper: sheet.paper,
+            landscape: sheet.landscape,
+            scale: sheet.scale,
+            angle: drawing.angle(),
+            length: drawing.length(),
+        }
+    }
+
+    /// The field edits and placements needed to go from `opened` to this choice.
+    #[must_use]
+    pub fn changes(&self, id: Uuid, opened: &Self, drawing: &Drawing) -> Vec<DrawingTransaction> {
+        let now = self;
+        let sheet = |change| DrawingTransaction::EditSheet { id, change };
         let mut changes = Vec::new();
         if now.paper != opened.paper {
             changes.push(sheet(SheetChange::SetPaper(now.paper)));
@@ -138,7 +156,7 @@ impl SheetDialog {
         if now.landscape != opened.landscape {
             changes.push(sheet(SheetChange::SetLandscape(now.landscape)));
         }
-        if let Some(old) = drawing.sheet(self.id).filter(|_| !changes.is_empty()) {
+        if let Some(old) = drawing.sheet(id).filter(|_| !changes.is_empty()) {
             changes.extend(moved(old, now));
         }
         if now.scale != opened.scale {
@@ -201,13 +219,7 @@ impl DrawingWorkspace {
         let Some(sheet) = drawing.sheet(id) else {
             return;
         };
-        let choice = Choice {
-            paper: sheet.paper,
-            landscape: sheet.landscape,
-            scale: sheet.scale,
-            angle: drawing.angle(),
-            length: drawing.length(),
-        };
+        let choice = Choice::of(drawing, sheet);
         self.show_sheet(cx, id);
         self.dialog = Some(Dialog::Sheet(SheetDialog {
             id,

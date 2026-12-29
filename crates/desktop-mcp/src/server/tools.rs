@@ -1,10 +1,30 @@
 //! The English descriptions and wire names are part of the assistant protocol.
 
+mod assembly_edit;
 mod batch;
+mod drawing_edit;
+mod part_edit;
+mod render;
+mod sketch_edit;
 
 use rmcp::model::{Tool, ToolAnnotations};
-use serde_json::{json, Map};
+use serde_json::{json, Map, Value};
 use texts::untranslated;
+
+type EditorSchema = (&'static str, fn() -> Value);
+
+// One source for the actions listed by batch and the guide's detailed schema.
+const EDITORS: [EditorSchema; 4] = [
+    ("sketch", sketch_edit::schema),
+    ("part", part_edit::schema),
+    ("assembly", assembly_edit::schema),
+    ("drawing", drawing_edit::schema),
+];
+
+pub(super) fn operation_schema(guide: &str) -> Option<Value> {
+    let (_, schema) = EDITORS.iter().find(|(name, _)| *name == guide)?;
+    Some(schema())
+}
 
 fn tool(name: &'static str, description: &'static str, fields: &[&str], write: bool) -> Tool {
     let mut properties = Map::new();
@@ -19,7 +39,7 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
             "offset" => json!({"type":"integer","minimum":0,"maximum":1_000_000,"default":0,
                 "description":untranslated("Use next_offset from the previous page.")}),
             "section" => {
-                json!({"type":"string","enum":["steps","parameters","geometry","image","issues","comments","items"]})
+                json!({"type":"string","enum":["steps","parameters","geometry","image","issues","comments","items","assembly","drawing"]})
             }
             "text" => json!({"type":"string","minLength":1,"maxLength":1024}),
             "name" => json!({"type":"string","minLength":1,"maxLength":80,
@@ -98,7 +118,7 @@ pub fn catalog() -> Vec<Tool> {
         ),
         tool(
             "inspect",
-            untranslated("Read a document section. Use steps for Part features and editable_distance_mm, items for Assembly placements or Drawing sheets, parameters for expressions, geometry for built sizes, image for an isometric PNG of the model, issues for rebuild errors and comments for threads and pins."),
+            untranslated("Read a document section. Use steps for Part features and editable_distance_mm, assembly for solved placements and joints, drawing for sheets and views, items for summaries, parameters for expressions, geometry for built sizes, image for an isometric PNG of the model, issues for rebuild errors and comments for threads and pins."),
             &["document","section","offset"],
             false,
         ),
@@ -144,6 +164,7 @@ pub fn catalog() -> Vec<Tool> {
             &["name","width_mm","depth_mm","height_mm"],
             true,
         ),
+        render::schema(),
         super::discovery::schema(),
     ];
     tools.extend(batch::catalog());

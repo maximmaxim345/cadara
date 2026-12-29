@@ -63,7 +63,7 @@ pub fn schema() -> Tool {
     });
     Tool::new(
         NAME,
-        untranslated("Static help, independent of your access. Use {} for groups, group with optional offset for actions and gaps, guide for workflow steps, or tool for its schema. Call status for current access."),
+        untranslated("Static help, independent of your access. Use {} for groups, group with optional offset for actions and gaps, guide for steps and editor operation_schema, or tool for its schema. Call status for current access."),
         input.as_object().expect("the input schema is an object").clone(),
     ).with_annotations(ToolAnnotations::new().read_only(true).destructive(false).open_world(false))
 }
@@ -80,7 +80,13 @@ fn lookup(query: Query, catalog: &[Tool]) -> Option<Value> {
             },
             "next":untranslated("Use guide with a group name. Only supported or partial actions have tools. Check status for the current grant. A preview is optional.")
         }),
-        Query::Guide(name) => json!({"version":VERSION,"guide":name,"steps":find(&name)?.steps}),
+        Query::Guide(name) => {
+            let mut guide = json!({"version":VERSION,"guide":name,"steps":find(&name)?.steps});
+            if let Some(schema) = super::tools::operation_schema(&name) {
+                guide["operation_schema"] = schema;
+            }
+            guide
+        }
         Query::Tool(name) => json!({
             "version":VERSION, "tool": catalog.iter().find(|t| t.name == name)?
         }),

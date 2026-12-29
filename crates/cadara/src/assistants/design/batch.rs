@@ -1,10 +1,14 @@
 //! Typed plans. A trial can have many intermediate views, but the project
 //! receives one Changes entry with exactly the ordered writes checked here.
-use super::{document, edit, extrusion, inspect, problem, Answer, Error, ModelingModule};
+use super::{
+    assembly_edit::Failures, document, edit, extrusion, inspect, problem, Answer, Error,
+    ModelingModule,
+};
 use assembly_module::{build::BuiltAssembly, AssemblyModule};
 use desktop_mcp::policy::{Operation, StepTarget};
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
+use model_io::dimension::Trust;
 use modeling_module::{
     operation::{
         extrude::{ExtrudeChange, ExtrudeExtent},
@@ -130,7 +134,12 @@ pub fn apply(
     )
 }
 
-fn issues(cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Result<Vec<Value>, Error> {
+fn issues(
+    cache: &ModelCache,
+    view: &Arc<ProjectView>,
+    data: DataId,
+) -> Result<(Vec<Value>, Failures), Error> {
+    let mut failures = Failures::default();
     let mut issues = Vec::new();
     if let Some(drawing) = view.open_data_by_id::<DrawingModule>(data) {
         let drawing = drawing.persistent;
@@ -177,14 +186,16 @@ fn issues(cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Result<V
                         unit: drawing.length(),
                         decimals: dimension.decimals,
                     };
-                    let trust = looking.measure(&model, &dimension.measures, writing).trust;
-                    if trust != model_io::dimension::Trust::Sure {
-                        issues.push(json!({"severity":"error","kind":"uncertain_dimension","dimension":dimension.id}));
-                    }
+                    let trust = match looking.measure(&model, &dimension.measures, writing).trust {
+                        Trust::Sure => continue,
+                        Trust::Repaired => "repaired",
+                        Trust::Lost(_) => "lost",
+                    };
+                    issues.push(json!({"severity":"error","kind":"uncertain_dimension","dimension":dimension.id,"trust":trust}));
                 }
             }
         }
-        return Ok(issues);
+        return Ok((issues, failures));
     }
     let built = inspect::build(cache, view, data)?;
     for error in &built.errors {
@@ -193,12 +204,16 @@ fn issues(cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Result<V
     for warning in &built.warnings {
         issues.push(json!({"severity":"warning","step":warning.step}));
     }
-    if view.open_data_by_id::<AssemblyModule>(data).is_some() {
+    if let Some(owner) = view.open_data_by_id::<AssemblyModule>(data) {
         let assembly = cache
             .shown(view, data)
             .and_then(|s| s.output::<BuiltAssembly>())
             .ok_or(Error::Failed)?;
-        inspect::assembly_issues(&assembly, &mut issues);
+        failures = Failures::collect(cache, view, owner.persistent, &assembly)?;
+        for (mut issue, reason) in inspect::assembly_issues(&assembly, &failures) {
+            issue["private"] = reason;
+            issues.push(issue);
+        }
         // Keep failure evidence for exact comparison only. Its source ids
         // and messages may name inputs that cannot be disclosed.
         for failure in &assembly.failures {
@@ -209,9 +224,6 @@ fn issues(cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Result<V
         for (instance, step) in &assembly.override_failures {
             issues.push(json!({"severity":"error","kind":"override","id":instance,"private":step}));
         }
-        for (path, joint) in &assembly.position_failures {
-            issues.push(json!({"severity":"error","kind":"position","id":path.first(),"private":[path,joint]}));
-        }
         for (id, snap) in &assembly.joint_warnings {
             issues.push(json!({"severity":"warning","kind":"joint_snap","id":id,"snap":snap}));
         }
@@ -219,7 +231,7 @@ fn issues(cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Result<V
             issues.push(json!({"severity":"warning","kind":"pattern_axis","id":id}));
         }
     }
-    Ok(issues)
+    Ok((issues, failures))
 }
 
 pub fn dependents(
@@ -227,19 +239,31 @@ pub fn dependents(
     before: &Arc<ProjectView>,
     after: &Arc<ProjectView>,
 ) -> Result<(BTreeSet<project::DocumentId>, Vec<Value>), Error> {
+    let failed = || {
+        problem(untranslated(
+            "A dependent model failed to rebuild. Inspect its inputs.",
+        ))
+    };
     let mut affected = BTreeSet::new();
     let mut diagnostics = Vec::new();
     for data in after.outdated_since(before) {
         let owner = after.owner_of(data).ok_or(Error::Denied)?;
         affected.insert(owner);
-        let mut baseline = issues(cache, before, data)?;
-        for mut issue in issues(cache, after, data)? {
-            if let Some(index) = baseline.iter().position(|old| *old == issue) {
+        let (mut baseline, previous) = issues(cache, before, data)?;
+        let (current, failures) = issues(cache, after, data)?;
+        failures.check(&previous).map_err(|_| failed())?;
+        for mut issue in current {
+            // A repaired dimension still exports with a warning. Losing it
+            // omits it entirely. Allow the improvement in the other direction.
+            if let Some(index) = baseline.iter().position(|old| {
+                *old == issue
+                    || (old["trust"] == "lost"
+                        && issue["trust"] == "repaired"
+                        && old["dimension"] == issue["dimension"])
+            }) {
                 baseline.swap_remove(index);
             } else if issue["severity"] == "error" {
-                return Err(problem(untranslated(
-                    "A dependent model failed to rebuild. Inspect its inputs.",
-                )));
+                return Err(failed());
             }
             if diagnostics.len() >= 256 {
                 return Err(Error::TooLarge);
@@ -254,3 +278,6 @@ pub fn dependents(
     }
     Ok((affected, diagnostics))
 }
+
+mod planner;
+pub use planner::plan;

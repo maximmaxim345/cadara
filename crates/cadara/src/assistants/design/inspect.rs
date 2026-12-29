@@ -1,14 +1,14 @@
 //! Project data in design terms, independent of the host's UI state.
 
 use super::{
-    comments, page, problem, text, Answer, AssemblyModule, DocumentView, DrawingModule, Error,
-    ModelingModule, ProjectView,
+    assembly_edit::Failures, comments, page, problem, text, Answer, AssemblyModule, DrawingModule,
+    Error, ModelingModule, ProjectView,
 };
 use assembly_module::{
     assembly::{Assembly, InstanceTarget},
     build::BuiltAssembly,
 };
-use desktop_mcp::policy::Section;
+use desktop_mcp::policy::{render::Render, Section, Tool};
 use drawing_module::Shows;
 use model_cache::ModelCache;
 use modeling_module::{
@@ -21,14 +21,19 @@ use project::DataId;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use texts::untranslated;
+use uuid::Uuid;
 
-pub(super) fn read(
-    cache: &ModelCache,
-    view: &Arc<ProjectView>,
-    doc: &DocumentView<'_>,
-    section: Section,
-    offset: usize,
-) -> Answer {
+pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> Answer {
+    let (id, section, offset, render) = match tool {
+        Tool::Render(request) => (request.document, Section::Image, 0, Some(request.as_ref())),
+        Tool::Inspect {
+            document,
+            section,
+            offset,
+        } => (*document, *section, *offset, None),
+        _ => return Err(Error::Invalid),
+    };
+    let doc = &super::document(view, id)?;
     let data = doc.primary();
     let part = view
         .open_data_by_id::<ModelingModule>(data)
@@ -69,7 +74,7 @@ pub(super) fn read(
         Section::Geometry | Section::Image | Section::Issues
             if part.is_some() || assembly.is_some() =>
         {
-            return model_section(cache, view, data, assembly.is_some(), section, offset);
+            return model_section(cache, view, data, assembly, section, offset, render);
         }
         _ => {}
     }
@@ -133,9 +138,10 @@ fn model_section(
     cache: &ModelCache,
     view: &Arc<ProjectView>,
     data: DataId,
-    is_assembly: bool,
+    assembly: Option<&Assembly>,
     section: Section,
     offset: usize,
+    render: Option<&Render>,
 ) -> Answer {
     let model = build(cache, view, data)?;
     let mut issues = model
@@ -149,12 +155,17 @@ fn model_section(
                 .map(|w| json!({"step":w.step,"severity":"warning","message":text(&w.message)})),
         )
         .collect::<Vec<_>>();
-    if is_assembly {
+    if let Some(assembly) = assembly {
         let result = cache
             .shown(view, data)
             .and_then(|s| s.output::<BuiltAssembly>())
             .ok_or(Error::Failed)?;
-        assembly_issues(&result, &mut issues);
+        let failures = Failures::collect(cache, view, assembly, &result)?;
+        issues.extend(assembly_issues(&result, &failures).map(|(public, _)| public));
+        // Only inspection needs a summary. Batch validation compares each source failure.
+        if !result.failures.is_empty() {
+            issues.push(json!({"severity":"error","kind":"sources","count":result.failures.len()}));
+        }
     }
     if section == Section::Image {
         if offset > 0 {
@@ -165,7 +176,10 @@ fn model_section(
                 "The model is incomplete. Inspect issues before requesting an image.",
             )));
         }
-        return image_of(&model);
+        return render.map_or_else(
+            || image_of(&model),
+            |request| super::render::image(&model, request),
+        );
     }
     Ok(if section == Section::Issues {
         page(offset, issues.into_iter())
@@ -176,41 +190,37 @@ fn model_section(
     })
 }
 
-pub(super) fn assembly_issues(result: &BuiltAssembly, issues: &mut Vec<Value>) {
-    for (kind, ids) in [
-        (
-            "placement",
-            result
-                .instance_errors
-                .iter()
-                .map(|(id, _)| id)
-                .collect::<Vec<_>>(),
-        ),
-        (
-            "joint",
-            result.joint_errors.iter().map(|(id, _)| id).collect(),
-        ),
-        (
-            "link",
-            result.link_errors.iter().map(|(id, _)| id).collect(),
-        ),
-        (
-            "pattern",
-            result.pattern_errors.iter().map(|(id, _)| id).collect(),
-        ),
-        (
-            "input",
-            result.input_errors.iter().map(|(id, _)| id).collect(),
-        ),
-    ] {
-        issues.extend(
-            ids.into_iter()
-                .map(|id| json!({"severity":"error","kind":kind,"id":id})),
-        );
+/// Only the first value is public. A different failure on the same item
+/// must still block a batch, even when the public summaries are identical.
+pub(super) fn assembly_issues<'a>(
+    result: &'a BuiltAssembly,
+    failures: &'a Failures,
+) -> impl Iterator<Item = (Value, Value)> + 'a {
+    fn errors<'a, T: serde::Serialize>(
+        kind: &'static str,
+        entries: &'a [(Uuid, T)],
+    ) -> impl Iterator<Item = (Value, Value)> + 'a {
+        entries.iter().map(move |(id, reason)| {
+            (
+                json!({"severity":"error","kind":kind,"id":id}),
+                json!(reason),
+            )
+        })
     }
-    if !result.failures.is_empty() {
-        issues.push(json!({"severity":"error","kind":"sources","count":result.failures.len()}));
-    }
+
+    // Failures compares the two snaps and each nested position separately.
+    let summary = |kind, id| (json!({"severity":"error","kind":kind,"id":id}), Value::Null);
+    let joints = result
+        .joint_errors
+        .iter()
+        .map(move |(id, _)| summary("joint", *id));
+    let positions = failures.placements().map(move |id| summary("position", id));
+    errors("placement", &result.instance_errors)
+        .chain(joints)
+        .chain(errors("link", &result.link_errors))
+        .chain(errors("pattern", &result.pattern_errors))
+        .chain(errors("input", &result.input_errors))
+        .chain(positions)
 }
 
 pub(super) fn build(
@@ -239,7 +249,6 @@ pub(super) fn geometry(model: &BuiltModel) -> Value {
 /// Draw only the committed geometry in this replica. A window screenshot would also
 /// include unrelated tabs, drafts and private UI.
 fn image_of(model: &BuiltModel) -> Answer {
-    use image::ImageEncoder;
     use workspace_kit::ui::thumbnail;
     const WIDTH: u32 = 384;
     const HEIGHT: u32 = 288;
@@ -265,13 +274,18 @@ fn image_of(model: &BuiltModel) -> Answer {
         WIDTH,
         HEIGHT,
     );
+    Ok(
+        json!({"view":"isometric","width_px":WIDTH,"height_px":HEIGHT,"image_png":png(&rgba, WIDTH, HEIGHT)?}),
+    )
+}
+
+pub(super) fn png(rgba: &[u8], width: u32, height: u32) -> Result<String, Error> {
+    use image::ImageEncoder;
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(&rgba, WIDTH, HEIGHT, image::ExtendedColorType::Rgba8)
+        .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)
         .map_err(|_| Error::Failed)?;
-    Ok(
-        json!({"view":"isometric","width_px":WIDTH,"height_px":HEIGHT,"image_png":data_encoding::BASE64.encode(&png)}),
-    )
+    Ok(data_encoding::BASE64.encode(&png))
 }
 
 pub(super) fn measurement(p: &Parameter, values: &Values<'_>) -> Option<(&'static str, f64)> {
@@ -338,8 +352,15 @@ fn feature(part: &PersistentData, step: &Step) -> Value {
         .take(MAX_FIELDS)
         .map(|(input, value)| {
             let mut item = field(input, value);
-            if let Input::Dimension(id) = input {
-                item["dimension"] = json!(id);
+            match input {
+                Input::Dimension(id) => item["dimension"] = json!(id),
+                Input::Number(number) => {
+                    if let Some((field, unit)) = super::part_edit::input_field(number) {
+                        item["field"] = json!(field);
+                        item["field_unit"] = json!(unit);
+                    }
+                }
+                _ => {}
             }
             item
         })
@@ -347,6 +368,7 @@ fn feature(part: &PersistentData, step: &Step) -> Value {
     let count = fields.len() + inputs.count();
     json!({
         "step": step.id, "name": text(&step.name), "kind": operation_name(op),
+        "folder": part.folder_of(step.id).map(|f| json!({"id":f.id,"name":text(&f.name)})),
         "suppressed": step.suppressed, "input_error": error.is_some(),
         "dimensions": fields, "dimension_count": count, "editable_distance_mm": editable_distance_mm
     })

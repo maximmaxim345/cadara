@@ -9,6 +9,14 @@ pub const MAX_OPERATIONS: usize = 256;
 #[serde(rename_all = "snake_case")]
 pub enum SelectionKind {
     Step,
+    Body,
+    Face,
+    Edge,
+    Vertex,
+    Datum,
+    Region,
+    Lost,
+    DrawingItem,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -35,6 +43,30 @@ pub enum StepTarget {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
+    DrawingEdit {
+        document: Uuid,
+        edit: super::drawing_edit::Edit,
+        #[serde(rename = "as", default, deserialize_with = "alias")]
+        output: Option<String>,
+    },
+    AssemblyEdit {
+        document: Uuid,
+        edit: super::assembly_edit::Edit,
+        #[serde(rename = "as", default, deserialize_with = "alias")]
+        output: Option<String>,
+    },
+    PartEdit {
+        document: Uuid,
+        edit: super::part_edit::Edit,
+        #[serde(rename = "as", default, deserialize_with = "alias")]
+        output: Option<String>,
+    },
+    SketchEdit {
+        document: Uuid,
+        edit: super::sketch_edit::Edit,
+        #[serde(rename = "as", default, deserialize_with = "alias")]
+        output: Option<String>,
+    },
     ChangeExtrude {
         document: Uuid,
         step: StepTarget,
@@ -56,6 +88,26 @@ fn name(value: &str) -> bool {
 impl Operation {
     pub(super) fn valid(&self) -> bool {
         match self {
+            Self::SketchEdit {
+                document,
+                edit,
+                output,
+            } => !document.is_nil() && edit.valid() && output.as_deref().is_none_or(name),
+            Self::PartEdit {
+                document,
+                edit,
+                output,
+            } => !document.is_nil() && edit.valid() && output.as_deref().is_none_or(name),
+            Self::AssemblyEdit {
+                document,
+                edit,
+                output,
+            } => !document.is_nil() && edit.valid() && output.as_deref().is_none_or(name),
+            Self::DrawingEdit {
+                document,
+                edit,
+                output,
+            } => !document.is_nil() && edit.valid() && output.as_deref().is_none_or(name),
             Self::ChangeExtrude {
                 document,
                 step,

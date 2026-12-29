@@ -1,0 +1,226 @@
+//! Draw a disposable mesh of the approved model. All coordinates, including
+//! crops and cuts of placed parts, refer to the document's world frame.
+use super::{inspect, problem, Answer, Error};
+use desktop_mcp::policy::render::{Focus, Mode, Render, Standard, View};
+use glam::{DMat3, DVec3};
+use modeling_module::persistent_data::BuiltModel;
+use nalgebra::{Isometry3, Point3};
+use occara::shape::Shape;
+use serde_json::json;
+use texts::untranslated;
+use uuid::Uuid;
+use workspace_kit::ui::thumbnail::{self, Frame};
+
+fn axes(view: View) -> DMat3 {
+    let (x, y, z) = (DVec3::X, DVec3::Y, DVec3::Z);
+    let (eye, up) = match view {
+        View::Standard(standard) => match standard {
+            Standard::Isometric => (x - y + z, z),
+            Standard::Front => (-y, z),
+            Standard::Back => (y, z),
+            Standard::Left => (-x, z),
+            Standard::Right => (x, z),
+            Standard::Top => (z, y),
+            Standard::Bottom => (-z, -y),
+        },
+        View::Camera { eye, up } => (eye.into(), up.into()),
+    };
+    let eye = eye.normalize();
+    let right = up.cross(eye).normalize();
+    DMat3::from_cols(right, eye.cross(right), eye)
+}
+
+fn no_focus() -> Error {
+    problem(untranslated(
+        "Choose a visible placement or a unique body step. Check items and geometry bodies again.",
+    ))
+}
+
+#[derive(Default)]
+struct Mesh {
+    projected: Vec<[f64; 3]>,
+    indices: Vec<usize>,
+    selected: Vec<bool>,
+}
+
+impl Mesh {
+    fn add(
+        &mut self,
+        part: &BuiltModel,
+        placement: &Isometry3<f64>,
+        path: &[Uuid],
+        focus: Option<&Focus>,
+        project: DMat3,
+    ) -> Result<(), Error> {
+        let placed = focus.is_some_and(|f| path.starts_with(&f.path));
+        let isolate = focus.is_some_and(|f| f.mode == Mode::Isolate);
+        if (!placed && isolate) || part.shape.is_null() {
+            return Ok(());
+        }
+        // Only match a body in the exact leaf requested. A generating step can
+        // own several pieces after a split, so never guess between matches.
+        let body = if let Some(step) = focus.filter(|f| f.path == path).and_then(|f| f.body_step) {
+            let mut candidates = part.shape_bodies().iter().filter(|b| b.id.step == step);
+            let body = candidates.next().ok_or_else(no_focus)?;
+            if candidates.next().is_some() {
+                return Err(no_focus());
+            }
+            Some(&body.shape)
+        } else {
+            None
+        };
+        let whole = placed && focus.is_some_and(|f| f.body_step.is_none());
+        let mesh = part
+            .shape
+            .mesh_mapped(modeling_module::VIEW_DEFLECTION)
+            .map_err(|_| Error::Failed)?;
+        if self.projected.len() + mesh.vertices().len() > 2_000_000
+            || self.indices.len() + mesh.indices().len() > 3_000_000
+        {
+            return Err(Error::TooLarge);
+        }
+        let base = self.projected.len();
+        self.projected.extend(mesh.vertices().iter().map(|&v| {
+            let world = placement * Point3::from(v);
+            (project * DVec3::new(world.x, world.y, world.z)).to_array()
+        }));
+        let mut add = |indices: &[usize], selected| {
+            if selected || !isolate {
+                self.indices.extend(indices.iter().map(|i| base + i));
+                self.selected
+                    .extend(std::iter::repeat_n(selected, indices.len() / 3));
+            }
+        };
+        if let Some(body) = body {
+            let faces = body
+                .faces()
+                .map(|face| Shape::from_face(&face).identity_hash())
+                .collect::<std::collections::HashSet<_>>();
+            for (span, face) in mesh.face_spans().iter().zip(part.shape.faces()) {
+                let selected = faces.contains(&Shape::from_face(&face).identity_hash());
+                add(
+                    &mesh.indices()[span.start..span.start + span.count],
+                    selected,
+                );
+            }
+        } else {
+            add(mesh.indices(), whole);
+        }
+        Ok(())
+    }
+
+    fn of(model: &BuiltModel, focus: Option<&Focus>, project: DMat3) -> Result<Self, Error> {
+        let mut mesh = Self::default();
+        if model.occurrences.is_empty() {
+            mesh.add(model, &Isometry3::identity(), &[], focus, project)?;
+        } else {
+            for leaf in model.leaves().into_iter().filter(|l| l.shown) {
+                mesh.add(
+                    leaf.occurrence().shown_source(),
+                    &leaf.placement,
+                    &leaf.ids(),
+                    focus,
+                    project,
+                )?;
+            }
+        }
+        if focus.is_some() && !mesh.selected.contains(&true) {
+            return Err(no_focus());
+        }
+        if mesh.indices.is_empty() {
+            return Err(problem(untranslated(
+                "There are no visible surfaces. Inspect steps or items first.",
+            )));
+        }
+        Ok(mesh)
+    }
+
+    fn fit(&self, request: &Render) -> (DVec3, f64) {
+        let focus = request.focus.as_ref().is_some_and(|f| f.mode == Mode::Fit);
+        let mut min = DVec3::splat(f64::MAX);
+        let mut max = DVec3::splat(f64::MIN);
+        for (i, &index) in self.indices.iter().enumerate() {
+            if !focus || self.selected[i / 3] {
+                let p = DVec3::from(self.projected[index]);
+                min = min.min(p);
+                max = max.max(p);
+            }
+        }
+        let span = max - min;
+        let mm_per_px =
+            (span.x / f64::from(request.width_px)).max(span.y / f64::from(request.height_px)) / 0.9;
+        ((min + max) * 0.5, mm_per_px.max(1e-12))
+    }
+}
+
+pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
+    let axes = axes(request.view);
+    let project = axes.transpose();
+    let mesh = Mesh::of(model, request.focus.as_ref(), project)?;
+    let (width, height) = (request.width_px, request.height_px);
+    let (center, mm_per_px) = request.crop.map_or_else(
+        || mesh.fit(request),
+        |crop| {
+            (
+                project * DVec3::from(crop.center_mm),
+                crop.width_mm / f64::from(width),
+            )
+        },
+    );
+    if request.section.is_some() && !model.shape.is_closed_solid() {
+        return Err(problem(untranslated(
+            "A section requires closed solids. Render without section to inspect open surfaces.",
+        )));
+    }
+    let cut = request.section.map(|c| {
+        let sign = if c.flip { -1.0 } else { 1.0 };
+        thumbnail::Cut {
+            normal: (project * DVec3::from(c.normal).normalize() * sign).to_array(),
+            distance: c.offset_mm * sign,
+            hatch: c.hatch,
+        }
+    });
+    let frame = Frame {
+        width,
+        height,
+        center: [center.x, center.y],
+        pixels_per_unit: mm_per_px.recip(),
+        cut,
+    };
+    let highlight = request
+        .focus
+        .as_ref()
+        .is_some_and(|f| f.mode != Mode::Isolate);
+    let base = |i: usize| {
+        if highlight && mesh.selected[i] {
+            [255., 122., 40.]
+        } else {
+            thumbnail::BASE
+        }
+    };
+    let rgba = frame
+        .render(&mesh.projected, &mesh.indices, base, 96_000_000)
+        .ok_or_else(|| {
+            problem(untranslated(
+                "Too many projected triangles. Reduce the image size or isolate a placement.",
+            ))
+        })?;
+    if !rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
+        return Err(problem(untranslated(
+            "No surfaces visible in this view. Check the crop and section direction.",
+        )));
+    }
+    let png = inspect::png(&rgba, width, height)?;
+    if png.len() >= desktop_mcp::transport::MAX_REPLY {
+        return Err(problem(untranslated(
+            "The image is too large. Reduce the pixel dimensions.",
+        )));
+    }
+    Ok(json!({
+        "image_png":png, "width_px":width,"height_px":height,
+        "projection":"orthographic","view":request.view,
+        "right":axes.x_axis.to_array(),"up":axes.y_axis.to_array(),"eye":axes.z_axis.to_array(),
+        "center_mm":(axes*center).to_array(),"mm_per_px":mm_per_px,
+        "focus":request.focus,"section":request.section,
+    }))
+}

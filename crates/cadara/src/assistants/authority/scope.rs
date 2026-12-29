@@ -1,9 +1,15 @@
 //! Evidence lives with one grant. Never trust a client to name a subshape,
 //! to supply a file hash, or to choose the branch used for a build.
-use super::super::design::extrusion;
+#[path = "scope/drawing.rs"]
+mod drawing;
+#[path = "scope/geometry.rs"]
+mod geometry;
+use super::super::design::{extrusion, inspection::GeometryKey};
 use super::revert;
 use super::{Error, Grant, Tool};
 use desktop_mcp::policy::{Operation, Selection, SelectionKind, StepTarget, PAGE_SIZE};
+pub(super) use drawing::drawing_page;
+pub(super) use geometry::Geometry;
 use modeling_module::{operation::ModelingOperation, ModelingModule};
 use project::{AttachmentId, DocumentId, LogKey, ModuleRegistry, Project, ProjectView};
 use serde_json::{json, Value};
@@ -26,6 +32,19 @@ pub(super) fn history_changed(host: &Project, since: usize, branch: project::Bra
     host.log()[since..]
         .iter()
         .any(|e| e.changes_the_design() && sessions.contains(&e.key().session))
+}
+
+pub(super) fn branch_files(
+    host: &Project,
+    reg: &ModuleRegistry,
+    branch: project::BranchId,
+) -> Result<(BTreeSet<LogKey>, BTreeSet<AttachmentId>), Error> {
+    let applied = host.applied_changes(reg, branch);
+    let view = host
+        .create_view_at(reg, branch, u64::MAX)
+        .map_err(|_| Error::Failed)?;
+    let files = files(host, &view, &applied);
+    Ok((applied, files))
 }
 
 pub(super) fn files(
@@ -71,27 +90,24 @@ pub(super) fn available(host: &Project, ids: &BTreeSet<AttachmentId>) -> BTreeSe
         .collect()
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Evidence {
+    Geometry(Box<GeometryKey>),
+    Drawing { sheet: Uuid, view: Uuid },
     Step { document: Uuid, step: Uuid },
 }
 
-impl Evidence {
-    fn pick(&self, snapshot: Uuid) -> Selection {
-        match self {
-            Self::Step { document, step } => Selection {
-                snapshot,
-                document: *document,
-                kind: SelectionKind::Step,
-                // Repeating a page cannot consume another slot. A derived
-                // id is never sufficient without the issued tuple below.
-                id: Uuid::new_v5(
-                    &Uuid::new_v5(&snapshot, document.as_bytes()),
-                    step.as_bytes(),
-                ),
-                path: Vec::new(),
-            },
-        }
+fn step_pick(snapshot: Uuid, document: Uuid, step: Uuid) -> Selection {
+    Selection {
+        snapshot,
+        document,
+        kind: SelectionKind::Step,
+        // A derived ID still needs the exact tuple issued below.
+        id: Uuid::new_v5(
+            &Uuid::new_v5(&snapshot, document.as_bytes()),
+            step.as_bytes(),
+        ),
+        path: Vec::new(),
     }
 }
 
@@ -123,35 +139,73 @@ pub(super) struct Scope {
     snapshot: Option<Uuid>,
     continuations: BTreeSet<(Uuid, Option<Uuid>, usize)>,
     picks: HashMap<Uuid, (Selection, Evidence)>,
+    geometry: geometry::Pages,
+    drawings: drawing::Pages,
 }
 
 impl Scope {
+    fn evidence(&self, pick: &Selection) -> Result<&Evidence, Error> {
+        self.picks
+            .get(&pick.id)
+            .filter(|(stored, _)| stored == pick && self.snapshot == Some(pick.snapshot))
+            .map(|(_, evidence)| evidence)
+            .ok_or(Error::Stale)
+    }
+
     pub fn bind(&self, operations: &mut [Operation]) -> Result<(), Error> {
+        let legacy = matches!(operations.first(), Some(Operation::ChangeExtrude { .. }));
+        let mut names = BTreeSet::new();
         let mut aliases = Aliases::default();
         let mut changed = BTreeSet::new();
         for (index, op) in operations.iter_mut().enumerate() {
+            if matches!(op, Operation::ChangeExtrude { .. }) != legacy {
+                return Err(Error::Invalid.at(index));
+            }
             let Operation::ChangeExtrude {
                 document,
                 step,
                 output,
                 ..
-            } = op;
+            } = op
+            else {
+                let output = match op {
+                    Operation::DrawingEdit {
+                        document,
+                        edit,
+                        output,
+                    } => {
+                        for pick in edit.selections() {
+                            if pick.document != *document
+                                || !matches!(
+                                    self.evidence(pick).map_err(|e| e.at(index))?,
+                                    Evidence::Drawing { .. }
+                                )
+                            {
+                                return Err(Error::Stale.at(index));
+                            }
+                        }
+                        output
+                    }
+                    Operation::PartEdit { output, .. }
+                    | Operation::SketchEdit { output, .. }
+                    | Operation::AssemblyEdit { output, .. } => output,
+                    Operation::ChangeExtrude { .. } => unreachable!(),
+                };
+                if output.as_ref().is_some_and(|s| !names.insert(s.clone())) {
+                    return Err(Error::Invalid.at(index));
+                }
+                continue;
+            };
             let id = match step {
                 StepTarget::Id(id) => *id,
                 StepTarget::Pick(pick) => {
-                    let (
-                        _,
-                        Evidence::Step {
-                            document: root,
-                            step,
-                        },
-                    ) = self
-                        .picks
-                        .get(&pick.id)
-                        .filter(|(stored, _)| {
-                            stored == pick && self.snapshot == Some(pick.snapshot)
-                        })
-                        .ok_or_else(|| Error::Stale.at(index))?;
+                    let Evidence::Step {
+                        document: root,
+                        step,
+                    } = self.evidence(pick).map_err(|e| e.at(index))?
+                    else {
+                        return Err(Error::Denied.at(index));
+                    };
                     if changed.contains(&(*root, *step)) {
                         return Err(Error::Stale.at(index));
                     }
@@ -193,6 +247,10 @@ impl Scope {
         if offset > 0 && !self.continuations.contains(&(document, lookup, offset)) {
             return Err(Error::Stale);
         }
+        self.token(requested)
+    }
+
+    fn token(&mut self, requested: Option<Uuid>) -> Result<Uuid, Error> {
         if requested.is_some() && self.snapshot != requested {
             return Err(Error::Stale);
         }
@@ -203,17 +261,8 @@ impl Scope {
         &mut self,
         picks: Vec<(Selection, Evidence)>,
         tool: &Tool,
-        more: bool,
+        result: &Value,
     ) -> Result<(), Error> {
-        let Tool::Snapshot {
-            document,
-            lookup,
-            offset,
-            ..
-        } = tool
-        else {
-            return Err(Error::Invalid);
-        };
         if self.picks.len()
             + picks
                 .iter()
@@ -223,15 +272,30 @@ impl Scope {
         {
             return Err(Error::TooLarge);
         }
-        if more {
-            if self.continuations.len() >= 4096 {
-                return Err(Error::TooLarge);
+        match tool {
+            Tool::Snapshot {
+                document,
+                lookup,
+                offset,
+                ..
+            } => {
+                if !result["next_offset"].is_null() {
+                    let next = (*document, *lookup, offset + PAGE_SIZE);
+                    if self.continuations.len() >= 4096 && !self.continuations.contains(&next) {
+                        return Err(Error::TooLarge);
+                    }
+                    self.continuations.insert(next);
+                }
             }
-            self.continuations
-                .insert((*document, *lookup, offset + PAGE_SIZE));
+            Tool::DrawingItems {
+                document, offset, ..
+            } => self.publish_drawing(*document, *offset, result, &picks)?,
+            Tool::Geometry { .. } => self.publish_geometry(tool, result, &picks)?,
+            _ => return Err(Error::Invalid),
         }
-        self.picks
-            .extend(picks.into_iter().map(|pair| (pair.0.id, pair)));
+        for pair in picks {
+            self.picks.entry(pair.0.id).or_insert(pair);
+        }
         Ok(())
     }
 }
@@ -275,7 +339,7 @@ pub(super) fn page(
                 document: *document,
                 step: step.id,
             };
-            let pick = key.pick(token);
+            let pick = step_pick(token, *document, step.id);
             items.push(json!({"step":step.id,"selection":pick,"distance_mm":depth.abs()}));
             picks.push((pick, key));
         }

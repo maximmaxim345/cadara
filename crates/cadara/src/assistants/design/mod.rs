@@ -1,10 +1,18 @@
 //! Typed design operations on a disposable replica. No workspace, window or storage access.
 
 pub mod batch;
+use desktop_mcp::policy as wire;
+pub mod assembly_edit;
+pub mod drawing_edit;
+pub mod part_edit;
+pub mod sketch_edit;
+
 mod comments;
 pub mod edit;
 pub mod extrusion;
 mod inspect;
+pub mod inspection;
+mod render;
 
 use assembly_module::AssemblyModule;
 use desktop_mcp::policy::{text, Error, Tool, PAGE_SIZE};
@@ -81,9 +89,35 @@ pub fn history(
     Ok(page(offset, entries))
 }
 
+fn branches(project: &Project, reg: &ModuleRegistry, offset: usize) -> Answer {
+    let branches = project.branches(reg).map_err(|_| Error::Failed)?;
+    let current = branches.iter().filter(|b| b.id == project.current_branch());
+    Ok(page(
+        offset,
+        current.map(|b| {
+            json!({
+                "branch": b.id, "name": text(&b.name), "main": b.id == project::BranchId::main()
+            })
+        }),
+    ))
+}
+
+fn inspect_sketch(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    id: Uuid,
+    sketch: Uuid,
+    offset: usize,
+) -> Answer {
+    let data = document(view, id)?.primary();
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Invalid)?;
+    let model = inspect::build(cache, view, data)?;
+    sketch_edit::inspect(part.persistent, &model, sketch, offset)
+}
+
 pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer {
-    let reg = modules::registry();
-    let view = Arc::new(project.create_view(&reg).map_err(|_| Error::Failed)?);
     // A preview exercises exactly the write path, with no edit in the returned replica.
     let mut trial;
     let preview = matches!(
@@ -96,33 +130,49 @@ pub fn execute(project: &mut Project, tool: &Tool, cache: &ModelCache) -> Answer
     } else {
         project
     };
+    dispatch(project, tool, cache, preview)
+}
+
+fn dispatch(project: &mut Project, tool: &Tool, cache: &ModelCache, preview: bool) -> Answer {
+    let reg = modules::registry();
+    let view = Arc::new(project.create_view(&reg).map_err(|_| Error::Failed)?);
     match tool {
         Tool::Batch {
             preview,
             operations,
         } => batch::apply(project, &reg, cache, operations, *preview),
-        Tool::Snapshot { .. }
+        Tool::SampleMotion { document, motion } => {
+            assembly_edit::sample(project, &reg, cache, *document, motion)
+        }
+        Tool::Sketch {
+            document: id,
+            sketch,
+            offset,
+        } => inspect_sketch(&view, cache, *id, *sketch, *offset),
+        Tool::Inspect {
+            document,
+            section: wire::Section::Drawing,
+            offset,
+        } => drawing_edit::read(&view, cache, *document, *offset),
+        Tool::Inspect {
+            document,
+            section: wire::Section::Assembly,
+            offset,
+        } => assembly_edit::inspect(project, &reg, cache, *document, *offset),
+        Tool::DrawingItems { .. }
+        | Tool::Geometry { .. }
+        | Tool::Snapshot { .. }
         | Tool::StageChunk { .. }
         | Tool::FinalizeBatch { .. }
         | Tool::CancelJob { .. }
         | Tool::JobStatus { .. }
         | Tool::JobResult { .. } => Err(Error::Invalid),
         Tool::Documents { offset } => Ok(documents(&view, *offset)),
-        Tool::Branches { offset } => {
-            let branches = project.branches(&reg).map_err(|_| Error::Failed)?;
-            let current = branches.iter().filter(|b| b.id == project.current_branch());
-            Ok(page(*offset, current.map(|b| json!({
-                "branch": b.id, "name": text(&b.name), "main": b.id == project::BranchId::main()
-            }))))
-        }
+        Tool::Branches { offset } => branches(project, &reg, *offset),
         Tool::History { offset } => {
             history(project, &reg, *offset, &std::collections::BTreeSet::new())
         }
-        Tool::Inspect {
-            document: id,
-            section,
-            offset,
-        } => inspect::read(cache, &view, &document(&view, *id)?, *section, *offset),
+        Tool::Render(_) | Tool::Inspect { .. } => inspect::read(cache, &view, tool),
         Tool::StartThread { document: id, .. } | Tool::Reply { document: id, .. } => {
             comments::write(project, &reg, &document(&view, *id)?, tool)
         }

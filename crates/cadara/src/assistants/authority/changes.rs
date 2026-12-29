@@ -118,7 +118,7 @@ pub(super) fn validate(
     allowed.then_some(()).ok_or(Error::Denied)
 }
 
-fn session_changes(
+pub(super) fn session_changes(
     entries: &[LogEntry],
     author: UserId,
     branch: BranchId,
@@ -237,6 +237,16 @@ pub(super) fn receive(
     reg: &ModuleRegistry,
     live: impl FnOnce() -> bool,
 ) -> Result<(), Error> {
+    receive_checked(host, entries, reg, live, |_| Ok(()))
+}
+
+pub(super) fn receive_checked<T>(
+    host: &mut Project,
+    entries: &[LogEntry],
+    reg: &ModuleRegistry,
+    live: impl FnOnce() -> bool,
+    check: impl FnOnce(&Project) -> Result<T, Error>,
+) -> Result<T, Error> {
     if host.waiting().next().is_some() {
         return Err(Error::Busy);
     }
@@ -244,6 +254,7 @@ pub(super) fn receive(
     if trial.receive(entries, reg).exposed != entries.len() {
         return Err(Error::Failed);
     }
+    let checked = check(&trial)?;
     let deferred = host.defers_arrivals();
     if !live() {
         return Err(Error::Denied);
@@ -252,7 +263,7 @@ pub(super) fn receive(
     let received = host.receive(entries, reg);
     host.defer_arrivals(deferred);
     debug_assert_eq!(received.exposed, entries.len());
-    Ok(())
+    Ok(checked)
 }
 
 fn thread_edit(

@@ -8,6 +8,8 @@ mod jobs;
 pub mod revert;
 #[path = "authority/scope.rs"]
 mod scope;
+#[path = "authority/typed.rs"]
+mod typed;
 
 use desktop_mcp::policy::Selection;
 
@@ -295,11 +297,7 @@ impl Authority {
             changes::receive(host, &replica.log()[host.log_len()..], reg, live)?;
             target.branch_name = name;
         }
-        let applied = host.applied_changes(reg, target.branch);
-        let view = host
-            .create_view_at(reg, target.branch, u64::MAX)
-            .map_err(|_| Error::Failed)?;
-        let files = scope::files(host, &view, &applied);
+        let (applied, files) = scope::branch_files(host, reg, target.branch)?;
         connection.grant = Some(Grant {
             available: scope::available(host, &files),
             files,
@@ -417,35 +415,52 @@ impl Authority {
             return Err(Error::Busy);
         }
         let branch = grant.target.branch;
-        let token = if let Tool::Snapshot {
-            snapshot,
-            document,
-            lookup,
-            offset,
-        } = call.tool()
-        {
-            Some(
-                grant
-                    .scope
-                    .snapshot(*snapshot, *document, *lookup, *offset)?,
-            )
-        } else {
-            None
+        let (token, geometry) = match call.tool() {
+            Tool::Snapshot {
+                snapshot,
+                document,
+                lookup,
+                offset,
+            } => (
+                Some(
+                    grant
+                        .scope
+                        .snapshot(*snapshot, *document, *lookup, *offset)?,
+                ),
+                None,
+            ),
+            Tool::DrawingItems {
+                document,
+                snapshot,
+                offset,
+            } => (
+                Some(grant.scope.drawing(*snapshot, *document, *offset)?),
+                None,
+            ),
+            Tool::Geometry { snapshot, .. } => {
+                let (token, query) = grant.scope.geometry(*snapshot, call.tool())?;
+                (Some(token), Some(query))
+            }
+            _ => (None, None),
         };
         let batch_id = call
             .edit()
             .filter(|_| matches!(call.tool(), Tool::Batch { .. } | Tool::FinalizeBatch { .. }))
             .map(|(_, id)| id);
+        if batch_id.is_some_and(|id| revert::committed_on(host, branch, id)) {
+            return Err(Error::Reused);
+        }
+        let tool = grant.prepare(&call)?;
         let author = batch_id.map_or(grant.author, |request| {
-            revert::author(host.uuid(), branch, request)
+            if typed::operations(&tool).is_some() {
+                revert::typed_author(host.uuid(), branch, request)
+            } else {
+                revert::author(host.uuid(), branch, request)
+            }
         });
         let mut project = host.fork_with_files(author, &grant.available);
         project.set_user(author, Some(author_name(&connection.label)));
         project.switch_branch(branch);
-        if batch_id.is_some_and(|id| revert::committed(&project, id)) {
-            return Err(Error::Reused);
-        }
-        let tool = grant.prepare(&call)?;
         // Even a Main grant is limited to one branch. Previews may make
         // changes on this disposable copy. Only a write can return entries.
         project.set_access(Access::OwnBranch(branch));
@@ -455,6 +470,7 @@ impl Authority {
             channel,
             call,
             tool,
+            geometry,
             token,
             version: grant.version,
             halts: grant.halts.clone(),
@@ -506,8 +522,9 @@ impl Authority {
                 return Err(Error::Denied);
             }
             if done.token.is_some() {
-                let more = !response["result"]["next_offset"].is_null();
-                grant.scope.publish(done.picks, done.call.tool(), more)?;
+                grant
+                    .scope
+                    .publish(done.picks, done.call.tool(), &response["result"])?;
             }
             return Ok(response);
         }
@@ -525,9 +542,21 @@ impl Authority {
                 response["committed_revision"] = json!(Uuid::new_v4());
             }
             preflight(&response)?;
-            changes::receive(host, &entries, reg, || {
-                live() && job.is_none_or(|id| grant.running(id))
-            })?;
+            // Check the resulting branch on the delivery replica before the
+            // live write. A batch can remove file references, never grant new ones.
+            let (applied, files) = changes::receive_checked(
+                host,
+                &entries,
+                reg,
+                || live() && job.is_none_or(|id| grant.running(id)),
+                |trial| {
+                    let (applied, files) = scope::branch_files(trial, reg, grant.target.branch)?;
+                    if !files.is_subset(&grant.files) {
+                        return Err(Error::Denied);
+                    }
+                    Ok((applied, files))
+                },
+            )?;
             if matches!(
                 done.call.tool(),
                 Tool::Batch { .. } | Tool::FinalizeBatch { .. }
@@ -536,7 +565,9 @@ impl Authority {
             }
             let active = job.and_then(|_| grant.job.take());
             grant.invalidate();
-            grant.applied = host.applied_changes(reg, grant.target.branch);
+            grant.applied = applied;
+            grant.files = files;
+            grant.available = scope::available(host, &grant.files);
             grant.checked = host.log_len();
             grant.job = active;
             grant.last = Some(scope::Receipt {
@@ -584,6 +615,7 @@ pub struct Work {
     _slot: Arc<()>,
     batches: Option<BTreeSet<LogKey>>,
     tool: Tool,
+    geometry: Option<scope::Geometry>,
     token: Option<Uuid>,
     channel: Uuid,
     call: Call,
@@ -631,13 +663,15 @@ impl Work {
             .inherit_halts(&self.halts);
         let (send, receive) = channel();
         workspace_kit::background::spawn_kernel_work(move || {
-            let _ = send.send(self.run(move |project, tool| execute(project, tool, &cache)));
+            let _ = send
+                .send(self.run_with_cache(&cache, |project, tool| execute(project, tool, &cache)));
         });
         Ok(receive)
     }
 
-    pub fn run(
+    fn run_with_cache(
         mut self,
+        cache: &ModelCache,
         execute: impl FnOnce(&mut Project, &Tool) -> Result<Value, Error>,
     ) -> Completion {
         let tool = &self.tool;
@@ -645,11 +679,24 @@ impl Work {
         let start = project.log_len();
         let author = project.user();
         let branch = project.current_branch();
-        let before = (tool.writes() || matches!(tool, Tool::Batch { .. }))
+        let typed = typed::operations(tool);
+        let before = (typed.is_none() && (tool.writes() || matches!(tool, Tool::Batch { .. })))
             .then(|| project.create_view(&modules::registry()));
         let mut picks = Vec::new();
-        let value = if let (Tool::History { offset }, Some(keys)) = (tool, self.batches) {
+        let value = if let Some((operations, preview)) = typed {
+            typed::apply(project, cache, operations, preview)
+        } else if let (Tool::History { offset }, Some(keys)) = (tool, self.batches) {
             super::design::history(project, &modules::registry(), *offset, &keys)
+        } else if let Some(query) = self.geometry {
+            query.read(project, cache, tool, &mut picks)
+        } else if let (
+            Tool::DrawingItems {
+                document, offset, ..
+            },
+            Some(token),
+        ) = (tool, self.token)
+        {
+            scope::drawing_page(project, cache, *document, token, *offset, &mut picks)
         } else if let Some(token) = self.token {
             scope::page(project, &modules::registry(), tool, token, &mut picks)
         } else {
@@ -671,6 +718,8 @@ impl Work {
                 } else {
                     Vec::new()
                 }
+            } else if typed.is_some() && tool.writes() {
+                project.log()[start..].to_vec()
             } else {
                 Vec::new()
             };

@@ -785,6 +785,7 @@ dependencies = [
  "session",
  "shots",
  "signaling",
+ "sketch-solver",
  "storage",
  "sync",
  "texts",

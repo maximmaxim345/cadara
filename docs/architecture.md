@@ -3104,6 +3104,9 @@ grants or polling subscription are needed for ordinary startup or the web.
 The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
 one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
 Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
+The four editor guides serve full operation schemas. The two batch tools
+derive their compact action and field lists from those schemas so discovery
+replies stay under 64 KiB.
 These descriptions never read a project or identify a connection. Only
 `status` reports live access. The window does not accept a discovery request.
 
@@ -3124,7 +3127,12 @@ These descriptions never read a project or identify a connection. Only
    with an assistant author. Only referenced attachments added by
    effective edits on this branch supply bytes to the worker. Its model cache uses the native build notes and
    respects halted steps. A model image comes from a fresh mesh and the
-   thumbnail renderer. Only the approved branch supplies results. The client
+   thumbnail renderer. For `render`, `design/render.rs` projects the shown
+   leaves into a temporary orthographic frame, preserving placement paths
+   and body membership for focus. The same software rasterizer limits
+   work for crops and hatches cuts where the nearest kept surface faces
+   away, as in the viewport. No workspace camera or window is involved.
+   Only the approved branch supplies results. The client
    sends no changes, log entries, paths, attachments or UI commands.
 4. Parameter edits use `PersistentData::settled` and rebuild the Part.
    A literal one-sided Extrude edit uses `ExtrudeChange::SetExtent` on
@@ -3152,12 +3160,26 @@ These descriptions never read a project or identify a connection. Only
    transactions into one change and compares dependent diagnostics.
    The worker checks the exact delta. The host checks the entire reply
    size and tries delivery on a replica before its final live check.
-7. For each batch the new session's user UUID derives from the project,
+7. For editor operations `design/batch/planner.rs` resolves aliases in
+   document scope and runs the sketch, Part, Assembly and Drawing planners
+   on successive views of a private replica. It replays their transactions
+   together and compares the resulting data and dependent diagnostics.
+   `authority/typed.rs` checks the ordered groups before delivery. A batch
+   of literal Extrude changes keeps its separate validation path.
+8. For each batch the new session's user UUID derives from the project,
    branch and request UUID. This lets History recognize a past edit after
    reopening without saving access credentials or changing the format.
    `authority/revert.rs` checks the entry and its original History heads,
    compares later effective edits and builds a compensating change for
    the designer. A session marker grants no permissions.
+
+For exact measurements, `design/inspection` walks committed placements
+through the model cache. It transforms measurements into the root document's
+frame. The worker keeps kernel objects local. The window retains bounded
+selection evidence in `authority/scope/geometry.rs`, including the placement
+path and the source state. It checks each continuation against the original
+query and each pick against its issued snapshot. A measurement resolves
+the exact item again on the worker before calling the shared measuring code.
 
 The integration tests in `desktop-mcp/tests` drive the executable and
 the local transport. `cadara/tests/assistant_access.rs` exercises grants,

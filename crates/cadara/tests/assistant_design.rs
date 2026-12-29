@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 #[path = "../src/assistants/design/mod.rs"]
-mod design;
+pub mod design;
 
 use desktop_mcp::policy::{Section, Tool};
 use model_cache::ModelCache;

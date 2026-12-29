@@ -1,0 +1,500 @@
+//! An assembly dialog runs on a private replica. Only the persistent changes
+//! it accepts are returned to the batch. Neither drafts nor visibility travel.
+mod diagnostics;
+mod joints;
+mod report;
+
+use super::wire::assembly_edit::{Edit, Target};
+use assembly_module::{
+    assembly::{Assembly, AssemblyTransaction as Tx, Instance, InstanceTarget},
+    build::{BuiltAssembly, JointError},
+    freedom::Freedom,
+    references::insertable,
+    session::{AssemblySession, DraftItem, SessionChange},
+    tool::{ItemTool, Writes},
+    AssemblyModule,
+};
+use desktop_mcp::policy::Error;
+pub(super) use diagnostics::Failures;
+use model_cache::ModelCache;
+use modeling_module::placement::Placement;
+use module::{
+    tool::{Batches, Write},
+    DataSection,
+};
+use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
+use serde_json::Value;
+use std::{collections::BTreeSet, sync::Arc};
+use texts::untranslated;
+use uuid::Uuid;
+
+pub struct Plan {
+    pub data: DataId,
+    pub writes: Vec<Tx>,
+    pub id: Uuid,
+    pub changed_ids: BTreeSet<Uuid>,
+    pub result: Value,
+}
+
+fn problem(message: &'static str) -> Error {
+    Error::Design(message.to_owned())
+}
+
+fn target(t: &Target) -> Result<Uuid, Error> {
+    t.id().ok_or(Error::Invalid)
+}
+
+fn primary(view: &ProjectView, document: Uuid) -> Result<DataId, Error> {
+    view.open_document(DocumentId::from_uuid(document))
+        .map(|d| d.primary())
+        .ok_or(Error::Stale)
+}
+
+fn build(
+    cache: &ModelCache,
+    view: &Arc<ProjectView>,
+    data: DataId,
+) -> Result<Arc<BuiltAssembly>, Error> {
+    cache
+        .shown(view, data)
+        .and_then(|s| s.output::<BuiltAssembly>())
+        .ok_or(Error::Failed)
+}
+
+/// Prepare an edit and verify its persisted pose, using the caller's fresh ID
+/// for a new instance or joint.
+///
+/// # Errors
+/// Rejects stale or ambiguous targets, blocked edits and new model failures.
+pub fn plan(
+    project: &Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    new_id: Uuid,
+) -> Result<Plan, Error> {
+    if !edit.valid() {
+        return Err(Error::Invalid);
+    }
+    let mut scratch = project.fork_replica(project.user());
+    let view = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
+    let data = primary(&view, document)?;
+    let owner = view
+        .open_data_by_id::<AssemblyModule>(data)
+        .ok_or(Error::Invalid)?;
+    let before = build(cache, &view, data)?;
+    let mut dialog = Dialog {
+        assembly: owner.persistent,
+        session: AssemblySession::default(),
+        built: &before,
+    };
+    if let Edit::DriveJoint {
+        check_pair: Some(pair),
+        ..
+    } = edit
+    {
+        for item in pair {
+            dialog.instance(item)?;
+        }
+    }
+    let (id, mut writes) = dialog.prepare(edit, new_id, &view, data)?;
+    let mut cb = ChangeBuilder::from(&owner);
+    if let Some(draft) = dialog.session.draft.take() {
+        let mut session_cb = ChangeBuilder::from(&owner);
+        owner.apply_session(SessionChange::OpenDraft(draft), &mut session_cb);
+        scratch
+            .apply_changes(session_cb, reg)
+            .map_err(|_| Error::Failed)?;
+        let drafted = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
+        let preview = build(cache, &drafted, data)?;
+        let data = drafted
+            .open_data_by_id::<AssemblyModule>(data)
+            .ok_or(Error::Failed)?;
+        let tool = ItemTool::of(&data);
+        check_draft(tool, &preview)?;
+        for change in tool.accept(Some(&preview)) {
+            if let Write::Persistent(tx) = change {
+                writes.push(tx);
+            }
+        }
+        owner.apply_session(SessionChange::CloseDraft, &mut cb);
+    }
+    for tx in &writes {
+        owner.apply_persistent(tx.clone(), &mut cb);
+    }
+    scratch.apply_changes(cb, reg).map_err(|_| Error::Failed)?;
+    let updated = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
+    let after = build(cache, &updated, data)?;
+    let assembly = updated
+        .open_data_by_id::<AssemblyModule>(data)
+        .ok_or(Error::Failed)?
+        .persistent;
+    let previous = Failures::collect(cache, &view, owner.persistent, &before)?;
+    let failures = Failures::collect(cache, &updated, assembly, &after)?;
+    failures.check(&previous)?;
+    validate(&before, &after)?;
+    let changed_ids = report::changes(owner.persistent, assembly, &before, &after);
+    if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
+        return Err(problem(untranslated(
+            "The requested edit would leave the assembly unchanged.",
+        )));
+    }
+    let result = report::result(
+        document,
+        id,
+        assembly,
+        &after,
+        &failures,
+        edit,
+        &changed_ids,
+    )?;
+    Ok(Plan {
+        data,
+        writes,
+        id,
+        changed_ids,
+        result,
+    })
+}
+
+fn check_draft(tool: ItemTool<'_>, preview: &BuiltAssembly) -> Result<(), Error> {
+    let status = tool.status(preview);
+    if let Some(error) = status.joint_errors.first() {
+        return Err(joint_error(error));
+    }
+    if !status.found_by_position.is_empty() || status.axis_by_position {
+        return Err(problem(untranslated(
+            "This reference was found by position. Inspect and pick it again.",
+        )));
+    }
+    if !status.instance_errors.is_empty() {
+        return Err(problem(untranslated("The source cannot be placed. Check that it builds a body and that its placement is valid.")));
+    }
+    if !status.input_errors.is_empty() {
+        return Err(problem(untranslated(
+            "An expression failed on the edited item. Inspect its parameter values.",
+        )));
+    }
+    if !status.link_errors.is_empty() || tool.link_blocker(Some(preview)).is_some() {
+        return Err(problem(untranslated(
+            "The motion link cannot hold. Check the selected motions, ratios and joint limits.",
+        )));
+    }
+    if !status.pattern_errors.is_empty() || tool.joint_blocker(Some(preview)).is_some() {
+        return Err(problem(untranslated(
+            "The assembly cannot accept this edit. Check the source, values and constraints.",
+        )));
+    }
+    Ok(())
+}
+
+fn joint_error(error: &JointError) -> Error {
+    problem(match error {
+        JointError::BothGrounded | JointError::CopyHeld { .. } => {
+            untranslated("Both sides are held. Unground the moving placement first.")
+        }
+        JointError::MissingPart | JointError::Snap(_) => {
+            untranslated("The joint is missing a placement or snap. Inspect and repick it.")
+        }
+        JointError::Limits(_) => {
+            untranslated("The joint cannot solve within the specified limits.")
+        }
+        JointError::SamePart => untranslated("Choose two different placements."),
+        _ => untranslated(
+            "The joint conflicts with the mechanism. Inspect joint constraints and limits.",
+        ),
+    })
+}
+
+fn new<T: PartialEq>(previous: &[T], next: &[T]) -> bool {
+    next.iter().any(|e| !previous.contains(e))
+}
+
+fn validate(before: &BuiltAssembly, after: &BuiltAssembly) -> Result<(), Error> {
+    if new(&before.joint_warnings, &after.joint_warnings)
+        || new(&before.pattern_warnings, &after.pattern_warnings)
+    {
+        return Err(problem(untranslated(
+            "A snap or axis was found by position. Inspect and repick it.",
+        )));
+    }
+    if new(&before.instance_errors, &after.instance_errors)
+        || new(&before.failures, &after.failures)
+    {
+        return Err(problem(untranslated(
+            "A placement failed after this edit. Inspect the source model and its inputs.",
+        )));
+    }
+    if new(&before.override_failures, &after.override_failures)
+        || new(&before.input_errors, &after.input_errors)
+    {
+        return Err(problem(untranslated(
+            "An input failed after this edit. Check formulas and parameter overrides.",
+        )));
+    }
+    if new(&before.link_errors, &after.link_errors) {
+        return Err(problem(untranslated(
+            "A position or link cannot hold. Inspect the motion ratios and joint limits.",
+        )));
+    }
+    if new(&before.pattern_errors, &after.pattern_errors) {
+        return Err(problem(untranslated(
+            "A pattern failed after the edit. Inspect its source, axis and guiding joint.",
+        )));
+    }
+    Ok(())
+}
+
+struct Dialog<'a> {
+    assembly: &'a Assembly,
+    built: &'a BuiltAssembly,
+    session: AssemblySession,
+}
+
+impl Dialog<'_> {
+    const fn tool(&self) -> ItemTool<'_> {
+        ItemTool::new(self.assembly, &self.session)
+    }
+
+    fn session(&mut self, writes: Writes) {
+        for write in writes {
+            let Write::Session(change) = write else {
+                unreachable!("only Accept writes to the assembly")
+            };
+            self.session.apply(change);
+        }
+    }
+
+    fn edit(&mut self, changes: Vec<Tx>) {
+        self.session(self.tool().edit(
+            &mut Batches::<()>::default(),
+            None,
+            changes,
+            Some(self.built),
+        ));
+    }
+
+    fn check_new(&self, id: Uuid) -> Result<(), Error> {
+        if id.is_nil()
+            || self.assembly.instance(id).is_some()
+            || self.assembly.joint(id).is_some()
+            || self.assembly.pattern(id).is_some()
+            || self.assembly.motion_link(id).is_some()
+            || self.assembly.explosion(id).is_some()
+            || self.built.placement(id).is_some()
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
+    fn instance(&self, t: &Target) -> Result<&Instance, Error> {
+        let id = target(t)?;
+        let mut found = self.assembly.instances().iter().filter(|i| i.id == id);
+        let item = found.next().ok_or(Error::Stale)?;
+        if found.next().is_some() {
+            return Err(Error::Invalid);
+        }
+        Ok(item)
+    }
+
+    fn insert(
+        &mut self,
+        view: &ProjectView,
+        data: DataId,
+        new_id: Uuid,
+        source_document: &Target,
+        placement: Placement,
+    ) -> Result<(), Error> {
+        self.check_new(new_id)?;
+        let source = primary(view, target(source_document)?)?;
+        insertable(view, data, source).map_err(|_| {
+            problem(untranslated(
+                "Choose a Part or Assembly whose sources do not include this assembly.",
+            ))
+        })?;
+        let instance = Instance {
+            id: new_id,
+            source,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: self.assembly.next_number(source),
+            placement,
+            grounded: self.assembly.instances().is_empty(),
+            expressions: assembly_module::number::Expressions::default(),
+            overrides: modeling_module::expression::ParameterOverrides::default(),
+            origin: None,
+            flexible: None,
+        };
+        self.session(ItemTool::open(DraftItem::Instance(instance), true, false));
+        Ok(())
+    }
+
+    fn prepare(
+        &mut self,
+        edit: &Edit,
+        new_id: Uuid,
+        view: &ProjectView,
+        data: DataId,
+    ) -> Result<(Uuid, Vec<Tx>), Error> {
+        let mut writes = Vec::new();
+        let id = match edit {
+            Edit::Insert {
+                source_document,
+                translation_mm,
+                rotation_deg,
+            } => {
+                self.insert(
+                    view,
+                    data,
+                    new_id,
+                    source_document,
+                    Placement {
+                        translation: *translation_mm,
+                        rotation_deg: *rotation_deg,
+                    },
+                )?;
+                new_id
+            }
+            Edit::Move {
+                instance,
+                translation_mm,
+                rotation_deg,
+            } => {
+                let item = self.instance(instance)?;
+                let id = item.id;
+                if self.built.freedom(id) != (Freedom::Free { root: id }) {
+                    return Err(problem(untranslated(
+                        "Move needs a free root placement. Unground it or drive its joint.",
+                    )));
+                }
+                let changes = item
+                    .moved_to(Placement {
+                        translation: translation_mm.unwrap_or(item.placement.translation),
+                        rotation_deg: rotation_deg.unwrap_or(item.placement.rotation_deg),
+                    })
+                    .into_iter()
+                    .map(|change| Tx::EditInstance { id, change })
+                    .collect();
+                self.session(ItemTool::open(
+                    DraftItem::Instance(item.clone()),
+                    false,
+                    false,
+                ));
+                self.edit(changes);
+                id
+            }
+            Edit::Ground { instance, grounded } => {
+                let item = self.instance(instance)?;
+                if item.grounded != *grounded {
+                    writes = self.assembly.toggle_ground(item.id, self.built);
+                }
+                item.id
+            }
+            Edit::RemoveInstance { instance } => {
+                let id = self.instance(instance)?.id;
+                let removal = self.assembly.removal(&[id], Some(self.built));
+                writes = self.assembly.remove(&removal);
+                writes.extend(self.assembly.kept_without(&writes, self.built));
+                id
+            }
+            Edit::RemoveJoint { joint } => {
+                let id = self.joint_id(joint)?;
+                writes.push(Tx::RemoveJoint(id));
+                writes.extend(self.assembly.kept_without(&writes, self.built));
+                id
+            }
+            Edit::SolveTogether { joint } => {
+                let id = self.joint_id(joint)?;
+                writes = self.built.solve_together(self.assembly);
+                id
+            }
+            Edit::CreateLink { sides, reversed } => {
+                self.new_link(new_id, sides, *reversed)?;
+                new_id
+            }
+            Edit::ReverseLink { link } | Edit::RemoveLink { link } => {
+                let id = target(link)?;
+                if self
+                    .assembly
+                    .motion_links()
+                    .iter()
+                    .filter(|l| l.id == id)
+                    .nth(1)
+                    .is_some()
+                {
+                    return Err(Error::Invalid);
+                }
+                let link = self.tool().link_to_edit(id).ok_or(Error::Stale)?;
+                if matches!(edit, Edit::RemoveLink { .. }) {
+                    writes.push(Tx::RemoveMotionLink(id));
+                } else {
+                    self.session(ItemTool::open(DraftItem::MotionLink(link), false, false));
+                    self.edit(self.tool().link_reversed(Some(self.built)));
+                }
+                id
+            }
+            _ => self.prepare_joint(edit, new_id)?,
+        };
+        Ok((id, writes))
+    }
+}
+
+/// Sample each value independently, always starting with the same project.
+/// No draft, change or solved position survives a sample.
+///
+/// # Errors
+/// Returns the index of the first invalid pose or failed solve.
+pub fn sample(
+    project: &Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    document: Uuid,
+    motion: &super::wire::assembly_edit::Sample,
+) -> Result<Value, Error> {
+    if !motion.valid() {
+        return Err(Error::Invalid);
+    }
+    let mut samples = Vec::new();
+    for (index, value) in motion.values.iter().enumerate() {
+        let edit = Edit::DriveJoint {
+            joint: Target::Id(motion.joint),
+            field: motion.field,
+            value: *value,
+            check_pair: motion.check_pair.map(|pair| pair.map(Target::Id)),
+        };
+        let pose = plan(project, reg, cache, document, &edit, Uuid::nil())
+            .map_err(|error| error.at(index))?;
+        samples.push(pose.result);
+    }
+    Ok(serde_json::json!({"document":document,"samples":samples,"continuous":false}))
+}
+
+/// Page through direct placements, joints and links, including failed ones.
+///
+/// # Errors
+/// Rejects a missing document, a non-assembly or a failed build.
+pub fn inspect(
+    project: &Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    document: Uuid,
+    offset: usize,
+) -> Result<Value, Error> {
+    let scratch = project.fork_replica(project.user());
+    let view = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
+    let data = primary(&view, document)?;
+    let owner = view
+        .open_data_by_id::<AssemblyModule>(data)
+        .ok_or(Error::Invalid)?;
+    let built = build(cache, &view, data)?;
+    let failures = Failures::collect(cache, &view, owner.persistent, &built)?;
+    Ok(report::page(
+        &view,
+        owner.persistent,
+        &built,
+        &failures,
+        offset,
+    ))
+}
