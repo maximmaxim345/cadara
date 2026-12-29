@@ -436,8 +436,13 @@ impl GuestSession {
         // On a settings conflict drop it too. Existing connections stay up.
         if device.settings.needs_relay_password() && self.link.is_none() && self.visiting.is_some()
         {
-            self.visiting = None;
-            self.connect();
+            if matches!(self.way, Way::Code(_)) {
+                // Only a new request may send the code again.
+                self.ended(NotJoined::Refused(Refusal::Broken));
+            } else {
+                self.leave();
+                self.connect();
+            }
         }
         if self.visiting.is_none()
             && !device.settings.needs_relay_password()

@@ -137,7 +137,9 @@ project's files.
   address field starts with `turn:`. Replace it and supply the password or
   check the box, or clear the address to remove the relay. Saving waits
   for the browser to check for changes in other tabs. A conflict pauses
-  connections and asks the user to reload.
+  connections and asks the user to reload. If it interrupts a request
+  to join with a code, the guest must request access again. Only guests
+  already admitted reconnect automatically after the settings are fixed.
 - `Find people on the local network`, on at first, only in the desktop app.
   Off, the app neither looks there nor can be found there.
 - An address the app can't use says so in the box: "Enter an address

@@ -214,6 +214,69 @@ async fn password_input_forgets_the_value_and_selection_on_blur_and_cancel() {
     .await;
 }
 
+#[wasm_bindgen_test]
+async fn fixing_the_relay_does_not_send_an_invitation_code_again() {
+    wasm_libc::init();
+    let settings = Settings {
+        service: Some(ServiceAddress::parse("wss://host.example").unwrap()),
+        relay: Some(Relay::new("turn:relay.example", "alex", "fictional").unwrap()),
+        local_network: false,
+    };
+    let mut device = Device::new(
+        std::sync::Arc::new(|| {}),
+        layout::projects_root(),
+        settings.clone(),
+    )
+    .unwrap();
+    let person = Person {
+        name: Name::try_from("Alex".to_owned()).unwrap(),
+        user: project::Project::new().uuid(),
+    };
+    let code = session::Code::parse("BCDF-GHJK").unwrap();
+    let mut guest = GuestSession::join(&device, code, person, &project::ModuleRegistry::new());
+    // Hold the first request open until a failed Save pauses connections.
+    script(
+        r"
+        window.originalSocket = window.WebSocket;
+        window.attempts = 0;
+        window.closedAttempts = 0;
+        window.WebSocket = class {
+            constructor() { attempts++; }
+            close() { closedAttempts++; }
+        };
+    ",
+    )
+    .await;
+    guest.pump(&device, None);
+    device.settings.relay = Some(Relay::invalid());
+    guest.pump(&device, None);
+    device.settings = settings;
+    guest.pump(&device, None);
+    script(
+        r"
+        window.WebSocket = window.originalSocket;
+        if (attempts !== 1 || closedAttempts !== 1)
+            throw new Error('an interrupted code must be dropped and never retried');
+    ",
+    )
+    .await;
+    assert!(matches!(guest.stage(), session::Stage::NotJoined(_)));
+    assert!(!guest.can_connect());
+}
+
+/// A host confirms its right to use the project before opening a socket.
+async fn pump_until_stored(host: &mut HostSession) {
+    for _ in 0..500 {
+        fs::store().poll_writes().transpose().unwrap();
+        host.pump(None).unwrap();
+        if !fs::store().busy() {
+            return;
+        }
+        script("await new Promise(resolve => setTimeout(resolve, 10));").await;
+    }
+    panic!("host storage is still busy after five seconds");
+}
+
 /// Count attempts without contacting a signaling service. A guest with its own address
 /// must wait too. Both start as soon as the tab has the password.
 async fn sessions_wait_for_the_password(mut saved: Settings, mut active: Settings) {
@@ -222,19 +285,22 @@ async fn sessions_wait_for_the_password(mut saved: Settings, mut active: Setting
         window.originalSocket = window.WebSocket;
         window.attempts = [];
         window.WebSocket = class {
-            constructor(url) { attempts.push(url); throw new Error('offline'); }
+            constructor(url) { attempts.push(url); }
+            close() {}
         };
     ",
     )
     .await;
     let root = layout::projects_root();
-    let folder = root.join("Relay test");
-    fs::store().create_dir_all(&folder).unwrap();
+    let project = project::Project::new();
+    let registry = project::ModuleRegistry::new();
+    let folder =
+        storage::files::create_project_folder(&root.join("Relay test"), &project, &registry)
+            .unwrap();
     let address = ServiceAddress::parse("wss://host.example").unwrap();
     saved.service = Some(address.clone());
     active.service = Some(address);
     let mut device = Device::new(std::sync::Arc::new(|| {}), root, saved).unwrap();
-    let project = project::Project::new();
     let person = Person {
         name: Name::try_from("Alex".to_owned()).unwrap(),
         user: project.uuid(),
@@ -250,20 +316,27 @@ async fn sessions_wait_for_the_password(mut saved: Settings, mut active: Setting
             &serde_json::to_vec(&joined).unwrap(),
         )
         .unwrap();
-    let mut guest = GuestSession::resume(&folder, person, &project::ModuleRegistry::new())
+    let mut guest = GuestSession::resume(&folder, person, &registry)
         .unwrap()
         .unwrap();
-    host.pump(None).unwrap();
+    pump_until_stored(&mut host).await;
     guest.pump(&device, None);
     script("if (attempts.length) throw new Error('connected while paused');").await;
     device.settings = active;
     host.listen(&mut device);
-    host.pump(None).unwrap();
+    pump_until_stored(&mut host).await;
+    guest.pump(&device, None);
+    // A previous admission, unlike an invitation code, allows automatic retries.
+    let relay = device.settings.relay.replace(Relay::invalid());
+    guest.pump(&device, None);
+    script("if (attempts.length !== 2) throw new Error('expected one attempt per device');").await;
+    device.settings.relay = relay;
     guest.pump(&device, None);
     script(
         r"
         window.WebSocket = window.originalSocket;
-        if (!attempts.includes('wss://host.example/') || !attempts.includes('wss://guest.example/'))
+        if (!attempts.includes('wss://host.example/') ||
+            attempts.filter(url => url === 'wss://guest.example/').length !== 2)
             throw new Error('connections did not resume');
     ",
     )
