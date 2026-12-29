@@ -1,8 +1,8 @@
 //! View creation and changes keep links to models, parents and inherited settings.
 use super::{id, input, point, scale, Edit, Editor, Error, Sheet, Tx};
+use crate::layout::place::fine;
 use assembly_module::AssemblyModule;
 use drawing_module::{Direction, Shows, Side, View, ViewChange};
-use drawing_workspace::place::fine;
 use modeling_module::{persistent_data::BuiltModel, ModelingModule};
 use project::{DataId, DocumentId};
 use std::sync::Arc;
@@ -65,12 +65,9 @@ impl Editor<'_> {
             return Err(Error::Invalid);
         }
         let (source, model) = self.source(*source_document)?;
-        let (mut sheet, mut view) = drawing_workspace::first_sheet(
-            source,
-            direction(*from),
-            drawing_workspace::model_size(&model),
-        )
-        .map_err(|_| Error::Invalid)?;
+        let (mut sheet, mut view) =
+            crate::layout::first_sheet(source, direction(*from), crate::layout::model_size(&model))
+                .map_err(|_| Error::Invalid)?;
         sheet.id = new_id;
         view.id = Uuid::new_v5(&new_id, b"base_view");
         Ok((

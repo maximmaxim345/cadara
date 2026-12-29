@@ -1,9 +1,9 @@
 //! Recompute the mark from its saved references. Offsets in the drawing
 //! count from a projected midpoint or corner, never from the page origin.
 use super::{input, point, Edit, Editor, Error, Sheet, Tx};
+use crate::layout::{lines::frame_of, place::fine};
 use assembly_module::{explosion::Extent, AssemblyModule};
 use drawing_module::{Dimension, DimensionChange as Change, View};
-use drawing_workspace::{lines::frame_of, place::fine};
 use model_io::dimension::{self, Kind, Looking, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
 use std::collections::BTreeMap;
@@ -21,8 +21,8 @@ pub(super) const fn kind(value: input::Kind) -> Kind {
     }
 }
 
-pub(super) struct Projection {
-    pub lines: drawing_workspace::SheetLines,
+pub struct Projection {
+    pub lines: crate::layout::SheetLines,
     pub model: Arc<BuiltModel>,
     pub looking: Looking,
     pub size: [f64; 2],

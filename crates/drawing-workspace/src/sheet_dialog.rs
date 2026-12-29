@@ -5,10 +5,10 @@ use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, scale_field, segments, Dialog, Dropped, List, Steps};
 use crate::panels::{note, paper_name};
 use crate::place::fine;
+pub use crate::SheetChoice as Choice;
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::{
-    Drawing, DrawingTransaction, Finite, LengthUnit, NoteChange, Paper, ProjectionAngle, Scale,
-    Sheet, SheetChange, Shows, ViewChange,
+    Drawing, DrawingTransaction, Finite, LengthUnit, Paper, ProjectionAngle, Sheet,
 };
 use iced::widget::column;
 use iced::Element;
@@ -30,17 +30,6 @@ pub const PAPERS: [Paper; 10] = [
 /// The shortest and the longest side of paper in millimeters, the longest one a PDF file can have.
 const SIDES: [f64; 2] = [50.0, 5000.0];
 const REFUSED: &str = "A length from 50 to 5000 mm.";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Choice {
-    pub paper: Paper,
-    pub landscape: bool,
-    pub scale: Scale,
-    /// Of every sheet of the drawing.
-    pub angle: ProjectionAngle,
-    /// Of every sheet of the drawing.
-    pub length: LengthUnit,
-}
 
 #[derive(Debug)]
 pub struct SheetDialog {
@@ -132,81 +121,11 @@ impl SheetDialog {
     }
 }
 
-impl Choice {
-    #[must_use]
-    pub const fn of(drawing: &Drawing, sheet: &Sheet) -> Self {
-        Self {
-            paper: sheet.paper,
-            landscape: sheet.landscape,
-            scale: sheet.scale,
-            angle: drawing.angle(),
-            length: drawing.length(),
-        }
-    }
-
-    /// The field edits and placements needed to go from `opened` to this choice.
-    #[must_use]
-    pub fn changes(&self, id: Uuid, opened: &Self, drawing: &Drawing) -> Vec<DrawingTransaction> {
-        let now = self;
-        let sheet = |change| DrawingTransaction::EditSheet { id, change };
-        let mut changes = Vec::new();
-        if now.paper != opened.paper {
-            changes.push(sheet(SheetChange::SetPaper(now.paper)));
-        }
-        if now.landscape != opened.landscape {
-            changes.push(sheet(SheetChange::SetLandscape(now.landscape)));
-        }
-        if let Some(old) = drawing.sheet(id).filter(|_| !changes.is_empty()) {
-            changes.extend(moved(old, now));
-        }
-        if now.scale != opened.scale {
-            changes.push(sheet(SheetChange::SetScale(now.scale)));
-        }
-        if now.angle != opened.angle {
-            changes.push(DrawingTransaction::SetAngle(now.angle));
-        }
-        if now.length != opened.length {
-            changes.push(DrawingTransaction::SetLength(now.length));
-        }
-        changes
-    }
-}
-
 /// Width and height of the paper as it lies.
 fn paper_size(choice: &Choice) -> [Finite; 2] {
     let mut sheet = Sheet::new("", choice.paper, choice.scale);
     sheet.landscape = choice.landscape;
     sheet.size().map(fine)
-}
-
-/// The views and notes of `sheet` in the same place of the room on the paper of `choice`.
-fn moved(sheet: &Sheet, choice: &Choice) -> Vec<DrawingTransaction> {
-    let mut other = Sheet::new("", choice.paper, choice.scale);
-    other.landscape = choice.landscape;
-    let (from, to) = (sheet.room(), other.room());
-    let place = |at: [Finite; 2]| {
-        [0, 1].map(|axis| {
-            let share = (at[axis].get() - from.low[axis]) / from.size()[axis];
-            fine(share.mul_add(to.size()[axis], to.low[axis]))
-        })
-    };
-    let notes = sheet
-        .notes()
-        .iter()
-        .map(|note| DrawingTransaction::EditNote {
-            id: note.id,
-            change: NoteChange::SetPlace(place(note.at)),
-        });
-    (sheet.views().iter())
-        .filter_map(|view| match view.shows {
-            Shows::Model { at, .. } => Some(DrawingTransaction::EditView {
-                id: view.id,
-                change: ViewChange::SetPlace(place(at)),
-            }),
-            Shows::Side { .. } => None,
-        })
-        .chain(notes)
-        .collect()
 }
 
 impl DrawingWorkspace {

@@ -1,5 +1,7 @@
 //! Rebuild every view from the committed model and use the desktop sheet layout.
-use super::{DataId, DocumentId, DrawingModule, Editor, Error, Finite, ModelCache, ProjectView};
+use super::{drawing_edit, DocumentId, DrawingModule, Error, ModelCache, ProjectView};
+use drawing_module::Finite;
+use project::DataId;
 use drawing_workspace::{page_of, Written};
 use model_io::dimension::{Trust, Writing};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,12 +25,6 @@ pub fn pdf(
         .open_data_by_id::<DrawingModule>(doc.primary())
         .ok_or(Error::Invalid)?
         .persistent;
-    let editor = Editor {
-        document,
-        view,
-        cache,
-        drawing,
-    };
     let name = doc.name();
     let mut pages = Vec::new();
     let mut checked = BTreeSet::new();
@@ -56,7 +52,7 @@ pub fn pdf(
             if checked.insert(source) {
                 check_source(source)?;
             }
-            let p = editor.project(v)?;
+            let p = drawing_edit::projection(view, cache, document, v.id)?;
             views.push((v, Arc::clone(&p.lines)));
             projections.insert(v.id, p);
         }

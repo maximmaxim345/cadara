@@ -293,7 +293,6 @@ impl Inspection<'_> {
         Ok(item)
     }
 
-    #[cfg(debug_driver)]
     /// Return the selected shape’s fingerprint in the inspected frame.
     ///
     /// # Errors

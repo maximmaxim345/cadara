@@ -171,7 +171,7 @@ fn pose(at: nalgebra::Isometry3<f64>) -> Value {
 
 fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> Value {
     use assembly_module::tool::joint::kind_label;
-    use desktop_mcp::policy::text;
+    use design_commands::text;
     let id = joint.id;
     let moves = built
         .joint_moves
@@ -215,7 +215,7 @@ pub(super) fn page(
     offset: usize,
 ) -> Value {
     use assembly_module::{freedom::Freedom, names::instance_name, number::Number};
-    use desktop_mcp::policy::{text, PAGE_SIZE};
+    use design_commands::{text, PAGE_SIZE};
     let instances=assembly.instances().iter().map(|item| {
         let source = view.owner_of(item.source).filter(|owner|view.open_document(*owner).is_some_and(|doc|doc.primary()==item.source));
         let freedom = match built.freedom(item.id) {

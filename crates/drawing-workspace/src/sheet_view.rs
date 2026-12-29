@@ -30,8 +30,7 @@ pub fn shaders() -> Vec<(&'static str, &'static str)> {
 #[doc(hidden)]
 pub use paint::{pieces, LAYER_SIZE};
 
-/// Millimeters of paper, X to the right and Y up.
-pub type Place = [f64; 2];
+pub use design_tools::layout::place::Place;
 
 /// Pixels between a sheet framed whole and the edge of the free part of the view.
 const FRAME_GAP: f32 = 16.0;

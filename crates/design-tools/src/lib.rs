@@ -1,0 +1,23 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
+//! Geometry queries and edits for a frontend that already has a project view.
+//! Pass matching model inputs, resolved references and fresh IDs. A plan returns
+//! transactions for the caller to validate and commit. Nothing here opens
+//! files, grants access to a project, or changes the live project.
+//!
+//! Drawing commands need synchronous projection on a native worker.
+//! The web workspace uses [`layout`] and asks for view lines asynchronously.
+
+use commands as wire;
+pub use commands::PlanError;
+pub use design_commands as commands;
+pub mod assembly_edit;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod drawing_edit;
+pub mod inspection;
+pub mod layout;
+pub mod part_edit;
+pub mod sketch_edit;

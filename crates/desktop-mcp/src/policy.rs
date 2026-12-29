@@ -6,27 +6,34 @@ use serde_json::Value;
 use texts::untranslated;
 use uuid::Uuid;
 
-pub mod assembly_edit;
-mod batch;
-pub mod drawing_edit;
-pub mod part_edit;
-pub mod sketch_edit;
+use design_commands::hidden;
+pub use design_commands::{
+    assembly_edit, drawing_edit, part_edit, sketch_edit, text, valid_distance_mm, Operation,
+    Selection, SelectionKind, StepTarget, MAX_OPERATIONS,
+};
 
 mod geometry;
 pub mod render;
-pub use batch::{Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS};
 pub use geometry::GeometryQuery;
 
-pub const PAGE_SIZE: usize = 32;
+pub use design_commands::PAGE_SIZE;
+
+impl From<design_commands::PlanError> for Error {
+    fn from(error: design_commands::PlanError) -> Self {
+        use design_commands::PlanError;
+        match error {
+            PlanError::Sample { index, source } => Self::from(*source).at(index),
+            PlanError::Invalid => Self::Invalid,
+            PlanError::Stale => Self::Stale,
+            PlanError::TooLarge => Self::TooLarge,
+            PlanError::Failed => Self::Failed,
+            PlanError::Design(reason) => Self::Design(reason),
+        }
+    }
+}
 const MAX_OFFSET: usize = 1_000_000;
 const MAX_TEXT: usize = 1024;
 const MAX_VALUE: f64 = 1_000_000.0;
-
-/// A positive model length in millimeters, including the endpoints.
-#[must_use]
-pub fn valid_distance_mm(value: f64) -> bool {
-    (0.001..=MAX_VALUE).contains(&value)
-}
 
 /// The role is set in the window. It is never a request parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -477,11 +484,6 @@ fn id(value: Option<Value>) -> Result<Uuid, Error> {
         .ok_or(Error::Invalid)
 }
 
-const fn hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-}
-
 fn comment(s: &str) -> bool {
     s.chars().count() <= MAX_TEXT
         && !s.trim().is_empty()
@@ -497,17 +499,51 @@ pub fn client_name(name: &str) -> Option<String> {
         .then(|| name.to_owned())
 }
 
-/// Bound text from a project before returning it as untrusted design data.
-#[must_use]
-pub fn text(s: &str) -> String {
-    s.chars()
-        .take(MAX_TEXT)
-        .map(|c| {
-            if hidden(c) && !matches!(c, '\n' | '\t') {
-                '�'
-            } else {
-                c
+impl Error {
+    #[must_use]
+    pub fn next(&self) -> &'static str {
+        match self {
+            Self::Invalid => texts::untranslated("Check the tool schema and required fields."),
+            Self::Denied | Self::ReadOnly => {
+                texts::untranslated("Check status and the approved branch and role.")
             }
-        })
-        .collect()
+            Self::Stale => {
+                texts::untranslated("Read the latest snapshot and replace expired selections.")
+            }
+            Self::Reused => {
+                texts::untranslated("Look up the original request before choosing a new ID.")
+            }
+            Self::Busy => texts::untranslated("Wait for pending work to finish and try again."),
+            Self::Failed | Self::Design(_) => {
+                texts::untranslated("Inspect the design and its issues before retrying.")
+            }
+            Self::TooLarge => texts::untranslated("Request fewer items or a smaller batch."),
+            Self::Cancelled => texts::untranslated("Read the design before starting a new job."),
+            Self::Operation { source, .. } => source.next(),
+        }
+    }
+
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid",
+            Self::Denied => "denied",
+            Self::ReadOnly => "read_only",
+            Self::Stale => "stale",
+            Self::Reused => "reused",
+            Self::Busy => "busy",
+            Self::Failed => "failed",
+            Self::Design(_) => "design",
+            Self::TooLarge => "too_large",
+            Self::Cancelled => "cancelled",
+            Self::Operation { source, .. } => source.code(),
+        }
+    }
+    #[must_use]
+    pub fn at(self, index: usize) -> Self {
+        Self::Operation {
+            index,
+            source: Box::new(self),
+        }
+    }
 }

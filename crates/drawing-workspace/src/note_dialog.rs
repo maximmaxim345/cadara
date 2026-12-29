@@ -12,8 +12,6 @@ use iced::Element;
 use uuid::Uuid;
 use workspace::Read;
 
-/// Millimeters of paper from the border to a new note, and between it and the one above.
-const INSET: f64 = 10.0;
 /// The field the keyboard writes into when the dialog opens.
 const FIRST: iced::widget::Id = iced::widget::Id::new("drawing-note");
 /// The names of the fields, one for each line a note can have.
@@ -94,26 +92,6 @@ impl NoteDialog {
     }
 }
 
-/// Where a new note starts: on the left of `sheet` just above the title block, or above the notes
-/// there, with room for two more lines.
-#[must_use]
-pub fn free_place(sheet: &Sheet) -> [Finite; 2] {
-    let room = sheet.room();
-    let x = room.low[0] + INSET;
-    let taken = |y: f64| {
-        (sheet.notes().iter()).any(|note| {
-            let [left, top] = note.at.map(Finite::get);
-            let bottom = note.text.lines().fold(top, |y, _| y - INSET);
-            (left - x).abs() < INSET && y < top + INSET && y > bottom
-        })
-    };
-    let mut y = 2.0f64.mul_add(INSET, room.low[1]);
-    while taken(y) && y < room.high[1] - INSET {
-        y += INSET;
-    }
-    [x, y].map(fine)
-}
-
 impl DrawingWorkspace {
     /// Opens the dialog for a new note.
     pub(crate) fn add_note(&mut self, cx: &mut Cx<'_>) {
@@ -125,7 +103,7 @@ impl DrawingWorkspace {
         };
         let choice = Choice {
             text: String::new(),
-            at: free_place(sheet),
+            at: crate::note_place(sheet),
         };
         self.open_note(cx, Uuid::new_v4(), sheet.id, true, choice);
     }

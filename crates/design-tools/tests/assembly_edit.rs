@@ -1,14 +1,13 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use desktop_mcp::policy as wire;
+use design_tools::assembly_edit;
+use design_tools::commands as wire;
 use wire::assembly_edit as assembly_wire;
-#[path = "../src/assistants/design/assembly_edit/mod.rs"]
-pub mod assembly_edit;
 
 use assembly_edit::{plan, Plan};
 use assembly_module::{assembly::Assembly, AssemblyModule};
 use assembly_wire::Edit;
-use desktop_mcp::policy::Error;
+use design_tools::PlanError as Error;
 use model_cache::ModelCache;
 use project::{Change, ChangeBuilder, DocumentId, ModuleRegistry, Project};
 use serde_json::{json, Value};
@@ -29,8 +28,11 @@ impl Hinge {
     // 90 degree hinge and a grounded stop at y=22 mm.
     fn open() -> Self {
         let registry = modules::registry();
-        let project =
-            Project::from_bytes(include_bytes!("data/assembly-edit/hinge.bin"), &registry).unwrap();
+        let project = Project::from_bytes(
+            include_bytes!("../../cadara/tests/data/assembly-edit/hinge.bin"),
+            &registry,
+        )
+        .unwrap();
         let document = project
             .create_view(&registry)
             .unwrap()

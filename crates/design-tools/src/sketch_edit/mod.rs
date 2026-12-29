@@ -1,6 +1,6 @@
 //! Plan persistent sketch changes using only the committed Part and its matching build.
 use super::wire::sketch_edit::{self as wire, Edit, Target};
-use desktop_mcp::policy::Error;
+use crate::PlanError as Error;
 use modeling_module::{
     expression::{Expression, Units},
     number::Input,

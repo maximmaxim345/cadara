@@ -4,7 +4,7 @@ use super::{
     sketch, solver, unique, BuiltModel, Constraint, Entity, Error, Input, PersistentData, Plane,
     Sketch, SketchPlane, Step,
 };
-use desktop_mcp::policy::{text, PAGE_SIZE};
+use design_commands::{text, PAGE_SIZE};
 use modeling_module::operation::{
     sketch::{DistanceAxis, ORIGIN, X_AXIS, Y_AXIS},
     sketch_commit::constraint_value,

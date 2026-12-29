@@ -5,9 +5,9 @@ use super::{
     dimensions::{kind, Projection},
     id, input, point, DrawingModule, Edit, Editor, Error, ModelCache, ProjectView, Sheet, Tx,
 };
-use desktop_mcp::policy::{Selection, SelectionKind, PAGE_SIZE};
+use crate::layout::place::fine;
+use design_commands::{Selection, SelectionKind, PAGE_SIZE};
 use drawing_module::{Area, Dimension, DimensionChange, ItemRef, View};
-use drawing_workspace::place::fine;
 use model_cache::Contents;
 use model_io::dimension::{self, Trust, Writing};
 use project::DocumentId;

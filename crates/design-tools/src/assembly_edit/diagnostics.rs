@@ -18,6 +18,10 @@ struct Position {
 }
 
 impl Failures {
+    /// Collect the problems that already exist in this assembly and its placements.
+    ///
+    /// # Errors
+    /// Returns an error if a nested assembly cannot be built.
     pub fn collect(
         cache: &ModelCache,
         view: &Arc<ProjectView>,
@@ -40,6 +44,10 @@ impl Failures {
         self.omitted.iter().map(|(path, _, _)| path[0])
     }
 
+    /// Compare the result of a proposed edit with the original build.
+    ///
+    /// # Errors
+    /// Reports the first new joint, placement or motion failure.
     pub fn check(&self, before: &Self) -> Result<(), Error> {
         if let Some((_, _, error)) = self.joints.iter().find(|e| !before.joints.contains(e)) {
             return Err(super::joint_error(error));

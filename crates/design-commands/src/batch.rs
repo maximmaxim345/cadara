@@ -1,5 +1,5 @@
 //! The wire carries references to checked evidence, never geometry or transactions.
-use super::{valid_distance_mm, Error};
+use super::valid_distance_mm;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -86,7 +86,8 @@ fn name(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 impl Operation {
-    pub(super) fn valid(&self) -> bool {
+    #[must_use]
+    pub fn valid(&self) -> bool {
         match self {
             Self::SketchEdit {
                 document,
@@ -129,55 +130,6 @@ impl Operation {
                         }
                     }
             }
-        }
-    }
-}
-
-impl Error {
-    #[must_use]
-    pub fn next(&self) -> &'static str {
-        match self {
-            Self::Invalid => texts::untranslated("Check the tool schema and required fields."),
-            Self::Denied | Self::ReadOnly => {
-                texts::untranslated("Check status and the approved branch and role.")
-            }
-            Self::Stale => {
-                texts::untranslated("Read the latest snapshot and replace expired selections.")
-            }
-            Self::Reused => {
-                texts::untranslated("Look up the original request before choosing a new ID.")
-            }
-            Self::Busy => texts::untranslated("Wait for pending work to finish and try again."),
-            Self::Failed | Self::Design(_) => {
-                texts::untranslated("Inspect the design and its issues before retrying.")
-            }
-            Self::TooLarge => texts::untranslated("Request fewer items or a smaller batch."),
-            Self::Cancelled => texts::untranslated("Read the design before starting a new job."),
-            Self::Operation { source, .. } => source.next(),
-        }
-    }
-
-    #[must_use]
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::Invalid => "invalid",
-            Self::Denied => "denied",
-            Self::ReadOnly => "read_only",
-            Self::Stale => "stale",
-            Self::Reused => "reused",
-            Self::Busy => "busy",
-            Self::Failed => "failed",
-            Self::Design(_) => "design",
-            Self::TooLarge => "too_large",
-            Self::Cancelled => "cancelled",
-            Self::Operation { source, .. } => source.code(),
-        }
-    }
-    #[must_use]
-    pub fn at(self, index: usize) -> Self {
-        Self::Operation {
-            index,
-            source: Box::new(self),
         }
     }
 }

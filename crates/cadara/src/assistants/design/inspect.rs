@@ -211,7 +211,7 @@ pub(super) fn assembly_issues<'a>(
     direct_issues(result).chain(positions).chain(omitted)
 }
 
-pub(super) fn direct_issues(result: &BuiltAssembly) -> impl Iterator<Item = (Value, Value)> + '_ {
+fn direct_issues(result: &BuiltAssembly) -> impl Iterator<Item = (Value, Value)> + '_ {
     fn errors<'a, T: serde::Serialize>(
         kind: &'static str,
         entries: &'a [(Uuid, T)],
@@ -243,11 +243,7 @@ pub(super) fn build(
     view: &Arc<ProjectView>,
     data: DataId,
 ) -> Result<Arc<BuiltModel>, Error> {
-    cache.built(view, data).map_err(|_| {
-        problem(untranslated(
-            "Cannot build this document. Check its sources in the app.",
-        ))
-    })
+    design_tools::inspection::build(cache, view, data).map_err(Error::from)
 }
 
 pub(super) fn geometry(model: &BuiltModel) -> Value {

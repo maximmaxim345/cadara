@@ -35,14 +35,14 @@ mod view_dialog;
 mod words;
 
 pub use boundary::{DialogMessage, Message};
+pub use design_tools::layout::{
+    first_sheet, model_size, note_place, NoShape, SheetChoice, SheetLines,
+};
 pub use dialog::List;
 pub use dimension_dialog::DimensionMessage;
-pub use export::{page_of, ExportMessage, SheetLines, Written};
-pub use note_dialog::free_place as note_place;
-pub use sheet_dialog::{Choice as SheetChoice, SheetMessage};
-pub use sizes::measure as model_size;
-pub use start::first_sheet;
-pub use start::{start, NoShape};
+pub use export::{page_of, ExportMessage, Written};
+pub use sheet_dialog::SheetMessage;
+pub use start::start;
 pub use view_dialog::ViewMessage;
 
 use drawing_module::{Drawing, DrawingModule};

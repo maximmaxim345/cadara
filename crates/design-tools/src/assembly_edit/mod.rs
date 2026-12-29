@@ -5,6 +5,7 @@ mod joints;
 mod report;
 
 use super::wire::assembly_edit::{Edit, Target};
+use crate::PlanError as Error;
 use assembly_module::{
     assembly::{Assembly, AssemblyTransaction as Tx, Instance, InstanceTarget},
     build::{BuiltAssembly, JointError},
@@ -14,8 +15,7 @@ use assembly_module::{
     tool::{ItemTool, Writes},
     AssemblyModule,
 };
-use desktop_mcp::policy::Error;
-pub(super) use diagnostics::Failures;
+pub use diagnostics::Failures;
 use model_cache::ModelCache;
 use modeling_module::placement::Placement;
 use module::{
@@ -50,7 +50,9 @@ fn primary(view: &ProjectView, document: Uuid) -> Result<DataId, Error> {
         .ok_or(Error::Stale)
 }
 
-pub(super) fn build(
+/// # Errors
+/// Returns an error if the requested assembly has no built result.
+pub fn build(
     cache: &ModelCache,
     view: &Arc<ProjectView>,
     data: DataId,
@@ -62,7 +64,10 @@ pub(super) fn build(
 }
 
 /// A flexible placement can have different failures from its source document.
-pub(super) fn each_subassembly(
+///
+/// # Errors
+/// Returns the first unavailable assembly or failure reported by the visitor.
+pub fn each_subassembly(
     cache: &ModelCache,
     view: &Arc<ProjectView>,
     built: &BuiltAssembly,
@@ -484,8 +489,12 @@ pub fn sample(
             value: *value,
             check_pair: motion.check_pair.map(|pair| pair.map(Target::Id)),
         };
-        let pose = plan(project, reg, cache, document, &edit, Uuid::nil())
-            .map_err(|error| error.at(index))?;
+        let pose = plan(project, reg, cache, document, &edit, Uuid::nil()).map_err(|error| {
+            Error::Sample {
+                index,
+                source: Box::new(error),
+            }
+        })?;
         samples.push(pose.result);
     }
     Ok(serde_json::json!({"document":document,"samples":samples,"continuous":false}))

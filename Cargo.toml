@@ -9,6 +9,8 @@ members = [
   "crates/computegraph_macros",
   "crates/cadara",
   "crates/desktop-mcp",
+  "crates/design-commands",
+  "crates/design-tools",
   "crates/icara",
   "crates/module",
   "crates/workspace",
@@ -49,6 +51,8 @@ members = [
 resolver = "2"
 
 [workspace.dependencies]
+design-tools = { path = "crates/design-tools" }
+design-commands = { path = "crates/design-commands" }
 desktop-mcp = { path = "crates/desktop-mcp" }
 rmcp = { version = "3.17", default-features = false, features = ["server"] }
 accesskit = "0.25"

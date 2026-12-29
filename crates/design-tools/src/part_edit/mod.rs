@@ -20,7 +20,7 @@ use modeling_module::{
 };
 use serde_json::{json, Value};
 
-use desktop_mcp::policy::Error;
+use crate::PlanError as Error;
 use modeling_module::{
     operation::ModelingOperation,
     persistent_data::{ModelingTransaction as Tx, PersistentData, Step},

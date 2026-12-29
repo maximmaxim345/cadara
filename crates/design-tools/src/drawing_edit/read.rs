@@ -4,9 +4,9 @@ use super::{
     dimensions::Projection, Drawing, DrawingModule, Editor, Error, Finite, LengthUnit, ModelCache,
     ProjectView, ProjectionAngle, Sheet,
 };
-use desktop_mcp::policy::{text, PAGE_SIZE};
+use crate::layout::place::{over, Over};
+use design_commands::{text, PAGE_SIZE};
 use drawing_module::{Area, Dimension, Note, Scale, Shows, View};
-use drawing_workspace::place::{over, Over};
 use model_io::dimension::{self, Kind, Trust, Unmeasured, Writing};
 use project::DocumentId;
 use serde_json::{json, Value};

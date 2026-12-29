@@ -754,6 +754,7 @@ dependencies = [
  "console_error_panic_hook",
  "console_log",
  "data-encoding",
+ "design-tools",
  "desktop-mcp",
  "drawing-module",
  "drawing-workspace",
@@ -1631,9 +1632,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
+name = "design-commands"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "texts",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "design-tools"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "design-commands",
+ "drawing-module",
+ "materials",
+ "model-cache",
+ "model-io",
+ "modeling-module",
+ "module",
+ "modules",
+ "nalgebra",
+ "occara",
+ "project",
+ "serde_json",
+ "sketch-solver",
+ "texts",
+ "thiserror 2.0.21",
+ "uuid",
+ "view-lines",
+]
+
+[[package]]
 name = "desktop-mcp"
 version = "0.1.0"
 dependencies = [
+ "design-commands",
  "libc",
  "rmcp",
  "serde",
@@ -1748,6 +1784,7 @@ dependencies = [
  "assembly-module",
  "bytemuck",
  "computegraph",
+ "design-tools",
  "drawing-module",
  "icara",
  "iced",

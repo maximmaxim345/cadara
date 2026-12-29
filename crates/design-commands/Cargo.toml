@@ -1,0 +1,13 @@
+[package]
+name = "design-commands"
+description = "Typed, frontend-independent editing commands and selection references"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+texts.workspace = true
+serde.workspace = true
+uuid.workspace = true

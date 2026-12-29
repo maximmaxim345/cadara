@@ -25,6 +25,7 @@ workspace-kit.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
 drawing-module.workspace = true
+design-tools.workspace = true
 module.workspace = true
 model-cache.workspace = true
 model-io.workspace = true

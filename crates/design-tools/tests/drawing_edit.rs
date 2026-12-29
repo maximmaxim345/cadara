@@ -1,11 +1,10 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use desktop_mcp::policy as wire;
+use design_tools::commands as wire;
+use design_tools::drawing_edit;
 use wire::drawing_edit as drawing_input;
-#[path = "../src/assistants/design/drawing_edit/mod.rs"]
-pub mod drawing_edit;
 
-use desktop_mcp::policy::Error;
+use design_tools::PlanError as Error;
 use drawing_edit::{plan, Plan};
 use drawing_input::Edit;
 use drawing_module::{Drawing, DrawingModule, Finite, LengthUnit, ProjectionAngle, Scale, Shows};
@@ -31,8 +30,11 @@ struct Fixture {
 impl Fixture {
     fn open() -> Self {
         let reg = modules::registry();
-        let project =
-            Project::from_bytes(include_bytes!("data/assistant-drawing/box"), &reg).unwrap();
+        let project = Project::from_bytes(
+            include_bytes!("../../cadara/tests/data/assistant-drawing/box"),
+            &reg,
+        )
+        .unwrap();
         let view = project.create_view(&reg).unwrap();
         let (document, drawing) = view
             .documents()
@@ -338,7 +340,11 @@ fn a_multipage_sheet_bounds_old_note_text_and_keeps_stable_offsets() {
 #[test]
 fn the_drilled_plate_requires_confirmation_only_for_the_replaced_hole() {
     let reg = modules::registry();
-    let plate = Project::from_bytes(include_bytes!("data/assistant-drawing/plate"), &reg).unwrap();
+    let plate = Project::from_bytes(
+        include_bytes!("../../cadara/tests/data/assistant-drawing/plate"),
+        &reg,
+    )
+    .unwrap();
     let cache = ModelCache::new(modules::kinds());
     let history = plate.history(&reg).unwrap();
     let at = |position| {
@@ -476,7 +482,11 @@ fn scoped_projection_picks_add_and_repick_associative_dimensions() {
 #[test]
 fn same_size_holes_have_distinct_picks_and_a_source_edit_invalidates_both() {
     let reg = modules::registry();
-    let plate = Project::from_bytes(include_bytes!("data/assistant-drawing/plate"), &reg).unwrap();
+    let plate = Project::from_bytes(
+        include_bytes!("../../cadara/tests/data/assistant-drawing/plate"),
+        &reg,
+    )
+    .unwrap();
     let cache = ModelCache::new(modules::kinds());
     let history = plate.history(&reg).unwrap();
     let at = |position| {

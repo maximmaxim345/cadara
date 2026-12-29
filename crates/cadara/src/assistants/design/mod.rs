@@ -1,11 +1,12 @@
 //! Typed design operations on a disposable replica. No workspace, window or storage access.
 
 pub mod batch;
+pub use design_tools::assembly_edit;
+pub use design_tools::drawing_edit;
 use desktop_mcp::policy as wire;
-pub mod assembly_edit;
-pub mod drawing_edit;
-pub mod part_edit;
-pub mod sketch_edit;
+mod drawing_pdf;
+pub use design_tools::part_edit;
+pub use design_tools::sketch_edit;
 
 mod comments;
 pub mod edit;
@@ -115,7 +116,7 @@ fn inspect_sketch(
         .open_data_by_id::<ModelingModule>(data)
         .ok_or(Error::Invalid)?;
     let model = inspect::build(cache, view, data)?;
-    sketch_edit::inspect(part.persistent, &model, sketch, offset)
+    sketch_edit::inspect(part.persistent, &model, sketch, offset).map_err(Error::from)
 }
 
 pub fn execute(
@@ -154,7 +155,7 @@ fn dispatch(
             operations,
         } => batch::apply(project, &reg, cache, operations, *preview),
         Tool::SampleMotion { document, motion } => {
-            assembly_edit::sample(project, &reg, cache, *document, motion)
+            assembly_edit::sample(project, &reg, cache, *document, motion).map_err(Error::from)
         }
         Tool::Sketch {
             document: id,
@@ -165,12 +166,12 @@ fn dispatch(
             document,
             section: wire::Section::Drawing,
             offset,
-        } => drawing_edit::read(&view, cache, *document, *offset),
+        } => drawing_edit::read(&view, cache, *document, *offset).map_err(Error::from),
         Tool::Inspect {
             document,
             section: wire::Section::Assembly,
             offset,
-        } => assembly_edit::inspect(project, &reg, cache, *document, *offset),
+        } => assembly_edit::inspect(project, &reg, cache, *document, *offset).map_err(Error::from),
         Tool::RequestExport { .. }
         | Tool::ExportFile { .. }
         | Tool::DrawingItems { .. }

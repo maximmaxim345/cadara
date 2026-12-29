@@ -1,8 +1,7 @@
 //! Field edits for one Drawing on the current batch replica. The caller owns
 //! the revision, alias bindings, ID allocation and atomic project change.
 mod dimensions;
-mod pdf;
-pub use pdf::pdf;
+pub use dimensions::Projection;
 mod picks;
 pub use picks::{candidates, validate_picks};
 mod read;
@@ -11,12 +10,12 @@ mod views;
 pub use read::read;
 
 use super::wire::drawing_edit::{self as input, Edit, Target};
-use desktop_mcp::policy::Error;
+use crate::layout::{place::fine, SheetChoice};
+use crate::PlanError as Error;
 use drawing_module::{
     Drawing, DrawingModule, DrawingTransaction as Tx, Finite, LengthUnit, Note, NoteChange, Paper,
     ProjectionAngle, Scale, Sheet, SheetChange, TitleField,
 };
-use drawing_workspace::{place::fine, SheetChoice};
 use model_cache::ModelCache;
 use module::DataSection;
 use project::{DataId, DocumentId, ProjectView};
@@ -157,7 +156,7 @@ impl Editor<'_> {
                 let at = at_mm
                     .map(|p| point(sheet, p))
                     .transpose()?
-                    .unwrap_or_else(|| drawing_workspace::note_place(sheet));
+                    .unwrap_or_else(|| crate::layout::note_place(sheet));
                 let note = Note {
                     id: new_id,
                     at,
@@ -252,7 +251,7 @@ pub fn plan(
     } else {
         editor.start(edit, new_id)?
     };
-    if changes.len() > desktop_mcp::policy::MAX_OPERATIONS {
+    if changes.len() > design_commands::MAX_OPERATIONS {
         return Err(Error::TooLarge);
     }
     let mut after = drawing.clone();
@@ -311,7 +310,7 @@ pub fn plan(
                         .map(|d| d.id),
                 );
             changed_ids = removed.collect();
-            if changed_ids.len() > desktop_mcp::policy::MAX_OPERATIONS {
+            if changed_ids.len() > design_commands::MAX_OPERATIONS {
                 return Err(Error::TooLarge);
             }
             result["removed_ids"] = json!(changed_ids);
@@ -325,4 +324,37 @@ pub fn plan(
         changed_ids,
         result,
     })
+}
+
+/// Project a saved view using the sheet scale, orientation and explosion.
+///
+/// # Errors
+/// Returns an error if the document, view or its model cannot be resolved.
+pub fn projection(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    id: Uuid,
+) -> Result<Projection, Error> {
+    let (_, drawing) = open_drawing(view, document)?;
+    let (_, saved) = drawing.view(id).ok_or(Error::Stale)?;
+    Editor {
+        document,
+        view,
+        cache,
+        drawing,
+    }
+    .project(saved)
+}
+
+fn open_drawing(view: &ProjectView, document: Uuid) -> Result<(DataId, &Drawing), Error> {
+    let data = view
+        .open_document(DocumentId::from_uuid(document))
+        .ok_or(Error::Stale)?
+        .primary();
+    let drawing = view
+        .open_data_by_id::<DrawingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    Ok((data, drawing))
 }

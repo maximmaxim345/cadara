@@ -15,7 +15,9 @@ use project::{DataId, ProjectView};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
-use view_lines::{Frame, LineKind, Source, ViewLine};
+use view_lines::{LineKind, Source, ViewLine};
+
+pub use design_tools::layout::lines::frame_of;
 
 /// How far, in millimeters of paper, a chord may lie from the curve it stands for.
 const CHORD: f64 = 0.005;
@@ -469,17 +471,4 @@ fn strokes(lines: impl Iterator<Item = (Option<Source>, Line)>) -> Vec<Stroke> {
 #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]
 fn single(point: [f64; 2]) -> [f32; 2] {
     point.map(|along| along as f32)
-}
-
-/// The direction as the line work knows it.
-///
-/// # Panics
-/// Panics if a caller supplies axes that are not perpendicular.
-#[must_use]
-pub fn frame_of(seen: Seen) -> Frame {
-    match seen {
-        Seen::Iso => view_lines::Direction::Iso.frame(),
-        Seen::Along { right, up } => Frame::new(right.map(f64::from), up.map(f64::from))
-            .expect("the axes of a view are square to each other"),
-    }
 }

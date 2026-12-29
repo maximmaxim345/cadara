@@ -345,7 +345,7 @@ fn a_rigid_parent_reports_the_failed_position_only_on_its_own_placement() {
     };
     assert!(matches!(
         design::assembly_edit::plan(f.project(), f.registry(), &cache, top.uuid(), &insert, id(51)),
-        Err(Error::Design(message)) if message.contains("position or link")
+        Err(design_tools::PlanError::Design(message)) if message.contains("position or link")
     ));
     f.place(root, 51, data, 0.);
     let before = f.view();
@@ -510,7 +510,7 @@ fn check_clearance((mut f, doc): (Fixture, DocumentId)) {
     drive(None).unwrap();
     let pair = [31, 30].map(|n| Placement::Id(id(n)));
     assert!(
-        matches!(drive(Some(pair)), Err(Error::Design(message)) if message.contains("incomplete placement"))
+        matches!(drive(Some(pair)), Err(design_tools::PlanError::Design(message)) if message.contains("incomplete placement"))
     );
 }
 

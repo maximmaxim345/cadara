@@ -1,10 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-#[path = "../src/assistants/design/part_edit/mod.rs"]
-pub mod part_edit;
-#[path = "../src/assistants/design/sketch_edit/mod.rs"]
-pub mod sketch_edit;
-use desktop_mcp::policy as wire;
+use design_tools::commands as wire;
+use design_tools::part_edit;
+use design_tools::sketch_edit;
 
 use modeling_module::{
     operation::{
@@ -104,7 +102,7 @@ fn fixture(mut project: Project) {
     assert_eq!(&original.steps()[1..], &updated.steps()[1..]);
     let rejected = plan(&updated, 60.).unwrap_err();
     assert!(
-        matches!(rejected, desktop_mcp::policy::Error::Design(_)),
+        matches!(rejected, design_tools::PlanError::Design(_)),
         "{rejected}"
     );
     assert_eq!(read(&project), updated);
@@ -186,10 +184,17 @@ fn existing_diagonal_held_while_width_changes() {
         .create_document::<ModelingModule>(&mut changes, "/Block".try_into().unwrap())
         .primary;
     let mut part = PersistentData::default();
-    for tx in part_edit::create(&part, uid(1), "Rectangle", ModelingOperation::Sketch(s)).unwrap() {
-        part.apply(tx.clone());
-        changes.push(Change::new_transaction::<ModelingModule>(data, tx));
-    }
+    let tx = Tx::Create(modeling_module::persistent_data::Create {
+        id: uid(1),
+        name: "Rectangle".into(),
+        operation: ModelingOperation::Sketch(s),
+        folder: None,
+        part_number: None,
+        joins_touching: true,
+        before: None,
+    });
+    part.apply(tx.clone());
+    changes.push(Change::new_transaction::<ModelingModule>(data, tx));
     let extrude = serde_json::from_value(
         json!({"action":"extrude","mode":"new_body","depth_mm":5,"name":"Block","sketch":uid(1)}),
     )

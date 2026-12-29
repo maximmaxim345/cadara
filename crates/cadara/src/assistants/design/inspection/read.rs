@@ -44,7 +44,7 @@ fn surface(s: Surface) -> Value {
 
 fn describe(model: &Inspection<'_>, key: &GeometryKey) -> Value {
     let frame = model.placement();
-    match &key.item {
+    match key.item() {
         Item::Body(id, mark) => json!({"step":id.step,"split_piece":mark.is_some()}),
         Item::Subshape { reference, body } => {
             let f = reference.fingerprint.transformed(frame);

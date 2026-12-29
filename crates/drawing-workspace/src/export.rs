@@ -6,7 +6,7 @@ use crate::layout::subject;
 use crate::lines::Trouble;
 use crate::panels::{paper_name, view_name};
 use crate::title_dialog::missing_letters;
-use crate::{Cx, DrawingWorkspace, Message, ViewCx};
+use crate::{Cx, DrawingWorkspace, Message, SheetLines, ViewCx};
 use drawing_module::{Drawing, Finite, Scale, Sheet, Shows, View};
 use iced::widget::column;
 use model_io::dimension::{Mark, Trust};
@@ -14,9 +14,8 @@ use model_io::dxf::NotFinite;
 use model_io::page::{self, Line, Pen, TextAs};
 use model_io::sheet::{scale_below, Frame};
 use model_io::view::ViewDrawing;
-use std::sync::Arc;
 use uuid::Uuid;
-use view_lines::{LineKind, ViewLine};
+use view_lines::LineKind;
 use workspace::Read;
 use workspace_kit::export::files::stamped;
 use workspace_kit::save::{self, SaveError};
@@ -97,9 +96,6 @@ enum ExportError {
     Save(#[from] SaveError),
 }
 
-/// Projected lines shared by the sheet preview and file builder.
-pub type SheetLines = Arc<Vec<ViewLine>>;
-
 /// What is written onto the sheet beside its views.
 #[derive(Default)]
 pub struct Written {
@@ -112,7 +108,7 @@ pub struct Written {
 struct Contents<'a> {
     sheet: &'a Sheet,
     /// The views it holds with their lines.
-    views: Vec<(&'a View, Arc<Vec<ViewLine>>)>,
+    views: Vec<(&'a View, SheetLines)>,
     /// The dimensions of the views, without those that lost what they measured, and the notes.
     written: Written,
     /// What to know before it is used.
