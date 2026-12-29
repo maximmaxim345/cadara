@@ -2,8 +2,10 @@
 
 use crate::{Connection, ConnectionEvent, Ice, Network, Relay, ServiceAddress, Socket, AT_ONCE};
 use joining::proof::RequestCode;
-use joining::{Caller, Control, Host, HostState, HostStep, Name, NotAdmitted, Person, Via};
-use signaling::{FromService, PROTOCOL};
+use joining::{
+    Caller, Control, Host, HostState, HostStep, Inquiry, Name, NotAdmitted, Person, Return, Via,
+};
+use signaling::{FromService, ToService, PROTOCOL};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use uuid::Uuid;
@@ -71,6 +73,8 @@ pub enum ServiceState {
 struct Line {
     address: ServiceAddress,
     socket: Option<Socket>,
+    /// The guarded write in flight began after this line needed a socket.
+    checking: bool,
     stun: Option<String>,
     /// How it was the last time, once that is known.
     state: Option<ServiceState>,
@@ -78,10 +82,16 @@ struct Line {
     again: u64,
 }
 
+impl Line {
+    const fn due(&self, now: u64) -> bool {
+        // The clock may have been set back.
+        self.socket.is_none() && (now >= self.again || self.again > now + MOST_BETWEEN)
+    }
+}
+
 struct Guest {
     connection: Connection,
-    /// What it called itself when it asked.
-    name: Option<Name>,
+    open: bool,
 }
 
 /// A running session of a host.
@@ -141,10 +151,14 @@ impl Hosting {
 
     fn listen_at(&mut self, via: Via, address: ServiceAddress, place: Option<String>) {
         self.leave(via);
+        if !self.host.runs() {
+            return;
+        }
         self.host.set_place(via, place);
         let line = Line {
             address,
             socket: None,
+            checking: false,
             stun: None,
             state: None,
             tries: 0,
@@ -156,6 +170,7 @@ impl Hosting {
     /// No longer waits at `via`. Guests that are connected stay.
     pub fn leave(&mut self, via: Via) {
         if self.lines.remove(&via).is_some() {
+            self.discard_messages(via);
             let steps = self.host.service_lost(via);
             self.add(steps);
         }
@@ -179,8 +194,9 @@ impl Hosting {
 
     /// The connection to a guest that is in, between `Connected` and `Disconnected`.
     pub fn connection(&mut self, participant: Uuid) -> Option<&mut Connection> {
-        let guest = self.connections.get_mut(self.guests.get(&participant)?);
-        guest.map(|guest| &mut guest.connection)
+        self.connections
+            .get_mut(self.guests.get(&participant)?)
+            .map(|guest| &mut guest.connection)
     }
 
     /// Lets the guest in as `participant`, who gets the name of the `project`. It is in with
@@ -194,16 +210,7 @@ impl Hosting {
         participant: Uuid,
         project: Name,
     ) -> Result<(), NotAdmitted> {
-        let mut steps = self.host.admit(caller, participant, project)?;
-        let guest = self.connections.get_mut(&caller);
-        if let Some(name) = guest.and_then(|guest| guest.name.take()) {
-            // As with one that comes back, but behind what has to be stored.
-            steps.push(HostStep::Returned {
-                caller,
-                participant,
-                name,
-            });
-        }
+        let steps = self.host.admit(caller, participant, project)?;
         self.add(steps);
         Ok(())
     }
@@ -222,13 +229,60 @@ impl Hosting {
 
     /// Changes the session, such as with [`Host::new_code`], [`Host::end`] or [`Host::remove`].
     pub fn change(&mut self, change: impl FnOnce(&mut Host) -> Vec<HostStep>) {
+        let running = self.host.runs();
         let steps = change(&mut self.host);
-        self.add(steps);
+        if running && !self.host.runs() {
+            // A pending admission, answer or room open must never run after the end. An
+            // in-flight write still needs its own completion before the final Store.
+            self.steps.clear();
+            if self.writing.is_some() {
+                self.steps.push_back(HostStep::Store);
+            }
+            self.failed = None;
+            self.events
+                .retain(|event| matches!(event, HostEvent::Disconnected { .. }));
+            for step in steps {
+                match step {
+                    HostStep::Store => self.steps.push_back(step),
+                    _ => self.act(step),
+                }
+            }
+            for via in std::mem::take(&mut self.lines).into_keys() {
+                self.host.service_lost(via);
+            }
+            self.connections.clear();
+            self.guests.clear();
+        } else {
+            self.add(steps);
+        }
     }
 
-    /// Queues `steps`. Only who is thrown out hears so and is gone at once, also while something
-    /// can't be stored.
+    /// A closed room or connection must go at once, even while a write is stalled.
     fn add(&mut self, steps: Vec<HostStep>) {
+        // A takeover cancels even a room open or welcome waiting for storage
+        // on a different service. Do not queue it behind that write.
+        if steps.contains(&HostStep::Elsewhere) {
+            self.stop();
+            self.events.push(HostEvent::Elsewhere);
+            return;
+        }
+        // A dial can outlive ownership, as can an already open room.
+        // A takeover can also happen between admission, the offer arriving
+        // and gathering the answer. Check before both using an offer and
+        // releasing the answer. New admissions begin with their own Store.
+        let needs_owner = |step: &HostStep| {
+            matches!(
+                step,
+                HostStep::Service(_, ToService::Open { .. })
+                    | HostStep::Allow(_)
+                    | HostStep::MakeAnswer(..)
+                    | HostStep::SendAnswer(..)
+                    | HostStep::Returned { .. }
+            )
+        };
+        if steps.iter().any(needs_owner) && !steps.contains(&HostStep::Store) {
+            self.steps.push_back(HostStep::Store);
+        }
         let closed = |step: &HostStep| match step {
             HostStep::Close(caller) => Some(*caller),
             _ => None,
@@ -239,20 +293,48 @@ impl Hosting {
                 HostStep::Control(caller, message) if closed.contains(&caller) => {
                     self.tell(caller, &message);
                 }
-                HostStep::Close(caller) => self.close(caller),
+                HostStep::Close(caller) => {
+                    self.steps.retain(|step| {
+                        !matches!(step,
+                        HostStep::MakeAnswer(by, _) | HostStep::Control(by, _)
+                        | HostStep::Asks {caller: by, ..} | HostStep::Returned {caller: by, ..}
+                        if *by == caller)
+                    });
+                    self.close(caller);
+                }
+                HostStep::Service(via, ToService::Close { room }) => {
+                    self.steps.retain(|step| {
+                        !matches!(step,
+                        HostStep::Service(at, ToService::Open {room: name, ..})
+                        if *at == via && *name == room)
+                    });
+                    self.act(HostStep::Service(via, ToService::Close { room }));
+                }
+                step @ HostStep::Reject(..) => self.act(step),
                 step => self.steps.push_back(step),
             }
         }
     }
 
     fn tell(&self, caller: Caller, message: &Control) {
-        if let Some(guest) = self.connections.get(&caller) {
+        // Queuing a farewell on an unopened connection would keep negotiating just
+        // to deliver it. Only an open channel can receive the final notice.
+        if let Some(guest) = self.connections.get(&caller).filter(|guest| guest.open) {
             guest.connection.send_control(message);
         }
     }
 
     /// Does what there is to do, `now` in seconds since 1970. Never waits.
     pub fn pump(&mut self, now: u64) -> Vec<HostEvent> {
+        self.pump_with(now, |_, _, _| Return::Recorded)
+    }
+
+    /// Like [`Self::pump`], consulting the project's current admission on each approval.
+    pub fn pump_with(
+        &mut self,
+        now: u64,
+        mut check: impl FnMut(Uuid, Uuid, Option<&Inquiry>) -> Return,
+    ) -> Vec<HostEvent> {
         if self.now != now {
             self.now = now;
             self.change(|host| host.tick(now));
@@ -265,14 +347,41 @@ impl Hosting {
         for caller in callers {
             self.pump_connection(caller);
         }
-        while let Some(step) = self.steps.pop_front() {
-            if matches!(step, HostStep::Store) && !self.is_stored() {
+        // A disconnected tab can miss Replaced. Before each dial, even a retry,
+        // confirm ownership with a write that began after the line came due.
+        while let Some(step) = self.steps.pop_front().or_else(|| {
+            self.lines
+                .values()
+                .any(|line| line.due(now))
+                .then_some(HostStep::Store)
+        }) {
+            if matches!(step, HostStep::Store) && !self.store_and_connect() {
                 self.steps.push_front(HostStep::Store);
                 break;
             }
-            self.act(step);
+            if let HostStep::Allow(caller) = step {
+                for step in self.host.stored_with(caller, &mut check) {
+                    self.act(step);
+                }
+            } else {
+                self.act(step);
+            }
         }
         std::mem::take(&mut self.events)
+    }
+
+    /// Whether a state still needs to be stored, including an end behind another write.
+    #[must_use]
+    pub fn storing(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| matches!(step, HostStep::Store))
+    }
+
+    /// Queued messages belong to one socket. A new one may lead to another service.
+    fn discard_messages(&mut self, via: Via) {
+        self.steps
+            .retain(|step| !matches!(step, HostStep::Service(at, _) if *at == via));
     }
 
     fn pump_line(&mut self, via: Via) {
@@ -282,20 +391,15 @@ impl Hosting {
                 return;
             };
             let Some(socket) = &mut line.socket else {
-                // The clock may have been set back.
-                if now < line.again && line.again <= now + MOST_BETWEEN {
-                    return;
-                }
-                line.socket = Some(Socket::new(&self.network, &line.address));
-                continue;
+                return;
             };
             let (state, steps) = match socket.receive() {
                 Ok(None) => return,
                 Ok(Some(FromService::Hello { protocol, .. })) if protocol > PROTOCOL => {
-                    (ServiceState::Update, Vec::new())
+                    (ServiceState::Update, self.host.service_lost(via))
                 }
                 Ok(Some(FromService::Hello { protocol, .. })) if protocol < PROTOCOL => {
-                    (ServiceState::OtherIsOlder, Vec::new())
+                    (ServiceState::OtherIsOlder, self.host.service_lost(via))
                 }
                 Ok(Some(message)) => {
                     if let FromService::Hello { stun, .. } = message {
@@ -314,6 +418,9 @@ impl Hosting {
             if line.state.replace(state) != Some(state) {
                 self.events.push(HostEvent::Service { via, state });
             }
+            if state != ServiceState::Reached {
+                self.discard_messages(via);
+            }
             self.add(steps);
         }
         self.network.wake();
@@ -330,7 +437,10 @@ impl Hosting {
             };
             let steps = match event {
                 ConnectionEvent::Described(own) => self.host.answered(caller, own),
-                ConnectionEvent::Open => self.host.connected(caller),
+                ConnectionEvent::Open => {
+                    guest.open = true;
+                    self.host.connected(caller)
+                }
                 ConnectionEvent::Control(message) => self.host.control(caller, &message),
                 ConnectionEvent::Closed => {
                     self.close(caller);
@@ -339,7 +449,7 @@ impl Hosting {
             };
             self.add(steps);
         }
-        // Nobody sends more than its request before it is let in.
+        // Sync waits for the confirmation on the direct connection.
         let early = self.connections.get(&caller);
         let early = early.is_some_and(|guest| guest.connection.has_message());
         if early && !self.is_in(caller) {
@@ -355,6 +465,9 @@ impl Hosting {
 
     fn close(&mut self, caller: Caller) {
         // Dropped, it still sends what it was given.
+        // An offer or answer may have been queued behind a write when the link disappeared.
+        self.steps
+            .retain(|step| !matches!(step, HostStep::MakeAnswer(by, _) | HostStep::SendAnswer(by, _) if *by == caller));
         self.connections.remove(&caller);
         let mut guests = self.guests.iter();
         let guest = guests.find(|(_, by)| **by == caller).map(|(id, _)| *id);
@@ -364,9 +477,9 @@ impl Hosting {
         }
     }
 
-    /// Whether the state is stored. Until then it asks again with each pump, and tries again once a
-    /// second when it can't be.
-    fn is_stored(&mut self) -> bool {
+    /// Once the state is stored, dial the services that were due at the start of
+    /// this write. A failed write is retried once a second.
+    fn store_and_connect(&mut self) -> bool {
         let result = if let Some(writing) = &self.writing {
             match writing.try_recv() {
                 Ok(result) => result,
@@ -378,6 +491,9 @@ impl Hosting {
         } else if self.failed == Some(self.now) {
             return false;
         } else {
+            for line in self.lines.values_mut() {
+                line.checking = line.due(self.now);
+            }
             match (self.store)(self.host.state()) {
                 Stored::Now(result) => result,
                 Stored::Later(writing) => {
@@ -390,6 +506,11 @@ impl Hosting {
         match result {
             Ok(()) => {
                 self.failed = None;
+                for line in self.lines.values_mut() {
+                    if std::mem::take(&mut line.checking) {
+                        line.socket = Some(Socket::new(&self.network, &line.address));
+                    }
+                }
                 true
             }
             Err(error) => {
@@ -412,6 +533,18 @@ impl Hosting {
                 }
                 return;
             }
+            HostStep::Allow(_) => unreachable!("pump checks the admission"),
+            HostStep::Reject(via, link, data) => {
+                self.act(HostStep::Service(via, ToService::Pass { link, data }));
+                self.act(HostStep::Service(via, ToService::Leave { link }));
+                return;
+            }
+            HostStep::SendAnswer(caller, answer) => {
+                for step in self.host.dispatch_answer(caller, answer) {
+                    self.act(step);
+                }
+                return;
+            }
             HostStep::MakeAnswer(caller, offer) => {
                 let ice = Ice {
                     stun: self.lines.values().find_map(|line| line.stun.clone()),
@@ -421,8 +554,13 @@ impl Hosting {
                 // Natively the other side has to wait anyway.
                 #[cfg(target_arch = "wasm32")]
                 connection.set_stranger(true);
-                let name = None;
-                self.connections.insert(caller, Guest { connection, name });
+                self.connections.insert(
+                    caller,
+                    Guest {
+                        connection,
+                        open: false,
+                    },
+                );
                 return;
             }
             HostStep::Control(caller, message) => {
@@ -437,16 +575,11 @@ impl Hosting {
                 caller,
                 code,
                 person,
-            } => {
-                if let Some(guest) = self.connections.get_mut(&caller) {
-                    guest.name = Some(person.name.clone());
-                }
-                HostEvent::Asks {
-                    caller,
-                    code,
-                    person,
-                }
-            }
+            } => HostEvent::Asks {
+                caller,
+                code,
+                person,
+            },
             HostStep::Withdrawn(caller) => HostEvent::Withdrawn(caller),
             HostStep::Returned {
                 caller,
@@ -464,7 +597,7 @@ impl Hosting {
             }
             HostStep::CodeChanged => HostEvent::CodeChanged,
             HostStep::CodeClosed => HostEvent::CodeClosed,
-            HostStep::Elsewhere => HostEvent::Elsewhere,
+            HostStep::Elsewhere => unreachable!("a takeover stops the host at once"),
         };
         self.events.push(event);
     }

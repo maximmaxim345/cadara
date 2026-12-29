@@ -3,11 +3,7 @@
 
 use cadara_lib::harness::ShellHarness;
 
-const START: [&str; 3] = [
-    "This project has no documents yet. Start with a part.",
-    "New part",
-    "New assembly",
-];
+const START: [&str; 3] = ["Create your first document.", "New part", "New assembly"];
 
 #[test]
 fn an_empty_project_offers_its_first_document_while_it_is_renamed() {

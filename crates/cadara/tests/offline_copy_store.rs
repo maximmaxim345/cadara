@@ -183,6 +183,90 @@ impl Store for Slow {
     }
 }
 
+#[test]
+fn ending_while_the_first_host_write_is_pending_respects_its_result() {
+    let _ = storage::fs::install(Box::new(Slow));
+    for rejected in [true, false] {
+        let mut app = App::new("pending-start", "Robin", None);
+        app.keep(Project::new());
+        let start = |app: &mut App| {
+            HostSession::start(
+                &mut app.device,
+                &app.folder,
+                app.me.clone(),
+                app.project.as_ref().unwrap(),
+            )
+            .unwrap()
+        };
+        let path = storage::layout::host_state_path(&app.folder);
+        // Keep the competing tab's first save outside this tab's mirror.
+        let mut other = start(&mut app);
+        other.pump(None).unwrap();
+        let code = other.code().unwrap().clone();
+        let winner = std::fs::read(&path).unwrap();
+        drop(other);
+        std::fs::remove_file(&path).unwrap();
+
+        let mut host = start(&mut app);
+        set(&LATE, Some(&app.folder));
+        host.pump(None).unwrap();
+        host.shutdown();
+        assert!(!host.runs() && host.is_needed());
+        let root = app.folder.parent().unwrap().parent().unwrap();
+        let marker = storage::layout::hosting_path(root, host.project())
+            .with_extension(storage::layout::END_MARKER);
+        assert!(!marker.exists());
+        if rejected {
+            std::fs::write(&path, winner).unwrap();
+            host.note_replaced();
+        }
+        set(&LATE, None);
+        host.pump(None).unwrap();
+        assert!(!host.is_needed() && !host.waits());
+        drop(host);
+        let resumed =
+            HostSession::resume(&mut app.device, &app.folder, app.me.clone(), None).unwrap();
+        if rejected {
+            assert!(!marker.exists());
+            assert_eq!(resumed.unwrap().code(), Some(&code));
+        } else {
+            assert!(marker.exists() && resumed.is_none());
+        }
+    }
+}
+
+#[test]
+fn a_completed_host_write_cannot_authorize_pending_work_after_takeover() {
+    let _ = storage::fs::install(Box::new(Slow));
+    let mut app = App::new("late-success", "Robin", None);
+    app.keep(Project::new());
+    let mut old = HostSession::start(
+        &mut app.device,
+        &app.folder,
+        app.me.clone(),
+        app.project.as_ref().unwrap(),
+    )
+    .unwrap();
+    set(&LATE, Some(&app.folder));
+    old.pump(None).unwrap();
+    // The guarded write landed, but the tab has not yet picked up the
+    // result. A new tab can already see that file and resume it.
+    set(&LATE, None);
+    let mut current = HostSession::resume(
+        &mut app.device,
+        &app.folder,
+        app.me.clone(),
+        Some(Hold::default()),
+    )
+    .unwrap()
+    .unwrap();
+    current.pump(None).unwrap();
+    assert!(!current.is_elsewhere());
+    old.pump(None).unwrap();
+    assert!(old.is_elsewhere() && !old.waits());
+    assert!(old.services().next().is_none());
+}
+
 /// The shell away from Robin's Shop with one part more, over the slow disk.
 fn drew_offline(test: &str) -> Joining {
     // Each test runs in a process of its own, which cargo test alone does not give it.
@@ -325,12 +409,20 @@ fn a_copy_is_looked_at_anew_after_the_connection_broke() {
 
 #[test]
 fn what_is_drawn_while_the_copy_is_written_goes_into_a_further_one() {
-    let mut joining = drew_offline("offline-more");
+    let _ = storage::fs::install(Box::new(Slow));
+    let mut joining = Joining::joined("offline-more", "Shop", Access::Edit);
+    joining.shell.msg("opendoc:0");
+    joining.shell.msg("home");
+    // Draw after Robin's last read, staying connected to hear End.
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    assert_eq!(documents(&joining.shell), 2);
+    assert_eq!(joining.robin.parts().len(), 1);
+    assert!(joining.host.participants()[0].is_connected);
     let copy = joining.shell.personal_project_folder("Shop (offline copy)");
     set(&LATE, Some(&copy));
     let host = &mut joining.host;
     joining.robin.lend(|_, local| host.end(local.unwrap()));
-    joining.shell.msg("reconnect");
     joining.until("the copy", |_, _, _| copy.exists());
     joining.shell.msg("newdoc");
     joining.shell.msg("home");

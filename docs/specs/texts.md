@@ -4,8 +4,9 @@ Scope: where the texts the user sees are written, how code asks for one, how
 a translator works on them, and what is never translated.
 
 Status: the mechanism is built. App settings, the boxes about sessions, the
-questions before deleting a project or collection, the shared toolbar, the
-History timeline and the branch dialogs use it. The files in
+Projects page (cards, search, recent documents and project actions), project
+import, save and recovery notices, the shared toolbar, the History timeline
+and the branch dialogs use it. The files in
 `texts/not-moved.txt` still hold their texts in code, and move area by area.
 
 ## 1. The catalog

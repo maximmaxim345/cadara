@@ -26,7 +26,7 @@ thread_local! {
 const SAFE_AREA_PROBE: &str = "cadara-safe-area";
 /// The attribute of the page's root that `index.html` reads when the app stopped.
 const SAVING_FAILS: &str = "data-saving-fails";
-/// How much shorter the visual viewport is than the window while the on-screen keyboard shows.
+/// Minimum drop in visible height attributed to the keyboard.
 const KEYBOARD: f64 = 120.0;
 
 /// Listens to the browser's resizes and installs the system keyboard.
@@ -276,6 +276,13 @@ pub fn fit_canvas() {
             size(window.inner_height()),
         ),
     };
+    if !window
+        .document()
+        .and_then(|document| document.active_element())
+        .is_some_and(|element| matches!(element.tag_name().as_str(), "INPUT" | "TEXTAREA"))
+    {
+        BEFORE_FOCUS.set(None);
+    }
     // The page takes no finger gestures of its own, so fingers reach the app.
     let _ = canvas.set_attribute(
         "style",
@@ -328,10 +335,43 @@ pub fn safe_area() -> iced::Padding {
     read().unwrap_or(iced::Padding::ZERO)
 }
 
+// Browsers with `resizes-content` shrink the window itself. Remember its size
+// before focus so a keyboard resize can be distinguished from a rotation.
+thread_local! {
+    static BEFORE_FOCUS: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
+}
+
+fn window_size(window: &web_sys::Window) -> Option<(f64, f64)> {
+    Some((
+        window.inner_width().ok()?.as_f64()?,
+        window.inner_height().ok()?.as_f64()?,
+    ))
+}
+
+fn full_height(window: &web_sys::Window) -> Option<f64> {
+    let (width, height) = window_size(window)?;
+    if let Some((before, high)) = BEFORE_FOCUS.get() {
+        if (width - before).abs() < 1.0 {
+            return Some(high.max(height));
+        }
+        BEFORE_FOCUS.set(None);
+    }
+    Some(height)
+}
+
+/// Height used to choose the page layout. The canvas still fits the visible viewport.
+#[allow(clippy::cast_possible_truncation)]
+pub fn layout_height(visible: f32) -> f32 {
+    web_sys::window()
+        .filter(keyboard_visible)
+        .and_then(|window| full_height(&window))
+        .map_or(visible, |height| height as f32)
+}
+
 fn keyboard_visible(window: &web_sys::Window) -> bool {
     window.visual_viewport().is_some_and(|viewport| {
-        let height = window.inner_height().ok().and_then(|h| h.as_f64());
-        height.is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
+        full_height(window)
+            .is_some_and(|height| viewport.height() * viewport.scale() < height - KEYBOARD)
     })
 }
 
@@ -420,6 +460,33 @@ impl Shared {
         }
     }
 
+    fn on_blur(&self, input: &web_sys::HtmlInputElement, event: &web_sys::Event) {
+        // A press on the canvas focuses it, and the app decides what that tap does.
+        let to_canvas = event
+            .dyn_ref::<web_sys::FocusEvent>()
+            .and_then(web_sys::FocusEvent::related_target)
+            .zip(canvas())
+            .is_some_and(|(target, canvas)| {
+                target
+                    .dyn_ref::<web_sys::Node>()
+                    .is_some_and(|n| n.is_same_node(Some(&canvas)))
+            });
+        if !self.hiding.get() && !to_canvas && self.wanted.replace(false) {
+            self.clear_password(input);
+            *self.edit.borrow_mut() = Some(Edit::Dismissed);
+            wake();
+        }
+    }
+
+    fn clear_password(&self, input: &web_sys::HtmlInputElement) {
+        if input.type_() == "password" {
+            input.set_value("");
+            let _ = input.set_selection_range(0, 0);
+            *self.known.borrow_mut() = (String::new(), 0..0);
+            self.edit.borrow_mut().take();
+        }
+    }
+
     /// Hides the keyboard a field gave up unless another field took it in the same event, so
     /// moving between fields keeps it open.
     fn settle(&self, input: &web_sys::HtmlInputElement) {
@@ -427,6 +494,7 @@ impl Shared {
         let shown = self.shown.replace(false);
         if self.hidden.replace(false) && !shown {
             self.edit.borrow_mut().take();
+            self.clear_password(input);
             self.wanted.set(false);
             self.prepared.set(false);
             self.field.set(None);
@@ -490,6 +558,14 @@ impl WebKeyboard {
             input.set_attribute(name, value).ok()?;
         }
         document.body()?.append_child(&input).ok()?;
+        listen(&input, "focus", |_| {
+            if let Some(window) = web_sys::window() {
+                // A tap on another field can transfer focus with the keyboard still up.
+                if !keyboard_visible(&window) {
+                    BEFORE_FOCUS.set(window_size(&window));
+                }
+            }
+        });
         let shared = Rc::new(Shared::default());
         {
             let (input_ref, shared) = (input.clone(), shared.clone());
@@ -536,22 +612,9 @@ impl WebKeyboard {
             });
         }
         {
-            let shared = shared.clone();
+            let (input_ref, shared) = (input.clone(), shared.clone());
             listen(&input, "blur", move |event| {
-                // A press on the canvas focuses it, and the app decides what that tap does.
-                let to_canvas = event
-                    .dyn_ref::<web_sys::FocusEvent>()
-                    .and_then(web_sys::FocusEvent::related_target)
-                    .zip(canvas())
-                    .is_some_and(|(target, canvas)| {
-                        target
-                            .dyn_ref::<web_sys::Node>()
-                            .is_some_and(|n| n.is_same_node(Some(&canvas)))
-                    });
-                if !shared.hiding.get() && !to_canvas && shared.wanted.replace(false) {
-                    *shared.edit.borrow_mut() = Some(Edit::Dismissed);
-                    wake();
-                }
+                shared.on_blur(&input_ref, &event);
             });
         }
         {
@@ -660,6 +723,15 @@ fn focus(input: &web_sys::HtmlInputElement) {
 }
 
 impl WebKeyboard {
+    fn set_text(&self, value: &str, selection: Range<usize>) {
+        *self.shared.known.borrow_mut() = (value.to_owned(), selection.clone());
+        self.input.set_value(value);
+        let _ = self.input.set_selection_range(
+            utf16_offset(value, selection.start),
+            utf16_offset(value, selection.end),
+        );
+    }
+
     fn place(&self, bounds: iced::Rectangle) {
         self.shared.field.set(Some(bounds));
         let _ = self.input.set_attribute(
@@ -699,17 +771,30 @@ impl Keyboard for WebKeyboard {
     }
 
     fn sync(&self, value: &str, selection: Range<usize>) {
-        *self.shared.known.borrow_mut() = (value.to_owned(), selection.clone());
-        self.input.set_value(value);
-        let _ = self.input.set_selection_range(
-            utf16_offset(value, selection.start),
-            utf16_offset(value, selection.end),
-        );
+        if self.input.type_() == "password" {
+            self.input.set_value("");
+            self.input.set_type("text");
+        }
+        self.set_text(value, selection);
+    }
+
+    fn sync_password(&self, value: &str, selection: Range<usize>) {
+        self.input.set_type("password");
+        self.set_text(value, selection);
     }
 
     fn hide(&self) {
         self.shared.hidden.set(true);
         self.shared.settle_later(&self.input);
+    }
+
+    fn hide_password(&self) {
+        // A different field may already own the shared input.
+        if self.input.type_() == "password" {
+            self.shared.clear_password(&self.input);
+            self.shared.shown.set(false);
+            self.hide();
+        }
     }
 
     fn take(&self) -> Option<Edit> {
@@ -719,4 +804,13 @@ impl Keyboard for WebKeyboard {
     fn lines(&self) -> Option<&dyn Keyboard> {
         self.lines.as_deref().map(|lines| lines as &dyn Keyboard)
     }
+}
+
+#[cfg(feature = "web-harness")]
+pub fn password_keyboard(value: &str) -> impl FnOnce() {
+    let keyboard = WebKeyboard::new().expect("a page with a body");
+    keyboard.expect();
+    keyboard.show(iced::Rectangle::default());
+    keyboard.sync_password(value, 0..value.len());
+    move || keyboard.hide_password()
 }

@@ -2,13 +2,14 @@
 
 use crate::code::{Code, Pass};
 use crate::control::{
-    self, Control, Description, Name, Person, Reply, ToGuest, ToHost, MAX_CONTROL,
+    self, Control, Description, Inquiry, Name, Person, Receipt, Reply, Request, ToGuest, ToHost,
+    MAX_CONTROL, MAX_RECEIPTS,
 };
-use crate::proof::{self, Certificates, GuestProof, RequestCheck, RequestCode, Unproven};
+use crate::proof::{Certificates, Channel, GuestProof, RequestCheck, RequestCode, Unproven};
 use signaling::{FromService, LinkId, Room, Sealed, ToService, MAX_SEALED, PROTOCOL};
 
 /// Hosts one typed code may be offered to at most, such as those on the local network. Each can
-/// test one ending with the offer of a guest, so a device that plays many gets no more guesses.
+/// test one ending with a guest's confirmation, so a device that plays many gets no more guesses.
 pub const MOST_HOSTS: usize = 5;
 
 /// With what a guest comes.
@@ -19,20 +20,22 @@ pub enum Way {
     Code(Code),
     /// Was let in before.
     Pass(Pass),
+    /// Asks about offline work after removal. Never makes an offer.
+    Receipts(Pass, Inquiry),
 }
 
 impl Way {
     fn room(&self, place: Option<&str>) -> Room {
         match self {
             Self::Code(code) => code.room.clone(),
-            Self::Pass(pass) => pass.room_at(place),
+            Self::Pass(pass) | Self::Receipts(pass, _) => pass.room_at(place),
         }
     }
 
     const fn password(&self) -> &[u8] {
         match self {
             Self::Code(code) => code.ending.as_bytes(),
-            Self::Pass(pass) => pass.secret.as_bytes(),
+            Self::Pass(pass) | Self::Receipts(pass, _) => pass.secret.as_bytes(),
         }
     }
 }
@@ -69,6 +72,10 @@ pub enum Refusal {
 pub enum GuestStep {
     /// Sends a message to the service.
     Service(ToService),
+    /// Sends the sealed confirmation. Count this one against [`MOST_HOSTS`].
+    Confirm(ToService),
+    /// The host proved itself. Drop all other attempts and send the sealed identity.
+    Identify(ToService),
     /// Starts a connection and calls [`Guest::offered`] with its description.
     MakeOffer,
     /// Hands the host's description to the connection, and calls [`Guest::connected`] once it is
@@ -83,6 +90,8 @@ pub enum GuestStep {
     Admitted { pass: Pass, project: Name },
     /// The host knows the guest, who goes on receiving the project.
     Welcome { host: Name },
+    /// Final answer to a receipt inquiry, with no direct connection.
+    Receipts(Vec<Receipt>),
     /// It is over. The caller closes the connections.
     Refused(Refusal),
 }
@@ -91,15 +100,15 @@ enum Stage {
     Start,
     Joining,
     Proving(LinkId, GuestProof),
-    Offering(LinkId, proof::ToHost),
-    Answering(LinkId, proof::FromHost, Description),
-    Connecting(Certificates),
-    /// Connected with a code, waits for the hash of the host's nonce.
-    Listening(Certificates),
-    /// Waits for the host's nonce, bound by its hash.
-    Checking(RequestCheck, Certificates, Name),
+    Confirming,
+    Checking(RequestCheck, Name),
     Asking,
     Returning,
+    CheckingReceipts(usize),
+    Offering,
+    Answering(Description),
+    Connecting,
+    Connected,
     In,
     Over,
 }
@@ -110,6 +119,7 @@ pub struct Guest {
     room: Room,
     me: Person,
     stage: Stage,
+    link: Option<(LinkId, Channel)>,
 }
 
 impl Guest {
@@ -132,10 +142,12 @@ impl Guest {
             room,
             me,
             stage,
+            link: None,
         }
     }
 
     fn refuse(&mut self, why: Refusal) -> Vec<GuestStep> {
+        self.link = None;
         self.stage = Stage::Over;
         vec![GuestStep::Refused(why)]
     }
@@ -143,11 +155,7 @@ impl Guest {
     /// What it means that the connection ends now.
     const fn broken(&self) -> Refusal {
         match self.stage {
-            Stage::Start
-            | Stage::Joining
-            | Stage::Proving(..)
-            | Stage::Offering(..)
-            | Stage::In => Refusal::Lost,
+            Stage::Start | Stage::Joining | Stage::Proving(..) | Stage::In => Refusal::Lost,
             _ => Refusal::Broken,
         }
     }
@@ -196,101 +204,146 @@ impl Guest {
                 self.refuse(Refusal::Busy)
             }
             FromService::Pass { link, data } => self.passed(link, &data),
-            FromService::Gone { link } => match self.stage {
-                Stage::Proving(on, _) | Stage::Offering(on, _) | Stage::Answering(on, ..)
-                    if on == link =>
-                {
-                    self.refuse(self.broken())
-                }
-                _ => Vec::new(),
-            },
+            FromService::Gone { link } if self.on(link) => self.refuse(self.broken()),
             _ => Vec::new(),
         }
+    }
+
+    fn on(&self, link: LinkId) -> bool {
+        matches!(self.stage, Stage::Proving(on, _) if on == link)
+            || self.link.as_ref().is_some_and(|(on, _)| *on == link)
     }
 
     /// The connection to the service ended.
     pub fn service_lost(&mut self) -> Vec<GuestStep> {
-        match self.stage {
-            Stage::Start
-            | Stage::Joining
-            | Stage::Proving(..)
-            | Stage::Offering(..)
-            | Stage::Answering(..) => self.refuse(self.broken()),
-            _ => Vec::new(),
+        if self.link.is_some()
+            || matches!(
+                self.stage,
+                Stage::Start | Stage::Joining | Stage::Proving(..)
+            )
+        {
+            return self.refuse(self.broken());
         }
+        Vec::new()
     }
 
     fn passed(&mut self, from: LinkId, data: &Sealed) -> Vec<GuestStep> {
-        let bytes = control::unwrap(data);
-        match std::mem::replace(&mut self.stage, Stage::Over) {
-            Stage::Proving(link, proof) if link == from => {
-                match bytes
-                    .ok_or(Unproven::Wrong)
-                    .and_then(|bytes| proof.finish(&bytes))
-                {
-                    Ok(seal) => {
-                        self.stage = Stage::Offering(link, seal);
-                        vec![GuestStep::MakeOffer]
-                    }
-                    Err(why) => self.unproven(why),
-                }
-            }
-            Stage::Answering(link, seal, offer) if link == from => {
-                let reply = bytes
-                    .ok_or(Unproven::Wrong)
-                    .and_then(|bytes| seal.open(&bytes));
-                match reply.map(|reply| control::parse(&reply, MAX_SEALED)) {
-                    Ok(Some(Reply::Answer(answer))) => {
-                        match Certificates::of(&offer.0, &answer.0) {
-                            Ok(certificates) => {
-                                self.stage = Stage::Connecting(certificates);
-                                vec![GuestStep::Connect(answer)]
-                            }
-                            Err(why) => self.unproven(why),
-                        }
-                    }
-                    Ok(Some(Reply::Ended)) => self.refuse(Refusal::Ended),
-                    Ok(Some(Reply::Busy)) => self.refuse(Refusal::Busy),
-                    // It was sealed with the right key, so it is a later version.
-                    Ok(None) => self.refuse(Refusal::Update),
-                    Err(why) => self.unproven(why),
-                }
-            }
-            stage => {
-                self.stage = stage;
-                Vec::new()
-            }
+        if !self.on(from) {
+            return Vec::new();
         }
+        let bytes = control::unwrap(data).unwrap_or_default();
+        let stage = std::mem::replace(&mut self.stage, Stage::Over);
+        if let Stage::Proving(link, proof) = stage {
+            let seal = match proof.finish(&bytes) {
+                Ok(seal) => seal,
+                Err(why) => return self.unproven(why),
+            };
+            let (channel, sealed) = seal.seal(&[]);
+            self.link = Some((link, channel));
+            self.stage = Stage::Confirming;
+            let data = control::wrap(&sealed).expect("an empty confirmation fits");
+            return vec![GuestStep::Confirm(ToService::Pass { link, data })];
+        }
+        let (link, channel) = self.link.as_mut().expect("on this link");
+        let Ok(clear) = channel.open(&bytes) else {
+            return self.refuse(if matches!(stage, Stage::Confirming) {
+                Refusal::Wrong
+            } else {
+                Refusal::Broken
+            });
+        };
+        let limit = if matches!(stage, Stage::Answering(_)) {
+            MAX_SEALED
+        } else {
+            MAX_CONTROL
+        };
+        let Some(reply) = control::parse(&clear, limit) else {
+            return self.refuse(Refusal::Broken);
+        };
+        let request = match (stage, reply) {
+            (Stage::Confirming, Reply::Commit { hash, host })
+                if matches!(self.way, Way::Code(_)) =>
+            {
+                let (check, nonce) = RequestCheck::answer(*hash.as_bytes());
+                self.stage = Stage::Checking(check, host);
+                Request::Ask {
+                    nonce: nonce.into(),
+                    person: self.me.clone(),
+                }
+            }
+            (Stage::Confirming, Reply::Identify) if matches!(self.way, Way::Pass(_)) => {
+                self.stage = Stage::Returning;
+                Request::Back {
+                    person: self.me.clone(),
+                }
+            }
+            (Stage::Confirming, Reply::Identify) => {
+                let Way::Receipts(_, keys) = &self.way else {
+                    return self.refuse(Refusal::Broken);
+                };
+                if keys.0.is_empty() || keys.0.len() > MAX_RECEIPTS {
+                    return self.refuse(Refusal::Broken);
+                }
+                self.stage = Stage::CheckingReceipts(keys.0.len());
+                Request::Receipts {
+                    person: self.me.clone(),
+                    keys: keys.clone(),
+                }
+            }
+            (Stage::CheckingReceipts(count), Reply::Receipts(receipts))
+                if count == receipts.len() =>
+            {
+                self.link = None;
+                return vec![GuestStep::Receipts(receipts)];
+            }
+            (Stage::Checking(check, host), Reply::Reveal { nonce }) => {
+                let Ok(code) = check.check(nonce.as_bytes(), channel) else {
+                    return self.refuse(Refusal::Broken);
+                };
+                self.stage = Stage::Asking;
+                return vec![GuestStep::ShowRequest { code, host }];
+            }
+            (Stage::Asking | Stage::Returning, Reply::Approved) => {
+                self.stage = Stage::Offering;
+                return vec![GuestStep::MakeOffer];
+            }
+            (Stage::Answering(offer), Reply::Answer(answer)) => {
+                if Certificates::of(&offer.0, &answer.0).is_err() {
+                    return self.refuse(Refusal::Broken);
+                }
+                self.link = None;
+                self.stage = Stage::Connecting;
+                return vec![GuestStep::Connect(answer)];
+            }
+            (_, Reply::Ended) => return self.refuse(Refusal::Ended),
+            (_, Reply::Busy) => return self.refuse(Refusal::Busy),
+            (_, Reply::Declined) => return self.refuse(Refusal::Declined),
+            (_, Reply::Removed) => return self.refuse(Refusal::Removed),
+            _ => return self.refuse(Refusal::Broken),
+        };
+        let sealed = channel.seal(&control::to_json(&request));
+        let data = control::wrap(&sealed).expect("a bounded name and nonce fit");
+        vec![GuestStep::Identify(ToService::Pass { link: *link, data })]
     }
 
     /// Takes the description of this side of the connection, after [`GuestStep::MakeOffer`].
     pub fn offered(&mut self, offer: Description) -> Vec<GuestStep> {
-        match std::mem::replace(&mut self.stage, Stage::Over) {
-            Stage::Offering(link, seal) => {
-                let (answer, sealed) = seal.seal(offer.0.as_bytes());
-                self.stage = Stage::Answering(link, answer, offer);
-                let step = Self::pass(link, &sealed);
-                step.map_or_else(|| self.refuse(Refusal::Lost), |step| vec![step])
-            }
-            stage => {
-                self.stage = stage;
-                Vec::new()
-            }
-        }
+        let (Stage::Offering, Some((link, channel))) = (&self.stage, &mut self.link) else {
+            return Vec::new();
+        };
+        let sealed = channel.seal(offer.0.as_bytes());
+        self.stage = Stage::Answering(offer);
+        let step = Self::pass(*link, &sealed);
+        step.map_or_else(|| self.refuse(Refusal::Broken), |step| vec![step])
     }
 
     /// The connection is open.
     pub fn connected(&mut self) -> Vec<GuestStep> {
-        let Stage::Connecting(certificates) = self.stage else {
-            return Vec::new();
-        };
-        if matches!(self.way, Way::Code(_)) {
-            self.stage = Stage::Listening(certificates);
+        if !matches!(self.stage, Stage::Connecting) {
             return Vec::new();
         }
-        self.stage = Stage::Returning;
-        let person = self.me.clone();
-        vec![GuestStep::Control(control::say(&ToHost::Back { person }))]
+        self.stage = Stage::Connected;
+        vec![GuestStep::Control(control::say(&ToHost::Connected))]
     }
 
     /// The connection to the host ended, or never opened.
@@ -303,35 +356,25 @@ impl Guest {
 
     /// Takes a message of the control channel. One that does not belong there ends it.
     pub fn control(&mut self, message: &[u8]) -> Vec<GuestStep> {
+        if self.link.is_some() {
+            return self.refuse(Refusal::Broken);
+        }
         let message = control::parse(message, MAX_CONTROL);
         let broken = self.broken();
         match (std::mem::replace(&mut self.stage, Stage::Over), message) {
             (Stage::Over, _) => Vec::new(),
-            (Stage::Listening(certificates), Some(ToGuest::Commit { hash, host })) => {
-                let (check, nonce) = RequestCheck::answer(*hash.as_bytes());
-                self.stage = Stage::Checking(check, certificates, host);
-                let (nonce, person) = (nonce.into(), self.me.clone());
-                let message = ToHost::Ask { nonce, person };
-                vec![GuestStep::Control(control::say(&message))]
-            }
-            (Stage::Checking(check, certificates, host), Some(ToGuest::Reveal { nonce })) => {
-                match check.check(nonce.as_bytes(), &certificates) {
-                    Ok(code) => {
-                        self.stage = Stage::Asking;
-                        vec![GuestStep::ShowRequest { code, host }]
-                    }
-                    Err(_) => self.refuse(broken),
-                }
-            }
-            (Stage::Asking, Some(ToGuest::Admitted { pass, project })) => {
+            (Stage::Connected, Some(ToGuest::Admitted { pass, project }))
+                if matches!(self.way, Way::Code(_)) =>
+            {
                 self.stage = Stage::In;
                 vec![GuestStep::Admitted { pass, project }]
             }
-            (Stage::Returning, Some(ToGuest::Welcome { host })) => {
+            (Stage::Connected, Some(ToGuest::Welcome { host }))
+                if matches!(self.way, Way::Pass(_)) =>
+            {
                 self.stage = Stage::In;
                 vec![GuestStep::Welcome { host }]
             }
-            (_, Some(ToGuest::Declined)) => self.refuse(Refusal::Declined),
             (_, Some(ToGuest::Removed)) => self.refuse(Refusal::Removed),
             (_, Some(ToGuest::Ended)) => self.refuse(Refusal::Ended),
             (_, Some(ToGuest::Elsewhere)) => self.refuse(Refusal::Elsewhere),

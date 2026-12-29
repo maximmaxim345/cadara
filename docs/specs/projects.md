@@ -296,11 +296,9 @@ document explorer.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
   creates it. A new folder's name gets a numeric suffix when a document or
   folder beside it has it, as in `Parts (2)`.
-- Empty project: centered empty state "This project has no documents yet.
-  Start with a part." with `New part`, `New assembly` and `New drawing`
-  pills. It stays
-  while the title or the panel of the project is edited, only the row of a
-  new folder takes its place.
+- An empty project shows "Create your first document." above `New part`,
+  `New assembly` and `New drawing`. This stays in place while editing the
+  project title or panel. A new folder row takes its place.
 
 ### Undo on the page
 
@@ -363,9 +361,8 @@ project under its new name after a tap finishes renaming its heading.
 Tapping the button that opens the drawer also finishes the name first.
 The drawer then shows the renamed project or collection. Creating a
 project opens its page instead of the drawer.
-The line under the field says
-"Enter creates it, Esc cancels.", at touch density "Tap outside to create
-it."
+The hint below the field says "Enter to create. Esc to cancel." After a
+touch it says "Tap outside the field to create it."
 
 ## Listing without opening projects
 
@@ -400,13 +397,12 @@ is for, written on its page and shown on its card.
 - The side panel of the page shows all of it under the name, and below it
   `✎ Edit description`, or `✎ Add description` while there is none. A click
   or tap on the button or on a project's description turns the text into a
-  field over several lines, the cursor at its end, with "Enter saves it, Esc
-  cancels." under it.
+  field over several lines, the cursor at its end, with "Enter to save.
+  Esc to cancel." under it.
 - Enter or a press or tap outside the field saves, Esc keeps the text from
   before. On a window narrow enough for the drawer, Esc leaves the field
   first and closes the drawer next. After a touch `Cancel` stands beside
-  "Done saves it." in place of Esc, as the key of the keyboard on screen is
-  labeled.
+  "Tap Done to save." Done is a key on the on-screen keyboard.
 - A press outside saves on its release, so what it hit, such as `Export
   project…`, keeps its place under the pointer and acts too, with the text
   saved before.
@@ -446,8 +442,8 @@ A project has tags, words it is found by across collections, such as
   cross that takes it off, and below them `+ Add tag`. It opens a field.
   Enter adds the tag and leaves the field open for the next one, Enter or a
   press outside while it is empty closes it, and so does Esc, dropping what
-  is typed ("Enter adds the tag, Esc closes."). After a touch `Cancel`
-  stands beside "Done adds the tag." in place of Esc. A press outside adds
+  is typed ("Enter to add. Esc to close."). After a touch `Cancel`
+  stands beside "Tap Done to add the tag." A press outside adds
   what is typed on its release, so a
   press on the cross of a tag takes off that tag. Closing the window,
   Ctrl/Cmd+F and a page that hides keep what is typed as they do for a

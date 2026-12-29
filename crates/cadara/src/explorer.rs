@@ -1,8 +1,8 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{
-    card_control, Described, Draft, HomeMessage, HomeView, MenuTarget, Rename, ACTIONS, DRAFT_ID,
-    LIST,
+    card_control, words, Described, Draft, HomeMessage, HomeView, MenuTarget, Rename, ACTIONS,
+    DRAFT_ID, LIST,
 };
 use crate::page_undo::place;
 use crate::step_import::Place;
@@ -918,7 +918,12 @@ impl App {
                             .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
                             .on_long_press(Message::Home(HomeMessage::LongPress(menu.clone()))),
                     );
-                    card_control(heading, "Project name".into(), rename, Some(menu))
+                    card_control(
+                        heading,
+                        words::projects_project_name().into(),
+                        rename,
+                        Some(menu),
+                    )
                 })
             }
         }
@@ -948,31 +953,24 @@ impl App {
             shown.on_click(Message::Home(HomeMessage::StartDescription(of.clone())))
         });
         icara::panel(
-            "Project",
+            words::projects_project(),
             column![icara::heading(workspace_kit::ui::library::project_name(
                 path
             ))]
             .push(shown)
             .push(self.description_editor(of, described, reads_only))
             .push(self.tag_editor(path, tags, reads_only))
-            .push(
-                text(match count {
-                    0 => "No documents yet".to_string(),
-                    1 => "1 document".to_string(),
-                    n => format!("{n} documents"),
-                })
-                .size(icara::theme::TEXT_BODY),
-            )
+            .push(text(words::projects_documents(count)).size(icara::theme::TEXT_BODY))
             .push(icara::pill_button(
-                "Export project\u{2026}",
+                words::projects_export(),
                 Some(Message::ExportProject(path.to_path_buf())),
             ))
             .push(icara::pill_button(
-                "Save a copy",
+                words::projects_save_copy(),
                 Some(Message::SaveACopy(path.to_path_buf())),
             ))
             .push(writing_pill(
-                "Import STEP or STL\u{2026}",
+                words::projects_import_model(),
                 explorer(ExplorerMessage::ImportStep(root.clone())),
                 reads_only,
             ))
@@ -992,7 +990,7 @@ impl App {
         let Some((project, view)) = self.project_of(path) else {
             return (
                 iced::widget::space().into(),
-                text("This project could not be opened.").into(),
+                text(words::projects_unavailable()).into(),
             );
         };
         let reads_only = &self.reads_only(path);
@@ -1012,7 +1010,8 @@ impl App {
         } else {
             side
         };
-        let filter = crate::home::filter_field("Filter documents", &self.home.filter);
+        let filter =
+            crate::home::filter_field(words::projects_filter_documents(), &self.home.filter);
         let (side, filter): (iced::Element<'_, Message>, _) = if small {
             (column![side, filter].spacing(10).into(), None)
         } else {
@@ -1039,7 +1038,7 @@ impl App {
         let listing: iced::Element<'_, Message> =
             if count == 0 && view.folders().is_empty() && !names_folder {
                 iced::widget::container(icara::empty_state_with(
-                    "This project has no documents yet. Start with a part.",
+                    words::projects_empty(),
                     crate::workspaces::kinds().iter().map(|kind| {
                         writing_pill(
                             format!("New {}", kind.label().to_lowercase()),
@@ -1101,7 +1100,7 @@ impl App {
         let buttons = row![
             new_document_button(root, reads_only),
             writing_pill(
-                "+ New folder",
+                words::projects_new_folder(),
                 explorer(ExplorerMessage::StartNewFolder(root.clone())),
                 reads_only
             ),
@@ -1286,9 +1285,13 @@ impl Tree<'_> {
                 )
                 .join(" / ");
                 let host = d.name().into_owned();
-                self.inline_parts(d.id)
-                    .into_iter()
-                    .map(move |p| (format!("{} in {host}", p.name), p, location.clone()))
+                self.inline_parts(d.id).into_iter().map(move |p| {
+                    (
+                        words::projects_in_assembly(&p.name, &host),
+                        p,
+                        location.clone(),
+                    )
+                })
             })
             .filter(|(label, _, _)| label.to_lowercase().contains(filter))
             .collect();
@@ -1322,7 +1325,7 @@ impl Tree<'_> {
         let (on, open) = match parts.as_slice() {
             [] => (name.to_string(), primary),
             _ if own > 0 => (format!("{name} and its parts"), primary),
-            [part] => (format!("{} in {name}", part.name), part.data),
+            [part] => (words::projects_in_assembly(&part.name, name), part.data),
             [first, ..] => (format!("the parts of {name}"), first.data),
         };
         let open = explorer(ExplorerMessage::OpenComments(open));
@@ -1743,7 +1746,7 @@ fn new_document_button(
             ))
         }
     };
-    let name = "+ New document";
+    let name = words::projects_new_document();
     if reads_only.is_some() {
         return writing_pill(name, open(iced::Point::ORIGIN), reads_only);
     }

@@ -155,10 +155,12 @@ struct TypedField {
 }
 
 impl TypedField {
-    /// How far down the list shows the field with half its height to spare, `None` where it is.
+    /// Show the field with up to half its height to spare. Return `None` if it already fits.
     fn offset(&self, covered_bottom: f32) -> Option<f32> {
         let ((list, scrolled), field) = self.list.zip(self.field)?;
-        let spare = field.height / 2.0;
+        // On a short sheet the margin must not push the caret out of view.
+        let room = (list.height - covered_bottom - field.height).max(0.0);
+        let spare = field.height.min(room) / 2.0;
         let top = field.y - spare - list.y;
         let bottom = field.y + field.height + spare - (list.y + list.height - covered_bottom);
         if top < scrolled.y {

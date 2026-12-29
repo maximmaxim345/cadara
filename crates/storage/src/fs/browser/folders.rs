@@ -145,6 +145,61 @@ impl Stores {
         Ok(None)
     }
 
+    /// Find a host by the project, even when another tab moved it and
+    /// something else already has its old name. Never restore a missing log.
+    async fn host_at(
+        &self,
+        path: &Path,
+        project: Uuid,
+        base: Option<Revision>,
+    ) -> Result<Option<(PathBuf, Option<Vec<u8>>)>, JsValue> {
+        let folder = project_of(path);
+        let stored = self.file(path).await?;
+        // A matching host revision already identifies the project. Avoid
+        // loading a potentially large project log on each room retry.
+        if base.is_some() && stored.as_deref().map(Revision::of) == base
+            || self.has(&log_path(&folder), Some(project)).await?
+        {
+            return Ok(Some((path.to_path_buf(), stored)));
+        }
+        let Some(moved) = self.now_at(Some(project), &folder).await? else {
+            return Ok(None);
+        };
+        let host = crate::layout::host_state_path(&moved);
+        let stored = self.file(&host).await?;
+        Ok(Some((host, stored)))
+    }
+
+    /// Only the transaction removing the actual host may retire it. The
+    /// requesting tab can have a stale folder, or know nothing of the host.
+    async fn retire_deleted_host(
+        &self,
+        record: &JsValue,
+        project: Option<Uuid>,
+    ) -> Result<Option<(PathBuf, Uuid)>, JsValue> {
+        let Some(Node::File { bytes, .. }) = decode(record) else {
+            return Ok(None);
+        };
+        super::cancel_host_write(Revision::of(&bytes));
+        let Ok(host) = serde_json::from_slice::<HostRecord>(&bytes) else {
+            return Ok(None);
+        };
+        if project != Some(host.project) || !host.session.running {
+            return Ok(None);
+        }
+        let marker = host.marker();
+        if self.file(&marker).await?.as_deref() != host.generation() {
+            return Ok(None);
+        }
+        let next = Uuid::new_v4();
+        let node = Node::File {
+            bytes: next.as_bytes().to_vec(),
+            modified: crate::layout::now_secs(),
+        };
+        self.files.put_with_key(&encode(&node)?, &key(&marker))?;
+        Ok(Some((marker, next)))
+    }
+
     /// Where the project or collection this tab knows at `path` with `logs` is, `None` when
     /// another tab deleted it.
     async fn place_of(&self, path: &Path, logs: &Logs) -> Result<Option<PathBuf>, JsValue> {
@@ -188,10 +243,10 @@ impl Stores {
         Ok(())
     }
 
-    /// Refuses the next write of a tab that has the log `record` holds open at `log`.
-    fn refuse(&self, log: &Path, record: &JsValue) -> Result<(), JsValue> {
+    /// Refuses the next guarded write at the old name, also from older builds.
+    fn refuse(&self, path: &Path, record: &JsValue) -> Result<(), JsValue> {
         if let Some(Node::File { bytes, .. }) = decode(record) {
-            let marker = marker(log, Revision::of(&bytes));
+            let marker = marker(path, Revision::of(&bytes));
             self.blobs.put_with_key(&JsValue::TRUE, &marker)?;
         }
         Ok(())
@@ -259,6 +314,149 @@ fn in_transaction<T: 'static, F: Future<Output = Result<T, JsValue>> + 'static>(
                 .ok_or_else(|| "The write was aborted.".to_string()),
         };
         then(state, done);
+    });
+}
+
+/// A host record and the end marker it belongs to must agree before the host may
+/// open its rooms. A tab may have learned of just one of them since it loaded.
+#[derive(serde::Deserialize)]
+struct HostRecord {
+    project: Uuid,
+    generation: Option<Uuid>,
+    session: Running,
+}
+
+#[derive(serde::Deserialize)]
+struct Running {
+    running: bool,
+}
+
+impl HostRecord {
+    fn marker(&self) -> PathBuf {
+        crate::layout::hosting_path(&crate::layout::projects_root(), self.project)
+            .with_extension(crate::layout::END_MARKER)
+    }
+
+    fn generation(&self) -> Option<&[u8]> {
+        self.generation.as_ref().map(|id| id.as_bytes().as_slice())
+    }
+}
+
+/// Check the same project and revision as a guarded host write. In particular
+/// a stale tab may know the old folder name long after the move committed.
+pub(super) fn end_host(state: &mut State, path: PathBuf, owner: (PathBuf, Revision), retry: bool) {
+    let tab = state.tab;
+    let marker = path.clone();
+    let work = move |stores: Stores| async move {
+        let project = marker
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.split_once('.'))
+            .and_then(|(id, _)| Uuid::parse_str(id).ok())
+            .ok_or("Invalid host marker.")?;
+        let stored = stores
+            .host_at(&owner.0, project, Some(owner.1))
+            .await?
+            .and_then(|(_, bytes)| bytes);
+        let found = stores.file(&marker).await?;
+        super::in_tab(tab, |state| {
+            let Some(rewriting) = state.rewrites.get_mut(&marker) else {
+                return Ok(());
+            };
+            if rewriting.host.as_ref() != Some(&owner) {
+                return Ok(());
+            }
+            if stored.as_deref().map(Revision::of) != Some(owner.1) {
+                rewriting.put.clone_from(&found);
+                return super::mirror(state, &marker, found.as_deref())
+                    .map_err(|e| JsValue::from_str(&e.to_string()));
+            }
+            super::settle_from(state, &stores.files, &marker, found.as_deref())
+        })
+    };
+    super::rewrite_in_flight(state, &path, 1);
+    in_transaction(state, work, move |state, done| {
+        super::rewrite_in_flight(state, &path, -1);
+        match done {
+            Err(error) => super::failed(state, vec![path], &error, retry),
+            Ok(()) if retry => retry_succeeded(state),
+            Ok(()) => {}
+        }
+    });
+}
+
+/// Unlike a log, a missing host file must never restore or remove its project.
+pub(super) fn write_host(state: &mut State, path: &Path, write: GuardedWrite) {
+    let id = state.guard(path).id;
+    let path = path.to_path_buf();
+    let node = state.fs.node(&path).cloned();
+    let writing = write.clone();
+    let work = move |stores: Stores| async move {
+        let Some(Node::File { ref bytes, .. }) = node else {
+            return Ok(Some((None, None)));
+        };
+        let record: HostRecord = serde_json::from_slice(bytes)
+            .map_err(|_| JsValue::from_str("The host record is damaged."))?;
+        let Some((path, stored)) = stores.host_at(&path, record.project, writing.base).await?
+        else {
+            return Ok(Some((None, None)));
+        };
+        let end = record.marker();
+        let last = stores.file(&end).await?;
+        let generation = record.generation();
+        // A running file must belong to the current generation. A stale
+        // cleanup must never turn a file of that generation into an inert one.
+        if stored.as_deref().map(Revision::of) != writing.base
+            || (last.as_deref() == generation) != record.session.running
+            || !stores.holds(&project_of(&path)).await?
+        {
+            return Ok(Some((stored, Some((end, last)))));
+        }
+        put_guarded(&stores.files, &path, node.as_ref(), &writing)?;
+        // Tabs of earlier builds still check the replacement marker.
+        if let Some(base) = writing.base {
+            stores
+                .blobs
+                .put_with_key(&JsValue::TRUE, &marker(&path, base))?;
+            super::cancel_host_write(base);
+        }
+        // Never block a project save or End on the temporary notice. Without
+        // it, the waiting host must check again before releasing network work.
+        if record.session.running {
+            if let Ok(storage) = local_storage() {
+                let _ = storage.set_item(&super::pending_host(Revision::of(bytes)), "");
+            }
+        }
+        Ok(None)
+    };
+    in_transaction(state, work, move |state, done| {
+        let Some(path) = state.guarded_at(id) else {
+            return;
+        };
+        match done {
+            Err(error) => guarded_failed(state, &path, write, &error),
+            Ok(None) => landed(state, &path),
+            Ok(Some((stored, marker))) => {
+                if let Some((end, last)) = marker {
+                    if let Some(dir) = end.parent() {
+                        let _ = state.fs.create_dir_all(dir);
+                    }
+                    let _ = super::mirror(state, &end, last.as_deref());
+                }
+                if let Some(stored) = stored {
+                    found_other(state, &path, stored, Some(&write));
+                } else {
+                    let guard = state.guard(&path);
+                    guard.in_flight = false;
+                    guard.next = None;
+                    let _ = state.fs.remove_file(&path);
+                    state.changed.push(Changed {
+                        path,
+                        stored: Vec::new(),
+                    });
+                }
+            }
+        }
     });
 }
 
@@ -471,6 +669,15 @@ fn rename_waiting(state: &mut State, from: &Path, to: &Path) {
     moves(&mut state.held);
     moves(&mut state.retry);
     state.rewrites.retain(|path, _| !path.starts_with(from));
+    // An end marker lives outside the folder. Its owner check follows
+    // the file when the transaction has not been issued yet.
+    for rewrite in state.rewrites.values_mut() {
+        if let Some((host, _)) = &mut rewrite.host {
+            if rewrite.in_flight == 0 {
+                *host = followed_path(host, from, to);
+            }
+        }
+    }
     let (moving, stay): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut state.guarded)
         .into_iter()
         .partition(|(path, _)| path.starts_with(from));
@@ -629,6 +836,9 @@ pub(super) fn holds(state: &State, path: &Path) -> bool {
 
 /// Whether a write of `path` waits, since a folder write before it is not over.
 pub(super) fn must_wait(state: &State, path: &Path) -> bool {
+    // An end marker checks the host at the project's destination.
+    let owner = state.rewrites.get(path).and_then(|r| r.host.as_ref());
+    let path = owner.map_or(path, |(host, _)| host.as_path());
     state.folder_writes.iter().any(|pending| {
         let issued = pending.status == Status::InFlight;
         match &pending.write {
@@ -1041,7 +1251,11 @@ async fn move_stored(stores: Stores, write: Move) -> Result<Arrived, JsValue> {
     }
     if source.is_none() {
         for (path, node) in &held {
-            if !elsewhere.iter().any(|project| path.starts_with(project)) {
+            // The edits can restore a deleted project, never a host
+            // revision that no longer exists in storage.
+            if !path.ends_with(crate::layout::HOST_STATE)
+                && !elsewhere.iter().any(|project| path.starts_with(project))
+            {
                 inside.push((path.clone(), encode(node)?));
             }
         }
@@ -1052,16 +1266,20 @@ async fn move_stored(stores: Stores, write: Move) -> Result<Arrived, JsValue> {
             stores.files.delete(&key(path))?;
         }
         stores.files.put_with_key(record, &key(&target))?;
-        if let (true, Some(Node::File { bytes, .. })) = (is_log(path), decode(record)) {
+        // Earlier builds rely on the replacement marker at the old name.
+        let guarded = is_log(path) || path.ends_with(crate::layout::HOST_STATE);
+        if let (true, Some(Node::File { bytes, .. })) = (guarded, decode(record)) {
             if source.is_some() {
                 stores.refuse(path, record)?;
             }
             // It may have been there before with the same content.
             let marker = marker(&target, Revision::of(&bytes));
             stores.blobs.delete(&marker)?;
-            for old in [&from, &base, &to] {
-                let old = project_of(&along(path, &base, old));
-                stores.leads(project_id(&bytes), &old, &project_of(&target))?;
+            if is_log(path) {
+                for old in [&from, &base, &to] {
+                    let old = project_of(&along(path, &base, old));
+                    stores.leads(project_id(&bytes), &old, &project_of(&target))?;
+                }
             }
         }
         *path = target;
@@ -1163,7 +1381,9 @@ struct Left {
     another: Records,
     /// The place another tab had moved the folder to, and what is in it.
     moved: Option<(PathBuf, Records)>,
-    /// The deleted logs without a marker.
+    /// The generations retired by the deletion, to update the mirror.
+    ended: Vec<(PathBuf, Uuid)>,
+    /// The deleted guarded files without a marker.
     unmarked: Vec<(PathBuf, Revision)>,
 }
 
@@ -1184,6 +1404,7 @@ async fn remove_stored(stores: Stores, write: Remove) -> Result<Left, JsValue> {
         return Ok(Left {
             another: inside,
             moved,
+            ended: Vec::new(),
             unmarked: Vec::new(),
         });
     }
@@ -1199,15 +1420,27 @@ async fn remove_stored(stores: Stores, write: Remove) -> Result<Left, JsValue> {
     }
     let mut another = Records::new();
     let mut unmarked = Vec::new();
+    let mut ended = Vec::new();
     for (at, record) in inside {
         let stays = |project: &PathBuf| at.starts_with(project) || project.starts_with(&at);
         if strange.iter().any(stays) {
             another.push((at, record));
             continue;
         }
-        if is_log(&at) && !bare {
+        let host = at.ends_with(crate::layout::HOST_STATE);
+        if host {
+            let log = at.with_file_name(PROJECT_LOG);
+            let project = log.strip_prefix(&path).ok().and_then(|log| known.get(log));
+            ended.extend(
+                stores
+                    .retire_deleted_host(&record, project.copied().flatten())
+                    .await?,
+            );
+        }
+        let guarded = is_log(&at) || host;
+        if guarded && !bare {
             stores.refuse(&at, &record)?;
-        } else if let (true, Some(Node::File { bytes, .. })) = (is_log(&at), decode(&record)) {
+        } else if let (true, Some(Node::File { bytes, .. })) = (guarded, decode(&record)) {
             unmarked.push((at.clone(), Revision::of(&bytes)));
         }
         stores.files.delete(&key(&at))?;
@@ -1215,6 +1448,7 @@ async fn remove_stored(stores: Stores, write: Remove) -> Result<Left, JsValue> {
     Ok(Left {
         another,
         moved: None,
+        ended,
         unmarked,
     })
 }
@@ -1224,8 +1458,15 @@ fn removed(state: &mut State, write: &Remove, left: Left) {
     let Left {
         another,
         moved,
+        ended,
         unmarked,
     } = left;
+    for (path, next) in ended {
+        if let Some(dir) = path.parent() {
+            let _ = state.fs.create_dir_all(dir);
+        }
+        let _ = super::mirror(state, &path, Some(next.as_bytes()));
+    }
     if !unmarked.is_empty() {
         // There is room now, and another project may get the name.
         let mark = |stores: Stores| async move {

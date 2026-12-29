@@ -54,7 +54,7 @@ fn a_guest_joins_comes_back_and_hears_of_the_end() {
     table.host.change(Host::end);
     assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
     let mut guest = table.visit(&service, way, "Alex");
-    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Absent));
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn who_is_not_let_in_hears_why() {
 
     table.host.change(Host::new_code);
     let mut guest = table.visit(&service, Way::Code(code), "Sam");
-    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Absent));
 
     let (mut guest, caller) = table.ask(&service, "Kim");
     table.admit(&mut guest, caller, ALEX);
@@ -172,6 +172,38 @@ fn with_a_disk(service: &Here) -> (Table, Arc<Mutex<bool>>) {
 }
 
 #[test]
+fn a_returning_guest_needs_a_current_host_even_on_an_open_service() {
+    let service = Here::start();
+    let (mut table, refused) = with_a_disk(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let way = table.admit(&mut guest, caller, ALEX);
+    drop(guest);
+    table.host_says("the guest to leave", |event| {
+        matches!(event, HostEvent::Disconnected { .. }).then_some(())
+    });
+    // The other tab took over on a different service. The old room
+    // is still reachable and Alex still holds the original pass.
+    *refused.lock().unwrap() = true;
+    let mut guest = table.visit(&service, way, "Alex");
+    table.bell.wait("the check before Welcome", || {
+        assert!(guest.pump(now()).is_empty());
+        let events = table.host.pump(now());
+        assert!(table.host.connection(ALEX).is_none());
+        events
+            .iter()
+            .any(|e| matches!(e, HostEvent::NotStored(_)))
+            .then_some(())
+    });
+    // A temporary write failure on the current host can recover.
+    *refused.lock().unwrap() = false;
+    assert!(matches!(
+        table.guest_says(&mut guest),
+        GuestEvent::Welcome { .. }
+    ));
+    table.talk(&mut guest, ALEX);
+}
+
+#[test]
 fn nobody_gets_a_pass_the_host_can_not_store() {
     let service = Here::start();
     let (mut table, full) = with_a_disk(&service);
@@ -212,10 +244,14 @@ fn with_slow_writes(service: &Here) -> (Table, Writes) {
     let host = Host::new(name("Robin"), now());
     table.host = Hosting::new(host, table.network.clone(), None, store);
     table.host.listen(NET, service.address());
+    assert!(table.host.pump(now()).is_empty());
+    end(&writes, Some(Ok(())));
     table.host_says("the service", |event| {
         matches!(event, HostEvent::Service { .. }).then_some(())
     });
+    // The service greeted the host. Finish the check for opening rooms.
     end(&writes, Some(Ok(())));
+    table.said.extend(table.host.pump(now()));
     (table, writes)
 }
 
@@ -254,12 +290,48 @@ fn nobody_gets_a_pass_before_a_slow_write_is_done() {
         table.said.extend(table.host.pump(now()));
         (!writes.lock().unwrap().is_empty()).then_some(())
     };
-    table.bell.wait("the last write", again);
+    table.bell.wait("the admission write", again);
     end(&writes, Some(Ok(())));
+    for check in [
+        "ownership before gathering addresses",
+        "ownership before sending the answer",
+        "ownership before the welcome",
+    ] {
+        table.bell.wait(check, || {
+            assert_eq!(guest.pump(now()), []);
+            table.said.extend(table.host.pump(now()));
+            (!writes.lock().unwrap().is_empty()).then_some(())
+        });
+        end(&writes, Some(Ok(())));
+    }
     let event = table.guest_says(&mut guest);
     assert!(matches!(event, GuestEvent::Admitted { .. }), "{event:?}");
     let told = |event: &&HostEvent| matches!(event, HostEvent::NotStored(_));
     assert_eq!(table.said.iter().filter(told).count(), 1);
+}
+
+#[test]
+fn a_takeover_cancels_an_admission_even_when_its_write_succeeded() {
+    let service = Here::start();
+    let (mut table, writes) = with_slow_writes(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+    table.host.pump(now());
+    end(&writes, Some(Ok(())));
+    // Replaced arrives before the host picks up the completed write.
+    let room = table.code().room;
+    table
+        .host
+        .change(|host| host.service(NET, signaling::FromService::Replaced { room }));
+    assert!(matches!(
+        table.host.pump(now()).as_slice(),
+        [HostEvent::Elsewhere]
+    ));
+    assert!(table.host.connection(ALEX).is_none());
+    assert!(!matches!(
+        table.guest_says(&mut guest),
+        GuestEvent::Admitted { .. }
+    ));
 }
 
 #[test]
@@ -451,4 +523,180 @@ fn a_host_that_quits_still_says_that_the_session_ended() {
     // The app of the host is gone, so this arrived before.
     let last = their_bell.wait("the end", || guest.pump(now()).pop());
     assert_eq!(last, refused(Refusal::Ended));
+}
+
+#[test]
+fn replacing_a_code_closes_the_old_room_even_when_the_new_one_cannot_be_saved() {
+    let service = Here::start();
+    let (mut table, full) = with_a_disk(&service);
+    let code = table.code();
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let pass = table.admit(&mut guest, caller, ALEX);
+    *full.lock().unwrap() = true;
+    table.host.change(Host::new_code);
+    let mut stale = table.visit(&service, Way::Code(code), "Sam");
+    assert_eq!(table.guest_says(&mut stale), refused(Refusal::Absent));
+    table.talk(&mut guest, ALEX);
+    *full.lock().unwrap() = false;
+    drop(guest);
+    let mut back = table.visit(&service, pass, "Alex");
+    assert!(matches!(
+        table.guest_says(&mut back),
+        GuestEvent::Welcome { .. }
+    ));
+}
+
+fn probe() -> (std::net::UdpSocket, Relay) {
+    let socket = std::net::UdpSocket::bind(common::HERE).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let address = format!("turn:{}", socket.local_addr().unwrap());
+    (socket, Relay::new(&address, "alex", "unused").unwrap())
+}
+
+#[test]
+fn neither_device_gathers_relay_candidates_until_the_host_approves() {
+    // Listen for the first TURN packet from each side. The pair can still connect directly.
+    let (at_host, host_relay) = probe();
+    let (at_guest, guest_relay) = probe();
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    table.host.use_relay(Some(host_relay));
+    let mut guest = Visiting::new(
+        table.network.clone(),
+        Some(service.address()),
+        None,
+        Some(guest_relay),
+        Way::Code(table.code()),
+        person("Alex"),
+    );
+    let GuestEvent::Waiting { code, .. } = table.guest_says(&mut guest) else {
+        panic!("no request")
+    };
+    let caller = table
+        .said
+        .iter()
+        .find_map(|event| match event {
+            HostEvent::Asks {
+                caller,
+                code: shown,
+                ..
+            } if shown == &code => Some(*caller),
+            _ => None,
+        })
+        .unwrap();
+    for socket in [&at_guest, &at_host] {
+        assert_eq!(
+            socket.recv_from(&mut [0; 2048]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+    table.admit(&mut guest, caller, ALEX);
+    for socket in [&at_guest, &at_host] {
+        assert!(socket.recv_from(&mut [0; 2048]).is_ok());
+    }
+}
+
+#[test]
+fn the_host_checks_ownership_before_gathering_and_again_before_answering() {
+    let service = Here::start();
+    let (mut table, writes) = with_slow_writes(&service);
+    let (socket, relay) = probe();
+    table.host.use_relay(Some(relay));
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+    table.host.pump(now());
+    end(&writes, Some(Ok(())));
+    table.bell.wait("the offer", || {
+        assert!(guest.pump(now()).is_empty());
+        table.host.pump(now());
+        (!writes.lock().unwrap().is_empty()).then_some(())
+    });
+    let packet = || socket.recv_from(&mut [0; 2048]).is_ok();
+    assert!(!packet());
+    end(&writes, Some(Ok(())));
+    table.bell.wait("the answer", || {
+        assert!(guest.pump(now()).is_empty());
+        table.host.pump(now());
+        (!writes.lock().unwrap().is_empty()).then_some(())
+    });
+    assert!(packet());
+    // An answer has been gathered but not yet released. A takeover
+    // discards it even if the storage response is already on its way.
+    let room = table.code().room;
+    end(&writes, Some(Ok(())));
+    table
+        .host
+        .change(|host| host.service(NET, signaling::FromService::Replaced { room }));
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Broken));
+    assert!(table.host.connection(ALEX).is_none());
+}
+
+#[test]
+fn removal_discards_an_answer_queued_behind_the_next_write() {
+    let service = Here::start();
+    let (mut table, writes) = with_slow_writes(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+    table.host.pump(now());
+    end(&writes, Some(Ok(())));
+    // Pause just after the host accepted the offer. Inject a description before the network
+    // thread's own answer, so the test doesn't depend on how long gathering takes.
+    let fingerprint = vec!["AB"; 32].join(":");
+    let answer = joining::Description(format!("v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 {fingerprint}\r\n"));
+    let pending = table.bell.wait("the offer", || {
+        assert!(guest.pump(now()).is_empty());
+        table.host.pump(now());
+        let steps = table.host.host().answered(caller, answer.clone());
+        (!steps.is_empty()).then_some(steps)
+    });
+    // The offer awaits its ownership check, as does each new answer.
+    assert_eq!(writes.lock().unwrap().len(), 1);
+    table.host.change(|_| pending);
+    table.host.pump(now());
+    assert_eq!(writes.lock().unwrap().len(), 1);
+    table.host.change(|host| host.remove(ALEX));
+    // The offer, answer and removal each started a guarded write. No
+    // description may escape and neither delayed step can reopen the call.
+    for _ in 0..3 {
+        end(&writes, Some(Ok(())));
+        table.host.pump(now());
+        assert!(table.host.connection(ALEX).is_none());
+    }
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Removed));
+    assert!(table.host.host().answered(caller, answer).is_empty());
+}
+
+#[test]
+fn a_takeover_does_not_wait_for_an_admission_on_another_service() {
+    let internet = Here::start();
+    let nearby = Here::start();
+    let (mut table, writes) = with_slow_writes(&internet);
+    let (_sam, _) = table.ask(&internet, "Sam");
+    let local = joining::Via(1);
+    table.host.listen_nearby(local, nearby.address(), "here");
+    table.host.pump(now());
+    end(&writes, Some(Ok(())));
+    table.host_says("the local service", |event| {
+        matches!(event, HostEvent::Service { via, .. } if *via == local).then_some(())
+    });
+    end(&writes, Some(Ok(())));
+    table.host.pump(now());
+    let (mut guest, caller) = table.ask(&nearby, "Alex");
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+    table.host.pump(now());
+    assert_eq!(writes.lock().unwrap().len(), 1);
+
+    // Both rooms are open. Deliver the replacement while the write is still pending.
+    let room = table.code().room;
+    table
+        .host
+        .change(|host| host.service(NET, signaling::FromService::Replaced { room }));
+    let events = table.host.pump(now());
+    assert!(matches!(events[..], [HostEvent::Elsewhere]), "{events:?}");
+    end(&writes, Some(Ok(())));
+    let events = table
+        .host
+        .pump_with(now(), |_, _, _| panic!("stale approval"));
+    assert!(events.is_empty());
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Broken));
 }

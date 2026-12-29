@@ -830,8 +830,19 @@ the file format.
 - Connections (`crates/connection`): `Hosting` and `Visiting` hold a `Host`
   or a `Guest` of `joining` and do the steps these return: talk to signaling
   services (`Socket`), make and answer connections (`Connection`) and call
-  the caller's `Store`. No step after a `Store` runs before it succeeded, so
-  nobody gets a pass the host forgot. It may succeed later
+  the caller's `Store`. The two sides prove the code over the socket.
+  A `proof::Channel` from that exchange seals the request, the request
+  code exchange and the decision. Only after `Store` succeeds and `Host`
+  still has that caller does `Hosting` send approval. A returning guest
+  proves its pass. `HostSession` checks the participant and user against
+  the open project's current `Admission` before releasing approval.
+  Only then does `Visiting` make a WebRTC offer. The host keeps the
+  signaling link with the caller until it dispatches the answer, so a
+  write cannot delay it past cancellation, expiry or revocation. The same channel seals both descriptions,
+  including the certificate fingerprints. The guest confirms the direct
+  connection before the host sends the pass and title there and reports
+  the connection to the session. No guest gets a pass the host forgot.
+  The write may succeed later
   (`Stored::Later`), as in a browser, whose storage writes in the
   background. Only who is thrown out hears so and is
   gone at once. The caller pumps them like a `Peer`
@@ -867,7 +878,17 @@ the file format.
   with its pass. What must outlive the app lies in `host.state` and
   `join.state` in the project folder (`docs/specs/saved-format.md` section
   14.16). `Device` holds what all sessions share, the network thread, the
-  settings and the search on the local network.
+  settings and the search on the local network. In the browser the
+  `storage/src/fs/browser/connection.rs` reads and cleans the connection
+  file in one IndexedDB transaction before it enters the mirror. On Save
+  the same transaction compares the file with the mirror before changing
+  it. A record missing its bytes stays outside the mirror. The tab keeps
+  a fingerprint of its metadata for this comparison. If the read transaction
+  fails, there is no fingerprint and the tab must reload before saving.
+  Only after the write commits does the shell apply the settings, including
+  the password held in this tab alone. The settings file tells
+  `HostSession::listen` and `GuestSession::pump` to wait for it
+  (`docs/specs/joining.md` section 3).
   The app side is `crates/cadara/src/sessions.rs`. `App` pumps every session
   after each message and once a second, right after the autosave: `Local`
   says how much of the log is stored (`Autosave::stored`), and nothing is
@@ -880,9 +901,21 @@ the file format.
   host's sessions go on when the app starts, a guest's when its project
   opens. Before a session ends or a guest is removed, `take_rest` reads,
   replays (`finish_arrivals`) and stores what they had already sent, so they
-  hear that it is stored.
+  hear that it is stored. End discards pending admissions and opens. Before
+  sending final notices, `Kept::can_notify` checks the host revision on disk
+  or its notice in the browser. A guest on a direct connection can otherwise
+  hear End from a window that missed the takeover. Either way End drops all
+  connections and its share of `Nearby` at once. Only local writes can
+  keep an ended host in the app. A per-project value in `.library/hosting`
+  changes on end so a stale `host.state` cannot restart that session.
   A guest's `Peer` tells what waits (`Peer::waited`) from what the host said
   to hold (`Told`), which `join.state` keeps over a restart.
+  After an offline removal, `GuestSession` checks its own keys in batches
+  over sealed signaling links. `HostSession` answers from the current log
+  and entries waiting aside. This path carries neither grants nor entries
+  and never creates a direct connection. Each reply updates only the
+  entries it covers in `Told`. When the answers arrive or the room is
+  gone, the guest uses the usual offline copy path.
   `sync_status.rs` turns that into the line on the card and in the title
   box after every pump, read anew when the log or the connection changed and
   else at most once a second. `offline_copy.rs` moves what a host refused, or
@@ -901,10 +934,32 @@ the file format.
   bounded before it is parsed, read once per state
   (`Workspace::read_draft`), and what doesn't read or fit shows nothing.
   One window hosts a project. It has the `Hold` of the project while the
-  session runs, and
-  `host.state` is written against the revision it last read or wrote, so it
-  also notices another window where nothing locks. A `HostSession` without
-  the session `is_elsewhere`: it closed every connection, and the app refuses
+  session runs, and writes `host.state` against the revision it last read
+  or wrote, so it also notices another window where nothing locks.
+  `Hosting` waits for a guarded write before each connection to a service,
+  including retries, since a disconnected host can miss `Replaced`.
+  It checks again for room opens after the greeting or a timeout, and for
+  a guest coming back on an existing connection. A `Replaced` on any line
+  discards the queued work of all lines before pending writes can release it.
+  A browser tab can sleep between a successful write and the pump that
+  takes its result. The guarded write leaves a notice in `localStorage`
+  for that revision. Each exchange with existing guests checks it too,
+  including the final drain before Remove or End. While a notice is missing,
+  the tab pauses the exchange and tries a guarded write. If another tab
+  has taken over, the old tab drops its connections without saying End.
+  A successor, End or project deletion invalidates it inside the transaction
+  that owns the file. An abort can force another guarded write.
+  End during startup stops local work immediately. Only a successful first
+  save gives a new session a generation to retire. In a browser the end
+  marker and the host revision are checked in the same transaction before
+  advancing the marker, also on recovery. Both `folders::end_host` and
+  `folders::write_host` follow project moves in that IndexedDB transaction.
+  A refusal leaves the project log alone. Only `remove_stored` retires a
+  deleted host, while it has the file being removed. A stale folder name
+  cannot establish deletion. Restoring edits from a tab's mirror leaves out
+  the deleted host.
+  A `HostSession` without the session `is_elsewhere`: it closed every
+  connection, and the app refuses
   changes to it. A project that is open already has one way into hosting,
   `App::host_once_read`: take the `Hold`, read the log other windows stored,
   then host, and wait while that read failed. A host refuses entries of its

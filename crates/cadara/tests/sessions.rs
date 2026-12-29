@@ -79,18 +79,20 @@ fn a_declined_guest_and_an_ended_session_leave_nobody() {
     both.shell.msg("replacecode");
     assert_ne!(both.shell.session_code(), code);
     both.shell.msg("endsession");
-    assert_eq!(dumped(&both.shell, "hosting runs=false code=false"), 1);
-    // Who still has the code hears that it is no longer valid, also from an app started later.
+    assert_eq!(dumped(&both.shell, "hosting"), 0);
+    assert!(!both.shell.session_ticks());
+    // An app started later never listens for this session.
     both.shell.restart();
     use_service(&mut both.shell, &both.service);
     both.shell.msg("openproject:0");
-    until(&mut both.shell, "the service", || (), is_reached);
+    assert!(!both.shell.session_ticks());
+    assert_eq!(dumped(&both.shell, "service"), 0);
     let code = Code::parse(&code.unwrap()).unwrap();
     both.guest = both.alex.join(code);
     both.until("the end", |_, _, guest| {
         matches!(
             guest.stage(),
-            Stage::NotJoined(NotJoined::Refused(Refusal::Ended))
+            Stage::NotJoined(NotJoined::Refused(Refusal::Absent))
         )
     });
 }
@@ -270,29 +272,27 @@ fn a_window_from_before_the_session_waits_while_the_first_one_hosts() {
 fn an_ended_session_keeps_no_copy_of_the_folder_from_hosting() {
     let mut both = Hosted::joined("shell-ended-copy", "shared");
     both.shell.msg("save");
-    both.shell.msg("endsession");
     let root = both.shell.projects_dir().to_path_buf();
     let copy = root.join("A copy");
     std::fs::create_dir_all(&copy).unwrap();
     for file in ["project.log", "host.state"] {
         std::fs::copy(root.join("Workshop").join(file), copy.join(file)).unwrap();
     }
+    let before = std::fs::read(copy.join("host.state")).unwrap();
+    both.shell.msg("endsession");
     both.shell.quit();
     both.shell.restart();
     use_service(&mut both.shell, &both.service);
-    let before = std::fs::read(copy.join("host.state")).unwrap();
-    for project in 0..2 {
-        both.shell.msg("home");
-        both.shell.msg(&format!("openproject:{project}"));
-        both.shell.msg("opendoc:0");
-        // The original knows of its ended session, which the copy only has the file of.
-        if both.shell.session_dump().is_empty() {
-            both.shell.msg("invite:Robin");
-            assert_eq!(both.shell.file_banner(), None);
-            assert_eq!(dumped(&both.shell, "hosting runs=true"), 1);
-        }
-    }
-    assert_ne!(std::fs::read(copy.join("host.state")).unwrap(), before);
+    assert!(
+        !both.shell.session_ticks(),
+        "a stale copy must not restore the session"
+    );
+    assert!(std::fs::read(copy.join("host.state")).unwrap() != before);
+    both.shell.msg("openproject:0");
+    both.shell.msg("opendoc:0");
+    both.shell.msg("invite:Robin");
+    assert_eq!(both.shell.file_banner(), None);
+    assert_eq!(dumped(&both.shell, "hosting runs=true"), 1);
 }
 
 #[test]
@@ -338,13 +338,11 @@ fn inviting_again_waits_for_a_failed_end_to_be_stored() {
         both.shell.dismiss_file_banner();
     }
     drop(lock);
-    both.until("the end to be saved", |shell, _, _| {
-        dumped(shell, "stored=true") == 1
-    });
+    both.until("the end to be saved", |shell, _, _| !shell.session_ticks());
     both.shell.msg("invite:Robin");
     both.until("a new code", |shell, _, _| shell.session_code().is_some());
     assert!(both.shell.session_code().unwrap() != old);
-    assert_eq!(dumped(&both.shell, "returns=false"), 1);
+    assert_eq!(dumped(&both.shell, "person 0"), 0);
 }
 
 #[test]
@@ -641,7 +639,15 @@ fn a_project_this_device_hosts_is_not_joined_as_well() {
     assert_eq!(dumped(&both.shell, "hosting runs=true"), 1);
     both.shell.dismiss_file_banner();
 
-    both.host.replace_code();
+    both.robin.pump_host(&mut both.host);
+    both.host = session::HostSession::start(
+        &mut both.robin.device,
+        &both.robin.folder,
+        both.robin.me.clone(),
+        both.robin.project.as_ref().unwrap(),
+    )
+    .unwrap();
+    both.robin.until_found(&mut both.host);
     let code = both.host.code().unwrap().text();
     both.ask(&format!("join:{code}:Alex"));
     let host = &mut both.host;

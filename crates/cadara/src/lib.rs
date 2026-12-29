@@ -189,6 +189,8 @@ struct App {
     lamp_wanted: bool,
     /// The window's logical size inside its safe area, zero until the window reports it.
     window: iced::Size,
+    /// Height in the safe area before the on-screen keyboard covers part of it.
+    layout_height: f32,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
     safe_area: iced::Padding,
     /// The side panels show, as the left column or an open drawer.
@@ -505,6 +507,7 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             lamp_wanted: web::asks_for_lamp(),
             window: iced::Size::ZERO,
+            layout_height: 0.0,
             safe_area: iced::Padding::ZERO,
             panels_shown: true,
             sheet: layout::Sheet::default(),

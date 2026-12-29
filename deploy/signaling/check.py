@@ -1,4 +1,4 @@
-"""Check both deployments with Docker Compose, without a daemon or a real token."""
+"""Check local and registry deployments without a daemon or a real token."""
 
 import json
 import os
@@ -12,18 +12,26 @@ ENV = dict(
     RUST_ALPINE_SHA256="0" * 64,
     HAPROXY_SHA256="1".zfill(64),
     CLOUDFLARED_SHA256="2".zfill(64),
+    SIGNALING_SHA256="3".zfill(64),
     TUNNEL_TOKEN_FILE="/nonexistent/hinagata-check",
 )
 
 
-def check(with_tunnel):
+def render(with_tunnel, from_registry):
     command = ["docker", "compose", "--env-file", os.devnull, "-f", "compose.yaml"]
-    expected = {"proxy", "signaling"}
+    if from_registry:
+        command.extend(["-f", "image.yaml"])
     if with_tunnel:
         command.extend(["-f", "tunnel.yaml"])
-        expected.add("tunnel")
     command.extend(["config", "--format", "json"])
-    config = json.loads(subprocess.check_output(command, cwd=HERE, env=ENV))
+    return json.loads(subprocess.check_output(command, cwd=HERE, env=ENV))
+
+
+def check(with_tunnel):
+    config = render(with_tunnel, from_registry=False)
+    expected = {"proxy", "signaling"}
+    if with_tunnel:
+        expected.add("tunnel")
     services = config["services"]
     if services.keys() != expected:
         raise SystemExit("Unexpected services in the rendered deployment.")
@@ -37,6 +45,14 @@ def check(with_tunnel):
         # Compose omits zero-valued soft and hard limits from JSON.
         if service.get("ulimits", {}).get("core") not in (0, {}, {"soft": 0, "hard": 0}):
             raise SystemExit(f"{name} must disable core dumps.")
+
+    # The registry override must replace only the build, even with a connector.
+    del services["signaling"]["build"]
+    services["signaling"]["image"] = (
+        "ghcr.io/maximmaxim345/hinagata-signaling@sha256:" + ENV["SIGNALING_SHA256"]
+    )
+    if render(with_tunnel, from_registry=True) != config:
+        raise SystemExit("The registry deployment must change only the source of the image.")
 
 
 check(False)

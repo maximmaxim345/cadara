@@ -1112,3 +1112,45 @@ fn a_copy_gets_a_name_nobody_has() {
     let taken = ["Workshop (offline copy)", "Workshop (offline copy 2)"];
     assert_eq!(name(&taken), "Workshop (offline copy 3)");
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn offline_work_keeps_the_history_of_other_writers_and_confirmed_changes() {
+    let mut host = Host::new();
+    let mut guest = host.admit(Access::Edit);
+    let before = guest.project.log_len();
+    host.edit(&mut guest.project, 1).unwrap();
+    host.edit(&mut guest.project, 2).unwrap();
+    assert!(host.submit(&mut guest).is_empty());
+    let missing: Vec<_> = guest.project.log()[before..]
+        .iter()
+        .map(LogEntry::key)
+        .collect();
+    // An answer for the newest alone protects the full chain of earlier edits.
+    assert!(guest
+        .project
+        .offline_work(missing.iter().copied().take(missing.len() - 1))
+        .is_none());
+    host.edit_as_host(3);
+    let mut deferred = guest.project.fork_replica(guest.project.user());
+    deferred.defer_arrivals(true);
+    deferred.receive(host.project.log(), &host.reg);
+    assert!(deferred.waiting().next().is_some());
+    assert!(deferred.offline_work(missing.iter().copied()).is_none());
+    guest.project.receive(host.project.log(), &host.reg);
+    // Even with every receipt lost, the host's edit still names the guest's.
+    assert!(guest
+        .project
+        .offline_work(missing.iter().copied())
+        .is_none());
+    host.edit(&mut guest.project, 4).unwrap();
+    let last = guest.project.log().last().unwrap().key();
+    let work = guest
+        .project
+        .offline_work(missing.into_iter().chain([last]))
+        .unwrap();
+    assert_eq!(work.refused().keys().copied().collect::<Vec<_>>(), [last]);
+    assert_eq!(host.shown(work.copy(), BranchId::main()), 4);
+    guest.project.drop_refused(&work).unwrap();
+    assert_eq!(keys(&guest.project), keys(&host.project));
+    assert_eq!(host.shown(&guest.project, BranchId::main()), 3);
+}

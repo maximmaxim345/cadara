@@ -489,31 +489,30 @@ Builds on: the CRDT log of the `project` crate, attachments
   counts as such a change, also with nothing else to write. A dialog that
   was cancelled does not. The copy lists first under Recent projects. While
   such changes wait, the banner of the failed write adds
-  "Closing Hinagata now tries to keep your changes as a copy of the project
-  beside it." When the copy fails too, the window stays open and the banner
-  says "Keeping your changes as a copy failed too. If neither works by then,
-  closing Hinagata again loses them." The next close tries both again and then
+  "If you close Hinagata now, it will try to save a copy next to the original
+  project." When the copy fails too, the window stays open and the banner
+  says "Hinagata couldn't save a copy either. If you close again and saving
+  still fails, you'll lose your changes." The next close tries both again and then
   closes. When the project's folder is gone, since another window or app
   deleted or moved it, the banner says so in place of the error of the
   disk: "“<name>” was deleted or moved in another window or app. Your
-  unsaved changes stay open here, and closing Hinagata tries to keep them as
-  a new project named “<name>” with the date and time." Without unsaved
+  changes are still open here. When you close Hinagata, it will try to save
+  them as a new project named “<name>” followed by the date and time." Without unsaved
   changes it is the first sentence alone. User state alone is dropped at close, so a project in a read only
   folder that was only looked at leaves no copy.
 - Natively, while a save runs for more than 5 s, as when a network folder
-  no longer answers, the banner of a failed write says "Saving takes
-  unusually long, so your latest changes are not saved yet. Check that the
-  projects folder can be reached.", unless it shows why another write or
+  no longer answers, the banner of a failed write says "Saving is taking
+  longer than usual. Your latest changes aren't saved yet. Check that you
+  can open the projects folder.", unless it shows why another write or
   storing the user of the install failed. It goes once the save ends or its project is gone, and does not
   count as the warning that a save failed. Closing the window waits for
   that save.
 - After the write that kept the copy, the banner the file errors use says
   so once, in the calm style of a notice (the panel's paper and outline,
   not the error red), until it is closed or replaced or another page
-  shows: "This project was upgraded for this version of Hinagata. Its old
-  version is kept as backups/<date>.log in the project folder, for older
-  versions." In the browser: "This project was upgraded for this version
-  of Hinagata. Its old version is kept in this browser." Nothing blocks and
+  shows. It says "Hinagata upgraded this project. The original is saved as
+  backups/<date>.log in the project folder." In the browser it says
+  "Hinagata upgraded this project and kept a backup in this browser." Nothing blocks and
   nothing asks. Where the banner sits on the document page is in
   `ux-core.md` section 3.1.
 - A `.cadara` export holds the log as stored and no copies, so an upgraded
@@ -2383,16 +2382,33 @@ Two more files in the project folder keep the session a project is in
 folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
-    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
+    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
     join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
-  each was admitted with. It stays after the session ended, so a guest who
-  comes back later still hears so, and goes once nobody is left to hear it.
+  each was admitted with. On end a guarded write leaves an inactive record
+  without the code, passes, admission keys or request codes. Removing it
+  would let a stale writer replace a missing file. Older lists of retired
+  codes and passes marked ended are discarded before opening any rooms.
+  An older invitation without its own claim keeps using the session claim
+  until replaced.
+  A pass also records `removed`. Where missing the project admission
+  decides. A replaced participant's pass has both `removed` and an expiry
+  `retired_until`. It can learn only of the removal, and only while the
+  session runs.
   `user` is the user of the install that hosts, and no other one goes on
   with it. `folder` tells the project from a copy of its folder. `written`
   moves with every write.
+- `generation` is the value of `.library/hosting/<project>.end.bin` when
+  hosting starts, absent or null before the first end. End replaces this
+  value with a fresh random UUID (16 bytes), even during a project save.
+  If a host write can still lose to another tab, End stops the host at
+  once but changes the marker only after that write succeeds. On restart
+  an inactive record in its original folder finishes a failed marker
+  write only while the marker still matches its generation.
+  A session held by a stale copy of the folder
+  with a different value never resumes. Nothing sends this value.
 - One window hosts a project: it holds the lock of
   `.library/hosting/<project>.lock` in the projects root, which the system
   gives back however the app ends. The lock isn't in the project folder,
@@ -2400,6 +2416,23 @@ nothing of them reaches the log:
   browser, and in any case beside them, `host.state` is only written over
   what the window last read or wrote (`Store::write_guarded`). A window that
   finds another file there leaves the session to who wrote it.
+  In the browser End checks the saved generation and the revision of
+  `host.state` in one transaction before changing the marker. Another tab
+  can resume the same generation while the old tab is offline. Both End
+  and a write of `host.state` follow moves by the project id. When a project
+  is deleted, the transaction removing its host file retires its generation.
+  An empty folder at the old name gives no right to change the marker.
+  Each write checks its revision and the marker together. The first write
+  requires the file to be absent. An older tab can still save its edits to
+  the project after another tab ends a session and starts the next one.
+- A browser host about to let a guest in or open rooms also checks that
+  the successful write was not replaced while its tab slept. The write
+  leaves an empty `cadara pending host <hash of host.state>` entry in
+  `localStorage` until the revision is replaced, ended or deleted. Only the
+  tab that won that write can use the entry. Without it the host retries
+  before opening rooms or admitting guests. End checks it too, closing
+  silently if ownership is uncertain so guests can try the new host.
+  End and project saves do not wait for room in `localStorage`.
 - `join.state` lies with a guest: the service the session was joined over
   (`null` on the local network), the pass that brings it back and, once it
   doesn't come back any more, why. `told` is what the host said to have
@@ -2413,6 +2446,14 @@ nothing of them reaches the log:
   while in the session, more than one when the install lost its user. The
   entries of all of them are the guest's own. It may be missing as well, and
   one that doesn't read counts as missing.
+- While a removed guest checks its entries, `join.state` holds
+  `"checking":true` (absent in older files, then false). Each batch updates
+  `told` for the keys it answers. A restart checks the keys again. Once
+  finished, `over` is `"removed"` even if the host ended the session during
+  the check. Both states make this project view only on opening, even if
+  autosave left an older grant in `viewer.state`. The guest keeps the
+  receipts so it can recover the same offline work if the shorter log
+  didn't reach disk.
 - On Unix the app writes `host.state`, `join.state`, `viewer.state` and
   `.library/connection.json` with mode 0600, including the temporary file
   used to replace each one. On reading an older file it tries to remove
@@ -2431,7 +2472,16 @@ How sessions connect is a setting of the install, in
 
 - `service` is missing while the user keeps the one of the build, so a later
   build can name another one, and empty when they want none. `relay` is
-  missing without one. The password lies there in plain text.
+  missing without one. On the desktop the password lies there in plain text.
+- In a browser the relay has a boolean `password_required` in place of
+  `password`. A true value pauses new connections until the user enters
+  the password again in that tab, explicitly chooses to use a relay
+  without a password or removes the relay. The replacement is one write.
+  The settings writer leaves out the password. The browser checks this
+  record on each load and Save in IndexedDB version 2 (`web.md`).
+  An address that carried credentials becomes empty with `password_required`
+  true. This remains a blocked relay until explicitly repaired or removed.
+  Neither format belongs to a project, its recovery file or an export.
 - Without a file the app uses the settings of the build. If the file
   can't be read, contains an unknown field in version 1 or gives an
   invalid address, the app uses no signaling service

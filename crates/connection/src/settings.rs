@@ -56,6 +56,8 @@ pub struct Relay {
     pub(crate) address: String,
     pub(crate) user: String,
     pub(crate) password: String,
+    /// Distinct from a relay configured with an empty password.
+    password_missing: bool,
 }
 
 impl Relay {
@@ -71,6 +73,10 @@ impl Relay {
             host => host.is_some(),
         };
         let known = matches!(scheme, "turn" | "turns") && !rest.starts_with('/');
+        // The browser keeps this address across reloads. It must not carry a password.
+        if cfg!(target_arch = "wasm32") && rest.contains('@') {
+            return Err(BadAddress::Relay);
+        }
         let query = matches!(url.query(), None | Some("transport=udp" | "transport=tcp"));
         let bare = url.path() == "/" && url.fragment().is_none() && url.username().is_empty();
         let fits = address.len() + user.len() + password.len() < MAX_SEALED;
@@ -81,7 +87,43 @@ impl Relay {
             address: address.to_owned(),
             user: user.to_owned(),
             password: password.to_owned(),
+            password_missing: false,
         })
+    }
+
+    /// A relay whose password must be entered again before it can be used.
+    ///
+    /// # Errors
+    /// Returns [`BadAddress::Relay`] for an invalid address.
+    #[cfg(target_arch = "wasm32")]
+    pub fn awaiting_password(address: &str, user: &str) -> Result<Self, BadAddress> {
+        let mut relay = Self::new(address, user, "")?;
+        relay.password_missing = true;
+        Ok(relay)
+    }
+
+    /// Keeps connections paused when saved settings cannot be used. The incomplete
+    /// address makes Save require an explicit correction or removal.
+    #[cfg(target_arch = "wasm32")]
+    #[must_use]
+    pub fn invalid() -> Self {
+        Self {
+            address: "turn:".into(),
+            user: String::new(),
+            password: String::new(),
+            password_missing: true,
+        }
+    }
+
+    /// Whether this relay also needs a replacement address.
+    #[must_use]
+    pub fn needs_address(&self) -> bool {
+        self.password_missing && self.address == "turn:"
+    }
+
+    #[must_use]
+    pub const fn needs_password(&self) -> bool {
+        self.password_missing
     }
 
     #[must_use]

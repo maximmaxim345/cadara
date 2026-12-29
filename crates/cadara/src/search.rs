@@ -1,7 +1,7 @@
 //! Header search of the Projects tab: projects, folders and documents
 //! across every collection, or within the page's collection or project.
 
-use crate::home::{HomeMessage, HomeView, HEADER_PADDING};
+use crate::home::{words, HomeMessage, HomeView, HEADER_PADDING};
 use crate::{App, Message};
 use workspace_kit::ui::library::project_name;
 use workspace_kit::ui::library::{self, ProjectCard};
@@ -145,7 +145,7 @@ impl App {
                     });
                 }
                 for part in &document.parts {
-                    let name = format!("{} in {}", part.name, document.name);
+                    let name = words::projects_in_assembly(&part.name, &document.name);
                     if name.to_lowercase().contains(&needle) {
                         documents.push(Hit {
                             path: card.path.clone(),
@@ -168,9 +168,9 @@ impl App {
             hits.truncate(PER_GROUP);
         }
         [
-            ("Projects", projects),
-            ("Folders", folders),
-            ("Documents", documents),
+            (words::projects_search_projects(), projects),
+            (words::projects_search_folders(), folders),
+            (words::projects_search_documents(), documents),
         ]
     }
 
@@ -254,14 +254,16 @@ impl App {
     /// The header search field with its scope chip, filling its place.
     pub(crate) fn search_field(&self) -> icara::SearchField<'_, Message> {
         let search = |m: SearchMessage| Message::Home(HomeMessage::Search(m));
-        icara::search_field("Search", &self.home.search.text)
+        icara::search_field(words::projects_search(), &self.home.search.text)
             .id(SEARCH_ID)
             .on_input(move |t| search(SearchMessage::Input(t)))
             .on_submit(search(SearchMessage::Submit))
-            .scope(
-                self.search_scope()
-                    .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
-            )
+            .scope(self.search_scope().map(|name| {
+                (
+                    words::projects_search_in(name),
+                    search(SearchMessage::RemoveScope),
+                )
+            }))
     }
 
     /// Width of the search field in the header, narrower where the names of the path beside it
@@ -338,7 +340,7 @@ impl App {
                 (title, results)
             })
             .collect();
-        let dropdown = icara::results_dropdown(groups, "Nothing found");
+        let dropdown = icara::results_dropdown(groups, words::projects_no_results());
         let page = self.page();
         if page.class == crate::layout::SizeClass::Phone {
             let margin = workspace_kit::view_frame::FLOAT_MARGIN;

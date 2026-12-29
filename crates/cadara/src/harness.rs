@@ -3830,6 +3830,13 @@ impl ShellHarness {
         )));
     }
 
+    /// Resizes the visible part of a browser window while the keyboard covers its bottom.
+    pub fn resize_above_keyboard(&mut self, width: f32, height: f32, visible: f32) {
+        self.app
+            .resize_viewport(iced::Size::new(width, visible), height);
+        self.frame();
+    }
+
     /// Sends the finger event `event`, as to keep a finger down, then draws a frame.
     pub fn finger(&mut self, event: iced::touch::Event) {
         use iced::touch::Event;

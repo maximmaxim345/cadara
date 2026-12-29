@@ -20,7 +20,7 @@ sessions-invite = Invite to { $project }
 # Sentence at the top of the box that starts a session. It has to say clearly what the user gives
 # away. To admit somebody is to let them into the session. A branch is another line of changes in
 # the project, a draft is a dialog that is open and not accepted yet.
-sessions-invite-explained = Everyone you admit receives the whole project, including every branch, past change and attachment. Ending their access can't take those back. Even viewers can keep a copy after the session ends. People in the session see your display name and your open drafts.
+sessions-invite-explained = Anyone who asks to join sees your display name. Everyone you admit receives the whole project, including every branch, past change and attachment. They can also see your open drafts. Even viewers can keep a copy after you remove them or end the session.
 
 # Sentence below that one and in the box of the host, only in a browser. "You" is the host. The page
 # is the tab of the browser with Hinagata in it.
@@ -202,7 +202,7 @@ sessions-join = Join a session
 
 # Sentence at the top of the box in which the user joins. "Drafts" are dialogs that are open and not
 # accepted yet.
-sessions-join-explained = The host chooses what you can edit. You get a copy of every branch, the full history and all attachments. Everyone sees your display name and open drafts. Your name stays with your changes in History.
+sessions-join-explained = When you ask to join, the host gets your display name and user ID. You see the host's name. Once you join, you get every branch, the full history and all attachments. The host chooses what you can edit. Everyone sees your name and open drafts. History keeps your name with your changes.
 
 # Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
@@ -453,12 +453,12 @@ sessions-open-connection = { sessions-connection }…
 # through which the devices of a session find each other.
 sessions-service = Session server
 
-# Hint below the address of the signaling service. "It" is the service.
-sessions-service-hint = Helps devices find each other. It sees network addresses and the first half of the session code, but does not carry project data.
+# Hint below the address of the signaling service.
+sessions-service-hint = Sees network addresses and the first half of the session code. After a guest is removed, the server can still carry encrypted edit IDs and receipts.
 
-# Notice in Connection settings and Join only for Hinagata's signaling service.
+# Notice in Connection settings, Invite and Join only for Hinagata's signaling service.
 # "Our server" is Hinagata's. Cloudflare may keep separate logs.
-sessions-hinagata-notice = Hinagata uses Cloudflare to help your devices connect. Both services see your IP address. Cloudflare may log connection details. Our server sees the first half of the session code, keeps no connection history and never receives your project.
+sessions-hinagata-notice = Hinagata uses Cloudflare to help your devices connect. Both services see your IP address. Cloudflare may log connection details. Our server sees the first half of the session code, keeps no connection history and never receives your project. After a guest is removed, the server can still carry encrypted edit IDs and receipts.
 
 # Label over the text field for the address of the relay, a server that passes data on between
 # devices which can't connect directly.
@@ -472,6 +472,33 @@ sessions-relay-user = Relay username
 
 # Label over the text field for the password the relay asks for.
 sessions-relay-password = Relay password
+
+# Hint below Relay password in the browser's Connection settings.
+sessions-relay-password-hint = This tab keeps the password in memory if you enter one. Enter it here again after a reload or in a new tab. Close older versions that may still save it.
+
+# Notice on opening a page that could not read or clean the connection settings.
+sessions-connection-unchecked = Connections are paused. An old relay password may still be saved. Close older tabs, reload and check { sessions-connection }.
+
+# Notice when the stored relay address is invalid or contained credentials.
+sessions-relay-invalid = Connections are paused. Fix or clear the relay address in { sessions-connection }.
+
+# Hint below the address when a saved relay needs repair.
+sessions-relay-repair = Enter a valid relay address, or clear the address to remove the relay.
+
+# Error after another tab changed the connection settings.
+sessions-connection-changed = Another tab changed the connection settings. Connections are paused. Reload to review the new settings before saving.
+
+# Error if checking or saving the settings failed in browser storage.
+sessions-connection-save-failed = Couldn’t check or save the connection settings. Connections are paused. Close older tabs and reload to try again.
+
+# Notice in the session boxes after the page forgot a relay password.
+sessions-relay-paused = Connections are paused. Enter your relay password or change the relay in { sessions-connection }.
+
+# Label for the browser checkbox that explicitly replaces a protected relay.
+sessions-relay-without-password = Use this relay without a password
+
+# Error on saving Connection settings with a previously protected relay and no password.
+sessions-relay-required = Enter the relay password or clear the address to remove the relay. If the relay needs no password, check the box.
 
 # Label of a checkbox. With it people on the same local network find each other without the signaling
 # service.
@@ -535,3 +562,12 @@ sessions-request-place = { $at } of { $count }
 
 # Link that shows the request of the next person. Two short words.
 sessions-next-request = Next request
+
+# Notice in Join, before the guest sends a request. Only the two devices connect directly.
+sessions-guest-ip = Once admitted, you and the host may see each other's IP addresses.
+
+# Notice on a request, before the host decides whether to admit the guest.
+sessions-host-ip = If you admit this guest, you may see each other's IP addresses.
+
+# Notice on desktop when local network discovery is enabled, below the IP address notice.
+sessions-nearby-ip = Local discovery can reveal local addresses before admission.

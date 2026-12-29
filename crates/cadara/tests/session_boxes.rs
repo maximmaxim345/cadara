@@ -62,6 +62,10 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
     assert!(shell.shows_text("Invite to Workshop"));
     assert!(says(
         &shell,
+        "Anyone who asks to join sees your display name"
+    ));
+    assert!(says(
+        &shell,
         "Everyone you admit receives the whole project"
     ));
     // Nobody hosts without a name.
@@ -98,6 +102,7 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
         &both.shell,
         "before sharing Workshop. Alex is just a display name"
     ));
+    assert!(says(&both.shell, "If you admit this guest"));
     assert_eq!(dumped(&both.shell, "role=ViewOnly"), 1);
     assert!(says(&both.shell, "Alex can orbit"));
     both.shell.click_text("Edit shared branches");
@@ -475,6 +480,7 @@ fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
     assert!(says(&shell, "Cloudflare may log"));
     assert!(says(&shell, "keeps no connection history"));
     assert!(says(&shell, "never receives your project"));
+    assert!(says(&shell, "encrypted edit IDs and receipts"));
     fits(&shell, "Connection settings");
     shell.msg("boxtype:service:wss://signal.hinagata.app/#example");
     assert!(says(&shell, "Cloudflare may log"));
@@ -491,6 +497,7 @@ fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
         shell.msg(&format!("boxtype:service:{address}"));
         assert!(!says(&shell, "Cloudflare"), "{address}");
         assert!(says(&shell, "the first half of the session code"));
+        assert!(says(&shell, "encrypted edit IDs and receipts"));
     }
 }
 
@@ -525,7 +532,10 @@ fn the_join_notice_follows_the_service_of_the_host() {
     shell.key("Escape");
     shell.msg("signaling:wss://signal.hinagata.app");
     shell.msg("join");
+    assert!(says(&shell, "the host gets your display name and user ID"));
+    assert!(says(&shell, "Once admitted, you and the host"));
     assert!(says(&shell, "Cloudflare may log"));
+    assert!(says(&shell, "encrypted edit IDs and receipts"));
     assert!(!says(&shell, "signaling"));
     assert!(!says(&shell, "Connection settings"));
     assert!(!shell.shows_text(HOSTS_SERVICE));
@@ -535,6 +545,7 @@ fn the_join_notice_follows_the_service_of_the_host() {
     assert!(says(&shell, "Cloudflare may log"));
     shell.msg("boxtype:hostservice:wss://meet.example.com");
     assert!(!says(&shell, "Cloudflare"));
+    assert!(says(&shell, "Once admitted, you and the host"));
     shell.msg("boxtype:hostservice:invalid");
     assert!(!says(&shell, "Cloudflare"));
     shell.msg("boxtype:hostservice:");
@@ -602,11 +613,37 @@ fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
 }
 
 #[test]
+fn the_browser_explains_when_to_enter_a_relay_password_again() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("connection");
+    assert!(!says(&shell, "keeps the password in memory"));
+    shell.msg("browserboxes");
+    assert!(says(&shell, "Enter it here again after a reload"));
+    shell.msg("boxtype:relay:turn:relay.example");
+    shell.msg("boxtype:relayuser:alex");
+    shell.msg("boxtype:relaypassword:fictional");
+    assert!(!says(&shell, "fictional"));
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+    shell.msg("connection");
+    shell.msg("boxtype:relay:turn:another.example");
+    shell.click_text("Save");
+    assert!(says(&shell, "Enter the relay password or clear"));
+    shell.msg("boxtype:relay:");
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+}
+
+#[test]
 fn a_browser_offers_no_way_over_the_local_network() {
     let mut shell = Hosted::workshop(&Here::start());
     shell.msg("signaling:");
     // No session runs or is looked for here, so nothing is announced.
     shell.msg("localnetwork:on");
+    shell.msg("join");
+    assert!(says(&shell, "Local discovery can reveal local addresses"));
+    shell.key("Escape");
     shell.msg("invite");
     assert!(says(
         &shell,
@@ -862,6 +899,7 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
         let code = both.host.code().unwrap().text();
         both.shell.click_text("Join with a code");
         assert!(says(&both.shell, "The host chooses what you can edit."));
+        assert!(says(&both.shell, "Once admitted, you and the host"));
         both.shell.msg(&format!("boxtype:code:{code}"));
         both.shell.msg("boxtype:name:Alex");
         both.shell.click_text("Request to join");
@@ -870,6 +908,7 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
         });
         let request = both.host.requests()[0].code.as_str().to_owned();
         assert!(both.shell.shows_text(&format!("Request code {request}")));
+        assert!(says(&both.shell, "Once admitted, you and the host"));
         both.admit("Shop", access);
         both.until("the project", |shell, _, _| dumped(shell, "box") == 0);
         assert_eq!(both.shell.file_banner(), Some(text));
@@ -923,7 +962,7 @@ fn a_guest_who_is_not_let_in_reads_why() {
     both.robin.until_found(host);
     both.shell.msg(&format!("boxtype:code:{code}"));
     both.shell.click_text("Request to join");
-    let ended = "This code is no longer valid. Ask the host for a new one.";
+    let ended = "No open session matches that code. Check the code and ask the host if the session is still open.";
     both.until("the refusal", |shell, _, _| shell.shows_text(ended));
     assert!(both.host.requests().is_empty());
     assert_eq!(both.shell.file_banner(), None);
@@ -981,4 +1020,52 @@ fn the_boxes_fit_a_phone() {
         fits(&both.shell, open);
         both.shell.key("Escape");
     }
+}
+
+#[test]
+fn replacing_a_protected_relay_without_a_password_needs_a_choice_for_that_relay() {
+    let mut shell = ShellHarness::new();
+    shell.resize(PHONE.width, PHONE.height);
+    shell.msg("relay:turn:old.example:alex:fictional");
+    shell.msg("browserboxes");
+    shell.msg("connection");
+    let choice = "Use this relay without a password";
+    assert!(!says(&shell, choice));
+    shell.msg("boxtype:relay:turn:open.example");
+    assert!(says(&shell, choice));
+    fits(&shell, "passwordless relay");
+    shell.click_text(choice);
+    shell.msg("boxtype:relay:turn:other.example");
+    shell.click_text("Save");
+    assert!(says(&shell, "Enter the relay password"));
+    shell.click_text(choice);
+    shell.msg("boxtype:relaypassword:fictional");
+    shell.msg("boxtype:relaypassword:");
+    shell.click_text("Save");
+    assert!(says(&shell, "Enter the relay password"));
+    shell.click_text(choice);
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+    let relay = Settings::stored(shell.projects_dir())
+        .unwrap()
+        .relay
+        .unwrap();
+    assert_eq!(relay.address(), "turn:other.example");
+    assert!(relay.password().is_empty());
+}
+
+#[test]
+fn desktop_still_accepts_an_empty_relay_password() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("relay:turn:old.example:alex:fictional");
+    shell.msg("connection");
+    shell.msg("boxtype:relaypassword:");
+    assert!(!says(&shell, "Use this relay without a password"));
+    shell.click_text("Save");
+    let relay = Settings::stored(shell.projects_dir())
+        .unwrap()
+        .relay
+        .unwrap();
+    assert!(relay.password().is_empty());
 }

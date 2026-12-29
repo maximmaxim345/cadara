@@ -3,8 +3,9 @@
 Two people who share a project connect their devices directly. To find each
 other first, both ask a small service, `cadara-signaling` (crate
 `signaling`), which passes messages between them. The devices encrypt
-their WebRTC offer and answer. The service never receives the project and
-keeps its rooms, links and rate limits in memory.
+the request and decision, then the WebRTC offer and answer after approval.
+The service never receives the project and keeps its rooms, links and rate
+limits in memory.
 
 The hosted web editor uses `wss://signal.hinagata.app/` by default.
 Other builds leave the service empty unless the builder sets
@@ -51,9 +52,27 @@ server handle logs.
 ## What it does
 
 A host opens a room and waits. A guest names the room, and from then on the
-service hands what either of them sends to the other. They exchange four
-messages, connect directly and leave the service. The host stays connected for
-more guests.
+service hands what either of them sends to the other. A new guest and host
+exchange nine messages on a successful link. Two start the key exchange,
+then come the sealed confirmation, commitment, request, reveal, approval,
+offer and answer. A returning guest proves its pass and identifies itself
+without the request code, for eight messages. The link ends after the answer.
+The host stays connected for more guests.
+
+A removed guest gets a sealed refusal in place of approval. Each check of
+offline work uses another six-message link with the same pass proof. In
+place of requesting a connection, the guest lists up to 160 of its own
+entry ids (clock and session id) in the sealed identity message. The host
+checks the user and current removal, then replies in order with stored,
+held or refused. Missing keys and keys of other writers both get refused.
+No entry contents, grants, files, drafts or WebRTC descriptions travel on
+these links. The service sees lengths, timing and the number of links,
+which may give an idea of how much work is being checked. Long histories
+can take several attempts under the service limits.
+
+Both apps must support version 2 of the exchange between peers.
+The service still speaks protocol 1 and its limits are unchanged. The two
+minutes of a link include the time the host spends deciding.
 
 A room is the first half of a session's code (4 letters or digits) or 128
 random bits in hex, which a guest gets to come back. The host also sends a

@@ -1,5 +1,6 @@
 //! Reopening the documents closed in this session, and the menu of the tab bar that offers it.
 
+use crate::home::words;
 use crate::tabs::TabMessage;
 use crate::{App, Message};
 use std::path::{Path, PathBuf};
@@ -21,9 +22,6 @@ pub struct TabMenu {
     tab: Option<project::DataId>,
     position: iced::Point,
 }
-
-/// Why the entry is greyed.
-const NOTHING_CLOSED: &str = "No closed document to reopen";
 
 impl App {
     /// Remembers that the tab of `data` at `index` was closed.
@@ -128,7 +126,10 @@ impl App {
         let primary = (!cfg!(target_arch = "wasm32")).then(icara::modifiers::primary_name);
         let mut items = Vec::new();
         if let Some(index) = on {
-            let close = icara::menu_item("Close", Some(Message::Tab(TabMessage::Close(index))));
+            let close = icara::menu_item(
+                texts::common::common_close(),
+                Some(Message::Tab(TabMessage::Close(index))),
+            );
             items.push(match primary.filter(|_| self.active_doc == Some(index)) {
                 Some(primary) => close.shortcut(format!("{primary}+W")),
                 None => close,
@@ -136,11 +137,11 @@ impl App {
         }
         let reopen = self.next_closed().map(|_| Message::Tab(TabMessage::Reopen));
         let detail = match (&reopen, primary) {
-            (None, _) => Some(NOTHING_CLOSED.to_string()),
+            (None, _) => Some(words::projects_nothing_closed().to_string()),
             (Some(_), Some(primary)) => Some(format!("{primary}+Shift+T")),
             (Some(_), None) => None,
         };
-        let entry = icara::menu_item("Reopen closed document", reopen);
+        let entry = icara::menu_item(words::projects_reopen(), reopen);
         items.push(match detail {
             Some(detail) => entry.detail(detail),
             None => entry,
@@ -168,9 +169,10 @@ impl App {
         use iced::widget::{column, text};
         let next = self.next_closed().map(|_| Message::Tab(TabMessage::Reopen));
         let greyed = next.is_none();
-        let reason = greyed.then(|| text(NOTHING_CLOSED).size(icara::theme::TEXT_SMALL));
+        let reason =
+            greyed.then(|| text(words::projects_nothing_closed()).size(icara::theme::TEXT_SMALL));
         let label =
-            column![text("Reopen closed document").size(icara::theme::TEXT_ROW)].push(reason);
+            column![text(words::projects_reopen()).size(icara::theme::TEXT_ROW)].push(reason);
         let row = icara::button(label)
             .style(move |_theme, status| {
                 let style = icara::theme::button_style(status, false, 0.0, icara::theme::RADIUS_SM);

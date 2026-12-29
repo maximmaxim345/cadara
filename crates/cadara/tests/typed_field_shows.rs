@@ -208,3 +208,43 @@ fn holding_add_leaves_the_new_parameter_ready_to_finish() {
         assert!(shell.shows_text("wall"), "{:?}", shell.texts());
     }
 }
+
+#[test]
+fn the_branch_name_keeps_focus_when_the_keyboard_leaves_more_width_than_height() {
+    let mut shell = ShellHarness::new();
+    turn(&mut shell, 443.0, 543.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("history");
+    shell.settle_page();
+    let create = shell
+        .text_bounds("Create branch from here")
+        .expect("history");
+    shell.page_tap(create.center());
+    shell.settle_page();
+    let name = shell.typed_field().expect("the branch name has focus");
+    shell.resize_above_keyboard(443.0, 543.0, 303.0);
+    shell.settle_page();
+    assert_shows(&mut shell, name.height, "branch name");
+    shell.page_type("test");
+    turn(&mut shell, 443.0, 543.0);
+    shell.click_text("Create and switch");
+    assert_eq!(shell.open_branch(), "test");
+}
+
+#[test]
+fn the_display_name_in_settings_scrolls_into_view_above_the_keyboard() {
+    let mut shell = ShellHarness::new();
+    turn(&mut shell, 443.0, 1150.0);
+    shell.msg("settings");
+    shell.settle_page();
+    let name = *shell.text_fields().last().expect("display name");
+    shell.page_tap(name.center());
+    assert_shows(&mut shell, name.height, "display name before resize");
+    shell.resize_above_keyboard(443.0, 1150.0, 351.0);
+    shell.settle_page();
+    assert_shows(&mut shell, name.height, "display name");
+    shell.ui_msg("connection");
+    shell.settle_page();
+    assert_shows(&mut shell, name.height, "connection service");
+}

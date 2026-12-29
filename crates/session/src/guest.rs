@@ -2,8 +2,8 @@
 
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{GuestEvent, NotJoined, ServiceAddress, Visiting};
-use joining::{Code, Name, Pass, Person, Refusal, Way};
-use project::{Access, ModuleRegistry, Project, UserId};
+use joining::{Code, Inquiry, Name, Pass, Person, Receipt, Refusal, Way, MAX_RECEIPTS};
+use project::{Access, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -40,6 +40,9 @@ struct File {
     /// Why it doesn't come back any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     over: Option<Over>,
+    /// Access has ended, but the host may still answer about offline work.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    checking: bool,
     /// What the host said to hold of the project. One that doesn't read counts as missing, so the
     /// way back stays.
     #[serde(
@@ -129,6 +132,38 @@ pub enum GuestNews {
     WayNotStored(io::Error),
 }
 
+/// A removed guest checks its own keys in bounded batches. A restart lists them anew.
+#[derive(Default)]
+struct Checking {
+    left: Vec<LogKey>,
+}
+
+impl Checking {
+    fn inquiry(&self) -> Inquiry {
+        let batch = self.left.iter().rev().take(MAX_RECEIPTS);
+        Inquiry(batch.map(|key| (key.lamport, key.session.uuid())).collect())
+    }
+
+    fn take(&mut self, receipts: Vec<Receipt>, peer: &mut Peer) {
+        // The host can end the session between batches. Replace only what it answered.
+        let mut told = peer.told().unwrap_or_default();
+        told.own_only = true;
+        for receipt in receipts {
+            let key = self.left.pop().expect("joining checked the reply length");
+            told.stored.remove(&key);
+            told.held.remove(&key);
+            told.refused.remove(&key);
+            let keys = match receipt {
+                Receipt::Stored => &mut told.stored,
+                Receipt::Held => &mut told.held,
+                Receipt::Refused => &mut told.refused,
+            };
+            keys.insert(key);
+        }
+        peer.remember(told);
+    }
+}
+
 /// A guest in the session of somebody else, connected or not.
 pub struct GuestSession {
     way: Way,
@@ -147,6 +182,7 @@ pub struct GuestSession {
     /// Why it failed, until the caller hears so.
     not_stored: Option<io::Error>,
     visiting: Option<Visiting>,
+    checking: Option<Checking>,
     peer: Peer,
     /// What the host had said when the file was written last, and when that was.
     kept: (Said, Option<Instant>),
@@ -214,6 +250,7 @@ impl GuestSession {
             folder: Some(folder.to_path_buf()),
             project: Some(file.project),
             stage,
+            checking: file.checking.then(Checking::default),
             again,
             ..Self::new(Way::Pass(file.pass), service, me, reg)
         }))
@@ -232,6 +269,7 @@ impl GuestSession {
             store_again: None,
             not_stored: None,
             visiting: None,
+            checking: None,
             peer: Peer::new(reg),
             kept: (Said::default(), None),
             link: None,
@@ -325,6 +363,16 @@ impl GuestSession {
         self.keep_told(false);
     }
 
+    /// Applies a removal even when autosave had not written the viewer file before a restart.
+    /// The caller does this on opening the project, even when the guest no longer connects.
+    pub fn restore_access(&self, project: &mut Project) {
+        if (self.checking.is_some() || matches!(self.stage, Stage::Over(Over::Removed)))
+            && self.project == Some(project.uuid())
+        {
+            project.set_access(Access::View);
+        }
+    }
+
     /// Counts nothing written so far as waiting any more, once the session is over and the caller
     /// kept what never arrived.
     pub fn settle(&mut self) {
@@ -366,6 +414,7 @@ impl GuestSession {
                 Stage::Over(over) => Some(over),
                 _ => None,
             },
+            checking: self.checking.is_some(),
             told: self.peer.told(),
             users: self.peer.users().clone(),
         };
@@ -432,28 +481,70 @@ impl GuestSession {
         {
             self.store();
         }
-        if self.visiting.is_none() && self.again.is_some_and(|again| Instant::now() >= again) {
-            self.again = None;
-            self.visiting = Some(Visiting::new(
-                device.network.clone(),
-                self.service.clone(),
-                device.search(),
-                device.settings.relay.clone(),
-                self.way.clone(),
-                self.me.clone(),
-            ));
+        // An attempt that has not connected yet holds a copy of the old relay.
+        // On a settings conflict drop it too. Existing connections stay up.
+        if device.settings.needs_relay_password() && self.link.is_none() && self.visiting.is_some()
+        {
+            if matches!(self.way, Way::Code(_)) {
+                // Only a new request may send the code again.
+                self.ended(NotJoined::Refused(Refusal::Broken));
+            } else {
+                self.leave();
+                self.connect();
+            }
+        }
+        if self.visiting.is_none()
+            && !device.settings.needs_relay_password()
+            && self.again.is_some_and(|again| Instant::now() >= again)
+        {
+            self.visit(device, local.as_deref());
         }
         // First, since what follows may end the connection.
         self.exchange(local.as_deref_mut(), &mut news);
         let visiting = self.visiting.as_mut();
-        let events = visiting.map_or_else(Vec::new, |visiting| visiting.pump(now_secs()));
+        let events = visiting.map_or_else(Vec::new, |visiting| {
+            visiting.use_relay(device.settings.relay.as_ref());
+            visiting.pump(now_secs())
+        });
         for event in events {
             self.take(event);
+        }
+        if let Some(local) = local.as_deref_mut() {
+            self.restore_access(local.project);
         }
         self.exchange(local, &mut news);
         self.keep_told(false);
         news.extend(self.not_stored.take().map(GuestNews::WayNotStored));
         news
+    }
+
+    fn visit(&mut self, device: &Device, local: Option<&Local>) {
+        let way = match (&self.way, &mut self.checking) {
+            (Way::Pass(pass), Some(checking)) => {
+                let Some(local) = local.filter(|local| Some(local.project.uuid()) == self.project)
+                else {
+                    return;
+                };
+                if checking.left.is_empty() {
+                    checking.left = self.peer.own_keys(local.project);
+                    if checking.left.is_empty() {
+                        self.ended(NotJoined::Refused(Refusal::Removed));
+                        return;
+                    }
+                }
+                Way::Receipts(pass.clone(), checking.inquiry())
+            }
+            _ => self.way.clone(),
+        };
+        self.again = None;
+        self.visiting = Some(Visiting::new(
+            device.network.clone(),
+            self.service.clone(),
+            device.search(),
+            None,
+            way,
+            self.me.clone(),
+        ));
     }
 
     fn take(&mut self, event: GuestEvent) {
@@ -477,6 +568,37 @@ impl GuestSession {
                     self.store();
                 }
             }
+            GuestEvent::Receipts(receipts) => {
+                if let Some(checking) = &mut self.checking {
+                    checking.take(receipts, &mut self.peer);
+                    if checking.left.is_empty() {
+                        self.ended(NotJoined::Refused(Refusal::Removed));
+                    } else {
+                        self.leave();
+                        self.connect();
+                    }
+                }
+            }
+            GuestEvent::Ended(NotJoined::Refused(Refusal::Removed))
+                if matches!(self.way, Way::Pass(_)) =>
+            {
+                // A second removal in answer to an inquiry means the pass was replaced.
+                // A connected guest already received the last sync messages.
+                if self.project.is_none()
+                    || self.checking.is_some()
+                    || self.link.is_some_and(|link| self.peer.has_summary(link))
+                {
+                    self.ended(NotJoined::Refused(Refusal::Removed));
+                    return;
+                }
+                self.leave();
+                self.checking = Some(Checking::default());
+                if self.peer.told().is_none() {
+                    self.peer.remember(Told::default());
+                }
+                self.store();
+                self.connect();
+            }
             GuestEvent::Ended(why) => self.ended(why),
         }
     }
@@ -496,6 +618,9 @@ impl GuestSession {
                 self.stage = Stage::Elsewhere;
                 return;
             }
+            // The authenticated removal already revoked access. If the host's
+            // room has gone since then, preserve unconfirmed work locally.
+            NotJoined::Refused(Refusal::Absent) if self.checking.is_some() => Some(Over::Removed),
             NotJoined::Refused(Refusal::Ended) => Some(Over::Ended),
             NotJoined::Refused(Refusal::Removed) => Some(Over::Removed),
             _ => None,
@@ -504,6 +629,13 @@ impl GuestSession {
         if matches!(self.way, Way::Code(_)) {
             self.stage = Stage::NotJoined(why);
         } else if let Some(over) = over {
+            // Ending the session cannot restore access already withdrawn.
+            let over = if self.checking.take().is_some() {
+                Over::Removed
+            } else {
+                over
+            };
+            self.again = None;
             self.stage = Stage::Over(over);
             self.store();
         } else {
