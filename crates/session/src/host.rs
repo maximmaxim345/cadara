@@ -429,8 +429,10 @@ impl HostSession {
         self.hosting.use_relay(device.settings.relay.clone());
         self.services.clear();
         match &device.settings.service {
-            Some(address) => self.hosting.listen(INTERNET, address.clone()),
-            None => self.hosting.leave(INTERNET),
+            Some(address) if !device.settings.needs_relay_password() => {
+                self.hosting.listen(INTERNET, address.clone());
+            }
+            _ => self.hosting.leave(INTERNET),
         }
         #[cfg(not(target_arch = "wasm32"))]
         {

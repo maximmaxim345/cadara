@@ -120,6 +120,26 @@ project's files.
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
   relay, on either side, is enough.
+  In a browser the password stays in the tab that entered it. After a reload
+  or in another tab, Hinagata keeps the address and username and pauses
+  connections. This includes hosts and returning guests, even with a
+  separate address for the host. In `Connection settings…`, enter the
+  password again and press `Save`. To remove the relay, clear its address
+  and save.
+  Changing the address clears the password field. To switch to a relay
+  without a password, enter its address, leave the password empty, check
+  `Use this relay without a password` and save once. A returning guest
+  waits for the replacement before reconnecting. Leaving the field empty
+  alone does not remove a password. Editing the address, username or
+  password resets the checkbox.
+  A relay set up without a password keeps working without one.
+  A browser refuses embedded credentials. For an invalid saved relay the
+  address field starts with `turn:`. Replace it and supply the password or
+  check the box, or clear the address to remove the relay. Saving waits
+  for the browser to check for changes in other tabs. A conflict pauses
+  connections and asks the user to reload. If it interrupts a request
+  to join with a code, the guest must request access again. Only guests
+  already admitted reconnect automatically after the settings are fixed.
 - `Find people on the local network`, on at first, only in the desktop app.
   Off, the app neither looks there nor can be found there.
 - An address the app can't use says so in the box: "Enter an address
@@ -131,10 +151,11 @@ On first use the hosted editor at `cad.hinagata.app` uses
 downloadable builds leave the service empty by default. Clearing the address
 disables the service, including on the next visit. If the saved
 settings can't be read or an address in them is invalid, the box says so.
-The app leaves the signaling service and relay empty and local discovery
-off. The saved values stay untouched until the user presses `Save`.
-A guest can still use the host's address for one session, also
-when returning to it.
+On desktop the app leaves the signaling service and relay empty and local
+discovery off. The saved values stay untouched until the user presses `Save`.
+A desktop guest can still use the host's address for one session, also
+when returning to it. In a browser unreadable settings pause connections
+even for that guest. The browser removes old passwords on open (`web.md`).
 
 If a direct connection fails, the guest sees "Couldn't connect directly to
 the host. Try another network or add a relay in Connection settings."

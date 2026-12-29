@@ -3,12 +3,17 @@
 use crate::explorer::ExplorerMessage;
 use crate::history_mode::HistoryMessage;
 use crate::home::HomeMessage;
+use crate::session_boxes::{BoxMessage, Field, Typed};
 use crate::{App, Message};
 
 pub struct WebShell {
     app: App,
 }
 
+#[allow(
+    clippy::future_not_send,
+    reason = "the browser runs the shell on its own thread"
+)]
 impl WebShell {
     /// Starts the shell on what the browser stores, as the page does.
     pub async fn start() -> Self {
@@ -23,12 +28,82 @@ impl WebShell {
         shell
     }
 
+    /// The connection settings active in this tab.
+    #[must_use]
+    pub fn connection_settings(&self) -> session::Settings {
+        self.app.sessions.settings()
+    }
+
+    /// Enters the given fields in Connection settings and waits for Save.
+    pub async fn save_relay(&mut self, address: Option<&str>, password: &str) {
+        self.enter_relay(address, password);
+        self.save_settings().await;
+    }
+
+    /// Explicitly chooses a relay without a password before pressing Save.
+    pub async fn save_passwordless_relay(&mut self, address: &str) {
+        self.enter_relay(Some(address), "");
+        self.run(Message::SessionBox(BoxMessage::PasswordlessRelay(true)));
+        self.save_settings().await;
+    }
+
+    fn enter_relay(&mut self, address: Option<&str>, password: &str) {
+        self.run(Message::SessionBox(BoxMessage::Settings));
+        for (field, value) in [
+            (Field::Relay, address),
+            (Field::RelayPassword, Some(password)),
+        ] {
+            if let Some(value) = value {
+                self.run(Message::SessionBox(BoxMessage::Type(
+                    field,
+                    Typed(value.into()),
+                )));
+            }
+        }
+    }
+
+    async fn save_settings(&mut self) {
+        use iced::futures::StreamExt;
+        let task = self.app.update(Message::SessionBox(BoxMessage::Submit));
+        if let Some(mut actions) = iced_runtime::task::into_stream(task) {
+            while let Some(action) = actions.next().await {
+                if let iced_runtime::Action::Output(
+                    message @ Message::SessionBox(BoxMessage::Stored(_)),
+                ) = action
+                {
+                    self.run(message);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Opens the browser keyboard as a password field would and returns its dismissal.
+    pub fn password_keyboard(value: &str) -> impl FnOnce() {
+        crate::web::password_keyboard(value)
+    }
+
     /// Opens a new Part of a new project.
     pub fn new_part(&mut self) {
         let project = HomeMessage::CreateProject("Web check".into());
         self.run(Message::Home(project));
         let part = ExplorerMessage::NewDocument(project::FolderPath::Root, crate::workspaces::PART);
         self.run(Message::Home(HomeMessage::Explorer(part)));
+    }
+
+    /// Gives the open project its saved join state and resumes it as on open.
+    ///
+    /// # Panics
+    /// If there is no open project.
+    pub fn resume_guest(&mut self, write: impl FnOnce(&std::path::Path, &project::Project)) {
+        let path = self
+            .app
+            .project_path()
+            .expect("a project is open")
+            .to_owned();
+        write(&path, &self.app.project);
+        self.app.join_again(&path);
+        self.app.pump_sessions();
     }
 
     pub fn open_history(&mut self) {

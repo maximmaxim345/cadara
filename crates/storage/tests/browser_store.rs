@@ -51,7 +51,7 @@ async fn damaged_connection_record_stays_unreadable_until_replaced() {
     stored().await;
     // The database opens but the saved record has lost its bytes.
     let key = serde_json::to_string(&path).unwrap();
-    script(&format!(
+    let damage = format!(
         "const db = await new Promise((resolve, reject) => {{
             const opened = indexedDB.open('cadara');
             opened.onsuccess = () => resolve(opened.result);
@@ -64,14 +64,49 @@ async fn damaged_connection_record_stays_unreadable_until_replaced() {
             transaction.onabort = reject;
         }});
         db.close();"
-    ))
-    .await;
+    );
+    script(&damage).await;
     store.load().await;
     assert_eq!(
         store.read(&path).unwrap_err().kind(),
         std::io::ErrorKind::InvalidData
     );
+    // A check without a replacement must not accept a broken file, and a
+    // repair that aborts must leave the mirror blocked.
+    assert!(fs::save_connection(&path, None).await.is_err());
     let replacement = br#"{"version":1,"service":"","local_network":false}"#;
+    script(&format!(
+        r"
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function(...args) {{
+            const request = put.apply(this, args);
+            if (args[1] === {key}) {{
+                IDBObjectStore.prototype.put = put;
+                this.transaction.abort();
+            }}
+            return request;
+        }};
+    "
+    ))
+    .await;
+    assert!(fs::save_connection(&path, Some(replacement.to_vec()))
+        .await
+        .is_err());
+    assert_eq!(
+        store.read(&path).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    assert!(fs::save_connection(&path, Some(replacement.to_vec()))
+        .await
+        .unwrap());
+    assert_eq!(store.read(&path).unwrap(), replacement);
+    store.load().await;
+    assert_eq!(store.read(&path).unwrap(), replacement);
+
+    // A replacement through the ordinary file API also clears the error.
+    script(&damage).await;
+    store.load().await;
+    assert!(store.read(&path).is_err());
     store.write_atomic(&path, replacement).unwrap();
     assert_eq!(store.read(&path).unwrap(), replacement);
     stored().await;
@@ -2268,4 +2303,57 @@ async fn a_change_of_a_json_file_that_failed_lands_beside_those_of_another_tab()
     let paths: Vec<_> = recent.iter().map(|entry| &entry["path"]).collect();
     assert_eq!(paths, ["Mine", "Theirs", "Old"]);
     assert_eq!(state["touch"], true);
+}
+
+#[wasm_bindgen_test]
+async fn cleaning_the_relay_keeps_an_open_tabs_drafts_and_writes_behind_a_blob() {
+    wasm_libc::init();
+    let store = fs::store();
+    store.load().await;
+    let (path, data) = new_project("Relay cleanup").await;
+    let mut drafts = DraftTab::open(&path);
+    let mut writer = Writer::open(&path, data, registry(false));
+    let document = drafts.view.documents().next().unwrap().id;
+    let draft = |value| KeptDraft {
+        branch: project::BranchId::main(),
+        document,
+        data,
+        module: ModuleId::from_module::<ModelingModule>(),
+        draft: serde_json::json!({ "value": value }),
+    };
+    let connection = storage::layout::connection_path(&projects_root());
+    store
+        .create_dir_all(&library_dir(&projects_root()))
+        .unwrap();
+    let legacy = br#"{"version":1,"local_network":false,"relay":{"address":"turn:relay.example","user":"alex","password":"fictional"}}"#;
+    store.write_atomic(&connection, legacy).unwrap();
+    stored().await;
+
+    let attachment = path.join("attachment");
+    store.write_blob(&attachment, &vec![7; 2_000_000]).unwrap();
+    writer.add_sketch("Queued");
+    drafts.keep(&[draft("pending")]);
+    assert!(store.busy());
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    store.load().await;
+    let cleaned = stored_json(&connection).await;
+    assert!(cleaned["relay"].get("password").is_none());
+    assert_eq!(cleaned["relay"]["password_required"], true);
+    assert!(cleaned.get("service").is_none());
+    fs::swap_tab(&mut other);
+    stored().await;
+    assert_eq!(
+        store.read_blob(&attachment).await.unwrap(),
+        vec![7; 2_000_000]
+    );
+    assert_eq!(steps(&in_storage(&path).await, data), ["Queued"]);
+    assert_eq!(kept_in_storage(&path).await, ["pending"]);
+
+    // The original handle must still accept edits after the cleanup.
+    drafts.keep(&[draft("later")]);
+    stored().await;
+    assert_eq!(kept_in_storage(&path).await, ["later"]);
+    store.remove_file(&connection).unwrap();
+    stored().await;
 }

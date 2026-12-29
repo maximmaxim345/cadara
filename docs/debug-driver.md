@@ -325,7 +325,7 @@ Debug sessions install a stand-in for the system keyboard that the web
 build opens for text fields: a field focused after a finger logs
 `debug keyboard: show X Y W H`, each change of its text or selection
 `debug keyboard: sync "TEXT" START..END` (byte offsets), and losing focus
-`debug keyboard: hide`. A finger down on such a field logs
+`debug keyboard: hide`. Password fields skip the sync log. A finger down on such a field logs
 `debug keyboard: prepare Some(BOUNDS)` (`prepare None` once it won't
 focus it), and a focus the app asks for logs `debug keyboard: expect`.
 `msg kbtype:<text>` types the field's whole text

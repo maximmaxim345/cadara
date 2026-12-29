@@ -7029,7 +7029,15 @@ name = "web-check"
 version = "0.1.0"
 dependencies = [
  "cadara",
+ "joining",
+ "js-sys",
+ "project",
+ "serde_json",
+ "session",
+ "storage",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
+ "wasm-libc",
 ]
 
 [[package]]

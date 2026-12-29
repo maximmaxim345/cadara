@@ -31,7 +31,7 @@ pub const HOST_STATE: &str = "host.state";
 pub const JOIN_STATE: &str = "join.state";
 
 /// Name of the file in the hidden folder of the projects root holding how sessions connect, with
-/// the password of a relay.
+/// the password of a relay only on the desktop.
 pub const CONNECTION: &str = "connection.json";
 
 /// Whether the file at `path` holds secrets, so other accounts of the computer may not read it.

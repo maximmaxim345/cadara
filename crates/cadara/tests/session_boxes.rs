@@ -581,6 +581,29 @@ fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
 }
 
 #[test]
+fn the_browser_explains_when_to_enter_a_relay_password_again() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("connection");
+    assert!(!says(&shell, "keeps the password in memory"));
+    shell.msg("browserboxes");
+    assert!(says(&shell, "Enter it here again after a reload"));
+    shell.msg("boxtype:relay:turn:relay.example");
+    shell.msg("boxtype:relayuser:alex");
+    shell.msg("boxtype:relaypassword:fictional");
+    assert!(!says(&shell, "fictional"));
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+    shell.msg("connection");
+    shell.msg("boxtype:relay:turn:another.example");
+    shell.click_text("Save");
+    assert!(says(&shell, "Enter the relay password or clear"));
+    shell.msg("boxtype:relay:");
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+}
+
+#[test]
 fn a_browser_offers_no_way_over_the_local_network() {
     let mut shell = Hosted::workshop(&Here::start());
     shell.msg("signaling:");
@@ -960,4 +983,52 @@ fn the_boxes_fit_a_phone() {
         fits(&both.shell, open);
         both.shell.key("Escape");
     }
+}
+
+#[test]
+fn replacing_a_protected_relay_without_a_password_needs_a_choice_for_that_relay() {
+    let mut shell = ShellHarness::new();
+    shell.resize(PHONE.width, PHONE.height);
+    shell.msg("relay:turn:old.example:alex:fictional");
+    shell.msg("browserboxes");
+    shell.msg("connection");
+    let choice = "Use this relay without a password";
+    assert!(!says(&shell, choice));
+    shell.msg("boxtype:relay:turn:open.example");
+    assert!(says(&shell, choice));
+    fits(&shell, "passwordless relay");
+    shell.click_text(choice);
+    shell.msg("boxtype:relay:turn:other.example");
+    shell.click_text("Save");
+    assert!(says(&shell, "Enter the relay password"));
+    shell.click_text(choice);
+    shell.msg("boxtype:relaypassword:fictional");
+    shell.msg("boxtype:relaypassword:");
+    shell.click_text("Save");
+    assert!(says(&shell, "Enter the relay password"));
+    shell.click_text(choice);
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+    let relay = Settings::stored(shell.projects_dir())
+        .unwrap()
+        .relay
+        .unwrap();
+    assert_eq!(relay.address(), "turn:other.example");
+    assert!(relay.password().is_empty());
+}
+
+#[test]
+fn desktop_still_accepts_an_empty_relay_password() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("relay:turn:old.example:alex:fictional");
+    shell.msg("connection");
+    shell.msg("boxtype:relaypassword:");
+    assert!(!says(&shell, "Use this relay without a password"));
+    shell.click_text("Save");
+    let relay = Settings::stored(shell.projects_dir())
+        .unwrap()
+        .relay
+        .unwrap();
+    assert!(relay.password().is_empty());
 }

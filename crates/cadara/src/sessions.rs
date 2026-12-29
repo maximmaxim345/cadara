@@ -294,6 +294,23 @@ impl Sessions {
         self.known().settings.clone()
     }
 
+    pub fn paused_message(&self) -> &'static str {
+        use crate::session_boxes::words;
+        if self.settings_unread().is_some() {
+            words::sessions_connection_unchecked()
+        } else if self
+            .known()
+            .settings
+            .relay
+            .as_ref()
+            .is_some_and(session::Relay::needs_address)
+        {
+            words::sessions_relay_invalid()
+        } else {
+            words::sessions_relay_paused()
+        }
+    }
+
     /// Why the connection settings the user saved are not in use.
     pub fn settings_unread(&self) -> Option<&str> {
         self.known().unread.as_deref()
@@ -307,7 +324,14 @@ impl Sessions {
                 Err(e) => {
                     log::error!("reading the connection settings failed: {e}");
                     // The unreadable settings may have turned off both ways to find a session.
-                    (Settings::default(), Some(e.to_string()))
+                    let settings = Settings::default();
+                    // A returning guest can have a service of its own. Block that too.
+                    #[cfg(target_arch = "wasm32")]
+                    let settings = Settings {
+                        relay: Some(session::Relay::invalid()),
+                        ..settings
+                    };
+                    (settings, Some(e.to_string()))
                 }
             };
             settings.local_network &= !stays_here();
@@ -400,7 +424,22 @@ impl App {
             return task;
         }
         let result = match message {
-            SessionMessage::Settings(settings) => self.set_session_settings(settings),
+            SessionMessage::Settings(settings) => {
+                // In the browser the box already waited for the storage transaction.
+                #[cfg(not(target_arch = "wasm32"))]
+                let stored = settings.store(&storage::layout::projects_root());
+                self.set_session_settings(settings);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    Ok(())
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                stored.map_err(|e| {
+                    format!(
+                        "The connection settings could not be stored. They count until Hinagata quits. {e}."
+                    )
+                })
+            }
             SessionMessage::Start(path, name) => self.start_session(&path, name),
             SessionMessage::End(path) => {
                 task = self.end_session(&path);
@@ -459,7 +498,7 @@ impl App {
 
     /// Says why what the user just asked for did not happen, in the box they asked it in, and also
     /// when they dismissed the same error before.
-    fn refuse(&mut self, why: String) {
+    pub(crate) fn refuse(&mut self, why: String) {
         if self.boxes.is_open() {
             self.boxes.say(why);
             return;
@@ -469,8 +508,15 @@ impl App {
         self.report_file_error(why);
     }
 
-    fn set_session_settings(&mut self, settings: Settings) -> Result<(), String> {
-        let stored = settings.store(&storage::layout::projects_root());
+    fn set_session_settings(&mut self, settings: Settings) {
+        #[cfg(target_arch = "wasm32")]
+        if self
+            .file_error
+            .as_ref()
+            .is_some_and(|(text, _, _)| text == self.sessions.paused_message())
+        {
+            self.end_messages_on(&crate::project_io::ErrorOn::Notice);
+        }
         self.sessions.known = OnceCell::from(Known {
             settings: settings.clone(),
             unread: None,
@@ -482,11 +528,6 @@ impl App {
                 host.listen(device);
             }
         }
-        stored.map_err(|e| {
-            format!(
-                "The connection settings could not be stored. They count until Hinagata quits. {e}."
-            )
-        })
     }
 
     /// Calls the user `name` from now on, in the changes they write and the sessions they host too.
@@ -715,6 +756,10 @@ impl App {
             .map(|project| project.path.clone())
             .filter(|path| store.exists(&storage::layout::host_state_path(path)))
             .collect();
+        #[cfg(target_arch = "wasm32")]
+        if self.file_error.is_none() && self.sessions.settings().needs_relay_password() {
+            self.tell(self.sessions.paused_message().into());
+        }
         // Of a project and copies of its folder the first one goes on.
         hosted.sort_by_cached_key(|path| (!HostSession::was_in(path), path.clone()));
         for path in hosted {

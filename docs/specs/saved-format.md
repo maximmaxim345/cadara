@@ -2430,7 +2430,16 @@ How sessions connect is a setting of the install, in
 
 - `service` is missing while the user keeps the one of the build, so a later
   build can name another one, and empty when they want none. `relay` is
-  missing without one. The password lies there in plain text.
+  missing without one. On the desktop the password lies there in plain text.
+- In a browser the relay has a boolean `password_required` in place of
+  `password`. A true value pauses new connections until the user enters
+  the password again in that tab, explicitly chooses to use a relay
+  without a password or removes the relay. The replacement is one write.
+  The settings writer leaves out the password. The browser checks this
+  record on each load and Save in IndexedDB version 2 (`web.md`).
+  An address that carried credentials becomes empty with `password_required`
+  true. This remains a blocked relay until explicitly repaired or removed.
+  Neither format belongs to a project, its recovery file or an export.
 - Without a file the app uses the settings of the build. If the file
   can't be read, contains an unknown field in version 1 or gives an
   invalid address, the app uses no signaling service

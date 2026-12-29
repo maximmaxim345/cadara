@@ -19,7 +19,7 @@ mod memory;
 #[doc(hidden)]
 pub use browser::{close_storage, refused, swap_tab, OtherTab};
 #[cfg(target_arch = "wasm32")]
-pub use browser::{sweep_unused, BrowserStore};
+pub use browser::{save_connection, sweep_unused, BrowserStore};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};

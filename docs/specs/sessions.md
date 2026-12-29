@@ -220,7 +220,12 @@ word.
   with `Connection settings…` in the box (open point 9). It has the
   `Signaling service`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by
-  default. Sessions on one local network need no relay. Saved settings count
+  default. In a browser only the current tab keeps the password. After a
+  reload the app says where to enter it again and waits before hosting,
+  joining or reconnecting. Switching to a relay without a password takes
+  an explicit choice and one Save, so a returning guest never reconnects
+  between removing one relay and setting up the next (`joining.md` section 3).
+  Sessions on one local network need no relay. Saved settings count
   at once, also in a session that runs: people who are connected stay on the
   way they came, and who connects from then on uses the new ones. When the
   saved settings can't be read, the box says so. The signaling service

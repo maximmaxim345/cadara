@@ -867,7 +867,17 @@ the file format.
   with its pass. What must outlive the app lies in `host.state` and
   `join.state` in the project folder (`docs/specs/saved-format.md` section
   14.16). `Device` holds what all sessions share, the network thread, the
-  settings and the search on the local network.
+  settings and the search on the local network. In the browser the
+  `storage/src/fs/browser/connection.rs` reads and cleans the connection
+  file in one IndexedDB transaction before it enters the mirror. On Save
+  the same transaction compares the file with the mirror before changing
+  it. A record missing its bytes stays outside the mirror. The tab keeps
+  a fingerprint of its metadata for this comparison. If the read transaction
+  fails, there is no fingerprint and the tab must reload before saving.
+  Only after the write commits does the shell apply the settings, including
+  the password held in this tab alone. The settings file tells
+  `HostSession::listen` and `GuestSession::pump` to wait for it
+  (`docs/specs/joining.md` section 3).
   The app side is `crates/cadara/src/sessions.rs`. `App` pumps every session
   after each message and once a second, right after the autosave: `Local`
   says how much of the log is stored (`Autosave::stored`), and nothing is
