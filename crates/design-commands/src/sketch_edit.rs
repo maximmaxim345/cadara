@@ -2,17 +2,26 @@
 use serde::Deserialize;
 use uuid::Uuid;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Target {
     Id(Uuid),
     Named {
         #[serde(rename = "ref")]
+        #[cfg_attr(feature = "schema", schemars(regex(pattern = "^[a-zA-Z0-9_]{1,64}$")))]
         alias: String,
     },
 }
 
 impl Target {
+    pub(super) fn valid(&self) -> bool {
+        match self {
+            Self::Id(id) => !id.is_nil(),
+            Self::Named { alias } => super::batch::name(alias),
+        }
+    }
+
     #[must_use]
     pub const fn id(&self) -> Option<Uuid> {
         match self {
@@ -23,11 +32,7 @@ impl Target {
 
     pub fn resolve(&mut self, resolve: &mut impl FnMut(&str) -> Option<Uuid>) -> bool {
         if let Self::Named { alias } = self {
-            if !(1..=64).contains(&alias.len())
-                || !alias
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            {
+            if !super::batch::name(alias) {
                 return false;
             }
             let Some(id) = resolve(alias) else {
@@ -45,14 +50,19 @@ pub(super) fn text(s: &str) -> bool {
         && !s.chars().any(char::is_control)
         && super::text(s) == s
 }
-pub(super) const fn coordinate(x: f64) -> bool {
+#[must_use]
+pub const fn coordinate(x: f64) -> bool {
     x.abs() <= 1_000_000.0
+}
+const fn xy([x, y]: [f64; 2]) -> bool {
+    coordinate(x) && coordinate(y)
 }
 #[must_use]
 pub fn length(x: f64) -> bool {
     (0.001..=1_000_000.0).contains(&x)
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Plane {
@@ -61,6 +71,7 @@ pub enum Plane {
     Yz,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Axis {
@@ -69,6 +80,7 @@ pub enum Axis {
     Vertical,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
@@ -76,18 +88,48 @@ pub enum Unit {
     Deg,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Anchor {
+    Center,
+    Corner,
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum Length {
+    Millimeters(#[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))] f64),
+    Expression(#[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))] String),
+}
+
+impl Length {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Millimeters(value) => length(*value),
+            Self::Expression(expression) => text(expression),
+        }
+    }
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     Create {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
         plane: Plane,
         #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         offset_mm: f64,
     },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::angle))]
     Dimension {
         sketch: Target,
         constraint: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         value: f64,
         unit: Unit,
         #[serde(default)]
@@ -96,14 +138,24 @@ pub enum Edit {
     Expression {
         sketch: Target,
         constraint: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         expression: String,
         unit: Unit,
     },
     Point {
         sketch: Target,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
         xy_mm: [f64; 2],
         #[serde(default)]
         fixed: bool,
+    },
+    Rectangle {
+        sketch: Target,
+        anchor: Anchor,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        xy_mm: [f64; 2],
+        width_mm: Length,
+        height_mm: Length,
     },
     Line {
         sketch: Target,
@@ -113,6 +165,7 @@ pub enum Edit {
     Circle {
         sketch: Target,
         center: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         radius_mm: f64,
     },
     Arc {
@@ -125,6 +178,7 @@ pub enum Edit {
         sketch: Target,
         center: Target,
         major: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         minor_mm: f64,
     },
     Construction {
@@ -147,7 +201,9 @@ pub enum Edit {
     PlaceDimension {
         sketch: Target,
         constraint: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         along_mm: f64,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         across_mm: f64,
     },
     Plane {
@@ -156,11 +212,13 @@ pub enum Edit {
     },
     Offset {
         sketch: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         offset_mm: f64,
     },
     Trim {
         sketch: Target,
         entity: Target,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
         at_mm: [f64; 2],
     },
     Extend {
@@ -170,6 +228,7 @@ pub enum Edit {
     },
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Relation {
@@ -178,6 +237,14 @@ pub enum Relation {
     },
     Vertical {
         line: Target,
+    },
+    HorizontalPoints {
+        a: Target,
+        b: Target,
+    },
+    VerticalPoints {
+        a: Target,
+        b: Target,
     },
     Coincident {
         a: Target,
@@ -195,6 +262,12 @@ pub enum Relation {
         a: Target,
         b: Target,
     },
+    EqualDistance {
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        a: [Target; 2],
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        b: [Target; 2],
+    },
     EqualRadius {
         a: Target,
         b: Target,
@@ -204,6 +277,20 @@ pub enum Relation {
         b: Target,
     },
     Collinear {
+        a: Target,
+        b: Target,
+    },
+    Tangent {
+        a: Target,
+        b: Target,
+    },
+    Symmetric {
+        a: Target,
+        b: Target,
+        axis: Target,
+    },
+    MidpointBetween {
+        point: Target,
         a: Target,
         b: Target,
     },
@@ -222,20 +309,24 @@ pub enum Relation {
         a: Target,
         b: Target,
         axis: Axis,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         distance_mm: f64,
     },
     Radius {
         entity: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         radius_mm: f64,
     },
     PointLineDistance {
         point: Target,
         line: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         distance_mm: f64,
     },
     Angle {
         a: Target,
         b: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = -180, max = 180), transform = crate::schema::signed_angle))]
         angle_deg: f64,
         reversed: bool,
     },
@@ -248,6 +339,9 @@ impl Relation {
                 line.resolve(resolve)
             }
             Self::Coincident { a, b }
+            | Self::HorizontalPoints { a, b }
+            | Self::VerticalPoints { a, b }
+            | Self::Tangent { a, b }
             | Self::Parallel { a, b }
             | Self::Perpendicular { a, b }
             | Self::EqualLength { a, b }
@@ -259,6 +353,10 @@ impl Relation {
                 point: a,
                 entity: b,
             } => a.resolve(resolve) && b.resolve(resolve),
+            Self::Symmetric { a, b, axis: c } | Self::MidpointBetween { a, b, point: c } => {
+                a.resolve(resolve) && b.resolve(resolve) && c.resolve(resolve)
+            }
+            Self::EqualDistance { a, b } => a.iter_mut().chain(b).all(|t| t.resolve(resolve)),
             Self::Distance {
                 a, b, distance_mm, ..
             }
@@ -310,9 +408,14 @@ impl Edit {
                 expression,
                 ..
             } => sketch.resolve(resolve) && constraint.resolve(resolve) && text(expression),
-            Self::Point { sketch, xy_mm, .. } => {
-                sketch.resolve(resolve) && xy_mm.iter().copied().all(coordinate)
-            }
+            Self::Point { sketch, xy_mm, .. } => sketch.resolve(resolve) && xy(*xy_mm),
+            Self::Rectangle {
+                sketch,
+                xy_mm,
+                width_mm,
+                height_mm,
+                ..
+            } => sketch.resolve(resolve) && xy(*xy_mm) && width_mm.valid() && height_mm.valid(),
             Self::Line { sketch, start, end } => {
                 sketch.resolve(resolve) && start.resolve(resolve) && end.resolve(resolve)
             }
@@ -377,11 +480,7 @@ impl Edit {
                 sketch,
                 entity,
                 at_mm,
-            } => {
-                sketch.resolve(resolve)
-                    && entity.resolve(resolve)
-                    && at_mm.iter().copied().all(coordinate)
-            }
+            } => sketch.resolve(resolve) && entity.resolve(resolve) && xy(*at_mm),
         }
     }
 }

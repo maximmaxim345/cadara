@@ -1,11 +1,7 @@
 //! The English descriptions and wire names are part of the assistant protocol.
 
-mod assembly_edit;
 mod batch;
-mod drawing_edit;
-mod part_edit;
 mod render;
-mod sketch_edit;
 
 use rmcp::model::{Tool, ToolAnnotations};
 use serde_json::{json, Map, Value};
@@ -15,10 +11,10 @@ type EditorSchema = (&'static str, fn() -> Value);
 
 // One source for the actions listed by batch and the guide's detailed schema.
 const EDITORS: [EditorSchema; 4] = [
-    ("sketch", sketch_edit::schema),
-    ("part", part_edit::schema),
-    ("assembly", assembly_edit::schema),
-    ("drawing", drawing_edit::schema),
+    ("sketch", design_commands::schema::sketch),
+    ("part", design_commands::schema::part),
+    ("assembly", design_commands::schema::assembly),
+    ("drawing", design_commands::schema::drawing),
 ];
 
 pub(super) fn operation_schema(guide: &str) -> Option<Value> {
@@ -188,5 +184,6 @@ pub fn catalog() -> Vec<Tool> {
         super::discovery::schema(),
     ];
     tools.extend(batch::catalog());
+    tools.iter_mut().for_each(super::compact::Summary::describe);
     tools
 }

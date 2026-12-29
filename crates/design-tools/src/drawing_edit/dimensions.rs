@@ -3,7 +3,8 @@
 use super::{input, point, Edit, Editor, Error, Sheet, Tx};
 use crate::layout::{lines::frame_of, place::fine};
 use assembly_module::{explosion::Extent, AssemblyModule};
-use drawing_module::{Dimension, DimensionChange as Change, View};
+use drawing_module::{Dimension, DimensionChange as Change, ItemRef, View};
+use model_cache::{LinesError, ProjectionBudget};
 use model_io::dimension::{self, Kind, Looking, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
 use std::collections::BTreeMap;
@@ -28,15 +29,49 @@ pub struct Projection {
     pub size: [f64; 2],
 }
 
+impl Projection {
+    /// Each source once, however many stretches of it are drawn.
+    pub(super) fn references(&self, hidden: bool) -> Result<Vec<ItemRef>, Error> {
+        let mut items = Vec::new();
+        let mut used = std::collections::HashSet::new();
+        for line in self
+            .lines
+            .iter()
+            .filter(|line| model_io::sheet::pen(line, hidden).is_some())
+        {
+            if !used.insert(line.from) {
+                continue;
+            }
+            let Some((instance, body)) =
+                model_cache::ViewParts::All.body(&self.model, line.from.solid)
+            else {
+                continue;
+            };
+            if let Some(reference) =
+                dimension::reference(&self.model, instance, &body, line.from.item)
+            {
+                if reference.path.len() > 64 || items.len() >= 4096 {
+                    return Err(Error::TooLarge);
+                }
+                items.push(reference);
+            }
+        }
+        Ok(items)
+    }
+}
+
 impl Editor<'_> {
     pub(super) fn project(&self, view: &View) -> Result<Projection, Error> {
-        self.projection(view, None)
+        let mut remaining = usize::MAX;
+        let mut budget = ProjectionBudget::UNLIMITED;
+        self.project_bounded(view, &mut budget, &mut remaining)
     }
 
-    pub(super) fn projection(
+    pub(super) fn project_bounded(
         &self,
         view: &View,
-        items: Option<&mut Vec<drawing_module::ItemRef>>,
+        budget: &mut ProjectionBudget,
+        remaining: &mut usize,
     ) -> Result<Projection, Error> {
         let (source, seen) = self.drawing.seen(view.id).ok_or(Error::Stale)?;
         let factor = self.drawing.scale_of(view.id).ok_or(Error::Stale)?.factor();
@@ -65,36 +100,15 @@ impl Editor<'_> {
         };
         let lines = self
             .cache
-            .drawing_projection(self.view, source, explosion, frame, view.smooth)
-            .map_err(|_| Error::Failed)?;
+            .drawing_projection_bounded(self.view, source, explosion, frame, view.smooth, budget)
+            .map_err(|error| match error {
+                LinesError::CutOff => Error::TooLarge,
+                _ => Error::Failed,
+            })?;
         if lines.is_empty() {
             return Err(Error::Stale);
         }
-        if let Some(items) = items {
-            let mut used = std::collections::HashSet::new();
-            for line in lines
-                .iter()
-                .filter(|line| model_io::sheet::pen(line, view.hidden).is_some())
-            {
-                if !used.insert(line.from) {
-                    continue;
-                }
-                let Some((instance, body)) =
-                    model_cache::ViewParts::All.body(&model, line.from.solid)
-                else {
-                    continue;
-                };
-                if let Some(reference) =
-                    dimension::reference(&model, instance, &body, line.from.item)
-                {
-                    items.push(reference);
-                    if items.len() > 4096 {
-                        return Err(Error::TooLarge);
-                    }
-                }
-            }
-        }
-        let area = model_io::sheet::seen(&lines);
+        let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or(Error::TooLarge)?;
         let looking = Looking {
             frame,
             seen,

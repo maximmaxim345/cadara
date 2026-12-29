@@ -10,6 +10,7 @@ use drawing_module::DrawingModule;
 use model_cache::ModelCache;
 use model_io::dimension::Trust;
 use modeling_module::{
+    expression::ExpressionError,
     operation::{
         extrude::{ExtrudeChange, ExtrudeExtent},
         ModelingChange,
@@ -21,6 +22,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use texts::untranslated;
+use uuid::Uuid;
 
 pub fn expected(
     view: &ProjectView,
@@ -234,6 +236,62 @@ fn issues(
     Ok((issues, failures))
 }
 
+#[derive(PartialEq, Eq)]
+enum OverrideFailure {
+    Expression(ExpressionError),
+    TooLarge,
+}
+
+// A source edit can invalidate a placement formula even if no modeling step
+// reads it. Compare each effective override with its own prior failure, keeping
+// parameter names and source identifiers out of the response.
+fn invalid_overrides(
+    view: &ProjectView,
+    data: DataId,
+) -> BTreeMap<(Uuid, DataId, Uuid), OverrideFailure> {
+    let mut failures = BTreeMap::new();
+    let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) else {
+        return failures;
+    };
+    for item in assembly.persistent.instances() {
+        if item.overrides.is_empty() {
+            continue;
+        }
+        let Some(source) = view.open_data_by_id::<ModelingModule>(item.source) else {
+            continue;
+        };
+        let part = source.persistent;
+        let effective = part.effective_overrides(&item.overrides);
+        if effective.is_empty() {
+            continue;
+        }
+        let outer = model_cache::outer_parameters(view, item.source);
+        let placed = part.overridden(&effective);
+        let reads = placed.parameter_reads(&outer, None);
+        for set in placed
+            .parameters()
+            .iter()
+            .filter(|p| effective.contains_key(&p.id))
+        {
+            let key = (item.id, item.source, set.id);
+            if let Err(error) = part.check_override(set.id, &set.expression, &effective, &outer) {
+                failures.insert(key, OverrideFailure::Expression(error));
+            } else if let Some(unit) = reads.unit_in_place(Some(&set.name), set, reads.scope()) {
+                match set.expression.evaluate(unit, reads.scope()) {
+                    Err(error) => {
+                        failures.insert(key, OverrideFailure::Expression(error));
+                    }
+                    Ok(value) if unit.size_refusal(value).is_some() => {
+                        failures.insert(key, OverrideFailure::TooLarge);
+                    }
+                    Ok(_) => {}
+                }
+            }
+        }
+    }
+    failures
+}
+
 pub fn dependents(
     cache: &ModelCache,
     before: &Arc<ProjectView>,
@@ -252,6 +310,18 @@ pub fn dependents(
         let (mut baseline, previous) = issues(cache, before, data)?;
         let (current, failures) = issues(cache, after, data)?;
         failures.check(&previous).map_err(|_| failed())?;
+        let invalid = invalid_overrides(after, data);
+        if !invalid.is_empty() {
+            let old = invalid_overrides(before, data);
+            if invalid
+                .iter()
+                .any(|(key, error)| old.get(key) != Some(error))
+            {
+                return Err(problem(untranslated(
+                    "A placement override became invalid. Check its source parameters, units and circular references.",
+                )));
+            }
+        }
         for mut issue in current {
             // A repaired dimension still exports with a warning. Losing it
             // omits it entirely. Allow the improvement in the other direction.
@@ -280,4 +350,4 @@ pub fn dependents(
 }
 
 mod planner;
-pub use planner::plan;
+pub use planner::{plan_checked, resolve, seed};

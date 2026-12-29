@@ -1,40 +1,12 @@
 //! Commands on one Assembly document. Targets always name direct items of that
 //! assembly, except for the source document of an insertion.
+use super::{sketch_edit::text, Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum Target {
-    Id(Uuid),
-    Named {
-        #[serde(rename = "ref")]
-        alias: String,
-    },
-}
+pub use super::sketch_edit::Target;
 
-impl Target {
-    #[must_use]
-    pub const fn id(&self) -> Option<Uuid> {
-        match self {
-            Self::Id(id) => Some(*id),
-            Self::Named { .. } => None,
-        }
-    }
-
-    fn valid(&self) -> bool {
-        match self {
-            Self::Id(id) => !id.is_nil(),
-            Self::Named { alias } => {
-                (1..=64).contains(&alias.len())
-                    && alias
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'_')
-            }
-        }
-    }
-}
-
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -46,6 +18,7 @@ pub enum Kind {
     Ball,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Axis {
@@ -54,6 +27,7 @@ pub enum Axis {
     Z,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Field {
@@ -65,6 +39,7 @@ pub enum Field {
     DirectionDeg,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Bound {
@@ -72,11 +47,17 @@ pub enum Bound {
     Max,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Side {
     pub joint: Target,
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::schema::linked_field")
+    )]
     pub field: Field,
+    #[cfg_attr(feature = "schema", schemars(range(min = 0.000_001, max = 1_000_000)))]
     pub per: f64,
 }
 
@@ -87,22 +68,53 @@ impl Side {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SnapSide {
+    First,
+    Second,
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     Insert {
         source_document: Target,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
         translation_mm: [f64; 3],
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
         rotation_deg: [f64; 3],
     },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::movement))]
     Move {
         instance: Target,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
         translation_mm: Option<[f64; 3]>,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
         rotation_deg: Option<[f64; 3]>,
     },
     Ground {
         instance: Target,
         grounded: bool,
+    },
+    RenameInstance {
+        instance: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
+    SetOverride {
+        instance: Target,
+        parameter: Uuid,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        expression: String,
+    },
+    ResetOverride {
+        instance: Target,
+        parameter: Uuid,
     },
     RemoveInstance {
         instance: Target,
@@ -113,6 +125,24 @@ pub enum Edit {
         kind: Kind,
         axis: Axis,
         flip: bool,
+        #[serde(default)]
+        #[cfg_attr(
+            feature = "schema",
+            schemars(schema_with = "crate::schema::joint_picks")
+        )]
+        picks: Vec<Selection>,
+    },
+    RepickSnap {
+        joint: Target,
+        side: SnapSide,
+        instance: Target,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::snap"))]
+        picks: Vec<Selection>,
+    },
+    RenameJoint {
+        joint: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
     },
     ChangeJointKind {
         joint: Target,
@@ -125,21 +155,36 @@ pub enum Edit {
     FlipJoint {
         joint: Target,
     },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::limit))]
     SetLimit {
         joint: Target,
+        #[cfg_attr(
+            feature = "schema",
+            schemars(schema_with = "crate::schema::limit_field")
+        )]
         field: Field,
         bound: Bound,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         value: f64,
     },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::limit))]
     ClearLimit {
         joint: Target,
+        #[cfg_attr(
+            feature = "schema",
+            schemars(schema_with = "crate::schema::limit_field")
+        )]
         field: Field,
         bound: Bound,
     },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::drive))]
     DriveJoint {
         joint: Target,
         field: Field,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         value: f64,
+        #[cfg_attr(feature = "schema", schemars(with = "[Target; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
         check_pair: Option<[Target; 2]>,
     },
     RemoveJoint {
@@ -149,8 +194,14 @@ pub enum Edit {
         joint: Target,
     },
     CreateLink {
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
         sides: [Side; 2],
         reversed: bool,
+    },
+    RenameLink {
+        link: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
     },
     ReverseLink {
         link: Target,
@@ -165,21 +216,38 @@ const fn size(value: f64) -> bool {
 }
 
 impl Edit {
+    #[must_use]
+    pub fn selections(&self) -> &[Selection] {
+        match self {
+            Self::CreateJoint { picks, .. } | Self::RepickSnap { picks, .. } => picks,
+            _ => &[],
+        }
+    }
+
     fn targets(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
         match self {
             Self::CreateLink { sides, .. } => sides.iter_mut().all(|side| visit(&mut side.joint)),
-            Self::ReverseLink { link } | Self::RemoveLink { link } => visit(link),
+            Self::RenameLink { link, .. }
+            | Self::ReverseLink { link }
+            | Self::RemoveLink { link } => visit(link),
             Self::Insert {
                 source_document, ..
             } => visit(source_document),
             Self::Move { instance, .. }
+            | Self::RenameInstance { instance, .. }
+            | Self::SetOverride { instance, .. }
+            | Self::ResetOverride { instance, .. }
             | Self::Ground { instance, .. }
             | Self::RemoveInstance { instance } => visit(instance),
             Self::CreateJoint { first, second, .. } => visit(first) && visit(second),
             Self::DriveJoint {
                 joint, check_pair, ..
             } => visit(joint) && check_pair.iter_mut().flatten().all(visit),
-            Self::ChangeJointKind { joint, .. }
+            Self::RepickSnap {
+                joint, instance, ..
+            } => visit(joint) && visit(instance),
+            Self::RenameJoint { joint, .. }
+            | Self::ChangeJointKind { joint, .. }
             | Self::SetAxis { joint, .. }
             | Self::FlipJoint { joint }
             | Self::SetLimit { joint, .. }
@@ -226,7 +294,24 @@ impl Edit {
                         .copied()
                         .all(size)
             }
-            Self::CreateJoint { first, second, .. } => first != second,
+            Self::RenameInstance { name, .. }
+            | Self::RenameJoint { name, .. }
+            | Self::RenameLink { name, .. } => text(name),
+            Self::SetOverride {
+                parameter,
+                expression,
+                ..
+            } => !parameter.is_nil() && text(expression),
+            Self::ResetOverride { parameter, .. } => !parameter.is_nil(),
+            Self::CreateJoint {
+                first,
+                second,
+                picks,
+                ..
+            } => first != second && valid_picks(picks, &[first, second]),
+            Self::RepickSnap {
+                instance, picks, ..
+            } => valid_picks(picks, &[instance]),
             Self::CreateLink { sides, .. } => {
                 sides.iter().all(Side::valid)
                     && (sides[0].joint != sides[1].joint || sides[0].field != sides[1].field)
@@ -254,16 +339,41 @@ impl Edit {
     }
 }
 
+// A pick is for one side only. Never fall back to an origin for a mismatched path.
+fn valid_picks(picks: &[Selection], instances: &[&Target]) -> bool {
+    picks.len() <= instances.len()
+        && picks.iter().all(|pick| {
+            !pick.snapshot.is_nil()
+                && !pick.document.is_nil()
+                && !pick.id.is_nil()
+                && matches!(pick.kind, SelectionKind::Face | SelectionKind::Edge)
+                && matches!(pick.path.as_slice(), [id] if !id.is_nil()
+                    && instances.iter().any(|t| t.id().is_none_or(|instance| instance == *id)))
+        })
+        && picks.windows(2).all(|pair| {
+            pair[0].snapshot == pair[1].snapshot
+                && pair[0].document == pair[1].document
+                && pair[0].id != pair[1].id
+                && pair[0].path != pair[1].path
+        })
+}
+
 pub const MAX_SAMPLES: usize = 16;
 
 /// Read-only poses always start at the same committed model. No aliases or
 /// newly created items can be referenced by this query.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(transform = crate::schema::samples))]
 pub struct Sample {
     pub joint: Uuid,
     pub field: Field,
+    #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
     pub values: Vec<f64>,
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+    #[cfg_attr(feature = "schema", schemars(with = "[Uuid; 2]", default))]
     pub check_pair: Option<[Uuid; 2]>,
 }
 

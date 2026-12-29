@@ -13,6 +13,7 @@ mod scope;
 #[path = "authority/typed.rs"]
 mod typed;
 
+use super::design::inspection::GeometryKey;
 use desktop_mcp::policy::Selection;
 
 use desktop_mcp::policy::{text, Call, Error, Role, Tool};
@@ -20,7 +21,7 @@ use model_cache::{Halt, ModelCache, PartStep};
 use modeling_module::expression::LengthUnit;
 use project::{Access, BranchId, LogEntry, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Weak};
@@ -499,7 +500,7 @@ impl Authority {
         if batch_id.is_some_and(|id| revert::committed_on(host, branch, id)) {
             return Err(Error::Reused);
         }
-        let tool = grant.prepare(&call)?;
+        let (tool, keys) = grant.prepare(&call)?;
         let author = batch_id.map_or(grant.author, |request| {
             if typed::operations(&tool).is_some() {
                 revert::typed_author(host.uuid(), branch, request)
@@ -521,6 +522,7 @@ impl Authority {
             call,
             tool,
             geometry,
+            keys,
             token,
             version: grant.version,
             halts: grant.halts.clone(),
@@ -670,6 +672,7 @@ pub struct Work {
     batches: Option<BTreeSet<LogKey>>,
     tool: Tool,
     geometry: Option<scope::Geometry>,
+    keys: BTreeMap<Uuid, GeometryKey>,
     token: Option<Uuid>,
     channel: Uuid,
     call: Call,
@@ -769,7 +772,7 @@ impl Work {
             file = Some(stage.run(project, cache, sync));
             Ok(Value::Null)
         } else if let Some((operations, preview)) = typed {
-            typed::apply(project, cache, operations, preview)
+            typed::apply(project, cache, operations, preview, &self.keys)
         } else if let (Tool::History { offset }, Some(keys)) = (tool, self.batches) {
             super::design::history(project, &modules::registry(), *offset, &keys)
         } else if let Some(query) = self.geometry {

@@ -1,6 +1,6 @@
 //! Joint inputs follow the ordered snap frames, including a flip chosen by
 //! the caller. Driving a joint only changes a free, literal motion.
-use super::super::wire::assembly_edit::{Axis, Bound, Field, Kind};
+use super::super::wire::assembly_edit::{Axis, Bound, Field, Kind, SnapSide};
 use super::{problem, target, Dialog, DraftItem, Edit, Error, ItemTool, Target, Tx, Uuid};
 use assembly_module::{
     joint::{Joint, JointAxis, JointChange, JointKind, Snap},
@@ -121,7 +121,34 @@ impl Dialog<'_> {
         Ok(id)
     }
 
-    fn origins(
+    fn pick(
+        &mut self,
+        dialog: &mut JointDialog,
+        field: SnapField,
+        part: &Target,
+    ) -> Result<(), Error> {
+        let instance = self.instance(part)?.id;
+        let snap = self
+            .snaps
+            .iter()
+            .find(|s| s.instance == instance)
+            .cloned()
+            .unwrap_or_else(|| {
+                Snap::new(instance, SnapGeometry::Origin { axis: WorldAxis::Z }, None)
+            });
+        let changes = self
+            .tool()
+            .pick_snap(dialog, Some(&self.built.model), field, snap)
+            .map_err(|_| {
+                problem(texts::untranslated(
+                    "Pick snaps on two different placements.",
+                ))
+            })?;
+        self.edit(changes);
+        Ok(())
+    }
+
+    fn new_joint(
         &mut self,
         dialog: &mut JointDialog,
         id: Uuid,
@@ -136,20 +163,8 @@ impl Dialog<'_> {
         })?;
         joint.id = id;
         self.session(ItemTool::open(DraftItem::Joint(joint), true, false));
-        for (field, part) in [(SnapField::First, first), (SnapField::Second, second)] {
-            let instance = self.instance(part)?.id;
-            let snap = Snap::new(instance, SnapGeometry::Origin { axis: WorldAxis::Z }, None);
-            let changes = self
-                .tool()
-                .pick_snap(dialog, Some(&self.built.model), field, snap)
-                .map_err(|_| {
-                    problem(texts::untranslated(
-                        "Pick the origins of two different placements.",
-                    ))
-                })?;
-            self.edit(changes);
-        }
-        Ok(())
+        self.pick(dialog, SnapField::First, first)?;
+        self.pick(dialog, SnapField::Second, second)
     }
 
     pub(super) fn prepare_joint(&mut self, edit: &Edit, new_id: Uuid) -> Result<Uuid, Error> {
@@ -161,8 +176,9 @@ impl Dialog<'_> {
                 kind: k,
                 axis: a,
                 flip,
+                ..
             } => {
-                self.origins(&mut dialog, new_id, first, second)?;
+                self.new_joint(&mut dialog, new_id, first, second)?;
                 self.edit(self.tool().with_kind(kind(*k)));
                 self.edit(self.tool().with_axis(&mut dialog, axis(*a)));
                 if self.tool().joint().ok_or(Error::Failed)?.flip != *flip {
@@ -170,7 +186,8 @@ impl Dialog<'_> {
                 }
                 return Ok(new_id);
             }
-            Edit::SetAxis { joint, .. }
+            Edit::RepickSnap { joint, .. }
+            | Edit::SetAxis { joint, .. }
             | Edit::FlipJoint { joint }
             | Edit::ChangeJointKind { joint, .. }
             | Edit::SetLimit { joint, .. }
@@ -184,6 +201,17 @@ impl Dialog<'_> {
                 .open_joint(id, Some(self.built))
                 .ok_or(Error::Stale)?,
         );
+        if let Edit::RepickSnap { side, instance, .. } = edit {
+            let field = match side {
+                SnapSide::First => SnapField::First,
+                SnapSide::Second => SnapField::Second,
+            };
+            // Repicking one side preserves the existing motion settings.
+            dialog.axis_chosen = true;
+            dialog.flip_chosen = true;
+            self.pick(&mut dialog, field, instance)?;
+            return Ok(id);
+        }
         let tool = self.tool();
         let current = tool.joint().ok_or(Error::Failed)?;
         let changes: Vec<Tx> = match edit {

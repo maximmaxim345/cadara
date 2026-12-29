@@ -181,7 +181,7 @@ fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> 
     let at = built.stands(id);
     let limits = joint.limits;
     let snap = |snap: &assembly_module::joint::Snap| {
-        json!({"instance":snap.instance,
+        json!({"instance":snap.instance,"kind":super::picks::kind(&snap.at),
         "frame":snap.frame(&built.model).map(pose),
         "origin":matches!(snap.at,modeling_module::snap::SnapGeometry::Origin{..})})
     };
@@ -225,7 +225,7 @@ pub(super) fn page(
             Freedom::Linkage{joint,..} => json!({"kind":"linkage","joint":joint}),
         };
         json!({"instance":item.id,"name":text(&instance_name(view,assembly.instances(),item.id)),
-            "grounded":item.grounded,"freedom":freedom,"source_document":source,
+            "override_count":item.overrides.len(),"grounded":item.grounded,"freedom":freedom,"source_document":source,
             "stored":{"translation_mm":item.placement.translation,"rotation_deg":item.placement.rotation_deg},
             "solved":built.placement(item.id).map(pose),
             "failed":failed_placement(built, failures, item.id)})
@@ -245,9 +245,16 @@ pub(super) fn page(
         json!({"link":link.id,"name":text(&link.name),"reversed":link.motion.reversed,"sides":sides,
             "failed":built.link_errors.iter().any(|(id,_)|*id==link.id)})
     });
+    let overrides = assembly.instances().iter().flat_map(|item| {
+        item.overrides.iter().map(move |(parameter, value)| {
+            json!({"override_of":item.id,"parameter":parameter,"expression":text(&value.text),
+                "length_unit":value.units.length.suffix(),"angle_unit":value.units.angle.suffix()})
+        })
+    });
     let mut items = instances
         .chain(joints)
         .chain(links)
+        .chain(overrides)
         .skip(offset)
         .take(PAGE_SIZE + 1)
         .collect::<Vec<_>>();

@@ -24,7 +24,10 @@ Mark a task beyond the current editor with `future: true`. Reserve
    that workspace. `cadara/tests/assistant_inventory.rs` checks the captions
    against `TOOL_PLACES`. The `toolbar_fits` suite checks the real toolbars.
    Check menu, panel and dialog changes manually as well.
-2. Register a working MCP tool in `src/server/tools.rs`. When the app supports
+2. For a batch action, add the typed input and validation in `design-commands`,
+   its planner in `design-tools` and the allowed effects in the window. Check
+   the generated schema with both the full guide and a single action. For
+   a separate tool, register it in `src/server/tools.rs`. When the app supports
    the task, record the callable tool, minimum access, inspection path and
    client case. Describe any narrower scope with `partial` and `limit`.
 3. Exercise it through the helper. `stdio` means the protocol case in
@@ -45,7 +48,8 @@ build native debug binaries and run the fixture in an isolated environment.
 cargo build --locked -p cadara -p desktop-mcp
 cargo nextest run -p desktop-mcp --test stdio --test discovery_query
 cargo nextest run -p cadara --test assistant_inventory --test toolbar_fits
-cargo nextest run -p cadara --test assistant_sketch_edit --test assistant_assembly_edit --test assistant_drawing
+cargo nextest run -p design-tools
+cargo nextest run -p cadara --test assistant_drawing_commands
 uv run --with mcp==1.26.0 python crates/desktop-mcp/tests/desktop_client.py
 ```
 

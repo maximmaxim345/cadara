@@ -121,3 +121,24 @@ fn all_selectors_require_a_short_ascii_identifier() {
         }
     }
 }
+
+#[test]
+fn action_names_require_a_guide_and_no_other_selectors() {
+    assert_eq!(
+        parse(json!({"guide":"part","action":"extrude"})),
+        Some(Query::Action {
+            guide: "part".into(),
+            action: "extrude".into()
+        })
+    );
+    for bad in [
+        json!({"action":"line"}),
+        json!({"group":"sketch","action":"line"}),
+        json!({"guide":"part","action":null}),
+        json!({"guide":"part","action":"extrude","offset":0}),
+        json!({"guide":"part","action":"a".repeat(65)}),
+        json!({"guide":"part","action":"Extrude"}),
+    ] {
+        assert_eq!(parse(bad), None);
+    }
+}

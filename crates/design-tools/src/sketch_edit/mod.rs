@@ -3,18 +3,20 @@ use super::wire::sketch_edit::{self as wire, Edit, Target};
 use crate::PlanError as Error;
 use modeling_module::{
     expression::{Expression, Units},
-    number::Input,
+    number::{Input, Unit},
     operation::{
         sketch::{
-            DimensionPlacement, Plane, Point2D, Sketch, SketchChange as Change,
+            axis_ends, DimensionPlacement, Plane, Point2D, Sketch, SketchChange as Change,
             SketchConstraint as Constraint, SketchEntity as Entity, SketchPlane, SketchPoint,
+            ORIGIN, X_AXIS, Y_AXIS,
         },
         sketch_commit::{
             constraint_value, drive_dimension, set_dimension_value, solve_edit, DriveError,
             ValueError,
         },
         sketch_edit::{extend_changes, trim_changes},
-        sketch_solve::{defining_driven, solve_sketch},
+        sketch_rectangle::{dimensioned, Anchor, Dimensioned},
+        sketch_solve::{defining_driven, solve_sketch, SolvedSketch},
         ModelingChange, ModelingOperation,
     },
     persistent_data::{BuiltModel, ModelingTransaction as Tx, PersistentData, Step},
@@ -44,6 +46,11 @@ fn id(target: &Target) -> Result<Uuid, Error> {
     target.id().ok_or(Error::Invalid)
 }
 
+// These IDs are part of the sketch frame and cannot name stored geometry.
+fn reserved(id: Uuid) -> bool {
+    matches!(id, ORIGIN | X_AXIS | Y_AXIS) || axis_ends().iter().any(|(end, _)| id == *end)
+}
+
 fn unique<T>(items: &[(Uuid, T)], wanted: Uuid) -> Result<&T, Error> {
     let mut matches = items.iter().filter(|(i, _)| *i == wanted);
     let (_, value) = matches.next().ok_or(Error::Stale)?;
@@ -70,7 +77,10 @@ pub(super) const fn base(plane: wire::Plane) -> SketchPlane {
 }
 
 fn solver(sketch: &Sketch) -> (SolveStatus, Value) {
-    let solved = solve_sketch(sketch, None);
+    solver_report(&solve_sketch(sketch, None))
+}
+
+fn solver_report(solved: &SolvedSketch) -> (SolveStatus, Value) {
     let (state, dof) = match solved.state {
         Some(ConstraintState::FullyConstrained) => ("fully_constrained", Some(0)),
         Some(ConstraintState::UnderConstrained { dof }) => ("under_constrained", Some(dof)),
@@ -95,7 +105,38 @@ struct Editor<'a> {
     seed: Uuid,
 }
 
+fn formula(part: &PersistentData, text: &str, unit: Unit) -> Result<(f64, Expression), Error> {
+    let expression = Expression::new(text, Units::default());
+    let value = expression.evaluate(unit, part.parameters()).map_err(|_| {
+        problem(untranslated(
+            "Check the expression, parameter names and units.",
+        ))
+    })?;
+    Ok((value, expression))
+}
+
+fn length(part: &PersistentData, size: &wire::Length) -> Result<(f64, Option<Expression>), Error> {
+    match size {
+        wire::Length::Millimeters(value) => Ok((*value, None)),
+        wire::Length::Expression(text) => {
+            let (value, expression) = formula(part, text, Unit::Millimeter)?;
+            if !wire::length(value) {
+                return Err(Error::Invalid);
+            }
+            Ok((value, Some(expression)))
+        }
+    }
+}
+
 impl Editor<'_> {
+    fn sub_ids(&self) -> impl FnMut() -> Uuid + '_ {
+        let mut sequence = 0_u32;
+        move || {
+            sequence += 1;
+            Uuid::new_v5(&self.seed, &sequence.to_be_bytes())
+        }
+    }
+
     fn point(&self, target: &Target) -> Result<Uuid, Error> {
         let id = id(target)?;
         unique(&self.stored.points, id)?;
@@ -124,11 +165,7 @@ impl Editor<'_> {
             ))
         };
         let stored = self.stored;
-        let mut sequence = 0_u32;
-        let next = || {
-            sequence += 1;
-            Uuid::new_v5(&self.seed, &sequence.to_be_bytes())
-        };
+        let next = self.sub_ids();
         match edit {
             Edit::Point {
                 xy_mm: [x, y],
@@ -288,9 +325,81 @@ impl Editor<'_> {
         Ok((id, changes))
     }
 
-    fn writes(&self, part: &PersistentData, edit: &Edit) -> Result<(Uuid, Vec<Tx>), Error> {
+    fn rectangle(
+        &self,
+        part: &PersistentData,
+        anchor: wire::Anchor,
+        [x, y]: [f64; 2],
+        [width, height]: [&wire::Length; 2],
+        expressions: &mut Vec<(Input, Option<Expression>)>,
+    ) -> Result<Dimensioned, Error> {
+        let anchor = match anchor {
+            wire::Anchor::Corner => Anchor::Corner,
+            wire::Anchor::Center => Anchor::Center,
+        };
+        let (width, width_formula) = length(part, width)?;
+        let (height, height_formula) = length(part, height)?;
+        let shape = dimensioned(
+            anchor,
+            (self.seed, Point2D::new(x, y)),
+            width,
+            height,
+            self.sub_ids(),
+        )
+        .ok_or(Error::Invalid)?;
+        for change in &shape.changes {
+            let id = match change {
+                Change::AddPoint { id, point } => {
+                    if !wire::coordinate(point.pos.x) || !wire::coordinate(point.pos.y) {
+                        return Err(Error::Invalid);
+                    }
+                    *id
+                }
+                Change::AddEntity { id, .. } | Change::AddConstraint { id, .. } => *id,
+                _ => continue,
+            };
+            if self.shown.point_position(id).is_some()
+                || self.shown.entity(id).is_some()
+                || self.shown.constraints.iter().any(|(i, _)| *i == id)
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        for (id, expression) in [
+            (shape.width_constraint, width_formula),
+            (shape.height_constraint, height_formula),
+        ] {
+            if let Some(expression) = expression {
+                expressions.push((Input::Dimension(id), Some(expression)));
+            }
+        }
+        Ok(shape)
+    }
+
+    fn writes(&self, part: &PersistentData, edit: &Edit) -> Result<(Uuid, Vec<Tx>, Value), Error> {
         let mut expressions = Vec::new();
+        let mut result = json!({});
         let (target, changes) = match edit {
+            Edit::Rectangle {
+                anchor,
+                xy_mm,
+                width_mm,
+                height_mm,
+                ..
+            } => {
+                let shape = self.rectangle(
+                    part,
+                    *anchor,
+                    *xy_mm,
+                    [width_mm, height_mm],
+                    &mut expressions,
+                )?;
+                result = json!({
+                    "width_constraint":shape.width_constraint, "height_constraint":shape.height_constraint,
+                    "corners":shape.rectangle.corners, "lines":shape.rectangle.lines,
+                });
+                (shape.anchor, shape.changes)
+            }
             Edit::Dimension {
                 constraint,
                 value,
@@ -314,14 +423,7 @@ impl Editor<'_> {
                 ..
             } => {
                 let input = Input::Dimension(id(constraint)?);
-                let formula = Expression::new(expression.clone(), Units::default());
-                let value = formula
-                    .evaluate(input.unit(&self.step.operation), part.parameters())
-                    .map_err(|_| {
-                        problem(texts::untranslated(
-                            "Check the expression, parameter names and units.",
-                        ))
-                    })?;
+                let (value, formula) = formula(part, expression, input.unit(&self.step.operation))?;
                 expressions.push((input, Some(formula)));
                 self.dimension(constraint, *unit, value)?
             }
@@ -352,11 +454,15 @@ impl Editor<'_> {
                 expression,
                 settled: None,
             });
-        Ok((target, part.settled(tx.chain(formulas).collect())))
+        Ok((target, part.settled(tx.chain(formulas).collect()), result))
     }
 }
 
 /// Derive the writes again on the host from the same committed build and operation seed.
+///
+/// Constraints may reference the origin and axes returned by [`inspect`].
+/// The origin is a point, and each axis is an infinite line without a length
+/// or midpoint. Geometry edits and Fix still require stored items.
 ///
 /// # Errors
 /// Reject stale or ambiguous inputs and edits that the current sketch cannot solve.
@@ -366,7 +472,7 @@ pub fn plan(
     edit: &Edit,
     seed: Uuid,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
-    if !edit.valid() || seed.is_nil() {
+    if !edit.valid() || seed.is_nil() || reserved(seed) {
         return Err(Error::Invalid);
     }
     let target = match edit {
@@ -383,6 +489,7 @@ pub fn plan(
             return Ok((writes, seed, json!({"sketch":seed})));
         }
         Edit::Point { sketch, .. }
+        | Edit::Rectangle { sketch, .. }
         | Edit::Line { sketch, .. }
         | Edit::Circle { sketch, .. }
         | Edit::Arc { sketch, .. }
@@ -417,7 +524,7 @@ pub fn plan(
         shown,
         seed,
     };
-    let (object, writes) = editor.writes(part, edit)?;
+    let (object, writes, mut result) = editor.writes(part, edit)?;
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
@@ -431,11 +538,11 @@ pub fn plan(
             "The new sketch inputs could not be evaluated.",
         ))
     })?;
-    let result = sketch(&resolved)?.with_projections(shown);
+    let solved = sketch(&resolved)?.with_projections(shown);
     if matches!(edit, Edit::Constrain { .. }) {
-        unique(&result.constraints, seed)?;
+        unique(&solved.constraints, seed)?;
     }
-    let (status, report) = solver(&result);
+    let (status, report) = solver(&solved);
     match status {
         SolveStatus::TooLarge => return Err(Error::TooLarge),
         SolveStatus::Inconsistent => {
@@ -445,9 +552,8 @@ pub fn plan(
         }
         SolveStatus::Converged => {}
     }
-    Ok((
-        writes,
-        object,
-        json!({"sketch":target,"object":object,"solver":report}),
-    ))
+    result["sketch"] = json!(target);
+    result["object"] = json!(object);
+    result["solver"] = report;
+    Ok((writes, object, result))
 }

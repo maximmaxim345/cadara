@@ -53,6 +53,7 @@ resolver = "2"
 [workspace.dependencies]
 design-tools = { path = "crates/design-tools" }
 design-commands = { path = "crates/design-commands" }
+schemars = { version = "1.2", features = ["uuid1"] }
 desktop-mcp = { path = "crates/desktop-mcp" }
 rmcp = { version = "3.17", default-features = false, features = ["server"] }
 accesskit = "0.25"

@@ -1,8 +1,10 @@
 //! One bounded, explicitly finalized job per grant. No worker can publish
 //! after the slot expires or is cancelled, even if the kernel finishes later.
+use super::super::design::inspection::GeometryKey;
 use super::{Call, Error, Grant, Tool};
 use desktop_mcp::policy::{Operation, MAX_OPERATIONS};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -170,7 +172,10 @@ impl Grant {
             };
         Ok(Some(json!({"grant":self.id,"result":result})))
     }
-    pub(super) fn prepare(&mut self, call: &Call) -> Result<Tool, Error> {
+    pub(super) fn prepare(
+        &mut self,
+        call: &Call,
+    ) -> Result<(Tool, BTreeMap<Uuid, GeometryKey>), Error> {
         let mut tool = if let Tool::FinalizeBatch { preview, .. } = call.tool() {
             let j = self.job.as_ref().ok_or(Error::Stale)?;
             Tool::Batch {
@@ -180,14 +185,17 @@ impl Grant {
         } else {
             call.tool().clone()
         };
-        if let Tool::Batch { operations, .. } = &mut tool {
-            self.scope.bind(operations)?;
+        let keys = if let Tool::Batch { operations, .. } = &mut tool {
+            let keys = self.scope.bind(operations)?;
             self.reserved.insert(call.edit().ok_or(Error::Invalid)?.1);
-        }
+            keys
+        } else {
+            BTreeMap::new()
+        };
         if matches!(call.tool(), Tool::FinalizeBatch { .. }) {
             self.job.as_mut().ok_or(Error::Stale)?.state = State::Running;
         }
-        Ok(tool)
+        Ok((tool, keys))
     }
     pub(super) fn running(&self, id: Uuid) -> bool {
         self.job.as_ref().is_some_and(|j| {

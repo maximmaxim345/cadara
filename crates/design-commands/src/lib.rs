@@ -6,6 +6,8 @@
 //! Editing requests shared by frontends. These types describe intent. They
 //! neither open a project nor confer access to it. Resolve names in order,
 //! check selections on the current model and validate commands before use.
+//! An optional schema lets clients discover the same inputs without loading
+//! a window, geometry kernel or transport.
 
 pub mod assembly_edit;
 mod batch;
@@ -44,6 +46,9 @@ pub fn text(s: &str) -> String {
         })
         .collect()
 }
+
+#[cfg(feature = "schema")]
+pub mod schema;
 
 /// Maximum number of rows in one page of design data.
 pub const PAGE_SIZE: usize = 32;

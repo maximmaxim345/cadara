@@ -9,7 +9,7 @@ pub(super) use permissions::allowed;
 use permissions::check_group;
 
 use super::super::design::batch;
-use super::{changes, Error, Tool};
+use super::{changes, Error, GeometryKey, Tool, Uuid};
 use assembly_module::{assembly::AssemblyTransaction as Assembly, AssemblyModule};
 use desktop_mcp::policy::Operation;
 use drawing_module::DrawingModule;
@@ -20,7 +20,7 @@ use project::{
     ProjectSource, ProjectView,
 };
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 // Limit both the authored changes and the work needed to compensate them.
@@ -84,20 +84,55 @@ pub(super) fn apply(
     cache: &ModelCache,
     operations: &[Operation],
     preview: bool,
+    keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Value, Error> {
     let reg = modules::registry();
     let before = project.create_view(&reg).map_err(|_| Error::Failed)?;
-    let (result, groups) = batch::plan(project, &reg, cache, operations, preview)?;
-    if groups.len() != operations.len() || groups.is_empty() {
+    // Capture the domain writes before they enter the combined plan. A solver
+    // may move other placements, but only those exact corrections may travel.
+    let mut writes = Vec::new();
+    let mut ends = Vec::new();
+    let mut aliases = BTreeMap::new();
+    let (result, groups) = batch::plan_checked(
+        project,
+        &reg,
+        cache,
+        operations,
+        preview,
+        keys,
+        |view, op, output, group| {
+            let index = ends.len();
+            let mut requested = operations.get(index).ok_or(Error::Denied)?.clone();
+            let (document, name) = batch::resolve(&aliases, &mut requested)?;
+            if requested != *op {
+                return Err(Error::Denied);
+            }
+            let seed = batch::seed(project, index)?;
+            if permissions::output_id(op, seed) != Some(output) {
+                return Err(Error::Denied);
+            }
+            check_group(view, op, seed, group)?;
+            if let Some(name) = name {
+                aliases.insert(name, (document, output));
+            }
+            if writes.len() + group.len() > MAX_WRITES {
+                return Err(Error::TooLarge);
+            }
+            writes.extend_from_slice(group);
+            ends.push(writes.len());
+            Ok(())
+        },
+    )?;
+    if ends.len() != operations.len() || groups.len() != operations.len() || groups.is_empty() {
         return Err(Error::Denied);
     }
-    let mut writes = Vec::new();
-    for (index, (op, group)) in operations.iter().zip(groups).enumerate() {
-        check_group(&before, op, &group).map_err(|e| e.at(index))?;
-        if writes.len() + group.len() > MAX_WRITES {
-            return Err(Error::TooLarge.at(index));
+    let mut start = 0;
+    for (index, (end, group)) in ends.into_iter().zip(groups).enumerate() {
+        let expected = &writes[start..end];
+        if expected.len() != group.len() || !expected.iter().zip(&group).all(|(a, b)| same(a, b)) {
+            return Err(Error::Denied.at(index));
         }
-        writes.extend(group);
+        start = end;
     }
     apply_exact(project, &reg, &before, &writes)?;
     let after = project.create_view(&reg).map_err(|_| Error::Failed)?;

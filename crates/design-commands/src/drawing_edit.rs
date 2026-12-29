@@ -3,40 +3,11 @@ use super::{Selection, SelectionKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum Target {
-    Id(Uuid),
-    Named {
-        #[serde(rename = "ref")]
-        alias: String,
-    },
-}
-
-impl Target {
-    #[must_use]
-    pub const fn id(&self) -> Option<Uuid> {
-        match self {
-            Self::Id(id) => Some(*id),
-            Self::Named { .. } => None,
-        }
-    }
-
-    fn valid(&self) -> bool {
-        match self {
-            Self::Id(id) => !id.is_nil(),
-            Self::Named { alias } => {
-                (1..=64).contains(&alias.len())
-                    && alias
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'_')
-            }
-        }
-    }
-}
+pub use super::sketch_edit::Target;
 
 macro_rules! options {
     ($name:ident { $($item:ident),+ }) => {
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
         #[serde(rename_all = "snake_case")]
         pub enum $name { $($item),+ }
@@ -88,30 +59,68 @@ options!(Side {
     Below
 });
 options!(Auto { Auto });
+options!(Extent { Width, Height });
 options!(Inherit { Inherit });
 options!(Assembled { Assembled });
 
+/// An overall dimension requests a measurement of the current view. It
+/// cannot supply any geometry, model references or previous selections.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Picks {
+    Items(
+        #[cfg_attr(
+            feature = "schema",
+            schemars(schema_with = "crate::schema::drawing_items")
+        )]
+        Vec<Selection>,
+    ),
+    Overall {
+        overall: Extent,
+    },
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum BasePlace {
+    Point(
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))] [f64; 2],
+    ),
+    Auto(Auto),
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Paper {
     Standard(Standard),
-    Custom { width_mm: f64, height_mm: f64 },
+    Custom {
+        #[cfg_attr(feature = "schema", schemars(range(min = 50, max = 5000)))]
+        width_mm: f64,
+        #[cfg_attr(feature = "schema", schemars(range(min = 50, max = 5000)))]
+        height_mm: f64,
+    },
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub enum Precision {
-    Digits(u8),
+    Digits(#[cfg_attr(feature = "schema", schemars(range(max = 4)))] u8),
     Auto(Auto),
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub enum ViewScale {
-    Ratio([u32; 2]),
+    Ratio(#[cfg_attr(feature = "schema", schemars(transform = crate::schema::ratio))] [u32; 2]),
     Inherit(Inherit),
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub enum Explosion {
@@ -126,71 +135,103 @@ fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     T::deserialize(d).map(Some)
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     SetSheet {
         sheet: Target,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Paper", default))]
         paper: Option<Paper>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
         landscape: Option<bool>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[u32; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::ratio))]
         scale: Option<[u32; 2]>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Angle", default))]
         projection_angle: Option<Angle>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Length", default))]
         length_unit: Option<Length>,
     },
     SetTitle {
         sheet: Target,
         field: Field,
+        #[cfg_attr(feature = "schema", schemars(length(max = 100)))]
         text: String,
     },
     AddNote {
         sheet: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 8192)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::note))]
         text: String,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
         at_mm: Option<[f64; 2]>,
     },
     EditNote {
         sheet: Target,
         note: Target,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "String", default))]
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 8192)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::note))]
         text: Option<String>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
         at_mm: Option<[f64; 2]>,
     },
     DeleteNote {
         sheet: Target,
         note: Target,
     },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::dimension))]
     AddDimension {
         sheet: Target,
         view: Target,
-        picks: Vec<Selection>,
+        picks: Picks,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Precision", default))]
         decimals: Option<Precision>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
         at_mm: Option<[f64; 2]>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Kind", default))]
         kind: Option<Kind>,
     },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::dimension))]
     RepickDimension {
         sheet: Target,
         dimension: Target,
-        picks: Vec<Selection>,
+        picks: Picks,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
+        at_mm: Option<[f64; 2]>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Kind", default))]
         kind: Option<Kind>,
     },
     EditDimension {
         sheet: Target,
         dimension: Target,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Precision", default))]
         decimals: Option<Precision>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
         at_mm: Option<[f64; 2]>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Kind", default))]
         kind: Option<Kind>,
     },
     ConfirmDimension {
@@ -209,37 +250,51 @@ pub enum Edit {
         sheet: Target,
         source_document: Uuid,
         direction: Direction,
-        at_mm: [f64; 2],
+        at_mm: BasePlace,
     },
     AddSide {
         sheet: Target,
         parent: Target,
         side: Side,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = 0, max = 5000)))]
         gap_mm: Option<f64>,
     },
     EditView {
         sheet: Target,
         view: Target,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Uuid", default))]
         source_document: Option<Uuid>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Direction", default))]
         direction: Option<Direction>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Explosion", default))]
         explosion: Option<Explosion>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
         at_mm: Option<[f64; 2]>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Side", default))]
         side: Option<Side>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = 0, max = 5000)))]
         gap_mm: Option<f64>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "ViewScale", default))]
         scale: Option<ViewScale>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
         hidden: Option<bool>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
         tangent: Option<bool>,
         #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
         centers: Option<bool>,
     },
     DeleteView {
@@ -267,12 +322,37 @@ impl Edit {
     #[must_use]
     pub fn selections(&self) -> &[Selection] {
         match self {
-            Self::AddDimension { picks, .. } | Self::RepickDimension { picks, .. } => picks,
+            Self::AddDimension {
+                picks: Picks::Items(picks),
+                ..
+            }
+            | Self::RepickDimension {
+                picks: Picks::Items(picks),
+                ..
+            } => picks,
             _ => &[],
         }
     }
 
-    fn valid_picks(&self) -> bool {
+    #[must_use]
+    pub const fn overall(&self) -> Option<Extent> {
+        match self {
+            Self::AddDimension {
+                picks: Picks::Overall { overall },
+                ..
+            }
+            | Self::RepickDimension {
+                picks: Picks::Overall { overall },
+                ..
+            } => Some(*overall),
+            _ => None,
+        }
+    }
+
+    fn valid_picks(&self, kind: Option<Kind>) -> bool {
+        if self.overall().is_some() {
+            return kind.is_none();
+        }
         let picks = self.selections();
         (1..=2).contains(&picks.len())
             && picks.iter().all(|pick| {
@@ -413,14 +493,20 @@ impl Edit {
                 view,
                 decimals,
                 at_mm,
+                kind,
                 ..
             } => {
                 view.valid()
-                    && self.valid_picks()
+                    && self.valid_picks(*kind)
                     && !matches!(decimals, Some(Precision::Digits(5..)))
                     && at_mm.is_none_or(paper_point)
             }
-            Self::RepickDimension { dimension, .. } => dimension.valid() && self.valid_picks(),
+            Self::RepickDimension {
+                dimension,
+                kind,
+                at_mm,
+                ..
+            } => dimension.valid() && self.valid_picks(*kind) && at_mm.is_none_or(paper_point),
             Self::EditDimension {
                 dimension,
                 decimals,
@@ -443,7 +529,13 @@ impl Edit {
                 source_document,
                 at_mm,
                 ..
-            } => !source_document.is_nil() && paper_point(*at_mm),
+            } => {
+                !source_document.is_nil()
+                    && match at_mm {
+                        BasePlace::Point(at) => paper_point(*at),
+                        BasePlace::Auto(_) => true,
+                    }
+            }
             Self::AddSide { parent, gap_mm, .. } => {
                 parent.valid() && gap_mm.is_none_or(|v| (0.0..=5000.0).contains(&v))
             }

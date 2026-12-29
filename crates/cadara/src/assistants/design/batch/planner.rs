@@ -1,6 +1,6 @@
 //! Resolve names and rebuild in order on a private copy. The caller checks and
 //! delivers the exact groups together, without replaying the editing commands.
-use super::super::{assembly_edit, drawing_edit, part_edit, sketch_edit};
+use super::super::{assembly_edit, drawing_edit, inspection::GeometryKey, part_edit, sketch_edit};
 use super::{
     dependents, document, inspect, problem, AssemblyModule, Change, ChangeBuilder, DrawingModule,
     Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project, ProjectView,
@@ -23,60 +23,73 @@ struct Trial<'a> {
     project: Project,
     registry: &'a ModuleRegistry,
     cache: &'a ModelCache,
+    keys: &'a BTreeMap<Uuid, GeometryKey>,
     aliases: BTreeMap<String, (Uuid, Uuid)>,
 }
 
-impl Trial<'_> {
-    fn resolve(&self, op: &mut Operation) -> Result<(Uuid, Option<String>), Error> {
-        let (doc, name) = match &*op {
-            Operation::PartEdit {
-                document, output, ..
-            }
-            | Operation::SketchEdit {
-                document, output, ..
-            }
-            | Operation::AssemblyEdit {
-                document, output, ..
-            }
-            | Operation::DrawingEdit {
-                document, output, ..
-            } => (*document, output.clone()),
-            Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
-        };
-        if name
-            .as_ref()
-            .is_some_and(|alias| self.aliases.contains_key(alias))
-        {
-            return Err(Error::Invalid);
-        }
-        let resolve = |alias: &str| {
-            self.aliases
-                .get(alias)
-                .filter(|(root, _)| *root == doc)
-                .map(|(_, id)| *id)
-        };
-        let resolved = match op {
-            Operation::SketchEdit { edit, .. } => edit.resolve(resolve),
-            Operation::PartEdit { edit, .. } => edit.resolve(resolve),
-            Operation::AssemblyEdit { edit, .. } => edit.resolve(resolve),
-            Operation::DrawingEdit { edit, .. } => edit.resolve(resolve),
-            Operation::ChangeExtrude { .. } => false,
-        };
-        if !resolved {
-            return Err(Error::Invalid);
-        }
-        Ok((doc, name))
-    }
+pub fn seed(project: &Project, index: usize) -> Result<Uuid, Error> {
+    let ordinal = u32::try_from(index).map_err(|_| Error::TooLarge)?;
+    Ok(Uuid::new_v5(&project.user().uuid(), &ordinal.to_be_bytes()))
+}
 
-    fn step(&mut self, mut op: Operation, index: usize) -> Result<Step, Error> {
-        let (doc, name) = self.resolve(&mut op)?;
+pub fn resolve(
+    aliases: &BTreeMap<String, (Uuid, Uuid)>,
+    op: &mut Operation,
+) -> Result<(Uuid, Option<String>), Error> {
+    let (doc, name) = match &*op {
+        Operation::PartEdit {
+            document, output, ..
+        }
+        | Operation::SketchEdit {
+            document, output, ..
+        }
+        | Operation::AssemblyEdit {
+            document, output, ..
+        }
+        | Operation::DrawingEdit {
+            document, output, ..
+        } => (*document, output.clone()),
+        Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
+    };
+    if name
+        .as_ref()
+        .is_some_and(|alias| aliases.contains_key(alias))
+    {
+        return Err(Error::Invalid);
+    }
+    let resolve = |alias: &str| {
+        aliases
+            .get(alias)
+            .filter(|(root, _)| *root == doc)
+            .map(|(_, id)| *id)
+    };
+    let resolved = match op {
+        Operation::SketchEdit { edit, .. } => edit.resolve(resolve),
+        Operation::PartEdit { edit, .. } => edit.resolve(resolve),
+        Operation::AssemblyEdit { edit, .. } => edit.resolve(resolve),
+        Operation::DrawingEdit { edit, .. } => edit.resolve(resolve),
+        Operation::ChangeExtrude { .. } => false,
+    };
+    if !resolved {
+        return Err(Error::Invalid);
+    }
+    Ok((doc, name))
+}
+
+impl Trial<'_> {
+    fn step(
+        &mut self,
+        mut op: Operation,
+        index: usize,
+        check: &mut impl FnMut(&ProjectView, &Operation, Uuid, &[Change]) -> Result<(), Error>,
+    ) -> Result<Step, Error> {
+        let (doc, name) = resolve(&self.aliases, &mut op)?;
         let current = Arc::new(
             self.project
                 .create_view(self.registry)
                 .map_err(|_| Error::Failed)?,
         );
-        let ordinal = u32::try_from(index).map_err(|_| Error::TooLarge)?;
-        let seed = Uuid::new_v5(&self.project.user().uuid(), &ordinal.to_be_bytes());
+        let seed = seed(&self.project, index)?;
         let next = match &op {
             Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
                 let data = document(&current, doc)?.primary();
@@ -88,6 +101,9 @@ impl Trial<'_> {
                 let (writes, id, result) = match &op {
                     Operation::SketchEdit { edit, .. } => {
                         sketch_edit::plan(part, &model, edit, seed)?
+                    }
+                    Operation::PartEdit { edit, .. } if !edit.selections().is_empty() => {
+                        part_edit::plan_selected(&current, self.cache, doc, edit, seed, self.keys)?
                     }
                     Operation::PartEdit { edit, .. } => part_edit::plan(part, &model, edit, seed)?,
                     _ => return Err(Error::Invalid),
@@ -103,8 +119,19 @@ impl Trial<'_> {
                 }
             }
             Operation::AssemblyEdit { edit, .. } => {
-                let plan =
-                    assembly_edit::plan(&self.project, self.registry, self.cache, doc, edit, seed)?;
+                let plan = if edit.selections().is_empty() {
+                    assembly_edit::plan(&self.project, self.registry, self.cache, doc, edit, seed)?
+                } else {
+                    assembly_edit::plan_selected(
+                        &self.project,
+                        self.registry,
+                        self.cache,
+                        doc,
+                        edit,
+                        seed,
+                        self.keys,
+                    )?
+                };
                 Step {
                     writes: plan
                         .writes
@@ -137,6 +164,8 @@ impl Trial<'_> {
         if next.writes.is_empty() {
             return Err(Error::Invalid);
         }
+        // Check the concrete targets while the same intermediate view is live.
+        check(&current, &op, next.id, &next.writes)?;
         let mut cb = ChangeBuilder::from(current.as_ref());
         for write in &next.writes {
             cb.push(write.clone());
@@ -151,12 +180,14 @@ impl Trial<'_> {
     }
 }
 
-pub fn plan(
+pub fn plan_checked(
     project: &Project,
     registry: &ModuleRegistry,
     cache: &ModelCache,
     operations: &[Operation],
     preview: bool,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+    mut check: impl FnMut(&ProjectView, &Operation, Uuid, &[Change]) -> Result<(), Error>,
 ) -> Result<(Value, Vec<Vec<Change>>), Error> {
     let original = Arc::new(project.create_view(registry).map_err(|_| Error::Failed)?);
     let mut trial = Trial {
@@ -164,6 +195,7 @@ pub fn plan(
         project: project.fork_replica(project.user()),
         registry,
         cache,
+        keys,
         aliases: BTreeMap::new(),
     };
     let mut changed = BTreeSet::new();
@@ -171,7 +203,9 @@ pub fn plan(
     let mut groups = Vec::new();
     let mut combined = ChangeBuilder::from(original.as_ref());
     for (index, op) in operations.iter().enumerate() {
-        let next = trial.step(op.clone(), index).map_err(|e| e.at(index))?;
+        let next = trial
+            .step(op.clone(), index, &mut check)
+            .map_err(|e| e.at(index))?;
         for write in &next.writes {
             combined.push(write.clone());
         }

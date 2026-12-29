@@ -2,9 +2,6 @@
 
 use desktop_mcp::policy::drawing_edit as input;
 
-#[path = "../src/server/tools/drawing_edit.rs"]
-mod drawing_edit;
-
 use input::Edit;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -12,7 +9,7 @@ use uuid::Uuid;
 #[test]
 fn the_schema_and_parser_accept_the_same_action_names() {
     let key = Uuid::new_v4();
-    let schema = drawing_edit::schema();
+    let schema = design_commands::schema::drawing();
     assert_eq!(schema["properties"]["op"]["const"], "drawing_edit");
     let actions = schema["properties"]["edit"]["oneOf"].as_array().unwrap();
     let picks = json!([{"document":key,"id":key,"snapshot":key,"kind":"drawing_item","path":[]}]);

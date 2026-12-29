@@ -1,18 +1,33 @@
 use super::{
-    conflicts, problem,
+    conflicts, problem, reserved,
     wire::{Axis, Relation},
-    Change, Constraint as C, Editor, Entity, Error, Target,
+    Change, Constraint as C, Editor, Entity, Error, Target, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::{
     operation::{
         sketch::DistanceAxis,
         sketch_commit::{add_constraints, AddError, Adding},
+        sketch_solve::{line_between, touches_inside},
     },
     session_data::ConstraintKind as Kind,
 };
 use uuid::Uuid;
 
 impl Editor<'_> {
+    fn point_or_origin(&self, t: &Target) -> Result<Uuid, Error> {
+        match t.id() {
+            Some(ORIGIN) => Ok(ORIGIN),
+            _ => self.point(t),
+        }
+    }
+
+    fn line_or_axis(&self, t: &Target) -> Result<Uuid, Error> {
+        match t.id() {
+            Some(axis @ (X_AXIS | Y_AXIS)) => Ok(axis),
+            _ => self.line(t),
+        }
+    }
+
     fn line(&self, t: &Target) -> Result<Uuid, Error> {
         let id = self.entity(t)?;
         matches!(self.shown.entity(id), Some(Entity::Line { .. }))
@@ -28,6 +43,48 @@ impl Editor<'_> {
         .then_some(id)
         .ok_or(Error::Invalid)
     }
+
+    fn point_pair(&self, a: &Target, b: &Target) -> Result<[Uuid; 2], Error> {
+        let pair = [self.point_or_origin(a)?, self.point_or_origin(b)?];
+        (pair[0] != pair[1]).then_some(pair).ok_or(Error::Invalid)
+    }
+
+    fn tangent(&self, a: &Target, b: &Target) -> Result<C, Error> {
+        enum Operand {
+            Line(Uuid),
+            Curve(Uuid),
+        }
+        use Operand::{Curve, Line};
+
+        // Spline tangency can add handles. Accept only cases that need one constraint.
+        let operand = |t: &Target| {
+            if let Some(axis @ (X_AXIS | Y_AXIS)) = t.id() {
+                return Ok(Line(axis));
+            }
+            let id = self.entity(t)?;
+            match self.shown.entity(id) {
+                Some(Entity::Line { .. }) => Ok(Line(id)),
+                Some(
+                    Entity::Circle { .. }
+                    | Entity::Arc { .. }
+                    | Entity::Ellipse { .. }
+                    | Entity::EllipticalArc { .. },
+                ) => Ok(Curve(id)),
+                _ => Err(Error::Invalid),
+            }
+        };
+        // Store the line first, as the desktop does regardless of pick order.
+        let (a, b) = match (operand(a)?, operand(b)?) {
+            (Line(a) | Curve(a), Curve(b)) | (Curve(b), Line(a)) => (a, b),
+            (Line(_), Line(_)) => return Err(Error::Invalid),
+        };
+        Ok(C::Tangent {
+            a,
+            b,
+            internal: touches_inside(self.shown, a, b),
+        })
+    }
+
     #[allow(clippy::too_many_lines, reason = "one arm per supported relation")]
     fn relation(&self, r: &Relation) -> Result<(Kind, C), Error> {
         Ok(match r {
@@ -43,32 +100,44 @@ impl Editor<'_> {
                     line: self.line(line)?,
                 },
             ),
+            Relation::HorizontalPoints { a, b } => {
+                let [a, b] = self.point_pair(a, b)?;
+                let constraint = line_between(self.shown, a, b)
+                    .map_or(C::HorizontalPoints { a, b }, |line| C::Horizontal { line });
+                (Kind::Horizontal, constraint)
+            }
+            Relation::VerticalPoints { a, b } => {
+                let [a, b] = self.point_pair(a, b)?;
+                let constraint = line_between(self.shown, a, b)
+                    .map_or(C::VerticalPoints { a, b }, |line| C::Vertical { line });
+                (Kind::Vertical, constraint)
+            }
             Relation::Coincident { a, b } => (
                 Kind::Coincident,
                 C::Coincident {
-                    a: self.point(a)?,
-                    b: self.point(b)?,
+                    a: self.point_or_origin(a)?,
+                    b: self.point_or_origin(b)?,
                 },
             ),
             Relation::Parallel { a, b } => (
                 Kind::Parallel,
                 C::Parallel {
-                    a: self.line(a)?,
-                    b: self.line(b)?,
+                    a: self.line_or_axis(a)?,
+                    b: self.line_or_axis(b)?,
                 },
             ),
             Relation::Perpendicular { a, b } => (
                 Kind::Perpendicular,
                 C::Perpendicular {
-                    a: self.line(a)?,
-                    b: self.line(b)?,
+                    a: self.line_or_axis(a)?,
+                    b: self.line_or_axis(b)?,
                 },
             ),
             Relation::Collinear { a, b } => (
                 Kind::Collinear,
                 C::Collinear {
-                    a: self.line(a)?,
-                    b: self.line(b)?,
+                    a: self.line_or_axis(a)?,
+                    b: self.line_or_axis(b)?,
                 },
             ),
             Relation::EqualLength { a, b } => (
@@ -78,6 +147,14 @@ impl Editor<'_> {
                     b: self.line(b)?,
                 },
             ),
+            Relation::EqualDistance { a, b } => {
+                let a = self.point_pair(&a[0], &a[1])?;
+                let b = self.point_pair(&b[0], &b[1])?;
+                if a == b || a == [b[1], b[0]] {
+                    return Err(Error::Invalid);
+                }
+                (Kind::Equal, C::EqualDistance { a, b })
+            }
             Relation::EqualRadius { a, b } => (
                 Kind::Equal,
                 C::EqualRadius {
@@ -92,18 +169,36 @@ impl Editor<'_> {
                     b: self.round(b)?,
                 },
             ),
+            Relation::Tangent { a, b } => (Kind::Tangent, self.tangent(a, b)?),
+            Relation::Symmetric { a, b, axis } => {
+                let [a, b] = self.point_pair(a, b)?;
+                let axis = self.line_or_axis(axis)?;
+                (Kind::Symmetric, C::Symmetric { a, b, axis })
+            }
+            Relation::MidpointBetween { point, a, b } => {
+                let [a, b] = self.point_pair(a, b)?;
+                let point = self.point_or_origin(point)?;
+                if point == a || point == b {
+                    return Err(Error::Invalid);
+                }
+                let midpoint = line_between(self.shown, a, b).map_or(
+                    C::MidpointBetween { point, a, b },
+                    |line| C::Midpoint { point, line },
+                );
+                (Kind::Midpoint, midpoint)
+            }
             Relation::Midpoint { point, line } => (
                 Kind::Midpoint,
                 C::Midpoint {
-                    point: self.point(point)?,
+                    point: self.point_or_origin(point)?,
                     line: self.line(line)?,
                 },
             ),
             Relation::PointOnEntity { point, entity } => (
                 Kind::Coincident,
                 C::PointOnEntity {
-                    point: self.point(point)?,
-                    entity: self.line(entity).or_else(|_| self.round(entity))?,
+                    point: self.point_or_origin(point)?,
+                    entity: self.line_or_axis(entity).or_else(|_| self.round(entity))?,
                 },
             ),
             Relation::Fix { geometry } => (
@@ -120,8 +215,8 @@ impl Editor<'_> {
             } => (
                 Kind::Dimension,
                 C::Distance {
-                    a: self.point(a)?,
-                    b: self.point(b)?,
+                    a: self.point_or_origin(a)?,
+                    b: self.point_or_origin(b)?,
                     axis: match axis {
                         Axis::Aligned => DistanceAxis::Aligned,
                         Axis::Horizontal => DistanceAxis::Horizontal,
@@ -144,8 +239,8 @@ impl Editor<'_> {
             } => (
                 Kind::Dimension,
                 C::PointLineDistance {
-                    point: self.point(point)?,
-                    line: self.line(line)?,
+                    point: self.point_or_origin(point)?,
+                    line: self.line_or_axis(line)?,
                     value: *distance_mm,
                 },
             ),
@@ -157,8 +252,8 @@ impl Editor<'_> {
             } => (
                 Kind::Dimension,
                 C::Angle {
-                    a: self.line(a)?,
-                    b: self.line(b)?,
+                    a: self.line_or_axis(a)?,
+                    b: self.line_or_axis(b)?,
                     radians: angle_deg.to_radians(),
                     reversed: *reversed,
                 },
@@ -168,7 +263,8 @@ impl Editor<'_> {
 
     pub(super) fn constrain(&self, r: &Relation) -> Result<Vec<Change>, Error> {
         let (kind, relation) = self.relation(r)?;
-        if matches!(&relation.refs()[..],[a,b] if a==b) {
+        let refs = relation.refs();
+        if matches!(refs.as_slice(), [a, b] if a == b) || refs.iter().copied().all(reserved) {
             return Err(Error::Invalid);
         }
         let adding = add_constraints(
@@ -179,6 +275,12 @@ impl Editor<'_> {
             kind == Kind::Dimension,
         )
         .map_err(|e| match e {
+            AddError::OnMirrorLine(point) => {
+                let message = texts::untranslated(
+                    "A point held on the mirror line can only mirror onto itself.",
+                );
+                Error::Design(format!("{message} {point}"))
+            }
             AddError::TooLarge => Error::TooLarge,
             AddError::Conflicts(ids) => conflicts(&ids),
             _ => problem(texts::untranslated(

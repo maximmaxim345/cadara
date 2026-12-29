@@ -1,17 +1,19 @@
 //! Bounded, explicit design records. Projected curves expose their resolved
 //! geometry without exposing recovery probes or topology internals.
 use super::{
-    sketch, solver, unique, BuiltModel, Constraint, Entity, Error, Input, PersistentData, Plane,
-    Sketch, SketchPlane, Step,
+    sketch, solver_report, unique, BuiltModel, Constraint, Entity, Error, Input, PersistentData,
+    Plane, Sketch, SketchPlane, Step,
 };
 use design_commands::{text, PAGE_SIZE};
 use modeling_module::operation::{
     sketch::{DistanceAxis, ORIGIN, X_AXIS, Y_AXIS},
     sketch_commit::constraint_value,
-    sketch_solve::sketch_definition,
+    sketch_diagnostics::{sketch_diagnostics, SketchDiagnostics},
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
+
+mod diagnostics;
 
 fn curve(c: &Entity) -> Value {
     match c {
@@ -140,25 +142,33 @@ pub fn inspect(
         Err(e) => return Err(e),
     };
     let shown = built.unwrap_or(stored);
-    let definition = built.map(sketch_definition);
+    let analysis = built.map(|s| sketch_diagnostics(stored, s));
+    let definition = analysis.as_ref().and_then(|a| a.definition.as_ref());
+    let classified = analysis.as_ref().and_then(SketchDiagnostics::classified);
+    let motion = analysis.as_ref().and_then(|a| a.motion.as_ref());
     let points = shown.points.iter().map(|(i, p)| {
-        json!({
+        let mut row = json!({
             "kind":"point","id":i,"xy_mm":[p.pos.x,p.pos.y],"fixed":p.fixed,
-            "free":definition.as_ref().map(|d|d.free_points.contains(i)),
-            "lone":definition.as_ref().map(|d|d.lone.contains(i)),
+            "free":classified.map(|d|d.free_points.contains(i)),
+            "lone":definition.map(|d|d.lone.contains(i)),
+            "conflicting":definition.map(|d|d.conflicts.contains(i) || d.conflicting.contains(i)),
             "projected":stored.is_projected_point(*i),
-        })
+        });
+        if let Some(motion) = motion {
+            diagnostics::point(&mut row, motion, *i);
+        }
+        row
     });
     let entities=shown.entities.iter().map(|(i,e)|json!({
         "kind":"entity","id":i,"curve":curve(e),"construction":shown.construction.contains(i),
-        "projected":stored.is_projected(*i),"defined":definition.as_ref().map(|d|d.defined.contains(i)),
-        "conflicting":definition.as_ref().map(|d|d.conflicting.contains(i)),
+        "projected":stored.is_projected(*i),"defined":classified.map(|d|d.defined.contains(i)),
+        "conflicting":definition.map(|d|d.conflicting.contains(i)),
         "pattern":shown.pattern_copy(*i).map(|p|json!({"id":p.pattern,"source":p.source,"instance":p.index})),
         "fillet":shown.fillet_owning(*i),"polygon":shown.polygon_of(*i).map(|(id,_)|id),
     }));
     let constraints = shown.constraints.iter().map(|(i, c)| {
         let mut row = constraint(step, shown, *i, c);
-        row["conflicting"] = json!(definition.as_ref().map(|d| d.conflicts.contains(i)));
+        row["conflicting"] = json!(definition.map(|d| d.conflicts.contains(i)));
         row
     });
     let dependents = part
@@ -189,6 +199,8 @@ pub fn inspect(
     Ok(
         json!({"sketch":id,"suppressed":step.suppressed,"resolved":built.is_some(),
        "plane":plane,"offset_mm":shown.plane.offset(),"frame":frame,"origin":ORIGIN,"x_axis":X_AXIS,"y_axis":Y_AXIS,
-       "solver":built.map(|s|solver(s).1),"items":items,"next_offset":next}),
+       "solver":analysis.as_ref().map(|a|solver_report(&a.solved).1),
+       "diagnostics":analysis.as_ref().map(|a|diagnostics::summary(step,shown,a)),
+       "items":items,"next_offset":next}),
     )
 }

@@ -8,6 +8,14 @@ pub enum Query {
     Group { group: String, offset: usize },
     Tool(String),
     Guide(String),
+    Action { guide: String, action: String },
+}
+
+fn identifier(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    name.len() <= 64
+        && bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 pub fn parse(arguments: Value) -> Option<Query> {
@@ -18,6 +26,17 @@ pub fn parse(arguments: Value) -> Option<Query> {
         return Some(Query::Overview);
     }
 
+    if let Some(action) = fields.remove("action") {
+        let action = action.as_str()?;
+        let guide = fields.remove("guide")?;
+        let guide = guide.as_str()?;
+        return (fields.is_empty() && identifier(action) && identifier(guide)).then(|| {
+            Query::Action {
+                guide: guide.to_owned(),
+                action: action.to_owned(),
+            }
+        });
+    }
     let offset = fields.remove("offset");
     if fields.len() != 1 {
         return None;
@@ -25,11 +44,7 @@ pub fn parse(arguments: Value) -> Option<Query> {
     let (field, Value::String(name)) = fields.into_iter().next()? else {
         return None;
     };
-    let mut bytes = name.bytes();
-    if name.len() > 64
-        || !bytes.next()?.is_ascii_lowercase()
-        || !bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-    {
+    if !identifier(&name) {
         return None;
     }
 

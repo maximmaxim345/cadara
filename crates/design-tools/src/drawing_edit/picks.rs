@@ -3,14 +3,14 @@
 //! of geometry, a trail or an old projected line is never a substitute.
 use super::{
     dimensions::{kind, Projection},
-    id, input, point, DrawingModule, Edit, Editor, Error, ModelCache, ProjectView, Sheet, Tx,
+    id, input, open_drawing, overall, point, read, DataId, Edit, Editor, Error, ModelCache,
+    ProjectView, Sheet, Tx,
 };
 use crate::layout::place::fine;
 use design_commands::{Selection, SelectionKind, PAGE_SIZE};
 use drawing_module::{Area, Dimension, DimensionChange, ItemRef, View};
 use model_cache::Contents;
 use model_io::dimension::{self, Trust, Writing};
-use project::DocumentId;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -22,6 +22,50 @@ struct Candidates {
     objects: BTreeMap<Uuid, ItemRef>,
 }
 
+fn target<'a>(sheet: &'a Sheet, edit: &Edit) -> Result<(&'a View, Option<&'a Dimension>), Error> {
+    let (view, old) = match edit {
+        Edit::AddDimension { view, .. } => (id(view)?, None),
+        Edit::RepickDimension { dimension, .. } => {
+            let key = id(dimension)?;
+            let old = sheet
+                .dimensions()
+                .iter()
+                .find(|d| d.id == key)
+                .ok_or(Error::Stale)?;
+            (old.view, Some(old))
+        }
+        _ => return Err(Error::Invalid),
+    };
+    let view = sheet
+        .views()
+        .iter()
+        .find(|v| v.id == view)
+        .ok_or(Error::Stale)?;
+    Ok((view, old))
+}
+
+/// The model the planner must check before measuring an overall span.
+/// Explicit selections keep their own evidence.
+///
+/// # Errors
+/// Rejects a missing document, sheet, dimension or view.
+pub fn overall_source(
+    view: &ProjectView,
+    document: Uuid,
+    edit: &Edit,
+) -> Result<Option<DataId>, Error> {
+    if edit.overall().is_none() {
+        return Ok(None);
+    }
+    let (_, drawing) = open_drawing(view, document)?;
+    let sheet = drawing
+        .sheet(id(edit.sheet().ok_or(Error::Invalid)?)?)
+        .ok_or(Error::Stale)?;
+    let (view, _) = target(sheet, edit)?;
+    let (source, _) = drawing.seen(view.id).ok_or(Error::Stale)?;
+    Ok(Some(source))
+}
+
 impl Editor<'_> {
     fn candidates_in(
         &self,
@@ -29,8 +73,8 @@ impl Editor<'_> {
         view: &View,
         snapshot: Uuid,
     ) -> Result<Candidates, Error> {
-        let mut items = Vec::new();
-        let projection = self.projection(view, Some(&mut items))?;
+        let projection = self.project(view)?;
+        let items = projection.references(view.hidden)?;
         let center = self.center(sheet, view.id, &projection)?;
         let (source, _) = self.drawing.seen(view.id).ok_or(Error::Stale)?;
         let content = Contents::new(self.view).of(source).ok_or(Error::Stale)?;
@@ -50,9 +94,6 @@ impl Editor<'_> {
         let scope = Uuid::new_v5(&snapshot, &scope);
         let mut objects = BTreeMap::new();
         for item in items {
-            if item.path.len() > 64 {
-                return Err(Error::TooLarge);
-            }
             let bytes = serde_json::to_vec(&item).map_err(|_| Error::Failed)?;
             let id = Uuid::new_v5(&scope, &bytes);
             if objects.insert(id, item).is_some() {
@@ -70,14 +111,9 @@ impl Editor<'_> {
     fn selected(
         &self,
         sheet: &Sheet,
-        view_id: Uuid,
+        view: &View,
         picks: &[Selection],
     ) -> Result<(Candidates, Vec<ItemRef>), Error> {
-        let view = sheet
-            .views()
-            .iter()
-            .find(|v| v.id == view_id)
-            .ok_or(Error::Stale)?;
         let snapshot = picks.first().ok_or(Error::Invalid)?.snapshot;
         let candidates = self.candidates_in(sheet, view, snapshot)?;
         let mut items = Vec::new();
@@ -100,10 +136,10 @@ impl Editor<'_> {
         sheet: &Sheet,
         edit: &Edit,
         new_id: Uuid,
-    ) -> Result<(Uuid, Vec<Tx>), Error> {
-        let (view, old, chosen, decimals, at_mm) = match edit {
+    ) -> Result<(Uuid, Vec<Tx>, Value), Error> {
+        let (view, old) = target(sheet, edit)?;
+        let (chosen, decimals, at_mm) = match edit {
             Edit::AddDimension {
-                view,
                 kind,
                 decimals,
                 at_mm,
@@ -113,25 +149,30 @@ impl Editor<'_> {
                     Some(input::Precision::Digits(n)) => Some(*n),
                     _ => None,
                 };
-                (id(view)?, None, *kind, precision, *at_mm)
+                (*kind, precision, *at_mm)
             }
-            Edit::RepickDimension {
-                dimension, kind, ..
-            } => {
-                let key = id(dimension)?;
-                let old = sheet
-                    .dimensions()
-                    .iter()
-                    .find(|d| d.id == key)
-                    .ok_or(Error::Stale)?;
-                (old.view, Some(old), *kind, old.decimals, None)
+            Edit::RepickDimension { kind, at_mm, .. } => {
+                (*kind, old.and_then(|d| d.decimals), *at_mm)
             }
             _ => return Err(Error::Invalid),
         };
-        let (candidates, items) = self.selected(sheet, view, edit.selections())?;
-        let Candidates {
-            projection, center, ..
-        } = candidates;
+        let at = at_mm.map(|p| point(sheet, p)).transpose()?;
+        let relative = |center: [f64; 2]| at.map(|p| [0, 1].map(|i| p[i].get() - center[i]));
+        let (projection, items, center, expected) = if let Some(extent) = edit.overall() {
+            if self.drawing.explosion(view.id).is_some() {
+                return Err(Error::Design(
+                    texts::untranslated("Choose a view without an explosion.").to_owned(),
+                ));
+            }
+            let projection = self.project(view)?;
+            let center = self.center(sheet, view.id, &projection)?;
+            let (items, span) = projection.overall(extent, relative(center))?;
+            (projection, items, center, Some(span))
+        } else {
+            let (candidates, items) = self.selected(sheet, view, edit.selections())?;
+            (candidates.projection, items, candidates.center, None)
+        };
+        let at = relative(center);
         let Projection {
             looking,
             model,
@@ -140,12 +181,9 @@ impl Editor<'_> {
         } = projection;
         let flats = looking.items(&model, &items).ok_or(Error::Stale)?;
         let kinds = looking.kinds(&flats, decimals);
-        let at = at_mm
-            .map(|p| point(sheet, p))
-            .transpose()?
-            .map(|p| [0, 1].map(|i| p[i].get() - center[i]));
-        let kind = chosen
-            .map(kind)
+        let kind = expected
+            .map(|_| dimension::Kind::Aligned)
+            .or_else(|| chosen.map(kind))
             .or_else(|| at.and_then(|p| looking.kind_at(&flats, decimals, p)))
             .or_else(|| kinds.first().copied())
             .filter(|kind| kinds.contains(kind))
@@ -163,25 +201,35 @@ impl Editor<'_> {
             decimals,
         };
         let read = looking.measure(&model, &measures, writing);
-        if read.trust != Trust::Sure || read.value().is_none() {
+        let value = read.value().ok_or(Error::Stale)?;
+        if read.trust != Trust::Sure
+            || expected.is_some_and(|span| (span - value).abs() > overall::TOLERANCE)
+        {
             return Err(Error::Stale);
         }
+        let offset = at
+            .map(|p| [0, 1].map(|i| fine(p[i] - read.anchor[i])))
+            .or_else(|| old.map(|d| d.at))
+            .unwrap_or_else(|| read.beside(Area::around([0.; 2], size))[0].map(fine));
+        let mut report =
+            json!({"view":view.id,"kind":format!("{kind:?}").to_lowercase(),"trust":"sure"});
+        read::measurement(&mut report, kind, &read, center, offset);
         if let Some(old) = old {
-            let change = DimensionChange::SetMeasures(Box::new(measures));
-            return Ok((old.id, vec![Tx::EditDimension { id: old.id, change }]));
+            let write = |change| Tx::EditDimension { id: old.id, change };
+            let mut writes = vec![write(DimensionChange::SetMeasures(Box::new(measures)))];
+            if old.at != offset {
+                writes.push(write(DimensionChange::SetPlace(offset)));
+            }
+            return Ok((old.id, writes, report));
         }
-        let offset = at.map_or_else(
-            || read.beside(Area::around([0.; 2], size))[0],
-            |p| [0, 1].map(|i| p[i] - read.anchor[i]),
-        );
         let d = Dimension {
             id: new_id,
-            view,
+            view: view.id,
             measures,
-            at: offset.map(fine),
+            at: offset,
             decimals,
         };
-        Ok((new_id, vec![Tx::AddDimension(Box::new(d))]))
+        Ok((new_id, vec![Tx::AddDimension(Box::new(d))], report))
     }
 }
 
@@ -190,13 +238,7 @@ fn open<'a>(
     cache: &'a ModelCache,
     document: Uuid,
 ) -> Result<Editor<'a>, Error> {
-    let doc = view
-        .open_document(DocumentId::from_uuid(document))
-        .ok_or(Error::Stale)?;
-    let drawing = view
-        .open_data_by_id::<DrawingModule>(doc.primary())
-        .ok_or(Error::Invalid)?
-        .persistent;
+    let (_, drawing) = open_drawing(view, document)?;
     Ok(Editor {
         document,
         view,

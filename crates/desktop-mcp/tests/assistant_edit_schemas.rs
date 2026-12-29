@@ -1,17 +1,14 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-#[path = "../src/server/tools/part_edit.rs"]
-pub mod part_edit;
-#[path = "../src/server/tools/sketch_edit.rs"]
-pub mod sketch_edit;
-
 use serde_json::json;
 
 #[test]
 fn editor_schemas_are_closed_and_tagged() {
-    for (op, schema) in [
-        ("sketch_edit", sketch_edit::schema()),
-        ("part_edit", part_edit::schema()),
+    for (op, schema, actions) in [
+        ("sketch_edit", design_commands::schema::sketch(), 18),
+        ("part_edit", design_commands::schema::part(), 19),
+        ("drawing_edit", design_commands::schema::drawing(), 15),
+        ("assembly_edit", design_commands::schema::assembly(), 22),
     ] {
         assert_eq!(schema["properties"]["op"]["const"], op);
         assert_eq!(schema["additionalProperties"], false);
@@ -24,6 +21,6 @@ fn editor_schemas_are_closed_and_tagged() {
                 .contains(&json!("action")));
             assert!(names.insert(variant["properties"]["action"]["const"].as_str().unwrap()));
         }
-        assert!(names.len() >= 16);
+        assert_eq!(names.len(), actions, "{op}");
     }
 }

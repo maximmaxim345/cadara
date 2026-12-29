@@ -1635,7 +1635,9 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 name = "design-commands"
 version = "0.1.0"
 dependencies = [
+ "schemars",
  "serde",
+ "serde_json",
  "texts",
  "thiserror 2.0.21",
  "uuid",
@@ -5648,6 +5650,7 @@ dependencies = [
  "schemars_derive",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]

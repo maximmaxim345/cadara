@@ -43,7 +43,7 @@ fn geometry() -> Tool {
         "offset":{"type":"integer","minimum":0,"maximum":1_000_000},
         "query":{"enum":["bodies","faces","edges","vertices","datums","regions","lost","dependencies","diagnostics","measure","properties"]},
         "first":pick,"second":pick});
-    tool("geometry",untranslated("Inspect a model or a placed Part (path of placement IDs from the root). For regions include sketch. Continue with the same query, snapshot and next_offset as offset. For measure, pass snapshot and first, optionally second, using the returned selections unchanged. For properties pass one body selection as first. Omit path when measuring."),fields,&["document","query"],false)
+    tool("geometry",untranslated("Inspect a model or a placed Part (path of placement IDs from the root). For regions include sketch. Continue with the same query, snapshot and next_offset as offset. For measure, pass snapshot and first, optionally second, using complete selections. For compact picks merge result.selection_base with each item.selection. For properties pass one body selection as first. Omit path when measuring."),fields,&["document","query"],false)
 }
 
 // Keep the envelope and all accepted field names in tools/list. Each guide
@@ -88,7 +88,7 @@ pub(super) fn catalog() -> Vec<Tool> {
         geometry(),
         tool("sketch",untranslated("Inspect a sketch step and its solver state. Read the next page with next_offset as offset."),json!({"document":id(),"sketch":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000}}),&["document","sketch"],false),
         tool("drawing_items",untranslated("Find projected geometry for dimensions on a Drawing. For later pages pass the original snapshot and next_offset as offset."),json!({"document":id(),"snapshot":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000}}),&["document"],false),
-        tool("sample_motion",untranslated("Sample joint positions independently from the current Assembly. A pair check covers each sampled pose only."),json!({"document":id(),"motion":super::assembly_edit::sample_schema()}),&["document","motion"],false),
+        tool("sample_motion",untranslated("Sample joint positions independently from the current Assembly. A pair check covers each sampled pose only."),json!({"document":id(),"motion":design_commands::schema::sample_motion()}),&["document","motion"],false),
         tool("snapshot",untranslated("Read a document's editable Extrude steps and scoped selections. Continue with snapshot and next_offset as offset. Optional lookup checks a past batch request UUID on this branch."),json!({"document":id(),"snapshot":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000},"lookup":id()}),&["document"],false),
         tool("batch",untranslated("Apply ordered edits as one change. Get operation_schema from capabilities with guide sketch, part, assembly or drawing. Use document UUIDs and name outputs with as for a later ref. Keep change_extrude operations in a separate batch. Use preview true for a trial, also allowed with View. Read again before another edit."),batch,&["revision","request_id","operations"],true),
         tool("stage_chunk",untranslated("Stage a batch for five minutes. Use the same operation_schema as batch from the relevant capabilities guide. Start at index zero. Keep revision, request_id and preview unchanged across chunks and finalization."),stage,&["revision","request_id","index","operations"],true),

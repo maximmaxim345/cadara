@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 pub const MAX_OPERATIONS: usize = 256;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SelectionKind {
@@ -19,6 +20,7 @@ pub enum SelectionKind {
     DrawingItem,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
@@ -79,7 +81,7 @@ pub enum Operation {
 fn alias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     String::deserialize(d).map(Some)
 }
-fn name(value: &str) -> bool {
+pub fn name(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && value
             .bytes()

@@ -1,9 +1,10 @@
 //! Field edits for one Drawing on the current batch replica. The caller owns
 //! the revision, alias bindings, ID allocation and atomic project change.
 mod dimensions;
+mod overall;
 pub use dimensions::Projection;
 mod picks;
-pub use picks::{candidates, validate_picks};
+pub use picks::{candidates, overall_source, validate_picks};
 mod read;
 mod views;
 
@@ -16,7 +17,7 @@ use drawing_module::{
     Drawing, DrawingModule, DrawingTransaction as Tx, Finite, LengthUnit, Note, NoteChange, Paper,
     ProjectionAngle, Scale, Sheet, SheetChange, TitleField,
 };
-use model_cache::ModelCache;
+use model_cache::{ModelCache, ProjectionBudget};
 use module::DataSection;
 use project::{DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
@@ -36,6 +37,18 @@ struct Editor<'a> {
     view: &'a Arc<ProjectView>,
     cache: &'a ModelCache,
     drawing: &'a Drawing,
+}
+
+fn open_drawing(view: &ProjectView, document: Uuid) -> Result<(DataId, &Drawing), Error> {
+    let data = view
+        .open_document(DocumentId::from_uuid(document))
+        .ok_or(Error::Stale)?
+        .primary();
+    let drawing = view
+        .open_data_by_id::<DrawingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    Ok((data, drawing))
 }
 
 fn id(target: &Target) -> Result<Uuid, Error> {
@@ -138,7 +151,13 @@ const fn title_field(field: input::Field) -> TitleField {
 }
 
 impl Editor<'_> {
-    fn edits(&self, sheet: &Sheet, edit: &Edit, new_id: Uuid) -> Result<(Uuid, Vec<Tx>), Error> {
+    fn edits(
+        &self,
+        sheet: &Sheet,
+        edit: &Edit,
+        new_id: Uuid,
+        result: &mut Value,
+    ) -> Result<(Uuid, Vec<Tx>), Error> {
         let key = sheet.id;
         match edit {
             Edit::SetSheet { .. } => Ok((key, sheet_changes(self.drawing, sheet, edit)?)),
@@ -190,7 +209,12 @@ impl Editor<'_> {
                 Ok((id, writes))
             }
             Edit::AddDimension { .. } | Edit::RepickDimension { .. } => {
-                self.pick_dimension(sheet, edit, new_id)
+                if let Some(source) = overall_source(self.view, self.document, edit)? {
+                    crate::inspection::complete(self.cache, self.view, source)?;
+                }
+                let (id, writes, measurement) = self.pick_dimension(sheet, edit, new_id)?;
+                *result = measurement;
+                Ok((id, writes))
             }
             Edit::EditDimension { dimension, .. }
             | Edit::ConfirmDimension { dimension, .. }
@@ -219,7 +243,8 @@ impl Editor<'_> {
 /// for creations and uses the same ID when validating the writes.
 ///
 /// # Errors
-/// Rejects invalid inputs, stale targets and edits without an effect.
+/// Rejects invalid inputs, stale targets, incomplete sources for overall
+/// dimensions and edits without an effect.
 pub fn plan(
     view: &Arc<ProjectView>,
     cache: &ModelCache,
@@ -230,23 +255,17 @@ pub fn plan(
     if !edit.valid() {
         return Err(Error::Invalid);
     }
-    let data = view
-        .open_document(DocumentId::from_uuid(document))
-        .ok_or(Error::Stale)?
-        .primary();
-    let drawing = view
-        .open_data_by_id::<DrawingModule>(data)
-        .ok_or(Error::Invalid)?
-        .persistent;
+    let (data, drawing) = open_drawing(view, document)?;
     let editor = Editor {
         document,
         view,
         cache,
         drawing,
     };
+    let mut result = json!({});
     let (sheet, target, changes) = if let Some(sheet) = edit.sheet() {
         let sheet = drawing.sheet(id(sheet)?).ok_or(Error::Stale)?;
-        let (target, changes) = editor.edits(sheet, edit, new_id)?;
+        let (target, changes) = editor.edits(sheet, edit, new_id, &mut result)?;
         (sheet.id, target, changes)
     } else {
         editor.start(edit, new_id)?
@@ -281,7 +300,9 @@ pub fn plan(
     if writes.is_empty() {
         return Err(Error::Invalid);
     }
-    let mut result = json!({"document":document,"sheet":sheet,"id":target});
+    result["document"] = json!(document);
+    result["sheet"] = json!(sheet);
+    result["id"] = json!(target);
     let updated = after.sheet(sheet).ok_or(Error::Failed)?;
     match edit {
         Edit::SetSheet { .. } => {
@@ -295,6 +316,12 @@ pub fn plan(
         }
         Edit::StartSheet { .. } => {
             result["view"] = json!(updated.views().first().ok_or(Error::Failed)?.id);
+        }
+        Edit::AddBase { .. } => {
+            let (_, view) = after.view(target).ok_or(Error::Failed)?;
+            if let drawing_module::Shows::Model { at, .. } = view.shows {
+                result["at_mm"] = json!(at.map(Finite::get));
+            }
         }
         Edit::DeleteView { .. } => {
             let old = drawing.sheet(sheet).ok_or(Error::Failed)?;
@@ -336,6 +363,25 @@ pub fn projection(
     document: Uuid,
     id: Uuid,
 ) -> Result<Projection, Error> {
+    let mut remaining = usize::MAX;
+    let mut budget = ProjectionBudget::UNLIMITED;
+    projection_bounded(view, cache, document, id, &mut budget, &mut remaining)
+}
+
+/// Charge a saved view to a shared budget for input, projection work and
+/// retained line segments.
+///
+/// # Errors
+/// As for [`projection`], also refusing a view that exhausts the projection
+/// budget or exceeds the `remaining` segments.
+pub fn projection_bounded(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    id: Uuid,
+    budget: &mut ProjectionBudget,
+    remaining: &mut usize,
+) -> Result<Projection, Error> {
     let (_, drawing) = open_drawing(view, document)?;
     let (_, saved) = drawing.view(id).ok_or(Error::Stale)?;
     Editor {
@@ -344,17 +390,5 @@ pub fn projection(
         cache,
         drawing,
     }
-    .project(saved)
-}
-
-fn open_drawing(view: &ProjectView, document: Uuid) -> Result<(DataId, &Drawing), Error> {
-    let data = view
-        .open_document(DocumentId::from_uuid(document))
-        .ok_or(Error::Stale)?
-        .primary();
-    let drawing = view
-        .open_data_by_id::<DrawingModule>(data)
-        .ok_or(Error::Invalid)?
-        .persistent;
-    Ok((data, drawing))
+    .project_bounded(saved, budget, remaining)
 }

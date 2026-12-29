@@ -293,6 +293,34 @@ impl Inspection<'_> {
         Ok(item)
     }
 
+    /// Make the local reference a step or joint stores for a newly picked
+    /// subshape. An occurrence still needs its placement applied by the caller.
+    ///
+    /// # Errors
+    /// The selection is stale, is outside a solid, or would resolve to a
+    /// different shape when used by the feature.
+    pub fn placed_subshape(
+        &self,
+        key: &GeometryKey,
+        kind: SubshapeKind,
+    ) -> Result<TopoRef, LookupError> {
+        let Item::Subshape {
+            reference,
+            body: Some(_),
+        } = self.resolve(key, Kind::Topology(kind))?
+        else {
+            return Err(Unavailable);
+        };
+        // The feature's own resolver also supports repair. Require it to land
+        // on this exact pick before adding the context used by later repairs.
+        let shape = self.model.names.resolve_single(&reference).ok_or(Stale)?;
+        let neighbors = self.model.neighbors();
+        if neighbors.reference(shape).as_ref() != Some(&reference) {
+            return Err(Stale);
+        }
+        Ok(neighbors.placed(reference, shape))
+    }
+
     /// Return the selected shape’s fingerprint in the inspected frame.
     ///
     /// # Errors

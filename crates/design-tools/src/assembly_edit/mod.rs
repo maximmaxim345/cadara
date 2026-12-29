@@ -2,14 +2,20 @@
 //! it accepts are returned to the batch. Neither drafts nor visibility travel.
 mod diagnostics;
 mod joints;
+mod overrides;
+mod picks;
 mod report;
 
+use super::inspection::GeometryKey;
 use super::wire::assembly_edit::{Edit, Target};
 use crate::PlanError as Error;
 use assembly_module::{
-    assembly::{Assembly, AssemblyTransaction as Tx, Instance, InstanceTarget},
+    assembly::{Assembly, AssemblyTransaction as Tx, Instance, InstanceChange, InstanceTarget},
     build::{BuiltAssembly, JointError},
     freedom::Freedom,
+    joint::{JointChange, Snap},
+    motion_link::MotionLinkChange,
+    names::instance_name,
     references::insertable,
     session::{AssemblySession, DraftItem, SessionChange},
     tool::{ItemTool, Writes},
@@ -24,7 +30,10 @@ use module::{
 };
 use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
 use serde_json::Value;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -99,6 +108,30 @@ pub fn plan(
     edit: &Edit,
     new_id: Uuid,
 ) -> Result<Plan, Error> {
+    plan_selected(
+        project,
+        reg,
+        cache,
+        document,
+        edit,
+        new_id,
+        &BTreeMap::new(),
+    )
+}
+
+/// Plan an assembly edit with the geometry keys the desktop bound to its selections.
+///
+/// # Errors
+/// As for [`plan`]. A selected snap must still match exactly on its placement.
+pub fn plan_selected(
+    project: &Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    new_id: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<Plan, Error> {
     if !edit.valid() {
         return Err(Error::Invalid);
     }
@@ -113,6 +146,7 @@ pub fn plan(
         assembly: owner.persistent,
         session: AssemblySession::default(),
         built: &before,
+        snaps: picks::resolve(&view, cache, document, &before, edit, keys)?,
     };
     if let Edit::DriveJoint {
         check_pair: Some(pair),
@@ -275,6 +309,7 @@ struct Dialog<'a> {
     assembly: &'a Assembly,
     built: &'a BuiltAssembly,
     session: AssemblySession,
+    snaps: Vec<Snap>,
 }
 
 impl Dialog<'_> {
@@ -356,6 +391,65 @@ impl Dialog<'_> {
         Ok(())
     }
 
+    fn move_instance(
+        &mut self,
+        instance: &Target,
+        translation_mm: Option<[f64; 3]>,
+        rotation_deg: Option<[f64; 3]>,
+    ) -> Result<Uuid, Error> {
+        let item = self.instance(instance)?;
+        let id = item.id;
+        if self.built.freedom(id) != (Freedom::Free { root: id }) {
+            return Err(problem(untranslated(
+                "Move needs a free root placement. Unground it or drive its joint.",
+            )));
+        }
+        let changes = item
+            .moved_to(Placement {
+                translation: translation_mm.unwrap_or(item.placement.translation),
+                rotation_deg: rotation_deg.unwrap_or(item.placement.rotation_deg),
+            })
+            .into_iter()
+            .map(|change| Tx::EditInstance { id, change })
+            .collect();
+        self.session(ItemTool::open(
+            DraftItem::Instance(item.clone()),
+            false,
+            false,
+        ));
+        self.edit(changes);
+        Ok(id)
+    }
+
+    fn prepare_link(&mut self, edit: &Edit, link: &Target) -> Result<(Uuid, Vec<Tx>), Error> {
+        let id = target(link)?;
+        let item = self.tool().link_to_edit(id).ok_or(Error::Stale)?;
+        if self
+            .assembly
+            .motion_links()
+            .iter()
+            .filter(|l| l.id == id)
+            .nth(1)
+            .is_some()
+        {
+            return Err(Error::Invalid);
+        }
+        let writes = match edit {
+            Edit::RenameLink { name, .. } => vec![Tx::EditMotionLink {
+                id,
+                change: MotionLinkChange::Rename(name.trim().to_owned()),
+            }],
+            Edit::RemoveLink { .. } => vec![Tx::RemoveMotionLink(id)],
+            Edit::ReverseLink { .. } => {
+                self.session(ItemTool::open(DraftItem::MotionLink(item), false, false));
+                self.edit(self.tool().link_reversed(Some(self.built)));
+                Vec::new()
+            }
+            _ => return Err(Error::Invalid),
+        };
+        Ok((id, writes))
+    }
+
     fn prepare(
         &mut self,
         edit: &Edit,
@@ -386,28 +480,34 @@ impl Dialog<'_> {
                 instance,
                 translation_mm,
                 rotation_deg,
-            } => {
+            } => self.move_instance(instance, *translation_mm, *rotation_deg)?,
+            Edit::SetOverride {
+                instance,
+                parameter,
+                expression,
+            } => self.change_override(view, instance, *parameter, Some(expression))?,
+            Edit::ResetOverride {
+                instance,
+                parameter,
+            } => self.change_override(view, instance, *parameter, None)?,
+            Edit::RenameInstance { instance, name } => {
                 let item = self.instance(instance)?;
                 let id = item.id;
-                if self.built.freedom(id) != (Freedom::Free { root: id }) {
-                    return Err(problem(untranslated(
-                        "Move needs a free root placement. Unground it or drive its joint.",
-                    )));
+                let name = name.trim();
+                if instance_name(view, self.assembly.instances(), id) != name {
+                    writes.push(Tx::EditInstance {
+                        id,
+                        change: InstanceChange::Rename(name.to_owned()),
+                    });
                 }
-                let changes = item
-                    .moved_to(Placement {
-                        translation: translation_mm.unwrap_or(item.placement.translation),
-                        rotation_deg: rotation_deg.unwrap_or(item.placement.rotation_deg),
-                    })
-                    .into_iter()
-                    .map(|change| Tx::EditInstance { id, change })
-                    .collect();
-                self.session(ItemTool::open(
-                    DraftItem::Instance(item.clone()),
-                    false,
-                    false,
-                ));
-                self.edit(changes);
+                id
+            }
+            Edit::RenameJoint { joint, name } => {
+                let id = self.joint_id(joint)?;
+                writes.push(Tx::EditJoint {
+                    id,
+                    change: JointChange::Rename(name.trim().to_owned()),
+                });
                 id
             }
             Edit::Ground { instance, grounded } => {
@@ -439,26 +539,10 @@ impl Dialog<'_> {
                 self.new_link(new_id, sides, *reversed)?;
                 new_id
             }
-            Edit::ReverseLink { link } | Edit::RemoveLink { link } => {
-                let id = target(link)?;
-                if self
-                    .assembly
-                    .motion_links()
-                    .iter()
-                    .filter(|l| l.id == id)
-                    .nth(1)
-                    .is_some()
-                {
-                    return Err(Error::Invalid);
-                }
-                let link = self.tool().link_to_edit(id).ok_or(Error::Stale)?;
-                if matches!(edit, Edit::RemoveLink { .. }) {
-                    writes.push(Tx::RemoveMotionLink(id));
-                } else {
-                    self.session(ItemTool::open(DraftItem::MotionLink(link), false, false));
-                    self.edit(self.tool().link_reversed(Some(self.built)));
-                }
-                id
+            Edit::RenameLink { link, .. }
+            | Edit::ReverseLink { link }
+            | Edit::RemoveLink { link } => {
+                return self.prepare_link(edit, link);
             }
             _ => self.prepare_joint(edit, new_id)?,
         };
@@ -500,7 +584,7 @@ pub fn sample(
     Ok(serde_json::json!({"document":document,"samples":samples,"continuous":false}))
 }
 
-/// Page through direct placements, joints and links, including failed ones.
+/// Page through direct placements, joints, links and overrides, including failed ones.
 ///
 /// # Errors
 /// Rejects a missing document, a non-assembly or a failed build.

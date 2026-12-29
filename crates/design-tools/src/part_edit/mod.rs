@@ -1,6 +1,8 @@
 //! Prepare Part operations with the desktop tool's own private draft.
 mod field;
 mod parameters;
+mod selected;
+pub use selected::plan_selected;
 
 use super::wire::{
     part_edit::{self as wire, Edit, Field, Mode},
@@ -214,6 +216,15 @@ fn feature(
         }
         _ => return Err(Error::Invalid),
     };
+    create_feature(part, seed, name, op)
+}
+
+fn create_feature(
+    part: &PersistentData,
+    seed: Uuid,
+    name: &str,
+    op: ModelingOperation,
+) -> Result<Vec<Tx>, Error> {
     for n in Number::of(&op) {
         let value = n.get(&op).ok_or(Error::Invalid)?;
         if n.refusal(&op, value).is_some() {

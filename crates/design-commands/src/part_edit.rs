@@ -1,8 +1,27 @@
 //! Part edits use the units of the model, independent of document settings.
 use super::sketch_edit::{coordinate, length, text, Plane, Target};
+use super::{Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Maximum number of distinct openings or edges on one feature.
+pub const MAX_PICKS: usize = 32;
+
+fn picks(items: &[Selection], kind: SelectionKind) -> bool {
+    (1..=MAX_PICKS).contains(&items.len())
+        && items.iter().enumerate().all(|(index, pick)| {
+            pick.kind == kind
+                && pick.path.is_empty()
+                && !pick.snapshot.is_nil()
+                && !pick.document.is_nil()
+                && !pick.id.is_nil()
+                && pick.snapshot == items[0].snapshot
+                && pick.document == items[0].document
+                && !items[..index].iter().any(|other| other.id == pick.id)
+        })
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -11,6 +30,7 @@ pub enum Mode {
     NewBody,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Axis {
@@ -19,6 +39,7 @@ pub enum Axis {
     Z,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
@@ -30,38 +51,73 @@ pub enum Unit {
     Turns,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     Extrude {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
         sketch: Target,
         mode: Mode,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         depth_mm: f64,
         #[serde(default)]
         symmetric: bool,
         #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::taper))]
         taper_deg: f64,
     },
     Revolve {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
         sketch: Target,
         mode: Mode,
         axis: Axis,
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360), transform = crate::schema::signed_angle))]
         angle_deg: f64,
         #[serde(default)]
         symmetric: bool,
     },
     ThroughHole {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
         plane: Plane,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::centers))]
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 64)))]
         centers_mm: Vec<[f64; 2]>,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         diameter_mm: f64,
+    },
+    Fillet {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::edges"))]
+        edges: Vec<Selection>,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        radius_mm: f64,
+    },
+    Chamfer {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::edges"))]
+        edges: Vec<Selection>,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        distance_mm: f64,
+    },
+    Shell {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: f64,
     },
     Number {
         step: Target,
         field: Field,
         unit: Unit,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         value: f64,
         #[serde(default)]
         replace_expression: bool,
@@ -70,10 +126,12 @@ pub enum Edit {
         step: Target,
         field: Field,
         unit: Unit,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         expression: String,
     },
     Rename {
         step: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
     },
     Suppress {
@@ -85,10 +143,13 @@ pub enum Edit {
     },
     Reorder {
         step: Target,
+        #[cfg_attr(feature = "schema", schemars(with = "Target", default))]
         before: Option<Target>,
     },
     Group {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 256)))]
         steps: Vec<Target>,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
     },
     Ungroup {
@@ -96,18 +157,23 @@ pub enum Edit {
     },
     RenameFolder {
         folder: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
     },
     AddParameter {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         expression: String,
     },
     EditParameter {
         parameter: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         expression: String,
     },
     RenameParameter {
         parameter: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
     },
     RemoveParameter {
@@ -116,6 +182,15 @@ pub enum Edit {
 }
 
 impl Edit {
+    #[must_use]
+    pub fn selections(&self) -> &[Selection] {
+        match self {
+            Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges,
+            Self::Shell { faces, .. } => faces,
+            _ => &[],
+        }
+    }
+
     #[must_use]
     pub fn valid(&self) -> bool {
         self.clone().resolve(|_| Some(Uuid::max()))
@@ -156,6 +231,21 @@ impl Edit {
                     && centers_mm.iter().flatten().copied().all(coordinate)
                     && length(*diameter_mm)
             }
+            Self::Fillet {
+                name,
+                edges,
+                radius_mm,
+            } => text(name) && length(*radius_mm) && picks(edges, SelectionKind::Edge),
+            Self::Chamfer {
+                name,
+                edges,
+                distance_mm,
+            } => text(name) && length(*distance_mm) && picks(edges, SelectionKind::Edge),
+            Self::Shell {
+                name,
+                faces,
+                thickness_mm,
+            } => text(name) && length(*thickness_mm) && picks(faces, SelectionKind::Face),
             Self::Number { step, value, .. } => step.resolve(resolve) && coordinate(*value),
             Self::Expression {
                 step, expression, ..
@@ -189,6 +279,7 @@ impl Edit {
 
 macro_rules! fields {
     ($($name:ident),*)=>{
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[derive(Clone,Copy,Debug,PartialEq,Eq,Deserialize,Serialize)]
         #[serde(rename_all="snake_case")]
         pub enum Field { $($name),* }

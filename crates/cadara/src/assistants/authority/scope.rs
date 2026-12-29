@@ -152,7 +152,8 @@ impl Scope {
             .ok_or(Error::Stale)
     }
 
-    pub fn bind(&self, operations: &mut [Operation]) -> Result<(), Error> {
+    pub fn bind(&self, operations: &mut [Operation]) -> Result<BTreeMap<Uuid, GeometryKey>, Error> {
+        let mut keys = BTreeMap::new();
         let legacy = matches!(operations.first(), Some(Operation::ChangeExtrude { .. }));
         let mut names = BTreeSet::new();
         let mut aliases = Aliases::default();
@@ -186,9 +187,25 @@ impl Scope {
                         }
                         output
                     }
-                    Operation::PartEdit { output, .. }
-                    | Operation::SketchEdit { output, .. }
-                    | Operation::AssemblyEdit { output, .. } => output,
+                    Operation::PartEdit {
+                        document,
+                        edit,
+                        output,
+                    } => {
+                        self.bind_geometry(*document, edit.selections(), &mut keys)
+                            .map_err(|e| e.at(index))?;
+                        output
+                    }
+                    Operation::AssemblyEdit {
+                        document,
+                        edit,
+                        output,
+                    } => {
+                        self.bind_geometry(*document, edit.selections(), &mut keys)
+                            .map_err(|e| e.at(index))?;
+                        output
+                    }
+                    Operation::SketchEdit { output, .. } => output,
                     Operation::ChangeExtrude { .. } => unreachable!(),
                 };
                 if output.as_ref().is_some_and(|s| !names.insert(s.clone())) {
@@ -233,6 +250,26 @@ impl Scope {
                     }],
                 );
             }
+        }
+        Ok(keys)
+    }
+
+    // Check every use, even when another operation already requested this ID.
+    // Scope::evidence compares the entire issued selection and live snapshot.
+    fn bind_geometry(
+        &self,
+        document: Uuid,
+        selections: &[Selection],
+        keys: &mut BTreeMap<Uuid, GeometryKey>,
+    ) -> Result<(), Error> {
+        for pick in selections {
+            if pick.document != document {
+                return Err(Error::Stale);
+            }
+            let Evidence::Geometry(key) = self.evidence(pick)? else {
+                return Err(Error::Denied);
+            };
+            keys.entry(pick.id).or_insert_with(|| key.as_ref().clone());
         }
         Ok(())
     }

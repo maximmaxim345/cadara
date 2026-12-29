@@ -105,7 +105,15 @@ fn removing_a_snapped_face_cannot_replace_a_grounding_error() {
         },
         output: None,
     };
-    let plan = design::batch::plan(f.project(), f.registry(), &cache, &[remove], false);
+    let plan = design::batch::plan_checked(
+        f.project(),
+        f.registry(),
+        &cache,
+        &[remove],
+        false,
+        &std::collections::BTreeMap::new(),
+        |_, _, _, _| Ok(()),
+    );
     f.modeling(
         part,
         ModelingTransaction::Delete(Delete {
@@ -185,7 +193,15 @@ fn losing_the_other_snapped_face_is_a_new_failure_even_with_the_same_error() {
         },
         output: None,
     };
-    let plan = design::batch::plan(f.project(), f.registry(), &cache, &[remove], false);
+    let plan = design::batch::plan_checked(
+        f.project(),
+        f.registry(),
+        &cache,
+        &[remove],
+        false,
+        &std::collections::BTreeMap::new(),
+        |_, _, _, _| Ok(()),
+    );
     f.modeling(second, delete());
     let both = f.view();
     assert_eq!(built(&f).joint_errors, lost);

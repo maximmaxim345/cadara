@@ -1,7 +1,10 @@
 //! Exercise the real binary as both generations of stdio client, with a scratch window peer.
 #![cfg(all(unix, debug_assertions))]
 
-use desktop_mcp::transport::Listener;
+#[path = "stdio/compact.rs"]
+mod compact;
+
+use desktop_mcp::transport::{Listener, Request};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -69,6 +72,16 @@ impl Client {
     }
 
     fn receive(&self, window: &mut Listener) -> Value {
+        self.receive_with(window, |request| {
+            match request.value["name"].as_str().unwrap() {
+                "status" => json!({"result":{"label":request.channel.label,"approved":false}}),
+                "documents" => json!({"error":"Check status."}),
+                _ => panic!("unexpected call"),
+            }
+        })
+    }
+
+    fn receive_with(&self, window: &mut Listener, respond: impl Fn(&Request) -> Value) -> Value {
         let until = Instant::now() + Duration::from_secs(8);
         loop {
             assert!(
@@ -77,11 +90,7 @@ impl Client {
             );
             for request in window.poll() {
                 assert_eq!(request.value["client"], "Example");
-                let reply = match request.value["name"].as_str().unwrap() {
-                    "status" => json!({"result":{"label":request.channel.label,"approved":false}}),
-                    "documents" => json!({"error":"Check status."}),
-                    _ => panic!("unexpected call"),
-                };
+                let reply = respond(&request);
                 assert!(window.respond(request.channel.id, reply));
             }
             match self.replies.recv_timeout(Duration::from_millis(5)) {
@@ -343,6 +352,22 @@ fn check_editor(guide: &Value, tools: &[Value]) {
     assert_eq!(fields["action"]["enum"], json!(names));
 }
 
+fn check_action_guide(client: &mut Client, window: &mut Listener, guide: &Value) {
+    let query = |action| json!({"guide":"sketch", "action":action});
+    let single = discover(client, window, query("rectangle"), false);
+    let mut expected = guide["operation_schema"].clone();
+    let actions = expected["properties"]["edit"]["oneOf"]
+        .as_array_mut()
+        .unwrap();
+    actions.retain(|a| a["properties"]["action"]["const"] == "rectangle");
+    assert_eq!(actions.len(), 1);
+    assert_eq!(single["operation_schema"], expected);
+    assert_eq!(
+        discover(client, window, query("extrude"), true)["code"],
+        "unsupported"
+    );
+}
+
 fn catalog(client: &mut Client, window: &mut Listener, tools: &[Value]) {
     let index = discover(client, window, json!({}), false);
     assert_eq!(index["scope"], "static");
@@ -398,6 +423,9 @@ fn catalog(client: &mut Client, window: &mut Listener, tools: &[Value]) {
         let guide = discover(client, window, json!({"guide":group}), false);
         assert!(!guide["steps"].as_array().unwrap().is_empty());
         check_editor(&guide, tools);
+        if group == "sketch" {
+            check_action_guide(client, window, &guide);
+        }
         let mut offset = 0;
         loop {
             let page = discover(

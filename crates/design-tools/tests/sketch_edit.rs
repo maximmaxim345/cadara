@@ -481,3 +481,137 @@ fn expressions_follow_parameter_renames_and_preserve_units() {
     assert!(p.part.folder(folder).is_none());
     p.volume(9600.);
 }
+
+#[test]
+fn points_use_the_inspected_origin_and_axes_as_constraint_references() {
+    let mut p = Part::default();
+    let sketch = p.sketch("s", json!({"action":"create","plane":"xz","name":"Layout"}));
+    let frame = sketch_edit::inspect(&p.part, &p.part.build(), sketch, 0).unwrap();
+    let a = p.sketch("a", json!({"action":"point","sketch":sketch,"xy_mm":[6,3]}));
+    let b = p.sketch("b", json!({"action":"point","sketch":sketch,"xy_mm":[0,8]}));
+    for (name, relation) in [
+        (
+            "width",
+            json!({"kind":"distance","a":frame["origin"],"b":a,"axis":"horizontal","distance_mm":6}),
+        ),
+        (
+            "height",
+            json!({"kind":"point_line_distance","point":a,"line":frame["x_axis"],"distance_mm":3}),
+        ),
+        (
+            "place",
+            json!({"kind":"point_on_entity","point":b,"entity":frame["y_axis"]}),
+        ),
+    ] {
+        p.sketch(
+            name,
+            json!({"action":"constrain","sketch":sketch,"relation":relation}),
+        );
+    }
+    p.sketch("resize",json!({"action":"dimension","sketch":sketch,"constraint":{"ref":"height"},"value":5,"unit":"mm"}));
+    let model = p.part.build();
+    assert!(model.errors.is_empty());
+    let resolved = &model.sketches[0].1;
+    assert!(
+        resolved
+            .point_position(a)
+            .unwrap()
+            .distance(Point2D::new(6., 5.))
+            < 1e-6
+    );
+    assert_eq!(resolved.points.len(), 2);
+    assert!(resolved.entities.is_empty());
+    let read = sketch_edit::inspect(&p.part, &model, sketch, 0).unwrap();
+    assert_eq!(read["solver"]["dof"], 1);
+    assert_eq!(read["diagnostics"]["free_points"]["ids"], json!([b]));
+}
+
+fn free_line() -> (Part, Uuid, Uuid, Uuid) {
+    let mut p = Part::default();
+    let sketch = p.sketch("s", json!({"action":"create","plane":"xy","name":"Layout"}));
+    let a = p.sketch(
+        "a",
+        json!({"action":"point","sketch":sketch,"xy_mm":[-5,0]}),
+    );
+    let b = p.sketch("b", json!({"action":"point","sketch":sketch,"xy_mm":[5,0]}));
+    let line = p.sketch(
+        "line",
+        json!({"action":"line","sketch":sketch,"start":a,"end":b}),
+    );
+    (p, sketch, line, a)
+}
+
+#[test]
+fn an_axis_can_set_a_lines_direction_or_position_and_the_origin_can_center_it() {
+    use modeling_module::operation::sketch::{X_AXIS, Y_AXIS};
+    let (p, sketch, line, _) = free_line();
+    let model = p.part.build();
+    for (relation, dof) in [
+        (json!({"kind":"parallel","a":X_AXIS,"b":line}), 3),
+        (json!({"kind":"perpendicular","a":line,"b":Y_AXIS}), 3),
+        (json!({"kind":"collinear","a":line,"b":X_AXIS}), 2),
+        (
+            json!({"kind":"angle","a":line,"b":Y_AXIS,"angle_deg":90,"reversed":false}),
+            3,
+        ),
+        (json!({"kind":"midpoint","point":ORIGIN,"line":line}), 2),
+        (
+            json!({"kind":"point_on_entity","point":ORIGIN,"entity":line}),
+            3,
+        ),
+    ] {
+        let edit = serde_json::from_value(
+            json!({"action":"constrain","sketch":sketch,"relation":relation}),
+        )
+        .unwrap();
+        let (_, _, report) = sketch_edit::plan(&p.part, &model, &edit, Uuid::new_v4())
+            .unwrap_or_else(|e| panic!("{relation}: {e}"));
+        assert_eq!(report["solver"]["dof"], dof, "{relation}");
+    }
+}
+
+#[test]
+fn the_frame_cannot_be_edited_or_used_as_finite_geometry() {
+    use modeling_module::operation::sketch::{axis_ends, X_AXIS, Y_AXIS};
+    let (p, sketch, line, point) = free_line();
+    let model = p.part.build();
+    let reject = |args: Value, seed| {
+        let edit = serde_json::from_value(args.clone()).unwrap();
+        assert!(
+            sketch_edit::plan(&p.part, &model, &edit, seed).is_err(),
+            "{args}"
+        );
+    };
+    let hidden = axis_ends()[0].0;
+    for relation in [
+        json!({"kind":"fix","geometry":ORIGIN}),
+        json!({"kind":"fix","geometry":X_AXIS}),
+        json!({"kind":"equal_length","a":X_AXIS,"b":line}),
+        json!({"kind":"midpoint","point":point,"line":Y_AXIS}),
+        json!({"kind":"parallel","a":X_AXIS,"b":Y_AXIS}),
+        json!({"kind":"point_on_entity","point":ORIGIN,"entity":X_AXIS}),
+        json!({"kind":"coincident","a":X_AXIS,"b":point}),
+        json!({"kind":"coincident","a":hidden,"b":point}),
+        json!({"kind":"coincident","a":Uuid::new_v4(),"b":point}),
+        json!({"kind":"parallel","a":ORIGIN,"b":line}),
+    ] {
+        reject(
+            json!({"action":"constrain","sketch":sketch,"relation":relation}),
+            Uuid::new_v4(),
+        );
+    }
+    for args in [
+        json!({"action":"line","sketch":sketch,"start":ORIGIN,"end":point}),
+        json!({"action":"construction","sketch":sketch,"entity":X_AXIS,"construction":true}),
+        json!({"action":"trim","sketch":sketch,"entity":Y_AXIS,"at_mm":[0,1]}),
+        json!({"action":"extend","sketch":sketch,"entity":line,"endpoint":ORIGIN}),
+    ] {
+        reject(args, Uuid::new_v4());
+    }
+    for reserved in [ORIGIN, X_AXIS, Y_AXIS, hidden] {
+        reject(
+            json!({"action":"point","sketch":sketch,"xy_mm":[1,2]}),
+            reserved,
+        );
+    }
+}

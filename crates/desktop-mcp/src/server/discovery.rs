@@ -52,18 +52,20 @@ pub fn schema() -> Tool {
             "group":{"type":"string","enum":groups},
             "offset":{"type":"integer","minimum":0,"maximum":1_000_000},
             "guide":{"type":"string","enum":groups},
+            "action":{"type":"string","pattern":"^[a-z][a-z0-9_]*$","maxLength":64},
             "tool":{"type":"string","pattern":"^[a-z][a-z0-9_]*$","maxLength":64}
         },
         "oneOf":[
             {"maxProperties":0},
-            {"required":["group"],"not":{"anyOf":[{"required":["tool"]},{"required":["guide"]}]}},
+            {"required":["group"],"not":{"anyOf":[{"required":["tool"]},{"required":["guide"]},{"required":["action"]}]}},
             {"required":["guide"],"maxProperties":1},
+            {"required":["guide","action"],"maxProperties":2},
             {"required":["tool"],"maxProperties":1}
         ]
     });
     Tool::new(
         NAME,
-        untranslated("Static help, independent of your access. Use {} for groups, group with optional offset for actions and gaps, guide for steps and editor operation_schema, or tool for its schema. Call status for current access."),
+        untranslated("Static help, independent of your access. Use {} for groups, group with optional offset for actions and gaps, guide with action for one edit schema, guide alone for all steps and schemas, or tool for its schema. Call status for current access."),
         input.as_object().expect("the input schema is an object").clone(),
     ).with_annotations(ToolAnnotations::new().read_only(true).destructive(false).open_world(false))
 }
@@ -81,6 +83,15 @@ fn lookup(query: Query, catalog: &[Tool]) -> Option<Value> {
             },
             "next":untranslated("Use guide with a group name. Only supported or partial actions have tools. Check status for the current grant. A preview is optional.")
         }),
+        Query::Action { guide, action } => {
+            let mut schema = super::tools::operation_schema(&guide)?;
+            let variants = schema["properties"]["edit"]["oneOf"].as_array_mut()?;
+            variants.retain(|v| v["properties"]["action"]["const"] == action);
+            if variants.len() != 1 {
+                return None;
+            }
+            json!({"version":VERSION,"guide":guide,"action":action,"operation_schema":schema})
+        }
         Query::Guide(name) => {
             let mut guide = json!({"version":VERSION,"guide":name,"steps":find(&name)?.steps});
             if let Some(schema) = super::tools::operation_schema(&name) {
@@ -107,7 +118,7 @@ pub fn describe(arguments: Value, catalog: &[Tool]) -> CallToolResult {
     let Some(query) = query::parse(arguments) else {
         return CallToolResult::structured_error(json!({
             "version":VERSION,"code":"invalid","error":untranslated("Invalid capabilities request."),
-            "next":untranslated("Use {} or one of group, guide or tool. Only group accepts offset.")
+            "next":untranslated("Use {} or one of group, guide or tool. Only group accepts offset. Only guide accepts action.")
         }));
     };
     lookup(query, catalog).map_or_else(

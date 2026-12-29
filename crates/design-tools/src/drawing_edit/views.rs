@@ -1,10 +1,15 @@
 //! View creation and changes keep links to models, parents and inherited settings.
-use super::{id, input, point, scale, Edit, Editor, Error, Sheet, Tx};
-use crate::layout::place::fine;
+use super::{id, input, point, read, scale, Edit, Editor, Error, Sheet, Tx};
+use crate::layout::{
+    lines::frame_of,
+    place::{clear_place, fine, over},
+};
 use assembly_module::AssemblyModule;
-use drawing_module::{Direction, Shows, Side, View, ViewChange};
+use drawing_module::{Area, Direction, Finite, Shows, Side, View, ViewChange};
+use model_io::dimension::Writing;
 use modeling_module::{persistent_data::BuiltModel, ModelingModule};
 use project::{DataId, DocumentId};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -102,12 +107,20 @@ impl Editor<'_> {
                 direction: from,
                 at_mm,
                 ..
-            } => View::new(Shows::Model {
-                source: self.source(*source_document)?.0,
-                direction: direction(*from),
-                at: point(sheet, *at_mm)?,
-                explosion: None,
-            }),
+            } => {
+                let source = self.source(*source_document)?.0;
+                let direction = direction(*from);
+                let at = match at_mm {
+                    input::BasePlace::Point(at) => point(sheet, *at)?,
+                    input::BasePlace::Auto(_) => self.free_place(sheet, source, direction)?,
+                };
+                View::new(Shows::Model {
+                    source,
+                    direction,
+                    at,
+                    explosion: None,
+                })
+            }
             Edit::AddSide {
                 parent,
                 side: which,
@@ -154,6 +167,78 @@ impl Editor<'_> {
                 view,
             }],
         ))
+    }
+
+    /// Use the same search as the view dialog, but reject its fallback
+    /// onto existing objects when there is no clear place.
+    fn free_place(
+        &self,
+        sheet: &Sheet,
+        source: DataId,
+        direction: Direction,
+    ) -> Result<[Finite; 2], Error> {
+        if sheet.views().len() >= 128
+            || sheet.notes().len() + sheet.dimensions().len() > design_commands::MAX_OPERATIONS
+        {
+            return Err(Error::TooLarge);
+        }
+        let frame = frame_of(direction.into());
+        let lines = self
+            .cache
+            .drawing_projection(self.view, source, None, frame, false)
+            .map_err(|_| Error::Failed)?;
+        let size = model_io::sheet::seen(&lines)
+            .size()
+            .map(|n| n * sheet.scale.factor());
+        if !size.iter().all(|n| n.is_finite() && *n > 0.) {
+            return Err(Error::Stale);
+        }
+        let mut projections = BTreeMap::new();
+        for view in sheet.views() {
+            projections.insert(view.id, self.project(view)?);
+        }
+        let centers = self.drawing.places(sheet.id, |v| projections[&v.id].size);
+        if centers.len() != projections.len() {
+            return Err(Error::Stale);
+        }
+        let mut taken = Vec::new();
+        let mut marks = sheet
+            .notes()
+            .iter()
+            .filter_map(read::note_area)
+            .collect::<Vec<_>>();
+        for (id, center) in centers {
+            let projection = &projections[&id];
+            taken.push(Area::around(center, projection.size));
+            let scale = self.drawing.scale_of(id).ok_or(Error::Stale)?;
+            if let Some(label) = model_io::sheet::scale_below(scale, sheet.scale, projection.size) {
+                marks.extend(Area::of(label.moved(center).corners()));
+            }
+            for d in sheet.dimensions().iter().filter(|d| d.view == id) {
+                let writing = Writing {
+                    unit: self.drawing.length(),
+                    decimals: d.decimals,
+                };
+                let measurement =
+                    projection
+                        .looking
+                        .measure(&projection.model, &d.measures, writing);
+                let mark = measurement.mark(d.at.map(Finite::get)).moved(center);
+                marks.extend(Area::of(mark.points()));
+            }
+        }
+        let at = clear_place(sheet, &taken, &marks, size).map(fine);
+        let bounds = Area::around(at.map(Finite::get), size);
+        if over(sheet, &bounds).is_some() || taken.iter().chain(&marks).any(|a| a.overlaps(&bounds))
+        {
+            return Err(Error::Design(
+                texts::untranslated(
+                    "No clear place for this view. Change the scale, move a view or supply at_mm.",
+                )
+                .to_owned(),
+            ));
+        }
+        Ok(at)
     }
 
     fn update_view(

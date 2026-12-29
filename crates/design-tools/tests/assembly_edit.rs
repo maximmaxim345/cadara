@@ -431,12 +431,9 @@ fn solve_together_upgrades_a_legacy_hinge_once() {
     assert!(matches!(h.try_edit(upgrade), Err(Error::Design(_))));
 }
 
-#[path = "../../desktop-mcp/src/server/tools/assembly_edit.rs"]
-mod assembly_schema;
-
 #[test]
 fn schema_targets_and_sample_bounds_match_the_domain_parser() {
-    let schema = assembly_schema::schema();
+    let schema = wire::schema::assembly();
     assert_eq!(schema["properties"]["op"]["const"], "assembly_edit");
     let actions = schema["properties"]["edit"]["oneOf"].as_array().unwrap();
     let action = |name: &str| {
@@ -451,7 +448,7 @@ fn schema_targets_and_sample_bounds_match_the_domain_parser() {
     );
     assert_eq!(action("create_link")["properties"]["sides"]["minItems"], 2);
     assert_eq!(
-        assembly_schema::sample_schema()["properties"]["values"]["maxItems"],
+        wire::schema::sample_motion()["properties"]["values"]["maxItems"],
         assembly_wire::MAX_SAMPLES
     );
     for command in [

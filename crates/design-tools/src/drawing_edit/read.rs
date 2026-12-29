@@ -7,7 +7,7 @@ use super::{
 use crate::layout::place::{over, Over};
 use design_commands::{text, PAGE_SIZE};
 use drawing_module::{Area, Dimension, Note, Scale, Shows, View};
-use model_io::dimension::{self, Kind, Trust, Unmeasured, Writing};
+use model_io::dimension::{self, Kind, Measured, Trust, Unmeasured, Writing};
 use project::DocumentId;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -66,16 +66,53 @@ fn sheet_row(drawing: &Drawing, sheet: &Sheet, name: &str) -> Value {
         "date":text(&title.date),"material":text(&title.material)}})
 }
 
-fn note_row(note: &Note) -> Value {
+fn bounds(row: &mut Value, sheet: &Sheet, area_mm: Area) {
+    row["bounds_mm"] = json!(area(area_mm));
+    row["collision"] = json!(over(sheet, &area_mm).map(|why| match why {
+        Over::Border => "border",
+        Over::TitleBlock => "title_block",
+    }));
+}
+
+pub(super) fn note_area(note: &Note) -> Option<Area> {
+    let lines = model_io::sheet::note(note, note.at.map(Finite::get));
+    Area::of(lines.iter().flat_map(model_io::page::Text::corners))
+}
+
+fn note_row(sheet: &Sheet, note: &Note) -> Value {
     let words = text(&note.text);
     let missing = model_io::font::missing(&words.replace('\n', " "));
-    json!({"type":"note","note":note.id,"at_mm":note.at.map(Finite::get),"text":words,
+    let mut row = json!({"type":"note","note":note.id,"at_mm":note.at.map(Finite::get),"text":words,
         "truncated":note.text.chars().nth(words.chars().count()).is_some(),
-        "missing_glyphs":missing.into_iter().take(32).collect::<String>()})
+        "missing_glyphs":missing.into_iter().take(32).collect::<String>()});
+    if let Some(area) = note_area(note) {
+        bounds(&mut row, sheet, area);
+    }
+    row
+}
+
+/// Batch previews and subsequent inspections use the same units and
+/// position, including the rounding of the offset stored on the sheet.
+pub(super) fn measurement(
+    row: &mut Value,
+    kind: Kind,
+    measured: &Measured,
+    center: [f64; 2],
+    offset: [Finite; 2],
+) {
+    let field = match kind {
+        Kind::Angle => "value_deg",
+        _ => "value_mm",
+    };
+    row[field] = json!(measured.value());
+    row["label"] = json!(measured.words());
+    let at = [0, 1].map(|i| center[i] + measured.anchor[i] + offset[i].get());
+    row["at_mm"] = json!(at);
 }
 
 fn dimension_row(
     drawing: &Drawing,
+    sheet: &Sheet,
     d: &Dimension,
     placed: Option<(&Projection, [f64; 2])>,
 ) -> Value {
@@ -114,13 +151,12 @@ fn dimension_row(
     };
     row["trust"] = json!(trust);
     row["export"] = json!(export);
-    row["label"] = json!(measured.words());
-    row["at_mm"] = json!([0, 1].map(|i| center[i] + measured.anchor[i] + d.at[i].get()));
-    row[if kind == Kind::Angle {
-        "value_deg"
-    } else {
-        "value_mm"
-    }] = json!(measured.value());
+    measurement(&mut row, kind, &measured, center, d.at);
+    let mark = measured.mark(d.at.map(Finite::get)).moved(center);
+    if let Some(area) = Area::of(mark.points()) {
+        bounds(&mut row, sheet, area);
+    }
+    row["label_bounds_mm"] = json!(Area::of(mark.text.corners()).map(area));
     row
 }
 
@@ -134,18 +170,23 @@ fn view_row(
     let mut row = json!({"type":"view","view":view.id,"hidden":view.hidden,"tangent":view.smooth,
         "centers":view.centers,"scale":view.scale.map_or_else(||json!("inherit"),|s|json!(ratio(s))),
         "effective_scale":drawing.scale_of(view.id).map(ratio),"status":"unavailable"});
+    if let Some((source, seen)) = drawing.seen(view.id) {
+        row["source_document"] = json!(editor
+            .view
+            .documents()
+            .find(|doc| doc.primary() == source)
+            .map(|doc| doc.id));
+        row["effective_direction"] =
+            json!(seen.direction().map(|d| format!("{d:?}").to_lowercase()));
+        row["effective_explosion"] = json!(drawing.explosion(view.id));
+    }
     match view.shows {
         Shows::Model {
-            source,
             direction,
             at,
             explosion,
+            ..
         } => {
-            row["source_document"] = json!(editor
-                .view
-                .documents()
-                .find(|doc| doc.primary() == source)
-                .map(|doc| doc.id));
             row["direction"] = json!(format!("{direction:?}").to_lowercase());
             row["saved_at_mm"] = json!(at.map(Finite::get));
             row["explosion"] = json!(explosion);
@@ -168,12 +209,7 @@ fn view_row(
     row["at_mm"] = json!(center);
     row["frame"] =
         json!({"right":frame.right(),"up":frame.up(),"toward_viewer":frame.toward_viewer()});
-    let bounds = Area::around(center, projection.size);
-    row["bounds_mm"] = json!(area(bounds));
-    row["collision"] = json!(over(sheet, &bounds).map(|why| match why {
-        Over::Border => "border",
-        Over::TitleBlock => "title_block",
-    }));
+    bounds(&mut row, sheet, Area::around(center, projection.size));
     row
 }
 
@@ -242,10 +278,13 @@ pub fn read(
         }
         let mut row = match row {
             Row::Sheet => sheet_row(drawing, sheet, &doc.name()),
-            Row::Note(note) => note_row(note),
-            Row::Dimension(d) => {
-                dimension_row(drawing, d, placed(&editor, sheet, d.view, &mut known))
-            }
+            Row::Note(note) => note_row(sheet, note),
+            Row::Dimension(d) => dimension_row(
+                drawing,
+                sheet,
+                d,
+                placed(&editor, sheet, d.view, &mut known),
+            ),
             Row::View(v) => view_row(&editor, sheet, v, placed(&editor, sheet, v.id, &mut known)),
         };
         row["sheet"] = json!(sheet.id);

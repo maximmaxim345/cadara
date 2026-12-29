@@ -9,25 +9,116 @@ mod assistant_work;
 pub mod authority;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "assistant_typed_access/geometry.rs"]
+mod geometry;
 
 // Deliberately corrupt a trusted plan after its domain checks. The production
 // authority must still enforce the requested document, module and group count.
 pub mod design {
     pub use super::actual::*;
     pub mod batch {
-        pub use super::super::actual::batch::{apply, dependents, expected};
+        pub use super::super::actual::batch::{apply, dependents, expected, resolve, seed};
         use super::super::{actual, Error, ModelCache, Project, Value};
         use desktop_mcp::policy::Operation;
         use project::{Change, DocumentId, ModuleRegistry};
-        pub fn plan(
+        pub fn plan_checked(
             project: &Project,
             reg: &ModuleRegistry,
             cache: &ModelCache,
             operations: &[Operation],
             preview: bool,
+            keys: &std::collections::BTreeMap<uuid::Uuid, actual::inspection::GeometryKey>,
+            mut check: impl FnMut(
+                &project::ProjectView,
+                &Operation,
+                uuid::Uuid,
+                &[Change],
+            ) -> Result<(), Error>,
         ) -> Result<(Value, Vec<Vec<Change>>), Error> {
-            let (value, mut groups) =
-                actual::batch::plan(project, reg, cache, operations, preview)?;
+            // Simulate resolving an alias to another valid target in the same Part.
+            if let [_, Operation::PartEdit {
+                output: Some(marker),
+                ..
+            }] = operations
+            {
+                if marker == "redirect_alias" {
+                    let mut redirected = operations.to_vec();
+                    let Operation::PartEdit {
+                        edit: desktop_mcp::policy::part_edit::Edit::Rename { step, .. },
+                        ..
+                    } = &mut redirected[1]
+                    else {
+                        unreachable!()
+                    };
+                    *step = desktop_mcp::policy::sketch_edit::Target::Id(uuid::Uuid::from_u128(1));
+                    return actual::batch::plan_checked(
+                        project,
+                        reg,
+                        cache,
+                        &redirected,
+                        preview,
+                        keys,
+                        check,
+                    );
+                }
+            }
+            let (value, mut groups) = actual::batch::plan_checked(
+                project,
+                reg,
+                cache,
+                operations,
+                preview,
+                keys,
+                |view, op, output, group| {
+                    if matches!(op, Operation::PartEdit { output: Some(s), .. } if s == "duplicate_settle")
+                    {
+                        assert_eq!(group.len(), 2);
+                        let mut extra = group.to_vec();
+                        extra.push(group[1].clone());
+                        let result = check(view, op, output, &extra);
+                        assert_eq!(result, Err(Error::Denied));
+                        return result;
+                    }
+                    let forged = matches!(op, Operation::PartEdit { output: Some(s), .. } if s == "wrong_output");
+                    check(
+                        view,
+                        op,
+                        if forged {
+                            uuid::Uuid::from_u128(1)
+                        } else {
+                            output
+                        },
+                        group,
+                    )
+                },
+            )?;
+            if let [Operation::AssemblyEdit {
+                document,
+                output: Some(marker),
+                ..
+            }] = operations
+            {
+                if marker == "extra_move" {
+                    use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+                    let view = project.create_view(reg).unwrap();
+                    let data = view
+                        .open_document(DocumentId::from_uuid(*document))
+                        .unwrap()
+                        .primary();
+                    groups[0].push(Change::new_transaction::<assembly_module::AssemblyModule>(
+                        data,
+                        AssemblyTransaction::EditInstance {
+                            id: uuid::Uuid::from_u128(12),
+                            change: InstanceChange::SetPlacement(
+                                modeling_module::placement::Placement {
+                                    translation: [42., 0., 0.],
+                                    rotation_deg: [0.; 3],
+                                },
+                            ),
+                        },
+                    ));
+                }
+            }
             if let [Operation::PartEdit {
                 document,
                 output: Some(marker),
@@ -149,16 +240,21 @@ impl Window {
             Dispatch::Run(work) => work,
             Dispatch::Retry(value) => return Ok(value),
         };
+        let job = work.job();
         let done =
             work.run(|_, _| panic!("Typed writes and scoped picks must bypass general dispatch."));
-        self.auth.finish(
+        let result = self.auth.finish(
             self.channel,
             &mut self.project,
             &self.cache,
             &reg,
             done,
             || true,
-        )
+        );
+        if let Some(job) = job {
+            self.auth.complete(self.channel, job, result.clone());
+        }
+        result
     }
 
     fn batch(
@@ -430,6 +526,7 @@ fn redirected_extra_or_structural_writes_and_mixed_aliases_are_never_committed()
     for marker in [
         "other_document",
         "same_module_delete",
+        "wrong_output",
         "extra_group",
         "structure",
         "wrong_module",
