@@ -298,7 +298,10 @@ impl App {
     /// Counts nothing the project at `path` holds by now as waiting, once its session is over.
     fn settle(&mut self, path: &Path) {
         let guest = self.sessions.guests.get_mut(path);
-        if let Some(guest) = guest.filter(|guest| matches!(guest.stage(), Stage::Over(_))) {
+        // A removed guest stays read only. Keep its receipts in case the old log
+        // is still on disk after a failed save or a crash before autosave.
+        if let Some(guest) = guest.filter(|guest| matches!(guest.stage(), Stage::Over(Over::Ended)))
+        {
             guest.settle();
         }
     }
@@ -436,10 +439,8 @@ impl App {
 fn never_arrived(guest: &GuestSession, project: &Project) -> Option<RefusedWork> {
     let waited = guest.waited(project)?;
     let out = waited.missing.into_iter().chain(waited.refused);
-    // The reason isn't told of these.
-    let out = out.map(|key| (key, Denial::Removed)).collect();
     project
-        .refused_work(&out)
+        .offline_work(out)
         .filter(RefusedWork::changes_the_design)
 }
 

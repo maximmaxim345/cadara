@@ -10,6 +10,7 @@ pub struct Raw {
     pub guest: Guest,
     socket: Socket,
     pub connection: Option<Connection>,
+    pub hold_confirmation: bool,
 }
 
 impl Raw {
@@ -19,6 +20,7 @@ impl Raw {
             guest: Guest::new(way, person),
             socket: Socket::new(network, service),
             connection: None,
+            hold_confirmation: false,
         }
     }
 
@@ -41,7 +43,9 @@ impl Raw {
             };
             for step in steps {
                 match &step {
-                    GuestStep::Service(message) => self.socket.send(message.clone()),
+                    GuestStep::Service(message)
+                    | GuestStep::Confirm(message)
+                    | GuestStep::Identify(message) => self.socket.send(message.clone()),
                     GuestStep::MakeOffer => {
                         let offer = Connection::offer(&self.network, Ice::default());
                         self.connection = Some(offer);
@@ -49,7 +53,7 @@ impl Raw {
                     GuestStep::Connect(answer) => {
                         self.connection.as_mut().unwrap().accept(answer.clone());
                     }
-                    GuestStep::Control(message) => {
+                    GuestStep::Control(message) if !self.hold_confirmation => {
                         self.connection.as_ref().unwrap().send_control(message);
                     }
                     _ => {}

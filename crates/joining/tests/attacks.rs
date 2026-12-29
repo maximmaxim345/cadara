@@ -3,7 +3,8 @@
 mod common;
 
 use common::{changed, description, name, person, state_with, Visitor, World, NET};
-use joining::{Caller, Guest, GuestStep, Host, HostStep, Refusal, Way, MAX_CONTROL, MOST_WRONG};
+use joining::proof::{Channel, GuestProof};
+use joining::{Host, HostStep, Refusal, Way, MAX_CONTROL, MOST_WRONG};
 use signaling::{FromService, LinkId, Sealed, ToService, PROTOCOL};
 use uuid::Uuid;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -89,12 +90,14 @@ fn a_service_that_changes_a_message_connects_nobody() {
 #[test]
 #[wasm_bindgen_test]
 fn a_repeated_message_connects_nobody_twice() {
-    for n in 0..4 {
+    for n in 0..6 {
         let world = with_change(move |i, data| vec![data.clone(); if i == n { 2 } else { 1 }]);
         assert!(world.requests().len() <= 1);
-        // A repeated first message is taken for the second.
-        assert_eq!(world.requests().is_empty(), n < 2, "message {n}");
-        assert_eq!(world.guests[0].refusal().is_some(), n < 2, "message {n}");
+        assert!(world.guests[0].refusal().is_some(), "message {n}");
+        assert!(!world.log.contains("MakeOffer"));
+        if n < 3 {
+            assert!(world.requests().is_empty());
+        }
     }
 }
 
@@ -120,49 +123,71 @@ fn messages_of_another_guest_connect_nobody() {
     }
 }
 
-#[test]
-#[wasm_bindgen_test]
-fn a_guest_that_says_a_third_thing_over_the_service_leaves_nothing_behind() {
+const LINK: LinkId = LinkId(7);
+
+fn pass(bytes: &[u8]) -> FromService {
+    let data = Sealed::try_from(data_encoding::BASE64URL_NOPAD.encode(bytes)).unwrap();
+    FromService::Pass { link: LINK, data }
+}
+
+fn reply(steps: &[HostStep]) -> Vec<u8> {
+    let [HostStep::Service(_, ToService::Pass { data, .. })] = steps else {
+        panic!("{steps:?}");
+    };
+    data_encoding::BASE64URL_NOPAD
+        .decode(data.as_str().as_bytes())
+        .unwrap()
+}
+
+/// An authenticated guest with the channel in its own hands, up to the commitment.
+fn committed() -> (Host, Channel, Vec<u8>) {
     let mut host = Host::new(name("Robin"), 1);
     let code = host.code().unwrap().clone();
-    let room = code.room.clone();
-    let mut guest = Guest::new(Way::Code(code), person("Alex"));
-    let hello = FromService::Hello {
-        protocol: PROTOCOL,
-        stun: None,
-    };
-    host.service(NET, hello.clone());
-    guest.service(hello);
-    let link = LinkId(7);
+    let (guest, hello) = GuestProof::start(&code.room, code.ending.as_bytes());
+    host.service(
+        NET,
+        FromService::Hello {
+            protocol: PROTOCOL,
+            stun: None,
+        },
+    );
     host.service(
         NET,
         FromService::Guest {
-            room: room.clone(),
-            link,
+            room: code.room,
+            link: LINK,
         },
     );
-    let to_host = |steps: &[GuestStep]| match steps {
-        [GuestStep::Service(ToService::Pass { link, data })] => FromService::Pass {
-            link: *link,
-            data: data.clone(),
-        },
-        steps => panic!("{steps:?}"),
-    };
-    let proof = to_host(&guest.service(FromService::Joined { room, link }));
-    let steps = host.service(NET, proof);
-    let [HostStep::Service(_, ToService::Pass { data, .. })] = &steps[..] else {
-        panic!("{steps:?}");
-    };
-    let data = data.clone();
-    guest.service(FromService::Pass { link, data });
-    let offer = to_host(&guest.offered(description(1)));
-    let steps = host.service(NET, offer.clone());
-    let [HostStep::MakeAnswer(caller, _)] = steps[..] else {
-        panic!("{steps:?}");
-    };
-    let leave = HostStep::Service(NET, ToService::Leave { link });
-    let steps = host.service(NET, offer);
-    assert_eq!(steps, [leave, HostStep::Close(caller)]);
+    let answer = reply(&host.service(NET, pass(&hello)));
+    let (mut guest, confirm) = guest.finish(&answer).unwrap().seal(&[]);
+    let hash = reply(&host.service(NET, pass(&confirm)));
+    let commit = guest.open(&hash).unwrap();
+    (host, guest, commit)
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn even_an_authenticated_guest_cannot_offer_before_approval() {
+    for asked in [false, true] {
+        let (mut host, mut guest, _) = committed();
+        let mut expected = vec![HostStep::Service(NET, ToService::Leave { link: LINK })];
+        if asked {
+            let steps = host.service(NET, pass(&guest.seal(&ask())));
+            let HostStep::Asks { caller, .. } = steps[0] else {
+                panic!()
+            };
+            expected.push(HostStep::Withdrawn(caller));
+        }
+        let early = pass(&guest.seal(description(1).0.as_bytes()));
+        assert_eq!(host.service(NET, early.clone()), expected);
+        assert!(host.service(NET, early).is_empty());
+    }
+}
+
+fn ask() -> Vec<u8> {
+    let nonce = "A".repeat(43);
+    let person = person("Alex");
+    serde_json::to_vec(&serde_json::json!({"ask": {"nonce": nonce, "person": person}})).unwrap()
 }
 
 #[test]
@@ -187,13 +212,14 @@ fn a_guest_that_breaks_the_rules_is_cut_off() {
     ];
     for message in bad {
         let mut world = World::new();
-        let i = world.visit(world.code(), "Alex");
-        world.say_to_host(i, message.as_bytes());
+        world.visit(world.code(), "Alex");
+        let caller = world.requests()[0].0;
+        world.host(|host| host.control(caller, message.as_bytes()));
         assert!(
             matches!(world.steps[..], [_, HostStep::Withdrawn(_)]),
             "{message}"
         );
-        assert_eq!(world.guests[i].refusal(), Some(Refusal::Broken));
+        assert_eq!(world.guests[0].refusal(), Some(Refusal::Broken));
         // Also once it is in.
         let i = world.visit(world.code(), "Alex");
         world.admit_last(1);
@@ -205,15 +231,12 @@ fn a_guest_that_breaks_the_rules_is_cut_off() {
 #[test]
 #[wasm_bindgen_test]
 fn a_guest_with_a_code_can_not_come_back_as_another() {
-    // Its first message on the connection says that it comes back.
-    let mut world = World::new();
-    let way = world.code();
-    let caller = connecting(&mut world, way);
-    let user = person("Alex").user;
-    let back = format!(r#"{{"back":{{"person":{{"user":"{user}","name":"Alex"}}}}}}"#);
+    let (mut host, mut guest, _) = committed();
+    let back = serde_json::json!({"back": {"person": person("Alex")}});
+    let sealed = guest.seal(&serde_json::to_vec(&back).unwrap());
     assert_eq!(
-        world.host.control(caller, back.as_bytes()),
-        [HostStep::Close(caller)]
+        host.service(NET, pass(&sealed)),
+        [HostStep::Service(NET, ToService::Leave { link: LINK })]
     );
 }
 
@@ -361,47 +384,46 @@ fn anything_in_any_order_leaves_a_working_session() {
     }
 }
 
-/// Brings a guest up to where its connection is made, and gives the number of its caller.
-fn connecting(world: &mut World, way: Way) -> Caller {
-    let i = world.start(way, person("Alex"));
-    while world.guests[i].caller.is_none() {
-        assert!(world.step());
-    }
-    world.guests[i].caller.unwrap()
-}
-
-/// The fields of the only control message in `steps`.
-fn said(steps: &[HostStep]) -> serde_json::Value {
-    let mut messages = steps.iter().filter_map(|step| match step {
-        HostStep::Control(_, message) => Some(message.as_bytes()),
-        _ => None,
-    });
-    let message = messages.next().unwrap();
-    assert!(messages.next().is_none());
-    serde_json::from_slice(message).unwrap()
+#[test]
+#[wasm_bindgen_test]
+fn nobody_can_tell_the_request_code_before_the_host_sees_the_request() {
+    let (mut host, mut guest, commit) = committed();
+    let commit: serde_json::Value = serde_json::from_slice(&commit).unwrap();
+    let hash = commit["commit"]["hash"].as_str().unwrap();
+    assert!(!commit.to_string().contains("nonce"));
+    let steps = host.service(NET, pass(&guest.seal(&ask())));
+    assert!(matches!(
+        steps[..],
+        [HostStep::Asks { .. }, HostStep::Service(..)]
+    ));
+    let reveal = guest.open(&reply(&steps[1..])).unwrap();
+    let reveal: serde_json::Value = serde_json::from_slice(&reveal).unwrap();
+    assert_ne!(reveal["reveal"]["nonce"].as_str().unwrap(), hash);
 }
 
 #[test]
 #[wasm_bindgen_test]
-fn nobody_can_tell_the_request_code_before_the_host_sees_the_request() {
-    let mut world = World::new();
-    let way = world.code();
-    let caller = connecting(&mut world, way);
-    let commit = said(&world.host.connected(caller));
-    let hash = commit["commit"]["hash"].as_str().unwrap();
-    // A guest that wants more before it asks gets nothing.
-    assert_eq!(world.host.connected(caller), []);
-    let nonce = "A".repeat(43);
-    let user = person("Alex").user;
-    let ask =
-        format!(r#"{{"ask":{{"nonce":"{nonce}","person":{{"user":"{user}","name":"Alex"}}}}}}"#);
-    let steps = world.host.control(caller, ask.as_bytes());
-    assert!(matches!(
-        steps[..],
-        [HostStep::Asks { .. }, HostStep::Control(..)]
-    ));
-    let reveal = said(&steps);
-    assert_ne!(reveal["reveal"]["nonce"].as_str().unwrap(), hash);
+fn changing_the_reveal_approval_or_descriptions_ends_the_exchange() {
+    for n in 4..9 {
+        let mut world = with_change(move |i, data| {
+            vec![changed(data, |bytes| {
+                if i == n {
+                    bytes[0] ^= 1
+                }
+            })]
+        });
+        if n >= 6 {
+            world.admit_last(1);
+        }
+        assert!(world.guests[0].refusal().is_some(), "message {n}");
+        assert!(world.guests[0].pass().is_none());
+        if n <= 6 {
+            assert!(!world.log.contains("MakeOffer"));
+        }
+        if n <= 7 {
+            assert!(!world.log.contains("MakeAnswer"));
+        }
+    }
 }
 
 #[test]
@@ -495,4 +517,184 @@ fn only_the_user_offers_a_code_again_once_it_was_tried() {
     world.admit_last(1);
     world.hang_up(0);
     assert_eq!(world.guests[0].refusal(), Some(Refusal::Lost));
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn signaling_never_sees_names_ids_or_descriptions() {
+    let mut world = World::new();
+    let user = person("Alex").user.to_string();
+    world.meddler = Some(Box::new(move |_, data| {
+        let bytes = data_encoding::BASE64URL_NOPAD
+            .decode(data.as_str().as_bytes())
+            .unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        for private in [
+            "Alex",
+            "Robin",
+            &user,
+            "Workshop",
+            "127.0.0.1",
+            "fingerprint",
+            "ice-ufrag",
+        ] {
+            assert!(!text.contains(private));
+        }
+        vec![data.clone()]
+    }));
+    let i = world.visit(world.code(), "Alex");
+    world.admit_last(1);
+    let way = world.guests[i].way_back();
+    world.hang_up(i);
+    let back = world.visit(way, "Alex");
+    assert!(matches!(
+        world.guests[back].steps[..],
+        [joining::GuestStep::Welcome { .. }]
+    ));
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_delayed_write_cannot_approve_a_lost_or_revoked_link() {
+    for cancel in [true, false] {
+        let mut world = World::new();
+        let i = world.visit(world.code(), "Alex");
+        let caller = world.requests()[0].0;
+        let id = Uuid::from_u128(1);
+        let steps = world.host.admit(caller, id, name("Workshop")).unwrap();
+        assert!(matches!(steps.last(), Some(HostStep::Allow(_))));
+        if cancel {
+            world.hang_up(i);
+        } else {
+            world.host(|host| host.remove(id));
+            assert_eq!(world.guests[i].refusal(), Some(Refusal::Removed));
+        }
+        assert!(world.host.stored(caller).is_empty());
+        assert!(!world.log.contains("MakeOffer"));
+        assert!(!world.log.contains("MakeAnswer"));
+    }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn an_answer_behind_a_second_write_still_belongs_to_the_link() {
+    for cancel in 0..=6 {
+        let (mut host, mut guest, _) = committed();
+        let steps = host.service(NET, pass(&guest.seal(&ask())));
+        let HostStep::Asks { caller, .. } = steps[0] else {
+            panic!()
+        };
+        let id = Uuid::from_u128(1);
+        host.admit(caller, id, name("Workshop")).unwrap();
+        host.stored(caller);
+        let offer = pass(&guest.seal(description(1).0.as_bytes()));
+        assert!(matches!(
+            host.service(NET, offer)[..],
+            [HostStep::MakeAnswer(..)]
+        ));
+        // A second write starts while the connection gathers the host's addresses.
+        assert_eq!(host.new_code()[0], HostStep::Store);
+        let mut queued = host.answered(caller, description(0));
+        match cancel {
+            0 => host.remove(id),
+            1 => host.service(NET, FromService::Gone { link: LINK }),
+            2 => host.service_lost(NET),
+            3 => host.tick(121),
+            4 => host.disconnected(caller),
+            5 => {
+                let room = host.code().unwrap().room.clone();
+                host.service(NET, FromService::Opened { room: room.clone() });
+                host.service(NET, FromService::Replaced { room })
+            }
+            _ => Vec::new(),
+        };
+        // The write completes now. Dispatch exactly what the connection queued.
+        let HostStep::SendAnswer(by, answer) = queued.pop().unwrap() else {
+            panic!()
+        };
+        assert_eq!(caller, by);
+        let sent = host.dispatch_answer(by, answer);
+        if cancel == 6 {
+            assert!(matches!(
+                sent[..],
+                [
+                    HostStep::Service(_, ToService::Pass { .. }),
+                    HostStep::Service(_, ToService::Leave { .. })
+                ]
+            ));
+        } else {
+            assert!(sent.is_empty());
+        }
+    }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn only_a_takeover_cancels_an_answer_on_another_service() {
+    for takeover in [false, true] {
+        let (mut host, mut guest, _) = committed();
+        let other = joining::Via(1);
+        let room = host.code().unwrap().room.clone();
+        let hello = FromService::Hello {
+            protocol: PROTOCOL,
+            stun: None,
+        };
+        host.service(other, hello);
+        host.service(other, FromService::Opened { room: room.clone() });
+
+        let steps = host.service(NET, pass(&guest.seal(&ask())));
+        let HostStep::Asks { caller, .. } = steps[0] else {
+            panic!()
+        };
+        host.admit(caller, Uuid::from_u128(1), name("Workshop"))
+            .unwrap();
+        host.stored(caller);
+        host.service(NET, pass(&guest.seal(description(1).0.as_bytes())));
+        let mut queued = host.answered(caller, description(0));
+        let HostStep::SendAnswer(by, answer) = queued.pop().unwrap() else {
+            panic!()
+        };
+
+        if takeover {
+            host.service(other, FromService::Replaced { room });
+        } else {
+            host.service_lost(other);
+        }
+        let sent = host.dispatch_answer(by, answer);
+        if takeover {
+            assert!(sent.is_empty());
+        } else {
+            assert!(matches!(
+                sent.first(),
+                Some(HostStep::Service(NET, ToService::Pass { .. }))
+            ));
+        }
+    }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_receipt_inquiry_cannot_connect_or_change_the_user() {
+    let mut world = World::new();
+    let first = world.visit(world.code(), "Alex");
+    world.admit_last(1);
+    let pass = world.guests[first].pass().unwrap();
+    world.hang_up(first);
+    world.log.clear();
+    let ask = |count| {
+        let keys = vec![(u64::MAX, Uuid::max()); count];
+        Way::Receipts(pass.clone(), joining::Inquiry(keys))
+    };
+    let max = joining::MAX_RECEIPTS;
+    // Even an active pass gets no approval for this kind of request.
+    let i = world.visit(ask(max), "Alex");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Busy));
+    world.host(|host| host.remove(Uuid::from_u128(1)));
+    let i = world.visit(ask(max), "Sam");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Declined));
+    for size in [0, max + 1] {
+        let i = world.visit(ask(size), "Alex");
+        assert_eq!(world.guests[i].refusal(), Some(Refusal::Broken));
+    }
+    assert!(!world.log.contains("MakeOffer") && !world.log.contains("MakeAnswer"));
 }

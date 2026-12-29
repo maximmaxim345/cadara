@@ -453,11 +453,11 @@ sessions-open-connection = { sessions-connection }…
 sessions-service = Signaling service
 
 # Hint below the address of the signaling service. "It" is the service.
-sessions-service-hint = Helps devices find each other. It sees network addresses and the first half of the session code, but does not carry project data.
+sessions-service-hint = Sees network addresses and the first half of the session code. After removal it can carry encrypted edit IDs and receipts.
 
 # Notice in Connection settings and Join only for Hinagata's signaling service.
 # "Our server" is Hinagata's. Cloudflare may keep separate logs.
-sessions-hinagata-notice = Hinagata uses Cloudflare to help your devices connect. Both services see your IP address. Cloudflare may log connection details. Our server sees the first half of the session code, keeps no connection history and never receives your project.
+sessions-hinagata-notice = Hinagata uses Cloudflare to help your devices connect. Both services see your IP address. Cloudflare may log connection details. Our server sees the first half of the session code, keeps no connection history and never receives your project. After removal it can carry encrypted edit IDs and receipts.
 
 # Label over the text field for the address of the relay, a server that passes data on between
 # devices which can't connect directly.
@@ -534,3 +534,12 @@ sessions-request-place = { $at } of { $count }
 
 # Link that shows the request of the next person. Two short words.
 sessions-next-request = Next request
+
+# Notice in Join, before the guest sends a request. Only the two devices connect directly.
+sessions-guest-ip = Once admitted, you and the host may see each other's IP addresses.
+
+# Notice on a request, before the host decides whether to admit the guest.
+sessions-host-ip = If you admit this guest, you may see each other's IP addresses.
+
+# Notice on desktop when local network discovery is enabled, below the IP address notice.
+sessions-nearby-ip = Local discovery can reveal local addresses before admission.

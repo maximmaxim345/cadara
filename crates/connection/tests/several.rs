@@ -9,7 +9,7 @@ use connection::{
     Stored, Visiting,
 };
 use futures_util::{SinkExt, StreamExt};
-use joining::{Code, Host, HostState, Refusal, Via, Way, MOST_HOSTS};
+use joining::{Code, Host, HostState, HostStep, Refusal, Via, Way, MOST_HOSTS};
 use signaling::{Claim, FromService, ToService};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -278,6 +278,137 @@ fn silent_hosts_hold_the_right_one_up_for_a_moment() {
         guest.pump(10).pop()
     });
     assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
+}
+
+/// Opens the host's rooms, leaving the test in charge of delivering the replies.
+fn listen(network: &Network, bell: &Bell, host: &mut Host, via: Via, service: &Here) -> Socket {
+    let mut socket = Socket::new(network, &service.address());
+    let hello = bell.wait("hello", || socket.receive().unwrap());
+    for step in host.service(via, hello) {
+        let HostStep::Service(_, open) = step else {
+            panic!("expected a room");
+        };
+        socket.send(open);
+        let opened = bell.wait("the room", || socket.receive().unwrap());
+        assert!(host.service(via, opened).is_empty());
+    }
+    socket
+}
+
+/// Stops just before the guest hears the answer to its confirmation.
+fn answer(
+    bell: &Bell,
+    host: &mut Host,
+    via: Via,
+    socket: &mut Socket,
+    guest: &mut Visiting,
+) -> HostStep {
+    let mut next = |socket: &mut Socket| {
+        let message = bell.wait("the guest", || {
+            assert_eq!(guest.pump(1), []);
+            socket.receive().unwrap()
+        });
+        host.service(via, message)
+    };
+    assert!(next(socket).is_empty()); // The service introduces the guest.
+    let [HostStep::Service(_, proof)] = &next(socket)[..] else {
+        panic!("expected the host's proof");
+    };
+    socket.send(proof.clone());
+    match next(socket).as_slice() {
+        [answer] | [HostStep::Store, answer, HostStep::Service(_, ToService::Leave { .. })] => {
+            answer.clone()
+        }
+        _ => panic!("expected Identify or a guarded removal"),
+    }
+}
+
+#[test]
+fn an_authenticated_end_wins_over_a_delayed_identify_on_another_route() {
+    let service = Here::start();
+    let mut table = common::table::Table::new(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let way = table.admit(&mut guest, caller, ALEX);
+    drop(guest);
+    let (network, bell) = network();
+    for (slow_via, removed, damaged, expected) in [
+        (Via(0), false, false, Refusal::Ended),
+        (Via(0), true, true, Refusal::Broken),
+        (Via(0), true, false, Refusal::Removed),
+        (Via(1), true, false, Refusal::Removed),
+    ] {
+        let mut host = Host::with(table.host.host().state().clone(), name("Robin"), 1);
+        let (internet, nearby) = (Here::start(), Here::start());
+        let found = at(nearby.address());
+        host.set_place(Via(1), Some(found.name.clone()));
+        let remote = listen(&network, &bell, &mut host, Via(0), &internet);
+        let local = listen(&network, &bell, &mut host, Via(1), &nearby);
+        let (mut slow, mut fast, fast_via) = if slow_via == Via(0) {
+            (remote, local, Via(1))
+        } else {
+            (local, remote, Via(0))
+        };
+        let search = Search::found_already(&network, vec![found]);
+        let mut guest = Visiting::new(
+            network.clone(),
+            Some(internet.address()),
+            Some(search),
+            None,
+            way.clone(),
+            person("Alex"),
+        );
+        let HostStep::Service(_, identify @ ToService::Pass { link: old, .. }) =
+            answer(&bell, &mut host, slow_via, &mut slow, &mut guest)
+        else {
+            panic!("expected Identify");
+        };
+        let (link, mut data) = if removed {
+            // A replacement may happen between proofs. The second route
+            // hears the authenticated removal before it sends its identity.
+            host.retire(ALEX);
+            let HostStep::Service(_, ToService::Pass { link, data }) =
+                answer(&bell, &mut host, fast_via, &mut fast, &mut guest)
+            else {
+                panic!("expected a removal");
+            };
+            (link, data)
+        } else {
+            // End can also happen right after the host sent Identify.
+            let HostStep::Service(_, identify_fast) =
+                answer(&bell, &mut host, fast_via, &mut fast, &mut guest)
+            else {
+                panic!("expected Identify");
+            };
+            fast.send(identify_fast);
+            host.end()
+                .into_iter()
+                .find_map(|step| match step {
+                    HostStep::Reject(via, link, data) if via == fast_via => Some((link, data)),
+                    _ => None,
+                })
+                .expect("a refusal")
+        };
+        if damaged {
+            data = signaling::Sealed::try_from(String::new()).unwrap();
+        }
+        fast.send(ToService::Pass { link, data });
+        // The guest drops this socket once it reads the answer. Only a damaged
+        // reply should leave it waiting for Identify, followed here by a loss.
+        let mut delayed = Some(identify);
+        let event = bell.wait("the answer", || {
+            if let Some(event) = guest.pump(1).pop() {
+                return Some(event);
+            }
+            if let Some(FromService::Gone { .. }) = fast.receive().unwrap() {
+                slow.send(delayed.take().unwrap());
+                slow.send(ToService::Leave { link: old });
+            }
+            None
+        });
+        assert_eq!(event, ended(expected));
+        assert_eq!(delayed.is_none(), damaged);
+        assert_eq!(guest.pump(1), []);
+    }
 }
 
 #[test]

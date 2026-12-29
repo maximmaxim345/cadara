@@ -55,8 +55,16 @@ works.
   was taken by someone else meanwhile, the Session box shows a new code and
   a notice says "The session of Workshop has a new code, since somebody else
   uses the old one. People who are in stay."
-- The code only lets someone ask. The host admits each person
-  (`sessions.md` section 2).
+- The code only lets someone ask. Both apps prove they know it before
+  exchanging names and the guest's user id over the encrypted signaling
+  link. Asking to join is the guest's consent to connect if admitted.
+  The two people can compare the request code before the host decides.
+  The app cannot tell whether they did (`sessions.md` section 2). The service
+  gives a link two minutes in all, including the decision. Cancel, losing the link or running out of time
+  withdraws a pending request. A new attempt needs the user.
+- Both apps must support approval before connecting. An older app needs
+  an update, even for a return with a pass. Neither side falls back to
+  exchanging addresses first.
 - After 20 tries with a wrong second group the code is closed. A notice tells
   the host "The code of the session of Workshop was closed after many wrong
   tries. Replace it under Session… in the project's menu to let others join.",
@@ -113,11 +121,15 @@ project's files.
   When connecting, both services see the device's IP address. Cloudflare
   may log connection details.
   Hinagata's signaling server sees the first half of the code, keeps no
-  connection history and never receives the project.
+  connection history and never receives the project. Both the notice and
+  the hint for other services explain that after removal the service can
+  carry encrypted edit IDs and receipts.
 - `Relay address`, `Relay username` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
-  relay, on either side, is enough.
+  relay, on either side, is enough. If the guest changes or clears the
+  relay while waiting for admission, the connection uses the settings
+  in effect when the guest receives approval.
 - `Find people on the local network`, on at first, only in the desktop app.
   Off, the app neither looks there nor can be found there.
 - An address the app can't use says so in the box: "Enter an address
@@ -147,12 +159,23 @@ stands in place of "the host".
 | The signaling service | the first group of the code, the network address of both, when and how much they exchange | the second group, names, the project, the addresses on the local network |
 | A relay | the network address of both, when and how much they exchange | everything else |
 | Others on the local network | that a Hinagata session runs on this device, and those who run one too see the first group of a code while someone joins with it, and that somebody comes back to a session | whose, which project, the second group, which session somebody comes back to |
-| People in the session | each other's network address, name and drafts | |
+| Host and guest | each other's display name while comparing request codes, and possibly each other's IP address after admission | |
+| People in the session | each other's name and shared drafts | |
+
+- Over the signaling service, neither device starts WebRTC, gathers
+  candidates or sends a connection description before approval. The
+  service and its proxy still see the addresses of their own connections.
+  Someone operating the service can see them even if also a requester.
+- Desktop discovery uses local addresses to find hosts and reach their
+  signaling services. This happens before admission, also when the app
+  tries an internet service at the same time. Turn off `Find people on
+  the local network` to skip it. The same approval rule applies to WebRTC
+  whichever way the apps found each other.
 
 - Whoever runs the service, or breaks into it, can stop people from
   joining. To get between two people they have to know the whole code, and
-  then the request codes on the two screens differ (`sessions.md`, "Request
-  codes"). So comparing them is worth it when a code was passed around.
+  comparing the request codes can reveal the substitution (`sessions.md`,
+  "Request codes"). This comparison is up to the two people.
 - In [Hinagata's deployment](../signaling-tunnel.md#what-the-deployment-keeps)
   the signaling server keeps its working data in memory and discards logs.
   Cloudflare may keep separate logs. Other operators choose their own
@@ -163,7 +186,24 @@ stands in place of "the host".
 - An admitted guest needs the code no more. Their app and the host's keep a
   secret made for this guest, and each proves to the other that it has it.
   The host sees no new request, and the guest has the access the host gives
-  them now.
+  them now. Before either side starts WebRTC the host checks the pass,
+  the user id bound to it and the current admission in the project.
+  While the project is unavailable the guest tries later.
+- Removed guests can no longer start WebRTC with their passes. The host
+  tells them of the removal over the encrypted signaling link. To check
+  which offline edits arrived, they can ask over that service about their
+  own entry ids. Only receipts come back (`sessions.md` section 6).
+  Forgotten passes and ended sessions cannot start a connection.
+- Removal, cancellation and expiry discard unsent offers and answers
+  when the app learns of them. They cannot recall an approval or addresses
+  already sent. In particular a guest that already got approval may send
+  an offer before it hears that access ended.
+- When one service tells the host that another window took over, the old
+  window stops answering guests on every service at once, even during a
+  pending write. Losing contact with one service only cancels introductions
+  on that service. In case a window missed the takeover, it also checks
+  ownership before gathering its addresses, sending the answer or telling
+  a guest their access ended.
 - The app connects again on its own while the project is open: after 1 s,
   then after twice as long each time, at most every minute. `Try again now` in
   the box that `Session…` in the project's menu opens tries at once.

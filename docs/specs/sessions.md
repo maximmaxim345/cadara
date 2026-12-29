@@ -143,6 +143,11 @@ word.
     one.
   - A whole code that is pasted replaces what was typed before, also with
     the address of a signaling service after it (`joining.md` section 3).
+- Before sending and while waiting, the guest sees "Once admitted, you
+  and the host may see each other's IP addresses." The request tells the
+  host "If you admit this guest, you may see each other's IP addresses."
+  With desktop discovery on, the Join form and the request also say
+  "Local discovery can reveal local addresses before admission."
 - The guest waits with "Waiting for Robin to let you in", the request
   code of their request ("Request code 7KP-W2M", below) with "Robin sees
   this code beside your request.", and `Cancel`. `Wait in the background` or
@@ -197,16 +202,14 @@ word.
 - Every request has a request code: 6 letters and digits, without O, 0, I
   and 1, in two groups of 3 with a dash between ("7KP-W2M"). The guest's
   waiting box and the host's request box show the same request code for the
-  same request, so the host admits the Alex whose screen shows the code in
-  the request box, read out in the room or on a call. The dash is only
-  shown: the devices exchange and prove the signs without it.
-- The request code is derived from the connection that carries the
-  request: the keys each side proves on that encrypted connection, and a
-  random value from each side, where the host's side commits to its
-  value before it sees the guest's and reveals it once the request is on
-  the host's screen. So nobody passing the traffic (the signaling
-  service, a relay) and no other requester can steer the code to one they
-  want, and nobody can try a code without the host seeing a request. When
+  same request. The host can ask Alex to read it out in the room or on
+  a call and compare it before admitting Alex. The app does not check
+  who read it or whether the people compared it. The dash is for display.
+- The request code is derived from the authenticated key exchange over
+  the signaling service and a random value from each side. The same
+  exchange protects the WebRTC descriptions after admission. The host
+  commits to its value before it sees the guest's and reveals it when it
+  submits the request for the host to review. When
   the revealed value differs from the one committed to, the guest's
   screen shows no request code and the request ends.
 - A second requester can't get the request code of Alex's request:
@@ -224,9 +227,15 @@ word.
 
 - Two desktop apps on one network find each other directly. Otherwise
   finding the host goes through a signaling service, which sees the first
-  half of the code and both sides' network addresses and passes no project
-  data (`joining.md` section 4).
-- People in a session see each other's network address.
+  half of the code and both sides' network addresses. After removal it
+  may carry encrypted entry ids and receipts (section 6). No entries,
+  files or drafts pass through it (`joining.md` section 4).
+- A new guest and host can learn each other's IP addresses through WebRTC
+  only after the host admits that request. Local discovery uses local
+  addresses earlier (`joining.md` section 4).
+- The host stores the admission before connecting. If the connection
+  fails before the guest receives a pass, the guest must ask again.
+  The host then sees the warning about the same user id.
 - If a direct connection fails and no relay is set, the guest sees
   "Couldn't connect directly to Robin. Try another network or add a relay
   in Connection settings.",
@@ -431,7 +440,9 @@ connected, with `Disconnect` and `Connect`.
   acknowledgement never arrived, and every other change waiting, also one
   whose files were cut off. A guest who never reaches the host again before
   the session ends can't know of an acknowledgement that got lost: such a
-  change goes into an offline copy, although the host has it too.
+  change can go into an offline copy although the host has it too.
+  If a change by somebody else or one the host confirmed builds on it,
+  that shared history stays in the project, even across a lost receipt.
 - Opening the project from its card reconnects when the host is
   reachable (open point 7). Reconnecting goes in this order:
   1. The host establishes that it is the same person (open point 1) and
@@ -502,6 +513,22 @@ connected, with `Disconnect` and `Connect`.
   only told it holds, not yet stored in its log, counts as arrived too once
   the session is over: it lies in the host's project folder and joins the
   log later. So it goes into no offline copy.
+- On a return after removal, the guest becomes a viewer and checks all
+  its own entry ids again, including ones whose receipts may have been
+  lost. The host answers only for entries of that writer. It says which
+  are stored and which it holds aside, and refuses the rest. The guest
+  sends no edits and receives no project updates. It keeps its local
+  work while awaiting the answers and tries again after an interruption.
+  After a restart the guest stays a viewer and checks again. Each answer
+  updates only the entries it covers. If the room disappears after the
+  guest learns of the removal, the guest stays a viewer and finishes with
+  the receipts it already has. Unconfirmed edits go through the same
+  offline copy check as at session end. A guest who missed the notice
+  keeps their work offline and cannot rejoin with the old pass.
+- When the host admits somebody else with the same user id, the old pass
+  can only learn that access ended, for up to 30 days while the session
+  runs. The old guest gets no receipts about that user's work and
+  finishes the offline copy check with the answers it already has.
 - `End session` and `Remove` never delete anything on a guest's device.
   On receiving the notice, an editor's own changes that never arrived become
   an offline copy at once, like refused work (open point 11). Without that

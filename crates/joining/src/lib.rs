@@ -33,9 +33,12 @@ mod host;
 pub mod proof;
 
 pub use code::{Code, Ending, NoCode, Pass, Secret};
-pub use control::{BadName, Control, Description, Name, Person, MAX_CONTROL, MAX_NAME};
+pub use control::{
+    BadName, Control, Description, Inquiry, Name, Person, Receipt, MAX_CONTROL, MAX_NAME,
+    MAX_RECEIPTS,
+};
 pub use guest::{Guest, GuestStep, Refusal, Way, MOST_HOSTS};
-pub use host::{Caller, Host, HostState, HostStep, NotAdmitted, Via, MOST_WRONG};
+pub use host::{Caller, Host, HostState, HostStep, NotAdmitted, Return, Via, MOST_WRONG};
 pub use signaling::CODE_SIGNS;
 
 /// Random bytes of the system, for a secret.

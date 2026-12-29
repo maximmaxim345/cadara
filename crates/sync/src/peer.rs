@@ -1315,6 +1315,15 @@ impl Peer {
         keys
     }
 
+    /// Whether this connection has its own receipts, independent of any earlier one.
+    #[must_use]
+    pub fn has_summary(&self, link: LinkId) -> bool {
+        self.links
+            .get(&link)
+            .is_some_and(|link| link.opening.got_summary)
+            || self.ended.as_ref().is_some_and(|(ended, _)| *ended == link)
+    }
+
     /// What the peer said of the entries of the project, on the newest connection on which it
     /// said what it holds. `None` when it never did.
     #[must_use]
@@ -1365,6 +1374,14 @@ impl Peer {
     #[must_use]
     pub const fn users(&self) -> &BTreeSet<UserId> {
         &self.users
+    }
+
+    /// Every entry of this device, including those for which a previous receipt may be stale.
+    #[must_use]
+    pub fn own_keys(&self, project: &Project) -> Vec<LogKey> {
+        let mut users = self.users.clone();
+        users.insert(project.user());
+        Told::default().leaves(project, Some(&users))
     }
 
     /// What of the entries this device wrote to `project` waits, by what the peer said last

@@ -753,6 +753,9 @@ impl App {
         }
         match GuestSession::resume(path, self.known_person(), &self.reg) {
             Ok(Some(guest)) => {
+                if let Some((project, _, _)) = self.open_project_mut(path) {
+                    guest.restore_access(project);
+                }
                 self.sessions.guests.insert(path.to_path_buf(), guest);
             }
             Ok(None) => {}

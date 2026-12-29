@@ -2394,6 +2394,10 @@ nothing of them reaches the log:
   codes and passes marked ended are discarded before opening any rooms.
   An older invitation without its own claim keeps using the session claim
   until replaced.
+  A pass also records `removed`. Where missing the project admission
+  decides. A replaced participant's pass has both `removed` and an expiry
+  `retired_until`. It can learn only of the removal, and only while the
+  session runs.
   `user` is the user of the install that hosts, and no other one goes on
   with it. `folder` tells the project from a copy of its folder. `written`
   moves with every write.
@@ -2443,6 +2447,14 @@ nothing of them reaches the log:
   while in the session, more than one when the install lost its user. The
   entries of all of them are the guest's own. It may be missing as well, and
   one that doesn't read counts as missing.
+- While a removed guest checks its entries, `join.state` holds
+  `"checking":true` (absent in older files, then false). Each batch updates
+  `told` for the keys it answers. A restart checks the keys again. Once
+  finished, `over` is `"removed"` even if the host ended the session during
+  the check. Both states make this project view only on opening, even if
+  autosave left an older grant in `viewer.state`. The guest keeps the
+  receipts so it can recover the same offline work if the shorter log
+  didn't reach disk.
 - On Unix the app writes `host.state`, `join.state`, `viewer.state` and
   `.library/connection.json` with mode 0600, including the temporary file
   used to replace each one. On reading an older file it tries to remove

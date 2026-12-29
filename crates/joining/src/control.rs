@@ -85,57 +85,68 @@ pub struct Description(pub String);
 
 hidden!(Control, Description);
 
-/// From the guest on the control channel.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// At most 160 pairs of a clock and a session id, even with 20 digit clocks and
+/// a full name, fit in one sealed message. A longer list needs another link.
+pub const MAX_RECEIPTS: usize = 160;
+
+/// Keys of the guest's own entries, in the order to answer them.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inquiry(pub Vec<(u64, Uuid)>);
+
+hidden!(Inquiry);
+
+/// One status per key. All have the same size so the service cannot tell the answer by length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Receipt {
+    #[serde(rename = "s")]
+    Stored,
+    #[serde(rename = "h")]
+    Held,
+    #[serde(rename = "r")]
+    Refused,
+}
+
+/// From the guest over the sealed signaling link.
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ToHost {
-    /// Asks to be let in, with its nonce for the request code (`proof`).
+pub enum Request {
     Ask { nonce: Secret, person: Person },
-    /// Comes back. The exchange over its room already proved it.
     Back { person: Person },
+    Receipts { person: Person, keys: Inquiry },
 }
 
-/// From the host on the control channel.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToGuest {
-    /// The hash of its nonce for the request code, and its user's name. The first message to a guest
-    /// with a code.
-    Commit {
-        hash: Secret,
-        host: Name,
-    },
-    /// The nonce. The request is on the host's screen.
-    Reveal {
-        nonce: Secret,
-    },
-    /// The host's user let the guest in, who comes back with `pass`. Only from here on it knows how
-    /// the project is called.
-    Admitted {
-        pass: Pass,
-        project: Name,
-    },
-    /// The guest is known and may go on.
-    Welcome {
-        host: Name,
-    },
-    Declined,
-    Removed,
-    Ended,
-    /// The same guest connected again, and this connection is the older one.
-    Elsewhere,
-}
-
-/// What a host seals for a guest that proved itself over the service.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// From the host over the same link. Only the answer contains addresses.
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reply {
-    /// The description of the host's side of the connection.
+    Commit { hash: Secret, host: Name },
+    Identify,
+    Reveal { nonce: Secret },
+    Approved,
+    Receipts(Vec<Receipt>),
     Answer(Description),
-    /// The code was replaced or the session ended.
     Ended,
-    /// Too many ask at once.
     Busy,
+    Declined,
+    Removed,
+}
+
+/// From the guest over the direct connection. Its identity is already fixed.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToHost {
+    Connected,
+}
+
+/// From the host over the direct connection.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToGuest {
+    Admitted { pass: Pass, project: Name },
+    Welcome { host: Name },
+    Removed,
+    Ended,
+    Elsewhere,
 }
 
 /// Reads a message of the other side, or `None` when this version does not have it.

@@ -830,8 +830,19 @@ the file format.
 - Connections (`crates/connection`): `Hosting` and `Visiting` hold a `Host`
   or a `Guest` of `joining` and do the steps these return: talk to signaling
   services (`Socket`), make and answer connections (`Connection`) and call
-  the caller's `Store`. No step after a `Store` runs before it succeeded, so
-  nobody gets a pass the host forgot. It may succeed later
+  the caller's `Store`. The two sides prove the code over the socket.
+  A `proof::Channel` from that exchange seals the request, the request
+  code exchange and the decision. Only after `Store` succeeds and `Host`
+  still has that caller does `Hosting` send approval. A returning guest
+  proves its pass. `HostSession` checks the participant and user against
+  the open project's current `Admission` before releasing approval.
+  Only then does `Visiting` make a WebRTC offer. The host keeps the
+  signaling link with the caller until it dispatches the answer, so a
+  write cannot delay it past cancellation, expiry or revocation. The same channel seals both descriptions,
+  including the certificate fingerprints. The guest confirms the direct
+  connection before the host sends the pass and title there and reports
+  the connection to the session. No guest gets a pass the host forgot.
+  The write may succeed later
   (`Stored::Later`), as in a browser, whose storage writes in the
   background. Only who is thrown out hears so and is
   gone at once. The caller pumps them like a `Peer`
@@ -889,6 +900,12 @@ the file format.
   changes on end so a stale `host.state` cannot restart that session.
   A guest's `Peer` tells what waits (`Peer::waited`) from what the host said
   to hold (`Told`), which `join.state` keeps over a restart.
+  After an offline removal, `GuestSession` checks its own keys in batches
+  over sealed signaling links. `HostSession` answers from the current log
+  and entries waiting aside. This path carries neither grants nor entries
+  and never creates a direct connection. Each reply updates only the
+  entries it covers in `Told`. When the answers arrive or the room is
+  gone, the guest uses the usual offline copy path.
   `sync_status.rs` turns that into the line on the card and in the title
   box after every pump, read anew when the log or the connection changed and
   else at most once a second. `offline_copy.rs` moves what a host refused, or

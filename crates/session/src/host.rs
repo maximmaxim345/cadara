@@ -2,10 +2,16 @@
 
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{HostEvent, Hosting, ServiceState, Store, Stored};
-use joining::{Caller, Code, Host, HostState, HostStep, Name, NotAdmitted, Person, Via, MAX_NAME};
-use project::{Access, Admission, AdmitError, ParticipantId, Project, ProjectSource, UserId};
+use joining::{
+    Caller, Code, Host, HostState, HostStep, Inquiry, Name, NotAdmitted, Person, Receipt, Return,
+    Via, MAX_NAME,
+};
+use project::{
+    Access, Admission, AdmitError, LogKey, LogPayload, ParticipantId, Project, ProjectSource,
+    SessionId, UserId,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
@@ -506,6 +512,19 @@ impl HostSession {
             writing: None,
             retry: None,
         };
+        // A legacy pass may lack the removal flag. Recover it before answering
+        // any introductions, even while the project is closed.
+        let project = Project::new().as_project(kept.project);
+        if let Ok(admission) =
+            Admission::from_bytes(&kept.admission, &project, &project::ModuleRegistry::new())
+        {
+            for (id, who) in admission.participants() {
+                if who.is_removed() {
+                    // Nothing is listening yet. The next normal write keeps the change.
+                    host.remove(id.uuid());
+                }
+            }
+        }
         Ok(Some(Self::run(device, host, kept, hold)))
     }
 
@@ -725,8 +744,8 @@ impl HostSession {
     /// Lets go of the project, which the caller closes. Nobody is connected then until it is lent
     /// again. On desktop, retries a failed write once unless another window hosts the project.
     pub fn release(&mut self) {
-        for participant in self.connected.keys() {
-            self.hosting.disconnect(*participant);
+        if self.peer.is_some() {
+            self.hosting.change(Host::disconnect_all);
         }
         self.leave_all();
         #[cfg(not(target_arch = "wasm32"))]
@@ -787,8 +806,14 @@ impl HostSession {
         if self.is_elsewhere() {
             return Ok(news);
         }
-        if let Some(local) = local.as_deref().filter(|_| self.runs()) {
-            self.attach(local)?;
+        // The last pump after End only flushes the write. Keep the final
+        // participant list and any retry until the project is released.
+        if self.runs() {
+            if let Some(local) = local.as_deref() {
+                self.attach(local)?;
+            } else if self.peer.is_some() {
+                self.release();
+            }
         }
         lock(&self.kept).finish(self.runs());
         if self.look_for_another() {
@@ -799,7 +824,26 @@ impl HostSession {
         if self.is_elsewhere() {
             return Ok(news);
         }
-        let events = self.hosting.pump(now_secs());
+        let events = {
+            let admission = self.peer.as_ref().and_then(Peer::admission);
+            self.hosting.pump_with(now_secs(), |id, user, keys| {
+                let who =
+                    admission.and_then(|record| record.participant(ParticipantId::from_uuid(id)));
+                let Some(who) = who.filter(|who| who.user.uuid() == user && !who.is_replaced())
+                else {
+                    return Return::Retry;
+                };
+                let Some(project) = local.as_deref() else {
+                    return Return::Retry;
+                };
+                match (who.is_removed(), keys) {
+                    (false, None) => Return::Admit,
+                    (true, None) => Return::Removed,
+                    (true, Some(keys)) => Return::Receipts(receipts(project, who.user, keys)),
+                    (false, Some(_)) => Return::Retry,
+                }
+            })
+        };
         if !self.is_needed() {
             self.hold = None;
         }
@@ -1030,7 +1074,9 @@ impl HostSession {
         let bytes = changed.to_bytes()?;
         self.hosting
             .admit(request.caller, id.uuid(), as_name(title))?;
-        let before = admission.participants().filter(|(_, who)| who.user == user);
+        let before = admission
+            .participants()
+            .filter(|(_, who)| who.user == user && !who.is_replaced());
         let before: Vec<_> = before.map(|(id, _)| id.uuid()).collect();
         *admission = changed;
         {
@@ -1042,8 +1088,9 @@ impl HostSession {
             }
         }
         for old in before {
+            // The old pass still needs a final answer, even after a restart.
             self.guard_revocation(old);
-            self.hosting.change(|host| host.forget(old));
+            self.hosting.change(|host| host.retire(old));
         }
         self.requests.retain(|other| other.caller != request.caller);
         Ok(id)
@@ -1068,7 +1115,7 @@ impl HostSession {
         self.hosting.decline(caller);
     }
 
-    /// Changes who may write what, and stores that.
+    /// Changes who may write what. The caller queues a store with the matching pass state.
     fn change_admission(&mut self, change: impl FnOnce(&mut Admission)) {
         if !self.runs() {
             return;
@@ -1081,18 +1128,23 @@ impl HostSession {
             Ok(bytes) => lock(&self.kept).admission = bytes,
             Err(e) => log::error!("storing who is in a session failed: {e}"),
         }
-        self.hosting.change(|_| vec![HostStep::Store]);
     }
 
     /// Changes what `who` may write from now on.
     pub fn set_access(&mut self, who: ParticipantId, access: Access) {
         self.change_admission(|admission| admission.set_access(who, access));
+        self.hosting.change(|_| vec![HostStep::Store]);
     }
 
     /// Ends the access of `who`, whose changes that arrived stay, best after
     /// [`HostSession::take_rest`]. It reads nothing more, since what arrives now would be told as
     /// held before any file has it.
     pub fn remove(&mut self, who: ParticipantId, local: &mut Local) -> Vec<HostNews> {
+        // Remove can precede the first pump after reopening a project.
+        // Even if the admission is unreadable, still close the connections.
+        if let Err(error) = self.attach(local) {
+            log::error!("reading who is in a session failed: {error}");
+        }
         let mut news = Vec::new();
         self.exchange(Some(local), Reads::Nothing, &mut news);
         if self.is_elsewhere() {
@@ -1170,6 +1222,37 @@ impl HostSession {
             let _ = self.pump(None);
         }
     }
+}
+
+/// Only the intersection of the inquiry and the authenticated writer's entries.
+/// A key of somebody else gets the very same answer as one we never saw.
+fn receipts(local: &Local, user: UserId, keys: &Inquiry) -> Vec<Receipt> {
+    let log = local.project.log();
+    let entries = || log.iter().chain(local.project.waiting());
+    let own: HashSet<_> = entries()
+        .filter_map(|entry| match entry.payload() {
+            LogPayload::NewSession { user: writer, .. } if *writer == user => {
+                Some(entry.key().session)
+            }
+            _ => None,
+        })
+        .collect();
+    let keys = keys.0.iter().map(|&(lamport, session)| LogKey {
+        lamport,
+        session: SessionId::from_uuid(session),
+    });
+    let mut answers: HashMap<_, _> = keys.clone().map(|key| (key, Receipt::Refused)).collect();
+    for (index, entry) in entries().enumerate() {
+        let key = entry.key();
+        if let Some(answer) = answers.get_mut(&key).filter(|_| own.contains(&key.session)) {
+            *answer = if index < local.stored.min(log.len()) {
+                Receipt::Stored
+            } else {
+                Receipt::Held
+            };
+        }
+    }
+    keys.map(|key| answers[&key]).collect()
 }
 
 /// The name of a project as it stands in a message, shortened when it is too long for one.

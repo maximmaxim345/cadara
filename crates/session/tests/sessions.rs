@@ -938,7 +938,7 @@ fn change_host_revision(table: &Table) {
 #[test]
 fn a_stale_window_cannot_revoke_a_pending_admission() {
     let mut table = Table::new("stale-pending");
-    // The guest is waiting for the admission write.
+    // The guest is waiting for the admission write, with no direct connection.
     let id = table.admit(Access::View, false).unwrap();
     change_host_revision(&table);
     table
@@ -1187,6 +1187,27 @@ fn a_guest_whose_way_back_is_not_stored_hears_so_once_and_tries_again() {
 }
 
 #[test]
+fn a_guest_uses_only_the_relay_still_set_at_approval() {
+    let probe = || {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let address = format!("turn:{}", socket.local_addr().unwrap());
+        (socket, Relay::new(&address, "alex", "unused").unwrap())
+    };
+    for replace in [false, true] {
+        let (old, first) = probe();
+        let (new, second) = probe();
+        let mut table = Table::with_guest_relay("pending-relay", Some(first));
+        table.alex.device.settings.relay = replace.then_some(second);
+        table.admit(Access::View, false).unwrap();
+        table.until("the project", |table| table.guest.has_arrived());
+        let heard = |socket: &std::net::UdpSocket| socket.recv_from(&mut [0; 2048]).is_ok();
+        assert!(!heard(&old), "the guest contacted the old relay");
+        assert_eq!(heard(&new), replace);
+    }
+}
+
+#[test]
 fn a_relay_set_while_a_session_runs_serves_who_comes_then() {
     let mut table = Table::joined("late-relay", Access::Edit);
     let relay = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1202,6 +1223,17 @@ fn a_relay_set_while_a_session_runs_serves_who_comes_then() {
     let code = table.host.code().unwrap().clone();
     let mut asks = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
     let end = Instant::now() + Duration::from_secs(40);
+    while !matches!(asks.stage(), Stage::Waiting { .. }) {
+        assert!(Instant::now() < end, "Kim did not ask");
+        table.pump();
+        kim.pump_guest(&mut asks);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        relay.recv(&mut [0; 2000]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    table.admit(Access::View, false).unwrap();
     while relay.recv(&mut [0; 2000]).is_err() {
         assert!(Instant::now() < end, "nobody asked the relay");
         table.pump();
@@ -1240,4 +1272,274 @@ fn ending_one_project_leaves_the_other_on_the_same_device() {
     }
     assert!(table.host.services().next().is_none());
     assert!(table.host.requests().is_empty());
+}
+
+#[test]
+fn an_old_pass_waits_for_current_admission_and_fresh_receipts_after_restart() {
+    let mut table = Table::joined("old-removal", Access::Edit);
+    table.send_unread("/Stored");
+    table
+        .robin
+        .lend(|_, local| table.host.take_rest(local.unwrap()));
+    // The host stored the edit but Alex never got the acknowledgement.
+    table.guest.disconnect();
+    assert!(!waited(&table).missing.is_empty());
+    table.until("the guest to leave", |table| {
+        !table.host.participants()[0].is_connected
+    });
+    assert_eq!(table.robin.parts().len(), 2);
+    let id = table.host.participants()[0].id;
+    table.host.release();
+    table
+        .robin
+        .lend(|_, local| table.host.remove(id, local.unwrap()));
+    table.robin.pump_host(&mut table.host);
+    table.close_host();
+    table.host = table.robin.host_with_old_pass();
+
+    let before = table.alex.project().log_len();
+    let project = table.alex.project.as_mut().unwrap();
+    for _ in 0..joining::MAX_RECEIPTS {
+        project.reset_session();
+        project.start_session().unwrap();
+    }
+    table.alex.draw("/Offline");
+    let mut offline: Vec<_> = table.alex.project().log()[before..]
+        .iter()
+        .map(project::LogEntry::key)
+        .collect();
+    offline.sort_unstable();
+    table.alex.restart();
+    let resume = |alex: &App| {
+        GuestSession::resume(&alex.folder, alex.me.clone(), &alex.reg)
+            .unwrap()
+            .unwrap()
+    };
+    table.guest = resume(&table.alex);
+    let end = Instant::now() + Duration::from_secs(15);
+    while !matches!(
+        table.guest.stage(),
+        Stage::Away(Some(session::Trouble::Host(NotJoined::Refused(
+            Refusal::Busy
+        ))))
+    ) {
+        assert!(Instant::now() < end, "no answer while closed");
+        table.host.pump(None).unwrap();
+        table.alex.pump_guest(&mut table.guest);
+        assert!(table.guest.peer().1.is_none());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    table.guest.connect();
+    table.until("receipts without a connection", |table| {
+        assert!(!table.host.participants().iter().any(|who| who.is_connected));
+        assert!(table.guest.peer().1.is_none());
+        matches!(table.guest.stage(), Stage::Over(Over::Removed))
+    });
+    let expected = Waited {
+        refused: offline,
+        ..Waited::default()
+    };
+    assert_eq!(waited(&table), expected);
+    assert_eq!(table.robin.parts().len(), 2);
+    assert_eq!(table.alex.parts().len(), 3);
+    table.alex.restart();
+    table.guest = resume(&table.alex);
+    assert_eq!(table.alex.project().access(), Access::View);
+    assert_eq!(waited(&table), expected);
+}
+
+#[test]
+fn a_receipt_inquiry_reveals_only_what_the_host_has_of_that_writer() {
+    use connection::{GuestEvent, Network, Visiting};
+    use joining::{Inquiry, Receipt, Way};
+
+    let mut table = Table::joined("receipt-privacy", Access::Edit);
+    table.alex.draw("/Stored");
+    table.until_alike();
+    let stored = table.alex.project().log().last().unwrap().key();
+    table.robin.disk_works = false;
+    table.alex.draw("/Held");
+    table.until("the second edit", |table| table.robin.parts().len() == 3);
+    let held = table.alex.project().log().last().unwrap().key();
+    table.guest.disconnect();
+    let who = table.host.participants()[0].id;
+    table
+        .robin
+        .lend(|_, local| table.host.remove(who, local.unwrap()));
+    let path = storage::layout::join_state_path(&table.alex.folder);
+    let file: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let pass = serde_json::from_value(file["pass"].clone()).unwrap();
+    let other = table.robin.project().log()[0].key();
+    let missing = project::LogKey {
+        lamport: u64::MAX,
+        ..stored
+    };
+    let keys = [other, missing, stored, held].map(|key| (key.lamport, key.session.uuid()));
+    let way = Way::Receipts(pass, Inquiry(keys.to_vec()));
+    let network = Network::within_this_device(std::sync::Arc::new(|| ())).unwrap();
+    let mut guest = Visiting::new(
+        network,
+        Some(table.service.address()),
+        None,
+        None,
+        way,
+        table.alex.me.clone(),
+    );
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        table.robin.pump_host(&mut table.host);
+        let events = guest.pump(storage::layout::now_secs());
+        assert!(guest.connection().is_none());
+        if !events.is_empty() {
+            assert_eq!(
+                events,
+                [GuestEvent::Receipts(vec![
+                    Receipt::Refused,
+                    Receipt::Refused,
+                    Receipt::Stored,
+                    Receipt::Held
+                ])]
+            );
+            break;
+        }
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn removal_interrupted_by_the_end_keeps_earlier_receipts() {
+    let mut table = Table::joined("removed-partial", Access::Edit);
+    table.alex.draw("/Accepted");
+    table.until_alike();
+    table.robin.draw("/Dependent");
+    table.until_alike();
+    table.until("the receipt", |table| waited(table) == Waited::default());
+    table.guest.disconnect();
+    table.until("the guest to leave", |table| {
+        !table.host.participants()[0].is_connected
+    });
+    let project = table.alex.project.as_mut().unwrap();
+    for _ in 0..joining::MAX_RECEIPTS {
+        project.reset_session();
+        project.start_session().unwrap();
+    }
+    table.alex.draw("/Offline");
+    let offline = waited(&table).missing;
+    let id = table.host.participants()[0].id;
+    table
+        .robin
+        .lend(|_, local| table.host.remove(id, local.unwrap()));
+    table.guest.connect();
+    table.until("the newest batch only", |table| {
+        assert!(table.guest.peer().1.is_none());
+        waited(table).refused.len() == joining::MAX_RECEIPTS
+    });
+    let (missing, refused) = offline.split_at(offline.len() - joining::MAX_RECEIPTS);
+    let expected = Waited {
+        missing: missing.to_vec(),
+        refused: refused.to_vec(),
+        ..Waited::default()
+    };
+    assert_eq!(waited(&table), expected);
+    table.robin.lend(|_, local| table.host.end(local.unwrap()));
+    table.until("the end", |table| {
+        matches!(table.guest.stage(), Stage::Over(_))
+    });
+    assert_eq!(waited(&table), expected);
+    assert!(matches!(table.guest.stage(), Stage::Over(Over::Removed)));
+    table.alex.restart();
+    table.guest = GuestSession::resume(&table.alex.folder, table.alex.me.clone(), &table.alex.reg)
+        .unwrap()
+        .unwrap();
+    assert_eq!(waited(&table), expected);
+}
+
+#[test]
+fn removal_after_replacement_reaches_the_old_guest_without_receipts() {
+    let mut table = Table::joined("removed-replaced", Access::Edit);
+    table.guest.disconnect();
+    table.until("the guest to leave", |table| {
+        !table.host.participants()[0].is_connected
+    });
+    table.alex.draw("/Offline");
+    let offline = waited(&table);
+    assert!(!offline.missing.is_empty());
+    let mut next = App::new("removed-replacement", "Alex", Some(&table.service));
+    let mut newer = next.join(table.code());
+    std::mem::swap(&mut table.alex, &mut next);
+    std::mem::swap(&mut table.guest, &mut newer);
+    table.until("the new request", |table| !table.host.requests().is_empty());
+    table.admit(Access::Edit, true).unwrap();
+    table.until("the new guest", |table| table.guest.has_arrived());
+    table.alex.draw("/Private");
+    table.until_alike();
+    table.guest.disconnect();
+    std::mem::swap(&mut table.alex, &mut next);
+    table.guest = newer;
+    table.guest.connect();
+    table.until("an answer to the old pass", |table| {
+        assert!(table.guest.peer().1.is_none());
+        matches!(table.guest.stage(), Stage::Over(_)) || is_away(table)
+    });
+    assert!(
+        matches!(table.guest.stage(), Stage::Over(Over::Removed)),
+        "{:?}",
+        table.guest.stage()
+    );
+    assert_eq!(table.alex.project().access(), Access::View);
+    assert_eq!(waited(&table), offline);
+    assert_eq!(table.alex.parts().len(), 2);
+    assert_ne!(table.alex.parts(), table.robin.parts());
+}
+
+#[test]
+fn removal_survives_failed_viewer_and_final_receipt_writes() {
+    let mut table = Table::joined("removed-write", Access::Edit);
+    table.guest.disconnect();
+    table.until("the guest to leave", |table| {
+        !table.host.participants()[0].is_connected
+    });
+    table.alex.draw("/Offline");
+    let offline = waited(&table).missing;
+    assert!(!offline.is_empty());
+    let id = table.host.participants()[0].id;
+    table
+        .robin
+        .lend(|_, local| table.host.remove(id, local.unwrap()));
+    // Autosave cannot record the downgrade, but the removal itself reaches join.state.
+    table.alex.disk_works = false;
+    table.guest.connect();
+    table.until("removal", |table| {
+        table.alex.project().access() == Access::View
+    });
+    // Fail the next atomic write without touching the previous file.
+    table.guest.move_to(table.alex.folder.join("missing"));
+    table.until("the final answer", |table| {
+        matches!(table.guest.stage(), Stage::Over(Over::Removed))
+    });
+    assert!(table
+        .guest_news
+        .iter()
+        .any(|news| matches!(news, GuestNews::WayNotStored(_))));
+    assert!(table.guest.can_connect(), "the failed write needs a retry");
+    assert_eq!(waited(&table).refused, offline);
+    table.alex.restart();
+    assert_eq!(table.alex.project().access(), Access::Edit);
+    table.guest = GuestSession::resume(&table.alex.folder, table.alex.me.clone(), &table.alex.reg)
+        .unwrap()
+        .unwrap();
+    table
+        .guest
+        .restore_access(table.alex.project.as_mut().unwrap());
+    assert_eq!(table.alex.project().access(), Access::View);
+    assert_eq!(waited(&table).missing, offline);
+    table.alex.disk_works = true;
+    table.until("the answer again", |table| {
+        assert!(table.guest.peer().1.is_none());
+        matches!(table.guest.stage(), Stage::Over(Over::Removed))
+    });
+    assert_eq!(waited(&table).refused, offline);
+    assert_eq!(table.alex.parts().len(), 2);
+    assert_eq!(table.robin.parts().len(), 1);
 }

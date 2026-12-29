@@ -2,13 +2,17 @@
 
 use crate::code::{Code, Pass};
 use crate::control::{
-    self, Control, Description, Name, Person, Reply, ToGuest, ToHost, MAX_CONTROL,
+    self, Control, Description, Inquiry, Name, Person, Receipt, Reply, Request, ToGuest, ToHost,
+    MAX_CONTROL, MAX_RECEIPTS,
 };
 use crate::proof::{self, Certificates, HostProof, RequestCode, RequestProof, VERSION};
 use serde::{Deserialize, Serialize};
 use signaling::{Claim, FromService, Limits, LinkId, Room, Sealed, ToService, PROTOCOL};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
+
+/// Seconds to answer a replaced pass with a refusal while the session still runs.
+const RETIRED_FOR: u64 = 30 * 24 * 60 * 60;
 
 /// Tries with a wrong ending after which a code is closed.
 pub const MOST_WRONG: u32 = 20;
@@ -19,7 +23,7 @@ const MOST_ASKING: usize = 8;
 /// Guests in an exchange over a service. A service introduces 8 in each room.
 const MOST_PROVING: usize = 64;
 
-/// Seconds from the first message of a guest to its request.
+/// Seconds allowed to finish an introduction, including the decision.
 const HASTE: u64 = 120;
 
 /// Times a code is changed on one connection to a service because another host has its room.
@@ -43,9 +47,21 @@ struct Known {
     participant: Uuid,
     user: Uuid,
     pass: Pass,
+    /// Older states kept this only in the project's admission record.
+    #[serde(default)]
+    removed: Option<bool>,
+    /// Replaced by a new participant. Only a removal notice is available until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retired_until: Option<u64>,
     /// Older hosts kept passes for answering after the end. Never open those rooms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ended: Option<u64>,
+}
+
+impl Known {
+    fn is_removed(&self) -> bool {
+        self.removed == Some(true)
+    }
 }
 
 /// What a host keeps, beside the project and never with it: whoever reads it can come back as any
@@ -82,9 +98,15 @@ pub enum HostStep {
     /// Stores [`Host::state`] before it does the steps after this one.
     Store,
     Service(Via, ToService),
+    /// Once the admission is stored, call [`Host::stored`] to release this invitation.
+    Allow(Caller),
+    /// Rejects a pending guest immediately, even while a write is stalled. Then leave the link.
+    Reject(Via, LinkId, Sealed),
     /// Makes a connection from the guest's description, calls [`Host::answered`] with its own, and
     /// [`Host::connected`] once it is open.
     MakeAnswer(Caller, Description),
+    /// Calls [`Host::dispatch_answer`] when the service can be told immediately.
+    SendAnswer(Caller, Description),
     /// Sends a message on the control channel.
     Control(Caller, Control),
     /// Asks the host's user, who calls [`Host::admit`] or [`Host::decline`].
@@ -95,8 +117,7 @@ pub enum HostStep {
     },
     /// A guest that asked is gone.
     Withdrawn(Caller),
-    /// A guest that was admitted before is back, under the name it has now. That is also one after
-    /// [`Host::remove`], to learn what became of its work, so the caller checks its access.
+    /// An admitted guest connected, under the name it has now.
     Returned {
         caller: Caller,
         participant: Uuid,
@@ -111,6 +132,17 @@ pub enum HostStep {
     /// Another window of the same project answers the guests now. The caller drops this host and its
     /// connections, until its user wants the session here again.
     Elsewhere,
+}
+
+/// What the current admission record permits on an authenticated return.
+pub enum Return {
+    /// A standalone host with no project uses its own record.
+    Recorded,
+    Admit,
+    Removed,
+    Receipts(Vec<Receipt>),
+    /// No current record, for example while the project is closed.
+    Retry,
 }
 
 /// Why a guest was not admitted.
@@ -133,14 +165,59 @@ enum Stage {
     /// Introduced by a service.
     New(Via, LinkId),
     Proving(Via, LinkId, proof::FromGuest),
-    /// Waits for the description of this side.
-    Answering(Via, LinkId, proof::ToGuest, Description),
-    /// The connection is not open yet, or a guest that comes back did not say so yet.
-    Connecting(Certificates),
-    /// Bound to its nonce, waits for the request.
-    Committed(RequestProof, Certificates),
-    Asking(Person),
+    Linked(Link, Phase),
+    Connecting(Admission),
+    Open(Admission),
     In(Uuid),
+}
+
+/// The name is fixed by the authenticated request. Only a new guest needs a pass and title.
+#[derive(Clone)]
+struct Admission {
+    name: Name,
+    project: Option<Name>,
+}
+
+enum Phase {
+    Committed(RequestProof),
+    Returning,
+    Asking(Person),
+    AwaitingApproval(Admission),
+    CheckingReceipts(Inquiry),
+    Approved(Admission),
+    Answering(Admission, Description),
+}
+
+struct Link {
+    via: Via,
+    id: LinkId,
+    channel: proof::Channel,
+}
+
+impl Link {
+    fn seal(&mut self, reply: &Reply) -> Option<Sealed> {
+        control::wrap(&self.channel.seal(&control::to_json(reply)))
+    }
+
+    fn send(&mut self, reply: &Reply) -> HostStep {
+        let data = self.seal(reply).expect("a bounded name and nonce fit");
+        HostStep::Service(
+            self.via,
+            ToService::Pass {
+                link: self.id,
+                data,
+            },
+        )
+    }
+
+    fn reject(mut self, reply: &Reply) -> HostStep {
+        let data = self.seal(reply).expect("a refusal fits");
+        HostStep::Reject(self.via, self.id, data)
+    }
+
+    const fn leave(&self) -> HostStep {
+        HostStep::Service(self.via, ToService::Leave { link: self.id })
+    }
 }
 
 struct Call {
@@ -152,9 +229,8 @@ struct Call {
 impl Call {
     const fn link(&self) -> Option<(Via, LinkId)> {
         match self.stage {
-            Stage::New(via, link)
-            | Stage::Proving(via, link, _)
-            | Stage::Answering(via, link, ..) => Some((via, link)),
+            Stage::New(via, link) | Stage::Proving(via, link, _) => Some((via, link)),
+            Stage::Linked(ref link, _) => Some((link.via, link.id)),
             _ => None,
         }
     }
@@ -165,9 +241,7 @@ impl Call {
 
     /// Whether it proved that it knows the code and was not admitted yet.
     const fn asks(&self) -> bool {
-        matches!(self.who, Who::Code(_))
-            && !matches!(self.stage, Stage::In(_))
-            && !self.is_unproven()
+        matches!(self.who, Who::Code(_)) && !self.is_unproven()
     }
 }
 
@@ -214,7 +288,9 @@ impl Host {
     /// The session of an earlier start of the app.
     #[must_use]
     pub fn with(mut state: HostState, name: Name, now: u64) -> Self {
-        state.known.retain(|known| known.ended.is_none());
+        state.known.retain(|known| {
+            known.ended.is_none() && known.retired_until.is_none_or(|until| until > now)
+        });
         if !state.running {
             state.code = None;
             state.invite_claim = None;
@@ -248,10 +324,11 @@ impl Host {
         self.state.running
     }
 
-    /// Whether `participant` can come back with its pass. After the end of the session nobody can.
+    /// Whether the pass still allows a return, subject to the project's current admission.
     #[must_use]
     pub fn lets_back(&self, participant: Uuid) -> bool {
-        self.known(participant).is_some()
+        let known = self.known(participant);
+        known.is_some_and(|known| known.retired_until.is_none() && !known.is_removed())
     }
 
     /// Calls the host `name` to who comes from now on.
@@ -282,12 +359,16 @@ impl Host {
     /// The rooms this host waits in at `via`, as many as a service gives one host, the most important first.
     fn rooms(&self, via: Via) -> Vec<Room> {
         let code = self.state.code.iter().map(|code| code.room.clone());
-        let known = self
-            .state
-            .known
-            .iter()
-            .map(|known| self.room_of(via, &known.pass));
-        code.chain(known)
+        // Rooms for receipts and final refusals must not crowd out current guests.
+        let known = |removed: bool| {
+            self.state
+                .known
+                .iter()
+                .filter(move |known| known.is_removed() == removed)
+                .map(|known| self.room_of(via, &known.pass))
+        };
+        code.chain(known(false))
+            .chain(known(true))
             .take(Limits::default().rooms_per_host)
             .collect()
     }
@@ -351,7 +432,10 @@ impl Host {
     fn cancel_pending_invites(&mut self) -> Vec<HostStep> {
         let pending = |call: &Call| {
             matches!(call.who, Who::Code(_))
-                && !matches!(call.stage, Stage::Asking(_) | Stage::In(_))
+                && !matches!(
+                    call.stage,
+                    Stage::Linked(_, Phase::Asking(_)) | Stage::In(_)
+                )
         };
         let mut out = self.cut_all(|call| pending(call) && call.is_unproven());
         out.extend(self.dismiss(pending, &ToGuest::Ended));
@@ -364,11 +448,13 @@ impl Host {
         self.state.claim = crate::random_name();
         self.state.code = None;
         self.state.invite_claim = None;
-        self.state.known.clear();
         self.state.wrong = 0;
-        let mut out = self.changed();
-        out.extend(self.cut_all(Call::is_unproven));
+        // Only a live link can carry the final refusal, and the pass still tells
+        // us whether to report a removal. Drop both before retiring the rooms.
+        let mut out = self.cut_all(Call::is_unproven);
         out.extend(self.dismiss(|_| true, &ToGuest::Ended));
+        self.state.known.clear();
+        out.extend(self.changed());
         out
     }
 
@@ -381,14 +467,31 @@ impl Host {
                 self.calls.insert(caller, call);
                 continue;
             }
-            match call.stage {
-                Stage::Answering(via, link, seal, _) => {
-                    out.push(HostStep::Close(caller));
-                    out.extend(Self::pass_reply(via, link, seal, &Reply::Ended));
-                    continue;
+            // End can overtake a return after Identify, before the removal reply.
+            let removed =
+                matches!(call.who, Who::Known(id) if self.known(id).is_some_and(Known::is_removed));
+            let why = if removed { &ToGuest::Removed } else { why };
+            if let Stage::Linked(mut link, phase) = call.stage {
+                if matches!(phase, Phase::Asking(_)) {
+                    out.push(HostStep::Withdrawn(caller));
                 }
-                Stage::Asking(_) => out.push(HostStep::Withdrawn(caller)),
-                _ => {}
+                if matches!(phase, Phase::Answering(..)) {
+                    out.push(HostStep::Close(caller));
+                }
+                let reply = if matches!(why, ToGuest::Removed) {
+                    Reply::Removed
+                } else {
+                    Reply::Ended
+                };
+                if removed && self.runs() {
+                    // A revocation queues its own guarded write first. A
+                    // stale window may neither approve nor revoke access.
+                    out.push(link.send(&reply));
+                    out.push(link.leave());
+                } else {
+                    out.push(link.reject(&reply));
+                }
+                continue;
             }
             out.extend(Self::farewell(caller, why));
         }
@@ -418,41 +521,135 @@ impl Host {
     ) -> Result<Vec<HostStep>, NotAdmitted> {
         let is_known = self.known(participant).is_some();
         let call = self.calls.get_mut(&caller).ok_or(NotAdmitted::Gone)?;
-        let Stage::Asking(person) = &call.stage else {
+        let Stage::Linked(_, phase) = &mut call.stage else {
+            return Err(NotAdmitted::Gone);
+        };
+        let Phase::Asking(person) = phase else {
             return Err(NotAdmitted::Gone);
         };
         if is_known {
             return Err(NotAdmitted::Known);
         }
-        let pass = Pass::random();
         self.state.known.push(Known {
             participant,
             user: person.user,
-            pass: pass.clone(),
+            pass: Pass::random(),
+            removed: Some(false),
+            retired_until: None,
             ended: None,
         });
         call.who = Who::Known(participant);
-        call.stage = Stage::In(participant);
+        let name = person.name.clone();
+        *phase = Phase::AwaitingApproval(Admission {
+            name,
+            project: Some(project),
+        });
         let mut out = self.changed();
-        let message = ToGuest::Admitted { pass, project };
-        out.push(HostStep::Control(caller, control::say(&message)));
+        out.push(HostStep::Allow(caller));
         Ok(out)
+    }
+
+    /// The admission was stored. For a standalone host only a recorded admission counts.
+    pub fn stored(&mut self, caller: Caller) -> Vec<HostStep> {
+        self.stored_with(caller, |_, _, _| Return::Recorded)
+    }
+
+    /// Checks the current project admission at dispatch, after outstanding writes.
+    /// The pass fixes both participant and user. A receipt inquiry never grants access.
+    pub fn stored_with(
+        &mut self,
+        caller: Caller,
+        check: impl FnOnce(Uuid, Uuid, Option<&Inquiry>) -> Return,
+    ) -> Vec<HostStep> {
+        let Some(Call {
+            who: Who::Known(id),
+            stage: Stage::Linked(link, phase),
+            ..
+        }) = self.calls.get_mut(&caller)
+        else {
+            return Vec::new();
+        };
+        let keys = match &*phase {
+            Phase::AwaitingApproval(_) => None,
+            Phase::CheckingReceipts(keys) => Some(keys),
+            _ => return Vec::new(),
+        };
+        let known = self
+            .state
+            .known
+            .iter()
+            .find(|guest| guest.participant == *id);
+        let Some(known) = known.filter(|known| known.retired_until.is_none()) else {
+            return self.cut(caller);
+        };
+        let decision = match check(*id, known.user, keys) {
+            Return::Recorded => match known.removed {
+                Some(false) => Return::Admit,
+                Some(true) => Return::Removed,
+                None => Return::Retry,
+            },
+            other => other,
+        };
+        let reply = match (decision, &*phase) {
+            (Return::Admit, Phase::AwaitingApproval(admission)) if !known.is_removed() => {
+                *phase = Phase::Approved(admission.clone());
+                return vec![link.send(&Reply::Approved)];
+            }
+            (Return::Receipts(values), Phase::CheckingReceipts(keys))
+                if keys.0.len() == values.len() =>
+            {
+                Reply::Receipts(values)
+            }
+            (Return::Removed, _) => Reply::Removed,
+            _ => Reply::Busy,
+        };
+        let Some(data) = link.seal(&reply) else {
+            return self.cut(caller);
+        };
+        let step = HostStep::Reject(link.via, link.id, data);
+        self.calls.remove(&caller);
+        vec![step]
     }
 
     /// Doesn't let the guest in.
     pub fn decline(&mut self, caller: Caller) -> Vec<HostStep> {
-        let asks = |call: &Call| matches!(call.stage, Stage::Asking(_));
-        if !self.calls.get(&caller).is_some_and(asks) {
+        let Some(call) = self.calls.remove(&caller) else {
             return Vec::new();
+        };
+        if let Stage::Linked(link, Phase::Asking(_)) = call.stage {
+            return vec![link.reject(&Reply::Declined)];
         }
-        self.calls.remove(&caller);
-        Self::farewell(caller, &ToGuest::Declined).into()
+        self.calls.insert(caller, call);
+        Vec::new()
     }
 
-    /// Tells a guest whose access ended so, and closes its connection. It can still come back, to
-    /// learn what became of its work, until [`Host::forget`].
+    /// Ends access but still answers inquiries about this guest's own work.
     pub fn remove(&mut self, participant: Uuid) -> Vec<HostStep> {
-        self.leave(participant, &ToGuest::Removed)
+        self.revoke(participant, None)
+    }
+
+    /// Keeps the old pass of a replaced participant only to tell it that access
+    /// ended. It cannot inquire about its successor, who has the same user id.
+    pub fn retire(&mut self, participant: Uuid) -> Vec<HostStep> {
+        self.revoke(participant, Some(self.now.saturating_add(RETIRED_FOR)))
+    }
+
+    fn revoke(&mut self, participant: Uuid, until: Option<u64>) -> Vec<HostStep> {
+        if let Some(known) = self
+            .state
+            .known
+            .iter_mut()
+            .find(|guest| guest.participant == participant)
+        {
+            known.removed = Some(true);
+            known.retired_until = known.retired_until.or(until);
+        }
+        let mut out = self.changed();
+        out.extend(self.dismiss(
+            |call| call.who == Who::Known(participant),
+            &ToGuest::Removed,
+        ));
+        out
     }
 
     /// Doesn't know `participant` any longer.
@@ -479,11 +676,17 @@ impl Host {
     pub fn tick(&mut self, now: u64) -> Vec<HostStep> {
         self.now = now;
         let slow = |call: &Call| {
-            !matches!(call.stage, Stage::Asking(_) | Stage::In(_))
-                && now.saturating_sub(call.since) > HASTE
+            !matches!(call.stage, Stage::In(_)) && now.saturating_sub(call.since) >= HASTE
         };
         let mut out = self.cut_all(slow);
 
+        let before = self.state.known.len();
+        self.state
+            .known
+            .retain(|known| known.retired_until.is_none_or(|until| until > now));
+        if self.state.known.len() != before {
+            out.extend(self.changed());
+        }
         let again = |waiting: &Waiting| now.saturating_sub(waiting.asked) >= OPEN_AGAIN;
         if self.services.values().any(again) {
             out.extend(self.sync_rooms());
@@ -520,8 +723,9 @@ impl Host {
                 if !waiting.is_some_and(|waiting| waiting.opened.contains(&room)) {
                     return Vec::new();
                 }
-                // Asking for the rooms again would only take them from the other window.
-                self.services.remove(&via);
+                // The other window owns the whole session, including calls on other services.
+                self.services.clear();
+                self.calls.clear();
                 vec![HostStep::Elsewhere]
             }
             FromService::Guest { room, link } => self.guest(via, &room, link),
@@ -597,11 +801,6 @@ impl Host {
             .collect()
     }
 
-    /// The last message to a guest that proved itself.
-    fn pass_reply(via: Via, link: LinkId, seal: proof::ToGuest, reply: &Reply) -> Vec<HostStep> {
-        Self::pass_last(via, link, &seal.seal(&control::to_json(reply)))
-    }
-
     /// The room and password `who` proves to know, as long as this host still has them.
     fn password(&self, via: Via, who: &Who) -> Option<(Room, Vec<u8>)> {
         match who {
@@ -635,45 +834,142 @@ impl Host {
                 }
             }
             Stage::Proving(via, link, proof) => match proof.open(&bytes) {
-                Ok((offer, seal)) => self.proven(caller, (via, link), who, since, (&offer, seal)),
+                Ok((empty, channel)) if empty.is_empty() => {
+                    let link = Link {
+                        via,
+                        id: link,
+                        channel,
+                    };
+                    self.proven(caller, link, who, since)
+                }
+                Ok(_) => vec![HostStep::Service(via, ToService::Leave { link })],
                 Err(_) => self.wrong(via, link, &who),
             },
-            // A guest says two things over the service, and not a third.
+            Stage::Linked(link, phase) => self.request(caller, who, since, link, phase, &bytes),
             stage => {
                 self.calls.insert(caller, Call { who, since, stage });
-                self.cut(caller)
+                Vec::new()
             }
         }
     }
 
-    /// Goes on with a guest that proved itself.
-    fn proven(
+    /// The guest knows the password. Only now may the host send a sealed message.
+    fn proven(&mut self, caller: Caller, mut link: Link, who: Who, since: u64) -> Vec<HostStep> {
+        let (phase, reply) = match &who {
+            Who::Code(code) if self.code() == Some(code) => {
+                if self.calls.values().filter(|call| call.asks()).count() >= MOST_ASKING {
+                    return vec![link.reject(&Reply::Busy)];
+                }
+                let (proof, hash) = RequestProof::start();
+                let reply = Reply::Commit {
+                    hash: hash.into(),
+                    host: self.name.clone(),
+                };
+                (Phase::Committed(proof), reply)
+            }
+            Who::Known(id) => match self.known(*id) {
+                Some(known) if known.retired_until.is_none() => (Phase::Returning, Reply::Identify),
+                Some(known) if known.is_removed() => {
+                    // Even a final reply must come from the current host.
+                    return vec![HostStep::Store, link.send(&Reply::Removed), link.leave()];
+                }
+                _ => return vec![link.reject(&Reply::Ended)],
+            },
+            Who::Code(_) => return vec![link.reject(&Reply::Ended)],
+        };
+        let step = link.send(&reply);
+        let stage = Stage::Linked(link, phase);
+        self.calls.insert(caller, Call { who, since, stage });
+        vec![step]
+    }
+
+    fn request(
         &mut self,
         caller: Caller,
-        (via, link): (Via, LinkId),
         who: Who,
         since: u64,
-        (offer, seal): (&[u8], proof::ToGuest),
+        mut link: Link,
+        phase: Phase,
+        bytes: &[u8],
     ) -> Vec<HostStep> {
-        let valid = match &who {
-            Who::Code(code) => self.code() == Some(code),
-            Who::Known(id) => self.lets_back(*id),
+        let clear = link.channel.open(bytes).ok();
+        let request = || control::parse(clear.as_deref()?, MAX_CONTROL);
+        let mut out = Vec::new();
+        let phase = match phase {
+            Phase::Committed(proof) => {
+                let Some(Request::Ask { nonce, person }) = request() else {
+                    return vec![link.leave()];
+                };
+                let (code, nonce) = proof.reveal(nonce.as_bytes(), &link.channel);
+                out.push(HostStep::Asks {
+                    caller,
+                    code,
+                    person: person.clone(),
+                });
+                out.push(link.send(&Reply::Reveal {
+                    nonce: nonce.into(),
+                }));
+                Phase::Asking(person)
+            }
+            Phase::Returning => {
+                let Who::Known(id) = &who else {
+                    return vec![link.leave()];
+                };
+                let (person, keys) = match control::parse(
+                    clear.as_deref().unwrap_or_default(),
+                    signaling::MAX_SEALED,
+                ) {
+                    Some(Request::Back { person })
+                        if clear
+                            .as_ref()
+                            .is_some_and(|bytes| bytes.len() <= MAX_CONTROL) =>
+                    {
+                        (person, None)
+                    }
+                    Some(Request::Receipts { person, keys })
+                        if (1..=MAX_RECEIPTS).contains(&keys.0.len()) =>
+                    {
+                        (person, Some(keys))
+                    }
+                    _ => return vec![link.leave()],
+                };
+                if !self
+                    .known(*id)
+                    .is_some_and(|known| known.user == person.user && known.retired_until.is_none())
+                {
+                    return vec![link.reject(&Reply::Declined)];
+                }
+                // A write ahead of this return may take time. Recheck that the call
+                // still exists before releasing approval, just as on first admission.
+                out.push(HostStep::Allow(caller));
+                match keys {
+                    Some(keys) => Phase::CheckingReceipts(keys),
+                    None => Phase::AwaitingApproval(Admission {
+                        name: person.name,
+                        project: None,
+                    }),
+                }
+            }
+            Phase::Approved(admission) => {
+                let Some(offer) = clear.and_then(|bytes| String::from_utf8(bytes).ok()) else {
+                    return vec![link.leave()];
+                };
+                if !Certificates::valid_offer(&offer) {
+                    return vec![link.leave()];
+                }
+                let offer = Description(offer);
+                out.push(HostStep::MakeAnswer(caller, offer.clone()));
+                Phase::Answering(admission, offer)
+            }
+            phase => {
+                let stage = Stage::Linked(link, phase);
+                self.calls.insert(caller, Call { who, since, stage });
+                return self.cut(caller);
+            }
         };
-        let asking = self.calls.values().filter(|call| call.asks()).count();
-        let refusal = if !valid {
-            Reply::Ended
-        } else if matches!(who, Who::Code(_)) && asking >= MOST_ASKING {
-            Reply::Busy
-        } else {
-            let Ok(offer) = std::str::from_utf8(offer) else {
-                return vec![HostStep::Service(via, ToService::Leave { link })];
-            };
-            let offer = Description(offer.to_owned());
-            let stage = Stage::Answering(via, link, seal, offer.clone());
-            self.calls.insert(caller, Call { who, since, stage });
-            return vec![HostStep::MakeAnswer(caller, offer)];
-        };
-        Self::pass_reply(via, link, seal, &refusal)
+        let stage = Stage::Linked(link, phase);
+        self.calls.insert(caller, Call { who, since, stage });
+        out
     }
 
     /// Counts a wrong ending only against the invitation it was tried with.
@@ -697,42 +993,55 @@ impl Host {
     }
 
     /// Takes the description of this side of the connection, after [`HostStep::MakeAnswer`].
-    pub fn answered(&mut self, caller: Caller, answer: Description) -> Vec<HostStep> {
-        let Some(Call { who, since, stage }) = self.calls.remove(&caller) else {
-            return Vec::new();
-        };
-        let Stage::Answering(via, link, seal, offer) = stage else {
-            self.calls.insert(caller, Call { who, since, stage });
-            return Vec::new();
-        };
-        let certificates = Certificates::of(&offer.0, &answer.0);
-        let sealed = seal.seal(&control::to_json(&Reply::Answer(answer)));
-        match (certificates, control::wrap(&sealed)) {
-            (Ok(certificates), Some(_)) => {
-                let stage = Stage::Connecting(certificates);
-                self.calls.insert(caller, Call { who, since, stage });
-                Self::pass_last(via, link, &sealed)
-            }
-            _ => vec![
-                HostStep::Close(caller),
-                HostStep::Service(via, ToService::Leave { link }),
-            ],
+    #[must_use]
+    pub fn answered(&self, caller: Caller, answer: Description) -> Vec<HostStep> {
+        if matches!(
+            self.calls.get(&caller).map(|call| &call.stage),
+            Some(Stage::Linked(_, Phase::Answering(..)))
+        ) {
+            vec![HostStep::SendAnswer(caller, answer)]
+        } else {
+            Vec::new()
         }
     }
 
-    /// The connection of `caller` is open.
+    /// Releases an answer at dispatch. Until then the attempt still belongs to the signaling
+    /// link so losing the link, expiry and removal all cancel it.
+    pub fn dispatch_answer(&mut self, caller: Caller, answer: Description) -> Vec<HostStep> {
+        let Some(Call { who, since, stage }) = self.calls.remove(&caller) else {
+            return Vec::new();
+        };
+        let Stage::Linked(mut link, Phase::Answering(admission, offer)) = stage else {
+            self.calls.insert(caller, Call { who, since, stage });
+            return Vec::new();
+        };
+        if Certificates::of(&offer.0, &answer.0).is_ok() {
+            if let Some(data) = link.seal(&Reply::Answer(answer)) {
+                let stage = Stage::Connecting(admission);
+                self.calls.insert(caller, Call { who, since, stage });
+                let pass = ToService::Pass {
+                    link: link.id,
+                    data,
+                };
+                return vec![HostStep::Service(link.via, pass), link.leave()];
+            }
+        }
+        vec![HostStep::Close(caller), link.leave()]
+    }
+
+    /// The connection of `caller` is open. Wait for the guest to confirm it too.
     pub fn connected(&mut self, caller: Caller) -> Vec<HostStep> {
-        let Some(call) = self.calls.get_mut(&caller) else {
-            return Vec::new();
-        };
-        let (Stage::Connecting(certificates), Who::Code(_)) = (&call.stage, &call.who) else {
-            return Vec::new();
-        };
-        let (proof, hash) = RequestProof::start();
-        call.stage = Stage::Committed(proof, *certificates);
-        let (hash, host) = (hash.into(), self.name.clone());
-        let commit = control::say(&ToGuest::Commit { hash, host });
-        vec![HostStep::Control(caller, commit)]
+        if let Some(call) = self.calls.get_mut(&caller) {
+            if let Stage::Connecting(admission) = &call.stage {
+                call.stage = Stage::Open(admission.clone());
+            }
+        }
+        Vec::new()
+    }
+
+    /// The host let go of the project. Cancel connections in progress as well as open ones.
+    pub fn disconnect_all(&mut self) -> Vec<HostStep> {
+        self.cut_all(|call| matches!(call.who, Who::Known(_)) && !call.is_unproven())
     }
 
     /// Drop even a pending admission without notifying the guest. The
@@ -767,10 +1076,16 @@ impl Host {
         if let Some((via, link)) = call.link() {
             out.push(HostStep::Service(via, ToService::Leave { link }));
         }
-        if matches!(call.stage, Stage::Asking(_)) {
+        if matches!(call.stage, Stage::Linked(_, Phase::Asking(_))) {
             out.push(HostStep::Withdrawn(caller));
         }
-        if !matches!(call.stage, Stage::New(..) | Stage::Proving(..)) {
+        if matches!(
+            call.stage,
+            Stage::Linked(_, Phase::Answering(..))
+                | Stage::Connecting(_)
+                | Stage::Open(_)
+                | Stage::In(_)
+        ) {
             out.push(HostStep::Close(caller));
         }
         out
@@ -778,56 +1093,34 @@ impl Host {
 
     /// Takes a message of the control channel. One that does not belong there ends the connection.
     pub fn control(&mut self, caller: Caller, message: &[u8]) -> Vec<HostStep> {
-        let Some(call) = self.calls.get_mut(&caller) else {
+        let Some(call) = self.calls.get(&caller) else {
             return Vec::new();
         };
-        let Some(message) = control::parse(message, MAX_CONTROL) else {
+        let (Stage::Open(admission), Who::Known(participant), Some(ToHost::Connected)) =
+            (&call.stage, &call.who, control::parse(message, MAX_CONTROL))
+        else {
             return self.cut(caller);
         };
-        // A guest that is thrown out below leaves no stage behind.
-        let stage = std::mem::replace(&mut call.stage, Stage::In(Uuid::nil()));
-        match (stage, message, &call.who) {
-            (Stage::Committed(proof, certificates), ToHost::Ask { nonce, person }, _) => {
-                let (code, nonce) = proof.reveal(nonce.as_bytes(), &certificates);
-                call.stage = Stage::Asking(person.clone());
-                let nonce = nonce.into();
-                let reveal = control::say(&ToGuest::Reveal { nonce });
-                vec![
-                    HostStep::Asks {
-                        caller,
-                        code,
-                        person,
-                    },
-                    HostStep::Control(caller, reveal),
-                ]
+        let participant = *participant;
+        let name = admission.name.clone();
+        let welcome = if let Some(project) = &admission.project {
+            let Some(known) = self.known(participant) else {
+                return self.cut(caller);
+            };
+            ToGuest::Admitted {
+                pass: known.pass.clone(),
+                project: project.clone(),
             }
-            (Stage::Connecting(_), ToHost::Back { person }, Who::Known(participant)) => {
-                let participant = *participant;
-                self.returned(caller, participant, person)
+        } else {
+            ToGuest::Welcome {
+                host: self.name.clone(),
             }
-            (stage, ..) => {
-                call.stage = stage;
-                self.cut(caller)
-            }
-        }
-    }
-
-    fn returned(&mut self, caller: Caller, participant: Uuid, person: Person) -> Vec<HostStep> {
-        let known = self.known(participant);
-        let same = known.is_some_and(|known| known.user == person.user);
-        // The user id labels its changes, so it stays the one the host admitted.
-        self.calls.remove(&caller);
-        if !same {
-            return Self::farewell(caller, &ToGuest::Declined).into();
-        }
+        };
         let mut out = self.leave(participant, &ToGuest::Elsewhere);
         let (who, since) = (Who::Known(participant), self.now);
         let stage = Stage::In(participant);
         self.calls.insert(caller, Call { who, since, stage });
-        let host = self.name.clone();
-        let welcome = control::say(&ToGuest::Welcome { host });
-        out.push(HostStep::Control(caller, welcome));
-        let name = person.name;
+        out.push(HostStep::Control(caller, control::say(&welcome)));
         out.push(HostStep::Returned {
             caller,
             participant,
