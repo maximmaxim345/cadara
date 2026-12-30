@@ -13,3 +13,7 @@ import-too-slow = Reading the imported file took too long and was stopped. It is
 # Error when Hinagata could not start the helper program that reads STEP files, or it was replaced by
 # an update, on the step that imports the file and after "Importing gearbox.step failed."
 import-no-reader = Hinagata could not start reading the imported file. Close Hinagata, open it again and retry.
+
+# Error in a browser when reading a file crashed, after "Importing gearbox.step failed." A page is a
+# tab of the browser, which gets less memory than a program.
+import-page-failed = The browser could not read it. It may be damaged, or too large for the memory a page gets.

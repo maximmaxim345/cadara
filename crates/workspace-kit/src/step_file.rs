@@ -132,8 +132,7 @@ mod away {
     use project::Attachment;
     use std::sync::Arc;
 
-    const FAILED: &str =
-        "The browser could not read it. It may be too large for the memory a page gets.";
+    texts::area!(words, "import");
 
     /// A file the worker of a project works on.
     struct Request {
@@ -206,7 +205,9 @@ mod away {
             let read = match self.request.state() {
                 ReadState::Running(_) => return None,
                 ReadState::Read(read) => read,
-                ReadState::Failed | ReadState::Compared(_) => return Some(Err(FAILED.into())),
+                ReadState::Failed | ReadState::Compared(_) => {
+                    return Some(Err(words::import_page_failed().into()));
+                }
                 ReadState::Abandoned => import::read_ahead(&self.contents, &ReadWatch::new())
                     .expect("nothing stops this read"),
             };
@@ -252,7 +253,10 @@ mod away {
                 ReadState::Running(_) => return None,
                 ReadState::Compared(compared) => compared,
                 ReadState::Failed | ReadState::Read(_) => {
-                    return Some(vec![Err(FAILED.into()); self.replacements.len()]);
+                    return Some(vec![
+                        Err(words::import_page_failed().into());
+                        self.replacements.len()
+                    ]);
                 }
                 ReadState::Abandoned => self
                     .replacements
