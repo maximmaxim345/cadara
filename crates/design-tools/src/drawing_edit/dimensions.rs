@@ -1,9 +1,10 @@
 //! Recompute the mark from its saved references. Offsets in the drawing
 //! count from a projected midpoint or corner, never from the page origin.
-use super::{input, point, Edit, Editor, Error, Sheet, Tx};
-use crate::layout::{lines::frame_of, place::fine};
+use super::{input, point, refused, Edit, Editor, Error, Sheet, Writes};
+use crate::layout::lines::frame_of;
 use assembly_module::{explosion::Extent, AssemblyModule};
-use drawing_module::{Area, Dimension, DimensionChange as Change, ItemRef, Seen, View};
+use drawing_module::tool::{place::fine, DimensionEdit};
+use drawing_module::{Area, Dimension, ItemRef, Seen, View};
 use model_cache::{LinesError, ModelCache, ProjectionBudget};
 use model_io::dimension::{self, Kind, Looking, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
@@ -187,8 +188,8 @@ impl Editor<'_> {
         sheet: &Sheet,
         d: &Dimension,
         edit: &Edit,
-    ) -> Result<Vec<Tx>, Error> {
-        let change = |change| Tx::EditDimension { id: d.id, change };
+    ) -> Result<Writes, Error> {
+        let write = |edit| self.tool().edit_dimension(d.id, edit).map_err(refused);
         let view = sheet
             .views()
             .iter()
@@ -206,18 +207,14 @@ impl Editor<'_> {
             if read.trust != Trust::Repaired {
                 return Err(Error::Invalid);
             }
-            let items = d
-                .measures
-                .items()
-                .map(|item| dimension::confirmed(model, item))
-                .collect::<Option<Vec<_>>>()
-                .ok_or(Error::Stale)?;
-            let updated = dimension::measures(dimension::kind_of(&d.measures), &items, rays)
-                .ok_or(Error::Stale)?;
+            let updated = dimension::confirmed_measures(model, &d.measures).ok_or(Error::Stale)?;
             if looking.measure(model, &updated, writing).trust != Trust::Sure {
                 return Err(Error::Stale);
             }
-            return Ok(vec![change(Change::SetMeasures(Box::new(updated)))]);
+            return write(DimensionEdit {
+                measures: Some(updated),
+                ..DimensionEdit::default()
+            });
         }
         let Edit::EditDimension {
             decimals,
@@ -228,14 +225,15 @@ impl Editor<'_> {
         else {
             return Err(Error::Invalid);
         };
-        let mut changes = Vec::new();
+        let mut digits = None;
+        let mut edit = DimensionEdit::default();
         let mut writing = writing;
         if let Some(decimals) = decimals {
             writing.decimals = match decimals {
                 input::Precision::Digits(n) => Some(*n),
                 input::Precision::Auto(_) => None,
             };
-            changes.push(change(Change::SetDecimals(writing.decimals)));
+            digits = Some(writing.decimals);
         }
         let mut anchor = read.anchor;
         if let Some(value) = chosen {
@@ -247,14 +245,20 @@ impl Editor<'_> {
             }
             let updated = dimension::measures(kind, &items, rays).ok_or(Error::Invalid)?;
             anchor = looking.measure(model, &updated, writing).anchor;
-            changes.push(change(Change::SetMeasures(Box::new(updated))));
+            edit.measures = Some(updated);
         }
         if let Some(at) = at_mm {
             point(sheet, *at)?;
             let center = self.center(sheet, d.view, &projection)?;
-            let offset = [0, 1].map(|i| fine(at[i] - center[i] - anchor[i]));
-            changes.push(change(Change::SetPlace(offset)));
+            edit.at = Some([0, 1].map(|i| fine(at[i] - center[i] - anchor[i])));
         }
-        Ok(changes)
+        // The digits come first, unlike in the dialog, since the first change names the edit in
+        // the History of a project.
+        let mut writes = write(DimensionEdit {
+            decimals: digits,
+            ..DimensionEdit::default()
+        })?;
+        writes.then(write(edit)?);
+        Ok(writes)
     }
 }

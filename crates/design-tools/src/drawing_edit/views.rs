@@ -1,11 +1,13 @@
 //! View creation and changes keep links to models, parents and inherited settings.
-use super::{id, input, point, read, scale, Edit, Editor, Error, Sheet, Tx};
-use crate::layout::{
-    lines::frame_of,
-    place::{clear_place, fine, over},
-};
+use super::{id, input, point, read, refused, scale, Edit, Editor, Error, Sheet, Writes};
+use crate::layout::{extent, lines::frame_of, model_size};
 use assembly_module::AssemblyModule;
-use drawing_module::{Area, Direction, Finite, Shows, Side, View, ViewChange};
+use drawing_module::tool::{
+    middle,
+    place::{clear_place, fine, over},
+    ViewEdit, SIDE_GAP,
+};
+use drawing_module::{Area, Direction, Finite, Shows, Side, View};
 use model_cache::ProjectionBudget;
 use model_io::dimension::Writing;
 use modeling_module::{persistent_data::BuiltModel, ModelingModule};
@@ -77,82 +79,50 @@ impl Editor<'_> {
         Ok(())
     }
 
-    fn sheet_name(&self, requested: Option<&str>) -> Result<String, Error> {
-        let sheets = self.drawing.sheets();
-        if sheets.is_empty() {
-            return Err(Error::Invalid);
-        }
-        if sheets.len() >= input::MAX_SHEETS {
-            return Err(Error::TooLarge);
-        }
-        let used = |name: &str| sheets.iter().any(|sheet| sheet.name.trim() == name);
-        if let Some(name) = requested.map(str::trim) {
-            return if used(name) {
-                Err(Error::Invalid)
-            } else {
-                Ok(name.to_owned())
-            };
-        }
-        let prefix = texts::untranslated("Sheet");
-        let mut number = sheets.len() + 1;
-        loop {
-            let name = format!("{prefix} {number}");
-            if !used(&name) {
-                return Ok(name);
-            }
-            number += 1;
-        }
-    }
-
-    pub(super) fn start(&self, edit: &Edit, new_id: Uuid) -> Result<(Uuid, Uuid, Vec<Tx>), Error> {
+    /// The first sheet of an empty drawing, or one more. Each comes with a base view of a model
+    /// without failures, and an assistant can't make more of them than a PDF takes.
+    pub(super) fn start(&self, edit: &Edit, new_id: Uuid) -> Result<(Uuid, Uuid, Writes), Error> {
+        let sheets = self.drawing.sheets().len();
         let (document, from, name) = match edit {
             Edit::StartSheet {
                 source_document,
                 direction,
-            } if self.drawing.sheets().is_empty() => (*source_document, *direction, None),
+            } if sheets == 0 => (*source_document, *direction, None),
             Edit::AddSheet {
                 source_document,
                 direction,
                 name,
-            } => (
-                *source_document,
-                *direction,
-                Some(self.sheet_name(name.as_deref())?),
-            ),
+            } if sheets > 0 => (*source_document, *direction, name.as_deref()),
             _ => return Err(Error::Invalid),
         };
+        if sheets >= input::MAX_SHEETS {
+            return Err(Error::TooLarge);
+        }
+        let tool = self.tool();
+        tool.sheet_name(name).map_err(refused)?;
         self.check_view_limit()?;
         let base = input::base_view_id(new_id);
-        // The module ignores duplicate IDs. Never return just half of a sheet creation.
-        if [new_id, base].into_iter().any(|id| {
-            id.is_nil()
-                || self.drawing.sheet(id).is_some()
-                || self.drawing.view(id).is_some()
-                || self.drawing.dimension(id).is_some()
-                || self.drawing.note(id).is_some()
-        }) {
-            return Err(Error::Invalid);
+        for id in [new_id, base] {
+            if id.is_nil() {
+                return Err(Error::Invalid);
+            }
+            tool.check_unused(id).map_err(refused)?;
         }
         let (source, model) = self.source(document)?;
-        let (mut sheet, mut view) =
-            crate::layout::first_sheet(source, direction(from), crate::layout::model_size(&model))
-                .map_err(|_| Error::Invalid)?;
-        if let Some(name) = name {
-            sheet.name = name;
-        }
-        sheet.id = new_id;
-        view.id = base;
-        Ok((
-            new_id,
-            new_id,
-            vec![
-                Tx::AddSheet(sheet),
-                Tx::AddView {
-                    sheet: new_id,
-                    view,
-                },
-            ],
-        ))
+        let direction = direction(from);
+        let seen = model_size(&model).map(|sides| extent(sides, direction.into()));
+        let sheet = tool.new_sheet(new_id, name, seen).map_err(refused)?;
+        let view = View {
+            id: base,
+            ..View::new(Shows::Model {
+                source,
+                direction,
+                at: middle(&sheet),
+                explosion: None,
+            })
+        };
+        let writes = tool.add_sheet(sheet, view).map_err(refused)?;
+        Ok((new_id, new_id, writes))
     }
 
     pub(super) fn fitted_base(&self, sheet: &Sheet) -> Result<Uuid, Error> {
@@ -210,7 +180,8 @@ impl Editor<'_> {
         sheet: &Sheet,
         edit: &Edit,
         new_id: Uuid,
-    ) -> Result<(Uuid, Vec<Tx>), Error> {
+    ) -> Result<(Uuid, Writes), Error> {
+        let tool = self.tool();
         let find = |id| {
             sheet
                 .views()
@@ -218,7 +189,7 @@ impl Editor<'_> {
                 .find(|v| v.id == id)
                 .ok_or(Error::Stale)
         };
-        let mut view = match edit {
+        let view = match edit {
             Edit::AddBase {
                 source_document,
                 direction: from,
@@ -232,12 +203,15 @@ impl Editor<'_> {
                     input::BasePlace::Point(at) => point(sheet, *at)?,
                     input::BasePlace::Auto(_) => self.free_place(sheet, source, direction)?,
                 };
-                View::new(Shows::Model {
-                    source,
-                    direction,
-                    at,
-                    explosion: None,
-                })
+                View {
+                    id: new_id,
+                    ..View::new(Shows::Model {
+                        source,
+                        direction,
+                        at,
+                        explosion: None,
+                    })
+                }
             }
             Edit::AddSide {
                 parent,
@@ -247,25 +221,18 @@ impl Editor<'_> {
             } => {
                 self.check_view_limit()?;
                 let parent = find(id(parent)?)?;
-                let (source, seen) = self.drawing.seen(parent.id).ok_or(Error::Stale)?;
-                if seen.side(side(*which)).is_none() || self.view.owner_of(source).is_none() {
+                let (source, _) = self.drawing.seen(parent.id).ok_or(Error::Stale)?;
+                if self.view.owner_of(source).is_none() {
                     return Err(Error::Invalid);
                 }
-                let shows = Shows::Side {
-                    of: parent.id,
-                    side: side(*which),
-                    gap: fine(gap_mm.unwrap_or(20.0)),
-                };
-                View {
-                    hidden: parent.hidden,
-                    smooth: parent.smooth,
-                    centers: parent.centers,
-                    ..View::new(shows)
-                }
+                // Making room for it moves other views, which this command never does.
+                let gap = fine(gap_mm.unwrap_or(SIDE_GAP));
+                tool.side_view(new_id, parent.id, side(*which), gap)
+                    .map_err(refused)?
             }
             Edit::DeleteView { view, .. } => {
                 let id = find(id(view)?)?.id;
-                return Ok((id, vec![Tx::RemoveView(id)]));
+                return Ok((id, tool.remove_view(id).map_err(refused)?));
             }
             Edit::SetExplosion {
                 view,
@@ -287,28 +254,21 @@ impl Editor<'_> {
                 {
                     return Err(Error::Invalid);
                 }
-                let change = ViewChange::SetExplosion(explosion.id());
-                return Ok((old.id, vec![Tx::EditView { id: old.id, change }]));
+                let edit = ViewEdit {
+                    explosion: Some(explosion.id()),
+                    ..ViewEdit::default()
+                };
+                return Ok((old.id, tool.edit_view(old.id, edit).map_err(refused)?));
             }
             Edit::EditView { view, .. } => {
                 let old = find(id(view)?)?;
-                let writes = self
-                    .update_view(sheet, old, edit)?
-                    .into_iter()
-                    .map(|change| Tx::EditView { id: old.id, change })
-                    .collect();
-                return Ok((old.id, writes));
+                let edit = self.view_edit(sheet, old, edit)?;
+                return Ok((old.id, tool.edit_view(old.id, edit).map_err(refused)?));
             }
             _ => return Err(Error::Invalid),
         };
-        view.id = new_id;
-        Ok((
-            new_id,
-            vec![Tx::AddView {
-                sheet: sheet.id,
-                view,
-            }],
-        ))
+        let writes = tool.add_view(sheet.id, view, None).map_err(refused)?;
+        Ok((new_id, writes))
     }
 
     /// Use the same search as the view dialog, but reject its fallback
@@ -381,12 +341,8 @@ impl Editor<'_> {
         Ok(at)
     }
 
-    fn update_view(
-        &self,
-        sheet: &Sheet,
-        old: &View,
-        edit: &Edit,
-    ) -> Result<Vec<ViewChange>, Error> {
+    /// The fields an edit of the view `old` names. The tool refuses those it does not have.
+    fn view_edit(&self, sheet: &Sheet, old: &View, edit: &Edit) -> Result<ViewEdit, Error> {
         let Edit::EditView {
             source_document,
             direction: from,
@@ -403,57 +359,28 @@ impl Editor<'_> {
         else {
             return Err(Error::Invalid);
         };
-        let mut changes = Vec::new();
-        match old.shows {
-            Shows::Model { .. } => {
-                if which.is_some() || gap_mm.is_some() {
-                    return Err(Error::Invalid);
-                }
-                if let Some(document) = source_document {
-                    changes.push(ViewChange::SetSource(self.source(*document)?.0));
-                }
-                if let Some(from) = from {
-                    let direction = direction(*from);
-                    if direction == Direction::Iso
-                        && sheet.views().iter().any(|v| v.side_of() == Some(old.id))
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    changes.push(ViewChange::SetDirection(direction));
-                }
-                if let Some(explosion) = explosion {
-                    changes.push(ViewChange::SetExplosion(explosion.id()));
-                }
-                if let Some(at) = at_mm {
-                    changes.push(ViewChange::SetPlace(point(sheet, *at)?));
-                }
-            }
-            Shows::Side { .. } => {
-                if source_document.is_some()
-                    || from.is_some()
-                    || explosion.is_some()
-                    || at_mm.is_some()
-                {
-                    return Err(Error::Invalid);
-                }
-                if let Some(which) = which {
-                    changes.push(ViewChange::SetSide(side(*which)));
-                }
-                if let Some(gap) = gap_mm {
-                    changes.push(ViewChange::SetGap(fine(*gap)));
-                }
-            }
+        // Fields of the two kinds of view don't mix, which counts before the model is built.
+        if source_document.is_some()
+            && (old.side_of().is_some() || which.is_some() || gap_mm.is_some())
+        {
+            return Err(Error::Invalid);
         }
-        if let Some(ratio) = ratio {
-            let ratio = match ratio {
-                input::ViewScale::Ratio(s) => Some(scale(*s)?),
-                input::ViewScale::Inherit(_) => None,
-            };
-            changes.push(ViewChange::SetScale(ratio));
-        }
-        changes.extend(hidden.map(ViewChange::SetHidden));
-        changes.extend(tangent.map(ViewChange::SetSmooth));
-        changes.extend(centers.map(ViewChange::SetCenters));
-        Ok(changes)
+        let source = source_document.map(|document| self.source(document));
+        let ratio = ratio.map(|ratio| match ratio {
+            input::ViewScale::Ratio(s) => scale(s).map(Some),
+            input::ViewScale::Inherit(_) => Ok(None),
+        });
+        Ok(ViewEdit {
+            source: source.transpose()?.map(|(source, _)| source),
+            explosion: explosion.map(input::Explosion::id),
+            direction: from.map(direction),
+            at: at_mm.map(|at| point(sheet, at)).transpose()?,
+            side: which.map(side),
+            gap: gap_mm.map(fine),
+            scale: ratio.transpose()?,
+            hidden: *hidden,
+            smooth: *tangent,
+            centers: *centers,
+        })
     }
 }
