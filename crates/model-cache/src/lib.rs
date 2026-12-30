@@ -422,6 +422,16 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
     ) -> Result<Arc<BuiltModel>, SourceError> {
+        self.committed(view, data)
+            .map(|shown| Arc::clone(shown.model()))
+    }
+
+    /// Like [`Self::built`], including the kind's output beside its model.
+    /// Both come from the committed data, ignoring drafts and visibility.
+    ///
+    /// # Errors
+    /// Returns [`SourceError::Missing`] when `data` is of no kind of the cache.
+    pub fn committed(&self, view: &Arc<ProjectView>, data: DataId) -> Result<Shown, SourceError> {
         self.entry(
             view,
             data,
@@ -430,7 +440,6 @@ impl ModelCache {
             &Chain::default(),
         )
         .value
-        .map(|shown| Arc::clone(shown.model()))
     }
 
     /// As this session shows it: draft, rollback bar, hidden parts. `None`
