@@ -7,7 +7,6 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::kinds::Kind;
 
-use assembly_module::assembly::{Instance, InstanceTarget};
 use assembly_module::build::SourceError;
 use assembly_module::session::DraftItem;
 use modeling_module::placement::Placement;
@@ -160,19 +159,7 @@ impl AssemblyWorkspace {
         } else {
             Placement::default()
         };
-        let instance = Instance {
-            id: Uuid::new_v4(),
-            source,
-            target: InstanceTarget::Whole,
-            name: String::new(),
-            number: Self::assembly(&cx.read()).next_number(source),
-            placement,
-            grounded: Self::assembly(&cx.read()).instances().is_empty(),
-            expressions: assembly_module::number::Expressions::default(),
-            overrides: modeling_module::expression::ParameterOverrides::new(),
-            origin: None,
-            flexible: None,
-        };
+        let instance = Self::tool(&cx.read()).new_instance(Uuid::new_v4(), source, placement);
         self.placing = at.is_none().then(|| crate::placing::Placing::of(&instance));
         self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }

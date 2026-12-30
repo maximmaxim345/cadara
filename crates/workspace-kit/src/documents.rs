@@ -1,20 +1,19 @@
 //! What the shell and both workspaces say of documents, inline parts and instances.
 
 use crate::words;
-use assembly_module::assembly::{Assembly, Instance};
+use assembly_module::assembly::Instance;
 use assembly_module::build::BuiltAssembly;
-use assembly_module::session::DraftItem;
 use assembly_module::AssemblyModule;
 use modeling_module::occurrence::Occurrence;
-use modeling_module::persistent_data::{Formulas, InnerFormulas, ParameterReads};
+use modeling_module::persistent_data::ParameterReads;
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
 pub use assembly_module::names::{inline_host, instance_name, source_name};
+pub use assembly_module::tool::parameters::{formulas, reading_parts};
 
 /// The name `occurrence` shows: that of its instance in `instances`, a copy of a pattern numbered
 /// after its original, as in "Bolt #2".
@@ -165,65 +164,6 @@ pub fn with_draft_note(view: &ProjectView, data: &[DataId], question: String) ->
     } else {
         question
     }
-}
-
-/// The inline parts of `assembly` whose steps or parameters read its parameter `name`.
-#[must_use]
-pub fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<DataId> {
-    assembly
-        .parts()
-        .iter()
-        .map(|p| p.data)
-        .filter(|data| {
-            view.open_data_by_id::<ModelingModule>(*data)
-                .is_some_and(|part| {
-                    let own = part.persistent.parameters();
-                    let draft = part.session_data.draft.as_ref().map(|d| &d.item);
-                    own.iter().all(|p| p.name != name)
-                        && (own.readers(name).len() > 1
-                            || !part.persistent.parameter_uses(name, draft).is_empty())
-                })
-        })
-        .collect()
-}
-
-/// The parameters of `assembly` with all that reads them: its numbers, `draft` in place of its
-/// item, and its inline parts with their open drafts and as its instances override them.
-#[must_use]
-pub fn formulas<'a>(
-    view: &'a ProjectView,
-    assembly: &'a Assembly,
-    draft: Option<&'a DraftItem>,
-) -> Formulas<'a> {
-    let mut formulas = assembly.formulas(draft);
-    for part in assembly.parts() {
-        let Some(data) = view.open_data_by_id::<ModelingModule>(part.data) else {
-            continue;
-        };
-        let step = data.session_data.draft.as_ref().map(|d| &d.item);
-        let inputs: Vec<_> = data.persistent.inputs(step).collect();
-        let table = data.persistent.parameters();
-        for instance in assembly.instances() {
-            let instance = match draft {
-                Some(DraftItem::Instance(drafted)) if drafted.id == instance.id => drafted,
-                _ => instance,
-            };
-            if instance.source != part.data || instance.overrides.is_empty() {
-                continue;
-            }
-            let mut overridden = table.clone();
-            overridden.apply_overrides(&instance.overrides);
-            formulas.parts.push(InnerFormulas {
-                table: Cow::Owned(overridden),
-                inputs: inputs.clone(),
-            });
-        }
-        formulas.parts.push(InnerFormulas {
-            table: Cow::Borrowed(table),
-            inputs,
-        });
-    }
-    formulas
 }
 
 /// How the parameters of an assembly read, worked out once per view of the project.

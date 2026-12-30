@@ -4,21 +4,18 @@ use crate::boundary::Message;
 use crate::dialogs::Number;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
-use workspace_kit::documents::reading_parts;
 use workspace_kit::look_up::LookUp;
 use workspace_kit::parameters::{
     EditError, EditField, ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
 };
 
-use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
-use assembly_module::number::Expressions;
 use assembly_module::session::{DraftItem, SessionChange};
-use assembly_module::AssemblyModule;
-use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
+use assembly_module::tool::host::HostWrites;
+use assembly_module::tool::parameters::{ParameterTool, RenameRefusal};
+use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::parameters::Parameters;
-use modeling_module::persistent_data::{Fitted, ModelingTransaction, ParameterReads};
+use modeling_module::persistent_data::ParameterReads;
 use modeling_module::ModelingModule;
-use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -38,39 +35,6 @@ pub struct ParamsUi {
     pub names: Option<(Number, String)>,
     /// The parameters as the dialogs last read them.
     seen: Parameters,
-}
-
-/// Records `changes`, and in the inline parts what lets the copies in their sketches follow the
-/// parameters these set.
-fn record_with_parts(
-    view: &ProjectView,
-    data: &DataView<AssemblyModule>,
-    cb: &mut ChangeBuilder,
-    changes: Vec<AssemblyTransaction>,
-) {
-    let mut parameters = data.persistent.parameters().clone();
-    let mut set = Vec::new();
-    for change in &changes {
-        if let AssemblyTransaction::SetParameter(parameter) = change {
-            parameters.set(parameter.clone());
-            set.push(parameter.name.clone());
-        }
-    }
-    for change in changes {
-        data.apply_persistent(change, cb);
-    }
-    let read: Vec<String> = set
-        .iter()
-        .flat_map(|name| parameters.readers(name))
-        .collect();
-    for part in data.persistent.parts() {
-        let Some(part) = view.open_data_by_id::<ModelingModule>(part.data) else {
-            continue;
-        };
-        for tx in part.persistent.settled_for_outer(&read) {
-            part.apply_persistent(tx, cb);
-        }
-    }
 }
 
 impl AssemblyWorkspace {
@@ -133,7 +97,7 @@ impl AssemblyWorkspace {
             ParamMessage::CancelDelete => self.params.confirm_delete = None,
             ParamMessage::ShowUses(name) => {
                 self.params.menu = None;
-                self.params.shown_uses = Self::assembly_uses(&cx.read(), &name);
+                self.params.shown_uses = Self::parameter_tool(&cx.read()).uses(&name);
                 self.select_parameter(&cx.read(), name);
             }
         }
@@ -203,49 +167,26 @@ impl AssemblyWorkspace {
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
 
-    fn reading_parts(cx: &ViewCx<'_>, name: &str) -> Vec<DataId> {
-        reading_parts(cx.view, Self::assembly(cx), name)
+    /// The parameters of the assembly, with the parts made in it that read them.
+    pub(crate) fn parameter_tool<'v>(cx: &ViewCx<'v>) -> ParameterTool<'v> {
+        let draft = Self::draft(cx).map(|d| &d.draft.item);
+        ParameterTool::new(cx.view, Self::assembly(cx), draft)
     }
 
-    /// Whether `instance` places an inline part without a parameter `name` of its own and has an override reading `name`.
-    fn override_reads(cx: &ViewCx<'_>, instance: &Instance, name: &str) -> bool {
-        instance
-            .overrides
-            .values()
-            .any(|e| expression::names(&e.text).iter().any(|n| n == name))
-            && Self::overrides_read(cx.view, Self::assembly(cx), instance.source, name)
-    }
-
-    /// Whether `name` in an override of an instance of `part` reads the parameter of `assembly`:
-    /// the part sits inline and has none of that name.
-    pub(crate) fn overrides_read(
-        view: &ProjectView,
-        assembly: &Assembly,
-        part: DataId,
-        name: &str,
-    ) -> bool {
-        assembly.parts().iter().any(|p| p.data == part)
-            && view
-                .open_data_by_id::<ModelingModule>(part)
-                .is_some_and(|part| part.persistent.parameters().iter().all(|p| p.name != name))
-    }
-
-    /// The instances, joints and patterns reading parameter `name`, by their numbers or overrides.
-    fn assembly_uses(cx: &ViewCx<'_>, name: &str) -> Vec<Uuid> {
-        let assembly = Self::assembly(cx);
-        let mut uses = assembly.parameter_uses(name);
-        for instance in assembly.instances() {
-            if !uses.contains(&instance.id) && Self::override_reads(cx, instance, name) {
-                uses.push(instance.id);
-            }
+    /// Commits what an edit of a parameter writes to the assembly and its own parts as one undo step.
+    fn commit_host(cx: &mut Cx<'_>, writes: HostWrites) {
+        if !writes.is_empty() {
+            let view = cx.view.clone();
+            Self::commit(cx, |data, cb| writes.record(&view, data, cb));
         }
-        uses
     }
 
     /// What reads parameter `name`: instances, joints, patterns, then steps of inline parts, by name.
     fn parameter_users(cx: &ViewCx<'_>, name: &str) -> Vec<String> {
         let assembly = Self::assembly(cx);
-        let mut users: Vec<String> = Self::assembly_uses(cx, name)
+        let tool = Self::parameter_tool(cx);
+        let mut users: Vec<String> = tool
+            .uses(name)
             .into_iter()
             .map(|id| {
                 let joint = assembly.joint(id).map(|joint| joint.name.clone());
@@ -254,7 +195,7 @@ impl AssemblyWorkspace {
                     .unwrap_or_else(|| Self::instance_name(cx, id))
             })
             .collect();
-        for data in Self::reading_parts(cx, name) {
+        for data in tool.reading_parts(name) {
             let Some(part) = cx.view.open_data_by_id::<ModelingModule>(data) else {
                 continue;
             };
@@ -274,75 +215,6 @@ impl AssemblyWorkspace {
         users
     }
 
-    /// Records `changes` and puts `to` in place of parameter `from` in the inline parts reading it and in the open drafts.
-    fn rewrite_uses(
-        &mut self,
-        cx: &mut Cx<'_>,
-        changes: Vec<AssemblyTransaction>,
-        from: &str,
-        to: Option<&str>,
-    ) {
-        let view = cx.view.clone();
-        let parts = Self::reading_parts(&cx.read(), from);
-        let overridden: Vec<(Uuid, ParameterOverrides)> = Self::assembly(&cx.read())
-            .instances()
-            .iter()
-            .filter(|i| Self::override_reads(&cx.read(), i, from))
-            .map(|i| (i.id, i.overrides.clone()))
-            .collect();
-        let renaming = changes
-            .iter()
-            .any(|c| matches!(c, AssemblyTransaction::RenameParameter { .. }));
-        Self::commit(cx, |data, cb| {
-            record_with_parts(&view, data, cb, changes);
-            let Some(to) = to else {
-                return;
-            };
-            for (id, mut overrides) in overridden {
-                for expression in overrides.values_mut() {
-                    expression.text = expression::replace_name(&expression.text, from, to);
-                }
-                data.apply_persistent(
-                    AssemblyTransaction::EditInstance {
-                        id,
-                        change: InstanceChange::SetOverrides(overrides),
-                    },
-                    cb,
-                );
-            }
-            for part in parts
-                .iter()
-                .filter_map(|p| view.open_data_by_id::<ModelingModule>(*p))
-            {
-                let rewrite = if renaming {
-                    ModelingTransaction::RenameParameter {
-                        from: from.to_string(),
-                        to: to.to_string(),
-                    }
-                } else {
-                    ModelingTransaction::DeleteParameter {
-                        name: from.to_string(),
-                        value: Some(to.to_string()),
-                        settled: None,
-                    }
-                };
-                for tx in part.persistent.settled(vec![rewrite]) {
-                    part.apply_persistent(tx, cb);
-                }
-                if part.session_data.draft.is_some() {
-                    part.apply_session(
-                        modeling_module::session_data::SessionChange::ReplaceParameter {
-                            from: from.to_string(),
-                            to: to.to_string(),
-                        },
-                        cb,
-                    );
-                }
-            }
-        });
-        self.follow_parameters(cx);
-    }
-
     /// Puts the new name of a parameter renamed since the last call, or the value of one deleted,
     /// into the open dialog and its typed numbers, by whomever it was changed.
     pub(crate) fn follow_parameters(&mut self, cx: &mut Cx<'_>) -> bool {
@@ -359,8 +231,10 @@ impl AssemblyWorkspace {
             if let Some((edited, _)) = &mut self.edited {
                 Self::replace_in_item(&cx.read(), edited, from, to);
             }
-            let overrides = Self::draft(&cx.read())
-                .is_some_and(|d| Self::item_override_reads(&cx.read(), &d.draft.item, from));
+            let read = cx.read();
+            let overrides = Self::draft(&read).is_some_and(|d| {
+                Self::parameter_tool(&read).item_override_reads(&d.draft.item, from)
+            });
             let typed = self.numbers.values_mut();
             let typed_overrides = self.typed_overrides.values_mut().filter(|_| overrides);
             for text in typed.chain(typed_overrides) {
@@ -404,89 +278,34 @@ impl AssemblyWorkspace {
 
     /// Puts `to` in place of parameter `from` in `item`.
     pub(crate) fn replace_in_item(cx: &ViewCx<'_>, item: &mut DraftItem, from: &str, to: &str) {
-        let overrides = Self::item_override_reads(cx, item, from);
+        let overrides = Self::parameter_tool(cx).item_override_reads(item, from);
         item.replace_parameter(from, to, overrides);
-    }
-
-    /// [`Self::override_reads`] of a placed part, `false` for a joint.
-    fn item_override_reads(cx: &ViewCx<'_>, item: &DraftItem, name: &str) -> bool {
-        matches!(item, DraftItem::Instance(i) if Self::override_reads(cx, i, name))
-    }
-
-    /// Why renaming the row of `edit` would leave an inline part reading a name of its own.
-    fn rename_refusal(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
-        let from = edit.original.as_deref()?;
-        let to = edit.name.trim();
-        if from == to {
-            return None;
-        }
-        let assembly = Self::assembly(cx);
-        let overridden = assembly
-            .instances()
-            .iter()
-            .filter(|i| Self::override_reads(cx, i, from))
-            .map(|i| i.source);
-        let part = Self::reading_parts(cx, from)
-            .into_iter()
-            .chain(overridden)
-            .find(|data| {
-                cx.view
-                    .open_data_by_id::<ModelingModule>(*data)
-                    .is_some_and(|part| part.persistent.parameters().iter().any(|p| p.name == to))
-            })?;
-        Some(EditError {
-            field: EditField::Name,
-            message: format!(
-                "{} has its own parameter \u{201c}{to}\u{201d}.",
-                Self::source_name(cx, part)
-            ),
-            unfinished: true,
-        })
     }
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
-        workspace_kit::parameters::rename_too_long(edit, |from, to| Self::may_replace(cx, from, to))
-            .or_else(|| {
-                let assembly = Self::assembly(cx);
-                let draft = Self::draft(cx).map(|d| &d.draft.item);
-                workspace_kit::parameters::edit_error(
-                    assembly.parameters(),
-                    &[],
-                    edit,
-                    &workspace_kit::documents::formulas(cx.view, assembly, draft)
-                        .reads(assembly.units()),
-                    assembly.units(),
-                )
-            })
-            .or_else(|| Self::rename_refusal(cx, edit))
-    }
-
-    /// Whether the assembly, its overrides and the inline parts reading parameter `from` may take
-    /// `to` in its place, open dialogs included.
-    fn may_replace(cx: &ViewCx<'_>, from: &str, to: &str) -> bool {
+        let tool = Self::parameter_tool(cx);
+        let renamed = edit.original.as_deref();
+        let refusal = renamed.and_then(|from| tool.rename_refusal(from, edit.name.trim()));
+        let refusal = refusal.map(|refusal| EditError {
+            field: EditField::Name,
+            message: refusal.to_string(),
+            // Another name of the part's own can mend it.
+            unfinished: matches!(refusal, RenameRefusal::PartsOwn { .. }),
+        });
+        if refusal.as_ref().is_some_and(|refusal| !refusal.unfinished) {
+            return refusal;
+        }
         let assembly = Self::assembly(cx);
-        let (drafted, numbers) = match Self::draft(cx).map(|d| &d.draft.item) {
-            Some(DraftItem::Instance(instance)) => (Some(instance), Some(&instance.expressions)),
-            Some(DraftItem::Joint(joint)) => (None, Some(&joint.expressions)),
-            Some(DraftItem::Pattern(pattern)) => (None, Some(&pattern.expressions)),
-            Some(DraftItem::Explosion(_) | DraftItem::MotionLink(_)) | None => (None, None),
-        };
-        let overrides = (assembly.instances().iter().chain(drafted))
-            .filter(|instance| Self::override_reads(cx, instance, from))
-            .flat_map(|instance| instance.overrides.values());
-        let numbers = numbers.into_iter().flat_map(Expressions::iter);
-        let written = overrides.chain(numbers.map(|(_, expression)| expression));
-        assembly.may_replace_parameter(from, to)
-            && expression::may_replace(written.map(|e| e.text.as_str()), from, to)
-            && Self::reading_parts(cx, from)
-                .into_iter()
-                .filter_map(|part| cx.view.open_data_by_id::<ModelingModule>(part))
-                .all(|part| {
-                    let draft = part.session_data.draft.as_ref();
-                    part.persistent.may_replace_parameter(from, to)
-                        && draft.is_none_or(|draft| draft.item.may_replace_parameter(from, to))
-                })
+        let draft = Self::draft(cx).map(|d| &d.draft.item);
+        workspace_kit::parameters::edit_error(
+            assembly.parameters(),
+            &[],
+            edit,
+            &workspace_kit::documents::formulas(cx.view, assembly, draft).reads(assembly.units()),
+            assembly.units(),
+        )
+        .or(refusal)
     }
 
     /// How the parameters read, by the numbers and inline parts reading them.
@@ -495,38 +314,25 @@ impl AssemblyWorkspace {
         reads.expect("the assembly workspace edits assembly data")
     }
 
-    /// The expression to store for `parameter` typed into its row.
-    fn fitted(cx: &ViewCx<'_>, parameter: &Parameter) -> Fitted {
-        let draft = Self::draft(cx).map(|d| &d.draft.item);
-        workspace_kit::documents::formulas(cx.view, Self::assembly(cx), draft).fitting(parameter)
-    }
-
     /// What becomes of the typed row, where that is not what the assembly's units say.
     fn edit_note(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
         let assembly = Self::assembly(cx);
         let units = assembly.units();
         let set = workspace_kit::parameters::saved(assembly.parameters(), edit.clone(), units);
-        let note = Self::fitted(cx, &set.set?).note?;
+        let note = Self::parameter_tool(cx).fitted(&set.set?).note?;
         Some(workspace_kit::parameters::typed_note(&note, units))
     }
 
     /// Removes parameter `name`, putting its value where it was used.
     fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: &str) {
-        let value = expression::parameter_literal(name, Self::assembly(&cx.read()).parameters());
-        if value
-            .as_ref()
-            .is_some_and(|value| !Self::may_replace(&cx.read(), name, value))
-        {
-            cx.request(workspace::Request::Notice(
-                workspace_kit::parameters::kept_notice(name),
-            ));
-            return;
+        match Self::parameter_tool(&cx.read()).delete(name) {
+            Ok(writes) => Self::commit_host(cx, writes),
+            Err(stays) => {
+                cx.request(workspace::Request::Notice(stays.to_string()));
+                return;
+            }
         }
-        let delete = AssemblyTransaction::DeleteParameter {
-            name: name.to_string(),
-            value: value.clone(),
-        };
-        self.rewrite_uses(cx, vec![delete], name, value.as_deref());
+        self.follow_parameters(cx);
         self.clear_parameter_selection();
     }
 
@@ -564,30 +370,26 @@ impl AssemblyWorkspace {
             self.params.edit = Some(edit);
             return;
         }
+        let read = cx.read();
+        let (assembly, tool) = (Self::assembly(&read), Self::parameter_tool(&read));
+        let row = workspace_kit::parameters::saved(assembly.parameters(), edit, assembly.units());
+        let set = row.set.map(|parameter| Parameter {
+            expression: tool.fitted(&parameter).expression,
+            ..parameter
+        });
+        let new_name = row.renamed.is_some();
+        let renamed = row.renamed.map(|from| (from, row.name.clone()));
+        // The row holds nothing it refuses.
+        let Ok(writes) = tool.save(set, renamed) else {
+            return;
+        };
         self.params.edit = None;
-        let assembly = Self::assembly(&cx.read());
-        let saved = workspace_kit::parameters::saved(assembly.parameters(), edit, assembly.units());
-        let mut changes: Vec<AssemblyTransaction> = saved
-            .set
-            .map(|parameter| Parameter {
-                expression: Self::fitted(&cx.read(), &parameter).expression,
-                ..parameter
-            })
-            .into_iter()
-            .map(AssemblyTransaction::SetParameter)
-            .collect();
-        if let Some(from) = saved.renamed {
-            changes.push(AssemblyTransaction::RenameParameter {
-                from: from.clone(),
-                to: saved.name.clone(),
-            });
-            self.rewrite_uses(cx, changes, &from, Some(&saved.name));
-        } else if !changes.is_empty() {
-            let view = cx.view.clone();
-            Self::commit(cx, |data, cb| record_with_parts(&view, data, cb, changes));
+        Self::commit_host(cx, writes);
+        if new_name {
+            self.follow_parameters(cx);
         }
         self.apply_typed_numbers(cx);
-        self.params.selected = Some(saved.name);
+        self.params.selected = Some(row.name);
     }
 
     /// Completes the name typed into `number`, creating the parameter first when asked.
@@ -609,14 +411,8 @@ impl AssemblyWorkspace {
                 let units = Self::units(&cx.read());
                 let text =
                     workspace_kit::parameters::value_parameter_text(units, number.unit(), value);
-                Self::commit_tx(
-                    cx,
-                    AssemblyTransaction::SetParameter(Parameter {
-                        id: Uuid::new_v4(),
-                        name: name.clone(),
-                        expression: Expression::new(text, units),
-                    }),
-                );
+                let expression = Expression::new(text, units);
+                Self::commit_writes(cx, ParameterTool::create(name.clone(), expression));
                 name
             }
         };

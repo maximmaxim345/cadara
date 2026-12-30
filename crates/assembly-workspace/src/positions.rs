@@ -3,20 +3,18 @@
 
 use crate::boundary::{DraftMessage, Message, RowMessage};
 use crate::dialogs::{evaluate, Batch, Number as Field, FOLLOWED};
-use crate::placed::edit_positions;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
-use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::assembly::{Assembly, Instance};
 use assembly_module::build::BuiltAssembly;
-use assembly_module::flexible::{self, Flexible};
+use assembly_module::flexible::Flexible;
 use assembly_module::joint::Joint;
-use assembly_module::linkage::JointValue;
 use assembly_module::number::{Number, Numbered};
-use assembly_module::session::{AssemblyDraft, DraftItem};
-use assembly_module::swing::BallTurn;
+use assembly_module::session::DraftItem;
+use assembly_module::tool::positions::{resolved, PlacedBuilds};
 use assembly_module::AssemblyModule;
-use modeling_module::expression::{Units, Values};
+use modeling_module::expression::Units;
 use project::DataId;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -24,14 +22,7 @@ use uuid::Uuid;
 use workspace_kit::ui::numbers::value_text;
 use workspace_kit::units::with_unit;
 
-/// A number of a joint inside a flexible instance.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Position {
-    /// The flexible instances from the placed assembly down to the one holding the joint.
-    pub path: Vec<Uuid>,
-    pub joint: Uuid,
-    pub number: Number,
-}
+pub use assembly_module::tool::positions::PlacedNumber as Position;
 
 /// The numbers of a joint in dialog order.
 const POSITIONS: [Number; 6] = [
@@ -117,20 +108,6 @@ pub const fn field(number: Number) -> Field {
     }
 }
 
-/// Whether a joint lies the same way at `a` and `b`, whole turns apart or not.
-fn same_place(a: &JointValue, b: &JointValue) -> bool {
-    let turned = [a, b].map(|at| {
-        let turn = BallTurn {
-            swing: at.swing,
-            angle_deg: at.angle_deg,
-        };
-        turn.rotation()
-    });
-    let shifts = [Number::Offset, Number::Across(0), Number::Across(1)];
-    turned[0].angle_to(&turned[1]).to_degrees() <= FOLLOWED
-        && (shifts.iter()).all(|n| (a.get(*n) - b.get(*n)).abs() <= FOLLOWED)
-}
-
 /// Reads `text` as `number` of `joint`.
 fn read(units: Units, joint: &Joint, number: Number, text: &str) -> Result<Typed, String> {
     if text.trim().is_empty() {
@@ -153,14 +130,6 @@ fn read(units: Units, joint: &Joint, number: Number, text: &str) -> Result<Typed
             )
         }),
     })
-}
-
-/// `joint` of `assembly` at the values its expressions have.
-fn resolved(assembly: &Assembly, joint: &Joint) -> Joint {
-    joint
-        .resolved(&Values::new(assembly.parameters()))
-        .0
-        .into_owned()
 }
 
 /// Adds the joints that can move of the assembly `source`, which the instances of `path` place,
@@ -310,11 +279,7 @@ impl AssemblyWorkspace {
             return;
         };
         let changes = Self::assembly(&cx.read()).switched(id, flexible, &built);
-        Self::commit(cx, |data, cb| {
-            for change in changes {
-                data.apply_persistent(change, cb);
-            }
-        });
+        Self::commit_writes(cx, changes.into_iter().collect());
     }
 
     /// Opens the Positions dialog of the flexible instance `id`.
@@ -435,144 +400,15 @@ impl AssemblyWorkspace {
         value: Option<f64>,
         batch: Option<Batch>,
     ) {
+        let typing = batch.is_some() && batch == self.batch.current();
         let read = cx.read();
-        let Some(draft) = Self::draft(&read) else {
-            return;
+        let around = self.built(&read);
+        let built = PlacedBuilds {
+            around: around.as_deref(),
+            source: &|source| self.cache.shown_ready(cx.view, source)?.output(),
         };
-        let before = (draft.draft.history.last())
-            .filter(|_| batch.is_some() && batch == self.batch.current())
-            .map_or(&draft.draft.item, |checkpoint| &checkpoint.snapshot);
-        let (DraftItem::Instance(before), DraftItem::Instance(now)) = (before, &draft.draft.item)
-        else {
-            return;
-        };
-        let Some(from) = &now.flexible else {
-            return;
-        };
-        let edits = (self.moved_to(&read, before, position, value)).map_or_else(Vec::new, |to| {
-            let mut edits = edit_positions(now.id, from, &to);
-            edits.extend(self.set_again(&read, draft, position, &to, &edits));
-            edits
-        });
+        let edits = Self::tool(&read).with_position(cx.view, position, value, typing, built);
         self.edit_draft(cx, batch, edits);
-    }
-
-    /// The edit setting `position` to the value the draft has for it and `to` keeps, where the
-    /// joints around hold it elsewhere, so that they follow it.
-    fn set_again(
-        &self,
-        cx: &ViewCx<'_>,
-        draft: &AssemblyDraft,
-        position: &Position,
-        to: &Flexible,
-        edits: &[AssemblyTransaction],
-    ) -> Option<AssemblyTransaction> {
-        let Position {
-            path,
-            joint,
-            number,
-        } = position;
-        let id = draft.draft.item.id();
-        let value = to.get(path, *joint, *number);
-        let (_, moving) = Self::moving_joint(cx, position)?;
-        let asked = value.unwrap_or_else(|| moving.values(*number)[0]);
-        let at = self.held_at(cx, id, position)?;
-        let edit = AssemblyTransaction::EditInstance {
-            id,
-            change: InstanceChange::SetPosition(flexible::Position {
-                path: path.clone(),
-                joint: *joint,
-                number: *number,
-                value,
-            }),
-        };
-        let set = edits.iter().chain(draft.positions()).any(|e| *e == edit);
-        ((at - asked).abs() > FOLLOWED && !set).then_some(edit)
-    }
-
-    /// The data and the assembly that the flexible instances of `path` lead to from `source`, placed
-    /// with `positions`.
-    fn flexed_inside(
-        cx: &ViewCx<'_>,
-        source: DataId,
-        positions: &Flexible,
-        path: &[Uuid],
-    ) -> Option<(DataId, Assembly)> {
-        let document = cx.view.open_data_by_id::<AssemblyModule>(source)?;
-        let around = document.persistent.flexed(positions);
-        let Some((inner, path)) = path.split_first() else {
-            return Some((source, around.into_owned()));
-        };
-        let inner = around.instance(*inner)?;
-        Self::flexed_inside(cx, inner.source, inner.flexible.as_ref()?, path)
-    }
-
-    /// The positions of the flexible `instance` once the joint of `position` is at `value`, `None`
-    /// back where its document has it, and the joints of its loops where they follow. A joint at
-    /// the value of its document has no position.
-    fn moved_to(
-        &self,
-        cx: &ViewCx<'_>,
-        instance: &Instance,
-        position: &Position,
-        value: Option<f64>,
-    ) -> Option<Flexible> {
-        let Position {
-            path,
-            joint: moved,
-            number: typed,
-        } = position;
-        let mut flexible = instance.flexible.clone()?;
-        let inside = |positions| Self::flexed_inside(cx, instance.source, positions, path);
-        let (source, around) = inside(&flexible)?;
-        let (_, document) = inside(&Flexible::default())?;
-        let in_document =
-            |joint: Uuid, number| resolved(&document, document.joint(joint)?).value(number);
-        let mut edited = around.joint(*moved)?.clone();
-        edited.set_expression(*typed, None);
-        edited.set_value(*typed, value.or_else(|| in_document(*moved, *typed))?);
-
-        // The parts are the same before the instance is first built with positions.
-        let parts: Option<Arc<BuiltAssembly>> = (self.built_inside(cx, instance.id, path))
-            .or_else(|| self.cache.shown_ready(cx.view, source)?.output());
-        let settled = |assembly: &Assembly, joint: &Joint| {
-            (parts.as_ref()).map_or_else(Vec::new, |parts| assembly.settled(joint, parts))
-        };
-        let after = settled(&around, &edited);
-        let near = |a: f64, b: f64| (a - b).abs() <= FOLLOWED;
-        if value.is_none() && !after.is_empty() {
-            let home = settled(&document, document.joint(*moved)?);
-            let back = after.iter().all(|at| {
-                home.iter()
-                    .any(|home| home.joint == at.joint && same_place(at, home))
-            });
-            if back {
-                for at in &after {
-                    for number in Number::JOINT {
-                        flexible.set(path, at.joint, number, None);
-                    }
-                }
-                return Some(flexible);
-            }
-        }
-        let own = (after.iter().find(|at| at.joint == *moved))
-            .map_or_else(|| edited.value(*typed), |at| Some(at.get(*typed)))?;
-        // The typed joint, and those of its loops that stand off the value they have so far.
-        let mut set = vec![(*moved, *typed, own)];
-        for at in &after {
-            let joint = resolved(&around, around.joint(at.joint)?);
-            for number in Number::JOINT.into_iter().filter(|n| joint.frees(*n)) {
-                let to = at.get(number);
-                if (at.joint, number) != (*moved, *typed) && !near(to, joint.value(number)?) {
-                    set.push((at.joint, number, to));
-                }
-            }
-        }
-        for (joint, number, to) in set {
-            let follows = in_document(joint, number).is_some_and(|own| near(own, to));
-            flexible.set(path, joint, number, (!follows).then_some(to));
-        }
-        Some(flexible)
     }
 
     /// The build of the assembly the flexible instances of `path` place in `instance`.
@@ -582,19 +418,7 @@ impl AssemblyWorkspace {
         instance: Uuid,
         path: &[Uuid],
     ) -> Option<Arc<BuiltAssembly>> {
-        let placed = self.built(cx)?.inside(instance)?.clone();
-        path.iter().try_fold(placed, |built, inner| {
-            let inner = built.inside(*inner)?;
-            Some(Arc::clone(inner))
-        })
-    }
-
-    /// Where the joints around the flexible `instance` hold the joint of `position`, `None` where
-    /// they move none inside.
-    fn held_at(&self, cx: &ViewCx<'_>, instance: Uuid, position: &Position) -> Option<f64> {
-        self.built(cx).filter(|built| built.opens(instance))?;
-        let built = self.built_inside(cx, instance, &position.path)?;
-        Some(Self::stands_at(&built, position)?.0)
+        self.built(cx)?.inside_at(instance, path).cloned()
     }
 
     /// Where the joint of `position` stands in the flexible `instance`, `None` where its document
@@ -607,7 +431,8 @@ impl AssemblyWorkspace {
         position: &Position,
     ) -> Option<f64> {
         let [own, set] = joint.values(position.number);
-        (self.held_at(cx, instance, position)).map_or_else(
+        let held = self.built(cx).and_then(|b| b.held_at(instance, position));
+        held.map_or_else(
             || joint.differs(position.number).then_some(set),
             |at| ((at - own).abs() > FOLLOWED).then_some(at),
         )

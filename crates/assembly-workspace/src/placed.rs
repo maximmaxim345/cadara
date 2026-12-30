@@ -1,14 +1,14 @@
 //! The assemblies flexible instances place, whose joints this assembly moves for its own instance,
 //! and the parts and joints in them.
 
-use crate::dialogs::edit_joint_unbinding;
 use crate::{AssemblyWorkspace, ViewCx};
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::{BallFrame, BuiltAssembly};
-use assembly_module::flexible::Flexible;
 use assembly_module::joint::Joint;
 use assembly_module::linkage::JointValue;
-use assembly_module::number::{Number, Numbered};
+use assembly_module::number::Numbered;
+use assembly_module::tool::numbers::moved_joint;
+use assembly_module::tool::ItemTool;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::Values;
 use nalgebra::{Isometry3, Vector3};
@@ -153,36 +153,15 @@ impl PlacedJoint<'_> {
         }
     }
 
-    /// The edits storing where a drag left it, one per number it changed. Inside an instance of
-    /// `assembly` it goes there for that instance alone.
-    #[allow(
-        clippy::float_cmp,
-        reason = "a drag that ends where it started hands back the values themselves"
-    )]
-    pub fn dragged(&self, assembly: &Assembly, to: JointValue) -> Vec<AssemblyTransaction> {
+    /// The edits storing where a drag left it, one per number it changed. Inside an instance of the
+    /// assembly of `tool` it goes there for that instance alone.
+    pub fn dragged(&self, tool: &ItemTool<'_>, to: JointValue) -> Vec<AssemblyTransaction> {
         let Some(joint) = self.joint() else {
             return Vec::new();
         };
         let Some((id, path)) = self.way.split_first() else {
-            return edit_joint_unbinding(&joint, joint.moved_to(&to));
+            return moved_joint(&joint, &to);
         };
-        let Some(stored) = assembly.instance(*id).and_then(|i| i.flexible.as_ref()) else {
-            return Vec::new();
-        };
-        let mut flexible = stored.clone();
-        for number in Number::JOINT {
-            let at = to.get(number);
-            if joint.frees(number) && joint.value(number) != Some(at) {
-                flexible.set(path, self.joint, number, Some(at));
-            }
-        }
-        edit_positions(*id, stored, &flexible)
+        tool.dragged_inside(*id, path, &joint, &to)
     }
-}
-
-/// The edits moving the joints of the instance `id` from the positions `from` to `to`.
-pub fn edit_positions(id: Uuid, from: &Flexible, to: &Flexible) -> Vec<AssemblyTransaction> {
-    (from.changes_to(to).into_iter())
-        .map(|change| AssemblyTransaction::EditInstance { id, change })
-        .collect()
 }

@@ -23,7 +23,7 @@ use assembly_module::session::{
 };
 use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::pattern::{PatternDialog, PatternField};
-use assembly_module::tool::ItemTool;
+use assembly_module::tool::{ItemId, ItemTool, Writes};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::Units;
@@ -213,16 +213,12 @@ impl AssemblyWorkspace {
     }
 
     /// Commits what the dialog's tool writes as one change batch.
-    pub(crate) fn commit_writes(cx: &mut Cx<'_>, writes: assembly_module::tool::Writes) {
+    pub(crate) fn commit_writes(cx: &mut Cx<'_>, writes: Writes) {
         if !writes.is_empty() {
             Self::commit(cx, |data, cb| {
                 assembly_module::tool::record(writes, data, cb);
             });
         }
-    }
-
-    pub(crate) fn commit_tx(cx: &mut Cx<'_>, tx: AssemblyTransaction) {
-        Self::commit(cx, |data, cb| data.apply_persistent(tx, cb));
     }
 
     /// Keeps the names of the assembly's parts, joints, patterns, motion links and exploded views for the
@@ -248,15 +244,20 @@ impl AssemblyWorkspace {
         cx.shared.deleted_names.extend(names);
     }
 
-    /// Deletes parts, joints or patterns or leaves copies out with `removed`, keeping the names for
-    /// the Undo tip and, in the same undo step, the parts this frees or loosens where the view
-    /// shows them.
-    pub(crate) fn commit_delete(&self, cx: &mut Cx<'_>, mut removed: Vec<AssemblyTransaction>) {
+    /// Deletes `item` with what goes along, keeping the parts this frees or loosens where the
+    /// view shows them.
+    pub(crate) fn delete_item(&self, cx: &mut Cx<'_>, item: ItemId) {
         let read = cx.read();
-        if let Some(built) = self.built(&read) {
-            removed.extend(Self::assembly(&read).kept_without(&removed, &built));
+        let writes = Self::tool(&read).remove(item, self.built(&read).as_deref());
+        Self::commit_deleting(cx, writes);
+    }
+
+    /// Commits `writes` as one undo step, keeping the names of what they delete for the Undo tip.
+    pub(crate) fn commit_deleting(cx: &mut Cx<'_>, writes: Writes) {
+        if !writes.is_empty() {
+            Self::remember_names(cx);
+            Self::commit_writes(cx, writes);
         }
-        Self::commit_copies(cx, removed);
     }
 
     pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
@@ -526,28 +527,8 @@ impl AssemblyWorkspace {
         let before = cx.view_before(seen, |change| {
             match change.transaction::<AssemblyModule>() {
                 Some((data, _)) if data != cx.data => false,
-                Some((
-                    _,
-                    AssemblyTransaction::RemoveExplosion(id)
-                    | AssemblyTransaction::RemoveMotionLink(id),
-                )) => *id == item.id(),
-                Some((_, AssemblyTransaction::RemoveJoint(id))) => match item {
-                    DraftItem::MotionLink(link) => link.uses(*id),
-                    _ => *id == item.id(),
-                },
-                Some((_, AssemblyTransaction::RemoveInstance(id))) => match item {
-                    DraftItem::Instance(instance) => instance.id == *id,
-                    DraftItem::Joint(joint) => joint.uses(*id),
-                    DraftItem::Pattern(pattern) => pattern.parts.contains(id),
-                    DraftItem::Explosion(_) => false,
-                    // It goes with a joint of the part, which the link does not tell.
-                    DraftItem::MotionLink(_) => true,
-                },
-                Some((_, AssemblyTransaction::RemovePattern(id))) => match item {
-                    DraftItem::Pattern(pattern) => pattern.id == *id || pattern.parts.contains(id),
-                    _ => false,
-                },
-                _ => false,
+                Some((_, change)) => item.goes_with(change),
+                None => false,
             }
         })?;
         let assembly = before

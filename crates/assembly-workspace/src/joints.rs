@@ -2,19 +2,18 @@
 //! edge snap sits on, and what the Joint dialog says about them. The joint fields of the Motion
 //! link dialog pick by the same field state.
 
-use crate::dialogs::{edit_joint, Number, LIMITS};
+use crate::dialogs::{Number, LIMITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::interference::PieceId;
-use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
+use assembly_module::joint::{Joint, JointAxis, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
-use assembly_module::tool::joint::{JointBlocker, SnapRefusal};
+use assembly_module::tool::joint::{faces_along, snap_edge, JointBlocker, SnapRefusal};
+use assembly_module::tool::numbers::with_limit;
 use model_mesh::rich_mesh::GhostMesh;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::SnapGeometry;
-use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
 use occara::shape::Shape;
@@ -22,32 +21,6 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub use assembly_module::tool::joint::SnapField;
-
-/// The edge an edge or vertex snap runs along.
-const fn snap_edge(snap: &Snap) -> Option<&TopoRef> {
-    match &snap.at {
-        SnapGeometry::EdgeMidpoint(edge) | SnapGeometry::Vertex { edge, .. } => Some(edge),
-        _ => None,
-    }
-}
-
-/// The faces of `instance`'s source that touch the stored `edge`, as an instance stores them.
-fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRef> {
-    let Some(part) = model.occurrences.iter().find(|o| o.id == instance) else {
-        return Vec::new();
-    };
-    let source = &part.source;
-    let Some(edge) = source.names.resolve_single(&part.placed_reference(edge)) else {
-        return Vec::new();
-    };
-    source
-        .shape
-        .faces()
-        .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
-        .filter_map(|f| source.names.reference(&Shape::from_face(&f), &source.shape))
-        .map(|face| part.stored_reference(&face))
-        .collect()
-}
 
 /// The corners of a box around a shape, tight or loose.
 type BoxOf = fn(&modeling_module::persistent_data::BuiltModel) -> Option<([f64; 3], [f64; 3])>;
@@ -242,24 +215,18 @@ impl AssemblyWorkspace {
                 self.activate_field(&cx.read(), field);
                 return;
             }
-            // A click on the field's own marker picks its snap again, which settles a repaired
-            // snap, gives one saved by an older build what it lacks and a turned one the frame of
-            // its geometry. Others unpick nothing.
+            // A click on the field's own marker picks its snap again. Others unpick nothing.
             let picked_again = field.snap(&joint).filter(|stored| unpicked(stored));
-            let picked_again = picked_again.and_then(|stored| {
-                let fresh = Snap {
-                    oriented: true,
-                    turned: None,
-                    ..stored.picked_in(model.as_deref()?)
-                };
-                (fresh != *stored).then_some(fresh)
-            });
-            let Some(fresh) = picked_again else {
+            let edits = picked_again
+                .and(model.as_deref())
+                .map_or_else(Vec::new, |model| {
+                    Self::tool(&cx.read()).pick_snap_again(field, model)
+                });
+            if edits.is_empty() {
                 self.activate_field(&cx.read(), field);
                 return;
-            };
-            let change = field.change(Some(fresh));
-            vec![edit_joint(&joint, change)]
+            }
+            edits
         };
         self.edit_draft(cx, None, edits);
         let joint = Self::draft_joint(&cx.read()).cloned().unwrap_or(joint);
@@ -287,38 +254,14 @@ impl AssemblyWorkspace {
 
     /// Puts the edge snap of `field` on the other face along its edge.
     pub(crate) fn use_other_face(&mut self, cx: &mut Cx<'_>, field: SnapField) {
-        let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
+        let read = cx.read();
+        let edits = Self::shown_model(&read).map_or_else(Vec::new, |model| {
+            Self::tool(&read).on_other_face(field, &model)
+        });
+        if edits.is_empty() {
             return;
-        };
-        let Some(stored) = field.snap(&joint).cloned() else {
-            return;
-        };
-        let Some(model) = Self::shown_model(&cx.read()) else {
-            return;
-        };
-        let snap = stored.settled(&model);
-        let (Some(edge), current) = (snap_edge(&snap), snap.on.as_ref().map(|on| &on.name)) else {
-            return;
-        };
-        let Some(other) = faces_along(&model, snap.instance, edge)
-            .into_iter()
-            .find(|face| Some(&face.name) != current)
-        else {
-            return;
-        };
-        let turned = Snap {
-            on: Some(other),
-            turned: None,
-            ..snap
         }
-        .picked_in(&model);
-        // Only the face is new, an edge that was repaired still has to be checked.
-        let snap = Snap {
-            on: turned.on,
-            turned: None,
-            ..stored
-        };
-        self.edit_draft(cx, None, vec![edit_joint(&joint, field.change(Some(snap)))]);
+        self.edit_draft(cx, None, edits);
         if let Some(active) = self.field {
             self.activate_field(&cx.read(), active);
         }
@@ -350,8 +293,7 @@ impl AssemblyWorkspace {
             return;
         };
         let item = DraftItem::Joint(joint.clone());
-        let mut limits = joint.limits;
-        let Some(bound) = number.limit(&mut limits) else {
+        let Some((limited, end)) = number.limit() else {
             return;
         };
         // Unchecking the last one folds no row away.
@@ -359,8 +301,10 @@ impl AssemblyWorkspace {
         self.numbers.retain(|n, _| {
             *n != number.limited() && (!LIMITS.contains(n) || n.limited() != number.limited())
         });
-        if bound.take().is_none() {
-            *bound = self
+        let set = number.get(&item);
+        let mut to = None;
+        if set.is_none() {
+            to = self
                 .closing_value(&cx.read(), number.limited())
                 .or_else(|| number.limited().get(&item));
             self.number_target = Some(number);
@@ -370,11 +314,7 @@ impl AssemblyWorkspace {
         } else if self.number_target == Some(number) {
             self.number_target = None;
         }
-        self.edit_draft(
-            cx,
-            None,
-            vec![edit_joint(&joint, JointChange::SetLimits(limits))],
-        );
+        self.edit_draft(cx, None, with_limit(&joint, limited, end, to));
     }
 
     /// The instance the build moved for the drafted or listed joint `id`.

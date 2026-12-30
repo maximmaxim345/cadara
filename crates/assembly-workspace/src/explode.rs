@@ -8,14 +8,13 @@ use crate::boundary::{DraftMessage, Message, RowMessage};
 use crate::dialogs::{axis_color, Batch, Number};
 use crate::panels::RowTarget;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::build::BuiltAssembly;
-use assembly_module::explosion::{
-    Along, ExplodeStep, Exploded, Explosion, ExplosionChange, Extent, StepProblem,
-};
+use assembly_module::explosion::{Along, ExplodeStep, Exploded, Explosion, Extent, StepProblem};
 use assembly_module::session::{DraftItem, SessionChange};
-use assembly_module::tool::explode::{new_step, parallel, part_direction, StepArrow, StepMove, UP};
-use assembly_module::tool::{ItemTool, Writes};
+use assembly_module::tool::explode::{
+    new_step, parallel, part_direction, with_steps, StepArrow, StepMove, UP,
+};
+use assembly_module::tool::{ItemId, ItemTool, Writes};
 use modeling_module::number::Unit;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::pattern::WorldAxis;
@@ -504,7 +503,8 @@ impl AssemblyWorkspace {
 
     /// Esc or a lost finger while an arrow is pulled: puts the steps back as the pull found them.
     pub(crate) fn cancel_pull(&mut self, cx: &mut Cx<'_>) -> bool {
-        let Some(id) = Self::draft_explosion(&cx.read()).map(|e| e.id) else {
+        let read = cx.read();
+        let Some(explosion) = Self::draft_explosion(&read) else {
             return false;
         };
         let cancelled = cx
@@ -513,8 +513,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(ModelingViewportState::cancel_value_drag)
             .unwrap_or(false);
         if let Some(pull) = self.explode.pull.take() {
-            let change = ExplosionChange::SetSteps(pull.steps);
-            let edits = vec![AssemblyTransaction::EditExplosion { id, change }];
+            let edits = with_steps(explosion, pull.steps);
             self.edit_draft(cx, Some(Batch::Drag), edits);
             self.batch.end();
             let writes = Self::tool(&cx.read()).show_step(pull.open);
@@ -673,34 +672,18 @@ impl AssemblyWorkspace {
     /// Actions of the row of an exploded view.
     pub(crate) fn update_explosion_row(&mut self, cx: &mut Cx<'_>, id: Uuid, message: &RowMessage) {
         let read = cx.read();
-        let Some(explosion) = Self::assembly(&read).explosion(id) else {
-            return;
-        };
-        if Self::draft(&read).is_some() {
+        if Self::assembly(&read).explosion(id).is_none() || Self::draft(&read).is_some() {
             return;
         }
         match message {
             RowMessage::ToggleExplosion(_) => self.toggle_explosion(cx, id),
             RowMessage::EditExplosion(_) => self.open_explode(cx, Some(id)),
             RowMessage::DuplicateExplosion(_) => {
-                let name =
-                    assembly_module::tool::explode::next_explosion_name(Self::assembly(&cx.read()));
-                let copy = explosion.duplicate(name);
-                Self::commit_tx(cx, AssemblyTransaction::AddExplosion(copy));
+                let copied = Self::tool(&read).duplicate_explosion(id);
+                Self::commit_writes(cx, copied);
                 cx.shared.look_ups.open(LookUp::Views);
             }
-            RowMessage::DeleteExplosion(_) => {
-                let shown = Self::session(&read)
-                    .exploded
-                    .is_some_and(|e| e.explosion == id);
-                Self::remember_names(cx);
-                Self::commit(cx, |data, cb| {
-                    data.apply_persistent(AssemblyTransaction::RemoveExplosion(id), cb);
-                    if shown {
-                        data.apply_session(SessionChange::Explode(None), cb);
-                    }
-                });
-            }
+            RowMessage::DeleteExplosion(_) => self.delete_item(cx, ItemId::Explosion(id)),
             _ => {}
         }
     }
@@ -1016,19 +999,6 @@ impl AssemblyWorkspace {
             icara::menu_item("Delete", when(RowMessage::DeleteExplosion(id))),
         ]
     }
-}
-
-/// The edit setting the distance of the step `id` of `explosion`.
-pub fn set_distance(explosion: &Explosion, id: Uuid, distance: f64) -> Vec<AssemblyTransaction> {
-    let mut steps = explosion.steps.clone();
-    for step in steps.iter_mut().filter(|step| step.id == id) {
-        // Adding 0 turns -0 into 0, which would show a sign.
-        step.distance = distance + 0.0;
-    }
-    vec![AssemblyTransaction::EditExplosion {
-        id: explosion.id,
-        change: ExplosionChange::SetSteps(steps),
-    }]
 }
 
 /// What a draft Undo opens again shows: its own exploded view, else the parts together.

@@ -1,7 +1,7 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
 use crate::animation::AnimationMessage;
-use crate::dialogs::{edit_placement, Batch, Number};
+use crate::dialogs::{Batch, Number};
 use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
@@ -10,17 +10,19 @@ use crate::positions::PositionMessage;
 use crate::slide::SlideMessage;
 use crate::tool_help;
 use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
-use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::shared_data::{OthersDraft, SharedChange};
+use assembly_module::tool::numbers::{moved_instance, turned_about};
+use assembly_module::tool::parameters::ParameterTool;
 use assembly_module::tool::pattern::{PatternField, PatternType};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{LengthUnit, Parameter, Units};
 use modeling_module::occurrence::isometry;
 use modeling_module::operation::pattern::WorldAxis;
-use modeling_module::placement::{MovedNumbers, Placement};
+use modeling_module::placement::Placement;
 use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::manipulator::{Manipulator, Moved};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -617,13 +619,7 @@ impl AssemblyWorkspace {
     /// Switches the units of the assembly, and of the texts being typed.
     fn set_units(&mut self, cx: &mut Cx<'_>, units: Units) {
         let changes = Self::assembly(&cx.read()).change_units(units);
-        if !changes.is_empty() {
-            Self::commit(cx, |data, cb| {
-                for change in changes {
-                    data.apply_persistent(change, cb);
-                }
-            });
-        }
+        Self::commit_writes(cx, changes.into_iter().collect());
         self.follow_units(&cx.read());
     }
 
@@ -740,16 +736,8 @@ impl AssemblyWorkspace {
                 self.position_open = new.filter(|_| self.position_open != new);
             }
             DraftMessage::ToggleGrounded => {
-                if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
-                    self.edit_draft(
-                        cx,
-                        None,
-                        vec![AssemblyTransaction::EditInstance {
-                            id: instance.id,
-                            change: InstanceChange::SetGrounded(!instance.grounded),
-                        }],
-                    );
-                }
+                let edits = Self::tool(&cx.read()).ground_toggled();
+                self.edit_draft(cx, None, edits);
             }
             DraftMessage::SetKind(kind) => self.set_joint_kind(cx, kind),
             DraftMessage::SetAxis(axis) => self.set_joint_axis(cx, axis),
@@ -1009,7 +997,7 @@ impl AssemblyWorkspace {
         }
         self.numbers.clear();
         let placement = self.about_middle(&cx.read(), &moved);
-        self.edit_draft(cx, Some(Batch::Drag), edit_placement(&instance, placement));
+        self.edit_draft(cx, Some(Batch::Drag), moved_instance(&instance, placement));
     }
 
     /// Opens the Move draft of the dragged part once its placement leaves the stored one, the drag's placement as its opening state.
@@ -1027,7 +1015,7 @@ impl AssemblyWorkspace {
         }
         self.handle_draft = Some(instance.id);
         self.batch.join(Batch::Drag);
-        self.edit_draft(cx, Some(Batch::Drag), edit_placement(&instance, placement));
+        self.edit_draft(cx, Some(Batch::Drag), moved_instance(&instance, placement));
     }
 
     /// Drops a live manipulator drag: the draft it opened closes with the part selected again, else the part returns to where the drag found it.
@@ -1043,32 +1031,9 @@ impl AssemblyWorkspace {
         if let Some(id) = self.handle_draft.take() {
             self.cancel_draft(cx);
             Self::select_instance(&cx.read(), Some(id));
-        } else if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
-            // The expressions the drag stored values in place of come back from before the drag.
-            let before = Self::draft(&cx.read())
-                .and_then(|d| d.draft.history.last())
-                .and_then(|c| match &c.snapshot {
-                    DraftItem::Instance(before) if before.id == instance.id => {
-                        Some(before.expressions.clone())
-                    }
-                    _ => None,
-                })
-                .unwrap_or_default();
-            if instance.placement != start || before != instance.expressions {
-                let back = MovedNumbers::between(&instance.placement, &start);
-                let restored = before
-                    .iter()
-                    .map(|(number, expression)| {
-                        InstanceChange::SetExpression(*number, Some(expression.clone()))
-                    })
-                    .chain((!back.is_empty()).then_some(InstanceChange::MoveNumbers(back)))
-                    .map(|change| AssemblyTransaction::EditInstance {
-                        id: instance.id,
-                        change,
-                    })
-                    .collect();
-                self.edit_draft(cx, Some(Batch::Drag), restored);
-            }
+        } else {
+            let restored = Self::tool(&cx.read()).drag_taken_back(start);
+            self.edit_draft(cx, Some(Batch::Drag), restored);
         }
         true
     }
@@ -2120,10 +2085,10 @@ impl Workspace for AssemblyWorkspace {
             | DraftItem::Explosion(_) => None,
         };
         let (was, now) = (&kept.parameters, data.persistent.parameters());
+        let tool = ParameterTool::new(view, data.persistent, None);
         // Before the draft is put on the item as it is now, which reads the new names already.
         for (from, to) in workspace_kit::parameters::replaced(was, now, was) {
-            let overrides =
-                source.is_some_and(|part| Self::overrides_read(view, data.persistent, part, &from));
+            let overrides = source.is_some_and(|part| tool.overrides_read(part, &from));
             kept.draft.replace_parameter(&from, &to, overrides);
         }
         kept.reopen(&data, held, cb);
@@ -2244,13 +2209,4 @@ fn plane_label(plane: &modeling_module::section_view::SectionPlane) -> String {
         SectionPlane::World(plane) => format!("{plane:?} plane"),
         SectionPlane::Datum(_) | SectionPlane::Face(_) => "Face".into(),
     }
-}
-
-/// `to` shifted so that its turn from `from` keeps `middle`, in the part's own coordinates, in place.
-pub fn turned_about(middle: Vector3<f64>, from: &Placement, mut to: Placement) -> Placement {
-    let shift = isometry(from).rotation * middle - isometry(&to).rotation * middle;
-    for (at, by) in to.translation.iter_mut().zip(shift.iter()) {
-        *at += by;
-    }
-    to
 }
