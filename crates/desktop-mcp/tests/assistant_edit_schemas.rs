@@ -71,6 +71,60 @@ fn check_operation(operation: &Value, valid: bool) {
     }
 }
 
+#[test]
+fn operation_and_action_names_do_not_depend_on_enum_order() {
+    let command = json!({"op":"sketch_edit", "document":Uuid::new_v4(),
+        "edit":{"action":"create", "plane":"xy", "name":"Bracket"}});
+    check_operation(&command, true);
+    for wrong in [json!(0), json!({"create":null}), json!(["create"])] {
+        let mut numeric = command.clone();
+        numeric["edit"]["action"] = wrong;
+        check_operation(&numeric, false);
+    }
+    let mut numeric = command.clone();
+    numeric["op"] = json!(3);
+    check_operation(&numeric, false);
+
+    let mut relation = command;
+    relation["edit"] = json!({"action":"constrain","sketch":Uuid::new_v4(),
+        "relation":{"kind":"horizontal", "line":Uuid::new_v4()}});
+    check_operation(&relation, true);
+    relation["edit"]["relation"]["kind"] = json!(0);
+    check_operation(&relation, false);
+}
+
+#[test]
+fn the_public_deserializer_and_the_trait_both_enforce_string_tags() {
+    use design_commands::sketch_edit::Edit;
+    use serde::Deserialize;
+
+    let create = json!({"action":"create","name":"Panel","plane":"xy"});
+    assert_eq!(
+        Edit::deserialize(create.clone()).unwrap(),
+        serde_json::from_value::<Edit>(create).unwrap(),
+    );
+    let invalid = json!({"action":0,"name":"Panel","plane":"xy"});
+    assert!(serde_json::from_value::<Edit>(invalid.clone()).is_err());
+    assert!(Edit::deserialize(invalid).is_err());
+}
+
+#[test]
+fn the_command_tag_may_come_last_but_cannot_be_repeated() {
+    let edit = r#"{"name":"Bracket","plane":"xy","action":"create"}"#;
+    let input = format!(
+        r#"{{"document":"{}","edit":{edit},"op":"sketch_edit"}}"#,
+        Uuid::new_v4()
+    );
+    assert!(serde_json::from_str::<Operation>(&input).unwrap().valid());
+    for name in ["op", "action", "name"] {
+        let repeated = input.replace(
+            &format!(r#""{name}":"#),
+            &format!(r#""{name}":"other","{name}":"#),
+        );
+        assert!(serde_json::from_str::<Operation>(&repeated).is_err());
+    }
+}
+
 struct Sample<'a> {
     fields: &'a Value,
     operation: Value,

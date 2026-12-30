@@ -101,9 +101,7 @@ pub enum Unit {
     Turns,
 }
 
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+crate::named::commands! { "action",
 pub enum Edit {
     Extrude {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -305,6 +303,7 @@ pub enum Edit {
     RemoveParameter {
         parameter: Target,
     },
+}
 }
 
 impl Edit {

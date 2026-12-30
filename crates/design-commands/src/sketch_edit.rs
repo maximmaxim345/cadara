@@ -136,9 +136,7 @@ impl Coordinate {
     }
 }
 
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+crate::named::commands! { "action",
 pub enum Edit {
     Create {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -274,10 +272,9 @@ pub enum Edit {
         endpoint: Target,
     },
 }
+}
 
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+crate::named::commands! { "kind",
 pub enum Relation {
     Horizontal {
         line: Target,
@@ -377,6 +374,7 @@ pub enum Relation {
         angle_deg: f64,
         reversed: bool,
     },
+}
 }
 
 impl Relation {

@@ -12,6 +12,7 @@
 pub mod assembly_edit;
 mod batch;
 pub mod drawing_edit;
+mod named;
 pub mod part_edit;
 pub mod sketch_edit;
 

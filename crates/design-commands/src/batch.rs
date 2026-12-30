@@ -31,6 +31,7 @@ pub struct Selection {
     pub path: Vec<Uuid>,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum StepTarget {
@@ -42,8 +43,7 @@ pub enum StepTarget {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+crate::named::commands! { "op",
 pub enum Operation {
     DrawingEdit {
         document: Uuid,
@@ -76,6 +76,7 @@ pub enum Operation {
         #[serde(rename = "as", default, deserialize_with = "alias")]
         output: Option<String>,
     },
+}
 }
 
 fn alias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {

@@ -173,9 +173,7 @@ fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     T::deserialize(d).map(Some)
 }
 
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+crate::named::commands! { "action",
 pub enum Edit {
     SetSheet {
         sheet: Target,
@@ -355,6 +353,7 @@ pub enum Edit {
         sheet: Target,
         view: Target,
     },
+}
 }
 
 fn paper_point(at: [f64; 2]) -> bool {
