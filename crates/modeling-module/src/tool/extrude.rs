@@ -4,7 +4,7 @@
 use super::inputs::words;
 use super::kind::{FirstPick, Kind, NewStep, NoSwitch, Takes};
 use super::sizes::{default_depth, default_face_depth, Rounding};
-use super::{newest_sketch, StepDialog, StepTool};
+use super::{expressions, newest_sketch, StepDialog, StepTool, Writes};
 use crate::built_model::BuiltModel;
 use crate::built_model::{NextSide, Turned};
 use crate::expression::{Expression, Parameter};
@@ -413,6 +413,22 @@ impl StepTool<'_> {
             .flatten()
             .map(|(_, expression)| expression.negated());
         Some((after, negated))
+    }
+    /// Runs the drafted Distance extrude the other way as part of the newest undo step.
+    #[must_use]
+    pub fn turned(&self) -> Writes {
+        let Some((extrude, negated)) = self.flipped(None) else {
+            return Writes::new();
+        };
+        let mut edits = self.edits(&ModelingOperation::Extrude(extrude));
+        edits.extend(self.draft().zip(negated).map(|(draft, expression)| {
+            expressions::set(
+                draft.item.id,
+                Input::Number(Number::Depth),
+                Some(expression),
+            )
+        }));
+        expressions::edits(self.persistent, true, edits)
     }
 }
 

@@ -11,6 +11,10 @@
 //! switches in a module of its own, like [`extrude`], as a [`Kind`](kind::Kind), and [`inputs`]
 //! brings them together.
 //!
+//! What changes a part outside its step dialogs has a tool per concept: [`steps`] and [`folders`]
+//! of the Design tree, [`bodies`], [`parameters`] and [`units`], and for the inputs of a step
+//! [`expressions`] and [`sketch`].
+//!
 //! ```
 //! use modeling_module::tool::{self, StepDialog, StepTool};
 //! use modeling_module::operation::{extrude::Extrude, ModelingOperation};
@@ -34,6 +38,7 @@
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod bodies;
 pub mod chamfer;
 pub mod coil;
 pub mod combine;
@@ -42,10 +47,12 @@ pub mod convert_to_sheet;
 pub mod datum;
 pub mod delete_face;
 pub mod draft;
+pub mod expressions;
 pub mod extrude;
 pub mod faces;
 pub mod fillet;
 pub mod flange;
+pub mod folders;
 pub mod gear;
 pub mod hole;
 pub mod inputs;
@@ -56,6 +63,7 @@ pub mod loft;
 pub mod move_body;
 pub mod move_face;
 pub mod offset_face;
+pub mod parameters;
 pub mod pattern;
 pub mod reference_image;
 pub mod revolve;
@@ -63,10 +71,13 @@ pub mod rib;
 pub mod scale;
 pub mod shell;
 pub mod sizes;
+pub mod sketch;
 pub mod split;
+pub mod steps;
 pub mod sweep;
 pub mod thicken;
 pub mod thread;
+pub mod units;
 
 use crate::body::{BodyId, PieceMark};
 use crate::built_model::{BuiltModel, NextSide};
@@ -93,6 +104,14 @@ use uuid::Uuid;
 
 /// What a step tool writes: steps to the part's log, drafts and the rest to the session.
 pub type Writes = module::tool::Writes<ModelingTransaction, SessionChange>;
+
+texts::area!(words, "tree");
+
+/// The name typed as `text`, `None` for one of spaces alone, which a rename leaves as it was.
+#[must_use]
+pub fn typed_name(text: &str) -> Option<&str> {
+    Some(text.trim()).filter(|name| !name.is_empty())
+}
 
 /// Records `writes` on `cb`, in order, as changes of `data`.
 pub fn record(
@@ -925,14 +944,9 @@ impl<'a> StepTool<'a> {
         if batches.starts(batch) {
             writes.session(SessionChange::CheckpointDraft);
         }
-        writes.session(SessionChange::EditDraft(
-            ModelingTransaction::SetExpression {
-                step_id,
-                input,
-                expression,
-                settled: None,
-            },
-        ));
+        writes.session(SessionChange::EditDraft(expressions::set(
+            step_id, input, expression,
+        )));
         writes
     }
 
