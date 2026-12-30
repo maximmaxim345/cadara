@@ -150,7 +150,10 @@ pub fn describe(arguments: Value, catalog: &[Tool]) -> CallToolResult {
             "next":next
         }));
     };
-    if let Some(result) = lookup(query, catalog) {
+    if let Some(mut result) = lookup(query, catalog) {
+        if let Some(schema) = result.get_mut("operation_schema") {
+            design_commands::schema::share_targets(schema);
+        }
         return CallToolResult::structured(result);
     }
     let (error, next) = if relation {

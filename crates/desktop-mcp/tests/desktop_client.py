@@ -1430,6 +1430,29 @@ async def export_workflow(call, command, label, tmp, assembly, drawing):
     print("export_workflow passed. Checked STEP, STL, 3MF, OBJ, PDF and one approval per file.")
 
 
+def inline_targets(schema):
+    """Compare single actions with the complete guide, including every referenced field."""
+    definitions = schema.get("$defs", {})
+    assert set(definitions) <= {"target"}
+    refs = 0
+
+    def inline(node):
+        nonlocal refs
+        if isinstance(node, list):
+            return [inline(value) for value in node]
+        if isinstance(node, dict):
+            if "$ref" in node:
+                assert node == {"$ref": "#/$defs/target"}
+                refs += 1
+                return definitions["target"]
+            return {key: inline(value) for key, value in node.items() if key != "$defs"}
+        return node
+
+    result = inline(schema)
+    assert (not definitions and refs == 0) or refs > 1
+    return result
+
+
 def check_angle_schemas(editors, tools):
     """Check both sides of each conditional bound in the advertised schemas."""
     document, item = str(uuid.uuid4()), str(uuid.uuid4())
@@ -1531,10 +1554,13 @@ async def exercise(tmp, app, extra_workflow=None):
                 schema = guide["operation_schema"]
                 Draft202012Validator.check_schema(schema)
                 editors[f"{group}_edit"] = Draft202012Validator(schema)
-                for variant in schema["properties"]["edit"]["oneOf"]:
+                expanded = inline_targets(schema)
+                for variant in expanded["properties"]["edit"]["oneOf"]:
                     action = variant["properties"]["action"]["const"]
                     single = await call("capabilities", guide=group, action=action)
-                    assert single["operation_schema"]["properties"]["edit"]["oneOf"] == [variant]
+                    expected = {**expanded, "properties": {**expanded["properties"], "edit": {
+                        **expanded["properties"]["edit"], "oneOf": [variant]}}}
+                    assert inline_targets(single["operation_schema"]) == expected
             offset = 0
             while offset is not None:
                 page = await call("capabilities", group=group, offset=offset)

@@ -3126,8 +3126,13 @@ For a constraint, the caller can ask for just one relation. That filters
 the generated schema and keeps its enclosing operation intact.
 The `schema` feature of `design-commands` derives the shapes from the Rust
 types and adds the bounds and conditions in `schema.rs`. The two batch tools
-derive their compact action and field lists from those schemas so discovery
-replies stay under 64 KiB.
+derive their compact action and field lists from those schemas. After
+selecting the requested actions, discovery shares a `$defs.target`
+definition wherever two or more fields accept a UUID or alias. That
+keeps complete discovery replies, including the text copy, under 64 KiB.
+`design-commands/src/named.rs` checks the string tags before Serde
+selects a variant. Adding an action cannot change the meaning of an
+earlier request through an enum index.
 For compact replies `server/compact.rs` removes repeated or unrequested
 fields after the window has checked the result. A retry can get the full
 reply. The window always verifies complete picks and retains full receipts.

@@ -366,7 +366,9 @@ fn check_action_guide(client: &mut Client, window: &mut Listener, guide: &Value)
     relation::check(client, window, guide);
     let query = |action| json!({"guide":"sketch", "action":action});
     let single = discover(client, window, query("rectangle"), false);
-    let mut expected = guide["operation_schema"].clone();
+    // The full guide shares repeated targets. One rectangle uses only one.
+    let mut expected = design_commands::schema::sketch();
+    assert!(single["operation_schema"].get("$defs").is_none());
     let actions = expected["properties"]["edit"]["oneOf"]
         .as_array_mut()
         .unwrap();

@@ -21,6 +21,10 @@ fn check_copy(client: &mut Client, window: &mut Listener, args: &Value, expected
 
 pub(super) fn check(client: &mut Client, window: &mut Listener, guide: &Value) {
     let mut schema = design_commands::schema::sketch();
+    let inline_bytes = schema.to_string().len();
+    design_commands::schema::share_targets(&mut schema);
+    assert!(schema.to_string().len() < inline_bytes);
+    assert!(schema["$defs"]["target"]["anyOf"].is_array());
     let catalog: Value = serde_json::from_str(include_str!("../../catalog/sketch.json")).unwrap();
     assert_eq!(
         guide,

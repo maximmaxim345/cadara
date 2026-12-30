@@ -38,6 +38,41 @@ fn operation<T: JsonSchema>(op: &str) -> Value {
         "as":{"type":"string","pattern":"^[a-zA-Z0-9_]{1,64}$"},"edit":inline::<T>()}})
 }
 
+/// Share a definition for repeated UUID-or-alias fields in a complete operation schema.
+///
+/// Call this after selecting the desired actions or relations. A schema
+/// with only one target stays inline, which is shorter for a single edit.
+pub fn share_targets(schema: &mut Value) {
+    let Some(edit) = schema.pointer_mut("/properties/edit") else {
+        return;
+    };
+    let target = inline::<sketch_edit::Target>();
+    let mut fields = Vec::new();
+    find_targets(edit, &target, &mut fields);
+    if fields.len() > 1 {
+        for field in fields {
+            *field = json!({"$ref":"#/$defs/target"});
+        }
+        schema["$defs"]["target"] = target;
+    }
+}
+
+fn find_targets<'a>(node: &'a mut Value, target: &Value, fields: &mut Vec<&'a mut Value>) {
+    if node == target {
+        fields.push(node);
+        return;
+    }
+    match node {
+        Value::Array(values) => values
+            .iter_mut()
+            .for_each(|v| find_targets(v, target, fields)),
+        Value::Object(map) => map
+            .values_mut()
+            .for_each(|v| find_targets(v, target, fields)),
+        _ => {}
+    }
+}
+
 #[must_use]
 pub fn sketch() -> Value {
     operation::<sketch_edit::Edit>("sketch_edit")

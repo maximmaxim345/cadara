@@ -239,6 +239,12 @@ connection's actual access. These requests take no project or grant.
 | `{"guide":"sketch","action":"constrain","relation":"tangent"}` | Only the tangent relation and its enclosing edit. In an edit, send a relation object with `"kind":"tangent"` and its two operands |
 | `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
 
+Treat `operation_schema` as one JSON Schema. The guide defines repeated
+targets once under `$defs.target`. Wherever you see `{"$ref":"#/$defs/target"}`,
+supply a UUID or a reference to an earlier output such as `{"ref":"rim"}`.
+Keep `$defs` when validating a single edit. Send names for `op`, `action`
+and `kind`. Numbers and positional arrays cannot select an action.
+
 Use the groups `project`, `inspection`, `sketch`, `part`, `assembly`, `drawing`
 and `files`. Each has a guide. An action ID like `part.edit_extrude` names a
 task. Get document IDs from `documents`. Use the `inspection` path to
