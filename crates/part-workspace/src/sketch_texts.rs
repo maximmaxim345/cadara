@@ -456,21 +456,8 @@ impl PartWorkspace {
         step: Uuid,
         edit: &TextDraft,
     ) -> Option<ModelingTransaction> {
-        let draft = Self::draft(cx).filter(|d| d.item.id == step)?;
-        let input = Input::TextHeight(edit.id);
         let expression = Self::typed_expression(cx, edit.height_text.as_ref()?);
-        let held = draft
-            .item
-            .expressions
-            .iter()
-            .find(|(i, _)| *i == input)
-            .map(|(_, e)| e);
-        (held != expression.as_ref()).then_some(ModelingTransaction::SetExpression {
-            step_id: step,
-            input,
-            expression,
-            settled: None,
-        })
+        Self::tool(cx).expression_edit(step, Input::TextHeight(edit.id), expression)
     }
 
     pub(crate) fn cancel_text(&mut self, cx: &mut Cx<'_>) {

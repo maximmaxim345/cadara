@@ -1198,24 +1198,8 @@ impl PartWorkspace {
     /// Runs the drafted Distance extrude the other way as part of the newest undo step, keeping
     /// what is typed into its fields.
     fn turn_extrude(cx: &mut Cx<'_>) {
-        let Some((extrude, negated)) = Self::tool(&cx.read()).flipped(None) else {
-            return;
-        };
-        let edits = Self::tool(&cx.read()).edits(&ModelingOperation::Extrude(extrude));
-        let Some(step_id) = Self::draft(&cx.read()).map(|d| d.item.id) else {
-            return;
-        };
-        let expression = negated.map(|expression| ModelingTransaction::SetExpression {
-            step_id,
-            input: Input::Number(Number::Depth),
-            expression: Some(expression),
-            settled: None,
-        });
-        Self::commit(cx, |data, cb| {
-            for edit in edits.into_iter().chain(expression) {
-                data.apply_session(SessionChange::EditDraft(edit), cb);
-            }
-        });
+        let writes = Self::tool(&cx.read()).turned();
+        Self::commit_writes(cx, writes);
     }
 
     /// Changes Add to Subtract, or back, for a new Extrude whose mode the user has not picked, once

@@ -22,15 +22,6 @@ use workspace_kit::history::Cancelled;
 
 pub use modeling_module::tool::Batch as DraftBatch;
 
-pub fn record_edit(
-    data: &project::DataView<modeling_module::ModelingModule>,
-    cb: &mut project::ChangeBuilder,
-    to_draft: bool,
-    tx: ModelingTransaction,
-) {
-    record_edits(data, cb, to_draft, vec![tx]);
-}
-
 /// Records `txs` in order into the draft, or into the part with what their sketch solves settle on.
 pub fn record_edits(
     data: &project::DataView<modeling_module::ModelingModule>,
@@ -38,24 +29,8 @@ pub fn record_edits(
     to_draft: bool,
     txs: Vec<ModelingTransaction>,
 ) {
-    if to_draft {
-        for tx in txs {
-            data.apply_session(SessionChange::EditDraft(tx), cb);
-        }
-    } else {
-        record_persistent(data, cb, txs);
-    }
-}
-
-/// Records `txs` in order into the part, each storing what its sketch solve settles on.
-pub fn record_persistent(
-    data: &project::DataView<modeling_module::ModelingModule>,
-    cb: &mut project::ChangeBuilder,
-    txs: Vec<ModelingTransaction>,
-) {
-    for tx in data.persistent.settled(txs) {
-        data.apply_persistent(tx, cb);
-    }
+    let writes = modeling_module::tool::expressions::edits(data.persistent, to_draft, txs);
+    modeling_module::tool::record(writes, data, cb);
 }
 
 impl PartWorkspace {

@@ -12,8 +12,9 @@ use crate::parts_panel::PanelMessage;
 use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::parameters::Parameters;
-use modeling_module::persistent_data::{Fitted, ModelingTransaction, ParameterReads};
+use modeling_module::persistent_data::{Fitted, ParameterReads};
 use modeling_module::session_data::{ReadParameters, SessionChange};
+use modeling_module::tool::parameters::ParameterTool;
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
 use std::sync::Arc;
@@ -127,7 +128,7 @@ impl PartWorkspace {
             ParamMessage::AskDelete(name) => {
                 self.menu = None;
                 if Self::parameter_uses(&cx.read(), &name).is_empty() {
-                    self.delete_parameter(cx, name);
+                    self.delete_parameter(cx, &name);
                 } else {
                     self.params.confirm_delete = Some(name);
                     cx.request(workspace::Request::ShowView);
@@ -135,7 +136,7 @@ impl PartWorkspace {
             }
             ParamMessage::ConfirmDelete => {
                 if let Some(name) = self.params.confirm_delete.take() {
-                    self.delete_parameter(cx, name);
+                    self.delete_parameter(cx, &name);
                 }
             }
             ParamMessage::CancelDelete => self.params.confirm_delete = None,
@@ -185,27 +186,16 @@ impl PartWorkspace {
     }
 
     /// Removes parameter `name`, putting its value where it was used.
-    fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: String) {
-        let value = expression::parameter_literal(&name, &Self::scope_parameters(&cx.read()));
-        if let Some(value) = &value {
-            if !Self::may_replace(&cx.read(), &name, value) {
-                cx.request(workspace::Request::Notice(
-                    workspace_kit::parameters::kept_notice(&name),
-                ));
+    fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: &str) {
+        let read = cx.read();
+        let outer = Self::outer_parameters(&read);
+        match Self::parameter_tool(&read, &outer).delete(name) {
+            Ok(writes) => Self::commit_writes(cx, writes),
+            Err(stays) => {
+                cx.request(workspace::Request::Notice(stays.to_string()));
                 return;
             }
         }
-        Self::commit(cx, |data, cb| {
-            crate::draft::record_persistent(
-                data,
-                cb,
-                vec![ModelingTransaction::DeleteParameter {
-                    name,
-                    value,
-                    settled: None,
-                }],
-            );
-        });
         self.follow_parameters(cx);
         self.clear_parameter_selection();
     }
@@ -307,25 +297,28 @@ impl PartWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
-        workspace_kit::parameters::rename_too_long(edit, |from, to| Self::may_replace(cx, from, to))
-            .or_else(|| {
-                workspace_kit::parameters::edit_error(
-                    Self::persistent(cx).parameters(),
-                    &Self::outer_parameters(cx),
-                    edit,
-                    &Self::persistent(cx).parameter_reads(
-                        &Self::outer_parameters(cx),
-                        Self::draft(cx).map(|d| &d.item),
-                    ),
-                    Self::units(cx),
-                )
-            })
+        let outer = Self::outer_parameters(cx);
+        workspace_kit::parameters::rename_too_long(edit, |from, to| {
+            Self::parameter_tool(cx, &outer).may_replace(from, to)
+        })
+        .or_else(|| {
+            workspace_kit::parameters::edit_error(
+                Self::persistent(cx).parameters(),
+                &outer,
+                edit,
+                &Self::persistent(cx).parameter_reads(&outer, Self::draft(cx).map(|d| &d.item)),
+                Self::units(cx),
+            )
+        })
     }
 
-    /// Whether the part and the open dialog may take `to` in place of parameter `from`.
-    fn may_replace(cx: &ViewCx<'_>, from: &str, to: &str) -> bool {
-        Self::persistent(cx).may_replace_parameter(from, to)
-            && Self::draft(cx).is_none_or(|draft| draft.item.may_replace_parameter(from, to))
+    /// The part's parameters, read beside `outer`, those of the assembly around it.
+    fn parameter_tool<'v>(cx: &ViewCx<'v>, outer: &'v [Parameter]) -> ParameterTool<'v> {
+        ParameterTool::new(
+            Self::persistent(cx),
+            outer,
+            Self::draft(cx).map(|d| &d.item),
+        )
     }
 
     /// Gives the row being typed what changed of its parameter outside it, a parameter deleted
@@ -351,11 +344,7 @@ impl PartWorkspace {
 
     /// The expression to store for `parameter` typed into its row.
     fn fitted(cx: &ViewCx<'_>, parameter: &Parameter) -> Fitted {
-        Self::persistent(cx).fitting(
-            parameter,
-            &Self::outer_parameters(cx),
-            Self::draft(cx).map(|d| &d.item),
-        )
+        Self::parameter_tool(cx, &Self::outer_parameters(cx)).fitted(parameter)
     }
 
     /// What becomes of the typed row, where that is not what the document's units say.
@@ -380,29 +369,22 @@ impl PartWorkspace {
             self.params.edit = Some(edit);
             return;
         }
-        self.params.edit = None;
-        let part = Self::persistent(&cx.read());
-        let saved =
-            workspace_kit::parameters::saved(part.parameters(), edit, Self::units(&cx.read()));
+        let read = cx.read();
+        let part = Self::persistent(&read);
+        let saved = workspace_kit::parameters::saved(part.parameters(), edit, Self::units(&read));
         let name = saved.name;
-        let renamed = saved.renamed;
         let set = saved.set.map(|parameter| Parameter {
-            expression: Self::fitted(&cx.read(), &parameter).expression,
+            expression: Self::fitted(&read, &parameter).expression,
             ..parameter
         });
-        let mut transactions: Vec<ModelingTransaction> = set
-            .into_iter()
-            .map(ModelingTransaction::SetParameter)
-            .collect();
-        if let Some(from) = renamed {
-            transactions.push(ModelingTransaction::RenameParameter {
-                from,
-                to: name.clone(),
-            });
-        }
-        Self::commit(cx, |data, cb| {
-            crate::draft::record_persistent(data, cb, transactions);
-        });
+        let renamed = saved.renamed.map(|from| (from, name.clone()));
+        let outer = Self::outer_parameters(&read);
+        // The row holds nothing it refuses.
+        let Ok(writes) = Self::parameter_tool(&read, &outer).save(set, renamed) else {
+            return;
+        };
+        self.params.edit = None;
+        Self::commit_writes(cx, writes);
         self.drop_vanished_picks(&cx.read());
         self.follow_parameters(cx);
         self.apply_typed_numbers(cx);
@@ -449,14 +431,12 @@ impl PartWorkspace {
         .unwrap_or(0.0);
         let units = Self::units(&cx.read());
         let text = workspace_kit::parameters::value_parameter_text(units, unit, value);
-        Self::commit_tx(
-            cx,
-            ModelingTransaction::SetParameter(Parameter {
-                id: Uuid::new_v4(),
-                name: name.to_string(),
-                expression: Expression::new(text, units),
-            }),
-        );
+        let writes = ParameterTool::create(Parameter {
+            id: Uuid::new_v4(),
+            name: name.to_string(),
+            expression: Expression::new(text, units),
+        });
+        Self::commit_writes(cx, writes);
     }
 
     /// How the part reads its parameters, reading its formulas again only once they changed.

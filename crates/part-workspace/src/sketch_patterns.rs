@@ -516,9 +516,6 @@ impl PartWorkspace {
         step: Uuid,
         edit: &PatternDraft,
     ) -> Vec<modeling_module::persistent_data::ModelingTransaction> {
-        let Some(draft) = Self::draft(cx).filter(|d| d.item.id == step) else {
-            return Vec::new();
-        };
         PatternValue::of(&edit.pattern.kind)
             .iter()
             .filter_map(|value| {
@@ -527,20 +524,7 @@ impl PartWorkspace {
                     value: *value,
                 };
                 let expression = Self::typed_expression(cx, edit.texts.get(value)?);
-                let held = draft
-                    .item
-                    .expressions
-                    .iter()
-                    .find(|(i, _)| *i == input)
-                    .map(|(_, e)| e);
-                (held != expression.as_ref()).then_some(
-                    modeling_module::persistent_data::ModelingTransaction::SetExpression {
-                        step_id: step,
-                        input,
-                        expression,
-                        settled: None,
-                    },
-                )
+                Self::tool(cx).expression_edit(step, input, expression)
             })
             .collect()
     }

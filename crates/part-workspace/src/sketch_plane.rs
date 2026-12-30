@@ -8,9 +8,8 @@ use crate::sketch::SketchMessage;
 
 use modeling_module::operation::pattern::AxisRef;
 use modeling_module::operation::point::PointRef;
-use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchChange, SketchPlane};
-use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -282,24 +281,16 @@ impl PartWorkspace {
 
     /// Places the drafted sketch on `plane` and continues sketching on it.
     pub(crate) fn choose_sketch_plane(&mut self, cx: &mut Cx<'_>, plane: SketchPlane) {
-        let (Some(pick), Some(draft)) = (self.plane_pick, Self::draft(&cx.read())) else {
+        let Some(pick) = self.plane_pick else {
             return;
         };
-        let step_id = draft.item.id;
-        let plane = for_sketch(plane);
+        if Self::draft(&cx.read()).is_none() {
+            return;
+        }
         cx.request(workspace::Request::HideDialogPopover);
-        Self::commit(cx, |data, cb| {
-            if pick == PlanePick::Change {
-                data.apply_session(SessionChange::CheckpointDraft, cb);
-            }
-            data.apply_session(
-                SessionChange::EditDraft(ModelingTransaction::Edit {
-                    step_id,
-                    change: ModelingChange::Sketch(SketchChange::SetBase(plane)),
-                }),
-                cb,
-            );
-        });
+        let moved = pick == PlanePick::Change;
+        let writes = Self::tool(&cx.read()).place_sketch(for_sketch(plane), moved);
+        Self::commit_writes(cx, writes);
         self.sync_offset_input(&cx.read());
         self.resume_sketching(cx);
     }

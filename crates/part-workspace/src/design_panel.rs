@@ -11,12 +11,13 @@ use crate::replace_file::FileMessage;
 use crate::row_selection::RowSelection;
 use crate::step_kind::StepKind;
 use crate::step_kind::{step_icon, step_kind};
-use crate::tree_rows::{RowMove, TreeRow};
+use crate::tree_rows::TreeRow;
 use icara::{menu_item, menu_separator, RailMark, RowState};
 use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{ModelingTransaction, Step};
+use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::tool::{self, bodies, folders, folders::RowMove, steps};
 use modeling_module::topo::name::NameTag;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
@@ -360,28 +361,8 @@ impl PartWorkspace {
             }
             StepMessage::Suppress(ids, suppressed) => {
                 self.menu = None;
-                let read = cx.read();
-                let data = Self::persistent(&read);
-                let differs = |s: &&Step| ids.contains(&s.id) && s.suppressed != *suppressed;
-                let mut changed: Vec<Uuid> =
-                    data.steps().iter().filter(differs).map(|s| s.id).collect();
-                // A folder is written whole, so its undo entry can name it.
-                if !changed.is_empty() && data.folders().iter().any(|f| f.steps == *ids) {
-                    changed.clone_from(ids);
-                }
-                if !changed.is_empty() {
-                    Self::commit(cx, |data, cb| {
-                        for step_id in changed {
-                            data.apply_persistent(
-                                ModelingTransaction::Suppress {
-                                    step_id,
-                                    suppressed: *suppressed,
-                                },
-                                cb,
-                            );
-                        }
-                    });
-                }
+                let writes = steps::suppress(Self::persistent(&cx.read()), ids, *suppressed);
+                Self::commit_writes(cx, writes);
             }
             StepMessage::HideSteps(ids, hide) => {
                 self.menu = None;
@@ -427,24 +408,10 @@ impl PartWorkspace {
                 let before = Self::steps(&cx.read());
                 let rows = std::mem::take(&mut self.rows).ids(&before);
                 if !rows.is_empty() {
-                    let sketch = Self::session(&cx.read()).active_sketch;
-                    Self::commit(cx, |data, cb| {
-                        // Deleting the sketch being edited also leaves sketch mode.
-                        if sketch.is_some_and(|id| rows.contains(&id)) {
-                            data.apply_session(SessionChange::LeaveSketch, cb);
-                        }
-                        for step in before.iter().filter(|s| rows.contains(&s.id)) {
-                            data.apply_persistent(
-                                ModelingTransaction::Delete(
-                                    modeling_module::persistent_data::Delete {
-                                        id: step.id,
-                                        name: step.name.clone(),
-                                    },
-                                ),
-                                cb,
-                            );
-                        }
-                    });
+                    let read = cx.read();
+                    let writes =
+                        steps::delete(Self::persistent(&read), Self::session(&read), &rows);
+                    Self::commit_writes(cx, writes);
                     Self::carry_rollback_over(cx, &before);
                 }
             }
@@ -487,10 +454,10 @@ impl PartWorkspace {
     fn refuses_restructure(&mut self, cx: &mut Cx<'_>, message: &StepMessage) -> bool {
         let steps = Self::steps(&cx.read());
         if let StepMessage::MoveRow(moved) = message {
-            let refusal = Self::move_refusal(Self::persistent(&cx.read()), *moved);
+            let refusal = folders::move_refusal(Self::persistent(&cx.read()), *moved);
             let refused = refusal.is_some();
             if let Some(notice) = refusal {
-                cx.request(workspace::Request::Notice(notice));
+                cx.request(workspace::Request::Notice(notice.to_string()));
             }
             return refused;
         }
@@ -535,54 +502,22 @@ impl PartWorkspace {
         let Some(Renaming { target, text }) = self.renaming.take() else {
             return;
         };
-        let name = text.trim();
-        if name.is_empty() {
+        let Some(name) = tool::typed_name(&text) else {
             return;
-        }
-        match target {
-            RenameTarget::Step(id) => {
-                if Self::steps(&cx.read())
-                    .iter()
-                    .any(|s| s.id == id && s.name != name)
-                {
-                    Self::commit_tx(
-                        cx,
-                        ModelingTransaction::Rename(modeling_module::persistent_data::Rename {
-                            id,
-                            new_name: name.to_string(),
-                        }),
-                    );
-                }
+        };
+        let read = cx.read();
+        let data = Self::persistent(&read);
+        let writes = match target {
+            RenameTarget::Step(id) => steps::rename(data, id, name).ok(),
+            RenameTarget::Folder(id) => folders::rename(data, id, name).ok(),
+            RenameTarget::Part(PartId::Body(id)) => {
+                let model = Self::shown_model(&read);
+                Some(bodies::rename(data, model.as_deref(), &id, name))
             }
-            RenameTarget::Folder(id) => {
-                if Self::persistent(&cx.read())
-                    .folder(id)
-                    .is_some_and(|f| f.name != name)
-                {
-                    let new_name = name.to_string();
-                    Self::commit_tx(cx, ModelingTransaction::RenameFolder { id, new_name });
-                }
-            }
-            RenameTarget::Part(part) if name != Self::part_title(&cx.read(), &part) => match part {
-                PartId::Body(id) => {
-                    let read = cx.read();
-                    let named = Self::shown_model(&read).and_then(|model| {
-                        Self::persistent(&read)
-                            .named_as(&model, &id)
-                            .map(|(named, _)| named.clone())
-                    });
-                    Self::commit_tx(
-                        cx,
-                        ModelingTransaction::RenameBody(
-                            modeling_module::persistent_data::RenameBody {
-                                id: named.unwrap_or(id),
-                                new_name: name.to_string(),
-                            },
-                        ),
-                    );
-                }
-            },
-            RenameTarget::Part(_) => {}
+        };
+        // Without the step or folder there is nothing to name.
+        if let Some(writes) = writes {
+            Self::commit_writes(cx, writes);
         }
     }
 

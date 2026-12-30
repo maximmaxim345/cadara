@@ -3,19 +3,11 @@
 use crate::{Cx, PartWorkspace, ViewCx};
 
 use modeling_module::operation::sketch::Sketch;
-use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
 use modeling_module::ModelingModule;
 use uuid::Uuid;
 
 impl PartWorkspace {
-    /// Commits one persistent transaction and refreshes the project view.
-    pub(crate) fn commit_tx(cx: &mut Cx<'_>, tx: ModelingTransaction) {
-        Self::commit(cx, |data, cb| {
-            data.apply_persistent(tx, cb);
-        });
-    }
-
     /// Commits one batch of recorded changes and refreshes the project view.
     pub(crate) fn commit(
         cx: &mut Cx<'_>,
