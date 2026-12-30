@@ -435,6 +435,10 @@ same grant and document. Compare revisions before comparing images.
 Both tools show only committed geometry on a transparent background.
 They never capture the desktop, move the user's camera, change visibility
 in the app, save sections or write files.
+If a subassembly is missing copies because a pattern failed, neither
+tool returns an image. Inspect `issues` to find the affected placement
+and check the pattern in its source Assembly. Clearance checks also
+refuse that placement until the pattern works again.
 
 For example, add these fields to a request for a top view through a
 plate that runs from Z = 0 mm to Z = 8 mm.
@@ -867,9 +871,10 @@ edit only the acknowledgement remains. Read again before writing.
   expression could not be evaluated. Use `change_parameter` for literal
   Part parameters and `part_edit` to edit a Part formula.
 - **assembly** gives direct placement IDs, joints, limits and solved poses.
-  If a nested part is empty or fails to build, or a flexible position fails,
-  inspect the placement marked as failed. This also applies inside a rigid
-  assembly. The assistant cannot render or export the incomplete assembly,
+  Inspect the placement marked as failed if a nested part is empty or
+  fails to build, a pattern loses copies, a formula fails or a joint,
+  motion link or flexible position fails. This applies inside rigid
+  assemblies too. The assistant cannot render or export the incomplete assembly,
   export a drawing of it or check clearance for a pair that includes that placement.
   Each motion sample starts from the same model. A clear pair at the sampled
   poses cannot prove clearance throughout the motion.

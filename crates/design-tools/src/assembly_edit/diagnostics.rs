@@ -1,18 +1,25 @@
 //! Evidence kept inside the desktop. Reports name only the direct placement or joint.
 use super::{Arc, Assembly, BuiltAssembly, Error, JointError, ModelCache, ProjectView, Uuid};
-use assembly_module::{build::SourceError, motion_link::LinkError};
+use assembly_module::{build::SourceError, motion_link::LinkError, pattern::PatternError};
+use modeling_module::step_error::InputError;
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Failures {
     joints: Vec<(Uuid, Option<usize>, JointError)>,
-    positions: Vec<Position>,
-    omitted: Vec<(Vec<Uuid>, Uuid, SourceError)>,
+    positions: Vec<(Vec<Uuid>, Uuid, Position)>,
+    omitted: Vec<(Vec<Uuid>, Uuid, Omission)>,
 }
 
 #[derive(PartialEq)]
+enum Omission {
+    Source(SourceError),
+    Pattern(PatternError),
+    Input(InputError),
+}
+
+#[derive(Default, PartialEq)]
 struct Position {
-    path: Vec<Uuid>,
-    failed: Uuid,
     joint: Option<JointError>,
     link: Option<LinkError>,
 }
@@ -37,9 +44,11 @@ impl Failures {
     }
 
     pub fn placements(&self) -> impl Iterator<Item = Uuid> + '_ {
-        self.positions.iter().map(|p| p.path[0])
+        self.positions.iter().map(|(path, _, _)| path[0])
     }
 
+    /// Placements with missing sources, missing copies or a missing input
+    /// that left the previous number in use.
     pub fn omitted_placements(&self) -> impl Iterator<Item = Uuid> + '_ {
         self.omitted.iter().map(|(path, _, _)| path[0])
     }
@@ -98,6 +107,35 @@ impl Failures {
         }
     }
 
+    fn record_positions(
+        &mut self,
+        parent: &BuiltAssembly,
+        placement: Uuid,
+        inner: &BuiltAssembly,
+        path: &[Uuid],
+    ) {
+        // A rigid source can already have broken constraints. A flexible
+        // placement can add its own or move a joint off its requested pose.
+        // Report each failure once, whichever combination the builder records.
+        let mut positions = BTreeMap::<Uuid, Position>::new();
+        for (id, error) in &inner.joint_errors {
+            positions.entry(*id).or_default().joint = Some(error.clone());
+        }
+        for (id, error) in &inner.link_errors {
+            positions.entry(*id).or_default().link = Some(error.clone());
+        }
+        for (placed, id) in &parent.position_failures {
+            if placed.as_slice() == [placement] {
+                positions.entry(*id).or_default();
+            }
+        }
+        self.positions.extend(
+            positions
+                .into_iter()
+                .map(|(id, why)| (path.to_vec(), id, why)),
+        );
+    }
+
     fn collect_nested(
         &mut self,
         cache: &ModelCache,
@@ -115,23 +153,21 @@ impl Failures {
             // under the same placement still invalidates an edit.
             for &(id, error) in &inner.instance_errors {
                 if matches!(error, SourceError::Empty | SourceError::Fails) {
-                    self.omitted.push((path.clone(), id, error));
+                    self.omitted
+                        .push((path.clone(), id, Omission::Source(error)));
                 }
             }
-            for (_, failed) in built
-                .position_failures
-                .iter()
-                .filter(|(p, _)| p.as_slice() == [placement])
-            {
-                let joint = inner.joint_errors.iter().find(|(id, _)| id == failed);
-                let link = inner.link_errors.iter().find(|(id, _)| id == failed);
-                self.positions.push(Position {
-                    path: path.clone(),
-                    failed: *failed,
-                    joint: joint.map(|(_, why)| why.clone()),
-                    link: link.map(|(_, why)| why.clone()),
-                });
+            // The originals can still build when the pattern places no copies.
+            for &(id, error) in &inner.pattern_errors {
+                self.omitted
+                    .push((path.clone(), id, Omission::Pattern(error)));
             }
+            // A failed expression keeps the last value, even a pattern count.
+            for (id, error) in &inner.input_errors {
+                self.omitted
+                    .push((path.clone(), *id, Omission::Input(error.clone())));
+            }
+            self.record_positions(built, placement, inner, path);
             self.collect_nested(cache, view, inner, path)?;
             path.pop();
             Ok(())
