@@ -225,7 +225,6 @@ impl Editor<'_> {
         else {
             return Err(Error::Invalid);
         };
-        let mut digits = None;
         let mut edit = DimensionEdit::default();
         let mut writing = writing;
         if let Some(decimals) = decimals {
@@ -233,7 +232,7 @@ impl Editor<'_> {
                 input::Precision::Digits(n) => Some(*n),
                 input::Precision::Auto(_) => None,
             };
-            digits = Some(writing.decimals);
+            edit.decimals = Some(writing.decimals);
         }
         let mut anchor = read.anchor;
         if let Some(value) = chosen {
@@ -252,13 +251,6 @@ impl Editor<'_> {
             let center = self.center(sheet, d.view, &projection)?;
             edit.at = Some([0, 1].map(|i| fine(at[i] - center[i] - anchor[i])));
         }
-        // The digits come first, unlike in the dialog, since the first change names the edit in
-        // the History of a project.
-        let mut writes = write(DimensionEdit {
-            decimals: digits,
-            ..DimensionEdit::default()
-        })?;
-        writes.then(write(edit)?);
-        Ok(writes)
+        write(edit)
     }
 }

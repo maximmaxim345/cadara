@@ -1,5 +1,7 @@
 //! View creation and changes keep links to models, parents and inherited settings.
-use super::{id, input, point, read, refused, scale, Edit, Editor, Error, Sheet, Writes};
+use super::{
+    dimensions::Projection, id, input, point, refused, scale, Edit, Editor, Error, Sheet, Writes,
+};
 use crate::layout::{extent, lines::frame_of, model_size};
 use assembly_module::AssemblyModule;
 use drawing_module::tool::{
@@ -36,6 +38,9 @@ const fn side(value: input::Side) -> Side {
         input::Side::Below => Side::Below,
     }
 }
+
+/// How each view shows its model.
+type Projections = BTreeMap<Uuid, Projection>;
 
 impl Editor<'_> {
     fn primary(&self, document: Uuid) -> Result<DataId, Error> {
@@ -297,36 +302,12 @@ impl Editor<'_> {
         for view in sheet.views() {
             projections.insert(view.id, self.project(view)?);
         }
-        let centers = self.drawing.places(sheet.id, |v| projections[&v.id].size);
-        if centers.len() != projections.len() {
+        let areas = self.areas(sheet, &projections);
+        if areas.len() != projections.len() {
             return Err(Error::Stale);
         }
-        let mut taken = Vec::new();
-        let mut marks = sheet
-            .notes()
-            .iter()
-            .filter_map(read::note_area)
-            .collect::<Vec<_>>();
-        for (id, center) in centers {
-            let projection = &projections[&id];
-            taken.push(Area::around(center, projection.size));
-            let scale = self.drawing.scale_of(id).ok_or(Error::Stale)?;
-            if let Some(label) = model_io::sheet::scale_below(scale, sheet.scale, projection.size) {
-                marks.extend(Area::of(label.moved(center).corners()));
-            }
-            for d in sheet.dimensions().iter().filter(|d| d.view == id) {
-                let writing = Writing {
-                    unit: self.drawing.length(),
-                    decimals: d.decimals,
-                };
-                let measurement =
-                    projection
-                        .looking
-                        .measure(&projection.model, &d.measures, writing);
-                let mark = measurement.mark(d.at.map(Finite::get)).moved(center);
-                marks.extend(Area::of(mark.points()));
-            }
-        }
+        let taken: Vec<_> = areas.iter().map(|(_, area)| *area).collect();
+        let marks = self.marks(sheet, &areas, &projections);
         let at = clear_place(sheet, &taken, &marks, size).map(fine);
         let bounds = Area::around(at.map(Finite::get), size);
         if over(sheet, &bounds).is_some() || taken.iter().chain(&marks).any(|a| a.overlaps(&bounds))
@@ -339,6 +320,38 @@ impl Editor<'_> {
             ));
         }
         Ok(at)
+    }
+
+    /// What the views of `sheet` take of it, one without a projection only a point.
+    fn areas(&self, sheet: &Sheet, projections: &Projections) -> Vec<(Uuid, Area)> {
+        self.tool().areas(sheet.id, &|_, view| {
+            (projections.get(&view.id)).map_or([0.; 2], |projection| projection.size)
+        })
+    }
+
+    fn marks(&self, sheet: &Sheet, areas: &[(Uuid, Area)], projections: &Projections) -> Vec<Area> {
+        model_io::sheet::marks(self.drawing, sheet, areas, |d| {
+            let Projection { model, looking, .. } = projections.get(&d.view)?;
+            let writing = Writing {
+                unit: self.drawing.length(),
+                decimals: d.decimals,
+            };
+            let measured = looking.measure(model, &d.measures, writing);
+            Some(measured.mark(d.at.map(Finite::get)))
+        })
+    }
+
+    /// What the number of a new dimension of the view `own` keeps clear of on `sheet`. A view
+    /// whose model is missing takes nothing.
+    pub(super) fn taken(&self, sheet: &Sheet, own: Uuid) -> Vec<Area> {
+        let projections = (sheet.views().iter())
+            .filter_map(|view| Some((view.id, self.project(view).ok()?)))
+            .collect();
+        let areas = self.areas(sheet, &projections);
+        let mut taken = self.marks(sheet, &areas, &projections);
+        let others = areas.into_iter().filter(|(id, _)| *id != own);
+        taken.extend(others.map(|(_, area)| area));
+        taken
     }
 
     /// The fields an edit of the view `old` names. The tool refuses those it does not have.

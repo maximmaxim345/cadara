@@ -105,10 +105,12 @@ impl SheetChoice {
         self.sheet().size()
     }
 
-    /// The same on `paper`, lying as it did. A typed size lies as its sides say.
+    /// The same on `paper`, lying as it did. A typed size lies as its sides say, so it leaves how
+    /// the paper lay alone.
     #[must_use]
     pub fn on(mut self, paper: Paper) -> Self {
-        if matches!(self.paper, Paper::Custom { .. }) {
+        let typed = |paper| matches!(paper, Paper::Custom { .. });
+        if typed(self.paper) && !typed(paper) {
             let [width, height] = self.size();
             self.landscape = width > height;
         }

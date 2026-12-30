@@ -141,12 +141,7 @@ fn sheet_changes(drawing: &Drawing, sheet: &Sheet, edit: &Edit) -> Result<Writes
     let old = SheetChoice::of(drawing, sheet);
     let mut new = old;
     if let Some(size) = size {
-        let paper = paper(*size)?;
-        // A typed size ignores how paper lies, so it leaves that field alone.
-        if matches!(size, input::Paper::Standard(_)) {
-            new = new.on(paper);
-        }
-        new.paper = paper;
+        new = new.on(paper(*size)?);
     }
     if let Some(landscape) = landscape {
         if matches!(new.paper, Paper::Custom { .. }) {

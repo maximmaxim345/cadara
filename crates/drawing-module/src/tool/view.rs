@@ -64,7 +64,9 @@ impl ViewEdit {
                 },
             ) => {
                 edit.source = new(old_source, source);
-                edit.explosion = new(old_explosion, explosion);
+                // Another source ends the exploded view on its own.
+                let old_explosion = edit.source.map_or(*old_explosion, |_| None);
+                edit.explosion = new(&old_explosion, explosion);
                 edit.direction = new(old_direction, direction);
                 edit.at = new(old_at, at);
             }

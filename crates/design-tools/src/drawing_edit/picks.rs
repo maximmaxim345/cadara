@@ -7,7 +7,7 @@ use super::{
     ModelCache, ProjectView, Sheet, Writes,
 };
 use design_commands::{Selection, SelectionKind, PAGE_SIZE};
-use drawing_module::tool::{place::fine, DimensionEdit};
+use drawing_module::tool::DimensionEdit;
 use drawing_module::{Area, Dimension, ItemRef, View};
 use model_cache::Contents;
 use model_io::dimension::{self, Trust, Writing};
@@ -204,7 +204,11 @@ impl Editor<'_> {
         let offset = at
             .map(|p| read.offset(p))
             .or_else(|| old.map(|d| d.at))
-            .unwrap_or_else(|| read.beside(Area::around([0.; 2], size))[0].map(fine));
+            .unwrap_or_else(|| {
+                read.new_place(sheet, Area::around(center, size), || {
+                    self.taken(sheet, view.id)
+                })
+            });
         let mut report =
             json!({"view":view.id,"kind":format!("{kind:?}").to_lowercase(),"trust":"sure"});
         read::measurement(&mut report, kind, &read, center, offset);

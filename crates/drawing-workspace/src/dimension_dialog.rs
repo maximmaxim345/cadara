@@ -7,7 +7,6 @@ use crate::layout::subject;
 use crate::place::fine;
 use crate::sheet_view::{Place, PlacedView, Tool};
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
-use drawing_module::tool::place::number_goes_across;
 use drawing_module::tool::{DimensionEdit, DrawingTool, Refusal, Writes};
 use drawing_module::{Area, Dimension, Drawing, Finite, ItemRef, LengthUnit, Measures, Ray};
 use iced::widget::column;
@@ -403,28 +402,25 @@ impl DrawingWorkspace {
         (shown.looking).measures(kind, &choice.items, &shown.flats, pointed, saved)
     }
 
-    /// Where the number of a new dimension goes that `read` gives in `view`: beside it, or on its
-    /// other side when it would lie on the title block here and on nothing there.
+    /// Where the number of a new dimension goes that `read` gives in `view` until it is placed.
     fn beside(
         &self,
         cx: &ViewCx<'_>,
         views: &[PlacedView],
         view: &PlacedView,
         read: &Measured,
-    ) -> Place {
-        let [usual, other] = read.beside(Area::around([0.0; 2], view.size));
+    ) -> [Finite; 2] {
         let Some(sheet) = self.sheet(cx) else {
-            return usual;
+            return read.beside(Area::around([0.0; 2], view.size))[0].map(fine);
         };
-        let takes = |at| Area::of(read.mark(at).moved(view.at).points());
-        let mut marks = self.marks(Self::drawing(cx.view, self.data), sheet);
-        let others = views.iter().filter(|other| other.id != view.id);
-        marks.extend(others.map(PlacedView::area));
-        if number_goes_across(sheet, [usual, other].map(takes), &marks) {
-            other
-        } else {
-            usual
-        }
+        let area = |view: &PlacedView| Area::around(view.at, view.size);
+        read.new_place(sheet, area(view), || {
+            let areas: Vec<_> = views.iter().map(|view| (view.id, area(view))).collect();
+            let mut taken = self.marks(Self::drawing(cx.view, self.data), sheet, &areas);
+            let others = areas.into_iter().filter(|(id, _)| *id != view.id);
+            taken.extend(others.map(|(_, area)| area));
+            taken
+        })
     }
 
     /// What Accept of `dialog` writes with `tool`, nothing while there is nothing to measure.
@@ -448,8 +444,7 @@ impl DrawingWorkspace {
                 };
                 let read = shown.looking.measure(&shown.model, &measures, writing);
                 let beside = || self.beside(cx, &state.sheet.views, shown.view, &read);
-                let at = (dialog.pointed(&shown))
-                    .map_or_else(|| beside().map(fine), |at| read.offset(at));
+                let at = (dialog.pointed(&shown)).map_or_else(beside, |at| read.offset(at));
                 Some(Dimension {
                     id: dialog.id,
                     view: shown.view.id,

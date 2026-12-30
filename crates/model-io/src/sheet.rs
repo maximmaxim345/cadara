@@ -1,12 +1,14 @@
 //! What stands on a sheet of a drawing: its border, its title block, the lines of its views and its
 //! notes (`docs/specs/drawings.md`).
 
-use crate::dimension::HEIGHT;
+use crate::dimension::{Mark, HEIGHT};
 use crate::font;
 use crate::page::{plain, Line, Page, Pen, Text};
 use drawing_module::{
-    Area, Drawing, LengthUnit, Note, Paper, ProjectionAngle, Scale, Sheet, TITLE_BLOCK,
+    Area, Dimension, Drawing, Finite, LengthUnit, Note, Paper, ProjectionAngle, Scale, Sheet,
+    TITLE_BLOCK,
 };
+use uuid::Uuid;
 use view_lines::{Curve2, LineKind, ViewLine};
 
 /// How far, in millimeters of the model, a chord may lie from the curve it stands for in the box
@@ -273,6 +275,33 @@ pub fn scale_below(own: Scale, sheet: Scale, size: [f64; 2]) -> Option<Text> {
         -size[1] / 2.0 - SCALE_GAP - VALUE,
     ];
     Some(Text::new(at, VALUE, &name))
+}
+
+/// What the notes, the dimensions and the scales below the views of `sheet` take of it.
+///
+/// New views and numbers keep clear of them. The views take `areas`, and `mark` draws a dimension
+/// from the middle of its view.
+#[must_use]
+pub fn marks(
+    drawing: &Drawing,
+    sheet: &Sheet,
+    areas: &[(Uuid, Area)],
+    mut mark: impl FnMut(&Dimension) -> Option<Mark>,
+) -> Vec<Area> {
+    let notes = sheet.notes().iter().filter_map(|on| {
+        let lines = note(on, on.at.map(Finite::get));
+        Area::of(lines.iter().flat_map(Text::corners))
+    });
+    let mut marks: Vec<_> = notes.collect();
+    for (id, area) in areas {
+        let label = (drawing.scale_of(*id))
+            .and_then(|scale| scale_below(scale, sheet.scale, area.size()))
+            .map(|label| label.moved(area.middle()));
+        marks.extend(label.and_then(|label| Area::of(label.corners())));
+        let own = sheet.dimensions().iter().filter(|on| on.view == *id);
+        marks.extend(own.filter_map(|on| Area::of(mark(on)?.moved(area.middle()).points())));
+    }
+    marks
 }
 
 /// What the border and the title block of a sheet are drawn from.

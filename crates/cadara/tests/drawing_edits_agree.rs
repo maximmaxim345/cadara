@@ -11,7 +11,8 @@ use common::drawing::{drawing, number, on_screen, serial, showing};
 use design_tools::commands::drawing_edit::{base_view_id, Edit};
 use design_tools::drawing_edit::{candidates, plan};
 use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction as Tx, Finite, Shows, Side, View, ViewChange,
+    Direction, Drawing, DrawingModule, DrawingTransaction as Tx, Finite, NoteChange, SheetChange,
+    Shows, Side, View, ViewChange,
 };
 use iced::Point;
 use model_cache::ModelCache;
@@ -74,6 +75,40 @@ impl Edited {
 
     fn agrees(&self, edit: Value) {
         assert_eq!(self.written, self.commanded(edit, Uuid::from_u128(1)));
+    }
+
+    /// That a command adds the same dimension of one edge with its number `at` a place, or where it
+    /// goes without one. The commands name an edge by a pick from their list, one of which is the
+    /// clicked one.
+    fn adds_dimension(&self, at: Option<[f64; 2]>) {
+        let [Tx::AddDimension(new)] = &self.written[..] else {
+            panic!("a dimension: {:?}", self.written)
+        };
+        let cache = ModelCache::new(modules::kinds());
+        let listed = candidates(&self.before, &cache, self.document, Uuid::from_u128(5), 0);
+        let listed = listed.expect("the views have edges");
+        let picks = listed["items"].as_array().expect("a list").iter();
+        let sheet = self.drawing.sheets()[0].id;
+        let mut planned = picks
+            .filter(|row| row["view"] == json!(new.view))
+            .filter_map(|row| {
+                let mut command = json!({
+                    "action": "add_dimension",
+                    "sheet": sheet,
+                    "view": new.view,
+                    "picks": [row["selection"]],
+                });
+                if let Some(at) = at {
+                    command["at_mm"] = json!(at);
+                }
+                let command: Edit = serde_json::from_value(command).expect("a command");
+                plan(&self.before, &cache, self.document, &command, new.id).ok()
+            });
+        assert!(
+            planned.any(|planned| planned.writes == self.written),
+            "one of {listed:#} measures {:?}",
+            self.written
+        );
     }
 
     fn view(&self, index: usize) -> Uuid {
@@ -174,6 +209,77 @@ fn a_new_base_view_is_the_same() {
     assert_eq!(made.written, made.commanded(command, new.id));
 }
 
+/// The place a new base view takes on its own, which the command `auto` takes too.
+fn free_place(shell: &mut ShellHarness) -> [f64; 2] {
+    let source = document_of(shell, "Plate");
+    let made = edited(shell, &["baseview", "viewfrom:left", "accept"]);
+    let Shows::Model { at, .. } = made.added_view().shows else {
+        panic!("a base view shows a model")
+    };
+    let command = json!({
+        "action": "add_base",
+        "source_document": source,
+        "direction": "left",
+        "at_mm": "auto",
+    });
+    let commanded = made.commanded(command, made.added_view().id);
+    assert_eq!(made.written, commanded);
+    shell.msg("undo");
+    shell.settle();
+    numbers(at)
+}
+
+#[test]
+fn a_new_view_keeps_clear_of_the_same_marks() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let free = free_place(&mut shell);
+
+    // The front view is as high as its scale below it is not: the free place lies below the view,
+    // on the scale once the view has one of its own.
+    let sheet = drawing(&shell).sheets()[0].clone();
+    let front = sheet.views()[0].id;
+    let move_front = |shell: &mut ShellHarness, at: [f64; 2]| {
+        let at = at.map(|at| at.try_into().unwrap());
+        let change = ViewChange::SetPlace(at);
+        common::drawing::change_drawing(shell, Tx::EditView { id: front, change });
+    };
+    // Right of it is no room, so the new view goes below it.
+    move_front(&mut shell, [sheet.border().high[0] - 45.0, 180.0]);
+    let below = free_place(&mut shell);
+    assert_ne!(below, free);
+    let dialog = ["editview:0", "scale:21:20", "accept"];
+    edited(&mut shell, &dialog);
+    assert!(free_place(&mut shell)[1] < below[1], "past the scale");
+
+    // The gap between the lines of a note is part of it.
+    let lines = ["note", "typenote:1=Deburr", "typenote:8=all edges"];
+    for message in lines {
+        shell.workspace_msg(message);
+    }
+    shell.workspace_msg("accept");
+    shell.settle();
+    let note = drawing(&shell).sheets()[0].notes()[0].id;
+    let [x, y] = below;
+    let change = NoteChange::SetPlace([x, y + 20.0].map(|at| at.try_into().unwrap()));
+    common::drawing::change_drawing(&mut shell, Tx::EditNote { id: note, change });
+    assert_ne!(free_place(&mut shell), below);
+}
+
+#[test]
+fn a_place_found_on_its_own_is_rounded() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let front = drawing(&shell).sheets()[0].views()[0].id;
+    let change = ViewChange::SetPlace([70.123, 150.456].map(|at| at.try_into().unwrap()));
+    common::drawing::change_drawing(&mut shell, Tx::EditView { id: front, change });
+    // At a scale of its own no side of the front view is a round number of paper.
+    edited(&mut shell, &["editview:0", "scale:1:3", "accept"]);
+    for at in free_place(&mut shell) {
+        assert!((at * 100.0 - (at * 100.0).round()).abs() < 1e-6, "{at}");
+    }
+}
+
 #[test]
 fn a_new_side_view_is_the_same_but_for_making_room() {
     let _serial = serial();
@@ -263,6 +369,14 @@ fn another_model_in_a_view_is_the_same() {
         "view": made.view(0),
         "source_document": source,
     }));
+    // The view showed no exploded view, so there is none to end.
+    assert!(matches!(
+        made.written[..],
+        [Tx::EditView {
+            change: ViewChange::SetSource(_),
+            ..
+        }]
+    ));
 }
 
 /// Drags the middle of the view `name` by pixels.
@@ -347,6 +461,29 @@ fn the_paper_the_scale_and_the_units_are_the_same() {
         "paper": {"width_mm": 500.0, "height_mm": 333.333},
     }));
 
+    // Another typed size changes nothing but the paper, also when it is picked again first.
+    let dialog = [
+        "editsheet",
+        "paper:custom",
+        "typewidth:300",
+        "typeheight:420",
+        "accept",
+    ];
+    let made = edited(&mut shell, &dialog);
+    made.agrees(json!({
+        "action": "set_sheet",
+        "paper": {"width_mm": 300.0, "height_mm": 420.0},
+    }));
+    let lies = |change: &Tx| {
+        let Tx::EditSheet { change, .. } = change else {
+            return false;
+        };
+        matches!(change, SheetChange::SetLandscape(_))
+    };
+    assert!(!made.written.iter().any(lies), "{:?}", made.written);
+    let dialog = ["editsheet", "paper:custom", "typewidth:500", "accept"];
+    edited(&mut shell, &dialog);
+
     // Named paper lies as the typed sides did.
     let made = edited(&mut shell, &["editsheet", "paper:a4", "accept"]);
     assert!(drawing(&shell).sheets()[0].landscape);
@@ -393,7 +530,7 @@ fn click(shell: &mut ShellHarness, name: &str, places: &[[f64; 2]]) {
 }
 
 #[test]
-fn dimensions_are_the_same_but_for_the_order_of_their_edits() {
+fn dimensions_are_the_same() {
     let _serial = serial();
     let mut shell = showing("Plate drawing");
     // The lower edge of the plate, then where its number goes.
@@ -411,37 +548,14 @@ fn dimensions_are_the_same_but_for_the_order_of_their_edits() {
     let (_, middle) = *(middle.iter().find(|(id, _)| *id == new.view)).expect("it is placed");
     let anchor = [0.0, -25.0];
     let at = [0, 1].map(|axis| middle[axis] + anchor[axis] + new.at[axis].get());
-    // The commands name an edge by a pick from their list, one of which is the clicked one.
-    let cache = ModelCache::new(modules::kinds());
-    let listed = candidates(&made.before, &cache, made.document, Uuid::from_u128(5), 0);
-    let listed = listed.expect("the views have edges");
-    let picks = listed["items"].as_array().expect("a list").iter();
-    let sheet = made.drawing.sheets()[0].id;
-    let mut planned = picks
-        .filter(|row| row["view"] == json!(new.view))
-        .filter_map(|row| {
-            let command = json!({
-                "action": "add_dimension",
-                "sheet": sheet,
-                "view": new.view,
-                "picks": [row["selection"]],
-                "at_mm": at,
-            });
-            let command: Edit = serde_json::from_value(command).expect("a command");
-            plan(&made.before, &cache, made.document, &command, new.id).ok()
-        });
-    assert!(
-        planned.any(|planned| planned.writes == made.written),
-        "one of {listed:#} measures {:?}",
-        made.written
-    );
+    made.adds_dimension(Some(at));
 
     let id = new.id;
     let made = edited(&mut shell, &["editdimension:0", "decimals:3", "accept"]);
     made.agrees(json!({"action": "edit_dimension", "dimension": id, "decimals": 3}));
 
-    // Another kind with other digits is the same edit, but the first change names the undo step:
-    // the dialog writes the kind first and the command the digits. Two circles have several kinds.
+    // Both write the kind before the digits, since the first change names the undo step. Two
+    // circles have several kinds.
     edited_by(&mut shell, |shell| {
         shell.workspace_msg("dimension");
         click(shell, "Top", &[[-21.0, -10.0], [21.0, 10.0], [0.0, 32.0]]);
@@ -453,16 +567,51 @@ fn dimensions_are_the_same_but_for_the_order_of_their_edits() {
         "decimals:1",
         "accept",
     ];
-    let mut made = edited(&mut shell, &dialog);
-    let command = json!({
+    let made = edited(&mut shell, &dialog);
+    made.agrees(json!({
         "action": "edit_dimension",
         "dimension": made.drawing.sheets()[0].dimensions()[1].id,
         "kind": "vertical",
         "decimals": 1,
-    });
-    made.written.reverse();
-    made.agrees(command);
+    }));
 
     let made = edited(&mut shell, &["deletedimension:0"]);
     made.agrees(json!({"action": "delete_dimension", "dimension": id}));
+}
+
+#[test]
+fn the_number_of_a_new_dimension_goes_to_the_same_side() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let sheet = drawing(&shell).sheets()[0].clone();
+    let place = |shell: &mut ShellHarness, looking: Direction, at: [f64; 2]| {
+        let shown = |view: &&View| matches!(view.shows, Shows::Model { direction, .. } if direction == looking);
+        let id = sheet.views().iter().find(shown).unwrap().id;
+        let change = ViewChange::SetPlace(at.map(|at| at.try_into().unwrap()));
+        common::drawing::change_drawing(shell, Tx::EditView { id, change });
+    };
+    let placed = |shell: &mut ShellHarness| {
+        let made = edited_by(shell, |shell| {
+            shell.workspace_msg("dimension");
+            click(shell, "Top", &[[0.0, -25.0]]);
+            shell.workspace_msg("accept");
+            shell.key("Escape");
+        });
+        made.adds_dimension(None);
+        let [Tx::AddDimension(new)] = &made.written[..] else {
+            panic!("a dimension: {:?}", made.written)
+        };
+        new.at[1].get()
+    };
+    // Below the top view is room for it.
+    place(&mut shell, Direction::Front, [70.0, 150.0]);
+    place(&mut shell, Direction::Iso, [70.0, 80.0]);
+    let high = sheet.title_block().high[1];
+    place(&mut shell, Direction::Top, [200.0, high + 60.0]);
+    assert!(placed(&mut shell) < 0.0);
+    shell.msg("undo");
+    // On the title block it goes above, unless something is there.
+    place(&mut shell, Direction::Top, [200.0, high + 27.0]);
+    assert!(placed(&mut shell) > 50.0);
+    assert!(placed(&mut shell) < 0.0, "on the first one");
 }

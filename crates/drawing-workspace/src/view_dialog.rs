@@ -7,7 +7,7 @@ use crate::explosion::{explosion_of, explosions_of, GONE};
 use crate::layout::subject;
 use crate::lines::{Subject, Trouble};
 use crate::panels::{misfit_text, name_of, note, view_name};
-use crate::place::{clear_place, over, Over};
+use crate::place::{clear_place, fine, over, Over};
 use crate::sheet_view::UNKNOWN;
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
 use assembly_module::AssemblyModule;
@@ -537,33 +537,29 @@ impl DrawingWorkspace {
         let scale = choice.scale.unwrap_or(sheet.scale);
         let size = self.lines.size_of(subject, scale).unwrap_or(UNKNOWN);
         let size_of = |drawing: &Drawing, view: &View| self.lines.size_on_paper(drawing, view);
-        let taken = self.tool(cx).areas(sheet.id, &size_of);
-        let taken: Vec<_> = taken.into_iter().map(|(_, area)| area).collect();
-        let mut marks = self.marks(drawing, sheet);
+        let areas = self.tool(cx).areas(sheet.id, &size_of);
+        let taken: Vec<_> = areas.iter().map(|(_, area)| *area).collect();
+        let mut marks = self.marks(drawing, sheet, &areas);
         // The scale written below the view keeps clear of them too.
         if let Some(label) = scale_below(scale, sheet.scale, size) {
             for mark in &mut marks {
                 mark.high[1] -= label.at[1] + size[1] / 2.0;
             }
         }
-        clear_place(sheet, &taken, &marks, size).map(|at| Finite::try_from(at).unwrap_or_default())
+        clear_place(sheet, &taken, &marks, size).map(fine)
     }
 
-    /// What the notes and the dimensions of `sheet` take of it.
-    pub(crate) fn marks(&self, drawing: &Drawing, sheet: &Sheet) -> Vec<Area> {
-        let notes = (sheet.notes().iter()).flat_map(|note| {
-            model_io::sheet::note(note, note.at.map(Finite::get))
-                .into_iter()
-                .filter_map(|line| Area::of(line.corners()))
-        });
-        let places = drawing.places(sheet.id, |view| self.lines.size_on_paper(drawing, view));
-        let dimensions = (sheet.dimensions().iter()).filter_map(|dimension| {
-            let (_, middle) = *places.iter().find(|(id, _)| *id == dimension.view)?;
+    /// What the notes, the dimensions and the scales below the views of `sheet` take of it.
+    pub(crate) fn marks(
+        &self,
+        drawing: &Drawing,
+        sheet: &Sheet,
+        areas: &[(Uuid, Area)],
+    ) -> Vec<Area> {
+        model_io::sheet::marks(drawing, sheet, areas, |dimension| {
             let measured = self.dimensions.last(dimension.id)?;
-            let mark = measured.mark(dimension.at.map(Finite::get)).moved(middle);
-            Area::of(mark.points())
-        });
-        notes.chain(dimensions).collect()
+            Some(measured.mark(dimension.at.map(Finite::get)))
+        })
     }
 
     /// The parts and assemblies of the project by name, which a view can show, each assembly
