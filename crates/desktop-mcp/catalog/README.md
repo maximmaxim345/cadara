@@ -25,7 +25,13 @@ Mark a task beyond the current editor with `future: true`. Reserve
    against `TOOL_PLACES`. The `toolbar_fits` suite checks the real toolbars.
    Check menu, panel and dialog changes manually as well.
 2. For a batch action, add the typed input and validation in `design-commands`,
-   its planner in `design-tools` and the allowed effects in the window. Check
+   its planner and its effects in `design-tools`, and any proof of values the
+   effects cannot give in the window. The new command does not compile without
+   an exposure and effects. Name it in the `commands` list of at least one
+   row, a relation as `constrain.tangent` and a command of another editor as
+   `sketch_edit.create`. The helper fills in the tool and the access of such
+   a row. `tests/catalog_commands.rs` fails for an open command without a row
+   and for a row naming a command that is reserved or not there. Check
    the generated schema with both the full guide and a single action. For
    a separate tool, register it in `src/server/tools.rs`. When the app supports
    the task, record the callable tool, minimum access, inspection path and

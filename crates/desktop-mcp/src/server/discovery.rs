@@ -32,9 +32,27 @@ static GROUPS: LazyLock<Vec<Group>> = LazyLock::new(|| {
         include_str!("../../catalog/drawing.json"),
         include_str!("../../catalog/files.json"),
     ]
-    .map(|source| serde_json::from_str(source).expect("the bundled capability groups are tested"))
+    .map(|source| {
+        let mut group: Group =
+            serde_json::from_str(source).expect("the bundled capability groups are tested");
+        group.actions.iter_mut().for_each(serve);
+        group
+    })
     .into()
 });
+
+/// A row that names editor commands is one a client reaches with a batch. The
+/// names tie the row to the commands in the tests. Clients read them from the
+/// operation schemas.
+fn serve(row: &mut Value) {
+    let Some(row) = row.as_object_mut() else {
+        return;
+    };
+    if row.remove("commands").is_some() {
+        row.insert("tool".into(), json!("batch"));
+        row.insert("requires".into(), json!("write"));
+    }
+}
 
 fn names() -> Vec<&'static str> {
     GROUPS.iter().map(|g| g.name.as_str()).collect()

@@ -209,6 +209,7 @@ fn discover(client: &mut Client, window: &mut Listener, arguments: Value, error:
 fn check_action(row: &Value, tools: &[Value], index: &Value) -> Option<String> {
     let id = row["id"].as_str().unwrap();
     assert!(!row["label"].as_str().unwrap().is_empty(), "{id}");
+    assert!(row.get("commands").is_none(), "{id}");
     match row["state"].as_str().unwrap() {
         "unsupported" | "human_only" => {
             for field in ["tool", "inspection", "requires", "test"] {
