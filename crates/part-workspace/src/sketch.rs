@@ -1,6 +1,8 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::tool::sketch_delete::Several;
+use modeling_module::tool::sketch_projection::project;
 use std::sync::Arc;
 use workspace::Read;
 
@@ -15,7 +17,6 @@ use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{self, EditError};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{SessionChange, SketchTool};
-use modeling_module::topo::name::{SubshapeKind, TopoName};
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -100,7 +101,7 @@ impl PartWorkspace {
                         &sketch,
                         vec![],
                         Some(id),
-                        "the selection",
+                        Several::Selection,
                     );
                 }
             }
@@ -250,44 +251,15 @@ impl PartWorkspace {
         let built = Self::model_in_view(&cx.read());
         // The sketch as shown holds the curves its projections resolved to, only the stored one names their edges.
         let stored = Self::step(&cx.read(), step_id);
-        let mut names: Vec<TopoName> = stored
-            .iter()
-            .filter_map(|step| match &step.operation {
-                ModelingOperation::Sketch(sketch) => Some(&sketch.entities),
-                _ => None,
-            })
-            .flatten()
-            .filter_map(|(_, e)| match e {
-                SketchEntity::Projected { reference } => Some(reference.name.clone()),
-                _ => None,
-            })
-            .collect();
-        let mut changes = Vec::new();
-        for pick in picks {
-            let reference = pick.reference();
-            let edges = match pick.kind {
-                SubshapeKind::Face => built.face_edge_refs(&reference),
-                _ => vec![reference],
-            };
-            if let Some(message) = edges
-                .iter()
-                .find_map(|edge| built.projection_error(edge, step_id))
-            {
-                self.notify(message.to_string());
-                continue;
-            }
-            for edge in edges {
-                if names.contains(&edge.name) {
-                    continue;
-                }
-                names.push(edge.name.clone());
-                changes.push(SketchChange::AddEntity {
-                    id: Uuid::new_v4(),
-                    entity: SketchEntity::Projected {
-                        reference: Arc::new(edge),
-                    },
-                });
-            }
+        let stored = stored.as_ref().and_then(|step| match &step.operation {
+            ModelingOperation::Sketch(sketch) => Some(sketch),
+            _ => None,
+        });
+        let picks = picks.into_iter().map(|pick| (pick.kind, pick.reference()));
+        let (changes, refusals) =
+            stored.map_or_default(|sketch| project(sketch, step_id, &built, picks, Uuid::new_v4));
+        for refusal in refusals {
+            self.notify(refusal);
         }
         Self::edit_sketch(cx, step_id, changes);
     }
@@ -454,7 +426,10 @@ impl PartWorkspace {
             vec![
                 tool(Icon::Trim, "Trim", "T", SketchTool::Trim),
                 tool(Icon::Extend, "Extend", "E", SketchTool::Extend),
-                Self::pattern_tool(cx, crate::sketch_patterns::PatternType::Offset),
+                Self::pattern_tool(
+                    cx,
+                    modeling_module::tool::sketch_pattern::PatternType::Offset,
+                ),
                 Tool::new(
                     Icon::Construction,
                     "Construction",
@@ -726,7 +701,14 @@ impl PartWorkspace {
             })
             .unwrap_or_default();
         let glyph = self.selected_constraint.take();
-        self.delete_from_sketch(cx, step_id, &sketch, picks.clone(), glyph, "the selection");
+        self.delete_from_sketch(
+            cx,
+            step_id,
+            &sketch,
+            picks.clone(),
+            glyph,
+            Several::Selection,
+        );
         if let Some((_, after)) = Self::active_sketch(&cx.read()) {
             self.notify_deleted_texts(&sketch, &after, &picks);
         }
@@ -746,7 +728,7 @@ impl PartWorkspace {
                 if let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) {
                     let picks: Vec<SketchPick> =
                         entities.iter().copied().map(SketchPick::Entity).collect();
-                    self.delete_from_sketch(cx, step_id, &sketch, picks, None, "the lost edges");
+                    self.delete_from_sketch(cx, step_id, &sketch, picks, None, Several::LostEdges);
                 }
             }
             SketchMessage::HoverGlyph(id) => self.hover_glyph(&cx.read(), Some(*id)),
@@ -790,16 +772,5 @@ impl PartWorkspace {
             }
         }
         iced::Task::none()
-    }
-}
-
-/// Deletes the constraint, pattern or fillet a glyph stands for.
-pub fn glyph_delete(sketch: &Sketch, id: Uuid) -> SketchChange {
-    if sketch.pattern(id).is_some() {
-        SketchChange::DeletePattern { id }
-    } else if sketch.fillet(id).is_some() {
-        SketchChange::DeleteFillet { id }
-    } else {
-        sketch.constraint_removal(id)
     }
 }

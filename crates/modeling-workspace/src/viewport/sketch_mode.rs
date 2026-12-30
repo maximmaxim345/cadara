@@ -9,6 +9,8 @@ use modeling_module::operation::sketch_text::SketchText;
 use modeling_module::operation::text_path::TextPath;
 use modeling_module::operation::JOIN_DISTANCE;
 use modeling_module::oval::OvalPart;
+pub use modeling_module::tool::sketch_delete::delete_changes;
+pub use modeling_module::tool::sketch_names::SketchPick;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -569,7 +571,7 @@ pub fn spline_point_changes(
 
 use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{
-    projection_points, SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+    SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_polygon::{PolygonPart, DEFAULT_SIDES};
 use modeling_module::operation::sketch_spline::add_point_changes;
@@ -2118,13 +2120,6 @@ pub fn place_at_cursor(
     Some(out)
 }
 
-/// One selected sketch element.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SketchPick {
-    Point(Uuid),
-    Entity(Uuid),
-}
-
 /// `MovePoint` and `SetCircleRadius` transactions for every previewed position and radius that
 /// changed, pattern copies left to their sources.
 #[must_use]
@@ -2162,123 +2157,6 @@ pub fn drag_release_changes(
                     id: *id,
                     radius: *radius,
                 }),
-        )
-        .collect()
-}
-
-/// Whether nothing but a Horizontal is built on the construction line `line`.
-fn is_bare(sketch: &Sketch, line: Uuid) -> bool {
-    sketch.construction.contains(&line)
-        && sketch.entity(line).is_some_and(|entity| {
-            if !matches!(entity, SketchEntity::Line { .. }) {
-                return false;
-            }
-            let ends = entity.points();
-            let used = |id: &Uuid| *id == line || ends.contains(id);
-            let others = sketch.entities.iter().filter(|(id, _)| *id != line);
-            !others
-                .flat_map(|(_, e)| e.points())
-                .any(|p| ends.contains(&p))
-                && sketch.constraints.iter().all(|(_, c)| {
-                    matches!(c, SketchConstraint::Horizontal { .. }) || !c.refs().iter().any(used)
-                })
-        })
-}
-
-/// Changes deleting the picked elements plus the endpoints of deleted
-/// entities that no remaining entity or fillet uses, and the line of a deleted text.
-#[must_use]
-pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange> {
-    let mut polygons: Vec<Uuid> = Vec::new();
-    for pick in picks {
-        let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
-        if let Some((polygon, _)) = sketch.polygon_of(*id) {
-            if !polygons.contains(&polygon) {
-                polygons.push(polygon);
-            }
-        }
-    }
-    let picks: Vec<SketchPick> = picks
-        .iter()
-        .copied()
-        .filter(|pick| {
-            let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
-            sketch.polygon_of(*id).is_none()
-        })
-        .collect();
-    let picks = picks.as_slice();
-    let mut points: Vec<Uuid> = picks
-        .iter()
-        .filter_map(|pick| match pick {
-            SketchPick::Point(id) if *id != ORIGIN => Some(*id),
-            SketchPick::Point(_) | SketchPick::Entity(_) => None,
-        })
-        .collect();
-    // A point projections share belongs to the one that put it there.
-    let foreign = |point: &Uuid, entity: Uuid| {
-        sketch
-            .entities
-            .iter()
-            .any(|(other, _)| *other != entity && projection_points(*other).contains(point))
-    };
-    // A text takes the line it stood on along while nothing else is built on that.
-    let lines: Vec<Uuid> = picks
-        .iter()
-        .filter_map(|pick| match pick {
-            SketchPick::Entity(id) => Some(sketch.text(*id)?.on),
-            SketchPick::Point(_) => None,
-        })
-        .filter(|line| {
-            let kept = |text: Uuid| !picks.contains(&SketchPick::Entity(text));
-            is_bare(sketch, *line) && !sketch.texts_on(*line).any(kept)
-        })
-        .collect();
-    // A deleted point takes the entities built on it along, a spline goes on without it while two are left.
-    let entities: Vec<Uuid> = sketch
-        .entities
-        .iter()
-        .filter(|(id, entity)| {
-            if let SketchEntity::Spline { through, .. } = entity {
-                let left = through.iter().filter(|p| !points.contains(&p.point));
-                return picks.contains(&SketchPick::Entity(*id)) || left.count() < 2;
-            }
-            picks.contains(&SketchPick::Entity(*id))
-                || lines.contains(id)
-                || entity
-                    .points()
-                    .iter()
-                    .any(|p| points.contains(p) && !foreign(p, *id))
-        })
-        .map(|(id, _)| *id)
-        .collect();
-    let deleted_endpoints: Vec<Uuid> = sketch
-        .entities
-        .iter()
-        .filter(|(id, _)| entities.contains(id))
-        .flat_map(|(id, entity)| entity.points().into_iter().filter(|p| !foreign(p, *id)))
-        .collect();
-    for point in deleted_endpoints {
-        let still_used = sketch.is_sharp(point)
-            || sketch
-                .entities
-                .iter()
-                .any(|(id, entity)| !entities.contains(id) && entity.points().contains(&point));
-        if !still_used && !points.contains(&point) {
-            points.push(point);
-        }
-    }
-    polygons
-        .into_iter()
-        .map(|id| SketchChange::DeletePolygon { id })
-        .chain(
-            entities
-                .into_iter()
-                .map(|id| SketchChange::DeleteEntity { id }),
-        )
-        .chain(
-            points
-                .into_iter()
-                .map(|id| SketchChange::DeletePoint { id }),
         )
         .collect()
 }

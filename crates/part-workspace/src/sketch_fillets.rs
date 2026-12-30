@@ -1,20 +1,17 @@
 //! Sketch fillets and chamfers: their Modify tools, their dialog and its live preview.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::tool::sketch_delete::Several;
+use modeling_module::tool::sketch_fillet::{self as tool, is_fillet, value_dimensions};
+use modeling_module::tool::sketch_names::{element_name, fillet_name};
 use workspace::Read;
 
-use crate::glyphs::element_name;
 use crate::numbers::{Field, Input, NumberMessage, Unit};
-use crate::sketch_losses::changed;
-use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
-use modeling_module::operation::sketch_fillet::{
-    fillet_changes, ChamferKind, Corner, CornerError, CornerShape, FilletError, FilletValue,
-    FilletValues,
-};
-use modeling_module::operation::sketch_pattern::PatternKind;
-use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::operation::sketch::{Sketch, SketchChange};
+use modeling_module::operation::sketch_fillet::{ChamferKind, CornerShape, FilletValue};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{FilletDialog, FilletDraft, SessionChange};
+use modeling_module::tool::sketch_delete::changed;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
@@ -41,26 +38,6 @@ pub enum FilletMessage {
     Pick(SketchPick),
 }
 
-const fn is_fillet(shape: CornerShape) -> bool {
-    matches!(shape, CornerShape::Fillet)
-}
-
-/// "Fillet 2" or "Chamfer 1", numbered among the sketch's fillets or its chamfers.
-pub fn fillet_name(sketch: &Sketch, id: Uuid, shape: CornerShape) -> String {
-    let number = sketch
-        .fillets
-        .iter()
-        .take_while(|(i, _)| *i != id)
-        .filter(|(_, f)| is_fillet(f.shape) == is_fillet(shape))
-        .count()
-        + 1;
-    if is_fillet(shape) {
-        format!("Fillet {number}")
-    } else {
-        format!("Chamfer {number}")
-    }
-}
-
 /// The arcs or lines of fillet `id`, the geometry its glyph stands for.
 pub fn fillet_picks(sketch: &Sketch, id: Uuid) -> Vec<SketchPick> {
     sketch.fillet(id).map_or_default(|fillet| {
@@ -76,187 +53,8 @@ pub fn fillet_field_id(value: FilletValue) -> iced::widget::Id {
     iced::widget::Id::from(format!("fillet-number-{}", value.label()))
 }
 
-/// The dialog's corners: the ones fillet `id` of `sketch` rounds in their stored order, the others
-/// as `base`, its [`Sketch::without_fillet`], finds them. Each chamfer corner's curves swap when flipped.
-fn corners_of(sketch: &Sketch, base: &Sketch, id: Uuid, dialog: &FilletDialog) -> Vec<Corner> {
-    dialog
-        .corners
-        .iter()
-        .filter_map(|sharp| {
-            sketch
-                .stored_corner(id, *sharp)
-                .or_else(|| base.corner_at(*sharp).ok())
-        })
-        .map(|mut corner| {
-            if dialog.flip && !is_fillet(dialog.shape) {
-                corner.sides.swap(0, 1);
-            }
-            corner
-        })
-        .collect()
-}
-
-fn fillet_error(sketch: &Sketch, shape: CornerShape, error: FilletError) -> String {
-    let what = if is_fillet(shape) {
-        "radius"
-    } else {
-        "chamfer"
-    };
-    match error {
-        FilletError::TooLarge(curve) => format!(
-            "The {what} is too large for {}.",
-            element_name(sketch, SketchPick::Entity(curve))
-        ),
-        FilletError::NoFit => format!("No {what} of this size fits a corner."),
-    }
-}
-
-/// The spline, ellipse or projected curve `pick` is, or that ends at the corner it is.
-fn bent_curve_at(sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
-    let ends_at = |id: Uuid, point: Uuid| {
-        sketch
-            .end_points(id)
-            .is_some_and(|ends| ends.iter().any(|end| sketch.joined_points(*end, point)))
-    };
-    sketch.entities.iter().find_map(|(id, entity)| {
-        let name = match entity {
-            SketchEntity::Spline { .. } => "spline",
-            SketchEntity::Ellipse { .. } => "ellipse",
-            SketchEntity::EllipticalArc { .. } => "elliptical arc",
-            SketchEntity::Curve(_) => "projected curve",
-            SketchEntity::Text(_) => "text",
-            _ => return None,
-        };
-        let hit = match pick {
-            SketchPick::Entity(picked) => picked == *id,
-            SketchPick::Point(point) => ends_at(*id, point),
-        };
-        hit.then_some(name)
-    })
-}
-
-fn corner_error(sketch: &Sketch, error: CornerError) -> String {
-    match error {
-        CornerError::Owned(owner) => sketch.fillet(owner).map_or_else(
-            || error.to_string(),
-            |f| {
-                format!(
-                    "{} owns this corner. Delete it or take control of it first.",
-                    fillet_name(sketch, owner, f.shape)
-                )
-            },
-        ),
-        CornerError::Polygon(polygon) => icara::pointer::tap_word(&format!(
-            "{} keeps its corners. Double-click it and Take control to change them.",
-            crate::sketch_polygons::polygon_name(sketch, polygon)
-        ))
-        .into_owned(),
-        CornerError::Pattern(pattern) => sketch.pattern(pattern).map_or_else(
-            || error.to_string(),
-            |p| {
-                let making = match p.kind {
-                    PatternKind::Offset { .. } => "offsetting",
-                    PatternKind::Mirror { .. } => "mirroring",
-                    _ => "patterning",
-                };
-                format!(
-                    "{} owns this corner. Fillet or chamfer the curves before {making} them.",
-                    crate::sketch_patterns::pattern_name(sketch, pattern, &p.kind)
-                )
-            },
-        ),
-        CornerError::ProjectedPattern(pattern) => sketch.pattern(pattern).map_or_else(
-            || error.to_string(),
-            |p| {
-                format!(
-                    "{} owns this corner of projected edges. Extrude the sketch, then fillet or chamfer the edge.",
-                    crate::sketch_patterns::pattern_name(sketch, pattern, &p.kind)
-                )
-            },
-        ),
-        other => other.to_string(),
-    }
-}
-
 /// The sketch and dialog the fillet blocker last judged, with its answer.
 pub type BlockedState = Option<(Sketch, FilletDraft, Option<String>)>;
-
-/// The changes previewing `edit` over `sketch`, or why it builds nothing.
-fn build(sketch: &Sketch, edit: &FilletDraft) -> Result<Vec<SketchChange>, String> {
-    let base = sketch.without_fillet(edit.id);
-    let corners = corners_of(sketch, &base, edit.id, &edit.dialog);
-    if corners.is_empty() {
-        return Err("Pick corners or the two curves meeting there.".into());
-    }
-    for corner in &corners {
-        corner
-            .for_shape(&base, edit.dialog.shape)
-            .map_err(|e| corner_error(&base, e))?;
-    }
-    fillet_changes(
-        sketch,
-        edit.id,
-        &corners,
-        edit.dialog.values.size(edit.dialog.shape),
-    )
-    .map_err(|e| fillet_error(&base, edit.dialog.shape, e))
-}
-
-/// The dimensions of fillet `id` showing `value`: its first corner's, and each corner's own angle.
-fn value_dimensions(sketch: &Sketch, id: Uuid, value: FilletValue) -> Vec<Uuid> {
-    let Some(fillet) = sketch.fillet(id) else {
-        return vec![];
-    };
-    let constraint = |cid: &Uuid| sketch.constraints.iter().find(|(i, _)| i == cid);
-    fillet
-        .corners
-        .iter()
-        .flat_map(|corner| {
-            corner.constraints.iter().filter(move |cid| {
-                let Some((_, c)) = constraint(cid) else {
-                    return false;
-                };
-                match (value, c) {
-                    (FilletValue::Radius, SketchConstraint::Radius { .. })
-                    | (FilletValue::Angle, SketchConstraint::Angle { .. }) => true,
-                    (FilletValue::Distance, SketchConstraint::Distance { b, .. }) => {
-                        *b == corner.sides[0].end
-                    }
-                    (FilletValue::SecondDistance, SketchConstraint::Distance { b, .. }) => {
-                        *b == corner.sides[1].end
-                    }
-                    _ => false,
-                }
-            })
-        })
-        .copied()
-        .collect()
-}
-
-/// The values fillet `id` of `sketch` holds in its dimensions.
-fn stored_values(sketch: &Sketch, id: Uuid) -> FilletValues {
-    let mut values = FilletValues::default();
-    for value in [
-        FilletValue::Radius,
-        FilletValue::Distance,
-        FilletValue::SecondDistance,
-        FilletValue::Angle,
-    ] {
-        let shown = value_dimensions(sketch, id, value)
-            .first()
-            .and_then(|cid| sketch.constraints.iter().find(|(i, _)| i == cid))
-            .and_then(|(_, c)| match c {
-                SketchConstraint::Radius { value, .. }
-                | SketchConstraint::Distance { value, .. } => Some(*value),
-                SketchConstraint::Angle { radians, .. } => Some(radians.abs()),
-                _ => None,
-            });
-        if let Some(shown) = shown {
-            values.set(value, shown);
-        }
-    }
-    values
-}
 
 impl PartWorkspace {
     /// The open fillet dialog.
@@ -341,7 +139,14 @@ impl PartWorkspace {
                     return;
                 };
                 if matches!(message, FilletMessage::Delete(_)) {
-                    self.delete_from_sketch(cx, step, &sketch, vec![], Some(id), "the selection");
+                    self.delete_from_sketch(
+                        cx,
+                        step,
+                        &sketch,
+                        vec![],
+                        Some(id),
+                        Several::Selection,
+                    );
                     return;
                 }
                 let changes = vec![SketchChange::ReleaseFillet { id }];
@@ -395,55 +200,7 @@ impl PartWorkspace {
                 std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default();
-        let mut corners: Vec<Uuid> = Vec::new();
-        let curves: Vec<Uuid> = picks
-            .iter()
-            .filter_map(|pick| match pick {
-                SketchPick::Entity(id) => Some(*id),
-                SketchPick::Point(_) => None,
-            })
-            .collect();
-        for pick in &picks {
-            if let SketchPick::Point(id) = pick {
-                corners.extend(
-                    sketch
-                        .corner_at(*id)
-                        .and_then(|c| c.for_shape(&sketch, shape))
-                        .ok()
-                        .map(|c| c.sharp),
-                );
-            }
-        }
-        for (i, a) in curves.iter().enumerate() {
-            for b in &curves[i + 1..] {
-                corners.extend(
-                    sketch
-                        .corner_of(*a, *b)
-                        .and_then(|c| c.for_shape(&sketch, shape))
-                        .ok()
-                        .map(|c| c.sharp),
-                );
-            }
-        }
-        corners.dedup();
-        let mut seen = Vec::new();
-        corners.retain(|c| {
-            let fresh = !seen.contains(c);
-            seen.push(*c);
-            fresh
-        });
-        let size = Self::rounding(&cx.read()).size(2.0, 0.1);
-        let dialog = FilletDialog {
-            shape,
-            corners,
-            values: FilletValues {
-                radius: size,
-                distance: size,
-                second_distance: size,
-                ..FilletValues::default()
-            },
-            flip: false,
-        };
+        let dialog = tool::opened(&sketch, shape, Self::rounding(&cx.read()), &picks);
         self.start_fillet_dialog(cx, Uuid::new_v4(), dialog, false);
     }
 
@@ -456,14 +213,8 @@ impl PartWorkspace {
         else {
             return;
         };
-        let Some(fillet) = sketch.fillet(id).cloned() else {
+        let Some(dialog) = tool::stored(&sketch, id) else {
             return;
-        };
-        let dialog = FilletDialog {
-            shape: fillet.shape,
-            corners: fillet.corners.iter().map(|c| c.sharp).collect(),
-            values: stored_values(&sketch, id),
-            flip: false,
         };
         cx.viewport
             .state
@@ -527,10 +278,12 @@ impl PartWorkspace {
             return;
         };
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
-        edit.preview_from = build(&sketch, &edit).ok().map(|changes| {
-            Self::edit_sketch(cx, step, changes);
-            history
-        });
+        edit.preview_from = tool::changes(&sketch, edit.id, &edit.dialog)
+            .ok()
+            .map(|changes| {
+                Self::edit_sketch(cx, step, changes);
+                history
+            });
         Self::commit_session(cx, SessionChange::SetSketchFillet(Some(edit)));
     }
 
@@ -698,65 +451,17 @@ impl PartWorkspace {
         edit: &FilletDraft,
         pick: SketchPick,
     ) {
-        let base = sketch.without_fillet(edit.id);
-        let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
-        let owned_corner = (sketch.fillet_owning(id) == Some(edit.id))
-            .then(|| sketch.fillet(edit.id))
-            .flatten()
-            .and_then(|f| {
-                f.corners.iter().find(|c| {
-                    c.curve == id
-                        || c.sides.iter().any(|s| s.end == id)
-                        || matches!(sketch.entity(c.curve), Some(SketchEntity::Arc { center, .. }) if center == id)
-                })
-            })
-            .map(|c| c.sharp);
-        let shape = edit.dialog.shape;
-        let corner = if let Some(sharp) =
-            owned_corner.or_else(|| edit.dialog.corners.contains(&id).then_some(id))
-        {
-            Ok(sharp)
-        } else {
-            match pick {
-                SketchPick::Point(point) => base
-                    .corner_at(point)
-                    .and_then(|c| c.for_shape(&base, shape))
-                    .map(|c| c.sharp),
-                SketchPick::Entity(curve) => match self.fillet_curve.take() {
-                    Some(first) if first == curve => return,
-                    Some(first) => base
-                        .corner_of(first, curve)
-                        .and_then(|c| c.for_shape(&base, shape))
-                        .map(|c| c.sharp),
-                    None => {
-                        if matches!(
-                            base.entity(curve),
-                            Some(SketchEntity::Line { .. } | SketchEntity::Arc { .. })
-                        ) {
-                            self.fillet_curve = Some(curve);
-                            return;
-                        }
-                        Err(CornerError::NotACorner)
-                    }
-                },
-            }
-        };
-        match corner {
-            Ok(sharp) => Self::change_fillet(cx, |edit| {
+        match tool::picked(sketch, edit.id, &edit.dialog, &mut self.fillet_curve, pick) {
+            Ok(None) => {}
+            Ok(Some(sharp)) => Self::change_fillet(cx, |edit| {
                 if let Some(at) = edit.dialog.corners.iter().position(|c| *c == sharp) {
                     edit.dialog.corners.remove(at);
                 } else {
                     edit.dialog.corners.push(sharp);
                 }
             }),
-            Err(error) => {
-                self.notify(bent_curve_at(&base, pick).map_or_else(
-                    || corner_error(&base, error),
-                    |name| {
-                        let article = if name.starts_with('e') { "an" } else { "a" };
-                        format!("A corner with {article} {name} can't be rounded here. Round the edge of the solid with Fillet.")
-                    },
-                ));
+            Err(reason) => {
+                self.notify(reason);
                 self.blink_prompt();
             }
         }
@@ -830,20 +535,20 @@ impl PartWorkspace {
                 return blocker.clone();
             }
         }
-        let blocker = build(&sketch, edit).err().or_else(|| {
-            let unsolved =
-                |sketch: &Sketch| crate::sketch_dialog::unsolved(solve_sketch(sketch, None).status);
-            let before = edit
-                .preview_from
-                .and_then(|at| Self::draft(cx)?.history.get(at))
-                .and_then(|checkpoint| match &checkpoint.snapshot.operation {
-                    ModelingOperation::Sketch(before) => Some(Self::shown_sketch(cx, step, before)),
-                    _ => None,
-                });
-            unsolved(&sketch)
-                .filter(|_| before.is_some_and(|before| unsolved(&before).is_none()))
-                .map(str::to_string)
-        });
+        let blocker = tool::changes(&sketch, edit.id, &edit.dialog)
+            .err()
+            .or_else(|| {
+                let before = edit
+                    .preview_from
+                    .and_then(|at| Self::draft(cx)?.history.get(at))
+                    .and_then(|checkpoint| match &checkpoint.snapshot.operation {
+                        ModelingOperation::Sketch(before) => {
+                            Some(Self::shown_sketch(cx, step, before))
+                        }
+                        _ => None,
+                    });
+                tool::unsolved_by(before.as_ref(), &sketch).map(str::to_string)
+            });
         *self.fillet_blocked.borrow_mut() = Some((sketch, edit.clone(), blocker.clone()));
         blocker
     }
@@ -936,7 +641,7 @@ impl PartWorkspace {
         }
         let summary = match edit.dialog.corners.as_slice() {
             [] => None,
-            [_] => corners_of(
+            [_] => tool::corners_of(
                 &sketch,
                 &sketch.without_fillet(edit.id),
                 edit.id,
@@ -1073,51 +778,14 @@ impl PartWorkspace {
         format!("fillets=[{}] {dialog:?}", fillets.join("; "))
     }
 
-    /// Deletes what a fillet owns as the whole fillet, and refuses its dimensions alone.
-    pub(crate) fn fillet_deletes(
-        sketch: &Sketch,
-        picks: &mut Vec<SketchPick>,
-    ) -> Vec<SketchChange> {
-        let mut fillets: Vec<Uuid> = Vec::new();
-        picks.retain(|pick| {
-            let (SketchPick::Point(id) | SketchPick::Entity(id)) = *pick;
-            let sharp_of = || {
-                sketch
-                    .fillets
-                    .iter()
-                    .find(|(_, f)| f.corners.iter().any(|c| c.sharp == id))
-                    .map(|(fillet, _)| *fillet)
-            };
-            let owner = sketch.fillet_owning(id).or_else(sharp_of);
-            if let Some(owner) = owner.filter(|o| !fillets.contains(o)) {
-                fillets.push(owner);
-            }
-            owner.is_none()
-        });
-        fillets
-            .into_iter()
-            .map(|id| SketchChange::DeleteFillet { id })
-            .collect()
-    }
-
     /// Tells that a fillet's dimension stays with it, `true` when `id` is one.
     pub(crate) fn refuse_fillet_dimension(&mut self, sketch: &Sketch, id: Uuid) -> bool {
-        let Some(owner) = sketch.fillet_owning(id) else {
-            return false;
-        };
-        let Some(fillet) = sketch.fillet(owner) else {
-            return false;
-        };
-        let what = match sketch.constraints.iter().find(|(i, _)| *i == id) {
-            Some((_, SketchConstraint::Radius { .. })) => "radius",
-            Some((_, SketchConstraint::Angle { .. })) => "angle",
-            _ => "distance",
-        };
-        self.notify(format!(
-            "The {what} belongs to {}. Delete it or take control of it.",
-            fillet_name(sketch, owner, fillet.shape)
-        ));
-        true
+        let refusal = tool::dimension_refusal(sketch, id);
+        let refused = refusal.is_some();
+        if let Some(refusal) = refusal {
+            self.notify(refusal);
+        }
+        refused
     }
 }
 

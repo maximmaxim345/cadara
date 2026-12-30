@@ -2,18 +2,19 @@
 
 use crate::numbers::{Field, NumberMessage};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Unit};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_text::{
-    BuiltInFont, FontError, OwnFont, Sharing, SketchFont, SketchText, TextAlign, TextChange,
-    TextPlace, LARGEST_FILE,
+    BuiltInFont, FontError, SketchFont, SketchText, TextAlign, TextPlace, LARGEST_FILE,
 };
-use modeling_module::operation::text_path::TextPath;
-use modeling_module::operation::{ModelingOperation, Operation};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool, TextDraft};
 use modeling_module::tool::expressions;
+use modeling_module::tool::sketch_names::element_name;
+use modeling_module::tool::sketch_text::{
+    check_font, deleted_texts, field_changes, missing, missing_letters, placed_changes,
+};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -40,94 +41,6 @@ pub enum TextMessage {
     LeaveField,
     Accept,
     Cancel,
-}
-
-/// "Text 2", numbered in the order the sketch stores them.
-fn text_name(sketch: &Sketch, id: Uuid) -> String {
-    crate::glyphs::element_name(sketch, SketchPick::Entity(id))
-}
-
-/// "Sans has no letter ☃ (U+2603). It is left out.", `None` when the font has them all. The code tells a character no font of the app draws.
-fn missing_letters(text: &SketchText, inputs: &dyn ProjectInputs) -> Option<String> {
-    let font = text.font.name();
-    let missing: Vec<String> = text
-        .missing(inputs)
-        .iter()
-        .map(|c| format!("{c} (U+{:04X})", u32::from(*c)))
-        .collect();
-    match missing.as_slice() {
-        [] => None,
-        [one] => Some(format!("{font} has no letter {one}. It is left out.")),
-        [rest @ .., last] => Some(format!(
-            "{font} has no letters {} and {last}. They are left out.",
-            rest.join(", ")
-        )),
-    }
-}
-
-/// What turns `stored` into `wanted`, one change for each field.
-fn field_changes(id: Uuid, stored: &SketchText, wanted: &SketchText) -> Vec<SketchChange> {
-    [
-        (stored.content != wanted.content).then(|| TextChange::Content(wanted.content.clone())),
-        (stored.font != wanted.font).then(|| TextChange::Font(wanted.font.clone())),
-        (stored.height.to_bits() != wanted.height.to_bits())
-            .then_some(TextChange::Height(wanted.height)),
-        (stored.align != wanted.align).then_some(TextChange::Align(wanted.align)),
-        (stored.stands != wanted.stands).then_some(TextChange::Stands(wanted.stands)),
-        (stored.turned != wanted.turned).then_some(TextChange::Turned(wanted.turned)),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|change| SketchChange::SetText { entity: id, change })
-    .collect()
-}
-
-/// The changes a click placed text `id` with, now with `text` on a line as long as its letters.
-fn placed_changes(
-    sketch: &Sketch,
-    placed: &[SketchChange],
-    id: Uuid,
-    text: &SketchText,
-    inputs: &dyn ProjectInputs,
-) -> Vec<SketchChange> {
-    let mut drawn = sketch.clone();
-    for change in placed {
-        drawn.apply_change(change.clone());
-    }
-    let line = match drawn.entity(text.on) {
-        Some(SketchEntity::Line { start, end }) => drawn
-            .point_position(start)
-            .zip(drawn.point_position(end))
-            .map(|(from, to)| (end, from, to)),
-        _ => None,
-    };
-    let longer = line.and_then(|(end, from, to)| {
-        let placed = text.placed(id, &TextPath::Line(from, to), inputs)?;
-        let mut at = from;
-        at.x += placed.corners[0]
-            .distance(placed.corners[1])
-            .max(text.height);
-        Some((end, at))
-    });
-    placed
-        .iter()
-        .cloned()
-        .map(|mut change| {
-            match &mut change {
-                SketchChange::AddEntity {
-                    entity: SketchEntity::Text(new),
-                    ..
-                } => **new = text.clone(),
-                SketchChange::AddPoint { id, point } => {
-                    if let Some((_, at)) = longer.filter(|(end, _)| end == id) {
-                        point.pos = at;
-                    }
-                }
-                _ => {}
-            }
-            change
-        })
-        .collect()
 }
 
 impl PartWorkspace {
@@ -167,30 +80,8 @@ impl PartWorkspace {
         after: &Sketch,
         picks: &[SketchPick],
     ) {
-        let taken: Vec<(Uuid, Uuid)> = before
-            .entities
-            .iter()
-            .filter_map(|(id, _)| Some((*id, before.text(*id)?.on)))
-            .filter(|(id, _)| {
-                after.text(*id).is_none()
-                    && !picks.contains(&SketchPick::Entity(*id))
-                    && before.pattern_copy(*id).is_none()
-            })
-            .collect();
-        let straight = taken
-            .iter()
-            .all(|(_, on)| matches!(before.entity(*on), Some(SketchEntity::Line { .. })));
-        let names: Vec<String> = taken.iter().map(|(id, _)| text_name(before, *id)).collect();
-        if let Some((last, rest)) = names.split_last() {
-            let names = if rest.is_empty() {
-                last.clone()
-            } else {
-                format!("{} and {last}", rest.join(", "))
-            };
-            let below = if straight { "line" } else { "curve" };
-            self.notify(format!(
-                "Deleted {names} with the {below} below. Undo brings both back."
-            ));
+        if let Some(deleted) = deleted_texts(before, after, picks) {
+            self.notify(deleted);
         }
     }
 
@@ -287,15 +178,14 @@ impl PartWorkspace {
         name: String,
         bytes: Result<Vec<u8>, FontError>,
     ) {
-        let read = bytes.and_then(|bytes| Ok((OwnFont::read(&bytes)?.sharing(), bytes)));
-        let refusal = match read {
-            Ok((Sharing::Allowed, bytes)) => {
+        let checked = bytes.map_err(|e| e.to_string());
+        let checked = checked.and_then(|bytes| check_font(&bytes).map(|()| bytes));
+        let refusal = match checked {
+            Ok(bytes) => {
                 self.use_font(cx, name, bytes);
                 return;
             }
-            Ok((Sharing::ViewOnly, _)) => "Its maker allows it only for viewing and printing, and a project carries its fonts to everyone who opens it.".to_owned(),
-            Ok((Sharing::Forbidden, _)) => "Its maker doesn't allow passing it on, and a project carries its fonts to everyone who opens it.".to_owned(),
-            Err(e) => e.to_string(),
+            Err(refusal) => refusal,
         };
         cx.request(workspace::Request::FileError(format!(
             "{name} can't be used. {refusal}"
@@ -494,11 +384,7 @@ impl PartWorkspace {
         {
             return Some("Fix the values first.");
         }
-        edit.text
-            .content
-            .trim()
-            .is_empty()
-            .then_some("Type the text.")
+        missing(&edit.text)
     }
 
     /// Remembers what Height held before typing into it, unless typing into it already started.
@@ -640,7 +526,7 @@ impl PartWorkspace {
                 let text = sketch.text(*id)?;
                 Some(format!(
                     "{} {:?} {:?} height={} {:?} {:?} turned={}",
-                    text_name(&sketch, *id),
+                    element_name(&sketch, SketchPick::Entity(*id)),
                     text.content,
                     text.font,
                     text.height,
@@ -781,7 +667,7 @@ impl PartWorkspace {
             [(Field::TextHeight, "Height", Self::text_height_text(cx))],
         );
         Some(
-            icara::Dialog::new(text_name(&sketch, edit.id), body)
+            icara::Dialog::new(element_name(&sketch, SketchPick::Entity(edit.id)), body)
                 .hint(Some(self.prompt_above_footer(prompt, hints)))
                 .hold(&edit.id)
                 .actions(

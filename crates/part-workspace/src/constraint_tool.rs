@@ -1,14 +1,16 @@
 //! The Constrain toolbar group and adding constraints from either direction.
 
-use crate::glyphs::{element_name, glyph_icon};
+use crate::glyphs::glyph_icon;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::Icon;
 use modeling_module::operation::sketch_spline::named_by_curves;
+use modeling_module::tool::sketch_names::{
+    collapse_notice, constraint_label, constraint_name, element_name,
+};
 use workspace::Read;
 
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
-use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{add_constraints, AddError, Adding};
 use modeling_module::operation::sketch_scale::part_fixes_size;
 use modeling_module::operation::sketch_solve::TOO_LARGE_TO_SOLVE;
@@ -93,79 +95,6 @@ fn already(kind: ConstraintKind) -> String {
         ConstraintKind::Midpoint => "Already at the midpoint".into(),
         ConstraintKind::Fix => "Already fixed".into(),
         _ => format!("Already {}", constrain::name(kind).to_ascii_lowercase()),
-    }
-}
-
-/// What a constraint is called in notices and tips.
-pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
-    match constraint {
-        SketchConstraint::Coincident { .. } => "Coincident",
-        SketchConstraint::Horizontal { .. } | SketchConstraint::HorizontalPoints { .. } => {
-            "Horizontal"
-        }
-        SketchConstraint::Vertical { .. } | SketchConstraint::VerticalPoints { .. } => "Vertical",
-        SketchConstraint::Distance { .. } | SketchConstraint::PointLineDistance { .. } => {
-            "Distance"
-        }
-        SketchConstraint::Radius { .. } => "Radius",
-        SketchConstraint::ArmLength { .. } => "Arm length",
-        SketchConstraint::Parallel { .. } => "Parallel",
-        SketchConstraint::Collinear { .. } => "Collinear",
-        SketchConstraint::Perpendicular { .. } => "Perpendicular",
-        SketchConstraint::Angle { .. } => "Angle",
-        SketchConstraint::EqualLength { .. } | SketchConstraint::EqualRadius { .. } => "Equal",
-        SketchConstraint::EqualDistance { .. } => "Equal distance",
-        SketchConstraint::Tangent { .. } => "Tangent",
-        SketchConstraint::PointOnEntity { .. } => "Point on curve",
-        SketchConstraint::Symmetric { .. } => "Symmetric",
-        SketchConstraint::Midpoint { .. } | SketchConstraint::MidpointBetween { .. } => "Midpoint",
-        SketchConstraint::Concentric { .. } => "Concentric",
-        SketchConstraint::Fix { .. } => "Fix",
-    }
-}
-
-/// Display name of a constraint, numbered among constraints of its type.
-fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
-    let Some((_, constraint)) = sketch.constraints.iter().find(|(i, _)| *i == id) else {
-        return String::new();
-    };
-    let label = |c: &SketchConstraint| constraint_label(&named_by_curves(sketch, c));
-    let name = label(constraint);
-    let number = sketch
-        .constraints
-        .iter()
-        .take_while(|(i, _)| *i != id)
-        .filter(|(_, c)| label(c) == name)
-        .count()
-        + 1;
-    format!("{name} {number}")
-}
-
-/// The refusal of a change that would collapse `collapse`: "That would collapse Line 3".
-pub fn collapse_notice(sketch: &Sketch, collapse: &Collapse) -> String {
-    match collapse {
-        Collapse::Curve(id) => format!(
-            "That would collapse {}",
-            element_name(sketch, SketchPick::Entity(*id))
-        ),
-        Collapse::Region(lines) => {
-            let mut names: Vec<String> = lines
-                .iter()
-                .map(|id| element_name(sketch, SketchPick::Entity(*id)))
-                .collect();
-            let last = names.pop().unwrap_or_default();
-            format!(
-                "That would collapse the region inside {} and {last}",
-                names.join(", ")
-            )
-        }
-        Collapse::Folded { curve, fillet } => format!(
-            "That would fold {} back past {}",
-            element_name(sketch, SketchPick::Entity(*curve)),
-            sketch.fillet(*fillet).map_or_default(|f| {
-                crate::sketch_fillets::fillet_name(sketch, *fillet, f.shape)
-            })
-        ),
     }
 }
 
