@@ -1,0 +1,394 @@
+//! The same edit of a Part made in the Part workspace and by a command of an assistant writes the
+//! same transactions, or differs only where the test says so.
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::WorkspaceHarness;
+use design_tools::commands::{part_edit::Edit, sketch_edit};
+use design_tools::{part_edit, sketch_edit as sketch_planner, PlanError};
+use modeling_module::expression::Expression;
+use modeling_module::persistent_data::{ModelingTransaction as T, PersistentData, Reorder};
+use modeling_module::ModelingModule;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+const NEW: Uuid = Uuid::from_u128(1);
+
+fn data(part: &WorkspaceHarness) -> PersistentData {
+    part.view()
+        .open_data_by_id::<ModelingModule>(part.data())
+        .expect("the part is open")
+        .persistent
+        .clone()
+}
+
+fn step(part: &WorkspaceHarness, n: usize) -> Uuid {
+    data(part).steps()[n].id
+}
+
+fn folder(part: &WorkspaceHarness) -> Uuid {
+    data(part).folders()[0].id
+}
+
+fn parameter(part: &WorkspaceHarness, name: &str) -> Uuid {
+    let data = data(part);
+    let found = data.parameters().iter().find(|p| p.name == name);
+    found.expect("the part has the parameter").id
+}
+
+fn draw_rectangle(part: &mut WorkspaceHarness, x: f64) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(x, 0.0);
+    part.click_sketch(x + 40.0, 25.0);
+}
+
+fn add_sketch(part: &mut WorkspaceHarness, x: f64) {
+    draw_rectangle(part, x);
+    part.msg("finish");
+}
+
+/// Sketch 1, Extrude 1 of it and Sketch 2 to Sketch 5.
+fn part() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    add_sketch(&mut part, 0.0);
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    for n in 1..5 {
+        add_sketch(&mut part, 50.0 * f64::from(n));
+    }
+    part
+}
+
+/// [`part`] with Sketch 3 and Sketch 4 in a folder.
+fn grouped() -> WorkspaceHarness {
+    let mut part = part();
+    group(&mut part);
+    part.msg("renamecommit");
+    part
+}
+
+fn group(part: &mut WorkspaceHarness) {
+    part.msg("row:3");
+    part.msg("rowsto:4");
+    part.msg("group");
+}
+
+/// Sketch 1 with a width that reads the parameter `wall` of 30 mm, and Extrude 1 of it.
+fn parametric() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:wall=30 mm");
+    draw_rectangle(&mut part, 0.0);
+    part.msg("constraint:dimension");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(20.0, -10.0);
+    part.msg("dimval:wall");
+    part.msg("dimcommit");
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part
+}
+
+/// What the one undo step `act` makes writes to the part.
+fn made(part: &mut WorkspaceHarness, act: impl FnOnce(&mut WorkspaceHarness)) -> Vec<T> {
+    let before = part.project().log().len();
+    act(part);
+    let saved = part.project().log()[before..]
+        .iter()
+        .filter(|entry| matches!(entry.payload(), project::LogPayload::Changes(_)))
+        .count();
+    assert_eq!(saved, 1, "the edit is one undo step");
+    let changes = part.project().history_changes_in(part.data(), false);
+    let made = changes
+        .iter()
+        .filter_map(|change| change.transaction::<ModelingModule>())
+        .map(|(_, transaction)| transaction.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(made.len(), changes.len(), "it changes the part alone");
+    made
+}
+
+/// What the command `edit` writes to the part as it is, a new row or folder with the id `new`.
+fn planned(part: &WorkspaceHarness, edit: Value, new: Uuid) -> Result<Vec<T>, PlanError> {
+    let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
+    part_edit::plan(&data(part), &part.built(), &edit, new).map(|(writes, _, _)| writes)
+}
+
+/// Checks that `act` writes what the command `edit` does, and returns that.
+fn same(
+    part: &mut WorkspaceHarness,
+    edit: Value,
+    act: impl FnOnce(&mut WorkspaceHarness),
+) -> Vec<T> {
+    let command = planned(part, edit, NEW).expect("the command is planned");
+    let workspace = made(part, act);
+    assert_eq!(workspace, command);
+    workspace
+}
+
+/// Checks that neither `act` nor the command `edit` changes the part.
+fn refused(part: &mut WorkspaceHarness, edit: Value, act: impl FnOnce(&mut WorkspaceHarness)) {
+    planned(part, edit, NEW).expect_err("the command is refused");
+    let before = data(part);
+    act(part);
+    assert_eq!(data(part), before);
+}
+
+#[test]
+fn renaming_a_step() {
+    let mut part = part();
+    let edit = json!({"action": "rename", "step": step(&part, 1), "name": "Base plate"});
+    same(&mut part, edit, |part| {
+        part.msg("rename:1");
+        part.msg("renametext:Base_plate");
+        part.msg("renamecommit");
+    });
+    // The name it has is no change.
+    let edit = json!({"action": "rename", "step": step(&part, 1), "name": "Base plate"});
+    refused(&mut part, edit, |part| {
+        part.msg("rename:1");
+        part.msg("renamecommit");
+    });
+}
+
+#[test]
+fn the_workspace_trims_a_typed_name_and_a_command_keeps_it() {
+    let mut part = part();
+    let edit = json!({"action": "rename", "step": step(&part, 1), "name": " Plate "});
+    let named = |writes: &[T]| match writes {
+        [T::Rename(rename)] => rename.new_name.clone(),
+        _ => panic!("a rename alone: {writes:?}"),
+    };
+    // The host lets a command through only when it writes the very name that was asked for.
+    assert_eq!(named(&planned(&part, edit, NEW).unwrap()), " Plate ");
+    let workspace = made(&mut part, |part| {
+        part.msg("rename:1");
+        part.msg("renametext: Plate ");
+        part.msg("renamecommit");
+    });
+    assert_eq!(named(&workspace), "Plate");
+}
+
+#[test]
+fn suppressing_a_step_and_building_it_again() {
+    let mut part = part();
+    for (suppressed, message) in [(true, "suppress:5"), (false, "unsuppress:5")] {
+        let edit = json!({
+            "action": "suppress", "step": step(&part, 5), "suppressed": suppressed,
+        });
+        same(&mut part, edit.clone(), |part| part.msg(message));
+        refused(&mut part, edit, |part| part.msg(message));
+    }
+}
+
+#[test]
+fn deleting_a_step() {
+    let mut part = part();
+    let edit = json!({"action": "remove", "step": step(&part, 5)});
+    same(&mut part, edit, |part| {
+        part.msg("row:5");
+        part.msg("treekey:delete");
+    });
+}
+
+#[test]
+fn moving_a_step() {
+    let mut part = part();
+    let edit = json!({"action": "reorder", "step": step(&part, 5), "before": step(&part, 2)});
+    same(&mut part, edit, |part| part.msg("moverow:5:2"));
+    let edit = json!({"action": "reorder", "step": step(&part, 2)});
+    same(&mut part, edit, |part| part.msg("moverow:2:6"));
+}
+
+#[test]
+fn moving_a_step_between_two_of_a_folder() {
+    let mut part = grouped();
+    let edit = json!({"action": "reorder", "step": step(&part, 5), "before": step(&part, 4)});
+    let writes = same(&mut part, edit, |part| part.msg("moverow:5:4:f0"));
+    let into = folder(&part);
+    assert!(matches!(
+        writes[..],
+        [T::Reorder(Reorder { folder: Some(folder), .. })] if folder == into
+    ));
+}
+
+#[test]
+fn a_step_never_moves_above_one_it_uses() {
+    let mut part = part();
+    let edit = json!({"action": "reorder", "step": step(&part, 1), "before": step(&part, 0)});
+    refused(&mut part, edit, |part| part.msg("moverow:1:0"));
+}
+
+#[test]
+fn grouping_steps() {
+    let mut part = part();
+    let (before, built) = (data(&part), part.built());
+    let edit = json!({
+        "action": "group", "steps": [step(&part, 3), step(&part, 4)], "name": "Folder 1",
+    });
+    let workspace = made(&mut part, group);
+    let new = folder(&part);
+    let edit: Edit = serde_json::from_value(edit).unwrap();
+    let command = part_edit::plan(&before, &built, &edit, new);
+    assert_eq!(workspace, command.expect("the command is planned").0);
+}
+
+#[test]
+fn the_workspace_fills_the_gaps_of_a_group_and_a_command_names_every_step() {
+    let mut part = part();
+    let steps = [step(&part, 2), step(&part, 4)];
+    let edit = json!({"action": "group", "steps": steps, "name": "Folder 1"});
+    planned(&part, edit, NEW).expect_err("a step between them is missing");
+    let workspace = made(&mut part, |part| {
+        part.msg("row:2");
+        part.msg("selectmore:4");
+        part.msg("group");
+    });
+    let held = [2, 3, 4].map(|n| step(&part, n));
+    assert!(matches!(&workspace[..], [T::Group { steps, .. }] if *steps == held));
+}
+
+#[test]
+fn renaming_a_folder_and_removing_it() {
+    let mut part = grouped();
+    let edit = json!({"action": "rename_folder", "folder": folder(&part), "name": "Feet"});
+    same(&mut part, edit, |part| {
+        part.msg("rename:f0");
+        part.msg("renametext:Feet");
+        part.msg("renamecommit");
+    });
+    let edit = json!({"action": "ungroup", "folder": folder(&part)});
+    same(&mut part, edit, |part| part.msg("ungroup:f0"));
+}
+
+#[test]
+fn adding_a_parameter() {
+    let mut part = part();
+    let edit = json!({"action": "add_parameter", "name": "wall", "expression": "3 mm"});
+    let (before, built) = (data(&part), part.built());
+    let workspace = made(&mut part, |part| part.msg("addparam:wall=3 mm"));
+    let edit: Edit = serde_json::from_value(edit).unwrap();
+    let new = parameter(&part, "wall");
+    let command = part_edit::plan(&before, &built, &edit, new);
+    assert_eq!(workspace, command.expect("the command is planned").0);
+}
+
+#[test]
+fn changing_and_renaming_a_parameter() {
+    let mut part = parametric();
+    let wall = parameter(&part, "wall");
+    let edit = json!({"action": "edit_parameter", "parameter": wall, "expression": "35 mm"});
+    same(&mut part, edit, |part| {
+        part.msg("editparamvalue:wall");
+        part.msg("paramexpr:35 mm");
+        part.msg("paramcommit");
+    });
+    let edit = json!({"action": "rename_parameter", "parameter": wall, "name": "width"});
+    same(&mut part, edit, |part| {
+        part.msg("editparam:wall");
+        part.msg("paramname:width");
+        part.msg("paramcommit");
+    });
+}
+
+#[test]
+fn deleting_a_parameter_puts_its_value_where_it_was_read() {
+    let mut part = parametric();
+    part.msg("editparamvalue:wall");
+    part.msg("paramexpr:35 mm");
+    part.msg("paramcommit");
+    let edit = json!({"action": "remove_parameter", "parameter": parameter(&part, "wall")});
+    let writes = same(&mut part, edit, |part| {
+        part.msg("delparam:wall");
+        part.msg("confirmdelparam");
+    });
+    assert!(
+        matches!(
+            &writes[..],
+            [T::DeleteParameter {
+                settled: Some(_),
+                ..
+            }]
+        ),
+        "the change stores what the sketch settled on: {writes:?}"
+    );
+}
+
+#[test]
+fn a_parameter_takes_no_name_of_another_one_or_of_a_unit() {
+    let mut part = parametric();
+    part.msg("addparam:height=5 mm");
+    let wall = parameter(&part, "wall");
+    for name in ["height", "mm", "2wall"] {
+        let edit = json!({"action": "rename_parameter", "parameter": wall, "name": name});
+        refused(&mut part, edit, |part| {
+            part.msg("editparam:wall");
+            part.msg(&format!("paramname:{name}"));
+            part.msg("paramcommit");
+        });
+        part.msg("escape");
+        let edit = json!({"action": "add_parameter", "name": name, "expression": "1 mm"});
+        refused(&mut part, edit, |part| {
+            part.msg(&format!("addparam:{name}=1 mm"));
+        });
+        part.msg("escape");
+    }
+}
+
+#[test]
+fn typing_a_size_of_a_step() {
+    let mut part = parametric();
+    let number = |part: &WorkspaceHarness, value: f64| {
+        json!({
+            "action": "number", "step": step(part, 1), "field": "depth", "unit": "mm",
+            "value": value, "replace_expression": true,
+        })
+    };
+    let typed = |text: &'static str| {
+        move |part: &mut WorkspaceHarness| {
+            part.msg("select:1");
+            part.msg(&format!("value:{text}"));
+            part.msg("accept");
+        }
+    };
+    let edit = number(&part, 15.0);
+    same(&mut part, edit, typed("15"));
+    let edit = json!({
+        "action": "expression", "step": step(&part, 1), "field": "depth", "unit": "mm",
+        "expression": "wall / 2",
+    });
+    same(&mut part, edit, typed("wall / 2"));
+    let edit = number(&part, 12.0);
+    same(&mut part, edit, typed("12"));
+}
+
+#[test]
+fn typing_a_dimension_of_a_sketch() {
+    let mut part = parametric();
+    let sketch = step(&part, 0);
+    let wall = data(&part).steps()[0].expressions[0].0;
+    let modeling_module::number::Input::Dimension(constraint) = wall else {
+        panic!("the width reads the parameter: {wall:?}");
+    };
+    let edit = json!({
+        "action": "expression", "sketch": sketch, "constraint": constraint,
+        "expression": "wall + 5 mm", "unit": "mm",
+    });
+    let edit: sketch_edit::Edit = serde_json::from_value(edit).unwrap();
+    let command = sketch_planner::plan(&data(&part), &part.built(), &edit, NEW)
+        .expect("the command is planned")
+        .0;
+    let workspace = made(&mut part, |part| {
+        part.msg("select:0");
+        part.msg("dim:0");
+        part.msg("dimval:wall + 5 mm");
+        part.msg("dimcommit");
+        part.msg("accept");
+    });
+    assert_eq!(workspace, command);
+    let typed = Expression::new("wall + 5 mm", data(&part).units());
+    assert_eq!(data(&part).steps()[0].expressions, [(wall, typed)]);
+}

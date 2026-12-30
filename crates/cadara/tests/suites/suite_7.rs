@@ -17,6 +17,8 @@ mod panel_keys;
 mod parameter_row;
 #[path = "../parked_sizes.rs"]
 mod parked_sizes;
+#[path = "../part_commands.rs"]
+mod part_commands;
 #[path = "../part_delete.rs"]
 mod part_delete;
 #[path = "../part_highlight.rs"]
