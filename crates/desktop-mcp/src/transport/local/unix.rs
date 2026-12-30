@@ -85,6 +85,27 @@ impl Endpoint {
         if peer_uid(&stream)? != uid() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        #[cfg(target_os = "macos")]
+        {
+            // The window writes once per 100 ms tick. With the default 8 KiB
+            // send buffer even a reading helper times out before 1 MiB.
+            // At 64 KiB the largest reply takes 32 ticks of the 100 available.
+            let bytes: libc::c_int = 64 * 1024;
+            let len = libc::socklen_t::try_from(size_of_val(&bytes)).map_err(io::Error::other)?;
+            // SAFETY: the live socket is borrowed and the size matches the option value.
+            if unsafe {
+                libc::setsockopt(
+                    stream.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    libc::SO_SNDBUF,
+                    (&raw const bytes).cast(),
+                    len,
+                )
+            } != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+        }
         Ok(stream)
     }
 }

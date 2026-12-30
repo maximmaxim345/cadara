@@ -249,6 +249,45 @@ mod local {
         assert!(listener.poll().is_empty());
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_full_reply_fits_the_window_poll_budget_with_a_reading_helper() {
+        use desktop_mcp::transport::MAX_REPLY;
+        let scratch = Scratch::new();
+        let mut listener = scratch.listen();
+        let mut socket = scratch.raw(&mut listener);
+        socket.write_all(b"{}\n").unwrap();
+        let id = listener.poll().pop().unwrap().channel.id;
+        let overhead = b"{\"image_png\":\"\"}\n".len();
+        let reply = json!({"image_png":"A".repeat(MAX_REPLY - overhead)});
+        assert!(listener.respond(id, reply));
+
+        // The window polls every 100 ms. Drain each write before the next
+        // tick, without making the test wait for the ten-second timeout.
+        socket.set_nonblocking(true).unwrap();
+        let mut bytes = Vec::new();
+        for _ in 0..100 {
+            assert_eq!(
+                socket.read_to_end(&mut bytes).unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            if !listener.sending(id) {
+                break;
+            }
+            assert!(listener.poll().is_empty());
+        }
+        assert_eq!(bytes.len(), MAX_REPLY);
+        assert!(bytes.ends_with(b"\"}\n"));
+        assert!(listener.is_live(id));
+
+        // The channel can be reused, but the next reply is one byte too large.
+        socket.write_all(b"{}\n").unwrap();
+        assert_eq!(listener.poll().pop().unwrap().channel.id, id);
+        let oversized = json!({"image_png":"A".repeat(MAX_REPLY - overhead + 1)});
+        assert!(!listener.respond(id, oversized));
+        assert!(!listener.is_live(id));
+    }
+
     #[cfg(unix)]
     #[test]
     fn partial_malformed_oversized_and_pipelined_frames_never_dispatch() {
