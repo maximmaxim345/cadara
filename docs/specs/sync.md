@@ -217,8 +217,10 @@ others may send:
 | One unsaved value | 4 MiB |
 | Any other message, as JSON | 32 MiB, checked while it is inflated |
 | Entries sent and not yet answered | 4 MiB of JSON, or one entry above it |
-| Runs of clocks in a summary | 1,048,576 |
+| Runs of clocks in what one peer says it stored, holds and refused, together | 1,048,576 |
 | Entries it may say it let go | those this device's log holds |
+| Reasons for refusals kept | those of the host, for this device's own entries |
+| Entries told as gone before it reads an answer | 262,144 |
 | One file | 1 GiB |
 | Files asked for at once | 64 |
 | Files asked for in vain that a peer is told of once they are here | 16,384, for more it asks again when it connects |
@@ -338,8 +340,9 @@ before its files are asked for:
    with that one. One that names an entry the host doesn't have is told as gone
    and comes again later.
 
-A refusal holds for its connection only and is told with its reason. The
-project doesn't remember it (as it does in section 3): a guest can name the
+A refusal holds for its connection only and is told with its reason. A guest
+keeps the reasons its host gives for what it wrote itself, and nobody else's
+reason is kept. The project doesn't remember it (as it does in section 3): a guest can name the
 key somebody else's next entry will have, and would keep that one out. After a
 reconnect refused work is judged anew, by the role that holds then.
 
@@ -426,7 +429,8 @@ With several peers in memory, natively and on the web
    refusal are those of section 3.
 6. Broken and hostile messages, also from a peer nobody let in: the
    connection ends, the project is unchanged, nothing of refused entries
-   stays on the device and an honest peer still gets everything.
+   stays on the device and an honest peer still gets everything. Reasons and
+   lists of entries nobody has take little memory (`memory.rs`).
 7. A draft shows to every other peer, goes when taken back, when its author
    disconnects and after 30 s of silence, and a late message brings
    nothing back. The host's draft stays for everyone while guests join, and

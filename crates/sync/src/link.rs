@@ -1,7 +1,7 @@
 //! The state of one connection.
 
 use crate::frame::Joined;
-use crate::keys::{Keys, KeysError};
+use crate::keys::{Keys, KeysError, MAX_RUNS};
 use crate::message::{Status, Step, Want, Welcome};
 use crate::report::Told;
 use crate::transport::Channel;
@@ -29,6 +29,21 @@ impl Theirs {
     /// Whether it would do nothing with the entry at `key`.
     pub fn has(&self, key: &LogKey) -> bool {
         self.stored.contains(key) || self.held.contains(key) || self.refused.contains(key)
+    }
+
+    /// Adds what it says it stored, holds and refused.
+    ///
+    /// # Errors
+    /// Returns [`KeysError`] when that is more than a peer keeps of another.
+    pub fn extend(&mut self, stored: Keys, held: Keys, refused: Keys) -> Result<(), KeysError> {
+        self.stored.extend(stored)?;
+        self.held.extend(held)?;
+        self.refused.extend(refused)?;
+        // An entry is held first and stored later, so what is stored counts for both.
+        if self.stored.runs().max(self.held.runs()) + self.refused.runs() > MAX_RUNS {
+            return Err(KeysError);
+        }
+        Ok(())
     }
 }
 
@@ -197,6 +212,7 @@ impl Link {
         let queued = self.to_send.iter().filter_map(|&at| now.get(&before[at]));
         self.to_send = queued.copied().collect();
         self.gone.retain(|key| now.contains_key(key));
+        self.reasons.retain(|key, _| now.contains_key(key));
         self.told_at = None;
         self.looked_at_refused = 0;
     }
@@ -223,10 +239,12 @@ impl Link {
             !landed
         });
         let progress = !stored.is_empty();
-        self.theirs.stored.extend(stored)?;
-        self.theirs.held.extend(held)?;
-        self.theirs.refused.extend(refused)?;
-        self.reasons.extend(denied);
+        self.theirs.extend(stored, held, refused)?;
+        // Only the host has a say in what this peer writes, and only in that.
+        if self.other == Other::Host {
+            self.reasons
+                .extend(denied.into_iter().filter(|(key, _)| ours(key)));
+        }
         for key in gone {
             let bytes = self.flying.remove(&key);
             self.flying_bytes -= bytes.unwrap_or(0);

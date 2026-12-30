@@ -503,10 +503,14 @@ impl Peer {
             }
             Message::Summary(summary) => {
                 opening.got_summary = true;
-                link.theirs.stored.extend(summary.stored)?;
-                link.theirs.held.extend(summary.held)?;
-                link.theirs.refused.extend(summary.refused)?;
-                link.theirs.files = summary.files;
+                let Summary {
+                    stored,
+                    held,
+                    refused,
+                    files,
+                } = summary;
+                link.theirs.extend(stored, held, refused)?;
+                link.theirs.files = files;
                 self.note_said(true);
                 self.unsaved.renew();
                 link.unsaved.clear();
@@ -722,7 +726,13 @@ impl Peer {
                     ));
                 }
             }
-            Verdict::Unknown => link.status.gone.push(key),
+            Verdict::Unknown => {
+                link.status.gone.push(key);
+                // It reads no answer meanwhile, which would have taken them along.
+                if link.status.gone.len() > MAX_REFUSED {
+                    return Err(LinkError::Broken("it does not wait for an answer"));
+                }
+            }
         }
         link.queue.pop_front();
         link.queue_bytes -= share;
