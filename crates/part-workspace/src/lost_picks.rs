@@ -4,8 +4,7 @@ use crate::params::DraftMessage;
 use crate::selection::{pick_snapshot, PickField};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
-    chamfer::ChamferTarget, extrude::RegionSelection, pattern::PatternSource, sweep::PathCurve,
-    ModelingOperation,
+    extrude::RegionSelection, pattern::PatternSource, sweep::PathCurve, ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::Draft;
@@ -14,6 +13,7 @@ use modeling_module::step_error::{
     FlangeError, HoleError, ListPick, LostPick, MoveFaceError, OffsetFaceError, PatternError,
     ProfileError, ScaleError, ShellError, SplitError, ThickenError, ThreadError, WalkError,
 };
+use modeling_module::tool::chamfer;
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::state::{ModelingViewportState, PointPick, SelectedPick};
 use std::sync::Arc;
@@ -188,10 +188,6 @@ impl PickField {
                     .collect(),
                 Some(RegionSelection::All) | None => Vec::new(),
             },
-            (Self::Edges, ModelingOperation::Chamfer(c)) => {
-                let ChamferTarget::Edges(edges) = &c.target;
-                edges.iter().map(subshape).collect()
-            }
             (Self::Edges, ModelingOperation::Flange(f)) => f.edges.iter().map(subshape).collect(),
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
                 c.bends.iter().map(subshape).collect()
@@ -257,9 +253,6 @@ impl PickField {
                 if let Some(RegionSelection::Regions(list)) = regions_of_mut(operation) {
                     list.retain(|r| holds(&picks, &ListPick::Region(Box::new(r.clone()))));
                 }
-            }
-            (Self::Edges, ModelingOperation::Chamfer(c)) => {
-                c.target = ChamferTarget::Edges(subshapes(picks));
             }
             (Self::Edges, ModelingOperation::Flange(f)) => f.edges = subshapes(picks),
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends = subshapes(picks),
@@ -394,10 +387,7 @@ impl PickField {
         picks.retain(|pick| found(lost, pick).is_none());
         self.set_entries(operation, picks);
         if let ModelingOperation::Chamfer(c) = operation {
-            let ChamferTarget::Edges(edges) = &c.target;
-            if let Some(uneven) = &mut c.uneven {
-                uneven.sides.retain(|side| edges.contains(&side.edge));
-            }
+            chamfer::drop_sides(c);
         }
     }
 

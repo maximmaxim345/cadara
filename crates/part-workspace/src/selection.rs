@@ -42,9 +42,9 @@ use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
 use modeling_module::profile::{shown_profile, Profile, RegionLookup, RegionRef};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::tool::sizes::{start_radius, Rounding};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{
-    contour_flange,
+    chamfer, contour_flange,
     convert_to_sheet::size_to_walls,
     datum::{self, DatumInput},
     extrude::{self, ExtrudeInput},
@@ -146,7 +146,7 @@ impl PickField {
             StepInput::Extrude(ExtrudeInput::EndFace) | StepInput::Hole(HoleInput::EndFace) => {
                 Self::EndFace
             }
-            StepInput::Fillet(FilletInput::Edges) => Self::Edges,
+            StepInput::Fillet(FilletInput::Edges) | StepInput::Chamfer => Self::Edges,
             StepInput::Fillet(FilletInput::SetEdges(id)) => Self::SetEdges(id),
             StepInput::Hole(HoleInput::Centers) => Self::Centers,
             StepInput::Hole(HoleInput::References) => Self::References,
@@ -735,9 +735,6 @@ impl PickField {
                 _ => "Pick the regions to sweep.",
             },
             Self::Edges | Self::SetEdges(_) => match operation {
-                ModelingOperation::Chamfer(_) => {
-                    "Pick the edges to chamfer, or faces for all their edges."
-                }
                 ModelingOperation::Flange(_) => {
                     "Pick the edges of the sheet to bend flanges up at."
                 }
@@ -883,7 +880,7 @@ impl PickField {
                 fields.extend(p.second().map(|_| Self::SecondAxis));
                 fields
             }
-            ModelingOperation::Chamfer(_) | ModelingOperation::Flange(_) => vec![Self::Edges],
+            ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
@@ -1109,9 +1106,6 @@ impl PickField {
             return;
         }
         match (self, operation) {
-            (Self::Edges, ModelingOperation::Chamfer(c)) => {
-                c.target = ChamferTarget::Edges(vec![]);
-            }
             (Self::Edges, ModelingOperation::Flange(f)) => f.edges.clear(),
             // The edges came with the face, and another one brings its own.
             (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
@@ -1233,13 +1227,6 @@ impl PickField {
                 ExtrudeExtent::UpToDatum(id) => state.view.selected_datums = vec![*id],
                 _ => {}
             },
-            (Self::Edges, ModelingOperation::Chamfer(c)) => {
-                let ChamferTarget::Edges(edges) = &c.target;
-                state
-                    .view
-                    .selected
-                    .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
-            }
             (Self::Edges, ModelingOperation::Flange(f)) => {
                 state
                     .view
@@ -1903,10 +1890,6 @@ impl PickField {
                     hole::end_on_face(h, pick.reference());
                     state.view.selected_datums.clear();
                 }
-            }
-            (Self::Edges, ModelingOperation::Chamfer(c)) => {
-                let ChamferTarget::Edges(current) = &c.target;
-                c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge, current));
             }
             (Self::Edges, ModelingOperation::Flange(f)) => {
                 f.edges = refs(state, SubshapeKind::Edge, &f.edges);
@@ -5304,8 +5287,7 @@ impl PartWorkspace {
                 fillet::size_to_edges(f, model, last.fillet, rounding);
             }
             ModelingOperation::Chamfer(c) => {
-                let ChamferTarget::Edges(edges) = &c.target;
-                c.distance = start_radius(last.chamfer, edges, model.chamfer_room(edges), rounding);
+                chamfer::size_to_edges(c, model, last.chamfer, rounding);
             }
             ModelingOperation::Pattern(Pattern::Linear {
                 source: PatternSource::Bodies { bodies, .. },

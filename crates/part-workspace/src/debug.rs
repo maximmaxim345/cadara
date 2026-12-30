@@ -6,7 +6,7 @@ use crate::glyphs::{constraint_picks, element_name};
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::{
-    ChamferType, CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, SweepExtentKind,
+    CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, SweepExtentKind,
 };
 use crate::parts_panel::PanelMessage;
 use crate::replace_file::FileMessage;
@@ -36,7 +36,7 @@ use modeling_module::operation::{
 };
 use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
-use modeling_module::tool::revolve;
+use modeling_module::tool::{chamfer, revolve};
 use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
@@ -1276,9 +1276,9 @@ impl PartWorkspace {
                 Message::Draft(DraftMessage::FlipChamfer)
             }
             "chamfertype" => Message::Draft(DraftMessage::SetChamferType(match arg {
-                "equal" => ChamferType::Equal,
-                "two" => ChamferType::Two,
-                "angle" => ChamferType::Angle,
+                "equal" => chamfer::SizeKind::Equal,
+                "two" => chamfer::SizeKind::Two,
+                "angle" => chamfer::SizeKind::Angle,
                 _ => return None,
             })),
 

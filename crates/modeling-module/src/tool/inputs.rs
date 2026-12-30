@@ -6,7 +6,7 @@ use super::extrude::ExtrudeInput;
 use super::fillet::FilletInput;
 use super::hole::HoleInput;
 use super::revolve::RevolveInput;
-use super::{datum, extrude, fillet, hole, revolve, StepDialog};
+use super::{chamfer, datum, extrude, fillet, hole, revolve, StepDialog};
 use crate::body::Body;
 use crate::built_model::BuiltModel;
 use crate::operation::pattern::{Axis, AxisRef};
@@ -23,6 +23,7 @@ pub enum StepInput {
     Extrude(ExtrudeInput),
     Revolve(RevolveInput),
     Fillet(FilletInput),
+    Chamfer,
     Hole(HoleInput),
     Datum(DatumInput),
 }
@@ -43,6 +44,7 @@ impl StepInput {
             ModelingOperation::Fillet(f) => all(&fillet::inputs(f), Self::Fillet),
             ModelingOperation::Hole(h) => all(&hole::inputs(h, end_face_pending), Self::Hole),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
+            ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             _ => vec![],
         }
     }
@@ -56,6 +58,7 @@ impl StepInput {
             (Self::Revolve(input), _) => input.hint(),
             (Self::Hole(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
+            (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Fillet(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -80,6 +83,9 @@ impl StepInput {
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
             }
+            (Self::Chamfer, ModelingOperation::Chamfer(c)) => {
+                chamfer::take_edges(c, Vec::new());
+            }
             _ => {}
         }
     }
@@ -89,7 +95,7 @@ impl StepInput {
     #[must_use]
     pub const fn lists(self) -> Option<SubshapeKind> {
         match self {
-            Self::Fillet(_) => Some(SubshapeKind::Edge),
+            Self::Fillet(_) | Self::Chamfer => Some(SubshapeKind::Edge),
             _ => None,
         }
     }
@@ -99,14 +105,21 @@ impl StepInput {
     pub fn held(self, operation: &ModelingOperation) -> &[TopoRef] {
         match (self, operation) {
             (Self::Fillet(input), ModelingOperation::Fillet(f)) => fillet::edges(f, input),
+            (Self::Chamfer, ModelingOperation::Chamfer(c)) => chamfer::edges(c),
             _ => &[],
         }
     }
 
     /// Puts the faces or edges `refs` into this input of `operation` in place of those it held.
     pub fn take(self, operation: &mut ModelingOperation, refs: Vec<TopoRef>) {
-        if let (Self::Fillet(input), ModelingOperation::Fillet(f)) = (self, operation) {
-            fillet::take_edges(f, input, refs);
+        match (self, operation) {
+            (Self::Fillet(input), ModelingOperation::Fillet(f)) => {
+                fillet::take_edges(f, input, refs);
+            }
+            (Self::Chamfer, ModelingOperation::Chamfer(c)) => {
+                chamfer::take_edges(c, refs);
+            }
+            _ => {}
         }
     }
 
@@ -164,6 +177,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
             hole::missing(h, dialog.end_face_pending).map(StepInput::Hole)
         }
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
+        ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         _ => None,
     }
 }

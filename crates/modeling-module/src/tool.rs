@@ -33,6 +33,7 @@
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod chamfer;
 pub mod contour_flange;
 pub mod convert_to_sheet;
 pub mod datum;

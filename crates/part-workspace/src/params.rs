@@ -43,6 +43,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{HandleAnchor, ModelingTransaction};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
+use modeling_module::tool::chamfer;
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
@@ -63,14 +64,6 @@ pub struct ValueDragStart {
     history: usize,
     aimed: bool,
     side_picked: bool,
-}
-
-/// What sizes a chamfer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChamferType {
-    Equal,
-    Two,
-    Angle,
 }
 
 /// The two numbers a coil is given besides its revolutions.
@@ -355,7 +348,7 @@ pub enum DraftMessage {
     UseOneRadius(usize),
     /// Starts the changing radius of the fillet's set at this place at the other end.
     SwapRadiusEnds(usize),
-    SetChamferType(ChamferType),
+    SetChamferType(chamfer::SizeKind),
     /// Swaps the faces a chamfer's sizes lie on.
     FlipChamfer,
     SetHoleType(HoleType),

@@ -381,9 +381,7 @@ impl PartWorkspace {
                 modeling_module::tool::fillet::start(fillet, &sizes);
             }
             ModelingOperation::Chamfer(chamfer) => {
-                chamfer.distance = last
-                    .chamfer
-                    .unwrap_or_else(|| size(0.1).unwrap_or_else(|| rounding.radius()));
+                modeling_module::tool::chamfer::start(chamfer, &sizes);
             }
             ModelingOperation::Shell(shell) => {
                 shell.thickness = last

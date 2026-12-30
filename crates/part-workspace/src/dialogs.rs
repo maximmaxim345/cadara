@@ -18,7 +18,6 @@ use crate::step_kind::StepKind;
 use modeling_module::body::PartId;
 use modeling_module::number::{LOOSE_GAP, SLIDING_GAP, TIGHT_GAP};
 use modeling_module::operation::{
-    chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
     combine::{Combine, CombineMode},
     contour_flange::{ContourFlange, WidthSide},
@@ -1905,10 +1904,6 @@ impl PartWorkspace {
         }
         let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
         match operation {
-            ModelingOperation::Chamfer(c) => {
-                let ChamferTarget::Edges(edges) = &c.target;
-                edges.is_empty().then_some(PickField::Edges)
-            }
             ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Sweep(sw) if sw.round.is_some() => {
                 (sw.path_len() == 0).then_some(PickField::Path)

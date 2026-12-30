@@ -11,10 +11,10 @@ use design_tools::inspection::{GeometryKey, Inspection, Item, Kind, Source};
 use design_tools::part_edit;
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::RegionSelection;
-use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
-use modeling_module::topo::name::{SubshapeKind, TopoRef};
+use modeling_module::tool::inputs::StepInput;
+use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
 use module::DataSection;
 use project::DocumentId;
@@ -62,12 +62,12 @@ fn both(
     (step, commanded.clone())
 }
 
-/// Like [`both`], for a command that takes the faces or edges the dialog's step holds. `command`
+/// Like [`both`], for a command that takes the faces or edges the first input of the dialog's step
+/// holds. `command`
 /// gets the selections that stand for them.
 fn both_picked(
     part: &mut WorkspaceHarness,
     dialog: &[&str],
-    held: fn(&ModelingOperation) -> &[TopoRef],
     command: impl FnOnce(Vec<Value>) -> Value,
 ) -> (Step, Step) {
     let before = data(part);
@@ -84,7 +84,8 @@ fn both_picked(
 
     let (mut keys, mut picks) = (BTreeMap::new(), Vec::new());
     let snapshot = Uuid::new_v4();
-    for reference in held(&step.operation) {
+    let input = StepInput::of(&step.operation, false)[0];
+    for reference in input.held(&step.operation) {
         let kind = Kind::Topology(reference.name.kind);
         let (found, _) = inspection.page(kind, 0).expect("the part has a first page");
         let is_held = |key: &GeometryKey| {
@@ -168,14 +169,20 @@ fn a_fillet_of_picked_edges_is_the_same() {
     let (step, commanded) = both_picked(
         &mut part,
         &["add:fillet", "value:3"],
-        |operation| match operation {
-            ModelingOperation::Fillet(f) => match &f.target {
-                FilletTarget::Edges(edges) => edges,
-                _ => &[],
-            },
-            _ => &[],
-        },
         |edges| json!({"action": "fillet", "edges": edges, "radius_mm": 3}),
+    );
+    assert_eq!(step, commanded);
+}
+
+#[test]
+fn a_chamfer_of_picked_edges_is_the_same() {
+    let mut part = fillets::block();
+    part.click_world(fillets::FRONT);
+    part.click_world(fillets::RIGHT);
+    let (step, commanded) = both_picked(
+        &mut part,
+        &["add:chamfer", "value:3"],
+        |edges| json!({"action": "chamfer", "edges": edges, "distance_mm": 3}),
     );
     assert_eq!(step, commanded);
 }

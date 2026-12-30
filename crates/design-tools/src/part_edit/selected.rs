@@ -7,14 +7,12 @@ use super::{
 };
 use model_cache::ModelCache;
 use modeling_module::{
-    operation::{
-        chamfer::{Chamfer, ChamferTarget},
-        extrude::RegionSelection,
-        fillet::Fillet,
-        shell::Shell,
-    },
+    operation::{chamfer::Chamfer, extrude::RegionSelection, fillet::Fillet, shell::Shell},
     profile::{build_profile, too_busy_for_regions, RegionRef},
-    tool::fillet::{self, FilletInput},
+    tool::{
+        chamfer,
+        fillet::{self, FilletInput},
+    },
     topo::name::SubshapeKind,
     ModelingModule,
 };
@@ -153,10 +151,14 @@ pub fn plan_selected(
         }),
         Edit::Chamfer {
             name, distance_mm, ..
-        } => (
-            name,
-            ModelingOperation::Chamfer(Chamfer::new(*distance_mm, ChamferTarget::Edges(picks))),
-        ),
+        } => {
+            let mut chamfer = Chamfer {
+                distance: *distance_mm,
+                ..Chamfer::default()
+            };
+            chamfer::take_edges(&mut chamfer, picks);
+            (name, ModelingOperation::Chamfer(chamfer))
+        }
         Edit::Shell {
             name, thickness_mm, ..
         } => (
