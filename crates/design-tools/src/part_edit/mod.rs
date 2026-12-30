@@ -5,6 +5,7 @@ mod parameters;
 mod pattern_changes;
 mod patterns;
 mod placements;
+pub(crate) mod profiles;
 mod selected;
 mod solids;
 pub(crate) use combine_changes::missing_cutters;
@@ -129,6 +130,18 @@ const fn unit(number: Number) -> wire::Unit {
         Unit::Turns => wire::Unit::Turns,
         Unit::Percent => wire::Unit::Percent,
     }
+}
+
+const fn whole(model: &BuiltModel) -> Result<(), Error> {
+    if !model.errors.is_empty()
+        || !model.lost_picks.is_empty()
+        || !model.occurrences.is_empty()
+        || model.preview.is_some()
+        || model.unpreviewed_bodies.is_some()
+    {
+        return Err(Error::Failed);
+    }
+    Ok(())
 }
 
 fn profile<'a>(

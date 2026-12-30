@@ -1,7 +1,7 @@
 //! Copy a whole body or the material changed by one earlier feature.
 use super::{
-    create_feature, id, problem, solids, step, wire, Axis, BuiltModel, Edit, Error,
-    ModelingOperation, PersistentData, Step, Target, Tx, WorldAxis,
+    create_feature, id, problem, profiles, solids, step, whole, wire, Axis, BuiltModel, Edit,
+    Error, ModelingOperation, PersistentData, Step, Target, Tx, WorldAxis,
 };
 use design_commands::valid_distance_mm;
 use modeling_module::{
@@ -9,18 +9,13 @@ use modeling_module::{
     expression::{Parameter, Values},
     inputs::ProjectInputs,
     number::Input,
-    operation::{
-        pattern::{Pattern, PatternSource},
-        sketch::SketchEntity,
-        sketch_solve::{apply_solution_from, solve_typed},
-    },
+    operation::pattern::{Pattern, PatternSource},
     persistent_data::WalkCache,
     profile::{build_profile, too_busy_for_regions},
     session_data::{Rollback, ShownSession},
     topo::name::{NameTag, TopoName},
 };
 use occara::shape::Shape;
-use sketch_solver::SolveStatus;
 use std::collections::{BTreeMap, BTreeSet};
 use texts::untranslated;
 use uuid::Uuid;
@@ -32,8 +27,6 @@ const MAX_NAME_BYTES: usize = 16 * 1024 * 1024;
 // Bound the timeline scanned by the walk and the number of prefix builds.
 const MAX_PREFIX_STEPS: usize = 256;
 const MAX_PREFIX_PATTERNS: usize = 32;
-// Match sketch inspection's Part-wide limit on work in the solver.
-const MAX_PROFILE_WORK: usize = 1024;
 
 // Keep only the inputs that exceed the command limits. Unrelated edits
 // must preserve a desktop pattern even if it uses an unsupported extent.
@@ -153,49 +146,13 @@ fn copied_sketches(part: &PersistentData) -> BTreeMap<Uuid, u64> {
     sketches
 }
 
-// Bound the same nested curves and expressions as sketch inspection
-// before resolving or solving anything. A projected edge or font would
-// require model or project inputs. A formula changing a sketch pattern can
-// materialize many more curves while resolving. Fail closed on those.
 fn region_count(
     part: &PersistentData,
     step: &Step,
     host: &[Parameter],
     remaining: &mut usize,
 ) -> Option<u64> {
-    let ModelingOperation::Sketch(stored) = &step.operation else {
-        return None;
-    };
-    let cost = crate::health::sketch_cost(step, stored, None)?;
-    *remaining = remaining.checked_sub(cost.max(1))?;
-    if stored.has_projections()
-        || stored
-            .entities
-            .iter()
-            .any(|(_, e)| matches!(e, SketchEntity::Text(_)))
-        || step
-            .live_expressions()
-            .any(|(input, _)| matches!(input, Input::SketchPattern { .. }))
-    {
-        return None;
-    }
-    let (resolved, error) = part.resolved(step, host);
-    let (ModelingOperation::Sketch(sketch), None) = (&resolved.operation, error) else {
-        return None;
-    };
-    crate::sketch_edit::image::check_solver_input(sketch).ok()?;
-    // The walk places derived geometry before solving typed dimensions.
-    let mut placed = sketch.with_projections(sketch);
-    let placed_cost = crate::health::sketch_cost(step, stored, Some(&placed))?;
-    *remaining = remaining.checked_sub(placed_cost.saturating_sub(cost))?;
-    if step.solves_in_walk() && !placed.constraints.is_empty() {
-        let solved = solve_typed(&placed);
-        if solved.status != SolveStatus::Converged {
-            return None;
-        }
-        apply_solution_from(&mut placed, &solved, sketch);
-    }
-    crate::sketch_edit::image::check_solver_input(&placed).ok()?;
+    let placed = profiles::resolved(part, step, host, remaining).ok()?;
     if too_busy_for_regions(&placed) {
         return None;
     }
@@ -250,7 +207,7 @@ impl Budget {
             BTreeMap::new()
         };
         let mut available = BTreeSet::new();
-        let mut remaining = MAX_PROFILE_WORK;
+        let mut remaining = profiles::MAX_PROFILE_WORK;
         let mut held = BTreeMap::new();
         let mut spans = BTreeMap::new();
         let mut total = 0_u64;
@@ -491,18 +448,6 @@ fn check(
         }
     }
     check_prefixes(after, host, &next, last)
-}
-
-const fn whole(model: &BuiltModel) -> Result<(), Error> {
-    if !model.errors.is_empty()
-        || !model.lost_picks.is_empty()
-        || !model.occurrences.is_empty()
-        || model.preview.is_some()
-        || model.unpreviewed_bodies.is_some()
-    {
-        return Err(Error::Failed);
-    }
-    Ok(())
 }
 
 /// Check the build immediately after appending the pattern, before any

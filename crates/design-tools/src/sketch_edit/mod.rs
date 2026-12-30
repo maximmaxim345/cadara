@@ -127,13 +127,25 @@ fn length(part: &PersistentData, size: &wire::Length) -> Result<(f64, Option<Exp
     }
 }
 
-impl Editor<'_> {
-    fn sub_ids(&self) -> impl FnMut() -> Uuid + '_ {
+/// Deterministic sub-IDs do not depend on existing sketch contents.
+#[derive(Clone, Copy)]
+struct Profile {
+    seed: Uuid,
+}
+
+impl Profile {
+    fn sub_ids(self) -> impl FnMut() -> Uuid {
         let mut sequence = 0_u32;
         move || {
             sequence += 1;
             Uuid::new_v5(&self.seed, &sequence.to_be_bytes())
         }
+    }
+}
+
+impl Editor<'_> {
+    const fn profile(&self) -> Profile {
+        Profile { seed: self.seed }
     }
 
     fn point(&self, target: &Target) -> Result<Uuid, Error> {
@@ -164,7 +176,7 @@ impl Editor<'_> {
             ))
         };
         let stored = self.stored;
-        let next = self.sub_ids();
+        let next = self.profile().sub_ids();
         match edit {
             Edit::Point {
                 xy_mm: [x, y],
@@ -345,7 +357,7 @@ impl Editor<'_> {
             (self.seed, Point2D::new(x, y)),
             width,
             height,
-            self.sub_ids(),
+            self.profile().sub_ids(),
         )
         .ok_or(Error::Invalid)?;
         for (id, expression) in [
