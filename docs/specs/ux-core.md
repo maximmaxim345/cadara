@@ -571,6 +571,13 @@ suggestion bar can never disagree with the toolbar.
 
 ### 3.2 What it shows
 
+The hint follows the last input even when the selection stays the same.
+For example, the same empty Part shows “Click a plane” after a mouse move
+and “Tap a plane” after a touch.
+
+![The suggestion bar after a mouse move.](../screenshots/suggestions-mouse.png)
+![The same suggestion bar after a touch.](../screenshots/suggestions-touch.png)
+
 Each kind of selection has a fixed list of candidates in order. A step
 offered for a selection needs a `Complete` fit so it opens with its inputs
 filled. With nothing selected, a step can ask for its inputs when opened

@@ -181,7 +181,7 @@ enum Candidate {
     Constraint(ConstraintKind, String),
 }
 
-/// The bar of one document and selection, kept while neither changes.
+/// The suggestions for the current document, selection and input device.
 #[derive(Debug, Default)]
 pub struct SuggestionCache {
     view: Weak<project::ProjectView>,
@@ -204,6 +204,7 @@ type SuggestionKey = (
     Option<Uuid>,
     bool,
     texts::Language,
+    bool,
 );
 
 impl PartWorkspace {
@@ -226,6 +227,7 @@ impl PartWorkspace {
             state.outbox.closed_sketch,
             cx.layout.chip.is_some(),
             texts::language(),
+            icara::pointer::words_for_finger(),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
