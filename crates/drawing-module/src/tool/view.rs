@@ -1,0 +1,435 @@
+//! Views on a sheet, and the room a new side view finds beside the one it belongs to.
+
+use super::place::{fine, over, way_clear};
+use super::{written, DrawingTool, Refusal, Writes};
+use crate::{
+    Area, Direction, Drawing, DrawingTransaction, Finite, Scale, Sheet, Shows, Side, View,
+    ViewChange,
+};
+use module::DataSection;
+use project::DataId;
+use uuid::Uuid;
+
+/// Millimeters of paper between a view and a new side view of it, which leave room for dimensions.
+pub const SIDE_GAP: f64 = 20.0;
+/// In the order a new side view tries them.
+const SIDES: [Side; 4] = [Side::Right, Side::Above, Side::Left, Side::Below];
+
+/// Gives the width and height a view takes on paper.
+type SizeOf<'a> = &'a dyn Fn(&Drawing, &View) -> [f64; 2];
+
+/// The fields of a view to set, the others stay. `Some(None)` sets none, as on the view.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ViewEdit {
+    /// Ends the exploded view, unless `explosion` gives another one.
+    pub source: Option<DataId>,
+    pub explosion: Option<Option<Uuid>>,
+    pub direction: Option<Direction>,
+    pub at: Option<[Finite; 2]>,
+    pub side: Option<Side>,
+    pub gap: Option<Finite>,
+    pub scale: Option<Option<Scale>>,
+    pub hidden: Option<bool>,
+    pub smooth: Option<bool>,
+    pub centers: Option<bool>,
+}
+
+impl ViewEdit {
+    /// What differs between `opened` and `now`.
+    #[must_use]
+    pub fn between(opened: &View, now: &View) -> Self {
+        fn new<T: PartialEq>(old: &T, new: T) -> Option<T> {
+            (*old != new).then_some(new)
+        }
+        let mut edit = Self {
+            scale: new(&opened.scale, now.scale),
+            hidden: new(&opened.hidden, now.hidden),
+            smooth: new(&opened.smooth, now.smooth),
+            centers: new(&opened.centers, now.centers),
+            ..Self::default()
+        };
+        match (&opened.shows, &now.shows) {
+            (
+                Shows::Model {
+                    source: old_source,
+                    direction: old_direction,
+                    at: old_at,
+                    explosion: old_explosion,
+                },
+                &Shows::Model {
+                    source,
+                    direction,
+                    at,
+                    explosion,
+                },
+            ) => {
+                edit.source = new(old_source, source);
+                edit.explosion = new(old_explosion, explosion);
+                edit.direction = new(old_direction, direction);
+                edit.at = new(old_at, at);
+            }
+            (
+                Shows::Side {
+                    side: old_side,
+                    gap: old_gap,
+                    ..
+                },
+                &Shows::Side { side, gap, .. },
+            ) => {
+                edit.side = new(old_side, side);
+                edit.gap = new(old_gap, gap);
+            }
+            (Shows::Model { .. }, Shows::Side { .. })
+            | (Shows::Side { .. }, Shows::Model { .. }) => {}
+        }
+        edit
+    }
+
+    const fn of_model(&self) -> bool {
+        self.source.is_some()
+            || self.explosion.is_some()
+            || self.direction.is_some()
+            || self.at.is_some()
+    }
+
+    const fn of_side(&self) -> bool {
+        self.side.is_some() || self.gap.is_some()
+    }
+
+    fn changes(self) -> impl Iterator<Item = ViewChange> {
+        // Another source ends the exploded view, so that one comes after it.
+        [
+            self.source.map(ViewChange::SetSource),
+            self.explosion.map(ViewChange::SetExplosion),
+            self.direction.map(ViewChange::SetDirection),
+            self.at.map(ViewChange::SetPlace),
+            self.side.map(ViewChange::SetSide),
+            self.gap.map(ViewChange::SetGap),
+            self.scale.map(ViewChange::SetScale),
+            self.hidden.map(ViewChange::SetHidden),
+            self.smooth.map(ViewChange::SetSmooth),
+            self.centers.map(ViewChange::SetCenters),
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
+/// The place a view moves to, with its sides, so that a new side view finds room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Moved {
+    pub view: Uuid,
+    pub at: [Finite; 2],
+}
+
+/// Whether a new side view finds room on the sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    AsIs,
+    /// Once the views it belongs to moved.
+    Moved(Moved),
+    Not,
+}
+
+impl Fit {
+    /// What has to move for it.
+    #[must_use]
+    pub const fn moved(self) -> Option<Moved> {
+        match self {
+            Self::Moved(moved) => Some(moved),
+            Self::AsIs | Self::Not => None,
+        }
+    }
+}
+
+impl DrawingTool<'_> {
+    /// Whether the view `id` can have side views, which no Iso view has.
+    #[must_use]
+    pub fn takes_sides(&self, id: Uuid) -> bool {
+        let seen = self.drawing.seen(id);
+        seen.is_some_and(|(_, seen)| seen.side(Side::Left).is_some())
+    }
+
+    /// Whether the view `id` has side views, which keep it from turning to Iso.
+    #[must_use]
+    pub fn has_sides(&self, id: Uuid) -> bool {
+        let mut views = self.drawing.sheets().iter().flat_map(Sheet::views);
+        views.any(|view| view.side_of() == Some(id))
+    }
+
+    /// The view of `sheet` a new side view belongs to: the `selected` one, else the first that
+    /// takes sides.
+    ///
+    /// # Errors
+    /// Says which view to add or to select first when that one takes none.
+    pub fn side_parent(
+        &self,
+        sheet: Option<&Sheet>,
+        selected: Option<Uuid>,
+    ) -> Result<Uuid, Refusal> {
+        let views = sheet.map_or(&[][..], Sheet::views);
+        let first = || (views.iter().map(|view| view.id)).find(|id| self.takes_sides(*id));
+        let found = selected.map_or_else(first, |id| Some(id).filter(|id| self.takes_sides(*id)));
+        found.ok_or_else(|| {
+            if views.is_empty() {
+                Refusal::NoBaseView
+            } else if first().is_some() {
+                Refusal::Iso
+            } else {
+                Refusal::OnlyIso
+            }
+        })
+    }
+
+    /// Why a view of a model can't be written yet, `None` when it can. `known` says whether the
+    /// project holds the model, `None` while none is picked, and `extent` how large it is built.
+    #[must_use]
+    pub fn source_blocker(
+        &self,
+        known: Option<bool>,
+        extent: impl FnOnce() -> Option<[f64; 3]>,
+    ) -> Option<Refusal> {
+        match known {
+            None => Some(Refusal::NoSource),
+            Some(false) => Some(Refusal::SourceGone),
+            // The scale of the first sheet comes from what its view shows.
+            Some(true) => (self.drawing.sheets().is_empty() && extent().is_none())
+                .then_some(Refusal::NotBuilt),
+        }
+    }
+
+    /// A new view of the `side` of the view `of`, with the hidden and smooth lines and center marks
+    /// of that one.
+    ///
+    /// # Errors
+    /// Refuses a view that is gone and an Iso view.
+    pub fn side_view(&self, id: Uuid, of: Uuid, side: Side, gap: Finite) -> Result<View, Refusal> {
+        let (_, parent) = self.drawing.view(of).ok_or(Refusal::Gone)?;
+        if !self.takes_sides(of) {
+            return Err(Refusal::Iso);
+        }
+        Ok(View {
+            id,
+            shows: Shows::Side { of, side, gap },
+            scale: None,
+            hidden: parent.hidden,
+            smooth: parent.smooth,
+            centers: parent.centers,
+        })
+    }
+
+    /// Adds `view` to `sheet`, after what `moved` for it.
+    ///
+    /// # Errors
+    /// Refuses an id in use, a sheet that is gone, and the side of a view that is Iso or not on it.
+    pub fn add_view(
+        &self,
+        sheet: Uuid,
+        view: View,
+        moved: Option<Moved>,
+    ) -> Result<Writes, Refusal> {
+        self.check_unused(view.id)?;
+        let on = self.sheet(sheet)?;
+        if let Some(of) = view.side_of() {
+            if !on.views().iter().any(|view| view.id == of) {
+                return Err(Refusal::Gone);
+            }
+            if !self.takes_sides(of) {
+                return Err(Refusal::Iso);
+            }
+        }
+        let mut writes = Writes::new();
+        if let Some(Moved { view, at }) = moved {
+            writes.then(self.move_view(view, at)?);
+        }
+        writes.persistent(DrawingTransaction::AddView { sheet, view });
+        Ok(writes)
+    }
+
+    /// Sets the fields of `edit` of the view `id`.
+    ///
+    /// # Errors
+    /// Refuses a view that is gone, fields only the other kind of view has, and Iso for a view with
+    /// sides.
+    pub fn edit_view(&self, id: Uuid, edit: ViewEdit) -> Result<Writes, Refusal> {
+        let (_, view) = self.drawing.view(id).ok_or(Refusal::Gone)?;
+        let other = match view.shows {
+            Shows::Model { .. } => edit.of_side(),
+            Shows::Side { .. } => edit.of_model(),
+        };
+        if other {
+            return Err(Refusal::OtherKind);
+        }
+        if edit.direction == Some(Direction::Iso) && self.has_sides(id) {
+            return Err(Refusal::HasSides);
+        }
+        Ok(written(
+            (edit.changes()).map(|change| DrawingTransaction::EditView { id, change }),
+        ))
+    }
+
+    /// Sets what a dialog changed of a view between `opened` and `now`. An Iso picked before
+    /// someone else added a side view is left out, so the rest is written.
+    ///
+    /// # Errors
+    /// As for [`Self::edit_view`].
+    pub fn change_view(&self, opened: &View, now: &View) -> Result<Writes, Refusal> {
+        let mut edit = ViewEdit::between(opened, now);
+        let has_sides = self.has_sides(now.id);
+        (edit.direction).take_if(|to| *to == Direction::Iso && has_sides);
+        self.edit_view(now.id, edit)
+    }
+
+    /// Puts the middle of the view of a model `id` at a place, and its side views with it.
+    ///
+    /// # Errors
+    /// Refuses a view that is gone and a side view.
+    pub fn move_view(&self, id: Uuid, at: [Finite; 2]) -> Result<Writes, Refusal> {
+        let edit = ViewEdit {
+            at: Some(at),
+            ..ViewEdit::default()
+        };
+        self.edit_view(id, edit)
+    }
+
+    /// Moves the side view `id` toward the view it belongs to or away from it.
+    ///
+    /// # Errors
+    /// Refuses a view that is gone and one of a model.
+    pub fn set_gap(&self, id: Uuid, gap: Finite) -> Result<Writes, Refusal> {
+        let edit = ViewEdit {
+            gap: Some(gap),
+            ..ViewEdit::default()
+        };
+        self.edit_view(id, edit)
+    }
+
+    /// Removes the view `id` with its side views, theirs and all their dimensions.
+    ///
+    /// # Errors
+    /// Returns [`Refusal::Gone`] without that view.
+    pub fn remove_view(&self, id: Uuid) -> Result<Writes, Refusal> {
+        self.drawing.view(id).ok_or(Refusal::Gone)?;
+        Ok(written([DrawingTransaction::RemoveView(id)]))
+    }
+
+    /// What each view of `sheet` takes of it.
+    #[must_use]
+    pub fn areas(&self, sheet: Uuid, size_of: SizeOf<'_>) -> Vec<(Uuid, Area)> {
+        areas(self.drawing, sheet, size_of)
+    }
+
+    /// The side of the view `of` a new one at `scale`, `gap` away, takes, and where the views it
+    /// belongs to move for it.
+    ///
+    /// It is the first side without a view where the new one lies inside the border, clear of the
+    /// title block and the others, else the first where it does once they moved, else the first
+    /// without a view.
+    #[must_use]
+    pub fn free_side(
+        &self,
+        of: Uuid,
+        gap: Finite,
+        scale: Option<Scale>,
+        size_of: SizeOf<'_>,
+    ) -> (Side, Option<Moved>) {
+        let Some((sheet, _)) = self.drawing.view(of) else {
+            return (Side::Right, None);
+        };
+        let taken = |side: Side| {
+            (sheet.views().iter()).any(
+                |view| matches!(view.shows, Shows::Side { of: o, side: s, .. } if o == of && s == side),
+            )
+        };
+        let free: Vec<_> = (SIDES.into_iter())
+            .filter(|side| !taken(*side))
+            .map(|side| (side, self.fit_side(of, side, gap, scale, size_of)))
+            .collect();
+        (free.iter().find(|(_, fit)| *fit == Fit::AsIs))
+            .or_else(|| free.iter().find(|(_, fit)| *fit != Fit::Not))
+            .or_else(|| free.first())
+            .map_or((Side::Right, None), |(side, fit)| (*side, fit.moved()))
+    }
+
+    /// Whether a new view of the `side` of `of` finds room on the sheet, `gap` away from it.
+    #[must_use]
+    pub fn fit_side(
+        &self,
+        of: Uuid,
+        side: Side,
+        gap: Finite,
+        scale: Option<Scale>,
+        size_of: SizeOf<'_>,
+    ) -> Fit {
+        /// Each move may give the gap back what the edge of the paper took from it, so the next
+        /// one goes a little further.
+        const TRIES: usize = 4;
+        let Some((sheet, _)) = self.drawing.view(of) else {
+            return Fit::Not;
+        };
+        let view = View {
+            scale,
+            ..View::new(Shows::Side { of, side, gap })
+        };
+        let new = view.id;
+        let mut tried = self.drawing.clone();
+        tried.apply(DrawingTransaction::AddView {
+            sheet: sheet.id,
+            view,
+        });
+        let Some(root) = root_of(&tried, new) else {
+            return Fit::Not;
+        };
+        let mut moved = None;
+        for _ in 0..TRIES {
+            let areas = areas(&tried, sheet.id, size_of);
+            let clear = |(id, area): &(Uuid, Area)| {
+                over(sheet, area).is_none()
+                    && !(areas.iter()).any(|(other, beside)| other != id && beside.overlaps(area))
+            };
+            let (along, others): (Vec<_>, Vec<_>) =
+                (areas.iter().copied()).partition(|(id, _)| root_of(&tried, *id) == Some(root));
+            // What was in the way before is not for the new view to clear.
+            let fits = match moved {
+                None => along.iter().filter(|(id, _)| *id == new).all(clear),
+                Some(_) => along.iter().all(clear),
+            };
+            if fits {
+                return moved.map_or(Fit::AsIs, Fit::Moved);
+            }
+            let only = |views: &[(Uuid, Area)]| -> Vec<Area> {
+                views.iter().map(|(_, area)| *area).collect()
+            };
+            let Some(way) = way_clear(sheet, &only(&along), &only(&others)) else {
+                return Fit::Not;
+            };
+            let Some((_, area)) = along.iter().find(|(id, _)| *id == root) else {
+                return Fit::Not;
+            };
+            let middle = area.middle();
+            let at = [0, 1].map(|axis| fine(middle[axis] + way[axis]));
+            moved = Some(Moved { view: root, at });
+            tried.apply(DrawingTransaction::EditView {
+                id: root,
+                change: ViewChange::SetPlace(at),
+            });
+        }
+        Fit::Not
+    }
+}
+
+fn areas(drawing: &Drawing, sheet: Uuid, size_of: SizeOf<'_>) -> Vec<(Uuid, Area)> {
+    let size = |view: &View| size_of(drawing, view);
+    (drawing.places(sheet, size).into_iter())
+        .filter_map(|(id, at)| Some((id, Area::around(at, size(drawing.view(id)?.1)))))
+        .collect()
+}
+
+/// The view of a model that the view `id` moves with, itself unless it is a side view.
+fn root_of(drawing: &Drawing, id: Uuid) -> Option<Uuid> {
+    let (sheet, mut view) = drawing.view(id)?;
+    while let Some(of) = view.side_of() {
+        view = sheet.views().iter().find(|view| view.id == of)?;
+    }
+    Some(view.id)
+}

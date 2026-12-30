@@ -42,6 +42,7 @@ mod drawing;
 mod layout;
 mod number;
 mod sheet;
+pub mod tool;
 mod transaction;
 mod view;
 

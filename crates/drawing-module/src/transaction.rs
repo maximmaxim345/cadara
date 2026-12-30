@@ -101,6 +101,18 @@ pub enum NoteChange {
 }
 
 impl DrawingTransaction {
+    /// The one of the `changes` of an edit that names it: its first view, which brings the first
+    /// sheet along, else the first change.
+    pub fn naming<'a>(changes: impl IntoIterator<Item = &'a Self>) -> Option<&'a Self> {
+        let mut changes = changes.into_iter();
+        let first = changes.next()?;
+        let is_view = |change: &&Self| matches!(change, Self::AddView { .. });
+        std::iter::once(first)
+            .chain(changes)
+            .find(is_view)
+            .or(Some(first))
+    }
+
     pub(crate) const fn name(&self) -> &'static str {
         match self {
             Self::SetAngle(_) => "Set projection angle",
