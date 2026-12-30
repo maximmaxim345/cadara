@@ -1201,6 +1201,8 @@ pub mod ffi {
         #[namespace = "occara::step"]
         fn StepWatch_percent(watch: &StepWatch) -> u8;
         #[namespace = "occara::step"]
+        fn StepWatch_reach(watch: &StepWatch, percent: u8);
+        #[namespace = "occara::step"]
         fn StepWatch_stop(watch: &StepWatch);
         #[namespace = "occara::step"]
         fn StepWatch_stopped(watch: &StepWatch) -> bool;

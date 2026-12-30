@@ -138,6 +138,11 @@ impl ReadWatch {
         ffi::StepWatch_percent(&self.0)
     }
 
+    /// Notes that a read elsewhere, such as in another process, got to `percent`.
+    pub fn reach(&self, percent: u8) {
+        ffi::StepWatch_reach(&self.0, percent);
+    }
+
     /// Ends the read at its next check, with [`StepReadError::Stopped`].
     pub fn stop(&self) {
         ffi::StepWatch_stop(&self.0);

@@ -1830,6 +1830,11 @@ inline std::unique_ptr<StepWatch> StepWatch_new(rust::Fn<void(std::uint8_t)> rep
 
 inline std::uint8_t StepWatch_percent(const StepWatch& watch) { return watch.percent; }
 
+// The half keeps a percent from rounding down to the one before.
+inline void StepWatch_reach(const StepWatch& watch, std::uint8_t percent) {
+    watch.reach((percent + 0.5) / 100.0);
+}
+
 inline void StepWatch_stop(const StepWatch& watch) { watch.stopped = true; }
 
 inline bool StepWatch_stopped(const StepWatch& watch) { return watch.stopped; }
