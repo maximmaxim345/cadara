@@ -2,6 +2,7 @@
 
 mod authority;
 pub use authority::revert::is_batch;
+mod chooser;
 mod design;
 #[cfg(debug_driver)]
 pub use design::inspection;
@@ -25,6 +26,7 @@ texts::area!(pub(crate) words, "assistants");
 pub struct Assistants {
     listener: Option<Listener>,
     auth: Authority,
+    chooser: chooser::Chooser,
     revert: Option<authority::revert::Revert>,
     pub shown: bool,
     choice: Option<Choice>,
@@ -65,12 +67,14 @@ impl Assistants {
 
     pub fn close(&mut self) {
         self.shown = false;
+        self.chooser.cancel();
         self.choice = None;
         self.error = None;
     }
 
     pub fn stop_all(&mut self) {
         self.listener = None;
+        self.chooser.cancel();
         self.auth.clear();
         self.choice = None;
     }
@@ -85,7 +89,8 @@ impl Assistants {
 }
 
 impl App {
-    pub(crate) fn update_assistants(&mut self, action: Action) {
+    pub(crate) fn update_assistants(&mut self, action: Action) -> iced::Task<Message> {
+        let mut task = iced::Task::none();
         let mut state = std::mem::take(&mut self.assistants);
         if !matches!(action, Action::Tick) {
             state.error = None;
@@ -115,24 +120,22 @@ impl App {
                 if let Some(listener) = &mut state.listener {
                     self.poll_assistants(&mut state.auth, listener);
                 }
+                if let Some((id, handle, path)) = state.chooser.poll(&state.auth) {
+                    self.allow_export(&mut state, id, handle, &path);
+                }
             }
             Action::CancelExport(id, handle) => state.auth.dismiss_export(id, handle),
             Action::Export(id, handle) if state.shown => {
-                if let Some(export) = state
-                    .auth
-                    .get(id)
-                    .and_then(|g| g.export.as_ref())
-                    .filter(|e| e.handle == handle && e.destination().is_none())
-                {
-                    let ext = export.extension();
-                    let chosen = rfd::FileDialog::new()
-                        .add_filter(ext.to_ascii_uppercase(), &[ext])
-                        .set_file_name(format!("export.{ext}"))
-                        .save_file();
-                    if let Some(path) = chosen {
-                        self.allow_export(&mut state, id, handle, &path);
-                    }
-                }
+                task = state
+                    .chooser
+                    .choose(&state.auth, id, handle, |ext| {
+                        // Start the sheet on the window thread on macOS.
+                        rfd::AsyncFileDialog::new()
+                            .add_filter(ext.to_ascii_uppercase(), &[ext])
+                            .set_file_name(format!("export.{ext}"))
+                            .save_file()
+                    })
+                    .map(|()| send(Action::Tick));
             }
             #[cfg(debug_driver)]
             Action::ExportTo(id, handle, path) if state.shown => {
@@ -181,6 +184,7 @@ impl App {
             _ => {}
         }
         self.assistants = state;
+        task
     }
 
     fn allow_export(&self, state: &mut Assistants, id: Uuid, handle: Uuid, path: &std::path::Path) {
@@ -201,6 +205,7 @@ impl App {
             if let Some(listener) = &mut state.listener {
                 self.prune_assistants(&mut state.auth, listener);
             }
+            state.chooser.prune(&state.auth);
             self.assistants = state;
         }
     }
@@ -288,7 +293,7 @@ impl App {
                 ))
                 .size(TEXT_ROW),
             );
-            if let Some(card) = export_card(grant, id) {
+            if let Some(card) = export_card(grant, id, self.assistants.chooser.is_open()) {
                 body = body.push(card);
             }
             if grant.role == Role::Own {
@@ -355,7 +360,11 @@ impl App {
     }
 }
 
-fn export_card(grant: &authority::Grant, id: Uuid) -> Option<Element<'static, Message>> {
+fn export_card(
+    grant: &authority::Grant,
+    id: Uuid,
+    choosing: bool,
+) -> Option<Element<'static, Message>> {
     let export = grant.export.as_ref()?;
 
     let question = match export.format {
@@ -368,9 +377,9 @@ fn export_card(grant: &authority::Grant, id: Uuid) -> Option<Element<'static, Me
         body = body.push(hint(words::assistants_approved_file(path.display())));
     } else {
         body = body.push(hint(words::assistants_export_once()));
-        actions = actions.push(button(
+        actions = actions.push(icara::pill_button(
             words::assistants_destination(),
-            Action::Export(id, export.handle),
+            (!choosing).then_some(send(Action::Export(id, export.handle))),
         ));
     }
     body = body.push(

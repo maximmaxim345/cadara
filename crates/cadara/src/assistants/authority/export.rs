@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+const LIFETIME: Duration = Duration::from_secs(300);
+
 pub struct Export {
     pub handle: Uuid,
     pub name: String,
@@ -35,7 +37,7 @@ impl Export {
     }
 
     fn expired(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.started) >= Duration::from_secs(300)
+        now.saturating_duration_since(self.started) >= LIFETIME
     }
 }
 
@@ -69,10 +71,15 @@ impl Authority {
                     && Some(e.revision) == grant.read
             })
             .ok_or(Error::Stale)?;
+        // Path::extension ignores a trailing separator or "/.". The chosen
+        // path must end at the file name that delivery will link.
+        let extension = path.extension().ok_or(Error::Invalid)?;
         if !path.is_absolute()
+            || !extension.eq_ignore_ascii_case(export.extension())
             || !path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case(export.extension()))
+                .as_os_str()
+                .as_encoded_bytes()
+                .ends_with(extension.as_encoded_bytes())
             || !matches!(path.symlink_metadata(), Err(e) if e.kind() == ErrorKind::NotFound)
         {
             return Err(Error::Invalid);
@@ -237,6 +244,10 @@ impl Grant {
         if Handle::from_file(current.into_std_file()).map_err(|_| Error::Denied)? != pinned
             || !staged.target.ptr_eq(&Arc::downgrade(&destination.folder))
             || !staged.still_ours()
+            || !staged
+                .file
+                .metadata()
+                .is_ok_and(|m| m.len() == staged.size as u64)
             || !live()
         {
             return Err(Error::Denied);
@@ -326,6 +337,9 @@ impl Stage {
         cache: &ModelCache,
         sync: impl FnOnce(&cap_std::fs::File) -> std::io::Result<()>,
     ) -> Result<Arc<Staged>, Error> {
+        if self.folder.strong_count() == 0 || self.started.elapsed() >= LIFETIME {
+            return Err(Error::Cancelled);
+        }
         let bytes =
             super::super::design::export::build(project, cache, self.document, self.format)?;
         // Register before upgrading. After Stop either the worker has been
@@ -353,9 +367,7 @@ impl Stage {
             .map_err(|_| Error::Denied)?;
         drop(folder);
         for chunk in bytes.chunks(256 * 1024) {
-            if staged.target.strong_count() == 0
-                || self.started.elapsed() >= Duration::from_secs(300)
-            {
+            if staged.target.strong_count() == 0 || self.started.elapsed() >= LIFETIME {
                 return Err(Error::Cancelled);
             }
             (&staged.file).write_all(chunk).map_err(|_| Error::Failed)?;

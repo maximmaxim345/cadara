@@ -3,14 +3,21 @@
 
 #[path = "../src/assistants/authority.rs"]
 pub mod authority;
+#[path = "../src/assistants/chooser.rs"]
+mod chooser;
+#[path = "assistant_export/chooser.rs"]
+mod chooser_tests;
+#[path = "../../model-cache/tests/common/mod.rs"]
+mod common;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
 
+use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
 use authority::{Authority, Completion, Dispatch, Open, Target};
 use desktop_mcp::policy::{Call, Error, Role};
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
-use project::{ModuleRegistry, Project};
+use project::{Change, ChangeBuilder, DocumentId, ModuleRegistry, Project};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -74,6 +81,25 @@ impl Window {
         let channel = Uuid::new_v4();
         self.approve(channel);
         channel
+    }
+
+    fn two_boxes(&mut self) -> Uuid {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let source = view
+            .open_document(DocumentId::from_uuid(self.part))
+            .unwrap()
+            .primary();
+        let mut changes = ChangeBuilder::from(&view);
+        let doc = view.create_document::<AssemblyModule>(&mut changes, "/Pair".try_into().unwrap());
+        let (assembly, data) = (doc.id.uuid(), doc.primary);
+        for (id, x) in [(1, 0.), (2, 200.)] {
+            changes.push(Change::new_transaction::<AssemblyModule>(
+                data,
+                AssemblyTransaction::AddInstance(common::instance(id, source, x)),
+            ));
+        }
+        self.project.apply_changes(changes, &self.reg).unwrap();
+        assembly
     }
 
     fn approve(&mut self, channel: Uuid) {
@@ -170,6 +196,8 @@ impl Window {
             panic!()
         };
         assert_eq!(reply["result"]["state"], "pending");
+        assert_eq!(reply["result"]["format"], format);
+        assert_eq!(reply["result"]["document"], json!(document));
         serde_json::from_value(reply["result"]["handle"].clone()).unwrap()
     }
 }

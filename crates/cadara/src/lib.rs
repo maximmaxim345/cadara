@@ -802,7 +802,7 @@ impl App {
             Message::SessionBox(message) => return self.update_session_boxes(message),
             Message::Settings(message) => self.update_settings(message),
             #[cfg(not(target_arch = "wasm32"))]
-            Message::Assistant(action) => self.update_assistants(action),
+            Message::Assistant(action) => return self.update_assistants(action),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
