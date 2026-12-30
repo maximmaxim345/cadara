@@ -113,6 +113,7 @@ pub enum Message {
     Params(workspace_kit::parameters::ParamMessage),
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
+    TogglePartsList,
     ToggleJointsPanel,
     /// Folds the Views or the Parameters panel to its title.
     FoldLookUp(LookUp),
@@ -480,6 +481,7 @@ impl AssemblyWorkspace {
             | Message::PickList(_)
             | Message::ParamMenu(..)
             | Message::TogglePartsPanel
+            | Message::TogglePartsList
             | Message::ToggleJointsPanel
             | Message::PutTogether
             // How far an exploded view is apart lives in the session.
@@ -588,6 +590,7 @@ impl AssemblyWorkspace {
             Message::Explode => self.open_explode(cx, None),
             Message::PutTogether => Self::commit_session(cx, SessionChange::Explode(None)),
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
+            Message::TogglePartsList => self.toggle_parts_list(cx),
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
             Message::ToggleLimits => {
@@ -820,7 +823,7 @@ impl AssemblyWorkspace {
 
     /// Esc backs out one level: the pick list, an animation, a part, handle or arrow drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Interference panel unless a draft hides it, the Section
-    /// panel, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
+    /// panel, the visible parts list, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says. `false` when there was none of them.
     fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if workspace_kit::pick_list::close(cx.viewport)
@@ -864,6 +867,12 @@ impl AssemblyWorkspace {
             SectionEscape::NotOpen => {}
         }
         if workspace_kit::box_select::end_box_next(cx.viewport) {
+            return true;
+        }
+        if !cx.shared.parts_collapsed
+            && (cx.layout.column.is_some() || cx.layout.drawer.is_some())
+            && self.parts_list.take().is_some()
+        {
             return true;
         }
         let drafting = Self::draft(&cx.read());
@@ -1572,6 +1581,7 @@ impl AssemblyWorkspace {
         self.sync_holes(&cx.read());
         self.drop_gone_selection(&cx.read());
         self.sync_export(&cx.read());
+        self.sync_parts_list(&cx.read());
         self.unfold_to_selection(&cx.read());
         cx.viewport
             .state

@@ -280,6 +280,192 @@ fn assembly_with_a_part_parameter() -> WorkspaceHarness {
     WorkspaceHarness::load(std::path::Path::new(folder), data)
 }
 
+#[test]
+fn escape_closes_interference_before_the_parts_list() {
+    let mut tab = assembly_with_a_part_parameter();
+    let mut second = instances(&tab).remove(0);
+    second.id = uuid::Uuid::from_u128(42);
+    second.number = 2;
+    tab.change_assembly(AssemblyTransaction::AddInstance(second));
+    tab.show_side_panels();
+    tab.msg("partslist");
+    tab.msg("interference");
+    let open = |tab: &WorkspaceHarness| {
+        tab.dump()
+            .iter()
+            .any(|line| line.starts_with("debug dump interference:"))
+    };
+    assert!(open(&tab));
+    tab.msg("escape");
+    assert!(!open(&tab));
+    assert!(tab.ui_text("Quantity").is_some());
+    tab.msg("escape");
+    assert!(tab.ui_text("Quantity").is_none());
+}
+
+#[test]
+fn the_parts_list_compares_variants_in_history_without_writing() {
+    let mut assembly = assembly_with_a_part_parameter();
+    let mut second = instances(&assembly).remove(0);
+    second.id = uuid::Uuid::from_u128(42);
+    second.number = 2;
+    assembly.change_assembly(AssemblyTransaction::AddInstance(second));
+    assembly.msg("partparams:0");
+    assembly.msg("override:knob_h=20 mm");
+    assembly.msg("accept");
+    assembly.read_only();
+    assembly.show_side_panels();
+    let entries = assembly.project().log_len();
+    let action = assembly
+        .ui_text("Parts list")
+        .expect("the Parts panel offers quantities");
+    assembly.ui_click(action.center());
+    assert!(assembly.ui_text("In /Untitled 1\nknob_h = 12 mm").is_some());
+    assert!(assembly.ui_text("In /Untitled 1\nknob_h = 20 mm").is_some());
+    assert!(assembly.ui_text("2 parts in total").is_some());
+    let back = assembly
+        .ui_text("Back")
+        .expect("the list goes back to placements");
+    assembly.ui_click(back.center());
+    assert!(assembly.ui_text("Quantity").is_none());
+    assert_eq!(assembly.project().log_len(), entries);
+}
+
+#[test]
+fn the_open_parts_list_waits_for_each_new_build_and_follows_source_names() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.reopen_unbuilt();
+    assembly.show_side_panels();
+    assembly.msg("partslist");
+    assert!(assembly
+        .ui_text("Waiting for the assembly to build…")
+        .is_some());
+    assembly.land_builds();
+    assert!(assembly.ui_text("1 part in total").is_some());
+
+    let mut second = instances(&assembly).remove(0);
+    let source = second.source;
+    second.id = uuid::Uuid::from_u128(42);
+    second.number = 2;
+    assembly.change_assembly(AssemblyTransaction::AddInstance(second));
+    assert!(assembly.ui_text("1 part in total").is_none());
+    assert!(assembly
+        .ui_text("Waiting for the assembly to build…")
+        .is_some());
+    assembly.land_builds();
+    assert!(assembly.ui_text("2 parts in total").is_some());
+
+    let view = assembly.view();
+    let mut changes = project::ChangeBuilder::from(&**view);
+    view.open_document(view.owner_of(source).unwrap())
+        .unwrap()
+        .rename(&mut changes, "Renamed block");
+    assembly.apply_elsewhere(changes);
+    assembly.land_builds();
+    assert!(assembly.ui_text("In /Renamed block").is_some());
+    assembly.msg("escape");
+    assert!(assembly.ui_text("Quantity").is_none());
+}
+
+#[test]
+fn build_again_replaces_the_error_in_an_open_parts_list_without_a_project_change() {
+    use cadara_lib::harness::ShellHarness;
+    use model_cache::{PartStep, WalkedStep};
+    use modeling_module::inputs::ProjectInputs;
+    use storage::building::BuildNote;
+
+    // Leave the same build note as a close during the inline part's Extrude.
+    #[derive(Default)]
+    struct Last(std::sync::Mutex<Option<WalkedStep>>);
+    impl ProjectInputs for Last {
+        fn walking(&self, step: WalkedStep) {
+            *self.0.lock().unwrap() = Some(step);
+        }
+    }
+    let assembly = assembly_with_a_part_parameter();
+    let part = instances(&assembly)[0].source;
+    let data = assembly
+        .view()
+        .open_data_by_id::<modeling_module::ModelingModule>(part)
+        .unwrap();
+    let last = Last::default();
+    let _ = data.persistent.build_with(&last);
+    let step = last.0.into_inner().unwrap().unwrap();
+    let log = storage::files::serialize_project(assembly.project(), &modules::registry()).unwrap();
+    let mut shell = ShellHarness::new();
+    BuildNote::new(shell.projects_dir()).close(&[PartStep { part, step }]);
+    shell.add_project("Mount", &storage::files::archive_project(&log, []).unwrap());
+    shell.resize(1440.0, 900.0);
+    shell.msg(&format!("openproject:{}", shell.project_index("Mount")));
+    shell.msg("opendoc:0");
+    shell.settle();
+    shell.workspace_msg("partslist");
+    shell.settle();
+    assert!(shell.shows_text("Build again"));
+    assert!(shell.shows_text("Back"));
+    assert!(!shell.shows_text("Quantity"));
+    shell.msg("build:again");
+    shell.settle();
+    assert!(shell.shows_text("1 part in total"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn the_parts_list_distinguishes_empty_from_incomplete_and_closes_for_insert() {
+    let mut assembly = WorkspaceHarness::assembly();
+    assembly.show_side_panels();
+    assembly.msg("partslist");
+    assert!(assembly.ui_text("No parts placed yet.").is_some());
+    assembly.msg("insertsrc:1");
+    assert!(assembly.ui_text("No parts placed yet.").is_none());
+    assembly.msg("accept");
+    assembly.msg("partslist");
+    assert!(assembly
+        .ui_texts()
+        .iter()
+        .any(|(line, _)| line.contains("missing or empty parts")));
+    assert!(assembly.ui_text("Quantity").is_none());
+}
+
+#[test]
+fn the_parts_list_limits_distinct_variants_and_reuses_all_rows_when_drawing() {
+    let mut tab = assembly_with_a_part_parameter();
+    let mut placed = instances(&tab).remove(0);
+    let view = tab.view();
+    let assembly = view.open_data_by_id::<AssemblyModule>(tab.data()).unwrap();
+    let part = view
+        .open_data_by_id::<modeling_module::ModelingModule>(placed.source)
+        .unwrap();
+    let height = part.persistent.parameters().iter().next().unwrap().id;
+    let mut changes = project::ChangeBuilder::from(&assembly);
+    for number in 2..=257 {
+        placed.number = number;
+        placed.id = uuid::Uuid::from_u128(number.into());
+        placed.overrides.insert(
+            height,
+            Expression::new(format!("{} mm", number + 12), Units::default()),
+        );
+        assembly.apply_persistent(
+            AssemblyTransaction::AddInstance(placed.clone()),
+            &mut changes,
+        );
+    }
+    tab.apply_elsewhere(changes);
+    tab.show_side_panels();
+    tab.msg("partslist");
+    assert!(tab
+        .ui_texts()
+        .iter()
+        .any(|(label, _)| label.contains("256 rows")));
+    assert!(tab.ui_text("Quantity").is_none());
+    tab.change_assembly(AssemblyTransaction::RemoveInstance(placed.id));
+    let before = tab.build_checks();
+    assert!(tab.ui_text("256 parts in total").is_some());
+    assert!(
+        tab.build_checks() - before <= 4,
+        "a frame should reuse the list"
+    );
+}
+
 /// The placement and the stored overrides of the open dialog's instance.
 fn drafted(assembly: &WorkspaceHarness) -> (modeling_module::placement::Placement, Vec<String>) {
     let draft = draft(assembly).expect("the dialog opens a draft");

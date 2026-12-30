@@ -526,6 +526,41 @@ A small `+ Insert` link under the last Parts row opens the Insert dialog
 (section 1). With one part placed a note below it says "Insert a second part
 to join them".
 
+### Parts list
+
+Choose `Parts list` in the heading of the Parts panel, also in the drawer on
+a phone. The panel shows each part and its quantity in order of first
+placement, with a total at the end. Use `Back` to return to the placements.
+The list works in History too. Opening it makes no change to the project.
+Finish an open tool that needs the placements before counting. Esc closes
+an open tool such as Interference or Section before it returns to the
+placements. A folded panel or a closed drawer leaves Esc to the page.
+
+- Each placed Part counts once, even with several bodies. A placed Assembly
+  contributes its parts, down to the last level. Two placements of the same
+  Assembly count everything in it twice. Hidden parts, placed inline parts
+  and copies made by patterns count. Skipped copies and inline parts nobody
+  placed stay out.
+- Rows use the name of the source Part, with its folder or the assembly it
+  belongs to. Renaming a placement leaves the count alone. Each different
+  set of overrides the build uses has its own row (section 11). The rows
+  show the values of the parameters that differ, in the assembly's units.
+  A value with a derived unit, such as an area, shows its expression. If
+  any labels still read alike, the list numbers every row so a real name
+  like "Pin (item 1)" remains distinct.
+- The list waits for the accepted assembly to build after a change. An
+  assembly with no placements says so. A missing, empty or failed placement,
+  a build error (including a failed pattern or joint), an assembly imported
+  with missing files or a placement of just one body replaces the entire
+  list with an explanation. An import of a whole file into one Part can
+  leave out parts with only a warning. Any warning on such an import also
+  withholds the list. After `Build again`, the open list updates as soon
+  as the recovered assembly builds. No partial quantities appear.
+- The list supports up to 10,000 placements including the assembly placements
+  themselves, 64 levels of nested assemblies and 256 different rows. Beyond
+  those limits it suggests opening a smaller assembly. The list is for
+  reading on screen. Materials, prices and export are outside its scope.
+
 ## 6. First-time user
 
 - The view of an assembly without parts shows an `empty_state` in the center:
@@ -1875,12 +1910,13 @@ Phase 2: dragging parts (section 7), dropping documents from Projects
 the manipulator, `Replace with...`, free-part markers.
 
 Phase 3: in-context modeling on inserted geometry, motion studies, contact
-sets, bill of materials.
+sets, exporting a bill of materials.
 
 Not built yet: local axes for the manipulator and `Replace with...`.
 
 Built since: exploded views (section 12), patterns of placed parts (section 13), flexible
-sub-assemblies (section 14) and motion links (section 15).
+sub-assemblies (section 14), motion links (section 15) and a parts list
+(section 5).
 
 Out of scope: inserting from other projects (Notes.md: assemblies only work
 inside one project).

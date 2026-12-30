@@ -39,7 +39,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
-| `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
+| `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the parts list and the Parts, Joints and Parameters panels |
 | `drawing-workspace` | The Drawing workspace: views of parts and assemblies on a sheet of paper, the Sheets panel, its own view of the sheet |
 | `modeling-module` | Part data: steps, the walk that builds them, topological names, sketches, drafts |
 | `modeling-workspace` | The 3D view of parts and assemblies: view state, gestures, picking, camera, sketch interaction, rendering |
@@ -52,7 +52,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
 | `annotations` | A document's comments: threads pinned to a face, an edge, a placed part or the document, and the look-up of a pin in the finished model |
 | `drawing-module` | Drawing data: sheets with their views, dimensions and notes |
-| `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
+| `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds, assembly part quantities |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the documents a STEP or STL file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `merge-review` | What the review of a merge or a branch lists, grouped by document and worded, without a UI |
@@ -1556,6 +1556,14 @@ not kept. Specs: `docs/specs/assembly.md`,
 
 ### 3.5 Model cache (`crates/model-cache`)
 
+`ModelCache::parts_list` (`src/parts_list.rs`) asks for the accepted assembly
+through `soon` with `Build::Built`. It bounds the walk of the occurrences before
+allocating rows. It checks each assembly's build errors, looking up the exact
+source model in the cache for a rigid placement and using the assembly held
+with a flexible one. Copies refer back to the original instance for its
+overrides. Each source and set of effective overrides gets one quantity.
+An error anywhere withholds the whole list.
+
 `ModelCache` (`src/lib.rs`) is one per open project, shared by its tabs,
 instances, thumbnails and export. It builds each data through the `Kind`
 registered for its module (`src/kind.rs`): `PartKind` (`src/part.rs`),
@@ -2035,6 +2043,12 @@ state, and caches sit in `RefCell`s so drawing can fill them.
 **Assembly workspace** (`crates/assembly-workspace`). Insert, Move, Joint and Pattern
 (`patterns.rs`) drafts, the Parts,
 Joints and Parameters panels, the part drag (`drag.rs`) and joint handles.
+While the Parts panel shows quantities (`parts_list.rs`), the tab keeps
+the labels and counts with a weak reference to the project view and the
+current language. The workspace refreshes them on a change. While waiting
+or showing an error, it also checks the model cache's generation so a build
+that lands or is retried on the same view can supply the counts. Drawing
+the panel never walks the assembly.
 The open Pattern dialog hands the view where its copies go
 (`pattern_handles.rs`, `Inbox::part_pattern`), and the view makes the same
 handles from it as for a sketch pattern (`viewport/pattern_handles.rs`).

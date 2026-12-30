@@ -369,7 +369,7 @@ impl ModelCache {
     }
 
     fn has_landed(&self, view: &Arc<ProjectView>, key: (DataId, Build)) -> bool {
-        let generation = self.generation.load(std::sync::atomic::Ordering::Acquire);
+        let generation = self.generation();
         let answered = self
             .answers()
             .get(&key)
@@ -626,7 +626,7 @@ impl ModelCache {
     ) -> crate::ShownReads {
         let shown = crate::shown_build(&self.kinds, view, data)?;
         let key = (data, build.unwrap_or(shown));
-        let generation = self.generation.load(std::sync::atomic::Ordering::Acquire);
+        let generation = self.generation();
         if let Some(answer) = self
             .answers()
             .get(&key)

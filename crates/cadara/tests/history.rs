@@ -1012,6 +1012,24 @@ fn an_empty_part_offers_no_planes_in_history() {
 }
 
 #[test]
+fn an_assembly_parts_list_in_a_closed_drawer_leaves_escape_to_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(390.0, 844.0);
+    shell.msg("newproject:History test");
+    shell.msg("newassembly");
+    shell.msg("history");
+    shell.msg("drawer");
+    shell.click_text("Parts list");
+    assert!(shell.shows_text("No parts placed yet."));
+    shell.msg("drawer");
+    assert!(!shell.shows_text("No parts placed yet."));
+    assert!(!shell.history_dump().is_empty());
+    shell.msg("escape");
+    assert!(shell.history_dump().is_empty());
+}
+
+#[test]
 fn an_empty_assembly_offers_no_parts_in_history() {
     let _serial = serial();
     let mut shell = ShellHarness::new();
