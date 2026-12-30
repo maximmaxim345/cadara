@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "computegraph"
 description = "Library for building and executing directed acyclic compute graphs with parallel execution and caching support."
 version.workspace = true
@@ -21,3 +22,7 @@ anyhow.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 trybuild = "1.0"
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"

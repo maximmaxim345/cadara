@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "design-tools"
 description = "Inspect project geometry and plan edits without a window or transport"
 version.workspace = true
@@ -28,3 +29,7 @@ uuid.workspace = true
 [dev-dependencies]
 modules.workspace = true
 design-commands = { workspace = true, features = ["schema"] }
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"

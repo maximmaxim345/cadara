@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "replay-check"
 description = "Checks that saved projects replay alike on every target."
 version.workspace = true
@@ -33,3 +34,11 @@ zip.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-libc.workspace = true
 web-time.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "replay"
+path = "tests/replay.rs"

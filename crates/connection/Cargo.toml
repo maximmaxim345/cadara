@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "connection"
 description = "Connects the devices of a session: to the signaling service and directly to each other."
 version.workspace = true
@@ -72,3 +73,15 @@ wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 wasm-bindgen-test.workspace = true
 web-sys = { workspace = true, features = ["Window"] }
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "web"
+path = "tests/web.rs"
+
+[[test]]
+name = "web_sessions"
+path = "tests/web_sessions.rs"

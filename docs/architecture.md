@@ -4380,4 +4380,4 @@ through `StepTool` and saves a copy, and
 in `crates/cadara/tests/outside_tool.rs` opens that copy of an archive the
 app exported in `WorkspaceHarness`, with the same archive files, the log,
 the new depth and a chamfer pick that only lands on the deepened part:
-`cargo nextest run -p modules -p cadara --test outside_tool`.
+`cargo nextest run -p modules -p cadara outside_tool`.

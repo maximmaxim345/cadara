@@ -112,7 +112,10 @@ fn a_failed_node_fails_only_the_outputs_that_need_it() {
         .unwrap();
 
     assert_too_large(graph.compute(output), "small", 12);
-    assert_eq!(pass.0.take(), [], "the node behind the failed one ran");
+    assert!(
+        pass.0.take().is_empty(),
+        "the node behind the failed one ran"
+    );
     assert_eq!(graph.compute(other.output()).unwrap(), 3);
 }
 

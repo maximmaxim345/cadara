@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "model-cache"
 description = "Shared cache of the built parts and assemblies of a project."
 version.workspace = true
@@ -32,3 +33,7 @@ web-time.workspace = true
 module.workspace = true
 modules.workspace = true
 scene.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"

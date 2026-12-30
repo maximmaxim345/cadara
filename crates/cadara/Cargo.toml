@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "cadara"
 description = "WIP Parametric CAD Software"
 version.workspace = true
@@ -170,3 +171,119 @@ harness = false
 name = "session"
 harness = false
 required-features = ["debug-driver"]
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "suite_2"
+path = "tests/suites/suite_2.rs"
+
+[[test]]
+name = "suite_3"
+path = "tests/suites/suite_3.rs"
+
+[[test]]
+name = "suite_4"
+path = "tests/suites/suite_4.rs"
+
+[[test]]
+name = "suite_5"
+path = "tests/suites/suite_5.rs"
+
+[[test]]
+name = "suite_6"
+path = "tests/suites/suite_6.rs"
+
+[[test]]
+name = "suite_7"
+path = "tests/suites/suite_7.rs"
+
+[[test]]
+name = "suite_8"
+path = "tests/suites/suite_8.rs"
+
+[[test]]
+name = "suite_9"
+path = "tests/suites/suite_9.rs"
+
+[[test]]
+name = "suite_10"
+path = "tests/suites/suite_10.rs"
+
+[[test]]
+name = "assistant_access"
+path = "tests/assistant_access.rs"
+
+[[test]]
+name = "assistant_assembly_commands"
+path = "tests/assistant_assembly_commands.rs"
+
+[[test]]
+name = "assistant_assembly_diagnostics"
+path = "tests/assistant_assembly_diagnostics.rs"
+
+[[test]]
+name = "assistant_design"
+path = "tests/assistant_design.rs"
+
+[[test]]
+name = "assistant_drawing_commands"
+path = "tests/assistant_drawing_commands.rs"
+
+[[test]]
+name = "assistant_export"
+path = "tests/assistant_export.rs"
+
+[[test]]
+name = "assistant_geometry_access"
+path = "tests/assistant_geometry_access.rs"
+
+[[test]]
+name = "assistant_inspection"
+path = "tests/assistant_inspection.rs"
+
+[[test]]
+name = "assistant_part_commands"
+path = "tests/assistant_part_commands.rs"
+
+[[test]]
+name = "assistant_render"
+path = "tests/assistant_render.rs"
+
+[[test]]
+name = "assistant_sheet_image"
+path = "tests/assistant_sheet_image.rs"
+
+[[test]]
+name = "assistant_sketch_image"
+path = "tests/assistant_sketch_image.rs"
+
+[[test]]
+name = "assistant_typed_access"
+path = "tests/assistant_typed_access.rs"
+
+[[test]]
+name = "baselines"
+path = "tests/baselines.rs"
+
+[[test]]
+name = "file_colors"
+path = "tests/file_colors.rs"
+
+[[test]]
+name = "kept_read"
+path = "tests/kept_read.rs"
+
+[[test]]
+name = "step_import"
+path = "tests/step_import.rs"
+
+[[test]]
+name = "picks"
+path = "tests/picks/main.rs"
+
+[[test]]
+name = "drag_scenarios"
+path = "tests/drag_scenarios/main.rs"

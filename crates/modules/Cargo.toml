@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "modules"
 description = "The module registry and document kinds of every project the app opens."
 version.workspace = true
@@ -34,3 +35,7 @@ serde_json.workspace = true
 sketch-solver.workspace = true
 uuid.workspace = true
 zip.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"

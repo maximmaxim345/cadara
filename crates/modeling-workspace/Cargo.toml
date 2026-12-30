@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "modeling-workspace"
 description = "Workspace for interactive model editing."
 version.workspace = true
@@ -64,3 +65,23 @@ module.workspace = true
 modules.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "suite_2"
+path = "tests/suites/suite_2.rs"
+
+[[test]]
+name = "bvh"
+path = "tests/bvh.rs"
+
+[[test]]
+name = "normals"
+path = "tests/normals.rs"
+
+[[test]]
+name = "ray_tracing"
+path = "tests/ray_tracing.rs"
