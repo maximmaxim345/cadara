@@ -42,9 +42,25 @@ fn phone_with_full_drawer() -> ShellHarness {
 
 #[test]
 fn a_tap_on_the_notice_above_the_drawer_reaches_the_row_under_it() {
+    check_notice_passes_input(ShellHarness::tap_at);
+}
+
+#[test]
+fn a_click_on_the_notice_above_the_drawer_reaches_the_row_under_it() {
+    check_notice_passes_input(ShellHarness::click_at);
+}
+
+fn check_notice_passes_input(press: fn(&mut ShellHarness, iced::Point)) {
+    // The suggestion bar can switch between mouse and touch hints independently of the drawer.
+    let selected = |shell: &ShellHarness| {
+        shell
+            .dump()
+            .into_iter()
+            .find(|line| line.starts_with("debug dump parameters: selected=Some("))
+    };
     let notice = "Extrude 1 uses Sketch 1, so it must stay after it.";
     let mut shell = phone_with_full_drawer();
-    let before = shell.dump();
+    let before = selected(&shell);
     shell.show_notice(notice);
     // The left end of the notice lies over the name of a parameter row, its middle over the
     // row's value field.
@@ -52,19 +68,21 @@ fn a_tap_on_the_notice_above_the_drawer_reaches_the_row_under_it() {
         .text_bounds(notice)
         .expect("the window shows the notice");
     let at = iced::Point::new(bounds.x + 8.0, bounds.center_y());
-    shell.click_at(at);
-    let through_notice = shell.dump();
+    press(&mut shell, at);
+    let through_notice = selected(&shell);
 
     let mut shell = phone_with_full_drawer();
-    shell.click_at(at);
-    let without_notice = shell.dump();
+    press(&mut shell, at);
+    let without_notice = selected(&shell).expect("the press selects a parameter row");
     assert_ne!(
-        before, without_notice,
-        "the tap lands on a row of the drawer"
+        before.as_ref(),
+        Some(&without_notice),
+        "the press changes the selection"
     );
     assert_eq!(
-        through_notice, without_notice,
-        "the tap acts on the row as if no notice showed"
+        through_notice,
+        Some(without_notice),
+        "the press selects the same row through the notice"
     );
 }
 
