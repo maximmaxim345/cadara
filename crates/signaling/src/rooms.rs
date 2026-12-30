@@ -7,8 +7,11 @@ use std::net::{IpAddr, Ipv6Addr};
 
 const MINUTE: u64 = 60_000;
 
-/// What one address, host or guest may use. Counts per address hold for the first 64 bits of an
-/// IPv6 address, which one household or server has for itself.
+/// What one address, host or guest may use.
+///
+/// Counts per address hold for the first 64 bits of an IPv6 address, which one household or server has for itself. The addresses that share the first
+/// 48 bits, of which one customer can have 65,536, may together use [`Limits::addresses_per_site`]
+/// times that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Connections of all addresses together.
@@ -16,9 +19,17 @@ pub struct Limits {
     /// Rooms of all hosts together.
     pub rooms: usize,
     pub connections_per_address: usize,
+    /// Rooms the hosts of one address have together.
+    pub rooms_per_address: usize,
+    /// As how many addresses those that share the first 48 bits of IPv6 count.
+    pub addresses_per_site: u32,
     /// Times an address may join a room or meet one that is taken in a minute, which keeps anyone
     /// from trying all codes to see which are in use.
     pub joins_per_minute: u32,
+    /// Codes nobody uses that all addresses together may ask for or take in a minute. After that
+    /// only an address that did not yet in this minute may, so that somebody with many addresses
+    /// finds the codes in use slowly and most people still join.
+    pub misses_per_minute: u32,
     /// Times an address may open a room in a minute.
     pub opens_per_minute: u32,
     /// Bytes an address may send in a minute.
@@ -42,7 +53,10 @@ impl Default for Limits {
             connections: 20_000,
             rooms: 200_000,
             connections_per_address: 40,
+            rooms_per_address: 1_000,
+            addresses_per_site: 4,
             joins_per_minute: 30,
+            misses_per_minute: 1_000,
             opens_per_minute: 300,
             bytes_per_minute: 4 * 1024 * 1024,
             rooms_per_host: 100,
@@ -76,6 +90,8 @@ struct Peer {
 
 struct Place {
     claim: Claim,
+    /// Where its host is, or was last.
+    address: IpAddr,
     /// The connection of the host, or when it was lost.
     host: Result<Conn, u64>,
     guests: usize,
@@ -92,8 +108,10 @@ struct Link {
 #[derive(Default)]
 struct Usage {
     connections: usize,
+    rooms: usize,
     minute: u64,
     joins: u32,
+    misses: u32,
     opens: u32,
     bytes: u64,
 }
@@ -106,7 +124,17 @@ pub struct Rooms {
     peers: HashMap<Conn, Peer>,
     places: HashMap<Room, Place>,
     links: HashMap<LinkId, Link>,
-    usage: HashMap<IpAddr, Usage>,
+    usage: HashMap<Counted, Usage>,
+    /// Codes nobody uses that were asked for or taken since the start of that minute.
+    misses: (u64, u32),
+}
+
+/// Whom the limits count together.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Counted {
+    Address(IpAddr),
+    /// The first 48 bits of an IPv6 address.
+    Site(u128),
 }
 
 /// What the limits count an address as.
@@ -115,6 +143,20 @@ const fn counted(address: IpAddr) -> IpAddr {
         IpAddr::V6(ip) => IpAddr::V6(Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64)),
         v4 @ IpAddr::V4(_) => v4,
     }
+}
+
+/// All that count what `address` uses, which is [`counted`].
+fn counts(address: IpAddr) -> impl Iterator<Item = Counted> {
+    let site = match address {
+        IpAddr::V6(ip) => Some(Counted::Site(ip.to_bits() >> 80)),
+        IpAddr::V4(_) => None,
+    };
+    std::iter::once(Counted::Address(address)).chain(site)
+}
+
+/// Whether the room is the first half of a code, which somebody can guess.
+fn is_code(room: &Room) -> bool {
+    room.as_str().len() == 4
 }
 
 impl Rooms {
@@ -127,6 +169,7 @@ impl Rooms {
             places: HashMap::new(),
             links: HashMap::new(),
             usage: HashMap::new(),
+            misses: (0, 0),
         }
     }
 
@@ -146,12 +189,13 @@ impl Rooms {
     pub fn connect(&mut self, address: IpAddr, now: u64) -> Option<Conn> {
         let may_open = !self.limits.only_own_hosts || address.to_canonical().is_loopback();
         let address = counted(address);
+        let most = self.limits.connections_per_address;
         if self.peers.len() >= self.limits.connections
-            || self.usage(address, now).connections >= self.limits.connections_per_address
+            || self.is_at(address, now, most, |usage| usage.connections)
         {
             return None;
         }
-        self.usage(address, now).connections += 1;
+        self.each(address, now, |usage| usage.connections += 1);
         let conn = Conn(self.number());
         let (rooms, links) = (HashSet::new(), BTreeSet::new());
         let peer = Peer {
@@ -170,16 +214,18 @@ impl Rooms {
             return Vec::new();
         };
         let (address, may_open) = (peer.address, peer.may_open);
+        let length = text.len() as u64;
+        self.each(address, now, |usage| {
+            usage.bytes = usage.bytes.saturating_add(length);
+        });
         let most = self.limits.bytes_per_minute;
-        let usage = self.usage(address, now);
-        usage.bytes = usage.bytes.saturating_add(text.len() as u64);
-        if usage.bytes > most {
+        if self.is_past(address, now, most, |usage| usage.bytes) {
             return vec![Action::Close(conn)];
         }
         match ToService::parse(text) {
             Ok(ToService::Open { .. }) if !may_open => vec![Action::Close(conn)],
             Ok(ToService::Open { room, claim }) => self.open(conn, address, room, claim, now),
-            Ok(ToService::Close { room }) => self.close(conn, &room),
+            Ok(ToService::Close { room }) => self.close(conn, &room, now),
             Ok(ToService::Join { room }) => self.join(conn, address, room, now),
             Ok(ToService::Pass { link, data }) => self.pass(conn, link, data),
             Ok(ToService::Leave { link }) if self.is_on(conn, link) => {
@@ -195,7 +241,7 @@ impl Rooms {
         let Some(peer) = self.peers.remove(&conn) else {
             return Vec::new();
         };
-        self.usage(peer.address, now).connections -= 1;
+        self.each(peer.address, now, |usage| usage.connections -= 1);
         for room in &peer.rooms {
             if let Some(place) = self.places.get_mut(room) {
                 place.host = Err(now);
@@ -210,10 +256,18 @@ impl Rooms {
         let Limits {
             absence, link_time, ..
         } = self.limits;
-        self.places
-            .retain(|_, place| !matches!(place.host, Err(lost) if now - lost >= absence));
-        self.usage
-            .retain(|_, usage| usage.connections > 0 || now - usage.minute < MINUTE);
+        let mut left = Vec::new();
+        self.places.retain(|_, place| {
+            let is_over = matches!(place.host, Err(lost) if now - lost >= absence);
+            left.extend(is_over.then_some(place.address));
+            !is_over
+        });
+        for address in left {
+            self.each(address, now, |usage| usage.rooms -= 1);
+        }
+        self.usage.retain(|_, usage| {
+            usage.connections > 0 || usage.rooms > 0 || now - usage.minute < MINUTE
+        });
         let links = self.links.iter();
         let mut over: Vec<LinkId> = links
             .filter(|(_, link)| now - link.since >= link_time)
@@ -230,13 +284,14 @@ impl Rooms {
         self.next
     }
 
-    /// What `address` used in this minute.
-    fn usage(&mut self, address: IpAddr, now: u64) -> &mut Usage {
-        let usage = self.usage.entry(address).or_default();
+    /// What `who` used in this minute.
+    fn usage(&mut self, who: Counted, now: u64) -> &mut Usage {
+        let usage = self.usage.entry(who).or_default();
         if now - usage.minute >= MINUTE {
-            let connections = usage.connections;
+            let (connections, rooms) = (usage.connections, usage.rooms);
             *usage = Usage {
                 connections,
+                rooms,
                 minute: now,
                 ..Usage::default()
             };
@@ -244,12 +299,71 @@ impl Rooms {
         usage
     }
 
+    /// Notes with all that count `address` what it uses.
+    fn each(&mut self, address: IpAddr, now: u64, note: impl Fn(&mut Usage)) {
+        for who in counts(address) {
+            note(self.usage(who, now));
+        }
+    }
+
+    /// Whether `address`, or all of its site, uses more than `most` of what `of` reads.
+    fn is_past<N: Into<u64>>(
+        &mut self,
+        address: IpAddr,
+        now: u64,
+        most: N,
+        of: impl Fn(&Usage) -> N,
+    ) -> bool {
+        let most = most.into();
+        let site = u64::from(self.limits.addresses_per_site);
+        counts(address).any(|who| {
+            let most = match who {
+                Counted::Address(_) => most,
+                Counted::Site(_) => most.saturating_mul(site),
+            };
+            of(self.usage(who, now)).into() > most
+        })
+    }
+
+    /// Whether `address`, or all of its site, has as many as it may of what `of` reads.
+    fn is_at(&mut self, address: IpAddr, now: u64, most: usize, of: fn(&Usage) -> usize) -> bool {
+        let site = usize::try_from(self.limits.addresses_per_site).unwrap_or(usize::MAX);
+        counts(address).any(|who| {
+            let most = match who {
+                Counted::Address(_) => most,
+                Counted::Site(_) => most.saturating_mul(site),
+            };
+            of(self.usage(who, now)) >= most
+        })
+    }
+
     /// Counts a join, or a room met that is in use. Returns whether that was one too many.
     fn joined_too_often(&mut self, address: IpAddr, now: u64) -> bool {
+        self.each(address, now, |usage| {
+            usage.joins = usage.joins.saturating_add(1);
+        });
         let most = self.limits.joins_per_minute;
-        let usage = self.usage(address, now);
-        usage.joins = usage.joins.saturating_add(1);
-        usage.joins > most
+        self.is_past(address, now, most, |usage| usage.joins)
+    }
+
+    /// Whether `address` learns nothing of a code now, not even whether it is in use, since codes
+    /// nobody uses were asked for too often and it was one of those who did.
+    fn is_held_back(&mut self, address: IpAddr, now: u64) -> bool {
+        let (minute, misses) = self.misses;
+        now - minute < MINUTE
+            && misses >= self.limits.misses_per_minute
+            && counts(address).any(|who| self.usage(who, now).misses > 0)
+    }
+
+    /// Counts that `address` met a code nobody uses.
+    fn note_miss(&mut self, address: IpAddr, now: u64) {
+        if now - self.misses.0 >= MINUTE {
+            self.misses = (now, 0);
+        }
+        self.misses.1 = self.misses.1.saturating_add(1);
+        self.each(address, now, |usage| {
+            usage.misses = usage.misses.saturating_add(1);
+        });
     }
 
     fn open(
@@ -263,14 +377,27 @@ impl Rooms {
         let Limits {
             rooms,
             rooms_per_host,
+            rooms_per_address,
             opens_per_minute,
             ..
         } = self.limits;
-        let usage = self.usage(address, now);
-        usage.opens = usage.opens.saturating_add(1);
-        let often = usage.opens > opens_per_minute;
+        self.each(address, now, |usage| {
+            usage.opens = usage.opens.saturating_add(1);
+        });
+        let often = self.is_past(address, now, opens_per_minute, |usage| usage.opens);
         let held = self.peers[&conn].rooms.len();
-        if often || held >= rooms_per_host || self.places.len() >= rooms {
+        let is_own = self
+            .places
+            .get(&room)
+            .is_some_and(|place| place.claim == claim);
+        let full = held >= rooms_per_host || self.places.len() >= rooms;
+        if often
+            || full
+            // A host that comes back has its rooms already.
+            || !is_own
+                && (self.is_at(address, now, rooms_per_address, |usage| usage.rooms)
+                    || is_code(&room) && self.is_held_back(address, now))
+        {
             return vec![Action::Send(conn, FromService::Busy { room })];
         }
         let mut out = Vec::new();
@@ -286,6 +413,9 @@ impl Rooms {
             }
             Entry::Occupied(mut place) => {
                 let before = std::mem::replace(&mut place.get_mut().host, Ok(conn));
+                let from = std::mem::replace(&mut place.get_mut().address, address);
+                self.each(from, now, |usage| usage.rooms -= 1);
+                self.each(address, now, |usage| usage.rooms += 1);
                 if let Some(old) = before.ok().filter(|old| *old != conn) {
                     self.peers
                         .get_mut(&old)
@@ -299,9 +429,15 @@ impl Rooms {
             Entry::Vacant(place) => {
                 place.insert(Place {
                     claim,
+                    address,
                     host: Ok(conn),
                     guests: 0,
                 });
+                self.each(address, now, |usage| usage.rooms += 1);
+                // Opening one tells as much as joining it.
+                if is_code(&room) {
+                    self.note_miss(address, now);
+                }
             }
         }
         let peer = self
@@ -314,24 +450,30 @@ impl Rooms {
     }
 
     /// Guests already introduced in the room finish.
-    fn close(&mut self, conn: Conn, room: &Room) -> Vec<Action> {
+    fn close(&mut self, conn: Conn, room: &Room, now: u64) -> Vec<Action> {
         let peer = self
             .peers
             .get_mut(&conn)
             .expect("its message is being read");
         if peer.rooms.remove(room) {
-            self.places.remove(room);
+            if let Some(place) = self.places.remove(room) {
+                self.each(place.address, now, |usage| usage.rooms -= 1);
+            }
         }
         Vec::new()
     }
 
     fn join(&mut self, conn: Conn, address: IpAddr, room: Room, now: u64) -> Vec<Action> {
-        if self.joined_too_often(address, now) {
+        if self.joined_too_often(address, now) || is_code(&room) && self.is_held_back(address, now)
+        {
             return vec![Action::Send(conn, FromService::Busy { room })];
         }
         let most = self.limits.guests_per_room;
         let place = self.places.get_mut(&room);
         let Some((host, place)) = place.and_then(|place| Some((place.host.ok()?, place))) else {
+            if is_code(&room) {
+                self.note_miss(address, now);
+            }
             return vec![Action::Send(conn, FromService::Absent { room })];
         };
         if place.guests >= most || host == conn {

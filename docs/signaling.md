@@ -71,7 +71,7 @@ which may give an idea of how much work is being checked. Long histories
 can take several attempts under the service limits.
 
 Both apps must support version 2 of the exchange between peers.
-The service still speaks protocol 1 and its limits are unchanged. The two
+The service still speaks protocol 1. The two
 minutes of a link include the time the host spends deciding.
 
 A room is the first half of a session's code (4 letters or digits) or 128
@@ -107,19 +107,33 @@ disconnected.
 | What | Limit |
 |---|---|
 | Connections in all, and of one address | 20,000 and 40 |
-| Rooms in all, and of one host | 200,000 and 100 |
+| Rooms in all, of one address, and of one host | 200,000, 1,000 and 100 |
 | Rooms one address joins, or finds taken, in a minute | 30 |
 | Rooms one address opens in a minute | 300 |
 | Bytes one address sends in a minute | 4 MiB |
+| First halves of codes nobody uses that all addresses together join or open in a minute | 1,000, then only addresses that did neither in this minute |
 | Guests a room introduces at the same time | 8 |
 | Messages of one link in both directions, and its time | 16 and 2 minutes |
 | Time to connect or to take a message | 10 s |
 | Silence, with a ping every 30 s | 75 s |
 
 An IPv6 address counts with its first 64 bits, which one household has for
-itself. Joining at most 30 rooms a minute, one address needs over three weeks to
+itself. All addresses with the same first 48 bits, which one customer of a
+provider can have, may together use four times what one address may: 160
+connections, 4,000 rooms, 120 joins and 1,200 opened rooms a minute and
+16 MiB a minute. That leaves room for a carrier that puts many phones
+into one such network. An IPv4 address, which a school or a carrier may share
+among many people, has the limits of one address.
+
+Joining at most 30 rooms a minute, one address needs over three weeks to
 see which of the 1,048,576 first halves are in use, and learns nothing else from
-it. A STUN answer is 32 bytes (44 for IPv6) to a request of 20, so the service is
+it. Somebody with many addresses meets the limit for all: past 1,000 unused
+first halves in a minute, an address that asked for one before in that
+minute is told `busy` for every first half, in use or not. So a scan
+learns 1,000 of them a minute and one more for each further address, while
+somebody who joins with a code they were given still gets in. The rooms
+of guests who come back have 128 random bits and never count here.
+A STUN answer is 32 bytes (44 for IPv6) to a request of 20, so the service is
 no use for flooding others.
 
 ## Who can do what

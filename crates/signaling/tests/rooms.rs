@@ -326,3 +326,172 @@ fn a_service_of_one_device_takes_no_other_hosts() {
     }
     assert_eq!(rooms.rooms(), 1);
 }
+
+const SIGNS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// The `n`-th first half of a code.
+fn half(mut n: usize) -> String {
+    let mut sign = || {
+        let sign = SIGNS[n % 32];
+        n /= 32;
+        char::from(sign)
+    };
+    (0..4).map(|_| sign()).collect()
+}
+
+/// An address in the network `net` of the site `site`.
+fn v6(site: u16, net: u16) -> IpAddr {
+    IpAddr::from([0x2001, 0xdb8, site, net, 0, 0, 0, 1])
+}
+
+/// How many first halves are answered for `networks`, who ask as often as one address may, by
+/// joining or by opening.
+fn learned(rooms: &mut Rooms, networks: impl Iterator<Item = IpAddr>, opens: bool) -> usize {
+    let mut next = 0;
+    let mut learned = 0;
+    for network in networks {
+        let Some(conn) = rooms.connect(network, 1) else {
+            continue;
+        };
+        for _ in 0..if opens { 300 } else { 30 } {
+            let name = half(next);
+            next += 1;
+            let ask = if opens { open(&name, 9) } else { join(&name) };
+            let out = rooms.tell(conn, &ask, 1);
+            let told = out.iter().any(|action| {
+                matches!(
+                    action,
+                    Action::Send(
+                        _,
+                        FromService::Opened { .. }
+                            | FromService::Taken { .. }
+                            | FromService::Joined { .. }
+                            | FromService::Absent { .. }
+                    )
+                )
+            });
+            learned += usize::from(told);
+            if opens && told {
+                rooms.tell(conn, &ToService::Close { room: room(&name) }, 1);
+            }
+        }
+        rooms.disconnect(conn, 1);
+    }
+    learned
+}
+
+/// Its networks alone could ask for 300,000 of the 1,048,576 in a minute, and one site has 65,536.
+#[test]
+#[wasm_bindgen_test]
+fn one_site_does_not_find_the_open_codes() {
+    for opens in [false, true] {
+        let mut rooms = Rooms::new(Limits::default());
+        let nets = (0..1_000).map(|net| v6(1, net));
+        let learned = learned(&mut rooms, nets, opens);
+        assert!(learned <= 1_200, "{learned} in a minute, opening: {opens}");
+    }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn many_sites_find_the_open_codes_slowly_while_others_join() {
+    let mut rooms = Rooms::new(Limits::default());
+    let host = rooms.connect(HERE, 0).unwrap();
+    rooms.tell(host, &open("4K7P", 1), 0);
+    rooms.tell(host, &open(LONG, 1), 0);
+    let sites = 1_500;
+    let learned = learned(&mut rooms, (0..sites).map(|site| v6(site, 0)), false);
+    assert!(learned <= 1_000 + usize::from(sites), "{learned}");
+
+    // Who asks for one code that is there, and who comes back, notices nothing.
+    let guest = rooms.connect([203, 0, 113, 1].into(), 1).unwrap();
+    rooms.introduce(host, guest, "4K7P", 1);
+    // Whose neighbors have asked for too many.
+    let back = rooms.connect(v6(1, 1), 1).unwrap();
+    rooms.introduce(host, back, LONG, 1);
+    // One of those who asked for all is not even told that a code is in use, for a minute.
+    let busy = Action::Send(back, FromService::Busy { room: room("4K7P") });
+    assert_eq!(rooms.tell(back, &join("4K7P"), 1), [busy]);
+    rooms.introduce(host, back, "4K7P", 1 + MINUTE);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn one_site_leaves_rooms_to_others() {
+    let mut rooms = Rooms::new(Limits::default());
+    let nets = (0..160).map(|n| v6(1, n / 10));
+    let hosts: Vec<_> = nets.map(|net| rooms.connect(net, 0).unwrap()).collect();
+    let mut name = 0_u128;
+    let later = 10 * MINUTE;
+    for now in (0..=later).step_by(usize::try_from(MINUTE).unwrap()) {
+        for host in &hosts {
+            for _ in 0..8 {
+                name += 1;
+                rooms.tell(*host, &open(&format!("{name:032x}"), 1), now);
+            }
+        }
+    }
+    assert_eq!(rooms.rooms(), 4_000);
+    let host = rooms.connect(HERE, later).unwrap();
+    let opened = Action::Send(host, FromService::Opened { room: room("4K7P") });
+    assert_eq!(rooms.tell(host, &open("4K7P", 2), later), [opened]);
+}
+
+/// Such as a school behind one address, or phones of one carrier in one site.
+#[test]
+#[wasm_bindgen_test]
+fn people_behind_one_address_or_site_host_and_join() {
+    let school: Vec<IpAddr> = vec![HERE; 30];
+    let phones: Vec<IpAddr> = (0..100).map(|net| v6(1, net)).collect();
+    for people in [school, phones] {
+        let mut rooms = Rooms::new(Limits::default());
+        for (n, address) in people.into_iter().enumerate() {
+            let host = rooms.connect(address, 0).unwrap();
+            let opened = Action::Send(
+                host,
+                FromService::Opened {
+                    room: room(&half(n)),
+                },
+            );
+            assert_eq!(rooms.tell(host, &open(&half(n), 1), 0), [opened]);
+            let guest = rooms.connect(address, 0).unwrap();
+            rooms.introduce(host, guest, &half(n), 0);
+            rooms.disconnect(guest, 0);
+        }
+    }
+}
+
+/// Rooms count where their host is now, and no more once they are gone.
+#[test]
+#[wasm_bindgen_test]
+fn the_rooms_of_an_address_are_counted_until_they_close() {
+    let limits = Limits {
+        rooms_per_address: 2,
+        ..Limits::default()
+    };
+    let mut rooms = Rooms::new(limits);
+    let away: IpAddr = [203, 0, 113, 1].into();
+    let (first, second) = (
+        rooms.connect(HERE, 0).unwrap(),
+        rooms.connect(HERE, 0).unwrap(),
+    );
+    rooms.tell(first, &open("AAAA", 1), 0);
+    rooms.tell(second, &open("BBBB", 1), 0);
+    let busy = Action::Send(second, FromService::Busy { room: room("CCCC") });
+    assert_eq!(rooms.tell(second, &open("CCCC", 1), 0), [busy]);
+    // Its own room again is none more.
+    rooms.disconnect(first, 0);
+    assert_eq!(rooms.tell(second, &open("AAAA", 1), 0).len(), 1);
+    // The host moved to another network and has its rooms there.
+    let moved = rooms.connect(away, 0).unwrap();
+    rooms.tell(moved, &open("AAAA", 1), 0);
+    let opened = Action::Send(second, FromService::Opened { room: room("CCCC") });
+    assert_eq!(rooms.tell(second, &open("CCCC", 1), 0), [opened]);
+    rooms.disconnect(second, 0);
+    rooms.tick(11 * MINUTE);
+    let again = rooms.connect(HERE, 11 * MINUTE).unwrap();
+    for name in ["DDDD", "EEEE"] {
+        let opened = Action::Send(again, FromService::Opened { room: room(name) });
+        assert_eq!(rooms.tell(again, &open(name, 1), 11 * MINUTE), [opened]);
+    }
+}

@@ -92,7 +92,9 @@ impl Nearby {
                 // macOS has 256 file handles for everything.
                 connections: 100,
                 rooms: 5_000,
+                rooms_per_address: 5_000,
                 opens_per_minute: 5_000,
+                misses_per_minute: 5_000,
                 only_own_hosts: true,
                 ..Limits::default()
             },
