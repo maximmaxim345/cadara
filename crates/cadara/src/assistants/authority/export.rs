@@ -3,6 +3,7 @@
 use super::{preflight, Authority, Error, Grant, ModelCache, ModuleRegistry, Project, Tool, Uuid};
 use cap_std::fs::{Dir, OpenOptions};
 use desktop_mcp::policy::{text, ExportFormat};
+use occara::step::ReadWatch;
 use project::{DocumentId, ModuleId};
 use same_file::Handle;
 use serde_json::{json, Value};
@@ -95,6 +96,7 @@ impl Authority {
             folder: Arc::new(Folder {
                 dir,
                 pending: OnceLock::new(),
+                reader: OnceLock::new(),
             }),
         });
         Ok(())
@@ -278,12 +280,16 @@ struct Destination {
 struct Folder {
     dir: Dir,
     pending: OnceLock<Weak<Staged>>,
+    reader: OnceLock<Arc<ReadWatch>>,
 }
 
 // Stop and window close unlink the name even if sync is still blocked
 // when the application's bounded shutdown wait expires.
 impl Drop for Folder {
     fn drop(&mut self) {
+        if let Some(reader) = self.reader.get() {
+            reader.stop();
+        }
         if let Some(staged) = self.pending.get().and_then(Weak::upgrade) {
             staged.cleanup();
         }
@@ -343,11 +349,29 @@ impl Stage {
         cache: &ModelCache,
         sync: impl FnOnce(&cap_std::fs::File) -> std::io::Result<()>,
     ) -> Result<Arc<Staged>, Error> {
-        if self.folder.strong_count() == 0 || self.started.elapsed() >= LIFETIME {
+        let active = || self.folder.strong_count() != 0 && self.started.elapsed() < LIFETIME;
+        if !active() {
             return Err(Error::Cancelled);
         }
-        let bytes =
-            super::super::design::export::build(project, cache, self.document, self.format)?;
+        // A STEP transfer may have to wait behind a read. Let the worker
+        // keep only the cancellation signal, never the chosen folder.
+        let step_watch = || {
+            if self.started.elapsed() >= LIFETIME {
+                return None;
+            }
+            let folder = self.folder.upgrade()?;
+            Some(Arc::clone(folder.reader.get_or_init(Arc::default)))
+        };
+        let bytes = super::super::design::export::build(
+            project,
+            cache,
+            self.document,
+            self.format,
+            step_watch,
+        )?;
+        if !active() {
+            return Err(Error::Cancelled);
+        }
         // Register before upgrading. After Stop either the worker has been
         // counted already or the grant is gone and no file can be created.
         let unfinished = workspace_kit::export::unfinished();

@@ -585,7 +585,9 @@ fn exports_require_each_nested_part_even_when_the_assembly_has_other_solids() {
         replica
             .apply_changes(changes.clone(), fixture.registry())
             .unwrap();
-        design::export::build(&replica, &cache, doc.uuid(), format)
+        design::export::build(&replica, &cache, doc.uuid(), format, || {
+            Some(std::sync::Arc::default())
+        })
     };
     let outputs = [(outer, ExportFormat::Step), (drawing, ExportFormat::Pdf)];
     for (doc, format) in outputs {

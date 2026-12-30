@@ -1,8 +1,10 @@
 //! A worker builds bytes only. The destination never leaves the window.
-use super::{document, drawing_pdf, Error, ModelCache, ModelingModule, Project};
+use super::{document, drawing_pdf, problem, Error, ModelCache, ModelingModule, Project};
 use design_tools::inspection::complete;
 use desktop_mcp::policy::ExportFormat;
+use occara::step;
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 use workspace_kit::export::{self, ExportError, Format};
 
@@ -32,6 +34,7 @@ pub fn build(
     cache: &ModelCache,
     id: Uuid,
     format: ExportFormat,
+    step_watch: impl Fn() -> Option<Arc<step::ReadWatch>>,
 ) -> Result<Vec<u8>, Error> {
     let view = Arc::new(
         project
@@ -71,7 +74,7 @@ pub fn build(
             )
             .map_err(|_| Error::Failed)?
         };
-        occara::step::write(&product).map_err(|_| Error::Failed)
+        checked_step(&product, step_watch)
     };
     let bytes = match format {
         ExportFormat::Pdf => drawing_pdf::pdf(&view, cache, id)?,
@@ -81,5 +84,63 @@ pub fn build(
         ExportFormat::Obj => model(Format::Obj)?,
     };
     check_file_size(bytes.len())?;
+    Ok(bytes)
+}
+
+fn invalid_step() -> Error {
+    problem(untranslated(
+        "The STEP file could not be reopened with all solids intact. Check the geometry before requesting another export.",
+    ))
+}
+
+/// Write a STEP file and reopen it before staging even a temporary file.
+/// The transfer can turn a valid Sweep into an invalid solid.
+///
+/// # Errors
+/// Returns an error if translation fails, the file is too large or the
+/// kernel cannot recover the expected number of closed, valid solids.
+pub fn checked_step(
+    product: &step::Product,
+    step_watch: impl Fn() -> Option<Arc<step::ReadWatch>>,
+) -> Result<Vec<u8>, Error> {
+    // The kernel waits 50 ms for another reader, including an import in
+    // an uncached Part. Only this busy result has done no transfer. Wait on
+    // the worker while the same approval is live, without staging a file.
+    let bytes = loop {
+        if step_watch().is_none() {
+            return Err(Error::Cancelled);
+        }
+        match step::write(product) {
+            Err(step::StepWriteError::Reading) => (),
+            Err(_) => return Err(Error::Failed),
+            Ok(bytes) => break bytes,
+        }
+    };
+    check_file_size(bytes.len())?;
+    let watch = step_watch().ok_or(Error::Cancelled)?;
+    let checked = step::read_tree(&bytes, &watch).map_err(|error| match error {
+        step::StepReadError::Stopped => Error::Cancelled,
+        step::StepReadError::Kernel(_) => invalid_step(),
+    })?;
+    if watch.stopped() {
+        return Err(Error::Cancelled);
+    }
+    let model = checked.flat;
+    // Count each placed copy, including all solids inside a single body.
+    let solids: usize = product
+        .parts()
+        .iter()
+        .map(|(_, _, shape, _)| shape.solids().len())
+        .sum();
+    if solids == 0
+        || model.skipped != 0
+        || model.solids.len() != solids
+        || model
+            .solids
+            .iter()
+            .any(|solid| !solid.shape.is_closed_solid() || !solid.shape.is_valid())
+    {
+        return Err(invalid_step());
+    }
     Ok(bytes)
 }
