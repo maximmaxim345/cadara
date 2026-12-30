@@ -3,7 +3,7 @@
 use super::super::PlacedSource;
 use super::{
     AssemblyModule, Change, Error, GeometryKey, ModelCache, ModelingModule, Operation, Part,
-    PartEdit, ProjectView, SketchEdit, Uuid,
+    PartEdit, ProjectView, Uuid,
 };
 use design_tools::part_edit::needs_placement_check;
 use desktop_mcp::policy::{
@@ -13,7 +13,7 @@ use desktop_mcp::policy::{
 };
 use modeling_module::{
     expression::ParameterOverrides,
-    number::{Input, Number},
+    number::Number,
     operation::{
         extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
         pattern::{Axis, AxisRef, Pattern, PatternSource},
@@ -386,78 +386,8 @@ pub(super) fn solid(c: &Create) -> bool {
     }
 }
 
-fn sketch_write(edit: &SketchEdit, seed: Uuid, tx: &Part) -> bool {
-    let (SketchEdit::RoundProfile { sketch, .. }
-    | SketchEdit::RegularPolygon { sketch, .. }
-    | SketchEdit::Slot { sketch, .. }
-    | SketchEdit::Spline { sketch, .. }
-    | SketchEdit::SetCoordinate { sketch, .. }
-    | SketchEdit::MovePoint { sketch, .. }
-    | SketchEdit::ReleaseFix { sketch, .. }) = edit
-    else {
-        return false;
-    };
-    let dimensioned = matches!(
-        edit,
-        SketchEdit::RoundProfile { .. }
-            | SketchEdit::RegularPolygon { .. }
-            | SketchEdit::Slot { .. }
-    );
-    match tx {
-        Part::SetExpression {
-            step_id,
-            input: Input::Dimension(_),
-            ..
-        } => {
-            sketch.id() == Some(*step_id)
-                && (dimensioned || matches!(edit, SketchEdit::SetCoordinate { .. }))
-        }
-        Part::Edit {
-            step_id,
-            change: ModelingChange::Sketch(change),
-        } if sketch.id() == Some(*step_id) => {
-            match change {
-                // A solve can first follow the walked sketch, then move the
-                // constrained geometry. The exact ordered changes are checked below.
-                S::MovePoint { .. }
-                | S::SetCircleRadius { .. }
-                | S::SetPattern { .. }
-                | S::SetConstraintValue { .. }
-                | S::SettleCopies => true,
-                S::AddPoint { point, .. } => dimensioned && !point.fixed,
-                S::AddConstraint { .. } => dimensioned,
-                S::SetPolygon { id, .. } => {
-                    *id == seed && matches!(edit, SketchEdit::RegularPolygon { .. })
-                }
-                S::AddEntity { id, entity } => match entity {
-                    SketchEntity::Circle { .. } => matches!(edit, SketchEdit::RoundProfile { .. }),
-                    SketchEntity::Arc { .. } | SketchEntity::Line { .. } => {
-                        matches!(edit, SketchEdit::Slot { .. })
-                    }
-                    SketchEntity::Spline { .. } => {
-                        *id == seed && matches!(edit, SketchEdit::Spline { .. })
-                    }
-                    _ => false,
-                },
-                S::SetAutomatic { .. } => {
-                    dimensioned || matches!(edit, SketchEdit::SetCoordinate { .. })
-                }
-                S::SetConstraint { id, .. } => {
-                    matches!(edit, SketchEdit::SetCoordinate { constraint, .. }
-                    if constraint.id() == Some(*id))
-                }
-                S::SetPointFixed { id, fixed: false } => {
-                    matches!(edit, SketchEdit::ReleaseFix { geometry, .. }
-                    if geometry.id() == Some(*id))
-                }
-                S::DeleteConstraint { .. } => matches!(edit, SketchEdit::ReleaseFix { .. }),
-                _ => false,
-            }
-        }
-        _ => false,
-    }
-}
-
+/// Beyond the declared writes: that these are the values, picks and solved
+/// positions the planner gets from the same model, in the same order.
 pub(super) fn matches(
     view: &ProjectView,
     cache: &ModelCache,
@@ -475,17 +405,6 @@ pub(super) fn matches(
         return false;
     };
     let expected = match op {
-        // Even editing a single number of a pattern writes back its entire
-        // definition, including the source, axis and optional second row.
-        Operation::PartEdit {
-            edit: edit @ (PartEdit::Number { .. } | PartEdit::Expression { .. }),
-            ..
-        } => {
-            if !group.iter().all(|c| super::matches_operation(op, seed, c)) {
-                return false;
-            }
-            design_tools::part_edit::plan(part.persistent, &model, edit, seed)
-        }
         // Recreate even the omitted selection. No other command may turn
         // All into a subset or substitute a different valid pick or probe.
         Operation::PartEdit {
@@ -499,46 +418,12 @@ pub(super) fn matches(
                 design_tools::part_edit::plan_selected(&view, cache, *document, edit, seed, keys)
             }
         }
+        // Even editing a single number of a pattern writes back its entire
+        // definition, including the source, axis and optional second row.
         Operation::PartEdit { edit, .. } => {
-            let [change] = group else { return false };
-            let Some((_, Part::Create(c))) = change.transaction::<ModelingModule>() else {
-                return false;
-            };
-            if !solid(c)
-                || !matches!(
-                    (edit, &c.operation),
-                    (PartEdit::Loft { .. }, Feature::Loft(_))
-                        | (PartEdit::Sweep { .. }, Feature::Sweep(_))
-                        | (PartEdit::Combine { .. }, Feature::Combine(_))
-                        | (PartEdit::Move { .. }, Feature::Move(_))
-                        | (PartEdit::Scale { .. }, Feature::Scale(_))
-                        | (
-                            PartEdit::Mirror { .. },
-                            Feature::Pattern(Pattern::Mirror { .. })
-                        )
-                        | (
-                            PartEdit::LinearPattern { .. },
-                            Feature::Pattern(Pattern::Linear { .. })
-                        )
-                        | (
-                            PartEdit::CircularPattern { .. },
-                            Feature::Pattern(Pattern::Circular { .. })
-                        )
-                )
-            {
-                return false;
-            }
             design_tools::part_edit::plan(part.persistent, &model, edit, seed)
         }
         Operation::SketchEdit { edit, .. } => {
-            if !group.iter().all(|change| {
-                super::matches_operation(op, seed, change)
-                    || change
-                        .transaction::<ModelingModule>()
-                        .is_some_and(|(_, tx)| sketch_write(edit, seed, tx))
-            }) {
-                return false;
-            }
             design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
         }
         _ => return false,

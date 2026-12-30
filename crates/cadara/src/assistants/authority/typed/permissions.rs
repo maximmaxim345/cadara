@@ -22,10 +22,7 @@ pub(in super::super) use receipts::allowed_steps;
 pub(super) use receipts::check_replacements;
 #[path = "views.rs"]
 mod views;
-use desktop_mcp::policy::{
-    drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit, sketch_edit::Edit as SketchEdit,
-};
-use project::ModuleId;
+use desktop_mcp::policy::{drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -123,80 +120,51 @@ pub(in super::super) fn allowed(changes: &[Change]) -> bool {
     (1..=MAX_WRITES).contains(&changes.len()) && changes.iter().all(permitted)
 }
 
-// Solver callbacks may issue several field edits. Creating and deleting an
-// object still requires the corresponding typed operation.
-fn matches_part(edit: &desktop_mcp::policy::part_edit::Edit, tx: &Part) -> bool {
-    use desktop_mcp::policy::sketch_edit::Target;
-    use modeling_module::operation::ModelingOperation as Feature;
-    match (edit, tx) {
-        (PartEdit::ThroughHole { .. }, Part::Create(c)) => {
-            matches!(c.operation, Feature::Hole(_))
-        }
+/// Beyond the declared step and name: exactly the asked size and as many picks
+/// as the command names, in one set. Which geometry they mean is checked in
+/// [`profiles`].
+fn matches_picked(edit: &PartEdit, tx: &Part) -> bool {
+    use modeling_module::operation::{
+        chamfer::ChamferTarget, fillet::FilletTarget, ModelingOperation as Feature,
+    };
+    let Part::Create(created) = tx else {
+        return false;
+    };
+    match (edit, &created.operation) {
         (
             PartEdit::Fillet {
-                name,
-                edges,
-                radius_mm,
+                edges, radius_mm, ..
             },
-            Part::Create(c),
+            Feature::Fillet(f),
         ) => {
-            use modeling_module::operation::fillet::FilletTarget;
-            matches!(&c.operation, Feature::Fillet(f) if c.name == *name
-                && f.radius.to_bits() == radius_mm.to_bits()
-                && f.end.is_none() && f.more_sets.is_empty()
-                && matches!(&f.target, FilletTarget::Edges(refs) if refs.len() == edges.len()))
+            f.radius.to_bits() == radius_mm.to_bits()
+                && f.end.is_none()
+                && f.more_sets.is_empty()
+                && matches!(&f.target, FilletTarget::Edges(refs) if refs.len() == edges.len())
         }
         (
             PartEdit::Chamfer {
-                name,
-                edges,
-                distance_mm,
+                edges, distance_mm, ..
             },
-            Part::Create(c),
+            Feature::Chamfer(f),
         ) => {
-            use modeling_module::operation::chamfer::ChamferTarget;
-            matches!(&c.operation, Feature::Chamfer(f) if c.name == *name
-                && f.distance.to_bits() == distance_mm.to_bits() && f.uneven.is_none()
-                && matches!(&f.target, ChamferTarget::Edges(refs) if refs.len() == edges.len()))
+            f.distance.to_bits() == distance_mm.to_bits()
+                && f.uneven.is_none()
+                && matches!(&f.target, ChamferTarget::Edges(refs) if refs.len() == edges.len())
         }
         (
             PartEdit::Shell {
-                name,
                 faces,
                 thickness_mm,
+                ..
             },
-            Part::Create(c),
-        ) => {
-            matches!(&c.operation, Feature::Shell(f) if c.name == *name
-                && f.thickness.to_bits() == (-thickness_mm).to_bits() && f.faces.len() == faces.len())
-        }
-        (PartEdit::Remove { step }, Part::Delete(d)) => step.id() == Some(d.id),
-        (PartEdit::Rename { step, name }, Part::Rename(r)) => {
-            step.id() == Some(r.id) && *name == r.new_name
-        }
-        (
-            PartEdit::Suppress { step, suppressed },
-            Part::Suppress {
-                step_id,
-                suppressed: flag,
-            },
-        ) => step.id() == Some(*step_id) && suppressed == flag,
-        (
-            PartEdit::Number { step, .. } | PartEdit::Expression { step, .. },
-            Part::Edit { step_id, .. }
-            | Part::SetExpression { step_id, .. }
-            | Part::MarkPieces { step_id, .. },
-        ) => step.id() == Some(*step_id),
-        (PartEdit::Reorder { step, before }, Part::Reorder(r)) => {
-            step.id() == Some(r.id) && before.as_ref().and_then(Target::id) == r.before
-        }
-        (PartEdit::Group { .. }, Part::Group { .. })
-        | (PartEdit::Ungroup { .. }, Part::Ungroup { .. })
-        | (PartEdit::RenameFolder { .. }, Part::RenameFolder { .. }) => true,
+            Feature::Shell(f),
+        ) => f.thickness.to_bits() == (-thickness_mm).to_bits() && f.faces.len() == faces.len(),
         _ => false,
     }
 }
 
+// Beyond the declared parameter: its expression and what the copies settle to.
 // A parameter can affect older sketches with nested copies. Recompute the
 // exact ordered SettleCopies suffix on the pre-operation data, never grant
 // a parameter edit general permission to write sketches.
@@ -257,128 +225,82 @@ fn matches_parameter(
             .all(|(tx, change)| change.transaction::<ModelingModule>() == Some((primary, tx)))
 }
 
-fn matches_drawing(
-    edit: &desktop_mcp::policy::drawing_edit::Edit,
+/// What a declaration cannot say about a group that keeps to it. A new command
+/// has to be named here with the check it needs.
+fn proven(
+    view: &ProjectView,
+    cache: &ModelCache,
+    (document, primary): (DocumentId, project::DataId),
+    op: &Operation,
     seed: Uuid,
-    tx: &drawing_module::DrawingTransaction,
+    group: &[Change],
+    keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> bool {
-    use desktop_mcp::policy::drawing_edit::Edit;
-    use drawing_module::{DrawingTransaction as Tx, NoteChange, SheetChange, ViewChange};
-
-    match (edit, tx) {
-        (
-            Edit::SetTitle { sheet, .. },
-            Tx::EditSheet {
-                id,
-                change: SheetChange::SetTitle { .. },
-            },
-        )
-        | (
-            Edit::SetSheet { sheet, .. },
-            Tx::EditSheet {
-                id,
-                change:
-                    SheetChange::SetScale(_) | SheetChange::SetLandscape(_) | SheetChange::SetPaper(_),
-            },
-        ) => sheet.id() == Some(*id),
-        // A paper resize also repositions the sheet's notes and views.
-        (
-            Edit::SetSheet { .. },
-            Tx::EditNote {
-                change: NoteChange::SetPlace(_),
-                ..
-            }
-            | Tx::EditView {
-                change: ViewChange::SetPlace(_),
-                ..
-            },
-        )
-        | (
-            Edit::SetSheet {
-                length_unit: Some(_),
-                ..
-            },
-            Tx::SetLength(_),
-        )
-        | (
-            Edit::SetSheet {
-                projection_angle: Some(_),
-                ..
-            },
-            Tx::SetAngle(_),
-        ) => true,
-        (Edit::AddNote { sheet, .. }, Tx::AddNote { sheet: page, note }) => {
-            sheet.id() == Some(*page) && note.id == seed
-        }
-        (Edit::EditNote { note, .. }, Tx::EditNote { id, .. })
-        | (Edit::DeleteNote { note, .. }, Tx::RemoveNote(id)) => note.id() == Some(*id),
-        (Edit::AddBase { sheet, .. }, Tx::AddView { sheet: page, view }) => {
-            sheet.id() == Some(*page) && view.id == seed && view.side_of().is_none()
-        }
-        (Edit::AddSide { sheet, parent, .. }, Tx::AddView { sheet: page, view }) => {
-            sheet.id() == Some(*page) && view.id == seed && view.side_of() == parent.id()
-        }
-        (Edit::DeleteView { view, .. }, Tx::RemoveView(id)) => view.id() == Some(*id),
-        (Edit::AddDimension { view, .. }, Tx::AddDimension(d)) => {
-            view.id() == Some(d.view) && d.id == seed
-        }
-        (
-            Edit::RepickDimension { dimension, .. }
-            | Edit::EditDimension { dimension, .. }
-            | Edit::ConfirmDimension { dimension, .. },
-            Tx::EditDimension { id, .. },
-        )
-        | (Edit::DeleteDimension { dimension, .. }, Tx::RemoveDimension(id)) => {
-            dimension.id() == Some(*id)
-        }
-        _ => false,
-    }
-}
-
-fn matches_operation(op: &Operation, seed: Uuid, change: &Change) -> bool {
-    use modeling_module::operation::{ModelingChange, ModelingOperation as Feature};
     match op {
-        Operation::SketchEdit { edit, .. } => {
-            change
-                .transaction::<ModelingModule>()
-                .is_some_and(|(_, tx)| match (edit, tx) {
-                    (SketchEdit::Create { .. }, Part::Create(created)) => {
-                        matches!(created.operation, Feature::Sketch(_))
-                    }
-                    (
-                        SketchEdit::Point { sketch, .. }
-                        | SketchEdit::Rectangle { sketch, .. }
-                        | SketchEdit::Line { sketch, .. }
-                        | SketchEdit::Circle { sketch, .. }
-                        | SketchEdit::Arc { sketch, .. }
-                        | SketchEdit::Ellipse { sketch, .. }
-                        | SketchEdit::Construction { sketch, .. }
-                        | SketchEdit::Dimension { sketch, .. }
-                        | SketchEdit::Expression { sketch, .. }
-                        | SketchEdit::Constrain { sketch, .. }
-                        | SketchEdit::Keep { sketch, .. }
-                        | SketchEdit::RemoveConstraint { sketch, .. }
-                        | SketchEdit::PlaceDimension { sketch, .. }
-                        | SketchEdit::Plane { sketch, .. }
-                        | SketchEdit::Offset { sketch, .. }
-                        | SketchEdit::Trim { sketch, .. }
-                        | SketchEdit::Extend { sketch, .. },
-                        Part::Edit {
-                            change: ModelingChange::Sketch(_),
-                            step_id,
-                        }
-                        | Part::SetExpression { step_id, .. },
-                    ) => sketch.id() == Some(*step_id),
-                    _ => false,
-                })
+        Operation::AssemblyEdit { edit, .. } => assembly::matches(view, edit, seed, group),
+        Operation::SketchEdit { .. } => {
+            modeling::matches(view, cache, primary, op, seed, group, keys)
         }
-        Operation::PartEdit { edit, .. } => change
-            .transaction::<ModelingModule>()
-            .is_some_and(|(_, tx)| matches_part(edit, tx)),
-        Operation::DrawingEdit { edit, .. } => change
-            .transaction::<DrawingModule>()
-            .is_some_and(|(_, tx)| matches_drawing(edit, seed, tx)),
-        Operation::AssemblyEdit { .. } | Operation::ChangeExtrude { .. } => false,
+        Operation::PartEdit { edit, .. } => match edit {
+            PartEdit::Extrude { .. }
+            | PartEdit::Revolve { .. }
+            | PartEdit::Loft { .. }
+            | PartEdit::Sweep { .. }
+            | PartEdit::Number { .. }
+            | PartEdit::Expression { .. }
+            | PartEdit::LinearPattern { .. }
+            | PartEdit::CircularPattern { .. }
+            | PartEdit::Mirror { .. }
+            | PartEdit::Combine { .. }
+            | PartEdit::Move { .. }
+            | PartEdit::Scale { .. } => {
+                modeling::matches(view, cache, primary, op, seed, group, keys)
+            }
+            PartEdit::AddParameter { .. }
+            | PartEdit::EditParameter { .. }
+            | PartEdit::RemoveParameter { .. }
+            | PartEdit::RenameParameter { .. } => {
+                matches_parameter(view, primary, edit, seed, group)
+            }
+            PartEdit::Fillet { .. } | PartEdit::Chamfer { .. } | PartEdit::Shell { .. } => group
+                .iter()
+                .filter_map(Change::transaction::<ModelingModule>)
+                .all(|(_, tx)| matches_picked(edit, tx)),
+            // The declaration says everything these write, but for the plane
+            // and the size of a hole, which are the planner's word.
+            PartEdit::ThroughHole { .. }
+            | PartEdit::Rename { .. }
+            | PartEdit::Suppress { .. }
+            | PartEdit::Remove { .. }
+            | PartEdit::Reorder { .. }
+            | PartEdit::Group { .. }
+            | PartEdit::Ungroup { .. }
+            | PartEdit::RenameFolder { .. } => true,
+        },
+        Operation::DrawingEdit { edit, .. } => match edit {
+            DrawingEdit::StartSheet { .. }
+            | DrawingEdit::AddSheet { .. }
+            | DrawingEdit::SetExplosion { .. }
+            | DrawingEdit::EditView { .. } => {
+                views::matches(view, cache, document, edit, seed, group)
+            }
+            // Places, numbers and what a dimension measures are not compared
+            // with the command, only that they belong to its item.
+            DrawingEdit::SetSheet { .. }
+            | DrawingEdit::SetTitle { .. }
+            | DrawingEdit::AddNote { .. }
+            | DrawingEdit::EditNote { .. }
+            | DrawingEdit::DeleteNote { .. }
+            | DrawingEdit::AddBase { .. }
+            | DrawingEdit::AddSide { .. }
+            | DrawingEdit::DeleteView { .. }
+            | DrawingEdit::AddDimension { .. }
+            | DrawingEdit::RepickDimension { .. }
+            | DrawingEdit::EditDimension { .. }
+            | DrawingEdit::ConfirmDimension { .. }
+            | DrawingEdit::DeleteDimension { .. } => true,
+        },
+        Operation::ChangeExtrude { .. } => false,
     }
 }
 
@@ -390,81 +312,25 @@ pub(super) fn check_group(
     group: &[Change],
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<(), Error> {
-    let (document, module) = match op {
-        Operation::SketchEdit { document, .. } | Operation::PartEdit { document, .. } => {
-            (*document, ModuleId::from_module::<ModelingModule>())
-        }
-        Operation::AssemblyEdit { document, .. } => {
-            (*document, ModuleId::from_module::<AssemblyModule>())
-        }
-        Operation::DrawingEdit { document, .. } => {
-            (*document, ModuleId::from_module::<DrawingModule>())
-        }
-        Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
+    let (Operation::SketchEdit { document, .. }
+    | Operation::PartEdit { document, .. }
+    | Operation::AssemblyEdit { document, .. }
+    | Operation::DrawingEdit { document, .. }) = op
+    else {
+        return Err(Error::Invalid);
     };
     if let Some(reason) = reserved(op.exposure()) {
         return Err(Error::Design(reason.into()));
     }
-    if !effects::declared(view, op, seed, group) {
-        return Err(Error::Denied);
-    }
-    let document = DocumentId::from_uuid(document);
+    let document = DocumentId::from_uuid(*document);
     let primary = view.open_document(document).ok_or(Error::Stale)?.primary();
-    if view.owner_of(primary) != Some(document)
-        || view.module_of(primary) != Some(module)
-        || !allowed(group)
-        || !group.iter().all(
-            |c| matches!(c, Change::Transaction{id,..} if *id==primary && c.module()==Some(module)),
-        )
-        || group.iter().any(|change| {
-            matches!(change.transaction::<ModelingModule>(),
-            Some((_, Part::Create(c))) if group.len() != 1 || c.id != seed)
-        })
-        || !match op {
-            Operation::AssemblyEdit { edit, .. } => assembly::matches(view, edit, seed, group),
-            Operation::PartEdit {
-                edit:
-                    PartEdit::Extrude { .. }
-                    | PartEdit::Revolve { .. }
-                    | PartEdit::Loft { .. }
-                    | PartEdit::Sweep { .. }
-                    | PartEdit::Number { .. }
-                    | PartEdit::Expression { .. }
-                    | PartEdit::LinearPattern { .. }
-                    | PartEdit::CircularPattern { .. }
-                    | PartEdit::Mirror { .. }
-                    | PartEdit::Combine { .. }
-                    | PartEdit::Move { .. }
-                    | PartEdit::Scale { .. },
-                ..
-            }
-            // A slot uses ordinary point, curve and relation writes. A
-            // different sketch command cannot authorize those as a group.
-            | Operation::SketchEdit { .. } => modeling::matches(view, cache, primary, op, seed, group, keys),
-            Operation::DrawingEdit {
-                edit:
-                    edit @ (DrawingEdit::StartSheet { .. }
-                    | DrawingEdit::AddSheet { .. }
-                    | DrawingEdit::SetExplosion { .. }
-                    | DrawingEdit::EditView { .. }),
-                ..
-            } => views::matches(view, cache, document, edit, seed, group),
-            Operation::PartEdit {
-                edit:
-                    edit @ (PartEdit::AddParameter { .. }
-                    | PartEdit::EditParameter { .. }
-                    | PartEdit::RemoveParameter { .. }
-                    | PartEdit::RenameParameter { .. }),
-                ..
-            } => matches_parameter(view, primary, edit, seed, group),
-            _ => group
-                .iter()
-                .all(|change| matches_operation(op, seed, change)),
-        }
+    if !allowed(group)
+        || !effects::declared(view, op, seed, group)
+        || !proven(view, cache, (document, primary), op, seed, group, keys)
     {
         return Err(Error::Denied);
     }
-    if module == ModuleId::from_module::<ModelingModule>() {
+    if view.open_data_by_id::<ModelingModule>(primary).is_some() {
         modeling::check_budget(view, primary, group)?;
     }
     Ok(())
