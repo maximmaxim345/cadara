@@ -3,7 +3,8 @@
 mod common;
 
 use model_io::mesh_export::{
-    obj, stl, three_mf, Base, Body, Object, Refinement, ShadedTriangles, Triangles,
+    obj, obj_with_suffix_limit, stl, three_mf, volume_error, Base, Body, Object, Refinement,
+    ShadedTriangles, Triangles,
 };
 use std::collections::HashMap;
 
@@ -72,6 +73,51 @@ fn corners_weld_whatever_the_sign_of_a_zero() {
         12,
         "the blocks share the four corners where they touch"
     );
+}
+
+#[test]
+fn rounding_can_remove_a_floor_without_dropping_triangles() {
+    use occara::step::IDENTITY;
+
+    // At this same distance an intact cube still fits the file exactly.
+    let cube = common::cube(1.);
+    let source = cube.mesh_mapped(Refinement::Medium.deflection()).unwrap();
+    let mut translated = IDENTITY;
+    translated[2][3] = 900_000.;
+    let mut file = Triangles::of(&cube, Refinement::Medium)
+        .unwrap()
+        .placed(&translated);
+    assert_eq!(volume_error(&source, &file), Some(0.));
+    file.triangles[0][0] = u32::MAX;
+    assert_eq!(volume_error(&source, &file), None);
+
+    for z in [0., 900_000.] {
+        let outer = block([0., 0.], [1., 1.], z, 1.);
+        let cavity = block([0.02, 0.02], [0.98, 0.98], z + 0.02, 1.);
+        let shell = outer.subtract(&cavity).unwrap();
+        let source = shell.mesh_mapped(Refinement::Medium.deflection()).unwrap();
+        let mut place = IDENTITY;
+        place[2][3] = 900_000. - z;
+        let file = Triangles::of(&shell, Refinement::Medium)
+            .unwrap()
+            .placed(&place);
+        assert_eq!(source.indices().len(), file.triangles.len() * 3);
+        let point =
+            |index: u32| nalgebra::Vector3::from(file.vertices[index as usize].map(f64::from));
+        let origin = point(0);
+        let volume: f64 = file
+            .triangles
+            .iter()
+            .map(|triangle| {
+                let [a, b, c] = triangle.map(|index| point(index) - origin);
+                a.dot(&b.cross(&c)) / 6.
+            })
+            .sum();
+        assert!((shell.volume() - 0.096832).abs() < 1e-6);
+        assert!((volume - 0.0784).abs() < 1e-6);
+        let error = volume_error(&source, &file).unwrap();
+        assert!((error - (0.096832 - volume) / 0.096832).abs() < 1e-6);
+    }
 }
 
 #[test]
@@ -299,6 +345,22 @@ fn an_obj_cone_has_a_normal_at_its_tip() {
             assert!((length - 1.0).abs() < 1e-3, "{normal:?}");
         }
     }
+}
+
+#[test]
+fn obj_budget_counts_the_suffix_chosen_after_sanitizing_and_skipping_reserved_names() {
+    let mut names = vec!["a b".to_owned(), "a#b".to_owned()];
+    names.extend((2..10).map(|i| format!("a_b_{i}")));
+    let parts: Vec<_> = names
+        .into_iter()
+        .map(|name| (name, ShadedTriangles::default()))
+        .collect();
+    assert!(obj_with_suffix_limit(&parts, 2).is_none());
+    let exact = obj_with_suffix_limit(&parts, 3).unwrap();
+    assert_eq!(exact, obj(&parts));
+    assert!(std::str::from_utf8(&exact)
+        .unwrap()
+        .contains("\no a_b_10\n"));
 }
 
 #[test]
