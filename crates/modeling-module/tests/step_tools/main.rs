@@ -6,6 +6,7 @@
 mod common;
 
 mod chamfer;
+mod shell;
 
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;

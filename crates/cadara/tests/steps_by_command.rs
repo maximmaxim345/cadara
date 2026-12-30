@@ -186,3 +186,15 @@ fn a_chamfer_of_picked_edges_is_the_same() {
     );
     assert_eq!(step, commanded);
 }
+
+#[test]
+fn a_shell_of_picked_faces_is_the_same() {
+    let mut part = fillets::block();
+    part.click_world([30.0, 20.0, 20.0]);
+    let (step, commanded) = both_picked(
+        &mut part,
+        &["add:shell", "value:-3"],
+        |faces| json!({"action": "shell", "faces": faces, "thickness_mm": 3}),
+    );
+    assert_eq!(step, commanded);
+}

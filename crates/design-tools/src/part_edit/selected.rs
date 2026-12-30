@@ -12,6 +12,7 @@ use modeling_module::{
     tool::{
         chamfer,
         fillet::{self, FilletInput},
+        shell,
     },
     topo::name::SubshapeKind,
     ModelingModule,
@@ -161,13 +162,14 @@ pub fn plan_selected(
         }
         Edit::Shell {
             name, thickness_mm, ..
-        } => (
-            name,
-            ModelingOperation::Shell(Shell {
-                thickness: -*thickness_mm,
+        } => {
+            let mut shell = Shell {
                 faces: picks,
-            }),
-        ),
+                ..Shell::default()
+            };
+            shell::wall_inside(&mut shell, *thickness_mm);
+            (name, ModelingOperation::Shell(shell))
+        }
         _ => return Err(Error::Invalid),
     };
     let writes = create_feature(part, seed, name, operation)?;

@@ -24,6 +24,7 @@ pub enum StepInput {
     Revolve(RevolveInput),
     Fillet(FilletInput),
     Chamfer,
+    Shell,
     Hole(HoleInput),
     Datum(DatumInput),
 }
@@ -45,6 +46,7 @@ impl StepInput {
             ModelingOperation::Hole(h) => all(&hole::inputs(h, end_face_pending), Self::Hole),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
+            ModelingOperation::Shell(_) => vec![Self::Shell],
             _ => vec![],
         }
     }
@@ -59,6 +61,7 @@ impl StepInput {
             (Self::Hole(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
+            (Self::Shell, _) => words::inputs_shell_faces(),
             (Self::Fillet(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -86,6 +89,7 @@ impl StepInput {
             (Self::Chamfer, ModelingOperation::Chamfer(c)) => {
                 chamfer::take_edges(c, Vec::new());
             }
+            (Self::Shell, ModelingOperation::Shell(s)) => s.faces.clear(),
             _ => {}
         }
     }
@@ -96,6 +100,7 @@ impl StepInput {
     pub const fn lists(self) -> Option<SubshapeKind> {
         match self {
             Self::Fillet(_) | Self::Chamfer => Some(SubshapeKind::Edge),
+            Self::Shell => Some(SubshapeKind::Face),
             _ => None,
         }
     }
@@ -106,6 +111,7 @@ impl StepInput {
         match (self, operation) {
             (Self::Fillet(input), ModelingOperation::Fillet(f)) => fillet::edges(f, input),
             (Self::Chamfer, ModelingOperation::Chamfer(c)) => chamfer::edges(c),
+            (Self::Shell, ModelingOperation::Shell(s)) => &s.faces,
             _ => &[],
         }
     }
@@ -119,6 +125,7 @@ impl StepInput {
             (Self::Chamfer, ModelingOperation::Chamfer(c)) => {
                 chamfer::take_edges(c, refs);
             }
+            (Self::Shell, ModelingOperation::Shell(s)) => s.faces = refs,
             _ => {}
         }
     }
@@ -178,6 +185,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         }
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
+        ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),
         _ => None,
     }
 }

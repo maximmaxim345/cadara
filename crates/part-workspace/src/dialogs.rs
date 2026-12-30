@@ -1919,7 +1919,6 @@ impl PartWorkspace {
                     None
                 }
             }
-            ModelingOperation::Shell(s) if s.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Loft(l)
                 if l.sections.len() < 2 || l.region_count() == 0 || l.closes_too_few() =>
             {

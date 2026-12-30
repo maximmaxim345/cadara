@@ -30,7 +30,6 @@ use modeling_module::operation::{
     point::PointRef,
     rib::Rib,
     scale::{Scale, ScaleCenter},
-    shell::Shell,
     sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
     split::{Split, SplitTool},
     sweep::{CurveChain, PathCurve, Sweep},
@@ -159,6 +158,7 @@ impl PickField {
             StepInput::Datum(DatumInput::Points) => Self::Points,
             StepInput::Datum(DatumInput::Point) => Self::Point,
             StepInput::Datum(DatumInput::Cylinder) => Self::Cylinder,
+            StepInput::Shell => Self::Faces,
         }
     }
 
@@ -796,7 +796,6 @@ impl PickField {
             Self::Faces if matches!(operation, ModelingOperation::Thread(_)) => {
                 "Pick the side of a rod or the wall of a hole."
             }
-            Self::Faces => "Pick the faces to leave open.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the body to keep.",
             Self::Tools => "Pick the other bodies.",
@@ -881,8 +880,7 @@ impl PickField {
                 fields
             }
             ModelingOperation::Flange(_) => vec![Self::Edges],
-            ModelingOperation::Shell(_)
-            | ModelingOperation::DeleteFace(_)
+            ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
             | ModelingOperation::Thicken(_)
             | ModelingOperation::Thread(_) => vec![Self::Faces],
@@ -1113,7 +1111,6 @@ impl PickField {
                 c.bends.clear();
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
-            (Self::Faces, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::Faces, ModelingOperation::Draft(d)) => d.faces.clear(),
             (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
             (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
@@ -1240,8 +1237,7 @@ impl PickField {
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => show_edges(state, &c.bends),
             (
                 Self::Faces,
-                ModelingOperation::Shell(Shell { faces, .. })
-                | ModelingOperation::Draft(DraftFaces { faces, .. })
+                ModelingOperation::Draft(DraftFaces { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
                 | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
                 | ModelingOperation::MoveFace(MoveFace { faces, .. })
@@ -1908,8 +1904,7 @@ impl PickField {
             }
             (
                 Self::Faces,
-                ModelingOperation::Shell(Shell { faces, .. })
-                | ModelingOperation::Draft(DraftFaces { faces, .. })
+                ModelingOperation::Draft(DraftFaces { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
                 | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
                 | ModelingOperation::MoveFace(MoveFace { faces, .. })

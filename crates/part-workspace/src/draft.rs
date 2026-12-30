@@ -384,9 +384,7 @@ impl PartWorkspace {
                 modeling_module::tool::chamfer::start(chamfer, &sizes);
             }
             ModelingOperation::Shell(shell) => {
-                shell.thickness = last
-                    .shell
-                    .unwrap_or_else(|| -size(0.05).unwrap_or_else(|| rounding.size(0.1, 0.005)));
+                modeling_module::tool::shell::start(shell, &sizes);
             }
             ModelingOperation::Lid(lid) => {
                 if let Some(last) = &last.lid {
