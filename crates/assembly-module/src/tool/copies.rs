@@ -11,7 +11,7 @@ use crate::pattern::{
 };
 use crate::tool::joint::{joint_number, kind_label, next_joint_name};
 use crate::tool::pattern::edit_pattern;
-use crate::tool::ItemTool;
+use crate::tool::{ItemTool, Writes};
 use modeling_module::expression::Values;
 use modeling_module::holes::{snaps_in, Hole, HoleKey};
 use modeling_module::occurrence::{placement, Occurrence};
@@ -22,6 +22,18 @@ use uuid::Uuid;
 fn ends(joint: &Joint) -> Option<[Uuid; 2]> {
     let (first, second) = (joint.first.as_deref()?, joint.second.as_deref()?);
     Some([first.instance, second.instance])
+}
+
+/// Copies made parts of their own, and what is said about them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnParts {
+    pub writes: Writes,
+    /// How many of the parts no joint holds to the parts there were.
+    pub free: usize,
+    /// Whether parts there were are joined to these, and move with them.
+    pub taking_along: bool,
+    /// The joints that take their parts to another angle or offset, see [`ItemTool::letting_go`].
+    pub letting_go: Vec<Joint>,
 }
 
 /// A place of a pattern: the copied parts by the ids of their copies there.
@@ -191,6 +203,24 @@ impl ItemTool<'_> {
             .collect()
     }
 
+    /// Leaves out the places of `copies` like [`Self::leave_out`], as one undo step with what
+    /// keeps the parts this frees where `built` shows them.
+    #[must_use]
+    pub fn leave_copies_out(&self, copies: &[Uuid], built: &BuiltAssembly) -> Writes {
+        self.staying(self.leave_out(copies, built), Some(built))
+    }
+
+    /// Puts copies of `part` into the free holes like the one a joint holds it in, as one undo
+    /// step. Nothing while there are none.
+    #[must_use]
+    pub fn fill_holes(&self, part: Uuid, built: &BuiltAssembly) -> Writes {
+        let pattern = self.fill_pattern(&[part], built);
+        pattern
+            .map(AssemblyTransaction::AddPattern)
+            .into_iter()
+            .collect()
+    }
+
     /// The places `pattern`, a committed or drafted one, leaves out that can be filled again:
     /// those where no part taken out, no part joined there by hand and no copy of another pattern
     /// stands.
@@ -294,6 +324,52 @@ impl ItemTool<'_> {
         }
         edits.push(AssemblyTransaction::RemovePattern(id));
         edits
+    }
+
+    /// Makes the place of `copy` parts of their own by [`Self::take_out`], as one undo step.
+    #[must_use]
+    pub fn take_copy_out(&self, copy: Uuid, built: &BuiltAssembly) -> OwnParts {
+        self.owned(self.take_out(&[copy], built), built)
+    }
+
+    /// Makes the copies of the pattern `id` parts of their own by [`Self::break_up`], as one undo
+    /// step.
+    #[must_use]
+    pub fn break_pattern_up(&self, id: Uuid, built: &BuiltAssembly) -> OwnParts {
+        self.owned(self.break_up(id, built), built)
+    }
+
+    /// `edits`, which make copies parts of their own, with what is said about these.
+    fn owned(&self, edits: Vec<AssemblyTransaction>, built: &BuiltAssembly) -> OwnParts {
+        let own = edits.iter().filter_map(|edit| match edit {
+            AssemblyTransaction::AddInstance(instance) => Some(instance.id),
+            _ => None,
+        });
+        let own: Vec<Uuid> = own.collect();
+        let new = edits.iter().filter_map(|edit| match edit {
+            AssemblyTransaction::AddJoint(joint) => Some(joint),
+            _ => None,
+        });
+        let hanging = self.joined_to(&own, built);
+        let works = |j: &&Joint| built.joint_errors.iter().all(|(id, _)| *id != j.id);
+        let joints = self.assembly.joints().iter().filter(works);
+        let joints: Vec<[Uuid; 2]> = joints.chain(new).filter_map(ends).collect();
+        let mut free: HashSet<Uuid> = own.iter().chain(&hanging).copied().collect();
+        let mut held = true;
+        while held {
+            held = false;
+            for [first, second] in &joints {
+                if free.contains(first) != free.contains(second) {
+                    held |= free.remove(first) || free.remove(second);
+                }
+            }
+        }
+        OwnParts {
+            free: own.iter().filter(|part| free.contains(part)).count(),
+            taking_along: hanging.iter().any(|part| free.contains(part)),
+            letting_go: self.letting_go(&edits, built),
+            writes: edits.into_iter().collect(),
+        }
     }
 
     fn own_parts(&self, places: &[Place<'_>], built: &BuiltAssembly) -> Vec<AssemblyTransaction> {
