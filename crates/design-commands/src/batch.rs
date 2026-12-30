@@ -21,7 +21,7 @@ pub enum SelectionKind {
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
     pub snapshot: Uuid,
@@ -29,6 +29,38 @@ pub struct Selection {
     pub kind: SelectionKind,
     pub id: Uuid,
     pub path: Vec<Uuid>,
+}
+
+// A selection is a named record. Positional arrays would tie a saved
+// tool call to the order of the fields in this source file.
+impl<'de> Deserialize<'de> for Selection {
+    fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        struct Object;
+        impl<'de> serde::de::Visitor<'de> for Object {
+            type Value = Selection;
+
+            fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                out.write_str(texts::untranslated("a selection object"))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<Selection, A::Error> {
+                #[derive(Deserialize)]
+                #[serde(remote = "Selection", deny_unknown_fields)]
+                struct Fields {
+                    snapshot: Uuid,
+                    document: Uuid,
+                    kind: SelectionKind,
+                    id: Uuid,
+                    path: Vec<Uuid>,
+                }
+                Fields::deserialize(crate::named::fields(map, "kind"))
+            }
+        }
+        input.deserialize_map(Object)
+    }
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

@@ -704,3 +704,23 @@ fn drawing_sources_and_explosions_cannot_use_cross_document_aliases() {
         show.check_field("explosion", bad, false);
     }
 }
+
+#[test]
+fn an_edge_selection_requires_named_fields_and_a_string_kind() {
+    let document = Uuid::new_v4();
+    let snapshot = Uuid::new_v4();
+    let edge = Uuid::new_v4();
+    let fillet = |pick: Value| {
+        json!({"op":"part_edit","document":document,"edit":{
+            "action":"fillet","name":"Rim","radius_mm":2,"edges":[pick]}})
+    };
+    let mut pick = json!({"kind":"edge","id":edge,"snapshot":snapshot,
+                         "path":[], "document":document});
+    check_operation(&fillet(pick.clone()), true);
+    check_operation(
+        &fillet(json!([snapshot, document, "edge", edge, []])),
+        false,
+    );
+    pick["kind"] = json!({"edge":null});
+    check_operation(&fillet(pick), false);
+}
