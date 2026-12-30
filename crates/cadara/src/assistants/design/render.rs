@@ -3,7 +3,7 @@
 use super::{inspect, problem, Answer, Error};
 use desktop_mcp::policy::render::{Focus, Mode, Render, Standard, Tile, View};
 use glam::{DMat3, DVec3};
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::{occurrence::Occurrence, persistent_data::BuiltModel};
 use nalgebra::{Isometry3, Point3};
 use occara::shape::Shape;
 use serde_json::json;
@@ -147,12 +147,13 @@ impl Mesh {
 
     fn of(
         model: &BuiltModel,
+        placements: &[Occurrence],
         focus: Option<&Focus>,
         project: DMat3,
         hatch: bool,
     ) -> Result<Self, Error> {
         let mut mesh = Self::default();
-        if model.occurrences.is_empty() {
+        if placements.is_empty() {
             mesh.add(
                 model,
                 &Isometry3::identity(),
@@ -165,7 +166,7 @@ impl Mesh {
             // Count each occurrence separately, even when it places the
             // same Part. Filtering or cropping must never renumber bodies.
             let mut first = 0;
-            for leaf in model.leaves() {
+            for leaf in placements.iter().flat_map(Occurrence::leaves) {
                 if leaf.shown {
                     mesh.add(
                         leaf.occurrence().shown_source(),
@@ -208,7 +209,7 @@ impl Mesh {
     }
 }
 
-pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
+pub(super) fn image(model: &BuiltModel, placements: &[Occurrence], request: &Render) -> Answer {
     let axes = axes(request.view);
     let project = axes.transpose();
     let cut = request.section.map(|c| {
@@ -220,7 +221,7 @@ pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
         }
     });
     let hatch = cut.is_some_and(|plane| plane.hatch && plane.normal[2] > 0.0);
-    let mesh = Mesh::of(model, request.focus.as_ref(), project, hatch)?;
+    let mesh = Mesh::of(model, placements, request.focus.as_ref(), project, hatch)?;
     let (width, height) = (request.width_px, request.height_px);
     let tile = request.tile.unwrap_or(Tile {
         full_width_px: width,
@@ -303,6 +304,9 @@ pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
         "center_mm":(axes*(center + offset * mm_per_px)).to_array(),"mm_per_px":mm_per_px,
         "focus":request.focus,"section":request.section,
     });
+    if let Some(id) = request.explosion {
+        result["explosion"] = json!(id);
+    }
     if request.tile.is_some() {
         result["tile"] = json!(tile);
     }

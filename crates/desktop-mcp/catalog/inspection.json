@@ -40,7 +40,7 @@
     {"id": "inspection.render_isolate", "label": "Render isolated objects", "state": "partial", "tool": "render", "requires": "read", "inspection": "render", "test": "render_views", "limit": "One visible placement subtree or one body identified by a unique generating step."},
     {"id": "inspection.render_highlight", "label": "Highlight visible geometry", "state": "partial", "tool": "render", "requires": "read", "inspection": "render", "test": "render_views", "limit": "One visible placement subtree or one body identified by a unique generating step."},
     {"id": "inspection.render_transparency", "label": "Render with transparency", "state": "unsupported"},
-    {"id": "inspection.render_exploded", "label": "Render an exploded view", "state": "unsupported"},
+    {"id": "inspection.render_exploded", "label": "Render an exploded view", "state": "partial", "tool": "render", "requires": "read", "inspection": "inspect.assembly", "test": "exploded_workflow", "limit": "Final positions of a saved exploded view without trails. Up to 64 steps, 32 placements per step and 256 total placement references."},
     {"id": "inspection.render_materials", "label": "Render materials", "state": "unsupported"},
     {"id": "inspection.render_ray_traced", "label": "Render a ray traced view", "state": "unsupported"},
     {"id": "inspection.render_studio", "label": "Set studio lighting and floor", "state": "unsupported"},

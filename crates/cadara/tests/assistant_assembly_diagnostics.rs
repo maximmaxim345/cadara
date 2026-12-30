@@ -682,6 +682,42 @@ fn repair_axis(f: &mut Fixture, nested: project::DataId) {
 }
 
 #[test]
+fn repairing_the_axis_lets_the_exploded_view_show_all_the_copies() {
+    let (mut f, doc, nested) = missing_axis();
+    let data = f.view().open_document(doc).unwrap().primary();
+    f.change(data, common::pulled_apart(id(21), 31, [0., 0., 4.]));
+    let cache = ModelCache::new(modules::kinds());
+    let call = Call::parse(
+        "render",
+        json!({"grant":Uuid::new_v4(),"document":doc,"explosion":id(21),"view":"top",
+            "crop":{"center_mm":[0.,0.,4.5],"width_mm":12.},
+            "width_px":240,"height_px":240}),
+    )
+    .unwrap();
+    let render = |f: &Fixture| {
+        let mut project = f.project().fork_replica(f.project().user());
+        design::execute(&mut project, call.tool(), &cache, Default::default())
+    };
+    assert!(matches!(render(&f), Err(Error::Design(_))));
+    repair_axis(&mut f, nested);
+    assert_eq!(
+        inspect(&f, doc, Section::Issues).unwrap()["items"],
+        json!([])
+    );
+    let image = render(&f).unwrap();
+    assert_eq!(image["explosion"], json!(id(21)));
+    let png = data_encoding::BASE64
+        .decode(image["image_png"].as_str().unwrap().as_bytes())
+        .unwrap();
+    let rgba = image::load_from_memory(&png).unwrap().to_rgba8();
+    // At 20 px/mm the center at (4.5, 0.5) turns through three quarter turns.
+    for (x, y) in [(210, 110), (110, 30), (30, 130), (130, 210)] {
+        assert_eq!(rgba.get_pixel(x, y)[3], 255, "missing copy at {x},{y}");
+    }
+    assert_eq!(rgba.get_pixel(120, 120)[3], 0);
+}
+
+#[test]
 fn an_invalid_pattern_count_cannot_offer_clearance_with_the_previous_copies() {
     use assembly_module::pattern::InstancePatternChange;
     use modeling_module::expression::{Expression, Units};

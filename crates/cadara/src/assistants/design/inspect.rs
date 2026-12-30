@@ -145,7 +145,13 @@ fn model_section(
     offset: usize,
     render: Option<&Render>,
 ) -> Answer {
+    if section == Section::Image && offset == 0 {
+        return model_image(cache, view, data, assembly, render);
+    }
     let model = build(cache, view, data)?;
+    if section == Section::Image {
+        return Ok(page(offset, std::iter::empty()));
+    }
     let mut issues = model
         .errors
         .iter()
@@ -169,20 +175,6 @@ fn model_section(
             issues.push(json!({"severity":"error","kind":"sources","count":result.failures.len()}));
         }
     }
-    if section == Section::Image {
-        if offset > 0 {
-            return Ok(page(offset, std::iter::empty()));
-        }
-        if !model.errors.is_empty() || issues.iter().any(|issue| issue["severity"] == "error") {
-            return Err(problem(untranslated(
-                "The model is incomplete. Inspect issues before requesting an image.",
-            )));
-        }
-        return render.map_or_else(
-            || image_of(&model),
-            |request| super::render::image(&model, request),
-        );
-    }
     Ok(if section == Section::Issues {
         page(offset, issues.into_iter())
     } else {
@@ -190,6 +182,41 @@ fn model_section(
         summary["issue_count"] = json!(issues.len());
         page(offset, std::iter::once(summary))
     })
+}
+
+fn model_image(
+    cache: &ModelCache,
+    view: &Arc<ProjectView>,
+    data: DataId,
+    assembly: Option<&Assembly>,
+    request: Option<&Render>,
+) -> Answer {
+    let model = design_tools::inspection::complete(cache, view, data).map_err(|why| match why {
+        design_tools::PlanError::Failed => problem(untranslated(
+            "The model is incomplete. Inspect issues before requesting an image.",
+        )),
+        other => other.into(),
+    })?;
+    let Some(request) = request else {
+        return image_of(&model);
+    };
+    // Apply the saved view once at the root. Paths and visibility
+    // inside each moved subassembly still come from the same model.
+    let apart;
+    let placements = if let Some(id) = request.explosion {
+        let assembly = assembly.ok_or_else(|| {
+            problem(untranslated(
+                "Choose an Assembly to render an exploded view.",
+            ))
+        })?;
+        let saved = assembly.explosion(id).ok_or(Error::Stale)?;
+        super::assembly_edit::validate_explosion(saved, &model)?;
+        (apart, _) = super::assembly_edit::build(cache, view, data)?.apart(saved);
+        &apart
+    } else {
+        &model.occurrences
+    };
+    super::render::image(&model, placements, request)
 }
 
 pub(super) fn build(

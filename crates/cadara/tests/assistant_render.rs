@@ -659,3 +659,122 @@ fn focus_distinguishes_repeated_placements_and_preserves_world_coordinates() {
         assert!(render(&f, doc, options).is_err());
     }
 }
+
+#[test]
+fn rendering_a_saved_explosion_moves_only_the_named_copy_and_its_children() {
+    let mut f = Fixture::new();
+    let (_, part) = f.part(0.0);
+    let nested = f.assembly();
+    f.place(nested, 3, part, 1.0);
+    let (doc, root) = f.document::<AssemblyModule>();
+    let (other, reference) = f.document::<AssemblyModule>();
+    for (data, x) in [(root, 2.), (reference, 5.)] {
+        f.place(data, 4, nested, 0.);
+        f.place(data, 5, nested, x);
+    }
+    let id = Uuid::from_u128;
+    let explosion = id(6);
+    f.change(root, common::pulled_apart(explosion, 5, [3., 0., 0.]));
+    let (meta, together) = render(&f, doc, json!({})).unwrap();
+    assert!(meta.get("explosion").is_none());
+    assert_eq!(meta["center_mm"], json!([2.5, 0.5, 0.5]));
+    // Compare every pixel and coordinate with a second Assembly in
+    // which the moving copy really stands 3 mm farther to the right.
+    for options in [
+        json!({}),
+        json!({"view":"isometric", "focus":{"path":[id(5),id(3)],"mode":"highlight"}}),
+        json!({"focus":{"path":[id(5)],"mode":"fit"}}),
+        json!({"focus":{"path":[id(5),id(3)],"body_step":id(2),"mode":"isolate"}}),
+        // A world plane through the new location must cut the moved copy.
+        json!({"view":"right","focus":{"path":[id(5)],"mode":"isolate"},
+            "section":{"normal":[1,0,0],"offset_mm":6.5}}),
+        json!({"crop":{"center_mm":[6.5,0.5,0.5],"width_mm":2.},
+            "section":{"normal":[0,0,1],"offset_mm":0.5},
+            "tile":{"full_width_px":317,"full_height_px":255,"x_px":111,"y_px":47}}),
+    ] {
+        let (expected, pixels) = render(&f, other, options.clone()).unwrap();
+        let mut apart = options;
+        apart["explosion"] = json!(explosion);
+        let (mut actual, image) = render(&f, doc, apart).unwrap();
+        assert_eq!(
+            actual.as_object_mut().unwrap().remove("explosion"),
+            Some(json!(explosion))
+        );
+        assert!(pixels.pixels().any(|p| p[3] != 0));
+        assert!(image == pixels);
+        assert!(actual == expected);
+    }
+    let (after, image) = render(&f, doc, json!({})).unwrap();
+    assert!(image == together);
+    assert!(after == meta);
+}
+
+#[test]
+fn a_missing_or_incomplete_explosion_never_returns_an_assembled_image() {
+    let mut f = Fixture::new();
+    let (source, part) = f.part(0.0);
+    let (doc, data) = f.document::<AssemblyModule>();
+    f.place(data, 4, part, 0.);
+    let id = Uuid::from_u128;
+    let explosion = id(8);
+    let options = json!({"explosion":explosion});
+    assert!(render(&f, source, options.clone()).is_err());
+    assert!(matches!(
+        render(&f, doc, options.clone()),
+        Err(Error::Stale)
+    ));
+    let AssemblyTransaction::AddExplosion(mut saved) =
+        common::pulled_apart(explosion, 4, [3., 0., 0.])
+    else {
+        unreachable!()
+    };
+    saved.steps[0].instances.insert(id(9));
+    f.change(data, AssemblyTransaction::AddExplosion(saved));
+    assert!(matches!(render(&f, doc, options), Err(Error::Stale)));
+    assert!(render(&f, doc, json!({})).is_ok());
+}
+
+#[test]
+fn exploded_images_use_the_same_step_and_placement_limits_as_drawings() {
+    let mut f = Fixture::new();
+    let (_, part) = f.part(0.);
+    let (doc, data) = f.document::<AssemblyModule>();
+    for i in 0_u32..33 {
+        f.place(data, 10 + u128::from(i), part, f64::from(i) * 2.);
+    }
+    for (number, count, per_step, extra, allowed) in [
+        (100, 64, 4, false, true),
+        (101, 65, 1, false, false),
+        (102, 64, 4, true, false),
+        (103, 1, 32, false, true),
+        (104, 1, 33, false, false),
+    ] {
+        let explosion = Uuid::from_u128(number);
+        let AssemblyTransaction::AddExplosion(mut saved) =
+            common::pulled_apart(explosion, 10, [0., 1., 0.])
+        else {
+            unreachable!()
+        };
+        let mut step = saved.steps.pop().unwrap();
+        step.instances = (10..10 + per_step).map(Uuid::from_u128).collect();
+        saved.steps = (0..count)
+            .map(|i| {
+                let mut item = step.clone();
+                item.id = Uuid::from_u128(1000 * number + i);
+                item
+            })
+            .collect();
+        if extra {
+            saved.steps[0]
+                .instances
+                .insert(Uuid::from_u128(10 + per_step));
+        }
+        f.change(data, AssemblyTransaction::AddExplosion(saved));
+        let result = render(&f, doc, json!({"explosion":explosion}));
+        if allowed {
+            assert_eq!(result.unwrap().0["explosion"], json!(explosion));
+        } else {
+            assert!(matches!(result, Err(Error::TooLarge)), "{number}");
+        }
+    }
+}

@@ -324,7 +324,7 @@ unchanged.
 | `check_design` | A Part `document` and optionally the ID of a length `parameter` for two trial sizes |
 | `render_sketch` | A Part `document`, a `sketch` step ID and optional `width_px` and `height_px` |
 | `render_sheet` | A Drawing `document`, a `sheet` ID and optional `width_px` and `height_px` |
-| `render` | A Part or Assembly `document` and an optional view, pixel size, crop, focus or section |
+| `render` | A Part or Assembly `document` and an optional view, pixel size, crop, focus, section or saved Assembly `explosion` |
 | `geometry` | A `document`, a `query` and an optional placement `path` for a component in an Assembly |
 | `sketch` | A Part’s `document` and `sketch` step ID. Returns points, curves, constraints, solver state and dependent steps |
 | `drawing_items` | A Drawing’s `document`. Continue with its `snapshot` and `next_offset` as `offset` to find dimension picks |
@@ -482,6 +482,13 @@ plate that runs from Z = 0 mm to Z = 8 mm.
   `fit` to frame and highlight them with their surroundings, or `isolate`
   to render just the chosen body or placement and its descendants.
   A crop and `fit` are mutually exclusive.
+- To see how an Assembly comes apart, inspect `assembly` and pass the
+  saved view's `explosion` ID to `render`. The PNG shows the final positions
+  without trail lines. The reply includes the ID. Focus paths are the same,
+  but crops and sections use the moved positions. Omit `explosion` to see
+  the assembled model again. Measurements always use assembled positions.
+  A missing view or placement fails the request. The view can have up to
+  64 steps, 32 placements per step and 256 placement references in all.
 - A temporary `section` cuts closed solids along one world plane. For
   unit normal N, keep points P where N dot P is at most `offset_mm`.
   The offset is signed from the origin. Set `flip` to true to keep the

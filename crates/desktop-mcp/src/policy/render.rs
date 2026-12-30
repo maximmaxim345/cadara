@@ -82,14 +82,14 @@ pub struct Focus {
     pub path: Vec<Uuid>,
     #[serde(
         default,
-        deserialize_with = "body",
+        deserialize_with = "present_id",
         skip_serializing_if = "Option::is_none"
     )]
     pub body_step: Option<Uuid>,
     pub mode: Mode,
 }
 
-fn body<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
+fn present_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
     Uuid::deserialize(d).map(Some)
 }
 
@@ -116,6 +116,9 @@ pub struct Render {
     pub height_px: u32,
     #[serde(default = "iso")]
     pub view: View,
+    /// A saved exploded view of this Assembly, shown fully apart.
+    #[serde(default, deserialize_with = "present_id")]
+    pub explosion: Option<Uuid>,
     pub crop: Option<Crop>,
     #[serde(default, deserialize_with = "tile")]
     pub tile: Option<Tile>,
@@ -182,7 +185,10 @@ fn squared([x, y, z]: [f64; 3]) -> f64 {
 
 impl Render {
     pub(super) fn valid(&self) -> bool {
-        if self.document.is_nil() || !valid_dimensions(self.width_px, self.height_px) {
+        if self.document.is_nil()
+            || self.explosion.is_some_and(|id| id.is_nil())
+            || !valid_dimensions(self.width_px, self.height_px)
+        {
             return false;
         }
         if let Some(tile) = self.tile {
