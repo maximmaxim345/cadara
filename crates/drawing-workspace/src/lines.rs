@@ -340,7 +340,7 @@ impl Held {
                     } else if self.size.is_none() {
                         // Measuring is slow, so only where it shows until the lines land.
                         self.size = sizes.of(&model).map(|sides| {
-                            let [width, height, _] = crate::start::extent(sides, from);
+                            let [width, height, _] = design_tools::layout::extent(sides, from);
                             [width, height]
                         });
                     }

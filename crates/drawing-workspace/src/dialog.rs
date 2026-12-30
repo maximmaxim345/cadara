@@ -8,20 +8,15 @@ use crate::panels::note;
 use crate::sheet_dialog::{self, SheetDialog};
 use crate::title_dialog::TitleDialog;
 use crate::view_dialog::{self, ViewDialog, ViewMessage};
-use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale};
+use crate::{Cx, DrawingWorkspace, Message, ViewCx};
+use drawing_module::tool::{self, DrawingTool, Refusal, Writes};
+use drawing_module::{Drawing, Scale};
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
 use model_io::sheet::scale_name;
-use module::DataSection;
-use project::ChangeBuilder;
 use std::borrow::Cow;
 use workspace::Read;
 use workspace_kit::history::KEEPS_CHANGES;
-
-/// The largest number of a typed scale.
-const LARGEST: u32 = 1000;
-const REFUSED: &str = "A scale like 3:4 or 1:2.5, up to 1000 in whole numbers.";
 
 /// What a dialog chose so far, and what it chose before.
 #[derive(Debug)]
@@ -389,30 +384,25 @@ impl DrawingWorkspace {
         true
     }
 
-    /// What Accept writes now.
-    fn changes(&self, cx: &ViewCx<'_>) -> Vec<DrawingTransaction> {
+    /// What the open dialog writes with `tool`.
+    fn changes(&self, cx: &ViewCx<'_>, tool: DrawingTool<'_>) -> Result<Writes, Refusal> {
         match &self.dialog {
-            Some(Dialog::View(dialog)) => self.view_changes(cx, dialog),
-            Some(Dialog::Title(dialog)) => dialog.changes(),
-            Some(Dialog::Dimension(dialog)) => self.dimension_changes(cx, dialog),
-            Some(Dialog::Note(dialog)) => dialog.changes(),
-            Some(Dialog::Sheet(dialog)) => dialog.changes(Self::drawing(cx.view, self.data)),
-            None => Vec::new(),
+            Some(Dialog::View(dialog)) => self.view_changes(cx, tool, dialog),
+            Some(Dialog::Title(dialog)) => dialog.changes(tool),
+            Some(Dialog::Dimension(dialog)) => self.dimension_changes(cx, tool, dialog),
+            Some(Dialog::Note(dialog)) => dialog.changes(tool),
+            Some(Dialog::Sheet(dialog)) => dialog.changes(tool),
+            None => Ok(Writes::new()),
         }
     }
 
     /// The drawing with the choices of the open dialog.
     pub(crate) fn preview<'a>(&self, cx: &ViewCx<'a>) -> Cow<'a, Drawing> {
-        let saved = Self::drawing(cx.view, self.data);
-        let changes = self.changes(cx);
-        if changes.is_empty() {
-            return Cow::Borrowed(saved);
+        let tool = DrawingTool::previewing(Self::drawing(cx.view, self.data));
+        match self.changes(cx, tool) {
+            Ok(writes) if !writes.is_empty() => Cow::Owned(tool.applied(writes)),
+            _ => Cow::Borrowed(tool.drawing()),
         }
-        let mut drawing = saved.clone();
-        for change in changes {
-            drawing.apply(change);
-        }
-        Cow::Owned(drawing)
     }
 
     fn can_accept(&self, cx: &ViewCx<'_>) -> bool {
@@ -440,18 +430,15 @@ impl DrawingWorkspace {
         if !self.can_accept(&read) {
             return;
         }
-        let changes = self.changes(&read);
+        // What it edits is gone, and so is the dialog on the next frame.
+        let Ok(writes) = self.changes(&read, self.tool(&read)) else {
+            return;
+        };
         let Some(dialog) = self.dialog.take() else {
             return;
         };
-        if !changes.is_empty() {
-            let mut cb = ChangeBuilder::from(&**cx.view);
-            let drawing = (cx.view.open_data_by_id::<DrawingModule>(self.data))
-                .expect("the tab closes with its data");
-            for change in changes {
-                drawing.apply_persistent(change, &mut cb);
-            }
-            cx.commit(cb);
+        if !writes.is_empty() {
+            self.commit(cx, writes);
         }
         match &dialog {
             // The view a new side view belongs to stays selected, so the next one is its side too.
@@ -549,7 +536,7 @@ pub fn scale_field(
     let other = icara::value_field("Other", typed, "")
         .on_input(|typed| Message::Dialog(DialogMessage::TypeScale(typed)))
         .on_submit(Message::Dialog(DialogMessage::SubmitScale))
-        .error(refused(typed).then_some(REFUSED));
+        .error(refused(typed).then(|| Refusal::Scale.text()));
     let rows = || {
         let row = |name: String, chosen, scale| {
             icara::tree_row(icara::RowIcon::Icon(icara::Icon::Drawing), name)
@@ -558,7 +545,7 @@ pub fn scale_field(
                 .into()
         };
         let own = follows.map(|name| row(name, now.is_none(), None));
-        let standard = start::SCALES.iter().filter_map(|&(paper, model)| {
+        let standard = tool::SCALES.iter().filter_map(|&(paper, model)| {
             let scale = Scale::new(paper, model)?;
             Some(row(scale_name(scale), now == Some(scale), Some(scale)))
         });
@@ -593,8 +580,7 @@ pub fn read_scale(typed: &str) -> Option<Scale> {
         }
         (paper, model) = (paper.checked_div(shared)?, model.checked_div(shared)?);
     }
-    let whole = |number| u32::try_from(number).ok().filter(|n| *n <= LARGEST);
-    Scale::new(whole(paper)?, whole(model)?)
+    tool::scale(u32::try_from(paper).ok()?, u32::try_from(model).ok()?).ok()
 }
 
 /// Whether `typed` holds a text that is no scale.

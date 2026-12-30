@@ -3,7 +3,7 @@
 use crate::sheet_view::PlacedView;
 use uuid::Uuid;
 
-pub use design_tools::layout::place::{clear_place, fine, over, way_clear, Over};
+pub use drawing_module::tool::place::{clear_place, fine, over, way_clear, Over};
 
 /// Why a sheet does not show all of a view, or shows it over the view it belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

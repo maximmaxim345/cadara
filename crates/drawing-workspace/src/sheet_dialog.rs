@@ -5,11 +5,10 @@ use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, scale_field, segments, Dialog, Dropped, List, Steps};
 use crate::panels::{note, paper_name};
 use crate::place::fine;
-pub use crate::SheetChoice as Choice;
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
-use drawing_module::{
-    Drawing, DrawingTransaction, Finite, LengthUnit, Paper, ProjectionAngle, Sheet,
-};
+pub use drawing_module::tool::SheetChoice as Choice;
+use drawing_module::tool::{paper_side, DrawingTool, Refusal, Writes};
+use drawing_module::{Finite, LengthUnit, Paper, ProjectionAngle};
 use iced::widget::column;
 use iced::Element;
 use uuid::Uuid;
@@ -27,9 +26,6 @@ pub const PAPERS: [Paper; 10] = [
     Paper::AnsiD,
     Paper::AnsiE,
 ];
-/// The shortest and the longest side of paper in millimeters, the longest one a PDF file can have.
-const SIDES: [f64; 2] = [50.0, 5000.0];
-const REFUSED: &str = "A length from 50 to 5000 mm.";
 
 #[derive(Debug)]
 pub struct SheetDialog {
@@ -56,7 +52,7 @@ pub enum SheetMessage {
 /// The side of paper a person typed, in hundredths of a millimeter at the finest.
 fn read_side(typed: &str) -> Option<Finite> {
     let side = typed.trim().replace(',', ".").parse::<f64>().ok()?;
-    (SIDES[0]..=SIDES[1]).contains(&side).then(|| fine(side))
+    paper_side(side).ok()
 }
 
 impl SheetDialog {
@@ -76,13 +72,7 @@ impl SheetDialog {
     /// Puts the sheet on `paper`, lying as it did.
     fn pick_paper(&mut self, paper: Paper) {
         self.side = None;
-        let mut choice = self.choices.now;
-        let [width, height] = paper_size(&choice);
-        if matches!(choice.paper, Paper::Custom { .. }) {
-            choice.landscape = width.get() > height.get();
-        }
-        choice.paper = paper;
-        self.choices.set(choice);
+        self.choices.set(self.choices.now.on(paper));
     }
 
     /// Paper of its own size, starting from the size it has.
@@ -112,20 +102,15 @@ impl SheetDialog {
         (self.side.as_ref()).is_some_and(|(_, typed)| read_side(typed).is_none())
     }
 
-    /// What Accept writes. On other paper the views keep their share of the room above the title
-    /// block.
-    pub fn changes(&self, drawing: &Drawing) -> Vec<DrawingTransaction> {
-        self.choices
-            .now
-            .changes(self.id, &self.choices.opened, drawing)
+    /// What Accept writes with `tool`.
+    pub fn changes(&self, tool: DrawingTool<'_>) -> Result<Writes, Refusal> {
+        tool.set_sheet(self.id, &self.choices.opened, &self.choices.now)
     }
 }
 
 /// Width and height of the paper as it lies.
 fn paper_size(choice: &Choice) -> [Finite; 2] {
-    let mut sheet = Sheet::new("", choice.paper, choice.scale);
-    sheet.landscape = choice.landscape;
-    sheet.size().map(fine)
+    choice.size().map(fine)
 }
 
 impl DrawingWorkspace {
@@ -251,7 +236,7 @@ fn paper_rows(dialog: &SheetDialog) -> Element<'_, Message> {
                 Message::Dialog(DialogMessage::Sheet(SheetMessage::TypeSide(axis, typed)))
             })
             .on_submit(Message::Confirm)
-            .error(refused.then_some(REFUSED))
+            .error(refused.then(|| Refusal::PaperSide.text()))
     };
     rows.push(side(0, "Width")).push(side(1, "Height")).into()
 }

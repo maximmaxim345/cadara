@@ -35,11 +35,10 @@ mod view_dialog;
 mod words;
 
 pub use boundary::{DialogMessage, Message};
-pub use design_tools::layout::{
-    first_sheet, model_size, note_place, NoShape, SheetChoice, SheetLines,
-};
+pub use design_tools::layout::SheetLines;
 pub use dialog::List;
 pub use dimension_dialog::DimensionMessage;
+pub use drawing_module::tool::Refusal;
 pub use export::{page_of, ExportMessage, Written};
 pub use sheet_dialog::SheetMessage;
 pub use start::start;
