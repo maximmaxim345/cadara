@@ -391,7 +391,7 @@ fn to_face_refuses_accept_until_its_end_face_is_picked() {
     assert_eq!(choice, Some(ExtentChoice::AwaitsEndFace(true)));
     part.dialog.end_face_pending = true;
     assert_eq!(
-        part.read(|tool, dialog| tool.refusal(dialog)),
+        part.read(|tool, dialog| tool.refusal(dialog)).as_deref(),
         Some("Pick the face or plane to extrude up to.")
     );
 
@@ -407,7 +407,7 @@ fn an_extrude_without_profiles_is_refused() {
     part.edit(|e| e.regions = RegionSelection::Regions(vec![]));
 
     assert_eq!(
-        part.read(|tool, dialog| tool.refusal(dialog)),
+        part.read(|tool, dialog| tool.refusal(dialog)).as_deref(),
         Some("Pick the regions or faces to extrude.")
     );
 }

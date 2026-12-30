@@ -372,10 +372,7 @@ impl PartWorkspace {
                 modeling_module::tool::convert_to_sheet::start(convert, Self::last_sheet(cx));
             }
             ModelingOperation::Revolve(revolve) => {
-                if let Some(sketch) = last_sketch {
-                    revolve.sketch_id = sketch;
-                }
-                revolve.regions = RegionSelection::Regions(vec![]);
+                modeling_module::tool::revolve::start(revolve, built);
             }
             ModelingOperation::Sweep(sweep) => {
                 if let Some(sketch) = last_sketch {

@@ -298,7 +298,7 @@ fn a_face_picked_in_the_scene_is_pulled_up_accepted_and_undone() {
 
     front.open_extrude_of(vec![]);
     assert_eq!(
-        front.read(|tool, dialog| tool.refusal(dialog)),
+        front.read(|tool, dialog| tool.refusal(dialog)).as_deref(),
         Some("Pick the regions or faces to extrude.")
     );
     front.act(|tool, _| tool.cancel());

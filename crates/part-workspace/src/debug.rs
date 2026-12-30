@@ -6,8 +6,7 @@ use crate::glyphs::{constraint_picks, element_name};
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::{
-    ChamferType, CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType,
-    RevolveExtentKind, SweepExtentKind,
+    ChamferType, CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, SweepExtentKind,
 };
 use crate::parts_panel::PanelMessage;
 use crate::replace_file::FileMessage;
@@ -37,6 +36,7 @@ use modeling_module::operation::{
 };
 use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::tool::revolve;
 use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
@@ -1669,9 +1669,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "rextent" => Message::Draft(DraftMessage::SetRevolveExtent(match arg {
-                "oneside" => RevolveExtentKind::OneSide,
-                "symmetric" => RevolveExtentKind::Symmetric,
-                "twosides" => RevolveExtentKind::TwoSides,
+                "oneside" => revolve::ExtentKind::OneSide,
+                "symmetric" => revolve::ExtentKind::Symmetric,
+                "twosides" => revolve::ExtentKind::TwoSides,
                 _ => return None,
             })),
             "emode" => Message::Draft(DraftMessage::SetExtrudeMode(match arg {

@@ -22,6 +22,7 @@ use uuid::Uuid;
 use web_time::Instant;
 
 pub mod datums;
+pub mod dialog;
 pub mod drum;
 pub mod fillets;
 pub mod hollow;

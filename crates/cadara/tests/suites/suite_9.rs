@@ -47,6 +47,8 @@ mod step_keys;
 mod step_reorder;
 #[path = "../step_row_pattern.rs"]
 mod step_row_pattern;
+#[path = "../steps_by_command.rs"]
+mod steps_by_command;
 #[path = "../stl_unit.rs"]
 mod stl_unit;
 #[path = "../stop.rs"]

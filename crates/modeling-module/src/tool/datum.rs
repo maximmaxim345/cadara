@@ -16,9 +16,11 @@ use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
 use std::mem::discriminant;
 
-/// An input Accept waits for.
+/// An input of a datum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DatumInput {
+    /// The base plane or first plane, which always holds one.
+    Plane,
     /// The axis of an Angle datum or the first line of another kind.
     Axis,
     SecondAxis,
@@ -27,6 +29,55 @@ pub enum DatumInput {
     /// The one point of a kind with one.
     Point,
     Cylinder,
+}
+
+impl DatumInput {
+    /// The sentence asking for this input's picks in a datum of `kind`.
+    #[must_use]
+    pub const fn hint(self, kind: &DatumKind) -> &'static str {
+        match (self, kind) {
+            (Self::Plane, _) => "Pick the plane.",
+            (Self::SecondPlane, _) => "Pick the second plane.",
+            (Self::Axis, DatumKind::Axis(_)) => {
+                "Pick what the axis runs along: an edge, sketch line or face."
+            }
+            (Self::Axis, DatumKind::Point(DatumPoint::Lines { .. })) => {
+                "Pick the first of two lines that cross."
+            }
+            (Self::Axis, DatumKind::Point(_)) => "Pick the line that runs through the plane.",
+            (Self::Axis, DatumKind::LineAndPoint { .. }) => "Pick the line the plane goes through.",
+            (Self::Axis, _) => "Pick the axis the plane turns about.",
+            (Self::SecondAxis, _) => "Pick the line that crosses the first one.",
+            (Self::Points, DatumKind::Axis(_)) => {
+                "Pick two points: corners, sketch points or round edges."
+            }
+            (Self::Points, _) => "Pick three points: corners, sketch points or round edges.",
+            (Self::Point, DatumKind::Point(_)) => "Pick a corner, sketch point or round edge.",
+            (Self::Point, _) => "Pick a point off the line: a corner, sketch point or round edge.",
+            (Self::Cylinder, _) => "Pick the round face the plane touches.",
+        }
+    }
+}
+
+/// The inputs a datum of `kind` has, in the order it asks for them.
+#[must_use]
+pub const fn inputs(kind: &DatumKind) -> &'static [DatumInput] {
+    match kind {
+        DatumKind::Offset => &[DatumInput::Plane],
+        DatumKind::Angle { .. } => &[DatumInput::Plane, DatumInput::Axis],
+        DatumKind::Midway { .. } | DatumKind::Axis(DatumAxis::Planes { .. }) => {
+            &[DatumInput::Plane, DatumInput::SecondPlane]
+        }
+        DatumKind::Points { .. } | DatumKind::Axis(DatumAxis::Points { .. }) => {
+            &[DatumInput::Points]
+        }
+        DatumKind::LineAndPoint { .. } => &[DatumInput::Axis, DatumInput::Point],
+        DatumKind::Tangent { .. } => &[DatumInput::Cylinder, DatumInput::Plane],
+        DatumKind::Axis(DatumAxis::Line { .. }) => &[DatumInput::Axis],
+        DatumKind::Point(DatumPoint::At { .. }) => &[DatumInput::Point],
+        DatumKind::Point(DatumPoint::Lines { .. }) => &[DatumInput::Axis, DatumInput::SecondAxis],
+        DatumKind::Point(DatumPoint::LineAndPlane { .. }) => &[DatumInput::Axis, DatumInput::Plane],
+    }
 }
 
 /// The first input `datum` still needs before Accept.

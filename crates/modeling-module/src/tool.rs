@@ -39,6 +39,8 @@ pub mod datum;
 pub mod extrude;
 pub mod flange;
 pub mod hole;
+pub mod inputs;
+pub mod revolve;
 pub mod sizes;
 
 use crate::body::{BodyId, PieceMark};
@@ -61,6 +63,7 @@ use crate::session_data::{Draft, DraftOrigin, SessionChange, SessionData, StepDr
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::ModelingModule;
 use module::tool::{Batches, Write};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// What a step tool writes: steps to the part's log, drafts and the rest to the session.
@@ -87,6 +90,15 @@ pub enum Batch {
     Number(Number),
     /// One drag of a placement manipulator.
     Placement,
+}
+
+/// The newest unsuppressed sketch of `steps`, which a new step takes its profiles from.
+fn newest_sketch(steps: &[Step]) -> Option<(Uuid, &Sketch)> {
+    let mut newest = steps.iter().rev().filter(|step| !step.suppressed);
+    newest.find_map(|step| match &step.operation {
+        ModelingOperation::Sketch(sketch) => Some((step.id, sketch)),
+        _ => None,
+    })
 }
 
 /// What a step dialog keeps beside its draft between actions.
@@ -862,10 +874,7 @@ impl<'a> StepTool<'a> {
                 e.pick_mode(mode);
                 e.owns_faces = self.owns_faces_as(mode);
             }
-            ModelingOperation::Revolve(r) => {
-                r.mode = mode;
-                r.owns_faces = self.owns_faces_as(mode);
-            }
+            ModelingOperation::Revolve(r) => revolve::set_mode(r, mode, self.owns_faces_as(mode)),
             ModelingOperation::Sweep(s) => s.mode = mode,
             ModelingOperation::Loft(l) => {
                 l.mode = mode;
@@ -975,13 +984,9 @@ impl<'a> StepTool<'a> {
     /// What blocks Accept of the draft besides refused typed values, `None` when nothing does
     /// or the draft's kind leaves it to its dialog.
     #[must_use]
-    pub fn refusal(&self, dialog: &StepDialog) -> Option<&'static str> {
-        match &self.draft()?.item.operation {
-            ModelingOperation::Extrude(e) => {
-                extrude::missing(e, dialog.end_face_pending).map(extrude::ExtrudeInput::hint)
-            }
-            _ => None,
-        }
+    pub fn refusal(&self, dialog: &StepDialog) -> Option<Cow<'static, str>> {
+        let operation = &self.draft()?.item.operation;
+        inputs::missing(operation, dialog).map(|input| input.hint(operation))
     }
 
     /// Whether `step` is the draft waiting for its End face, whose builds still have the extent

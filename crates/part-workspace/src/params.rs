@@ -32,7 +32,6 @@ use modeling_module::operation::{
     loft::LoftEnd,
     move_body::{default_pivot, MoveBody},
     move_face::MoveFaceKind,
-    revolve::RevolveExtent,
     rib::RibSide,
     scale::{Scale, ScaleCenter},
     sketch::{Sketch, SketchChange, SketchPlane},
@@ -47,6 +46,7 @@ use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
+use modeling_module::tool::revolve;
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -63,14 +63,6 @@ pub struct ValueDragStart {
     history: usize,
     aimed: bool,
     side_picked: bool,
-}
-
-/// Extents the revolve dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RevolveExtentKind {
-    OneSide,
-    Symmetric,
-    TwoSides,
 }
 
 /// What sizes a chamfer.
@@ -307,7 +299,7 @@ pub enum DraftMessage {
     RemoveLost(PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
-    SetRevolveExtent(RevolveExtentKind),
+    SetRevolveExtent(revolve::ExtentKind),
     /// Puts the origin axis into the draft's Axis field.
     SetAxis(WorldAxis),
     /// Puts the origin axis into the Second line field of a datum point or the Direction 2 field of a pattern.
@@ -1814,20 +1806,10 @@ impl PartWorkspace {
     }
 
     /// Switches the drafted revolve's extent, keeping its Angle.
-    fn set_revolve_extent(&mut self, cx: &mut Cx<'_>, kind: RevolveExtentKind) {
+    fn set_revolve_extent(&mut self, cx: &mut Cx<'_>, kind: revolve::ExtentKind) {
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Revolve(r) = op {
-                r.extent = match kind {
-                    RevolveExtentKind::OneSide => RevolveExtent::OneSide,
-                    RevolveExtentKind::Symmetric => RevolveExtent::Symmetric,
-                    RevolveExtentKind::TwoSides => match r.extent {
-                        two @ RevolveExtent::TwoSides { .. } => two,
-                        _ => RevolveExtent::TwoSides {
-                            second_angle: r.angle.signum()
-                                * r.angle.abs().min(std::f64::consts::TAU - r.angle.abs()),
-                        },
-                    },
-                };
+                revolve::set_extent(r, kind);
             }
         });
         self.load_numbers();

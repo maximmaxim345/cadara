@@ -33,8 +33,8 @@ use modeling_module::{
     operation::{
         extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
         hole::Hole,
-        pattern::{Axis, WorldAxis},
-        revolve::{Revolve, RevolveExtent},
+        pattern::{AxisRef, WorldAxis},
+        revolve::Revolve,
         sketch::{Point2D, Sketch},
     },
     persistent_data::{BuiltModel, Delete, Rename, Reorder},
@@ -46,7 +46,7 @@ use modeling_module::{
     operation::ModelingOperation,
     persistent_data::{ModelingTransaction as Tx, PersistentData, Step},
     session_data::SessionData,
-    tool::{StepDialog, StepTool},
+    tool::{revolve, StepDialog, StepTool},
 };
 use module::{tool::Write, DataSection};
 use uuid::Uuid;
@@ -215,24 +215,21 @@ fn feature(
             ..
         } => {
             let mode = mode(*choice);
-            let axis = Axis::world(match axis {
+            let axis = AxisRef::World(match axis {
                 wire::Axis::X => WorldAxis::X,
                 wire::Axis::Y => WorldAxis::Y,
                 wire::Axis::Z => WorldAxis::Z,
             });
-            let revolve = Revolve {
-                sketch_id: profile(part, model, sketch)?.0,
-                regions,
-                axis: Some(axis),
+            let mut revolve = Revolve {
                 angle: angle_deg.to_radians(),
-                mode,
-                owns_faces: mode == ExtrudeMode::NewBody,
-                extent: if *symmetric {
-                    RevolveExtent::Symmetric
-                } else {
-                    RevolveExtent::OneSide
-                },
+                ..Revolve::default()
             };
+            revolve::take_regions(&mut revolve, profile(part, model, sketch)?.0, regions);
+            revolve::take_axis(&mut revolve, axis, model);
+            revolve::set_mode(&mut revolve, mode, mode == ExtrudeMode::NewBody);
+            if *symmetric {
+                revolve::set_extent(&mut revolve, revolve::ExtentKind::Symmetric);
+            }
             (name, ModelingOperation::Revolve(revolve))
         }
         Edit::ThroughHole {

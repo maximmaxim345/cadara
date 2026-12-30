@@ -10,7 +10,7 @@ use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
 use crate::params::{
     CoilSizeKind, DatumGroup, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind,
-    RevolveExtentKind, SweepExtentKind,
+    SweepExtentKind,
 };
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
@@ -42,9 +42,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, StepError, WalkError};
-use modeling_module::tool::datum::{self, DatumInput};
-use modeling_module::tool::extrude::{self, ExtrudeInput};
-use modeling_module::tool::hole::{self, HoleInput};
+use modeling_module::tool::{inputs, revolve};
 use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -1902,24 +1900,15 @@ impl PartWorkspace {
 
     /// The first pick field the draft still needs filled before it can be accepted.
     pub(crate) fn missing_field(&self, operation: &ModelingOperation) -> Option<PickField> {
+        if let Some(input) = inputs::missing(operation, &self.dialog) {
+            return Some(PickField::of(input));
+        }
         let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
         match operation {
-            ModelingOperation::Extrude(e) => {
-                extrude::missing(e, self.dialog.end_face_pending).map(|input| match input {
-                    ExtrudeInput::Profiles => PickField::Profiles,
-                    ExtrudeInput::EndFace => PickField::EndFace,
-                })
-            }
             ModelingOperation::Fillet(f) => crate::fillet_sets::first_empty(f),
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.is_empty().then_some(PickField::Edges)
-            }
-            ModelingOperation::Hole(h) => {
-                hole::missing(h, self.dialog.end_face_pending).map(|input| match input {
-                    HoleInput::Centers => PickField::Centers,
-                    HoleInput::EndFace => PickField::EndFace,
-                })
             }
             ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Sweep(sw) if sw.round.is_some() => {
@@ -1962,15 +1951,6 @@ impl PartWorkspace {
                 }
                 _ => None,
             },
-            ModelingOperation::Revolve(r) => {
-                if no_regions(&r.regions) {
-                    Some(PickField::Profiles)
-                } else if r.axis.is_none() {
-                    Some(PickField::Axis)
-                } else {
-                    None
-                }
-            }
             ModelingOperation::Coil(c) if c.axis.is_none() => Some(PickField::Axis),
             ModelingOperation::Coil(c)
                 if c.section == CoilSection::Sketch && c.profile.is_none() =>
@@ -1986,14 +1966,6 @@ impl PartWorkspace {
             ModelingOperation::MoveFace(m) if m.axis.is_none() => Some(PickField::Axis),
             ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
-            ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {
-                DatumInput::Axis => PickField::Axis,
-                DatumInput::SecondAxis => PickField::SecondAxis,
-                DatumInput::SecondPlane => PickField::SecondPlane,
-                DatumInput::Points => PickField::Points,
-                DatumInput::Point => PickField::Point,
-                DatumInput::Cylinder => PickField::Cylinder,
-            }),
             _ => None,
         }
     }
@@ -2023,11 +1995,7 @@ const fn axis_color(index: usize) -> iced::Color {
 
 /// The One side, Symmetric and Two sides switch of the revolve dialog.
 fn revolve_extent_row<'a>(extent: RevolveExtent) -> iced::Element<'a, Message> {
-    let current = match extent {
-        RevolveExtent::OneSide => RevolveExtentKind::OneSide,
-        RevolveExtent::Symmetric => RevolveExtentKind::Symmetric,
-        RevolveExtent::TwoSides { .. } => RevolveExtentKind::TwoSides,
-    };
+    let current = revolve::ExtentKind::of(extent);
     let seg = |label, kind| {
         icara::segment_button(
             label,
@@ -2038,9 +2006,9 @@ fn revolve_extent_row<'a>(extent: RevolveExtent) -> iced::Element<'a, Message> {
     caption(
         "Extent",
         iced::widget::row![
-            seg("One side", RevolveExtentKind::OneSide),
-            seg("Symmetric", RevolveExtentKind::Symmetric),
-            seg("Two sides", RevolveExtentKind::TwoSides),
+            seg("One side", revolve::ExtentKind::OneSide),
+            seg("Symmetric", revolve::ExtentKind::Symmetric),
+            seg("Two sides", revolve::ExtentKind::TwoSides),
         ],
     )
 }

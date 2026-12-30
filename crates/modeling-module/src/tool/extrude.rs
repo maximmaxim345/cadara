@@ -2,7 +2,7 @@
 //! Flip, and how a new Extrude starts from the part and the selection.
 
 use super::sizes::{default_depth, default_face_depth, Rounding};
-use super::{StepDialog, StepTool};
+use super::{newest_sketch, StepDialog, StepTool};
 use crate::built_model::{NextSide, Turned};
 use crate::expression::{Expression, Parameter};
 use crate::inputs::ProjectInputs;
@@ -64,13 +64,22 @@ impl ExtrudeInput {
     }
 }
 
+/// The inputs `extrude` has, in the order it asks for them, `end_face_pending` while To face
+/// waits for its pick.
+#[must_use]
+pub const fn inputs(extrude: &Extrude, end_face_pending: bool) -> &'static [ExtrudeInput] {
+    if end_face_pending || extrude.extent.ends_on_face_or_datum() {
+        &[ExtrudeInput::Profiles, ExtrudeInput::EndFace]
+    } else {
+        &[ExtrudeInput::Profiles]
+    }
+}
+
 /// The first input `extrude` still needs before Accept, `end_face_pending` while To face
 /// waits for its pick.
 #[must_use]
 pub const fn missing(extrude: &Extrude, end_face_pending: bool) -> Option<ExtrudeInput> {
-    if extrude.faces.is_empty()
-        && matches!(&extrude.regions, RegionSelection::Regions(list) if list.is_empty())
-    {
+    if extrude.faces.is_empty() && extrude.regions.is_empty() {
         Some(ExtrudeInput::Profiles)
     } else if end_face_pending && !extrude.extent.ends_on_face_or_datum() {
         Some(ExtrudeInput::EndFace)
@@ -87,16 +96,7 @@ pub fn start(
     inputs: &dyn ProjectInputs,
     rounding: Rounding,
 ) {
-    let last_sketch =
-        steps
-            .iter()
-            .rev()
-            .filter(|s| !s.suppressed)
-            .find_map(|s| match &s.operation {
-                ModelingOperation::Sketch(sketch) => Some((s.id, sketch)),
-                _ => None,
-            });
-    if let Some((sketch_id, sketch)) = last_sketch {
+    if let Some((sketch_id, sketch)) = newest_sketch(steps) {
         extrude.sketch_id = sketch_id;
         extrude.extent = ExtrudeExtent::Blind {
             depth: default_depth(sketch, inputs, rounding),
