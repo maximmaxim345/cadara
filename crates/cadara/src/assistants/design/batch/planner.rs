@@ -77,27 +77,37 @@ pub fn resolve(
 }
 
 impl Trial<'_> {
-    fn check_copies(&self, op: &Operation, id: Uuid) -> Result<(), Error> {
-        if let Operation::PartEdit {
+    // A later operation may hide a broken feature. Check its first
+    // rebuild while the inputs and the affected body are still available.
+    fn check_feature(&self, op: &Operation, id: Uuid) -> Result<(), Error> {
+        let Operation::PartEdit {
             document: doc,
             edit,
             ..
         } = op
+        else {
+            return Ok(());
+        };
+        let count = edit.pattern_count();
+        if count.is_none() && !matches!(edit, design_tools::commands::part_edit::Edit::Sweep { .. })
         {
-            if let Some(count) = edit.pattern_count() {
-                let view = Arc::new(
-                    self.project
-                        .create_view(self.registry)
-                        .map_err(|_| Error::Failed)?,
-                );
-                let data = document(&view, *doc)?.primary();
-                let model = inspect::build(self.cache, &view, data)?;
-                part_edit::check_result(&model, id, count)?;
-                let part = view
-                    .open_data_by_id::<ModelingModule>(data)
-                    .ok_or(Error::Invalid)?;
-                part_edit::check_source_regions(part.persistent, &model, id)?;
-            }
+            return Ok(());
+        }
+        let view = Arc::new(
+            self.project
+                .create_view(self.registry)
+                .map_err(|_| Error::Failed)?,
+        );
+        let data = document(&view, *doc)?.primary();
+        let model = inspect::build(self.cache, &view, data)?;
+        if let Some(count) = count {
+            part_edit::check_result(&model, id, count)?;
+            let part = view
+                .open_data_by_id::<ModelingModule>(data)
+                .ok_or(Error::Invalid)?;
+            part_edit::check_source_regions(part.persistent, &model, id)?;
+        } else {
+            part_edit::check_sweep_result(&model, id)?;
         }
         Ok(())
     }
@@ -198,7 +208,7 @@ impl Trial<'_> {
         self.project
             .apply_changes(cb, self.registry)
             .map_err(|_| Error::Failed)?;
-        self.check_copies(&op, next.id)?;
+        self.check_feature(&op, next.id)?;
         if let Some(name) = name {
             self.aliases.insert(name, (doc, next.id));
         }

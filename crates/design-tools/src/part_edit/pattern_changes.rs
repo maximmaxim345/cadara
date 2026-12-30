@@ -61,7 +61,7 @@ fn copies(model: &BuiltModel) -> Faces<'_> {
 
 // Adjacent picks are fused into one extrusion. Give each connected profile
 // one stable representative, independent of how many side faces survived.
-fn outlines<'a>(
+pub(super) fn outlines<'a>(
     boundaries: impl Iterator<Item = &'a [CurveFragmentKey]>,
 ) -> BTreeMap<CurveFragmentKey, CurveFragmentKey> {
     let mut edges = BTreeMap::<_, Vec<CurveFragmentKey>>::new();

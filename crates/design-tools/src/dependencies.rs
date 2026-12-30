@@ -1,6 +1,8 @@
 //! Compare the builds before and after a proposed edit, including every reader
 //! of the changed data. Use [`dependents`] to reject regressions and [`report`]
 //! to inspect them on a trial view.
+mod profiles;
+
 #[cfg(not(target_arch = "wasm32"))]
 use crate::drawing_edit::LayoutWarnings;
 use crate::{
@@ -266,11 +268,7 @@ fn issues(
             evidence: json!(error),
         });
     }
-    for warning in &built.warnings {
-        issues.push(Issue::visible(
-            json!({"severity":"warning","step":warning.step}),
-        ));
-    }
+    profiles::collect(view, other, data, &built, &mut issues)?;
     for copy in crate::part_edit::missing_copies(view, other, data, &built) {
         let evidence = json!([copy.source, copy.step, copy.index]);
         issues.push(match copy.instance {
@@ -408,6 +406,12 @@ impl Regression<'_> {
             Self::Override => untranslated(
                 "A placement override became invalid. Check its source parameters, units and circular references.",
             ),
+            Self::Issue(issue) if issue["kind"] == "spline" => untranslated(
+                "Two spline fit points now coincide. Check the dimensions that position them.",
+            ),
+            Self::Issue(issue) if issue["kind"] == "sweep" => untranslated(
+                "A Sweep no longer builds as requested. Check its path, profile and affected body.",
+            ),
             Self::Issue(issue) if issue["kind"] == "combine_cutter" => untranslated(
                 "A cutting body no longer removes material. Check its position and size.",
             ),
@@ -539,6 +543,14 @@ fn compare(
     for data in after.outdated_since(before) {
         let owner = after.owner_of(data).ok_or(DependencyError::MissingOwner)?;
         affected.insert(owner);
+        // An intermediate operation can leave a profile open. Check the
+        // completed edit, including standalone changes and resize trials.
+        if let Err(error) = crate::part_edit::check_sweep_profiles_for(cache, before, after, data) {
+            if matches!(check, Check::Strict) || !matches!(error, PlanError::Design(_)) {
+                return Err(error.into());
+            }
+            check.regression(owner, Regression::Issue(&json!({"kind":"sweep"})))?;
+        }
         let views = view_count(after, data);
         if views > design_commands::drawing_edit::MAX_VIEWS && views > view_count(before, data) {
             return Err(PlanError::TooLarge.into());

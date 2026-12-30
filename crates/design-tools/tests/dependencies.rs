@@ -1,5 +1,7 @@
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "dependencies/sweep.rs"]
+mod sweep;
 
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
 use common::{instance, Fixture};

@@ -321,7 +321,7 @@ fn check_later(
             later.iter().try_for_each(check)?;
         }
     }
-    check_history(project, reg, key, false, |_, group| {
+    check_history(project, reg, key, false, |_, _, group| {
         group.iter().copied().try_for_each(check)
     })
 }
@@ -334,7 +334,7 @@ pub(super) fn check_history(
     reg: &ModuleRegistry,
     batch: LogKey,
     include_active: bool,
-    mut check: impl FnMut(bool, &[&Change]) -> Result<(), Error>,
+    mut check: impl FnMut(bool, &project::EntryDescription, &[&Change]) -> Result<(), Error>,
 ) -> Result<(), Error> {
     if !include_active
         && !project
@@ -358,24 +358,8 @@ pub(super) fn check_history(
                     .flat_map(|&i| history.changes(i)),
             )
             .collect::<Vec<_>>();
-        check(redo, &group)
+        check(redo, &history.entries()[position], &group)
     };
-    if include_active {
-        for (i, entry) in history.entries().iter().enumerate() {
-            if entry.key <= batch || entry.branch != Some(project.current_branch()) {
-                continue;
-            }
-            match entry.kind {
-                EntryKind::Edit { undone: false, .. } => visit(i, false)?,
-                EntryKind::Merge {
-                    into,
-                    undone: false,
-                    ..
-                } if into == project.current_branch() => visit(i, false)?,
-                _ => {}
-            }
-        }
-    }
     let mut cleared = BTreeSet::new();
     let mut pending = BTreeSet::new();
     for entry in history.entries().iter().rev().take_while(|e| e.key > batch) {
@@ -407,5 +391,25 @@ pub(super) fn check_history(
             _ => {}
         }
     }
-    pending.into_iter().try_for_each(|i| visit(i, true))
+    if !include_active {
+        return pending.into_iter().try_for_each(|i| visit(i, true));
+    }
+    // Redo reinstates its edit at the original position. A later edit
+    // on a different stack can hide its target without clearing Redo.
+    for (i, entry) in history.entries().iter().enumerate() {
+        if entry.key <= batch || entry.branch != Some(project.current_branch()) {
+            continue;
+        }
+        match entry.kind {
+            EntryKind::Edit { undone: false, .. } => visit(i, false)?,
+            EntryKind::Merge {
+                into,
+                undone: false,
+                ..
+            } if into == project.current_branch() => visit(i, false)?,
+            _ if pending.contains(&i) => visit(i, true)?,
+            _ => {}
+        }
+    }
+    Ok(())
 }

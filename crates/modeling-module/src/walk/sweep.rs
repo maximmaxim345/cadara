@@ -17,6 +17,17 @@ use std::cmp::Ordering;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
+const SHORT_PATH: &str = "The path ends after ";
+
+impl StepWarning {
+    /// The Sweep ran to the end of a path shorter than the requested distance.
+    /// The measured length in the message can change as the path is repaired.
+    #[must_use]
+    pub fn short_sweep_path(&self) -> bool {
+        self.message.starts_with(SHORT_PATH)
+    }
+}
+
 impl WalkState<'_> {
     #[allow(clippy::too_many_lines)]
     pub(super) fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
@@ -58,7 +69,7 @@ impl WalkState<'_> {
                 self.warnings.push(StepWarning {
                     step,
                     message: format!(
-                        "The path ends after {end}, so the sweep does too. Enter a smaller \
+                        "{SHORT_PATH}{end}, so the sweep does too. Enter a smaller \
                          {smaller}, or sweep along the whole path."
                     ),
                     accept: vec![],

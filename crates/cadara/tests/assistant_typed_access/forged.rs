@@ -9,7 +9,7 @@ use desktop_mcp::policy::Operation;
 use drawing_module::{DrawingTransaction as D, ViewChange};
 use modeling_module::operation::{
     pattern::{Pattern, PatternChange},
-    sketch::{Plane, SketchChange, SketchPlane},
+    sketch::{Plane, SketchChange, SketchEntity, SketchPlane},
     ModelingChange, ModelingOperation,
 };
 use project::Change;
@@ -99,6 +99,35 @@ fn override_value(change: &Change) -> Change {
     Change::new_transaction::<AssemblyModule>(data, tx)
 }
 
+fn profile(group: &mut [Change]) {
+    for change in group {
+        let (data, original) = change.transaction::<ModelingModule>().unwrap();
+        let mut tx = original.clone();
+        let Part::Edit {
+            change: ModelingChange::Sketch(edit),
+            ..
+        } = &mut tx
+        else {
+            continue;
+        };
+        match edit {
+            SketchChange::SetPolygon { polygon, .. } => polygon.sides += 1,
+            SketchChange::AddEntity {
+                entity: SketchEntity::Spline { through, .. },
+                ..
+            } => through.reverse(),
+            SketchChange::AddEntity {
+                entity: SketchEntity::Arc { start, end, .. },
+                ..
+            } => std::mem::swap(start, end),
+            _ => continue,
+        }
+        *change = Change::new_transaction::<ModelingModule>(data, tx);
+        return;
+    }
+    panic!("Expected a polygon, slot or spline.");
+}
+
 pub(super) fn alter(op: &Operation, group: &[Change]) -> Option<Vec<Change>> {
     let output = match op {
         Operation::SketchEdit { output, .. }
@@ -113,6 +142,7 @@ pub(super) fn alter(op: &Operation, group: &[Change]) -> Option<Vec<Change>> {
         "pivot" => changed[0] = wrong_pivot(&group[0]),
         "number" => changed[0] = pattern_field(&group[0]),
         "override" => changed[0] = override_value(&group[0]),
+        "profile" => profile(&mut changed),
         "solver" => {
             let (data, Part::Edit { step_id, .. }) =
                 group[0].transaction::<ModelingModule>().unwrap()
@@ -138,6 +168,7 @@ pub(super) fn alter(op: &Operation, group: &[Change]) -> Option<Vec<Change>> {
             let mut c = original.clone();
             match &mut c.operation {
                 ModelingOperation::Loft(l) => l.sections.reverse(),
+                ModelingOperation::Sweep(s) => s.round.as_mut().unwrap().diameter += 1.,
                 ModelingOperation::Combine(b) => b.keep_tools = !b.keep_tools,
                 ModelingOperation::Move(m) => m.body.as_mut().unwrap().index += 1,
                 ModelingOperation::Scale(s) => s.factor *= 2.,

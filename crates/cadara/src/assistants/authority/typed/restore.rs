@@ -9,6 +9,7 @@ use assembly_module::assembly::Assembly;
 use assembly_module::explosion::ExplosionChange;
 use drawing_module::{Drawing, DrawingTransaction as D};
 use modeling_module::{
+    number::Input,
     operation::{sketch::SketchChange, ModelingChange, ModelingOperation},
     persistent_data::{Create, Delete, PersistentData, Reorder, Settled, Step},
 };
@@ -67,6 +68,27 @@ fn undo_part(old: &PersistentData, edit: &P) -> Option<P> {
             name: c.name.clone(),
         }));
     }
+    // A profile can add a formula to a dimension it just created. Removing
+    // the constraint alone leaves its expression stored on the step.
+    if let P::SetExpression {
+        step_id,
+        input: input @ Input::Dimension(id),
+        ..
+    } = edit
+    {
+        let step = old.steps().iter().find(|step| step.id == *step_id)?;
+        if matches!(&step.operation, ModelingOperation::Sketch(s)
+            if !s.constraints.iter().any(|(i, _)| i == id))
+            && !step.expressions.iter().any(|(i, _)| i == input)
+        {
+            return Some(P::SetExpression {
+                step_id: *step_id,
+                input: *input,
+                expression: None,
+                settled: None,
+            });
+        }
+    }
     let P::Edit {
         step_id,
         change: ModelingChange::Sketch(change),
@@ -92,6 +114,9 @@ fn undo_part(old: &PersistentData, edit: &P) -> Option<P> {
         SketchChange::AddPoint { id, .. } => SketchChange::DeletePoint { id },
         SketchChange::AddEntity { id, .. } => SketchChange::DeleteEntity { id },
         SketchChange::AddConstraint { id, .. } => SketchChange::DeleteConstraint { id },
+        SketchChange::SetPolygon { id, .. } if sketch()?.polygon(id).is_none() => {
+            SketchChange::DeletePolygon { id }
+        }
         SketchChange::MovePoint { id, .. } => SketchChange::MovePoint {
             id,
             pos: sketch()?.point_position(id)?,
@@ -118,6 +143,23 @@ fn undo_part(old: &PersistentData, edit: &P) -> Option<P> {
         step_id: *step_id,
         change: ModelingChange::Sketch(change),
     })
+}
+
+// Deleting a step the batch added also undoes later changes to its
+// fields. Looking for an old field value would force a rebuild of
+// every edited step, including an independently renamed path sketch.
+fn skip_part_field(old: &PersistentData, new: &PersistentData, edit: &P) -> bool {
+    let target = match edit {
+        P::Rename(rename) => Some(rename.id),
+        P::Edit { step_id, .. }
+        | P::SetExpression { step_id, .. }
+        | P::Suppress { step_id, .. }
+        | P::MarkPieces { step_id, .. } => Some(*step_id),
+        _ => None,
+    };
+    target.is_some_and(|id| {
+        old.steps().iter().all(|s| s.id != id) && new.steps().iter().any(|s| s.id == id)
+    }) || later::part(old, new, edit, std::iter::empty())
 }
 
 const fn undo_assembly(edit: &A) -> Option<A> {
@@ -165,7 +207,7 @@ pub(super) fn append(
             old,
             new,
             |edit| undo_part(old, edit),
-            |a, b, tx| later::part(a, b, tx, std::iter::empty()),
+            skip_part_field,
         ) {
             writes
         } else {

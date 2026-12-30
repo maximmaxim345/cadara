@@ -3198,8 +3198,11 @@ These descriptions never read a project or identify a connection. Only
    document scope and runs the four planners in `design-tools`
    on successive views of a private replica. It replays their transactions
    together and compares the resulting data and dependent diagnostics.
-   `authority/typed.rs` checks the ordered groups before delivery. A batch
-   of literal Extrude changes keeps its separate validation path.
+   `authority/typed.rs` checks the ordered groups before delivery.
+   `typed/permissions/profiles.rs` reconstructs polygons and slots with
+   the same geometry builders as the planner, using the recorded sizes
+   and IDs. A batch of literal Extrude changes keeps its separate
+   validation path.
 8. For each batch the new session's user UUID derives from the project,
    branch and request UUID. This lets History recognize a past edit after
    reopening without saving access credentials or changing the format.
@@ -4159,6 +4162,26 @@ The sketch tool and the planner share the rectangle construction in
 selection, previews and dialog state still belong to the workspaces.
 A new toolbar action needs an explicit command before other front ends
 can use it.
+
+The sketch planner creates a native polygon, tangent lines and arcs for
+a slot, or a spline over existing fit points. These use the regular
+sketch transactions and remain editable in the workspace.
+`part_edit/profiles.rs` resolves the sketch inputs for patterns and
+sweeps with the parameters of each affected placement. The Sweep planner
+checks the ordered path and counts the closed profile boundaries before
+the kernel builds the solid. Call `part_edit::check_sweep_result` on
+that build before a later step can hide a failure. The dependency
+comparison calls `part_edit::check_sweep_profiles_for` on the completed
+change, including single edits, parameter trials and Revert. It compares
+the walked sections so it sees projections that moved with another step.
+`dependencies/profiles.rs` checks the actual builds, including overridden
+placements, for missed Sweeps and collapsed spline spans. On a subtract
+Sweep, a surviving side or cap identifies a connected cutting region
+that met the stock. For each region without that evidence, `sweep_cuts.rs`
+replays the cut alone at the same step. A later feature may have removed
+its faces.
+Each fit point pair identifies one span. Repairing a span cannot mask a
+new collapse elsewhere on the same curve.
 
 The drawing workspace and the drawing planner use the same page layout
 in `design-tools`. Layout also builds for the web. The synchronous commands

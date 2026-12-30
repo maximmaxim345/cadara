@@ -134,11 +134,14 @@ fn copied_sketches(part: &PersistentData) -> BTreeMap<Uuid, u64> {
             continue;
         }
         for step in &steps[start.max(visited)..end] {
-            if let ModelingOperation::Extrude(e) = &step.operation {
-                if !step.suppressed && e.faces.is_empty() {
-                    // A missing sketch cannot establish a safe upper bound.
-                    sketches.insert(e.sketch_id, MAX_COPIES + 1);
-                }
+            if !step.suppressed {
+                let id = match &step.operation {
+                    ModelingOperation::Extrude(e) if e.faces.is_empty() => e.sketch_id,
+                    ModelingOperation::Sweep(s) if s.round.is_none() => s.profile_sketch,
+                    _ => continue,
+                };
+                // A missing sketch cannot establish a safe upper bound.
+                sketches.insert(id, MAX_COPIES + 1);
             }
         }
         visited = end;
@@ -285,6 +288,9 @@ impl Budget {
                     profiles.get(&e.sketch_id).copied().unwrap_or(1)
                 }
                 ModelingOperation::Extrude(e) => e.faces.len() as u64,
+                ModelingOperation::Sweep(sweep) if sweep.round.is_none() => {
+                    profiles.get(&sweep.profile_sketch).copied().unwrap_or(1)
+                }
                 _ => 1,
             };
             if ready {
@@ -362,37 +368,7 @@ fn check_prefixes(
     Err(Error::Invalid)
 }
 
-/// Check the active, resolved pattern counts and extents before rebuilding a changed Part.
-/// An unrelated edit may leave an existing large desktop pattern in place.
-///
-/// # Errors
-/// Rejects ambiguous steps, unsafe copy counts, extents and topology growth,
-/// or an incomplete source when a pattern grows.
-pub fn check_budget(before: &PersistentData, after: &PersistentData) -> Result<(), Error> {
-    check_budget_with_host(before, after, &[])
-}
-
-/// Like [`check_budget`], resolving an inline Part's expressions in its host's scope.
-///
-/// # Errors
-/// Rejects unsafe copy counts, extents and topology growth, or an incomplete source.
-pub fn check_budget_with_host(
-    before: &PersistentData,
-    after: &PersistentData,
-    host: &[Parameter],
-) -> Result<(), Error> {
-    check(before, after, host, None)
-}
-
-pub(super) fn check_model_budget(
-    before: &PersistentData,
-    after: &PersistentData,
-    model: &BuiltModel,
-) -> Result<(), Error> {
-    check(before, after, &[], Some(model))
-}
-
-fn check(
+pub(super) fn check_budget(
     before: &PersistentData,
     after: &PersistentData,
     host: &[Parameter],

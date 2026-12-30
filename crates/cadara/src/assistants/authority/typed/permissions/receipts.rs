@@ -1,12 +1,14 @@
-//! A numeric pattern edit and a single parameter override both replace
-//! larger objects in the log. Check each replacement against its immediate
-//! predecessor, including earlier transactions in the same batch.
-use super::{explosions, Assembly as A, AssemblyModule, Change, ModelingModule, Part, ProjectView};
+//! Numeric pattern and sweep edits and a single parameter override can replace
+//! larger objects. Check each against its immediate predecessor, including
+//! earlier transactions in the same batch.
+use super::{
+    explosions, profiles, Assembly as A, AssemblyModule, Change, ModelingModule, Part, ProjectView,
+};
 use assembly_module::assembly::{Assembly, Instance, InstanceChange};
 use modeling_module::{
-    expression::ParameterOverrides,
+    expression::{Expression, ParameterOverrides, Units},
     number::{Input, Number},
-    operation::{pattern::PatternChange, ModelingChange, ModelingOperation},
+    operation::{sweep::SweepChange, ModelingChange, ModelingOperation, Operation},
     persistent_data::{PersistentData, Step},
 };
 use module::DataSection;
@@ -14,11 +16,11 @@ use project::{BranchId, DataId, LogEntry, Project};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-const fn pattern_edit(tx: &Part) -> Option<(Uuid, &PatternChange)> {
+const fn numeric_edit(tx: &Part) -> Option<(Uuid, &ModelingChange)> {
     match tx {
         Part::Edit {
             step_id,
-            change: ModelingChange::Pattern(change),
+            change: change @ (ModelingChange::Pattern(_) | ModelingChange::Sweep(_)),
         } => Some((*step_id, change)),
         _ => None,
     }
@@ -34,22 +36,39 @@ const fn override_edit(tx: &A) -> Option<(Uuid, &ParameterOverrides)> {
     }
 }
 
-const fn pattern_expression(tx: &Part) -> Option<(Uuid, Number)> {
+const fn number_expression(tx: &Part) -> Option<(Uuid, Number)> {
     match tx {
         Part::SetExpression {
             step_id,
-            input:
-                Input::Number(
-                    field @ (Number::Count
-                    | Number::Spacing
-                    | Number::SecondCount
-                    | Number::SecondSpacing
-                    | Number::Angle),
-                ),
+            input: Input::Number(field),
             ..
         } => Some((*step_id, *field)),
         _ => None,
     }
+}
+
+fn checked_expression(part: &PersistentData, id: Uuid, field: Number) -> bool {
+    // Counts and spacings are exclusive to patterns. A missing target is
+    // invalid too. Other fields, e.g. Diameter, occur on several features.
+    matches!(
+        field,
+        Number::Count | Number::Spacing | Number::SecondCount | Number::SecondSpacing
+    ) || part.steps().iter().any(|s| {
+        s.id == id
+            && matches!(
+                s.operation,
+                ModelingOperation::Pattern(_) | ModelingOperation::Sweep(_)
+            )
+    })
+}
+
+pub(super) fn valid_formula(formula: &Expression) -> bool {
+    let text = &formula.text;
+    formula.units == Units::default()
+        && text.len() <= desktop_mcp::policy::sketch_edit::MAX_TEXT_BYTES
+        && !text.trim().is_empty()
+        && !text.chars().any(char::is_control)
+        && desktop_mcp::policy::text(text) == *text
 }
 
 // The numeric planner writes the evaluated fallback first, omitting that
@@ -67,12 +86,10 @@ fn apply_expression(part: &mut PersistentData, id: Uuid, field: Number, tx: &Par
     let (Some(step), None) = (matching.next(), matching.next()) else {
         return None;
     };
-    if id.is_nil()
-        || step.suppressed
-        || expression
-            .as_ref()
-            .is_some_and(|e| e.units != modeling_module::expression::Units::default())
-    {
+    if id.is_nil() || step.suppressed || expression.as_ref().is_some_and(|e| !valid_formula(e)) {
+        return None;
+    }
+    if !Number::of(&step.operation).contains(&field) {
         return None;
     }
     let value = field.get(&step.operation)?;
@@ -87,15 +104,28 @@ fn apply_expression(part: &mut PersistentData, id: Uuid, field: Number, tx: &Par
     .then_some(())
 }
 
-fn one_number(step: &Step, PatternChange::Set(pattern): &PatternChange) -> Option<Number> {
+fn one_number(step: &Step, edit: &ModelingChange) -> Option<Number> {
     if step.id.is_nil()
         || step.suppressed
-        || !matches!(step.operation, ModelingOperation::Pattern(_))
+        || !matches!(
+            (&step.operation, edit),
+            (ModelingOperation::Pattern(_), ModelingChange::Pattern(_))
+                | (
+                    ModelingOperation::Sweep(_),
+                    ModelingChange::Sweep(
+                        SweepChange::SetTaper(_)
+                            | SweepChange::SetTwist(_)
+                            | SweepChange::SetPart(Some(_))
+                            | SweepChange::SetRound(Some(_))
+                    )
+                )
+        )
     {
         return None;
     }
     let mut previous = step.operation.clone();
-    let mut proposed = ModelingOperation::Pattern(pattern.clone());
+    let mut proposed = previous.clone();
+    proposed.apply_change(edit.clone());
     let field = Number::of(&previous).into_iter().find(|field| {
         field.get(&previous).map(f64::to_bits) != field.get(&proposed).map(f64::to_bits)
     })?;
@@ -113,11 +143,11 @@ fn one_number(step: &Step, PatternChange::Set(pattern): &PatternChange) -> Optio
     (previous == proposed).then_some(field)
 }
 
-fn pattern_update(
+fn numeric_update(
     part: &PersistentData,
     tx: &Part,
     id: Uuid,
-    edit: &PatternChange,
+    edit: &ModelingChange,
     following: Option<&Part>,
 ) -> Option<(PersistentData, bool)> {
     let mut matching = part.steps().iter().filter(|s| s.id == id);
@@ -128,7 +158,7 @@ fn pattern_update(
     let target = Input::Number(field);
     // Replacing a formula writes the numeric fallback first and the new
     // expression (or its explicit removal) immediately after it.
-    let suffix = following.filter(|tx| pattern_expression(tx) == Some((id, field)));
+    let suffix = following.filter(|tx| number_expression(tx) == Some((id, field)));
     if step.formula(&target).is_some() && suffix.is_none() {
         return None;
     }
@@ -143,13 +173,16 @@ fn pattern_update(
 // A formula can agree with the source fallback and still grow a placed
 // pattern. Check the tables as they stood here, including resets earlier
 // in this batch. Part edits only address primary data, never an inline Part.
-fn pattern_budget(
+fn placed_budget(
     view: &ProjectView,
     assemblies: &BTreeMap<DataId, Assembly>,
     source: DataId,
     before: &PersistentData,
     after: &PersistentData,
 ) -> Option<()> {
+    if !super::needs_budget(after) {
+        return Some(());
+    }
     design_tools::part_edit::check_budget(before, after).ok()?;
     for data in view.open_data_by_type::<AssemblyModule>() {
         let current = assemblies.get(&data.id).unwrap_or(data.persistent);
@@ -198,53 +231,57 @@ fn replacements(view: &ProjectView, changes: &[Change]) -> Option<()> {
     let mut parts = BTreeMap::<DataId, PersistentData>::new();
     let mut assemblies = BTreeMap::<DataId, Assembly>::new();
     let mut remaining = desktop_mcp::policy::MAX_OPERATIONS;
-    let mut changes = changes.iter().peekable();
-    while let Some(change) = changes.next() {
+    let mut iter = changes.iter().enumerate().peekable();
+    while let Some((index, change)) = iter.next() {
+        if !matches!(change, Change::Transaction { id, .. } if primary(*id)) {
+            return None;
+        }
         if let Some((data, tx)) = change.transaction::<ModelingModule>() {
             let initial = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             let part = parts.entry(data).or_insert_with(|| initial.clone());
-            if let Some((step, edit)) = pattern_edit(tx) {
+            if let Some((step, edit)) = numeric_edit(tx) {
                 remaining = remaining.checked_sub(1)?;
-                if !primary(data) {
-                    return None;
-                }
-                let following = changes
+                let following = iter
                     .peek()
-                    .and_then(|c| c.transaction::<ModelingModule>())
+                    .and_then(|(_, c)| c.transaction::<ModelingModule>())
                     .and_then(|(target, tx)| (target == data).then_some(tx));
-                let (next, paired) = pattern_update(part, tx, step, edit, following)?;
+                let (next, paired) = numeric_update(part, tx, step, edit, following)?;
                 if paired {
-                    changes.next();
+                    iter.next();
                 }
-                pattern_budget(view, &assemblies, data, part, &next)?;
+                placed_budget(view, &assemblies, data, part, &next)?;
                 *part = next;
-            } else if let Some((id, field)) = pattern_expression(tx).filter(|(id, field)| {
-                // Only Angle is shared with other kinds of feature. A count
-                // or spacing on a missing or unrelated step must fail closed.
-                *field != Number::Angle
-                    || part.steps().iter().any(|step| {
-                        step.id == *id && matches!(step.operation, ModelingOperation::Pattern(_))
-                    })
-            }) {
+            } else if let Some((id, field)) =
+                number_expression(tx).filter(|&(id, field)| checked_expression(part, id, field))
+            {
                 remaining = remaining.checked_sub(1)?;
-                if !primary(data) {
-                    return None;
-                }
                 let mut next = part.clone();
                 apply_expression(&mut next, id, field, tx)?;
-                pattern_budget(view, &assemblies, data, part, &next)?;
+                placed_budget(view, &assemblies, data, part, &next)?;
+                *part = next;
+            } else if profiles::checks(tx, &changes[index..]) {
+                remaining = remaining.checked_sub(1)?;
+                let count = profiles::check(part, data, tx, &changes[index..])?;
+                let mut next = part.clone();
+                profiles::apply(&mut next, tx)?;
+                for _ in 1..count {
+                    let (_, change) = iter.next()?;
+                    let (target, write) = change.transaction::<ModelingModule>()?;
+                    if target != data {
+                        return None;
+                    }
+                    profiles::apply(&mut next, write)?;
+                }
+                placed_budget(view, &assemblies, data, part, &next)?;
                 *part = next;
             } else {
-                part.apply(tx.clone());
+                profiles::apply_single(part, tx)?;
             }
         } else if let Some((data, tx)) = change.transaction::<AssemblyModule>() {
             let initial = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
             let assembly = assemblies.entry(data).or_insert_with(|| initial.clone());
             if let Some((instance, next)) = override_edit(tx) {
                 remaining = remaining.checked_sub(1)?;
-                if !primary(data) {
-                    return None;
-                }
                 let item = assembly.instance(instance)?;
                 let original = view
                     .open_data_by_id::<ModelingModule>(item.source)?
@@ -260,6 +297,31 @@ fn replacements(view: &ProjectView, changes: &[Change]) -> Option<()> {
     Some(())
 }
 
+fn needs_replay(changes: &[Change]) -> bool {
+    changes.iter().enumerate().any(|(i, c)| {
+        c.transaction::<ModelingModule>().is_some_and(|(_, tx)| {
+            numeric_edit(tx).is_some()
+                || matches!(tx, Part::SetExpression { .. })
+                || profiles::correction(tx)
+                || profiles::checks(tx, &changes[i..])
+        }) || c
+            .transaction::<AssemblyModule>()
+            .is_some_and(|(_, tx)| override_edit(tx).is_some())
+    })
+}
+
+// Before committing, require the same proof History will use once the
+// request and its operation boundaries are gone.
+pub(in super::super) fn check_replacements(
+    view: &ProjectView,
+    changes: &[Change],
+) -> Result<(), super::Error> {
+    if needs_replay(changes) && replacements(view, changes).is_none() {
+        return Err(super::Error::Denied);
+    }
+    Ok(())
+}
+
 pub(in super::super::super) fn allowed_steps(
     project: &Project,
     branch: BranchId,
@@ -269,12 +331,7 @@ pub(in super::super::super) fn allowed_steps(
     if !explosions::allowed_steps(project, branch, entry, changes) {
         return false;
     }
-    if !changes.iter().any(|c| {
-        c.transaction::<ModelingModule>()
-            .is_some_and(|(_, tx)| pattern_edit(tx).is_some() || pattern_expression(tx).is_some())
-            || c.transaction::<AssemblyModule>()
-                .is_some_and(|(_, tx)| override_edit(tx).is_some())
-    }) {
+    if !needs_replay(changes) {
         return true;
     }
     let Some(heads) = entry.seen() else {

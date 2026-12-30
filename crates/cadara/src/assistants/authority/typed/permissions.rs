@@ -10,10 +10,13 @@ mod explosions;
 pub(super) use explosions::check_final;
 #[path = "modeling.rs"]
 mod modeling;
-pub(super) use modeling::check_restored_budget;
+pub(super) use modeling::{check_restored_budget, needs_budget};
+#[path = "permissions/profiles.rs"]
+mod profiles;
 #[path = "permissions/receipts.rs"]
 mod receipts;
 pub(in super::super) use receipts::allowed_steps;
+pub(super) use receipts::check_replacements;
 #[path = "views.rs"]
 mod views;
 use desktop_mcp::policy::{
@@ -27,27 +30,49 @@ fn permitted(change: &Change) -> bool {
         return false;
     }
     if let Some((_, tx)) = change.transaction::<ModelingModule>() {
-        use modeling_module::operation::{ModelingChange, ModelingOperation};
+        use modeling_module::{
+            number::Input,
+            operation::{
+                sketch::{Sketch, SketchChange as S, SketchPlane},
+                ModelingChange, ModelingOperation,
+            },
+        };
         return match tx {
-            Part::Create(c) => {
-                modeling::solid(c)
-                    || matches!(
-                        c.operation,
-                        ModelingOperation::Sketch(_)
-                            | ModelingOperation::Extrude(_)
-                            | ModelingOperation::Revolve(_)
-                            | ModelingOperation::Hole(_)
-                            | ModelingOperation::Fillet(_)
-                            | ModelingOperation::Chamfer(_)
-                            | ModelingOperation::Shell(_)
+            Part::Create(c) => match &c.operation {
+                ModelingOperation::Sketch(s) => {
+                    matches!(s.plane.base(), SketchPlane::World(_))
+                        && desktop_mcp::policy::sketch_edit::coordinate(s.plane.offset())
+                        && *s
+                            == Sketch {
+                                plane: s.plane.clone(),
+                                ..Sketch::default()
+                            }
+                }
+                ModelingOperation::Extrude(_)
+                | ModelingOperation::Revolve(_)
+                | ModelingOperation::Hole(_)
+                | ModelingOperation::Fillet(_)
+                | ModelingOperation::Chamfer(_)
+                | ModelingOperation::Shell(_) => true,
+                _ => modeling::solid(c),
+            },
+            Part::Edit { change, .. } => !matches!(
+                change,
+                ModelingChange::ReferenceImage(_)
+                    | ModelingChange::Sketch(
+                        S::SetSplineClosed { .. }
+                            | S::RemoveSplinePoint { .. }
+                            | S::BreakPolygon { .. }
                     )
-            }
-            Part::Edit { change, .. } => !matches!(change, ModelingChange::ReferenceImage(_)),
+            ),
             Part::Delete(_)
             | Part::Rename(_)
             | Part::Reorder(_)
             | Part::Suppress { .. }
-            | Part::SetExpression { .. }
+            | Part::SetExpression {
+                input: Input::Dimension(_) | Input::Number(_),
+                ..
+            }
             | Part::SetParameter(_)
             | Part::RenameParameter { .. }
             | Part::DeleteParameter { .. }
@@ -383,6 +408,7 @@ pub(super) fn check_group(
             Operation::PartEdit {
                 edit:
                     PartEdit::Loft { .. }
+                    | PartEdit::Sweep { .. }
                     | PartEdit::Number { .. }
                     | PartEdit::Expression { .. }
                     | PartEdit::LinearPattern { .. }
@@ -393,14 +419,9 @@ pub(super) fn check_group(
                     | PartEdit::Scale { .. },
                 ..
             }
-            | Operation::SketchEdit {
-                edit:
-                    SketchEdit::RoundProfile { .. }
-                    | SketchEdit::SetCoordinate { .. }
-                    | SketchEdit::MovePoint { .. }
-                    | SketchEdit::ReleaseFix { .. },
-                ..
-            } => modeling::matches(view, cache, primary, op, seed, group),
+            // A slot uses ordinary point, curve and relation writes. A
+            // different sketch command cannot authorize those as a group.
+            | Operation::SketchEdit { .. } => modeling::matches(view, cache, primary, op, seed, group),
             Operation::DrawingEdit {
                 edit:
                     edit @ (DrawingEdit::StartSheet { .. }

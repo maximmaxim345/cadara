@@ -1,14 +1,62 @@
-//! A formula evaluated for a placement can demand more pattern copies than
-//! the same formula evaluated for the source Part.
-use super::{check_budget_with_host, Error, ModelingOperation, PersistentData};
+//! A placement can need more pattern copies or Sweep regions than its source Part.
+use super::{patterns, sweep, BuiltModel, Error, ModelingOperation, PersistentData};
+use crate::inspection::build;
 use assembly_module::AssemblyModule;
+use model_cache::ModelCache;
+use modeling_module::expression::Parameter;
+use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// Check resolved pattern counts, extents and Sweep inputs before rebuilding a changed Part.
+/// An unrelated edit may leave an existing large desktop pattern in place.
+///
+/// # Errors
+/// Rejects ambiguous steps, unsafe copy counts, extents and topology growth,
+/// or an incomplete source when a pattern grows.
+pub fn check_budget(before: &PersistentData, after: &PersistentData) -> Result<(), Error> {
+    check_budget_with_host(before, after, &[])
+}
+
+/// Like [`check_budget`], resolving an inline Part's expressions in its host's scope.
+///
+/// # Errors
+/// Rejects unsafe copy counts, extents and topology growth, or an incomplete source.
+pub fn check_budget_with_host(
+    before: &PersistentData,
+    after: &PersistentData,
+    host: &[Parameter],
+) -> Result<(), Error> {
+    check(before, after, host, None)
+}
+
+pub(super) fn check(
+    before: &PersistentData,
+    after: &PersistentData,
+    host: &[Parameter],
+    model: Option<&BuiltModel>,
+) -> Result<(), Error> {
+    crate::sketch_edit::image::check_spline_parameters(before, after, host, model)?;
+    sweep::check_budget(before, after, host, model)?;
+    patterns::check_budget(before, after, host, model)
+}
+
+/// Whether an edit to this Part can affect a placement's geometry checks.
+#[must_use]
+pub fn needs_placement_check(operation: &ModelingOperation) -> bool {
+    match operation {
+        ModelingOperation::Pattern(_) | ModelingOperation::Sweep(_) => true,
+        ModelingOperation::Sketch(sketch) => crate::sketch_edit::has_spline(sketch),
+        _ => false,
+    }
+}
 
 /// Check the changed Part and the effective parameters of each placement
 /// before rebuilding any of its users. Use the view just before the edit.
 ///
 /// # Errors
-/// Returns the first pattern budget failure in the source or a placed copy.
+/// Returns the first pattern or Sweep budget failure in the source or a placed copy.
 pub fn check_placed_budget(
     view: &ProjectView,
     source: DataId,
@@ -18,7 +66,7 @@ pub fn check_placed_budget(
     if !after
         .steps()
         .iter()
-        .any(|s| !s.suppressed && matches!(s.operation, ModelingOperation::Pattern(_)))
+        .any(|s| !s.suppressed && needs_placement_check(&s.operation))
     {
         return Ok(());
     }
@@ -37,6 +85,99 @@ pub fn check_placed_budget(
                 )?;
             }
         }
+    }
+    Ok(())
+}
+
+fn with_sections(view: &ProjectView, source: DataId) -> Option<&PersistentData> {
+    let part = view.open_data_by_id::<ModelingModule>(source)?.persistent;
+    part.steps()
+        .iter()
+        .any(|s| {
+            !s.suppressed
+                && matches!(&s.operation, ModelingOperation::Sweep(x) if x.round.is_none())
+        })
+        .then_some(part)
+}
+
+/// Check the final Sweep sections of an affected Part or Assembly. Inspect
+/// the walked sketches so projections and placement overrides participate.
+///
+/// # Errors
+/// Rejects newly open profiles, excessive growth and missing source models.
+pub fn check_sweep_profiles_for(
+    cache: &ModelCache,
+    before: &Arc<ProjectView>,
+    after: &Arc<ProjectView>,
+    data: DataId,
+) -> Result<(), Error> {
+    let prior = |source| {
+        before
+            .open_data_by_id::<ModelingModule>(source)
+            .map(|part| part.persistent)
+            .ok_or(Error::Stale)
+    };
+    let Some(assembly) = after.open_data_by_id::<AssemblyModule>(data) else {
+        let Some(next) = with_sections(after, data) else {
+            return Ok(());
+        };
+        let original = build(cache, before, data)?;
+        let model = build(cache, after, data)?;
+        return sweep::check_profiles(prior(data)?, next, &original, &model);
+    };
+    if !assembly
+        .persistent
+        .instances()
+        .iter()
+        .any(|i| with_sections(after, i.source).is_some())
+    {
+        return Ok(());
+    }
+    let previous = before.open_data_by_id::<AssemblyModule>(data);
+    let original = build(cache, before, data)?;
+    let old_sources: BTreeMap<_, _> = original
+        .occurrences
+        .iter()
+        .filter(|o| o.copy.is_none())
+        .map(|o| ((o.id, o.data), &o.source))
+        .collect();
+    let model = build(cache, after, data)?;
+    let mut checked = BTreeSet::new();
+    for placed in model.occurrences.iter().filter(|o| o.copy.is_none()) {
+        let Some(item) = assembly.persistent.instance(placed.id) else {
+            continue;
+        };
+        let source = item.source;
+        let Some(next) = with_sections(after, source) else {
+            continue;
+        };
+        let old = previous
+            .as_ref()
+            .and_then(|a| a.persistent.instance(item.id))
+            .filter(|i| i.source == source);
+        // A plain instance uses the source's check. Include both sides of
+        // an override reset, even when the new value is the default.
+        if item.overrides.is_empty()
+            && old.is_none_or(|i| i.overrides.is_empty())
+            && assembly_module::host_of(after, source).is_none()
+        {
+            continue;
+        }
+        let key = (
+            source,
+            old.and_then(|i| model_cache::override_id(before, source, &i.overrides)),
+            model_cache::override_id(after, source, &item.overrides),
+        );
+        if !checked.insert(key) {
+            continue;
+        }
+        // For a new placement, compare the override with its unplaced Part.
+        let baseline = if let Some(model) = old_sources.get(&(item.id, source)) {
+            Arc::clone(model)
+        } else {
+            build(cache, before, source)?
+        };
+        sweep::check_profiles(prior(source)?, next, &baseline, &placed.source)?;
     }
     Ok(())
 }

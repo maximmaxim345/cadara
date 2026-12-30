@@ -30,9 +30,14 @@ use uuid::Uuid;
 mod constrain;
 pub mod image;
 mod point;
+mod polygon;
 mod profile;
 mod read;
+mod slot;
+mod spline;
+pub use profile::profile_changes;
 pub use read::inspect;
+pub(crate) use spline::has_spline;
 
 fn problem(message: &'static str) -> Error {
     Error::Design(message.into())
@@ -221,6 +226,9 @@ impl Editor<'_> {
                 major: self.point(major)?,
                 minor: *minor_mm,
             }),
+            Edit::Spline {
+                through, closed, ..
+            } => added(self.spline(through, *closed)?),
             Edit::Construction {
                 entity,
                 construction,
@@ -372,22 +380,22 @@ impl Editor<'_> {
     }
 
     fn check_profile(&self, changes: &[Change]) -> Result<(), Error> {
-        for change in changes {
-            let id = match change {
-                Change::AddPoint { id, point } => {
-                    if !wire::coordinate(point.pos.x) || !wire::coordinate(point.pos.y) {
-                        return Err(Error::Invalid);
-                    }
-                    *id
-                }
-                Change::AddEntity { id, .. } | Change::AddConstraint { id, .. } => *id,
-                _ => continue,
-            };
-            if reserved(id)
+        use modeling_module::operation::sketch_polygon::PolygonPart;
+        let mut added = std::collections::BTreeSet::new();
+        let mut fresh = |id| {
+            if id == Uuid::nil()
+                || reserved(id)
+                || !added.insert(id)
                 || [self.stored, self.shown].iter().any(|sketch| {
                     sketch.point_position(id).is_some()
                         || sketch.entity(id).is_some()
                         || sketch.constraints.iter().any(|(i, _)| *i == id)
+                        || sketch.polygon(id).is_some()
+                        || sketch
+                            .patterns
+                            .iter()
+                            .any(|(i, p)| *i == id || p.sources.contains(&id))
+                        || sketch.fillets.iter().any(|(i, _)| *i == id)
                 })
                 || self
                     .step
@@ -396,6 +404,29 @@ impl Editor<'_> {
                     .any(|(input, _)| *input == Input::Dimension(id))
             {
                 return Err(Error::Invalid);
+            }
+            Ok(())
+        };
+        for change in changes {
+            match change {
+                Change::AddPoint { id, point } => {
+                    if !wire::coordinate(point.pos.x) || !wire::coordinate(point.pos.y) {
+                        return Err(Error::Invalid);
+                    }
+                    fresh(*id)?;
+                }
+                Change::AddEntity { id, .. } | Change::AddConstraint { id, .. } => fresh(*id)?,
+                Change::SetPolygon { id, polygon } => {
+                    fresh(*id)?;
+                    // The center and first corner have explicit AddPoint writes.
+                    // The polygon creates all its other IDs implicitly.
+                    for (piece, kind) in polygon.parts(*id) {
+                        if !matches!(kind, PolygonPart::Center | PolygonPart::Corner(0)) {
+                            fresh(piece)?;
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         Ok(())
@@ -434,6 +465,19 @@ impl Editor<'_> {
                 let (changes, profile) =
                     self.round_profile(part, [x_mm, y_mm], radius_mm, &mut expressions)?;
                 result = profile;
+                (self.seed, changes)
+            }
+            Edit::RegularPolygon { .. } => {
+                let (changes, polygon) =
+                    self.profile()
+                        .regular_polygon(part, edit, &mut expressions)?;
+                result = polygon;
+                (self.seed, changes)
+            }
+            Edit::Slot { .. } => {
+                let (changes, slot) = self.profile().slot(part, edit, &mut expressions)?;
+                slot::check_slot(&changes)?;
+                result = slot;
                 (self.seed, changes)
             }
             Edit::SetCoordinate {
@@ -477,7 +521,14 @@ impl Editor<'_> {
             }
             _ => self.change(edit)?,
         };
-        if matches!(edit, Edit::Rectangle { .. } | Edit::RoundProfile { .. }) {
+        if matches!(
+            edit,
+            Edit::Rectangle { .. }
+                | Edit::RoundProfile { .. }
+                | Edit::RegularPolygon { .. }
+                | Edit::Slot { .. }
+                | Edit::Spline { .. }
+        ) {
             self.check_profile(&changes)?;
         }
         let writes = self.transactions(part, changes, expressions)?;
@@ -528,6 +579,39 @@ impl Editor<'_> {
     }
 }
 
+fn editor<'a>(
+    part: &'a PersistentData,
+    model: &'a BuiltModel,
+    target: Uuid,
+    seed: Uuid,
+    new_profile: bool,
+) -> Result<Editor<'a>, Error> {
+    let step = super::part_edit::step(part, target)?;
+    if step.suppressed {
+        return Err(Error::Invalid);
+    }
+    let stored = sketch(step)?;
+    let shown = unique(&model.sketches, target)?;
+    if shown.points.iter().any(|(i, _)| *i == seed)
+        || shown.entities.iter().any(|(i, _)| *i == seed)
+        || shown.constraints.iter().any(|(i, _)| *i == seed)
+    {
+        return Err(Error::Invalid);
+    }
+    if new_profile {
+        // Bound existing patterns and check their references before solve_edit
+        // regenerates copies or follows projected geometry.
+        image::check_edit_input(part, step, stored)?;
+        image::check_solver_input(shown)?;
+    }
+    Ok(Editor {
+        step,
+        stored,
+        shown,
+        seed,
+    })
+}
+
 /// Derive the writes again on the host from the same committed build and operation seed.
 ///
 /// Constraints may reference the origin and axes returned by [`inspect`].
@@ -563,6 +647,9 @@ pub fn plan(
         | Edit::ReleaseFix { sketch, .. }
         | Edit::Rectangle { sketch, .. }
         | Edit::RoundProfile { sketch, .. }
+        | Edit::RegularPolygon { sketch, .. }
+        | Edit::Slot { sketch, .. }
+        | Edit::Spline { sketch, .. }
         | Edit::SetCoordinate { sketch, .. }
         | Edit::Line { sketch, .. }
         | Edit::Circle { sketch, .. }
@@ -580,31 +667,18 @@ pub fn plan(
         | Edit::Trim { sketch, .. }
         | Edit::Extend { sketch, .. } => id(sketch)?,
     };
-    let step = super::part_edit::step(part, target)?;
-    if step.suppressed {
-        return Err(Error::Invalid);
-    }
-    let stored = sketch(step)?;
-    let shown = unique(&model.sketches, target)?;
-    if shown.points.iter().any(|(i, _)| *i == seed)
-        || shown.entities.iter().any(|(i, _)| *i == seed)
-        || shown.constraints.iter().any(|(i, _)| *i == seed)
-    {
-        return Err(Error::Invalid);
-    }
-    let editor = Editor {
-        step,
-        stored,
-        shown,
-        seed,
-    };
+    let new_profile = matches!(
+        edit,
+        Edit::RegularPolygon { .. } | Edit::Slot { .. } | Edit::Spline { .. }
+    );
+    let editor = editor(part, model, target, seed, new_profile)?;
     let (object, writes, mut result) = editor.writes(part, edit)?;
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
     }
     let updated = super::part_edit::step(&next, target)?;
-    if updated == step {
+    if updated == editor.step {
         return Err(Error::Invalid);
     }
     let resolved = next.resolve(updated, &[]).map_err(|_| {
@@ -612,12 +686,16 @@ pub fn plan(
             "The new sketch inputs could not be evaluated.",
         ))
     })?;
-    let solved = sketch(&resolved)?.with_projections(shown);
+    let solved = sketch(&resolved)?.with_projections(editor.shown);
     if matches!(edit, Edit::Constrain { .. }) {
         unique(&solved.constraints, seed)?;
     }
     // Validate the result so removing a broken relation can repair a sketch.
-    image::check_semantics(&solved)?;
+    if new_profile {
+        image::check_solver_input(&solved)?;
+    } else {
+        image::check_semantics(&solved)?;
+    }
     let solution = solve_sketch(&solved, None);
     let (status, report) = solver_report(&solution);
     match status {
@@ -629,9 +707,12 @@ pub fn plan(
         }
         SolveStatus::Converged => {}
     }
+    spline::check_edit(editor.shown, &solved, &solution)?;
     if let Edit::MovePoint { xy_mm: [x, y], .. } = edit {
         point::check_target(*unique(&solution.positions, object)?, Point2D::new(*x, *y))?;
     }
+    // A changed contour can also multiply the work of a later pattern or sweep.
+    super::part_edit::check_budget(part, &next)?;
     result["sketch"] = json!(target);
     result["object"] = json!(object);
     result["solver"] = report;

@@ -1,11 +1,12 @@
 //! A committed sketch for a front end that draws in its local plane.
 use super::{
-    axis_ends, constraint_value, problem, reserved, sketch, unique, wire, Constraint, Entity,
-    Error, PersistentData, Point2D, Sketch, SketchPlane, Step, ORIGIN,
+    axis_ends, constraint_value, problem, reserved, sketch, spline, unique, wire, BuiltModel,
+    Constraint, Entity, Error, Input, ModelingOperation, PersistentData, Point2D, Sketch,
+    SketchPlane, Step, ORIGIN,
 };
 use model_cache::ModelCache;
 use modeling_module::{
-    expression::MAX_REPLACED_TEXT,
+    expression::{Parameter, Values, MAX_REPLACED_TEXT},
     free_curve::Chain,
     operation::{
         sketch::{projection_points, ComputeRegionsError},
@@ -21,7 +22,7 @@ use modeling_module::{
 };
 use project::{DocumentId, ProjectView};
 use sketch_solver::{ConstraintState, SolveStatus};
-use std::{collections::HashSet, sync::Arc};
+use std::{borrow::Cow, collections::HashSet, sync::Arc};
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -62,7 +63,16 @@ pub fn prepare(
     if step.suppressed {
         return Err(problem(untranslated("The sketch is suppressed.")));
     }
-    check_input(part.persistent, step, stored)?;
+    check_edit_input(part.persistent, step, stored)?;
+    if stored
+        .entities
+        .iter()
+        .any(|(_, e)| matches!(e, Entity::Text(_)))
+    {
+        return Err(problem(untranslated(
+            "Sketch images do not support text outlines.",
+        )));
+    }
     let model = crate::inspection::build(cache, view, data)?;
     if let Some(error) = model.errors.iter().find(|e| e.step == id) {
         if matches!(
@@ -116,17 +126,12 @@ pub fn prepare(
 
 // Bound the saved step before cloning it or running a build. A small input
 // can still evaluate to an oversized dimension or pattern.
-fn check_input(part: &PersistentData, step: &Step, stored: &Sketch) -> Result<(), Error> {
+pub(super) fn check_edit_input(
+    part: &PersistentData,
+    step: &Step,
+    stored: &Sketch,
+) -> Result<(), Error> {
     check(stored)?;
-    if stored
-        .entities
-        .iter()
-        .any(|(_, e)| matches!(e, Entity::Text(_)))
-    {
-        return Err(problem(untranslated(
-            "Sketch images do not support text outlines.",
-        )));
-    }
     if !stored.missing_a_point().is_empty() {
         return Err(problem(untranslated("A sketch curve is missing a point.")));
     }
@@ -167,6 +172,80 @@ fn check_input(part: &PersistentData, step: &Step, stored: &Sketch) -> Result<()
             .resolve(step, &[])
             .map_err(|_| problem(untranslated("A sketch expression could not be evaluated.")))?;
         check(sketch(&resolved)?)?;
+    }
+    Ok(())
+}
+
+/// Spans whose fit points coincide, including the seam of a closed spline.
+///
+/// The sketch step, curve and point pair identify each contact so a repair
+/// does not mask a different collapse on the same curve.
+pub fn collapsed_splines(model: &BuiltModel) -> impl Iterator<Item = (Uuid, Uuid, [Uuid; 2])> + '_ {
+    model.sketches.iter().flat_map(|(step, sketch)| {
+        spline::collapsed(sketch).map(move |(curve, points)| (*step, curve, points))
+    })
+}
+
+// Only a changed driving input needs a new solve. Compare evaluated values to
+// include indirect parameter references and avoid rechecking unrelated sketches.
+pub(crate) fn check_spline_parameters(
+    before: &PersistentData,
+    after: &PersistentData,
+    host: &[Parameter],
+    model: Option<&BuiltModel>,
+) -> Result<(), Error> {
+    use crate::part_edit::profiles::{resolved, MAX_PROFILE_WORK};
+
+    if before.parameters() == after.parameters() {
+        return Ok(());
+    }
+    let old_scope = before.parameters().scoped(host);
+    let new_scope = after.parameters().scoped(host);
+    let old_values = Values::new(&old_scope);
+    let new_values = Values::new(&new_scope);
+    let mut remaining = MAX_PROFILE_WORK;
+    for (prior, step) in before.steps().iter().zip(after.steps()) {
+        if remaining == 0 {
+            break;
+        }
+        let ModelingOperation::Sketch(stored) = &step.operation else {
+            continue;
+        };
+        // Parameters and overrides preserve step order. A structural change
+        // or a sketch needing project inputs is checked on the actual builds.
+        if step.id != prior.id
+            || step.suppressed
+            || prior.suppressed
+            || step.expressions.is_empty()
+            || !spline::has_spline(stored)
+            || crate::health::sketch_cost(step, stored, None).is_none()
+        {
+            continue;
+        }
+        let changed = step.live_expressions().any(|(input, expression)| {
+            if !matches!(input, Input::Dimension(_)) {
+                return false;
+            }
+            let unit = input.unit(&step.operation);
+            expression.evaluate_with(unit, &old_values)
+                != expression.evaluate_with(unit, &new_values)
+        });
+        if !changed {
+            continue;
+        }
+        // Only use the bounded solve when it can reproduce the walk. A
+        // projection, text, formula-driven pattern or larger desktop sketch
+        // still has its spans compared in collapsed_splines after rebuilding.
+        let Ok(placed) = resolved(after, step, host, &mut remaining) else {
+            continue;
+        };
+        let shown = model.map_or_else(
+            || resolved(before, prior, host, &mut remaining).map(Cow::Owned),
+            |model| unique(&model.sketches, step.id).map(Cow::Borrowed),
+        );
+        if let Ok(shown) = shown {
+            spline::check_positions(&shown, &placed, &[])?;
+        }
     }
     Ok(())
 }

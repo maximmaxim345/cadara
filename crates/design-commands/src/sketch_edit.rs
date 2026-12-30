@@ -74,6 +74,15 @@ pub enum Plane {
     Yz,
 }
 
+/// The defining circle passes through the corners or touches each edge.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PolygonFit {
+    Inscribed,
+    Circumscribed,
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -194,6 +203,33 @@ pub enum Edit {
         y_mm: Coordinate,
         #[cfg_attr(feature = "schema", schemars(extend("maximum" = 500_000)))]
         radius_mm: Length,
+    },
+    RegularPolygon {
+        sketch: Target,
+        x_mm: Coordinate,
+        y_mm: Coordinate,
+        #[cfg_attr(feature = "schema", schemars(extend("maximum" = 500_000)))]
+        radius_mm: Length,
+        #[cfg_attr(feature = "schema", schemars(range(min = 3, max = 32)))]
+        sides: u32,
+        #[serde(deserialize_with = "crate::string_enum")]
+        fit: PolygonFit,
+    },
+    Slot {
+        sketch: Target,
+        x_mm: Coordinate,
+        y_mm: Coordinate,
+        spacing_mm: Length,
+        width_mm: Length,
+        #[serde(default)]
+        vertical: bool,
+    },
+    Spline {
+        sketch: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 3, max = 16), transform = crate::schema::pair))]
+        through: Vec<Target>,
+        #[serde(default)]
+        closed: bool,
     },
     SetCoordinate {
         sketch: Target,
@@ -378,10 +414,10 @@ pub enum Relation {
 }
 
 impl Relation {
-    fn resolve(&mut self, resolve: &mut impl FnMut(&str) -> Option<Uuid>) -> bool {
+    fn check(&mut self, visit: &mut impl FnMut(&mut Target) -> bool) -> bool {
         match self {
             Self::Horizontal { line } | Self::Vertical { line } | Self::Fix { geometry: line } => {
-                line.resolve(resolve)
+                visit(line)
             }
             Self::Coincident { a, b }
             | Self::HorizontalPoints { a, b }
@@ -397,11 +433,11 @@ impl Relation {
             | Self::PointOnEntity {
                 point: a,
                 entity: b,
-            } => a.resolve(resolve) && b.resolve(resolve),
+            } => visit(a) && visit(b),
             Self::Symmetric { a, b, axis: c } | Self::MidpointBetween { a, b, point: c } => {
-                a.resolve(resolve) && b.resolve(resolve) && c.resolve(resolve)
+                visit(a) && visit(b) && visit(c)
             }
-            Self::EqualDistance { a, b } => a.iter_mut().chain(b).all(|t| t.resolve(resolve)),
+            Self::EqualDistance { a, b } => a.iter_mut().chain(b).all(visit),
             Self::Distance {
                 a, b, distance_mm, ..
             }
@@ -409,15 +445,11 @@ impl Relation {
                 point: a,
                 line: b,
                 distance_mm,
-            } => a.resolve(resolve) && b.resolve(resolve) && length(*distance_mm),
-            Self::Radius { entity, radius_mm } => entity.resolve(resolve) && length(*radius_mm),
+            } => visit(a) && visit(b) && length(*distance_mm),
+            Self::Radius { entity, radius_mm } => visit(entity) && length(*radius_mm),
             Self::Angle {
                 a, b, angle_deg, ..
-            } => {
-                a.resolve(resolve)
-                    && b.resolve(resolve)
-                    && (0.001..=180.).contains(&angle_deg.abs())
-            }
+            } => visit(a) && visit(b) && (0.001..=180.).contains(&angle_deg.abs()),
         }
     }
 }
@@ -425,22 +457,28 @@ impl Relation {
 impl Edit {
     #[must_use]
     pub fn valid(&self) -> bool {
-        self.clone().resolve(|_| Some(Uuid::max()))
+        self.clone().check(|target| target.valid())
     }
 
     /// The dispatcher only resolves earlier outputs in the same document.
     pub fn resolve(&mut self, mut resolve: impl FnMut(&str) -> Option<Uuid>) -> bool {
-        self.resolve_targets(&mut resolve) && self.valid_values()
+        self.check(|target| target.resolve(&mut resolve))
     }
 
-    fn resolve_targets(&mut self, resolve: &mut impl FnMut(&str) -> Option<Uuid>) -> bool {
+    fn check(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        self.visit_targets(&mut visit) && self.valid_values()
+    }
+
+    fn visit_targets(&mut self, visit: &mut impl FnMut(&mut Target) -> bool) -> bool {
         match self {
             Self::Create { .. } => true,
             Self::Point { sketch, .. }
             | Self::Rectangle { sketch, .. }
             | Self::RoundProfile { sketch, .. }
+            | Self::RegularPolygon { sketch, .. }
+            | Self::Slot { sketch, .. }
             | Self::Plane { sketch, .. }
-            | Self::Offset { sketch, .. } => sketch.resolve(resolve),
+            | Self::Offset { sketch, .. } => visit(sketch),
             Self::Dimension {
                 sketch, constraint, ..
             }
@@ -454,13 +492,13 @@ impl Edit {
             | Self::RemoveConstraint { sketch, constraint }
             | Self::PlaceDimension {
                 sketch, constraint, ..
-            } => sketch.resolve(resolve) && constraint.resolve(resolve),
+            } => visit(sketch) && visit(constraint),
             Self::MovePoint { sketch, point, .. }
             | Self::Circle {
                 sketch,
                 center: point,
                 ..
-            } => sketch.resolve(resolve) && point.resolve(resolve),
+            } => visit(sketch) && visit(point),
             Self::ReleaseFix { sketch, geometry }
             | Self::Construction {
                 sketch,
@@ -471,35 +509,31 @@ impl Edit {
                 sketch,
                 entity: geometry,
                 ..
-            } => sketch.resolve(resolve) && geometry.resolve(resolve),
-            Self::Line { sketch, start, end } => {
-                sketch.resolve(resolve) && start.resolve(resolve) && end.resolve(resolve)
+            } => visit(sketch) && visit(geometry),
+            Self::Spline {
+                sketch, through, ..
+            } => {
+                (3..=16).contains(&through.len()) && visit(sketch) && through.iter_mut().all(visit)
             }
+            Self::Line { sketch, start, end } => visit(sketch) && visit(start) && visit(end),
             Self::Arc {
                 sketch,
                 start,
                 end,
                 center,
-            } => {
-                sketch.resolve(resolve)
-                    && start.resolve(resolve)
-                    && end.resolve(resolve)
-                    && center.resolve(resolve)
-            }
+            } => visit(sketch) && visit(start) && visit(end) && visit(center),
             Self::Ellipse {
                 sketch,
                 center,
                 major,
                 ..
-            } => sketch.resolve(resolve) && center.resolve(resolve) && major.resolve(resolve),
-            Self::Constrain { sketch, relation } => {
-                sketch.resolve(resolve) && relation.resolve(resolve)
-            }
+            } => visit(sketch) && visit(center) && visit(major),
+            Self::Constrain { sketch, relation } => visit(sketch) && relation.check(visit),
             Self::Extend {
                 sketch,
                 entity,
                 endpoint,
-            } => sketch.resolve(resolve) && entity.resolve(resolve) && endpoint.resolve(resolve),
+            } => visit(sketch) && visit(entity) && visit(endpoint),
         }
     }
 
@@ -521,7 +555,14 @@ impl Edit {
                 height_mm,
                 ..
             } => xy(*xy_mm) && width_mm.valid() && height_mm.valid(),
-            Self::RoundProfile {
+            Self::RegularPolygon { sides, .. } if !(3..=32).contains(sides) => false,
+            Self::RegularPolygon {
+                x_mm,
+                y_mm,
+                radius_mm,
+                ..
+            }
+            | Self::RoundProfile {
                 x_mm,
                 y_mm,
                 radius_mm,
@@ -531,6 +572,18 @@ impl Edit {
                     // A circle's editable dimension is its diameter.
                     && !matches!(radius_mm, Length::Millimeters(r) if *r > 500_000.)
             }
+            Self::Slot {
+                x_mm,
+                y_mm,
+                spacing_mm,
+                width_mm,
+                ..
+            } => x_mm.valid() && y_mm.valid() && spacing_mm.valid() && width_mm.valid(),
+            // Distinct names can designate the same point after resolution.
+            Self::Spline { through, .. } => through
+                .iter()
+                .enumerate()
+                .all(|(i, point)| !through[..i].contains(point)),
             Self::SetCoordinate { offset_mm, .. } => offset_mm.valid(),
             Self::Circle { radius_mm, .. }
             | Self::Ellipse {

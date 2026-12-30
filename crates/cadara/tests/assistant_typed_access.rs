@@ -21,6 +21,8 @@ mod forged;
 mod geometry;
 #[path = "assistant_typed_access/patterns.rs"]
 mod patterns;
+#[path = "assistant_typed_access/profiles.rs"]
+mod profiles;
 
 // Deliberately corrupt a trusted plan after its domain checks. The production
 // authority must still enforce the requested document, module and group count.

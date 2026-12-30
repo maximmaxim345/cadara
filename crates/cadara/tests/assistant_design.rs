@@ -715,3 +715,112 @@ fn an_unused_length_is_reported_and_other_quantities_are_refused() {
     )
     .is_err());
 }
+
+fn two_swept_rods() -> (Project, Uuid, Uuid) {
+    use serde_json::json;
+    let mut project = Project::new();
+    let result = execute(
+        &mut project,
+        &Tool::CreateDocument {
+            name: "Rods".into(),
+            kind: desktop_mcp::policy::DocumentKind::Part,
+        },
+    )
+    .unwrap();
+    let document = id(&result["document"]);
+    let parameter = set_input(&mut project, document, "width", "10 mm");
+    let mut batch = |operations| {
+        let reg = modules::registry();
+        let ops: Vec<_> = serde_json::from_value(operations).unwrap();
+        let (result, groups) = design::batch::plan_checked(
+            &project.fork_replica(project::UserId::new()),
+            &reg,
+            &ModelCache::new(modules::kinds()),
+            &ops,
+            false,
+            &std::collections::BTreeMap::new(),
+            |_, _, _, _| Ok(()),
+        )
+        .unwrap();
+        let view = project.create_view(&reg).unwrap();
+        let mut changes = project::ChangeBuilder::from(&view);
+        for write in groups.into_iter().flatten() {
+            changes.push(write);
+        }
+        project.apply_changes(changes, &reg).unwrap();
+        result
+    };
+    // The construction circle locates one corner by a dimension. It meets
+    // the end of another side only at 10 mm. The independent circle keeps
+    // the Sweep buildable even if the rectangle stops making a solid.
+    let setup = batch(json!([
+        {"op":"sketch_edit","document":document,"as":"path","edit":{"action":"create","name":"Route","plane":"xy"}},
+        {"op":"sketch_edit","document":document,"as":"start","edit":{"action":"point","sketch":{"ref":"path"},"xy_mm":[0,0]}},
+        {"op":"sketch_edit","document":document,"as":"end","edit":{"action":"point","sketch":{"ref":"path"},"xy_mm":[30,0]}},
+        {"op":"sketch_edit","document":document,"as":"segment","edit":{"action":"line","sketch":{"ref":"path"},"start":{"ref":"start"},"end":{"ref":"end"}}},
+        {"op":"sketch_edit","document":document,"as":"section","edit":{"action":"create","name":"Section","plane":"yz"}},
+        {"op":"sketch_edit","document":document,"edit":{"action":"round_profile","sketch":{"ref":"section"},"x_mm":"width","y_mm":0,"radius_mm":1}}
+    ]));
+    let section = &setup["aliases"]["section"]["id"];
+    let guide = &setup["operations"][5];
+    let mut ops = vec![
+        json!({"op":"sketch_edit","document":document,"edit":{"action":"construction",
+        "sketch":section,"entity":guide["circle"],"construction":true}}),
+    ];
+    for (name, xy) in [("a", [0, 0]), ("b", [10, 0]), ("c", [10, 5]), ("d", [0, 5])] {
+        ops.push(json!({"op":"sketch_edit","document":document,"as":name,
+            "edit":{"action":"point","sketch":section,"xy_mm":xy}}));
+    }
+    for (start, end) in [
+        (json!({"ref":"a"}), "b"),
+        (guide["center"].clone(), "c"),
+        (json!({"ref":"c"}), "d"),
+        (json!({"ref":"d"}), "a"),
+    ] {
+        ops.push(
+            json!({"op":"sketch_edit","document":document,"edit":{"action":"line",
+            "sketch":section,"start":start,"end":{"ref":end}}}),
+        );
+    }
+    ops.push(
+        json!({"op":"sketch_edit","document":document,"edit":{"action":"round_profile",
+        "sketch":section,"x_mm":-5,"y_mm":0,"radius_mm":1}}),
+    );
+    ops.push(
+        json!({"op":"part_edit","document":document,"edit":{"action":"sweep",
+        "name":"Rods","mode":"new_body","path_sketch":setup["aliases"]["path"]["id"],
+        "path":[setup["aliases"]["segment"]["id"]],"profile":{"kind":"sketch","sketch":section}}}),
+    );
+    batch(Value::Array(ops));
+    (project, document, parameter)
+}
+
+#[test]
+fn resizing_a_parameter_must_keep_every_swept_outline_closed() {
+    let (mut project, document, parameter) = two_swept_rods();
+    let before = inspect(&mut project, document, Section::Geometry);
+    let history = project.log_len();
+    let trial = resize_check(&mut project, document, Some(parameter));
+    assert_eq!(trial["trials"][1]["status"], "dependency_failed", "{trial}");
+    assert_eq!(trial["trials"][1]["introduced"][0]["kind"], "sweep");
+    let preview = Tool::PreviewParameter {
+        document,
+        parameter,
+        value: 12.,
+        unit: "mm".into(),
+    };
+    let error = execute(&mut project, &preview).unwrap_err();
+    assert!(error.to_string().contains("closed curves"), "{error}");
+    assert_eq!(project.log_len(), history);
+    assert_eq!(inspect(&mut project, document, Section::Geometry), before);
+
+    // A write plans on the worker's disposable replica. The host can
+    // only apply a successful result.
+    let change = Tool::ChangeParameter {
+        document,
+        parameter,
+        value: 12.,
+        unit: "mm".into(),
+    };
+    assert_eq!(execute(&mut project, &change).unwrap_err(), error);
+}

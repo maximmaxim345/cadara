@@ -329,12 +329,59 @@ fn feature(part: &PersistentData, step: &Step) -> Value {
         })
         .collect::<Vec<_>>();
     let count = fields.len() + inputs.count();
-    json!({
+    let mut row = json!({
         "step": step.id, "name": text(&step.name), "kind": operation_name(op),
         "folder": part.folder_of(step.id).map(|f| json!({"id":f.id,"name":text(&f.name)})),
         "suppressed": step.suppressed, "input_error": error.is_some(),
         "dimensions": fields, "dimension_count": count, "editable_distance_mm": editable_distance_mm
-    })
+    });
+    if let ModelingOperation::Sweep(sweep) = op {
+        row["sweep"] = sweep_inputs(sweep);
+    }
+    row
+}
+
+fn sweep_inputs(sweep: &modeling_module::operation::sweep::Sweep) -> Value {
+    use design_tools::commands::part_edit::MAX_SOLID_INPUTS;
+    use modeling_module::operation::{
+        extrude::{ExtrudeMode, RegionSelection},
+        sweep::SweepOrientation,
+    };
+
+    let mode = match sweep.mode {
+        ExtrudeMode::Add => "add",
+        ExtrudeMode::Subtract => "subtract",
+        ExtrudeMode::NewBody => "new_body",
+    };
+    let profile = sweep.round.as_ref().map_or_else(
+        || {
+            json!({"kind":"sketch","sketch":sweep.profile_sketch,
+            "all_regions":matches!(sweep.regions, RegionSelection::All),
+            "parallel":sweep.orientation == SweepOrientation::Parallel,
+            "guided":sweep.guide.is_some()})
+        },
+        |round| {
+            let mut profile = json!({"kind":"round","diameter_mm":round.diameter});
+            if let Some(wall) = round.wall {
+                profile["wall_mm"] = json!(wall);
+            }
+            profile
+        },
+    );
+    let mut value = json!({"mode":mode,"profile":profile,"partial":sweep.part.is_some()});
+    // A mixed path overrides the original sketch chain. Never advertise
+    // the unused sketch IDs to a client looking for the driving geometry.
+    if sweep.along.is_empty() {
+        let n = sweep.path.len().min(MAX_SOLID_INPUTS);
+        value["path_sketch"] = json!(sweep.path_sketch);
+        value["path"] = json!(&sweep.path[..n]);
+        if sweep.path.len() > n {
+            value["truncated"] = json!(true);
+        }
+    } else {
+        value["mixed_path"] = json!(true);
+    }
+    value
 }
 
 const fn operation_name(op: &ModelingOperation) -> &'static str {

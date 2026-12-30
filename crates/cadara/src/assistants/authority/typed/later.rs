@@ -1,6 +1,7 @@
 //! Reapply independent transactions to both snapshots. The written snapshot
 //! must still reproduce the live data, and the original must reproduce the
 //! compensation. Never infer independence just from the final values.
+use super::super::PlacedSource;
 use super::{
     data, Assembly, AssemblyModule, Change, DataId, Drawing, DrawingModule, Error, ModelingModule,
     PersistentData, ProjectView, Transaction, A, D, P,
@@ -8,6 +9,11 @@ use super::{
 use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::view_state::AssemblyViewState;
 use drawing_module::{Dimension, DimensionChange, NoteChange, Shows, ViewChange};
+use modeling_module::expression::ParameterOverrides;
+use modeling_module::operation::{
+    sweep::{PathCurve, SweepChange},
+    ModelingChange, ModelingOperation,
+};
 use module::{DataSection, Module};
 use project::{LogKey, ModuleRegistry, Project};
 use render_setup::{RenderSetupChange, RenderSetupModule, ViewField};
@@ -16,11 +22,20 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
+#[path = "links.rs"]
+mod links;
+#[path = "parameters.rs"]
+mod parameters;
+
+type Stack = (project::SessionId, Option<DataId>);
+
 #[derive(Default)]
 pub(in super::super) struct Later {
     active: BTreeMap<DataId, Vec<Change>>,
     redo: BTreeMap<DataId, Vec<Change>>,
     pub(in super::super) pending_removals: BTreeSet<(DataId, Uuid)>,
+    pub(in super::super) pending_overrides: Vec<(PlacedSource, ParameterOverrides)>,
+    added_steps: BTreeSet<(DataId, Uuid)>,
     added_placements: BTreeSet<Uuid>,
     changed_motion: BTreeSet<(DataId, Uuid)>,
     added_explosions: BTreeSet<(DataId, Uuid)>,
@@ -34,6 +49,14 @@ impl Later {
         edits: &[Change],
     ) -> Self {
         let mut later = Self::default();
+        for (data, tx) in edits
+            .iter()
+            .filter_map(Change::transaction::<ModelingModule>)
+        {
+            if let P::Create(c) = tx {
+                later.added_steps.insert((data, c.id));
+            }
+        }
         for (data, tx) in edits
             .iter()
             .filter_map(Change::transaction::<AssemblyModule>)
@@ -209,76 +232,65 @@ impl Later {
         (before, after): (&ProjectView, &ProjectView),
         current: &ProjectView,
     ) -> Result<(), Error> {
-        let mut active = BTreeMap::new();
-        let mut pending = BTreeMap::new();
+        let mut active = links::Links::new(after);
+        let mut with_redo = None;
         let mut remaining = super::super::MAX_WRITES;
-        let motion = !self.changed_motion.is_empty();
-        super::super::super::revert::check_history(project, reg, batch, motion, |redo, group| {
-            if redo {
-                for &change in group {
-                    self.protect_links(change)?;
-                    // Restoring a Drawing link can depend on an Assembly that
-                    // the batch itself never wrote.
-                    if let Some((source, A::RemoveInstance(id) | A::RemoveExplosion(id))) =
-                        change.transaction::<AssemblyModule>()
-                    {
-                        self.pending_removals.insert((source, *id));
-                    }
-                    if let Change::Transaction { id, .. } = change {
-                        if ids.contains(id) {
-                            Self::record(&mut self.redo, change, &[], before, after)?;
+        let sources = parameters::sources(ids, before, after, current);
+        let mut parameters = parameters::History::default();
+        let drawings = !self.changed_motion.is_empty() || !self.added_steps.is_empty();
+        let placements = !sources.is_empty() || !self.added_steps.is_empty();
+        super::super::super::revert::check_history(
+            project,
+            reg,
+            batch,
+            drawings || placements,
+            |redo, entry, group| {
+                let stack = (entry.key.session, entry.scope);
+                if redo {
+                    for &change in group {
+                        self.protect_links(change)?;
+                        // Restoring a Drawing link can depend on an Assembly that
+                        // the batch itself never wrote.
+                        if let Some((source, A::RemoveInstance(id) | A::RemoveExplosion(id))) =
+                            change.transaction::<AssemblyModule>()
+                        {
+                            self.pending_removals.insert((source, *id));
+                        }
+                        if let Change::Transaction { id, .. } = change {
+                            if ids.contains(id) {
+                                Self::record(&mut self.redo, change, &[], before, after)?;
+                            }
                         }
                     }
                 }
-            }
-            if !motion {
-                return Ok(());
-            }
-            // Undo can reveal a deleted dimension. Redo can reinstate a
-            // dimension or the association it inherits. Check each whole
-            // history entry, never a transient state inside a merge.
-            let (drawings, base) = if redo {
-                (&mut pending, current)
-            } else {
-                (&mut active, after)
-            };
-            let mut changed = BTreeSet::new();
-            for (id, tx) in group
-                .iter()
-                .filter_map(|c| c.transaction::<DrawingModule>())
-            {
-                remaining = remaining.checked_sub(1).ok_or(Error::TooLarge)?;
-                let drawing = drawings.entry(id).or_insert_with(|| {
-                    base.open_data_by_id::<DrawingModule>(id)
-                        .map_or_default(|d| d.persistent.clone())
-                });
-                drawing.apply(tx.clone());
-                if matches!(
-                    tx,
-                    D::AddSheet(_)
-                        | D::AddDimension(_)
-                        | D::EditView {
-                            change: ViewChange::SetExplosion(Some(_)),
-                            ..
-                        }
-                        | D::EditDimension {
-                            change: DimensionChange::SetMeasures(_),
-                            ..
-                        }
-                ) {
-                    changed.insert(id);
+                if !sources.is_empty() {
+                    parameters.record(stack, group, &sources, &mut remaining)?;
                 }
-            }
-            for id in changed {
-                let drawing = &drawings[&id];
-                for sheet in drawing.sheets() {
-                    for d in sheet.dimensions() {
-                        self.check_span(drawing, d, before, after)?;
+                // Follow complete history entries both with and without Redo.
+                // A later removal on a different stack cannot hide what
+                // the pending edit targeted before that removal.
+                if redo && with_redo.is_none() {
+                    with_redo = Some(active.clone());
+                }
+                let mut check = |links: &mut links::Links<'_>| -> Result<(), Error> {
+                    if placements {
+                        links.placements(group, &sources, self, &mut remaining)?;
                     }
+                    if drawings {
+                        links.drawings(group, stack, self, (before, after), &mut remaining)?;
+                    }
+                    Ok(())
+                };
+                if !redo {
+                    check(&mut active)?;
                 }
-            }
-            Ok(())
-        })
+                if let Some(links) = &mut with_redo {
+                    check(links)?;
+                }
+                Ok(())
+            },
+        )?;
+        parameters.check(before, after, &self.pending_overrides, &mut remaining)
     }
 
     // A dimension between two parts is lost if an explosion moves them
@@ -408,6 +420,36 @@ pub(super) fn part<'a>(
             unchanged(c.id)
                 && c.before.is_none_or(unchanged)
                 && c.operation.referenced_steps().into_iter().all(unchanged)
+        }
+        // A repick on an older Sweep can start using a newly added curve.
+        // Redo will need that curve even if the current path no longer does.
+        P::Edit {
+            step_id,
+            change: ModelingChange::Sweep(change),
+        } => {
+            let original = written.steps().iter().find_map(|s| match &s.operation {
+                ModelingOperation::Sweep(sweep) if s.id == *step_id => Some(sweep),
+                _ => None,
+            });
+            unchanged(*step_id)
+                && match change {
+                    SweepChange::SetPathSketch(id) | SweepChange::SetProfileSketch(id) => {
+                        unchanged(*id)
+                    }
+                    SweepChange::SetPath(_) => original.is_none_or(|s| unchanged(s.path_sketch)),
+                    SweepChange::SetRegions(_) | SweepChange::SetRound(None) => {
+                        original.is_none_or(|s| unchanged(s.profile_sketch))
+                    }
+                    SweepChange::SetGuide(Some(guide)) => unchanged(guide.rail.sketch),
+                    SweepChange::SetAlong(curves) if curves.is_empty() => {
+                        original.is_none_or(|s| unchanged(s.path_sketch))
+                    }
+                    SweepChange::SetAlong(curves) => curves.iter().all(|curve| match curve {
+                        PathCurve::Sketch { sketch, .. } => unchanged(*sketch),
+                        PathCurve::Edge { reference, .. } => unchanged(reference.name.step),
+                    }),
+                    _ => true,
+                }
         }
         P::Edit { step_id, .. }
         | P::SetExpression { step_id, .. }

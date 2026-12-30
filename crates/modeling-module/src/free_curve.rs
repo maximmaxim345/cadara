@@ -14,7 +14,7 @@ use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
 /// Points of a spline closer than this to the one before them are left out of its curve.
-const SAME_POINT: f64 = 1e-7;
+pub const SAME_POINT: f64 = 1e-7;
 
 /// A point a spline runs through, with the end of its arm toward the next point once somebody used it.
 #[derive(Debug, Clone, Copy, PartialEq)]

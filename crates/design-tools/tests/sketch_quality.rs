@@ -189,6 +189,7 @@ fn contradicting_anchors_and_length_name_candidates_without_claiming_freedom() {
     assert!(report["items"][0]["free"].is_null());
     assert!(report["items"][2]["defined"].is_null());
     assert_eq!(report["items"][0]["conflicting"], true);
+    assert_eq!(report["items"][2]["conflicting"], true);
     assert_eq!(report["items"][3]["conflicting"], true);
 }
 

@@ -157,6 +157,40 @@ pub(super) fn diameter(expression: Option<Expression>) -> Option<Expression> {
         .map(|r| Expression::new(format!("({}) * 2", r.text), r.units))
 }
 
+/// Reconstruct a polygon or slot from its recorded literal dimensions.
+///
+/// This does not solve a sketch or authorize edits. Use [`super::plan`]
+/// to place a profile or evaluate parameter expressions.
+///
+/// # Errors
+/// Returns an error for an invalid seed, a formula, unsupported geometry or
+/// a size outside the command limits.
+pub fn profile_changes(edit: &wire::Edit, seed: Uuid) -> Result<Vec<Change>, Error> {
+    use wire::{Coordinate::Millimeters as Position, Edit, Length::Millimeters as Size};
+    if seed.is_nil() || super::reserved(seed) || !edit.valid() {
+        return Err(Error::Invalid);
+    }
+    let builder = super::Profile { seed };
+    let part = PersistentData::default();
+    let (changes, _) = match edit {
+        Edit::RegularPolygon {
+            x_mm: Position(_),
+            y_mm: Position(_),
+            radius_mm: Size(_),
+            ..
+        } => builder.regular_polygon(&part, edit, &mut Vec::new())?,
+        Edit::Slot {
+            x_mm: Position(_),
+            y_mm: Position(_),
+            width_mm: Size(_),
+            spacing_mm: Size(_),
+            ..
+        } => builder.slot(&part, edit, &mut Vec::new())?,
+        _ => return Err(Error::Invalid),
+    };
+    Ok(changes)
+}
+
 impl Editor<'_> {
     pub(super) fn round_profile(
         &self,
@@ -227,7 +261,7 @@ impl Editor<'_> {
         if self.shown.is_driven(id) || self.shown.equivalent(old) != Some(id) {
             return Err(Error::Stale);
         }
-        let mut pos = self.movable_point(point)?;
+        let mut pos = self.coordinate_point(point)?;
         let (mm, expression) = coordinate(part, offset)?;
         let input = Input::Dimension(id);
         let linked = self.step.formula(&input).is_some();
