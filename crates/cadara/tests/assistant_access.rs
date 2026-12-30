@@ -569,6 +569,103 @@ impl Fixture {
 }
 
 #[test]
+fn standalone_and_batch_edits_cannot_swallow_a_pattern_copy() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let writer = f.admit(&mut auth, "Writer", Role::Main);
+    let doc = f.document;
+    let mut operations = Vec::new();
+    for (name, x, side, height, mode) in [
+        ("plate", 0, 64, 5, "new_body"),
+        ("boss", -10, 4, 9, "add"),
+        ("blocker", 0, 6, 7, "add"),
+    ] {
+        let sketch = format!("{name}_profile");
+        operations.extend([
+            json!({"op":"sketch_edit","document":doc,"as":sketch,
+                "edit":{"action":"create","name":"Outline","plane":"xy"}}),
+            json!({"op":"sketch_edit","document":doc,"edit":{"action":"rectangle",
+                "sketch":{"ref":sketch},"anchor":"center","xy_mm":[x,0],"width_mm":side,"height_mm":side}}),
+            json!({"op":"part_edit","document":doc,"as":name,"edit":{"action":"extrude",
+                "name":name,"sketch":{"ref":sketch},"mode":mode,"depth_mm":height}}),
+        ]);
+    }
+    // The middle boss stands 3 mm above the blocker. Shortening the source
+    // or raising the blocker hides just this copy, without a kernel warning.
+    operations.extend([
+        json!({"op":"part_edit","document":doc,"edit":{"action":"expression",
+            "step":{"ref":"boss"},"field":"depth","unit":"mm","expression":"width / 2"}}),
+        json!({"op":"part_edit","document":doc,"edit":{"action":"linear_pattern",
+            "step":{"ref":"boss"},"source":"feature","name":"Row","axis":"x","count":3,"spacing_mm":10}}),
+    ]);
+    // The creation check passes before the last operation hides a copy.
+    let before = f.project.log_len();
+    let mut broken = operations.clone();
+    broken.push(
+        json!({"op":"part_edit","document":doc,"edit":{"action":"number",
+        "step":{"ref":"blocker"},"field":"depth","unit":"mm","value":11}}),
+    );
+    let result = f.write(&mut auth, writer, "batch", json!({"operations":broken}));
+    assert!(
+        matches!(&result, Err(Error::Design(message)) if message.contains("pattern")),
+        "{result:?}"
+    );
+    assert_eq!(f.project.log_len(), before);
+    let created = f
+        .write(&mut auth, writer, "batch", json!({"operations":operations}))
+        .unwrap();
+    let step = &created["result"]["aliases"]["blocker"]["id"];
+    let viewer = f.admit(&mut auth, "Viewer", Role::View);
+    let initial = f.project.log_len();
+    for (preview, change, args) in [
+        (
+            "preview_parameter",
+            "change_parameter",
+            json!({"document":doc,"parameter":f.parameter,"value":12,"unit":"mm"}),
+        ),
+        (
+            "preview_extrude",
+            "change_extrude",
+            json!({"document":doc,"step":step,"distance_mm":11}),
+        ),
+    ] {
+        assert_eq!(
+            f.write(&mut auth, viewer, change, args.clone()),
+            Err(Error::ReadOnly)
+        );
+        for result in [
+            f.invoke(&mut auth, viewer, preview, args.clone()),
+            f.write(&mut auth, writer, change, args),
+        ] {
+            assert!(
+                matches!(&result, Err(Error::Design(message)) if message.contains("pattern")),
+                "{result:?}"
+            );
+        }
+    }
+    let request = json!({"operations":[
+        {"op":"change_extrude","document":doc,"step":step,"distance_mm":11}
+    ]});
+    let result = f.write(&mut auth, writer, "batch", request);
+    assert!(
+        matches!(&result, Err(Error::Design(message)) if message.contains("pattern")),
+        "{result:?}"
+    );
+    assert_eq!(f.project.log_len(), initial);
+    assert_eq!(width(&f.project), "20 mm");
+    let valid = json!({"document":doc,"step":step,"distance_mm":8});
+    let trial = f
+        .invoke(&mut auth, viewer, "preview_extrude", valid.clone())
+        .unwrap();
+    assert_eq!(f.project.log_len(), initial);
+    let changed = f.write(&mut auth, writer, "change_extrude", valid).unwrap();
+    assert_eq!(
+        trial["result"]["geometry_after"],
+        changed["result"]["geometry_after"]
+    );
+}
+
+#[test]
 fn empty_documents_are_inspectable_only_on_the_granted_branch_and_retry_once() {
     let mut f = Fixture::new();
     let mut auth = Authority::default();

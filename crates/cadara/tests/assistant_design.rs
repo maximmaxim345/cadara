@@ -83,6 +83,125 @@ fn preview_and_change_a_dimension_of_a_real_part() {
     assert!((model["items"][0]["volume_mm3"].as_f64().unwrap() - 12500.).abs() < 1e-4);
 }
 
+fn drawing_on_the_border(
+    project: &mut Project,
+    document: Uuid,
+    step: Uuid,
+) -> (Uuid, Uuid, Vec<Uuid>) {
+    use design_tools::layout::place::fine;
+    use drawing_module::{
+        Direction, DrawingModule, DrawingTransaction, Paper, Scale, Sheet, Shows, View,
+    };
+    use modeling_module::{
+        number::{Input, Number},
+        persistent_data::ModelingTransaction,
+        ModelingModule,
+    };
+    use project::{Change, ChangeBuilder, DocumentId};
+    let reg = modules::registry();
+    let view = project.create_view(&reg).unwrap();
+    let source = view
+        .open_document(DocumentId::from_uuid(document))
+        .unwrap()
+        .primary();
+    let mut changes = ChangeBuilder::from(&view);
+    changes.push(Change::new_transaction::<ModelingModule>(
+        source,
+        ModelingTransaction::SetExpression {
+            step_id: step,
+            input: Input::Number(Number::Depth),
+            expression: None,
+            settled: None,
+        },
+    ));
+    let drawing =
+        view.create_document::<DrawingModule>(&mut changes, "/Detail".try_into().unwrap());
+    let (owner, data) = (drawing.id, drawing.primary);
+    let mut sheet = Sheet::new("Detail", Paper::A4, Scale::FULL);
+    sheet.landscape = true;
+    let page = sheet.id;
+    changes.push(Change::new_transaction::<DrawingModule>(
+        data,
+        DrawingTransaction::AddSheet(sheet),
+    ));
+    let mut views = Vec::new();
+    // One beyond the advice limit. All touch the top and right borders.
+    for _ in 0..17 {
+        let view = View::new(Shows::Model {
+            source,
+            direction: Direction::Front,
+            at: [267., 195.].map(fine),
+            explosion: None,
+        });
+        views.push(view.id);
+        changes.push(Change::new_transaction::<DrawingModule>(
+            data,
+            DrawingTransaction::AddView { sheet: page, view },
+        ));
+    }
+    project.apply_changes(changes, &reg).unwrap();
+    (owner.uuid(), page, views)
+}
+
+#[test]
+fn standalone_resizes_report_capped_layout_warnings_on_preview_and_commit() {
+    use serde_json::json;
+    let mut project = Project::new();
+    let document = make_box(&mut project);
+    let parameter = Uuid::new_v5(&document, b"width");
+    let step = Uuid::new_v5(&document, b"extrude");
+    let (owner, page, views) = drawing_on_the_border(&mut project, document, step);
+    for (preview, change, past) in [
+        (
+            Tool::PreviewParameter {
+                document,
+                parameter,
+                value: 50.,
+                unit: "mm".into(),
+            },
+            Tool::ChangeParameter {
+                document,
+                parameter,
+                value: 50.,
+                unit: "mm".into(),
+            },
+            json!({"right":5.}),
+        ),
+        (
+            Tool::PreviewExtrude {
+                document,
+                step,
+                distance_mm: 12.,
+            },
+            Tool::ChangeExtrude {
+                document,
+                step,
+                distance_mm: 12.,
+            },
+            json!({"top":1.}),
+        ),
+    ] {
+        let mut trial = project.fork_replica(project.user());
+        let initial = trial.log_len();
+        let result = execute(&mut trial, &preview).unwrap();
+        assert_eq!(trial.log_len(), initial);
+        let warnings = result["diagnostics"].as_array().unwrap();
+        assert_eq!(warnings.len(), 16);
+        assert_eq!(warnings.last().unwrap()["truncated"], true);
+        for warning in warnings {
+            assert_eq!(warning["kind"], "drawing_layout");
+            assert_eq!(warning["severity"], "warning");
+            assert_eq!(warning["document"], json!(owner));
+            assert_eq!(warning["sheet"], json!(page));
+            assert!(views.contains(&id(&warning["view"])));
+            assert_eq!(warning["past_border_mm"], past);
+        }
+        let saved = execute(&mut trial, &change).unwrap();
+        assert_eq!(saved["diagnostics"], result["diagnostics"]);
+        assert!(trial.log_len() > initial);
+    }
+}
+
 #[test]
 fn inspect_placement_pin_and_drawing_sheet() {
     use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
@@ -462,4 +581,137 @@ fn a_batch_can_repair_a_failed_cut_without_weakening_the_standalone_guard() {
             .round(),
         8000.
     );
+}
+
+fn resize_check(project: &mut Project, document: Uuid, parameter: Option<Uuid>) -> Value {
+    execute(
+        project,
+        &Tool::CheckDesign {
+            document,
+            parameter,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn resize_probes_use_the_same_part_and_keep_the_original() {
+    let mut project = Project::new();
+    let document = make_box(&mut project);
+    let params = inspect(&mut project, document, Section::Parameters);
+    let width = id(&params["items"][0]["parameter"]);
+    let history = project.log_len();
+    let before = resize_check(&mut project, document, None);
+    assert_eq!(before["sketches"]["items"][0]["dof"], 0);
+    assert_eq!(before["trials"], serde_json::json!([]));
+    let report = resize_check(&mut project, document, Some(width));
+    assert_eq!(report["sketches"], before["sketches"]);
+    assert_eq!(report["geometry"], before["geometry"]);
+    assert_eq!(report["value_mm"], 40.);
+    for (i, value) in [36., 44.].into_iter().enumerate() {
+        let trial = &report["trials"][i];
+        assert_eq!(trial["status"], "ok", "{report}");
+        assert_eq!(trial["value_mm"], value);
+        assert_eq!(trial["affected_documents"], serde_json::json!([document]));
+        let volume = trial["geometry"]["volume_mm3"].as_f64().unwrap();
+        assert!((volume - value * 250.).abs() < 1e-4);
+    }
+    assert_eq!(project.log_len(), history);
+    assert_eq!(inspect(&mut project, document, Section::Parameters), params);
+    assert_eq!(resize_check(&mut project, document, None), before);
+}
+
+fn set_input(project: &mut Project, document: Uuid, name: &str, expression: &str) -> Uuid {
+    use modeling_module::{
+        expression::Parameter, persistent_data::ModelingTransaction, ModelingModule,
+    };
+    use project::{Change, ChangeBuilder, DocumentId};
+    let reg = modules::registry();
+    let view = project.create_view(&reg).unwrap();
+    let data = view
+        .open_document(DocumentId::from_uuid(document))
+        .unwrap()
+        .primary();
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .persistent;
+    let input = Uuid::new_v5(&document, name.as_bytes());
+    let p = Parameter {
+        id: input,
+        ..Parameter::new(name, expression)
+    };
+    let mut changes = ChangeBuilder::from(&view);
+    for tx in part.settled(vec![ModelingTransaction::SetParameter(p)]) {
+        changes.push(Change::new_transaction::<ModelingModule>(data, tx));
+    }
+    project.apply_changes_in(changes, data, &reg).unwrap();
+    input
+}
+
+#[test]
+fn a_failed_resize_does_not_prevent_the_other_sample_or_change_the_formula() {
+    let mut project = Project::new();
+    let document = make_box(&mut project);
+    let height = set_input(&mut project, document, "height", "width - 36 mm");
+    let params = inspect(&mut project, document, Section::Parameters);
+    let history = project.log_len();
+    let width = id(&params["items"][0]["parameter"]);
+    let report = resize_check(&mut project, document, Some(width));
+    let small = &report["trials"][0];
+    assert_eq!(small["status"], "rebuild_failed", "{report}");
+    assert!(!small["introduced"].as_array().unwrap().is_empty());
+    let big = &report["trials"][1];
+    assert_eq!(big["status"], "ok");
+    let volume = big["geometry"]["volume_mm3"].as_f64().unwrap();
+    assert!((volume - 44. * 25. * 8.).abs() < 1e-4);
+    assert!(execute(
+        &mut project,
+        &Tool::CheckDesign {
+            document,
+            parameter: Some(height)
+        }
+    )
+    .is_err());
+    assert_eq!(project.log_len(), history);
+    assert_eq!(inspect(&mut project, document, Section::Parameters), params);
+}
+
+#[test]
+fn an_unused_length_is_reported_and_other_quantities_are_refused() {
+    let mut project = Project::new();
+    let document = make_box(&mut project);
+    let input = set_input(&mut project, document, "free", "-2 in");
+    let report = resize_check(&mut project, document, Some(input));
+    assert_eq!(report["value_mm"], -50.8);
+    for trial in report["trials"].as_array().unwrap() {
+        assert_eq!(trial["status"], "warning");
+        assert_eq!(trial["warnings"][0], "measurements_unchanged");
+    }
+    for value in ["0 mm", "10 deg", "3", "2 * 3 mm"] {
+        let input = set_input(&mut project, document, "free", value);
+        assert!(
+            execute(
+                &mut project,
+                &Tool::CheckDesign {
+                    document,
+                    parameter: Some(input)
+                }
+            )
+            .is_err(),
+            "{value}"
+        );
+    }
+    let input = set_input(&mut project, document, "free", "1000000 mm");
+    let report = resize_check(&mut project, document, Some(input));
+    assert_eq!(report["trials"][0]["status"], "warning");
+    assert_eq!(report["trials"][1]["status"], "invalid_input");
+    assert!(execute(
+        &mut project,
+        &Tool::CheckDesign {
+            document,
+            parameter: Some(Uuid::new_v4())
+        }
+    )
+    .is_err());
 }

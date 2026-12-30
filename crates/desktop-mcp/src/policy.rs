@@ -150,6 +150,10 @@ pub enum Tool {
         #[serde(default)]
         offset: usize,
     },
+    CheckDesign {
+        document: Uuid,
+        parameter: Option<Uuid>,
+    },
     SampleMotion {
         document: Uuid,
         motion: assembly_edit::Sample,
@@ -162,6 +166,7 @@ pub enum Tool {
     },
     Render(Box<render::Render>),
     RenderSheet(render::RenderSheet),
+    RenderSketch(render::RenderSketch),
     Geometry {
         document: Uuid,
         snapshot: Option<Uuid>,
@@ -303,8 +308,10 @@ impl Tool {
             | Self::Branches { .. }
             | Self::History { .. }
             | Self::Inspect { .. }
+            | Self::CheckDesign { .. }
             | Self::Render(_)
             | Self::RenderSheet(_)
+            | Self::RenderSketch(_)
             | Self::PreviewParameter { .. }
             | Self::PreviewExtrude { .. }
             | Self::Geometry { .. }
@@ -331,6 +338,10 @@ impl Tool {
                 sketch,
                 offset,
             } => !document.is_nil() && !sketch.is_nil() && *offset <= MAX_OFFSET,
+            Self::CheckDesign {
+                document,
+                parameter,
+            } => !document.is_nil() && parameter.is_none_or(|id| !id.is_nil()),
             Self::SampleMotion { document, motion } => !document.is_nil() && motion.valid(),
             Self::DrawingItems {
                 document,
@@ -339,6 +350,7 @@ impl Tool {
             } => valid_page(*document, *snapshot, *offset),
             Self::Render(request) => request.valid(),
             Self::RenderSheet(request) => request.valid(),
+            Self::RenderSketch(request) => request.valid(),
             Self::Snapshot {
                 document,
                 snapshot,

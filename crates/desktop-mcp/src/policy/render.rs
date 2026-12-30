@@ -1,4 +1,4 @@
-//! One transient image of a committed model or drawing sheet.
+//! One transient image of a committed model, drawing sheet or sketch.
 use super::{valid_distance_mm, MAX_VALUE};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -138,6 +138,26 @@ impl RenderSheet {
     pub(super) const fn valid(&self) -> bool {
         !self.document.is_nil()
             && !self.sheet.is_nil()
+            && valid_dimensions(self.width_px, self.height_px)
+    }
+}
+
+/// One sketch step in a Part, drawn in its local plane.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderSketch {
+    pub document: Uuid,
+    pub sketch: Uuid,
+    #[serde(default = "width")]
+    pub width_px: u32,
+    #[serde(default = "height")]
+    pub height_px: u32,
+}
+
+impl RenderSketch {
+    pub(super) const fn valid(&self) -> bool {
+        !self.document.is_nil()
+            && !self.sketch.is_nil()
             && valid_dimensions(self.width_px, self.height_px)
     }
 }

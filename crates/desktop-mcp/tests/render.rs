@@ -1,6 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use desktop_mcp::policy::{Call, Error};
+use desktop_mcp::policy::{Call, Error, Tool};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -96,10 +96,8 @@ fn no_unbounded_camera_input_paths_or_authority_fields() {
 mod schemas;
 
 #[test]
-fn sheet_renders_use_the_model_image_limits_without_camera_or_file_options() {
-    use desktop_mcp::policy::Tool;
-    let (grant, document, sheet) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-    let args = json!({"grant":grant,"document":document,"sheet":sheet});
+fn sheet_and_sketch_renders_use_the_same_defaults_and_image_limits() {
+    let (grant, document, id) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     for (fields, width, height) in [
         (json!({}), 800, 600),
         (json!({"width_px":1536}), 1536, 600),
@@ -107,35 +105,46 @@ fn sheet_renders_use_the_model_image_limits_without_camera_or_file_options() {
         (json!({"width_px":64, "height_px":1536}), 64, 1536),
         (json!({"width_px":1024, "height_px":1024}), 1024, 1024),
     ] {
-        let mut input = args.clone();
-        input
-            .as_object_mut()
-            .unwrap()
-            .extend(fields.as_object().unwrap().clone());
-        let call = Call::parse("render_sheet", input).unwrap();
-        assert_eq!(call.grant(), grant);
-        assert!(!call.tool().writes());
-        assert_eq!(call.edit(), None);
-        let Tool::RenderSheet(request) = call.tool() else {
-            panic!("expected a sheet request")
-        };
-        assert_eq!((request.document, request.sheet), (document, sheet));
-        assert_eq!((request.width_px, request.height_px), (width, height));
+        for (name, target) in [("render_sheet", "sheet"), ("render_sketch", "sketch")] {
+            let mut input = fields.clone();
+            input["grant"] = json!(grant);
+            input["document"] = json!(document);
+            input[target] = json!(id);
+            let call = Call::parse(name, input).unwrap();
+            assert_eq!(call.grant(), grant);
+            assert!(!call.tool().writes());
+            assert_eq!(call.edit(), None);
+            let request = match call.tool() {
+                Tool::RenderSheet(r) if target == "sheet" => {
+                    (r.document, r.sheet, r.width_px, r.height_px)
+                }
+                Tool::RenderSketch(r) if target == "sketch" => {
+                    (r.document, r.sketch, r.width_px, r.height_px)
+                }
+                _ => panic!("expected {name}"),
+            };
+            assert_eq!(request, (document, id, width, height));
+        }
     }
 }
 
 #[test]
-fn sheet_render_rejects_missing_malformed_or_extra_fields() {
-    let args = json!({"grant":Uuid::new_v4(),"document":Uuid::new_v4(),"sheet":Uuid::new_v4()});
+fn sheet_and_sketch_renders_reject_missing_malformed_or_extra_fields() {
+    reject_invalid_image("render_sheet", "sheet");
+    reject_invalid_image("render_sketch", "sketch");
+}
+
+fn reject_invalid_image(name: &str, target: &str) {
+    let args = json!({"grant":Uuid::new_v4(),"document":Uuid::new_v4(),(target):Uuid::new_v4()});
     let invalid = |bad: Value| {
         assert_eq!(
-            Call::parse("render_sheet", bad.clone()),
+            Call::parse(name, bad.clone()),
             Err(Error::Invalid),
-            "{bad}"
+            "{name} {bad}"
         );
     };
-    invalid(json!([args["grant"], args["document"], args["sheet"]]));
-    for key in ["grant", "document", "sheet"] {
+    invalid(json!([args["grant"], args["document"], args[target]]));
+    for key in ["grant", "document", target] {
         let mut missing = args.clone();
         missing.as_object_mut().unwrap().remove(key);
         invalid(missing);
@@ -146,6 +155,7 @@ fn sheet_render_rejects_missing_malformed_or_extra_fields() {
             json!(1),
             json!(vec![1; 16]),
             json!({"id":Uuid::new_v4()}),
+            json!({"ref":"profile"}),
         ] {
             let mut bad = args.clone();
             bad[key] = id;
@@ -160,9 +170,11 @@ fn sheet_render_rejects_missing_malformed_or_extra_fields() {
             json!(1537),
             json!(u32::MAX),
             json!(u64::MAX),
+            json!(100.0),
             json!(100.5),
             json!("100"),
             json!(true),
+            json!([100]),
         ] {
             let mut bad = args.clone();
             bad[key] = size;
@@ -173,6 +185,9 @@ fn sheet_render_rejects_missing_malformed_or_extra_fields() {
         json!({"width_px":1024,"height_px":1025}),
         json!({"width_px":u32::MAX,"height_px":u32::MAX}),
         json!({"height_px":1536}),
+        json!({"sheet":Uuid::new_v4(),"sketch":Uuid::new_v4()}),
+        json!({"role":"main"}),
+        json!({"branch":Uuid::new_v4()}),
         json!({"view":"front"}),
         json!({"tile":{"full_width_px":800,"full_height_px":600,"x_px":0,"y_px":0}}),
         json!({"filename":"sheet.png"}),
@@ -190,24 +205,30 @@ fn sheet_render_rejects_missing_malformed_or_extra_fields() {
 }
 
 #[test]
-fn sheet_schema_advertises_only_the_bounded_read() {
-    let tool = serde_json::to_value(schemas::sheet_schema()).unwrap();
+fn sheet_and_sketch_schemas_advertise_only_the_bounded_read() {
     let model = serde_json::to_value(schemas::schema()).unwrap();
-    assert_eq!(tool["name"], "render_sheet");
-    assert_eq!(tool["annotations"]["readOnlyHint"], true);
-    assert_eq!(tool["annotations"]["destructiveHint"], false);
-    assert_eq!(tool["annotations"]["openWorldHint"], false);
-    let schema = &tool["inputSchema"];
-    assert_eq!(schema["additionalProperties"], false);
-    assert_eq!(schema["required"], json!(["grant", "document", "sheet"]));
-    let fields = &schema["properties"];
-    assert_eq!(fields.as_object().unwrap().len(), 5);
-    for id in ["grant", "document", "sheet"] {
-        assert_eq!(fields[id]["type"], "string");
-        assert_eq!(fields[id]["format"], "uuid");
+    for (tool, name, target) in [
+        (schemas::sheet_schema(), "render_sheet", "sheet"),
+        (schemas::sketch_schema(), "render_sketch", "sketch"),
+    ] {
+        let tool = serde_json::to_value(tool).unwrap();
+        assert_eq!(tool["name"], name);
+        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        assert_eq!(tool["annotations"]["destructiveHint"], false);
+        assert_eq!(tool["annotations"]["openWorldHint"], false);
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["required"], json!(["grant", "document", target]));
+        let fields = &schema["properties"];
+        assert_eq!(fields.as_object().unwrap().len(), 5);
+        for id in ["grant", "document", target] {
+            assert_eq!(fields[id]["type"], "string");
+            assert_eq!(fields[id]["format"], "uuid");
+            assert_eq!(fields[id]["not"]["const"], json!(Uuid::nil()));
+        }
+        for side in ["width_px", "height_px"] {
+            assert_eq!(fields[side], model["inputSchema"]["properties"][side]);
+        }
+        assert_eq!(schema["description"], model["inputSchema"]["description"]);
     }
-    for side in ["width_px", "height_px"] {
-        assert_eq!(fields[side], model["inputSchema"]["properties"][side]);
-    }
-    assert_eq!(schema["description"], model["inputSchema"]["description"]);
 }

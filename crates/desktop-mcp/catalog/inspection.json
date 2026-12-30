@@ -10,6 +10,8 @@
     "Call render once per orthographic PNG. Use a standard view or a camera with eye pointing toward the viewer and up setting roll. Compare revisions across calls. No camera, section or visibility change reaches the app.",
     "For a detail, give crop a world center_mm and width_mm. To focus, use a placement path from items or a unique body_step from geometry bodies, plus its placement path when placed. Choose highlight, fit in context or isolate.",
     "For a larger image, set tile.full_width_px and tile.full_height_px for the whole view. Request one PNG at a time with width_px and height_px and place it at tile.x_px and tile.y_px from the top left. Empty tiles are transparent. Keep the grant, document, view, crop, focus and section fixed. Restart if the revision changes.",
+    "Use render_sketch to see a committed profile. Read check_design for remaining degrees of freedom, fixed points and formula dimensions. Check sketches.omitted before drawing conclusions.",
+    "To test a dimension without saving, pass a literal length parameter ID to check_design. Compare trial sizes, warnings, volumes and dependent issues with the original. Check each status. One size can exceed a limit even if the other works. Two successful samples do not prove a design works over the whole range.",
     "For a cut, supply section with a normal and signed offset_mm from the origin. Look from the positive normal side to see hatched caps. To keep the other half, set flip and look from the opposite side. Check geometry separately."
   ],
   "actions": [
@@ -44,7 +46,8 @@
     {"id": "inspection.render_studio", "label": "Set studio lighting and floor", "state": "unsupported"},
     {"id": "inspection.render_guides", "label": "Render guides", "state": "unsupported"},
     {"id": "inspection.render_finish", "label": "Render finish", "state": "unsupported"},
-    {"id": "inspection.render_sketch", "label": "Render sketch", "state": "unsupported"},
+    {"id": "inspection.render_sketch", "label": "Sketch PNG", "state": "partial", "tool": "render_sketch", "requires": "read", "inspection": "render_sketch", "test": "round_profile_workflow", "limit": "Committed geometry in the sketch plane. Read the sketch to inspect constraints and dimensions."},
+    {"id": "inspection.check_design", "label": "Check sketches and try resizing a Part", "state": "partial", "tool": "check_design", "requires": "read", "inspection": "check_design", "test": "round_profile_workflow", "limit": "Up to 32 sketches within the solver budget. Optional trials at 90% and 110% of one literal length with up to 32 downstream data sections."},
     {"id": "inspection.render_constraints", "label": "Render constraints", "state": "unsupported"},
     {"id": "inspection.render_annotations", "label": "Render annotations", "state": "unsupported"},
     {"id": "inspection.render_sheet", "label": "Render sheet", "state": "partial", "tool": "render_sheet", "requires": "read", "inspection": "inspect.drawing", "test": "drawing_workflow", "limit": "One complete sheet with confirmed dimensions, fitted to the image."},

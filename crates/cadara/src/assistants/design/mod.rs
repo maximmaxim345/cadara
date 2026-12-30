@@ -16,6 +16,7 @@ mod inspect;
 pub mod inspection;
 mod render;
 pub mod sheet_image;
+pub mod sketch_image;
 
 use assembly_module::AssemblyModule;
 use desktop_mcp::policy::{text, Error, Tool, PAGE_SIZE};
@@ -138,7 +139,29 @@ pub fn execute(
     } else {
         project
     };
-    dispatch(project, tool, cache, preview, length)
+    // These operations build their own views, including views at trial sizes.
+    match tool {
+        Tool::Batch {
+            preview,
+            operations,
+        } => batch::apply(project, &modules::registry(), cache, operations, *preview),
+        Tool::CheckDesign {
+            document,
+            parameter,
+        } => design_tools::validation::check(
+            project,
+            &modules::registry(),
+            cache,
+            *document,
+            *parameter,
+        )
+        .map_err(Error::from),
+        Tool::SampleMotion { document, motion } => {
+            assembly_edit::sample(project, &modules::registry(), cache, *document, motion)
+                .map_err(Error::from)
+        }
+        _ => dispatch(project, tool, cache, preview, length),
+    }
 }
 
 fn dispatch(
@@ -151,12 +174,8 @@ fn dispatch(
     let reg = modules::registry();
     let view = Arc::new(project.create_view(&reg).map_err(|_| Error::Failed)?);
     match tool {
-        Tool::Batch {
-            preview,
-            operations,
-        } => batch::apply(project, &reg, cache, operations, *preview),
-        Tool::SampleMotion { document, motion } => {
-            assembly_edit::sample(project, &reg, cache, *document, motion).map_err(Error::from)
+        Tool::Batch { .. } | Tool::CheckDesign { .. } | Tool::SampleMotion { .. } => {
+            Err(Error::Invalid)
         }
         Tool::Sketch {
             document: id,
@@ -188,6 +207,7 @@ fn dispatch(
         Tool::History { offset } => {
             history(project, &reg, *offset, &std::collections::BTreeSet::new())
         }
+        Tool::RenderSketch(request) => sketch_image::render(&view, cache, request),
         Tool::RenderSheet(request) => sheet_image::render(&view, cache, request),
         Tool::Render(_) | Tool::Inspect { .. } => inspect::read(cache, &view, tool),
         Tool::StartThread { document: id, .. } | Tool::Reply { document: id, .. } => {

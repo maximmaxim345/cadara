@@ -3,6 +3,8 @@
 
 #[path = "stdio/compact.rs"]
 mod compact;
+#[path = "stdio/read_policy.rs"]
+mod read_policy;
 #[path = "stdio/relation.rs"]
 mod relation;
 
@@ -134,6 +136,7 @@ fn exercise(inline: bool) {
         .as_array()
         .unwrap_or_else(|| panic!("{list}"));
     assert!(tools.iter().any(|tool| tool["name"] == "inspect"));
+    read_policy::check(tools);
     catalog(&mut client, &mut window, tools);
     let change = tools
         .iter()

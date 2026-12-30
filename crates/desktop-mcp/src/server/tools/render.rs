@@ -1,4 +1,4 @@
-//! Read-only model and sheet images. The helper has no camera or filesystem access.
+//! Read-only model, sheet and sketch images. The helper has no camera or filesystem access.
 use desktop_mcp::policy::render::{
     DEFAULT_HEIGHT_PX, DEFAULT_WIDTH_PX, MAX_CANVAS_SIDE, MAX_PIXELS, MAX_SIDE, MIN_SIDE,
 };
@@ -46,17 +46,42 @@ pub(super) fn schema() -> Tool {
         .with_annotations(ToolAnnotations::new().read_only(true).destructive(false).open_world(false))
 }
 
-pub(super) fn sheet_schema() -> Tool {
+fn flat_image(name: &'static str, target: &str, description: &'static str) -> Tool {
     let id = json!({"type":"string","format":"uuid","not":{"const":uuid::Uuid::nil()}});
     let input = json!({
-        "type":"object","additionalProperties":false,"required":["grant","document","sheet"],
+        "type":"object","additionalProperties":false,"required":["grant","document",target],
         "description":format!("{} {MAX_PIXELS}.",untranslated("Maximum pixels per PNG")),
-        "properties":{"grant":id,"document":id,"sheet":id,
+        "properties":{"grant":id,"document":id,(target):id,
             "width_px":pixels(DEFAULT_WIDTH_PX),"height_px":pixels(DEFAULT_HEIGHT_PX)}
     });
     Tool::new(
+        name,
+        description,
+        input
+            .as_object()
+            .expect("the image schema is an object")
+            .clone(),
+    )
+    .with_annotations(
+        ToolAnnotations::new()
+            .read_only(true)
+            .destructive(false)
+            .open_world(false),
+    )
+}
+
+pub(super) fn sheet_schema() -> Tool {
+    flat_image(
         "render_sheet",
+        "sheet",
         untranslated("Render one Drawing sheet as a PNG. Use the document and sheet IDs from inspect drawing. No file is saved."),
-        input.as_object().expect("the sheet schema is an object").clone(),
-    ).with_annotations(ToolAnnotations::new().read_only(true).destructive(false).open_world(false))
+    )
+}
+
+pub(super) fn sketch_schema() -> Tool {
+    flat_image(
+        "render_sketch",
+        "sketch",
+        untranslated("Render a Part sketch as a PNG in its local XY plane. Use the sketch step ID from inspect steps. No file is saved."),
+    )
 }

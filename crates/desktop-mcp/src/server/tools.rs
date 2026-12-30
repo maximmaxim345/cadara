@@ -33,37 +33,30 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
         .flatten();
     for field in common.into_iter().chain(fields.iter().copied()).chain(edit) {
         let schema = match field {
-            "offset" => json!({"type":"integer","minimum":0,"maximum":1_000_000,"default":0,
-                "description":untranslated("Use next_offset from the previous page.")}),
+            "offset" => json!({"type":"integer","minimum":0,"maximum":1_000_000,"default":0}),
             "format" => json!({"type":"string","enum":ExportFormat::ALL}),
             "section" => {
                 json!({"type":"string","enum":["steps","parameters","geometry","image","issues","comments","items","assembly","drawing"]})
             }
             "text" => json!({"type":"string","minLength":1,"maxLength":1024}),
             "name" => json!({"type":"string","minLength":1,"maxLength":80,
-                "description":untranslated("Start with a letter or digit. Spaces, underscores, dots, hyphens and parentheses are allowed. End with a character other than a space or dot.")}),
+                "description":untranslated("Start with a letter or digit. Spaces, underscores, dots, hyphens and parentheses are allowed. No trailing space or dot.")}),
             "kind" => json!({"type":"string","enum":["part","assembly","drawing"]}),
             "unit" => json!({"type":"string","enum":["mm","deg","scalar"]}),
             "value" => json!({"type":"number","minimum":-1_000_000,"maximum":1_000_000}),
             "width_mm" | "depth_mm" | "height_mm" | "distance_mm" => {
                 json!({"type":"number","minimum":0.001,"maximum":1_000_000})
             }
-            "grant" => json!({
-                "type": "string", "format": "uuid",
-                "description": untranslated("Use the grant from status on this connection.")
-            }),
-            "revision" => json!({
-                "type": "string", "format": "uuid",
-                "description": untranslated("Use the revision from the read or preview you reviewed. Read again after a write.")
-            }),
-            "request_id" => json!({
-                "type": "string", "format": "uuid",
-                "description": untranslated("Choose a fresh UUID. Reuse it only to retry the same write.")
-            }),
+            "grant" | "document" | "parameter" if name == "check_design" => {
+                json!({"type":"string","format":"uuid","not":{"const":uuid::Uuid::nil()}})
+            }
             _ => json!({"type":"string","format":"uuid"}),
         };
         properties.insert(field.to_owned(), schema);
-        if !matches!(field, "placement" | "offset") {
+        if !matches!(
+            (name, field),
+            (_, "placement" | "offset") | ("check_design", "parameter")
+        ) {
             required.push(field);
         }
     }
@@ -87,19 +80,21 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
     )
 }
 
-pub fn catalog() -> Vec<Tool> {
+// Describe common arguments once in status and documents. Each tool still
+// carries its full input constraints, including the UUIDs required for edits.
+fn project_tools() -> Vec<Tool> {
     let extrude = &["document", "step", "distance_mm"];
     let parameter = &["document", "parameter", "value", "unit"];
-    let mut tools = vec![
+    vec![
         tool(
             "status",
-            untranslated("Get the matching connection label. After approval, get the grant, project, branch and access level."),
+            untranslated("Get the matching connection label. After approval, get the project, branch, role and grant. Use this connection's grant for all project calls."),
             &[],
             false,
         ),
         tool(
             "documents",
-            untranslated("List document IDs, names and kinds on the approved branch. Read the revision before editing."),
+            untranslated("List document IDs, names and kinds on the approved branch. For any list pass next_offset as offset. For each write use the revision from the read or preview you reviewed and a fresh request_id UUID. Reuse that ID only for an identical retry. Read again after writing."),
             &["offset"],
             false,
         ),
@@ -117,19 +112,25 @@ pub fn catalog() -> Vec<Tool> {
         ),
         tool(
             "inspect",
-            untranslated("Read a document section. Use steps for Part features and editable_distance_mm, assembly for solved placements and joints, drawing for sheets and views, items for summaries, parameters for expressions, geometry for built sizes, image for an isometric PNG of the model, issues for rebuild errors and comments for threads and pins."),
+            untranslated("Read steps for Part features and editable_distance_mm, assembly for solved placements and joints, drawing for sheets and views, items for summaries, parameters for expressions, geometry for built sizes, image for an isometric model PNG, issues for rebuild errors and comments for threads and pins."),
             &["document","section","offset"],
             false,
         ),
         tool(
+            "check_design",
+            untranslated("Check the current Part geometry and sketch freedom. For separate +10% and -10% trials without saving, pass a parameter ID from inspect parameters. Choose a nonzero literal length with a unit."),
+            &["document","parameter"],
+            false,
+        ),
+        tool(
             "start_thread",
-            untranslated("Start a design discussion on a Part or Assembly. Optionally pin it to an Assembly placement ID from items."),
+            untranslated("Start a Part or Assembly discussion. Optionally pin to an Assembly placement ID from inspect items."),
             &["document","placement","text"],
             true,
         ),
         tool(
             "reply",
-            untranslated("Answer an open thread by ID in this document."),
+            untranslated("Reply to an open thread. Get its ID from inspect comments on this document."),
             &["document","thread","text"],
             true,
         ),
@@ -141,7 +142,7 @@ pub fn catalog() -> Vec<Tool> {
         ),
         tool(
             "change_parameter",
-            untranslated("Replace a literal Part parameter with the reviewed value and rebuild. Use a current read or optional preview revision. Main access edits the original main branch directly."),
+            untranslated("Set a literal Part parameter to the reviewed value in its original unit and rebuild. Use a current read or optional preview revision. Main access edits the original main branch directly."),
             parameter,
             true,
         ),
@@ -165,10 +166,16 @@ pub fn catalog() -> Vec<Tool> {
         ),
         tool(
             "create_box",
-            untranslated("Create a Part with an editable rectangular sketch and extrusion. Supply width (X), depth (Y) and height (Z) in mm."),
+            untranslated("Create a Part with a constrained rectangular sketch and extrusion. Editable width (X), depth (Y) and height (Z) parameters use mm."),
             &["name","width_mm","depth_mm","height_mm"],
             true,
         ),
+    ]
+}
+
+pub fn catalog() -> Vec<Tool> {
+    let mut tools = project_tools();
+    tools.extend([
         tool(
             "request_export",
             untranslated("Ask the designer in Assistants to approve one new file for the reviewed revision. Use STEP or a mesh in mm (STL, 3MF, OBJ) for a Part or Assembly, PDF for all sheets of a Drawing. No paths. Use the handle with export_file within five minutes."),
@@ -183,8 +190,9 @@ pub fn catalog() -> Vec<Tool> {
         ),
         render::schema(),
         render::sheet_schema(),
+        render::sketch_schema(),
         super::discovery::schema(),
-    ];
+    ]);
     tools.extend(batch::catalog());
     tools.iter_mut().for_each(super::compact::Summary::describe);
     tools
