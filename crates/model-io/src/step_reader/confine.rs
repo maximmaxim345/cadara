@@ -1,0 +1,122 @@
+//! What the process that reads a STEP file may still do, and how it ends.
+
+/// Ends the process at once, without the teardown of the kernel, which may still run.
+#[cfg(unix)]
+pub fn end() -> ! {
+    // SAFETY: what it had to say is written.
+    unsafe { libc::_exit(0) }
+}
+
+/// Ends the process at once, without the teardown of the kernel, which may still run.
+#[cfg(windows)]
+pub fn end() -> ! {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    // SAFETY: what it had to say is written.
+    unsafe {
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    std::process::abort()
+}
+
+/// Has a crash end the process without a report of the system or a dialog that the app closed.
+#[cfg(unix)]
+pub fn end_quietly() {
+    extern "C" fn crashed(signal: libc::c_int) {
+        // SAFETY: a signal handler may call it.
+        unsafe { libc::_exit(128 + signal) }
+    }
+    let crashed: extern "C" fn(libc::c_int) = crashed;
+    for signal in [
+        libc::SIGSEGV,
+        libc::SIGBUS,
+        libc::SIGILL,
+        libc::SIGFPE,
+        libc::SIGABRT,
+        libc::SIGTRAP,
+        libc::SIGSYS,
+    ] {
+        // SAFETY: the handler only ends the process, on the stack Rust gives each thread for a
+        // stack overflow.
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = crashed as libc::sighandler_t;
+            action.sa_flags = libc::SA_ONSTACK;
+            libc::sigaction(signal, &raw const action, std::ptr::null_mut());
+        }
+    }
+}
+
+/// Has a crash end the process without a report of the system or a dialog that the app closed.
+#[cfg(windows)]
+pub fn end_quietly() {
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX,
+    };
+    // SAFETY: it only sets a flag of the process.
+    unsafe {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    }
+}
+
+/// Takes from the process what reading a file from memory never needs: opening files and
+/// connections, and starting threads and processes. What the system refuses is left as it was.
+#[cfg(unix)]
+pub fn confine() {
+    // Where memory runs out, the system ends this process and not the app.
+    #[cfg(target_os = "linux")]
+    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+    confine_files();
+    let none = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    for limit in [libc::RLIMIT_NOFILE, libc::RLIMIT_NPROC, libc::RLIMIT_CORE] {
+        // SAFETY: it only reads `none`.
+        unsafe {
+            libc::setrlimit(limit, &raw const none);
+        }
+    }
+}
+
+/// Windows has no such limits for a process on itself.
+#[cfg(windows)]
+pub const fn confine() {}
+
+/// Refuses every use of a path, also those that open no file.
+#[cfg(target_os = "macos")]
+fn confine_files() {
+    unsafe extern "C" {
+        // From `sandbox.h`.
+        fn sandbox_init(
+            profile: *const libc::c_char,
+            flags: u64,
+            error: *mut *mut libc::c_char,
+        ) -> libc::c_int;
+    }
+    // The profiles the system has a name for end the process instead of refusing.
+    const PROFILE: &std::ffi::CStr = c"(version 1)(deny default)(allow signal (target self))";
+    let mut error = std::ptr::null_mut();
+    // SAFETY: the profile is a C string, and the message is left to the end of the process.
+    unsafe {
+        sandbox_init(PROFILE.as_ptr(), 0, &raw mut error);
+    }
+}
+
+/// Refuses every use of a path, also those that open no file, on a kernel with Landlock.
+#[cfg(target_os = "linux")]
+fn confine_files() {
+    /// Every right of the first version of `linux/landlock.h`.
+    const ALL_RIGHTS: u64 = (1 << 13) - 1;
+    // SAFETY: the ruleset without rules is read from `ALL_RIGHTS`, eight bytes long.
+    unsafe {
+        let rights = ALL_RIGHTS;
+        let ruleset = libc::syscall(libc::SYS_landlock_create_ruleset, &raw const rights, 8, 0);
+        if ruleset >= 0 {
+            libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+            libc::syscall(libc::SYS_landlock_restrict_self, ruleset, 0);
+        }
+    }
+}
+
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+const fn confine_files() {}

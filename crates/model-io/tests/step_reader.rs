@@ -1,0 +1,152 @@
+//! STEP files are read in a child process, so a damaged one fails its import or its step and
+//! leaves this process running.
+#![cfg(not(target_arch = "wasm32"))]
+
+#[path = "common/altered.rs"]
+#[allow(dead_code)]
+mod altered;
+#[path = "common/reader.rs"]
+mod reader;
+
+use altered::{without, FILES};
+use model_io::step_reader::{confine, serve, Reader};
+use modeling_module::operation::import::{answer, read_ahead};
+use modeling_module::step_error::{ImportError, WalkError};
+use occara::step::ReadWatch;
+use project::Attachment;
+use reader::{built, is_child, reader, AS_CHILD};
+use std::time::Duration;
+
+const PLATE: &str = FILES[0].1;
+
+#[test]
+#[ignore = "the other tests start it"]
+fn child_that_reads() {
+    if is_child() {
+        serve();
+    }
+}
+
+#[test]
+#[ignore = "the other tests start it"]
+fn child_that_hangs() {
+    while is_child() {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Ends the way a reader does when it is not confined.
+#[test]
+#[ignore = "the other tests start it"]
+fn child_that_is_confined() {
+    if !is_child() {
+        return;
+    }
+    let beside = std::env::temp_dir().join(format!("confined-{}", std::process::id()));
+    std::fs::write(&beside, "kept").expect("nothing is confined yet");
+    confine();
+    let escaped = std::fs::File::open(&beside).is_ok()
+        || std::net::UdpSocket::bind("127.0.0.1:0").is_ok()
+        || std::process::Command::new("true").status().is_ok()
+        || (cfg!(target_os = "macos") && std::fs::remove_file(&beside).is_ok());
+    assert!(!escaped);
+}
+
+fn read(file: &str) -> Result<Vec<u8>, ImportError> {
+    reader("child_that_reads").read(file.as_bytes(), false, &ReadWatch::new())
+}
+
+#[test]
+fn a_healthy_file_reads_the_same_as_in_this_process() {
+    for (name, file) in FILES {
+        for as_kernel in [false, true] {
+            let away =
+                reader("child_that_reads").read(file.as_bytes(), as_kernel, &ReadWatch::new());
+            let here = answer(file.as_bytes(), as_kernel, &ReadWatch::new());
+            assert!(away.is_ok(), "{name}: {away:?}");
+            assert!(away == here, "{name}, as the kernel reads it: {as_kernel}");
+        }
+    }
+}
+
+#[test]
+fn a_file_that_crashes_the_kernel_is_damaged() {
+    let missing = [
+        ("plate", 55, "the VECTOR of a line"),
+        ("plate", 56, "the DIRECTION of a vector"),
+        ("bracket", 10, "a SHAPE_REPRESENTATION"),
+        ("mirrored", 862, "an ORIENTED_EDGE"),
+    ];
+    for (name, entity, what) in missing {
+        let file = FILES.iter().find(|file| file.0 == name).unwrap().1;
+        let read = read(&without(file, entity));
+        assert_eq!(read, Err(ImportError::Damaged), "{name} without {what}");
+    }
+}
+
+#[test]
+fn a_file_the_kernel_refuses_says_so_as_before() {
+    assert_eq!(read("no STEP file"), Err(ImportError::Unreadable));
+}
+
+#[test]
+fn a_damaged_file_fails_its_import_and_its_step_with_the_reason() {
+    reader("child_that_reads").install();
+    let file = without(PLATE, 55);
+    let outline = read_ahead(&Attachment::new(file.clone().into()), &ReadWatch::new());
+    assert_eq!(outline, Some(Err(ImportError::Damaged)));
+
+    let built = built(&file);
+    let errors: Vec<_> = built.errors.iter().map(|error| &error.error).collect();
+    assert_eq!(errors, [&WalkError::Import(ImportError::Damaged)]);
+    assert!(built.bodies.is_empty());
+}
+
+#[test]
+fn a_read_counts_its_percent_and_ends_when_stopped() {
+    let watch = ReadWatch::new();
+    let read = reader("child_that_reads").read(PLATE.as_bytes(), false, &watch);
+    assert!(read.is_ok());
+    assert!(watch.percent() > 40, "{watch:?}");
+
+    let watch = ReadWatch::new();
+    std::thread::scope(|threads| {
+        let hangs = threads.spawn(|| {
+            let hangs = reader("child_that_hangs");
+            hangs.read(PLATE.as_bytes(), false, &watch)
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        watch.stop();
+        assert!(hangs.join().unwrap().is_err());
+    });
+}
+
+#[test]
+fn a_reader_that_stands_still_or_does_not_start_is_given_up() {
+    let read = |reader: Reader| reader.read(PLATE.as_bytes(), false, &ReadWatch::new());
+    let hangs = reader("child_that_hangs").with_patience(Duration::from_millis(300));
+    assert_eq!(read(hangs), Err(ImportError::TooSlow));
+
+    assert_eq!(read(reader("no_such_test")), Err(ImportError::NoReader));
+    let missing = Reader::new("/no/such/program".into(), Vec::new());
+    assert_eq!(read(missing), Err(ImportError::NoReader));
+}
+
+#[test]
+fn more_files_than_are_read_at_once_all_come() {
+    std::thread::scope(|threads| {
+        let reads = [(); 12].map(|()| threads.spawn(|| read(PLATE).is_ok()));
+        assert_eq!(reads.map(|read| read.join().unwrap()), [true; 12]);
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn the_child_opens_no_file_and_starts_nothing() {
+    let args = ["--exact", "child_that_is_confined", AS_CHILD, "--ignored"];
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+}

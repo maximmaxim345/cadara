@@ -5,8 +5,8 @@
 #![allow(clippy::cast_possible_truncation)]
 
 //! STL, 3MF and OBJ files of built solids, DXF files of flat faces, sketches and views, PDF
-//! and DXF files of the sheets of a drawing, the quantities Measure shows and STEP files imported as
-//! documents, made without a UI crate.
+//! and DXF files of the sheets of a drawing, the quantities Measure shows, STEP files imported as
+//! documents and the child process that reads them, made without a UI crate.
 
 pub mod balloons;
 pub mod dimension;
@@ -22,5 +22,7 @@ pub mod path2;
 pub mod print;
 pub mod sheet;
 pub mod step_import;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod step_reader;
 pub mod together;
 pub mod view;

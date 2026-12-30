@@ -1,0 +1,49 @@
+//! A test program that reads STEP files as a child of itself, and the part a file makes.
+
+use model_cache::ModelCache;
+use model_io::step_import::add_document;
+use model_io::step_reader::Reader;
+use modeling_module::expression::LengthUnit;
+use modeling_module::operation::import::FileFormat;
+use modeling_module::persistent_data::BuiltModel;
+use project::{Attachment, ChangeBuilder, FolderPath, Project};
+use std::path::Path;
+use std::sync::Arc;
+
+/// Tells a test that a reader started it, as `--run-ignored all` runs it too.
+pub const AS_CHILD: &str = "as-a-child";
+
+pub fn is_child() -> bool {
+    std::env::args().any(|arg| arg == AS_CHILD)
+}
+
+/// This program, running only the test `name` in place of the app's reader.
+pub fn reader(name: &str) -> Reader {
+    let args = ["--exact", name, AS_CHILD, "--ignored", "--nocapture"];
+    let program = std::env::current_exe().expect("the test runs");
+    Reader::new(program, args.map(Into::into).to_vec())
+}
+
+/// The triangulated model of a Part that imports `file`.
+pub fn built(file: &str) -> Arc<BuiltModel> {
+    let reg = modules::registry();
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut changes = ChangeBuilder::from(&view);
+    let contents = Arc::new(Attachment::new(file.as_bytes().to_vec()));
+    let (_, part) = add_document(
+        &view,
+        &mut changes,
+        &FolderPath::Root,
+        Path::new("part.step"),
+        contents,
+        FileFormat::Step,
+        LengthUnit::Millimeter,
+    )
+    .unwrap();
+    project.apply_changes(changes, &reg).unwrap();
+    let view = Arc::new(project.create_view(&reg).unwrap());
+    ModelCache::new(modules::kinds())
+        .built(&view, part)
+        .unwrap()
+}
