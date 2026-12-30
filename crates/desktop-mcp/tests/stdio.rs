@@ -260,7 +260,12 @@ fn check_action(row: &Value, tools: &[Value], index: &Value) -> Option<String> {
     let case = row["test"].as_str().unwrap();
     assert!(
         case == "stdio"
-            || include_str!("desktop_client.py").contains(&format!("async def {case}(")),
+            || [
+                include_str!("desktop_client.py"),
+                include_str!("pattern_client.py")
+            ]
+            .iter()
+            .any(|source| source.contains(&format!("async def {case}("))),
         "{id}"
     );
     Some(name.to_owned())

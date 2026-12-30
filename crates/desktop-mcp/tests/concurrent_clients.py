@@ -89,6 +89,17 @@ async def exercise(tmp, app, stack):
     assert len({a["branch"], b["branch"], direct["branch"]}) == 3
     assert view["branch"] == direct["branch"]
 
+    # Main and View share the same branch and can read this sketch, but not with each other's grants.
+    report = await call(viewer, "check_design", grant=view["grant"], document=first)
+    profile, = report["result"]["sketches"]["items"]
+    sketch = dict(document=first, sketch=profile["step"])
+    image = await call(main, "render_sketch", grant=direct["grant"], **sketch)
+    assert image["result"]["sketch"] == profile["step"]
+    denied = await call(viewer, "render_sketch", grant=direct["grant"], error="denied", **sketch)
+    assert "result" not in denied
+    denied = await call(main, "check_design", grant=view["grant"], document=first, error="denied")
+    assert "result" not in denied
+
     async def resize(client, status, height, *, error=None):
         grant = status["grant"]
         page = await call(client, "inspect", document=first, section="parameters", grant=grant)

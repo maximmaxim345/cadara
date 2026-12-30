@@ -9,15 +9,20 @@ import base64
 import json
 import math
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 import uuid
 from pathlib import Path
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from jsonschema import Draft202012Validator
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+from pattern_client import pattern_workflow
 
 
 async def desktop_workflow(call):
@@ -55,6 +60,9 @@ async def exact_geometry(call, doc):
     bodies = await read("bodies")
     snapshot = bodies["snapshot"]
     body, = bodies["result"]["items"]
+    compact, = (await read("bodies", snapshot=snapshot, detail="compact"))["result"]["items"]
+    assert isinstance(body["name"], str) and body["name"] and compact["name"] == body["name"]
+    assert compact["step"] == body["step"]
     props = (await read("properties", snapshot=snapshot, first=body["selection"]))["result"]
     assert math.isclose(props["volume_mm3"], 12000)
     assert "mass_g" in props or "mass_unavailable" in props
@@ -959,17 +967,180 @@ async def rectangle_workflow(call):
     print("rectangle_workflow passed. Widened a tray from 80 to 100 mm and kept its 2 mm walls.")
 
 
+def op(group, doc, action, alias=None, **fields):
+    item = {"op": group + "_edit", "document": doc, "edit": dict(action=action, **fields)}
+    if alias:
+        item["as"] = alias
+    return item
+
+
+async def apply_edits(call, read, *operations):
+    reply = await call("batch", revision=read["revision"], operations=list(operations))
+    result = reply["result"]
+    assert not result["preview"] and not result["diagnostics"], result["diagnostics"]
+    for edit, changed in zip(operations, result["operations"], strict=True):
+        if "as" in edit:
+            key = "object" if edit["op"] in ("sketch_edit", "part_edit") else "id"
+            if edit["op"] == "sketch_edit" and edit["edit"]["action"] == "create":
+                key = "sketch"
+            assert result["aliases"][edit["as"]] == {"document": edit["document"], "id": changed[key]}
+    return result
+
+
+async def round_profile_workflow(call):
+    """Make a tapered bushing, then resize its bore through the original sketch."""
+    docs = await call("documents", detail="revision")
+    created = await call("create_document", revision=docs["revision"], kind="part",
+                         name="Tapered bushing")
+    doc = created["result"]["document"]
+
+    def part(action, alias=None, **fields):
+        return op("part", doc, action, alias, **fields)
+
+    def profile(name, height, radius, x=0):
+        return [
+            op("sketch", doc, "create", name, name=name, plane="xy", offset_mm=height),
+            op("sketch", doc, "round_profile", name + "_center", sketch={"ref": name},
+               x_mm=x, y_mm=0, radius_mm=radius),
+        ]
+
+    start = await call("inspect", document=doc, section="steps")
+    stock = await apply_edits(
+        call, start,
+        part("add_parameter", "bore", name="bore", expression="8 mm"),
+        *profile("Wide", 0, 16), *profile("Narrow", 24, 10),
+        part("loft", "blank", name="Taper", mode="new_body",
+             sections=[{"ref": "Wide"}, {"ref": "Narrow"}]),
+        *profile("Drill", -1, "bore / 2", x="-bore / 2"),
+        op("sketch", doc, "point", "mark", sketch={"ref": "Drill"}, xy_mm=[2, 1], fixed=True),
+    )
+    ids = {key: obj["id"] for key, obj in stock["aliases"].items()}
+    drill, = [r for r in stock["operations"] if r.get("center") == ids["Drill_center"]]
+
+    def edit(action, **fields):
+        return op("sketch", doc, action, sketch=ids["Drill"], **fields)
+
+    async def sketch():
+        return await call("sketch", document=doc, sketch=ids["Drill"])
+
+    before = await sketch()
+    initial = {r["id"]: r for r in before["result"]["items"]}
+    assert initial[drill["center"]]["xy_mm"] == [-4, 0]
+    assert initial[drill["x_constraint"]]["expression"]
+    assert initial[drill["y_constraint"]]["automatic"] and initial[ids["mark"]]["fixed"]
+    release = edit("release_fix", geometry=ids["mark"])
+    center = dict(constraint=drill["x_constraint"], offset_mm=0)
+    # Refusing to replace an expression must also undo the preceding release.
+    refused = await call("batch", revision=before["revision"], expect_error=True,
+                         operations=[release, edit("set_coordinate", **center)])
+    assert refused["code"] == "design" and refused["operation_index"] == 1
+    assert (await sketch())["result"] == before["result"]
+
+    # Check the free point before constraints can move it to the rim.
+    positioned = await apply_edits(
+        call, before,
+        edit("set_coordinate", **center, replace_expression=True),
+        edit("keep", constraint=drill["y_constraint"]),
+        release, edit("move_point", point=ids["mark"], xy_mm=[4, 0]),
+    )
+    assert [r["object"] for r in positioned["operations"]] == [
+        drill["x_constraint"], drill["y_constraint"], ids["mark"], ids["mark"]]
+    moved = await sketch()
+    mark, = [r for r in moved["result"]["items"] if r["id"] == ids["mark"]]
+    assert not mark["fixed"] and math.dist(mark["xy_mm"], [4, 0]) < 1e-6
+
+    # Keep the mark on the right rim as the bore changes.
+    cut = await apply_edits(
+        call, moved,
+        edit("constrain", relation=dict(kind="horizontal_points", a=drill["center"], b=ids["mark"])),
+        edit("constrain", relation=dict(kind="point_on_entity", point=ids["mark"],
+                                        entity=drill["circle"])),
+        part("extrude", "cutter", name="Drill tool", sketch=ids["Drill"], mode="new_body", depth_mm=26),
+        part("combine", "cut", name="Through bore", target_step=ids["blank"],
+             tool_steps=[{"ref": "cutter"}], mode="subtract", keep_tools=False),
+        part("move", "move", name="Center on XY", body_step=ids["blank"], translation_mm=[0, 0, -12]),
+        part("scale", "scale", name="Enlarge", body_steps=[ids["blank"]], center="origin", factor=1.25),
+    )
+    ids.update({key: obj["id"] for key, obj in cut["aliases"].items()})
+
+    def volume(diameter):
+        # A 24 mm frustum of radii 16 and 10, minus the bore, then scaled in all axes.
+        return math.pi * 24 * ((16**2 + 16 * 10 + 10**2) / 3 - (diameter / 2)**2) * 1.25**3
+
+    async def verify(diameter):
+        profile = (await sketch())["result"]
+        assert profile["resolved"] and profile["solver"]["state"] == "fully_constrained"
+        assert profile["diagnostics"]["dof_without_fixes"] == 0
+        rows = {r["id"]: r for r in profile["items"]}
+        assert rows.keys() >= initial.keys()
+        alignment = rows[drill["x_constraint"]]
+        assert alignment["relation"] == "vertical_points" and "expression" not in alignment
+        assert not rows[drill["y_constraint"]]["automatic"]
+        assert math.dist(rows[drill["center"]]["xy_mm"], [0, 0]) < 1e-6
+        assert not rows[ids["mark"]]["fixed"]
+        assert math.dist(rows[ids["mark"]]["xy_mm"], [diameter / 2, 0]) < 1e-6
+        circle = rows[drill["circle"]]["curve"]
+        assert circle["center"] == drill["center"] and math.isclose(circle["radius_mm"], diameter / 2)
+        size = rows[drill["radius_constraint"]]
+        assert size["diameter"] and not size["driven"] and "bore" in size["expression"]
+        assert math.isclose(size["value"], diameter)
+        steps = (await call("inspect", document=doc, section="steps"))["result"]["items"]
+        assert [(s["step"], s["kind"]) for s in steps] == [
+            (ids["Wide"], "Sketch"), (ids["Narrow"], "Sketch"), (ids["blank"], "Loft"),
+            (ids["Drill"], "Sketch"), (ids["cutter"], "Extrude"), (ids["cut"], "Combine"),
+            (ids["move"], "Move"), (ids["scale"], "Scale")]
+        assert not (await call("inspect", document=doc, section="issues"))["result"]["items"]
+        solid, = (await call("inspect", document=doc, section="geometry"))["result"]["items"]
+        assert solid["bodies"] == 1 and math.isclose(solid["volume_mm3"], volume(diameter), rel_tol=1e-6)
+        body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
+        assert body["step"] == ids["blank"] and not body["split_piece"]
+        faces = (await call("geometry", document=doc, query="faces"))["result"]["items"]
+        wall, = [f for f in faces if f["geometry"]["type"] == "cylinder"]
+        assert math.isclose(wall["geometry"]["radius_mm"], diameter / 2 * 1.25)
+        assert math.dist(wall["centroid_mm"], [0, 0, 0]) < 1e-6
+        image = await call("render_sketch", document=doc, sketch=ids["Drill"],
+                           width_px=480, height_px=320)
+        result = image["result"]
+        assert result["sketch"] == ids["Drill"] and result["document"] == doc
+        assert (result["width_px"], result["height_px"]) == (480, 320)
+        assert math.dist(result["center_mm"], [0, 0]) < 1e-6 and result["mm_per_px"] > 0
+        return image
+
+    original = await verify(8)
+    stale = await call("batch", revision=original["revision"], expect_error=True, operations=[
+        part("move", name="Consumed tool", body_step=ids["cutter"], translation_mm=[1, 0, 0])])
+    assert stale["code"] == "stale" and stale["operation_index"] == 0
+    report = await call("check_design", document=doc, parameter=ids["bore"])
+    result = report["result"]
+    assert result["parameter"] == ids["bore"] and result["value_mm"] == 8
+    sketches = result["sketches"]
+    assert sketches["total"] == 3 and not sketches["omitted"]
+    assert sketches["counts"] == {"fully_constrained": 3}
+    assert [s["step"] for s in sketches["items"]] == [ids["Wide"], ids["Narrow"], ids["Drill"]]
+    assert all(s["dof"] == s["dof_without_fixes"] == 0 for s in sketches["items"])
+    for trial, percent in zip(result["trials"], [-10, 10], strict=True):
+        value = 8 * (1 + percent / 100)
+        assert trial["percent"] == percent and math.isclose(trial["value_mm"], value)
+        assert trial["status"] == "ok" and not trial["diagnostics"], trial
+        assert trial["affected_documents"] == [doc] and not trial["introduced"]
+        assert math.isclose(trial["geometry"]["volume_mm3"], volume(value), rel_tol=1e-6)
+    fresh = await call("check_design", document=doc)
+    assert fresh["revision"] == report["revision"] == original["revision"]
+    assert fresh["result"]["trials"] == [] and fresh["result"]["geometry"] == result["geometry"]
+    assert math.isclose(fresh["result"]["geometry"]["volume_mm3"], volume(8), rel_tol=1e-6)
+    await call("change_parameter", document=doc, revision=fresh["revision"],
+               parameter=ids["bore"], unit="mm", value=10)
+    resized = await verify(10)
+    assert math.isclose(resized["result"]["mm_per_px"] / original["result"]["mm_per_px"], 10 / 8)
+    print("round_profile_workflow passed. Resized a through bore and checked the loft and both trials.")
+    return dict(document=doc, sketch=ids["Drill"])
+
+
 async def enclosure_workflow(call):
     """Build the case below the hinge plane, with the lid above it."""
     async def write(tool, **fields):
         revision = (await call("documents"))["revision"]
         return (await call(tool, revision=revision, **fields))["result"]
-
-    def op(group, doc, action, alias=None, **fields):
-        item = {"op": group + "_edit", "document": doc, "edit": dict(action=action, **fields)}
-        if alias:
-            item["as"] = alias
-        return item
 
     size = dict(width_mm=80, depth_mm=50)
     case = (await write("create_box", name="Case", **size, height_mm=20))["document"]
@@ -1077,10 +1248,171 @@ async def enclosure_workflow(call):
     return assembly, drawing
 
 
+async def exploded_workflow(call, assembly, drawing):
+    """Keep the dimensioned enclosure sheet assembled and show lid removal on sheet two."""
+    async def read_assembly():
+        return await call("inspect", document=assembly, section="assembly")
+
+    async def read_drawing():
+        return await call("inspect", document=drawing, section="drawing")
+
+    def explode(action, alias=None, **fields):
+        return op("assembly", assembly, action, alias, **fields)
+
+    def draw(action, alias=None, **fields):
+        return op("drawing", drawing, action, alias, **fields)
+
+    placed = (await read_assembly())["result"]["items"]
+    hinge, = [r for r in placed if "joint" in r]
+    lid = hinge["moving_instance"]
+    assert lid == hinge["first"]["instance"] and not hinge["error"]
+    original = await read_drawing()
+    first = original["result"]["items"]
+    added = await apply_edits(
+        call, original,
+        explode("create_explosion", "apart", name="Lift", instances=[lid], translation_mm=[0, 0, 20]),
+        explode("add_step", "slide", explosion={"ref": "apart"}, instances=[lid],
+                translation_mm=[10, 0, 0]),
+        draw("add_sheet", "service", source_document=assembly, direction="front", name="Lid removal"),
+        draw("set_title", sheet={"ref": "service"}, field="number", text="ENC-02"),
+    )
+    lift, slide, paper, _ = added["operations"]
+    explosion = lift["explosion"]
+    assert lift["id"] == explosion == slide["explosion"] and slide["step"] == slide["id"]
+    assert lift["step"] != slide["step"] and lift["trails"] and slide["step_count"] == 2
+    sheet, base = paper["sheet"], paper["view"]
+    assert sheet == paper["id"] and paper["source_document"] == assembly
+    assert paper["name"] == "Lid removal" and sheet != first[0]["sheet"]
+
+    def show(value):
+        return draw("set_explosion", "front", sheet=sheet, view=base,
+                    source_document=assembly, explosion=value)
+
+    linked = await apply_edits(
+        call, await read_drawing(), show(explosion),
+        draw("add_side", "side", sheet=sheet, parent={"ref": "front"}, side="right", gap_mm=15),
+    )
+    front, side = linked["operations"]
+    assert front["id"] == base and front["explosion"] == explosion
+
+    async def check(name, trails, shift, *, assembled=False):
+        rows = (await read_assembly())["result"]["items"]
+        assert [r for r in rows if "explosion" not in r] == placed
+        header, *steps = [r for r in rows if r.get("explosion") == explosion]
+        assert header["name"] == name and header["trails"] == trails
+        expected = [(lift["step"], [0, 0, 20])]
+        if shift:
+            expected.append((slide["step"], [shift, 0, 0]))
+        assert header["step_count"] == len(expected)
+        for row, (step, delta) in zip(steps, expected, strict=True):
+            assert row["step"] == step and row["instances"] == [lid]
+            assert row["translation_mm"] == delta and not row["evenly"]
+
+        page = await read_drawing()
+        rows = page["result"]["items"]
+        assert [r for r in rows if r["sheet"] != sheet] == first
+        service, face, end = [r for r in rows if r["sheet"] == sheet]
+        assert service["name"] == paper["name"] and service["title_block"]["number"] == "ENC-02"
+        assert face["view"] == end["parent"] == base and end["view"] == side["id"]
+        selected = None if assembled else explosion
+        assert face["explosion"] == selected
+        # A horizontal slide widens only the front. Both projections see the lift.
+        height = 22 if assembled else 42
+        for view, width in [(face, 80 if assembled else 80 + shift), (end, 50)]:
+            assert view["source_document"] == assembly and view["effective_explosion"] == selected
+            assert view["status"] == "projected" and view["collision"] is None
+            if not assembled:
+                assert view["explosion_name"] == name and view["explosion_trails"] == trails
+                assert view["explosion_step_count"] == len(expected)
+            low, high = view["bounds_mm"]
+            n, d = view["effective_scale"]
+            extent = [(b - a) * d / n for a, b in zip(low, high, strict=True)]
+            assert math.dist(extent, [width, height]) < .001, extent
+        return page
+
+    page = await check("Lift", True, 10)
+    adjust = explode("edit_step", explosion=explosion, step=slide["step"],
+                     instances=[lid], translation_mm=[16, 0, 0])
+    # A missing explosion on a later drawing edit must roll back the assembly edit.
+    failed = await call("batch", revision=page["revision"], expect_error=True,
+                        operations=[adjust, show(str(uuid.uuid4()))])
+    assert failed["operation_index"] == 1 and failed["code"] == "stale"
+    assert (await check("Lift", True, 10))["revision"] == page["revision"]
+    updated = await apply_edits(
+        call, page, adjust,
+        explode("rename_explosion", explosion=explosion, name="Lid off"),
+        explode("set_trails", explosion=explosion, trails=False),
+    )
+    assert [r["id"] for r in updated["operations"]] == [slide["step"], explosion, explosion]
+    page = await check("Lid off", False, 16)
+    cleared = await apply_edits(call, page, show("assembled"))
+    assert cleared["operations"][0]["explosion"] is None
+    page = await check("Lid off", False, 16, assembled=True)
+    removed = await apply_edits(call, page, explode("remove_step", explosion=explosion,
+                                                    step=slide["step"]), show(explosion))
+    assert removed["operations"][0]["id"] == slide["step"]
+    page = await check("Lid off", False, 0)
+    last = explode("remove_step", explosion=explosion, step=lift["step"])
+    refused = await call("batch", revision=page["revision"], operations=[last], expect_error=True)
+    assert refused["code"] == "design" and refused["operation_index"] == 0
+    image = await call("render_sheet", document=drawing, sheet=sheet)
+    assert image["revision"] == page["revision"] and image["result"]["sheet"] == sheet
+    print("exploded_workflow passed. Checked both views of the lifted lid and the original sheet.")
+
+
+def enclosure_mesh(path):
+    """Read the actual triangles, including both placements, in millimeters."""
+    if path.suffix == ".stl":
+        data = path.read_bytes()
+        count, = struct.unpack_from("<I", data, 80)
+        assert count and len(data) == 84 + 50 * count
+        for xyz in struct.iter_unpack("<12x9f2x", data[84:]):
+            yield xyz[:3], xyz[3:6], xyz[6:]
+    elif path.suffix == ".3mf":
+        with ZipFile(path) as package:
+            model = ElementTree.fromstring(package.read("3D/3dmodel.model"))
+        assert model.get("unit") == "millimeter"
+        objects = {o.get("id"): o for o in model.findall("{*}resources/{*}object")}
+        items = model.findall("{*}build/{*}item")
+        assert len(items) == 2
+        for item in items:
+            mesh = objects[item.get("objectid")].find("{*}mesh")
+            vertices = [tuple(float(v.get(k)) for k in "xyz")
+                        for v in mesh.findall("{*}vertices/{*}vertex")]
+            for face in mesh.findall("{*}triangles/{*}triangle"):
+                indices = [int(face.get(k)) for k in ("v1", "v2", "v3")]
+                assert min(indices) >= 0
+                yield tuple(vertices[i] for i in indices)
+    else:
+        assert path.suffix == ".obj"
+        vertices = []
+        for line in path.read_text().splitlines():
+            if line.startswith("v "):
+                vertices.append(tuple(map(float, line.split()[1:])))
+            elif line.startswith("f "):
+                indices = [int(corner.split("/")[0]) for corner in line.split()[1:]]
+                assert min(indices) >= 1
+                yield tuple(vertices[i - 1] for i in indices)
+
+
+def check_enclosure_mesh(path):
+    # The hollow case and its lid have only flat faces, so tessellation preserves volume.
+    triangles = list(enclosure_mesh(path))
+    vertices = [p for triangle in triangles for p in triangle]
+    sizes = [max(axis) - min(axis) for axis in zip(*vertices, strict=True)]
+    assert math.dist(sizes, [80, 50, 22]) < 1e-5, sizes
+    volume = 0
+    for (x, y, z), (a, b, c), (u, v, w) in triangles:
+        volume += x * (b * w - c * v) + y * (c * u - a * w) + z * (a * v - b * u)
+    assert math.isclose(volume / 6, 80 * 50 * 22 - 76 * 46 * 18, rel_tol=1e-6), volume / 6
+
+
 async def export_workflow(call, command, label, tmp, assembly, drawing):
-    for document, fmt, signature in [(assembly, "step", b"ISO-10303-21"), (drawing, "pdf", b"%PDF-")]:
+    for fmt in ("step", "stl", "3mf", "obj", "pdf"):
+        document = drawing if fmt == "pdf" else assembly
         revision = (await call("documents"))["revision"]
         request = await call("request_export", document=document, revision=revision, format=fmt)
+        assert request["result"]["state"] == "pending" and request["result"]["format"] == fmt
         handle = request["result"]["handle"]
         path = tmp / f"enclosure.{fmt}"
         assert (await call("export_file", handle=handle))["result"]["state"] == "pending"
@@ -1089,9 +1421,13 @@ async def export_workflow(call, command, label, tmp, assembly, drawing):
         receipt = (await call("export_file", handle=handle))["result"]
         assert receipt["state"] == "exported" and receipt["document"] == document
         assert receipt["format"] == fmt and receipt["bytes"] == path.stat().st_size
-        assert path.read_bytes().startswith(signature)
-        await call("export_file", handle=handle, expect_error=True)
-    print("export_workflow passed. Checked STEP and PDF, approval and one-use handles.")
+        if fmt in ("step", "pdf"):
+            assert path.read_bytes().startswith(b"%PDF-" if fmt == "pdf" else b"ISO-10303-21")
+        else:
+            check_enclosure_mesh(path)
+        spent = await call("export_file", handle=handle, expect_error=True)
+        assert spent["code"] == "stale"
+    print("export_workflow passed. Checked STEP, STL, 3MF, OBJ, PDF and one approval per file.")
 
 
 def check_angle_schemas(editors, tools):
@@ -1175,7 +1511,8 @@ async def exercise(tmp, app, extra_workflow=None):
                 for op in args["operations"]:
                     if "edit" in op:
                         (rejected if expect_error else accepted).add((op["op"], op["edit"]["action"]))
-            if not expect_error and (tool in ("render", "render_sheet") or args.get("section") == "image"):
+            if not expect_error and (tool in ("render", "render_sheet", "render_sketch")
+                                     or args.get("section") == "image"):
                 image, = [c for c in result.content if c.type == "image"]
                 assert image.mimeType == "image/png" and "image_png" not in result.structuredContent["result"]
                 png = base64.b64decode(image.data, validate=True)
@@ -1256,21 +1593,23 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(profile_workflow, box)
         await run_case(curve_workflow, box)
         await run_case(rectangle_workflow)
+        private_sketch = await run_case(round_profile_workflow)
+        await run_case(pattern_workflow)
         case, private_drawing = await run_case(enclosure_workflow)
         own = await call("inspect", document=private_drawing, section="drawing")
         private_sheet, = [r["sheet"] for r in own["result"]["items"] if r["type"] == "sheet"]
         private_page = dict(document=private_drawing, sheet=private_sheet)
         await call("render_sheet", **private_page)
+        await run_case(exploded_workflow, case, private_drawing)
         await run_case(export_workflow, command, label, tmp, case, private_drawing)
         assert {a["test"] for a in actions} == exercised
-        # These require an automatic constraint, legacy joint or repaired dimension.
+        # These require a legacy joint or repaired dimension.
         # Their successful paths use purpose-built Rust fixtures.
-        special = {("sketch_edit", "keep"), ("assembly_edit", "solve_together"),
-                   ("drawing_edit", "confirm_dimension")}
+        special = {("assembly_edit", "solve_together"), ("drawing_edit", "confirm_dimension")}
         advertised = {(op, variant["properties"]["action"]["const"])
                       for op, validator in editors.items()
                       for variant in validator.schema["properties"]["edit"]["oneOf"]}
-        assert special <= rejected
+        assert special | {("sketch_edit", "keep")} <= rejected
         assert advertised == accepted | special, advertised - accepted - special
         print(f"Checked {len(actions)} supported or partial catalog entries. "
               f"{len(accepted)} editor actions succeeded, {len(special)} checked for refusal.")
@@ -1289,6 +1628,17 @@ async def exercise(tmp, app, extra_workflow=None):
                     section={"normal": [0, 0, 1], "offset_mm": 4})
         visible = await viewer.call_tool("render", dict(view, document=plate))
         assert not visible.isError and any(c.type == "image" for c in visible.content)
+        public = dict(grant=access["grant"], document=plate)
+        report = await viewer.call_tool("check_design", public)
+        assert not report.isError
+        profile, = report.structuredContent["result"]["sketches"]["items"]
+        sketch = await viewer.call_tool("render_sketch", dict(public, sketch=profile["step"]))
+        assert not sketch.isError and any(c.type == "image" for c in sketch.content)
+        for tool, target in [("render_sketch", private_sketch),
+                             ("check_design", {"document": private_sketch["document"]})]:
+            denied = await viewer.call_tool(tool, dict(grant=access["grant"], **target))
+            assert denied.isError and not any(c.type == "image" for c in denied.content)
+            assert "result" not in denied.structuredContent
         read = await viewer.call_tool("inspect", dict(grant=access["grant"], document=drawing, section="drawing"))
         paper, = [r["sheet"] for r in read.structuredContent["result"]["items"] if r["type"] == "sheet"]
         picture = dict(grant=access["grant"], document=drawing, sheet=paper)
@@ -1302,7 +1652,7 @@ async def exercise(tmp, app, extra_workflow=None):
         assert denied.isError and denied.structuredContent["code"] == "read_only"
         private = await viewer.call_tool("render", dict(view, document=box))
         assert private.isError and not any(c.type == "image" for c in private.content)
-        print("View rendered a section, refused a write and hid the private box.")
+        print("View rendered a section and sketch, refused a write and hid the private designs.")
 
 
 if __name__ == "__main__":
