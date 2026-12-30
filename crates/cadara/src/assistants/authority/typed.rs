@@ -109,6 +109,12 @@ pub(super) fn apply(
     preview: bool,
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Value, Error> {
+    // Schema and discovery leave these out. A caller can still name one.
+    for (index, op) in operations.iter().enumerate() {
+        if let Some(reason) = permissions::reserved(op.exposure()) {
+            return Err(Error::Design(reason.into()).at(index));
+        }
+    }
     let reg = modules::registry();
     let before = project.create_view(&reg).map_err(|_| Error::Failed)?;
     // Capture the domain writes before they enter the combined plan. A solver

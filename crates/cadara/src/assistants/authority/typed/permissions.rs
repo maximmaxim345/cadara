@@ -5,6 +5,9 @@ use super::{
 };
 #[path = "assembly.rs"]
 mod assembly;
+#[path = "permissions/effects.rs"]
+mod effects;
+pub(super) use effects::reserved;
 #[path = "explosions.rs"]
 mod explosions;
 pub(super) use explosions::check_final;
@@ -399,6 +402,12 @@ pub(super) fn check_group(
         }
         Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
     };
+    if let Some(reason) = reserved(op.exposure()) {
+        return Err(Error::Design(reason.into()));
+    }
+    if !effects::declared(view, op, seed, group) {
+        return Err(Error::Denied);
+    }
     let document = DocumentId::from_uuid(document);
     let primary = view.open_document(document).ok_or(Error::Stale)?.primary();
     if view.owner_of(primary) != Some(document)
