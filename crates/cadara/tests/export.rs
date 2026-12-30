@@ -724,6 +724,65 @@ fn a_link_to_a_missing_file_makes_that_file_only_after_asking() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Runs `meanwhile` once an export starts writing, then lets the writer finish.
+/// Stopping as soon as the pipe opens can race the first write. On macOS a blocking read
+/// can then wait forever, even after the writer closed and removed the pipe.
+#[cfg(unix)]
+fn while_writing_pipe<T: Send + 'static>(
+    pipe: &std::path::Path,
+    export: impl FnOnce() -> T + Send + 'static,
+    meanwhile: impl FnOnce(),
+) -> T {
+    use std::io::{ErrorKind, Read};
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+
+    let made = std::process::Command::new("mkfifo").arg(pipe).status();
+    assert!(made.unwrap().success());
+    let mut reader = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(pipe)
+        .unwrap();
+    let export = std::thread::spawn(export);
+    let start = Instant::now();
+    let mut meanwhile = Some(meanwhile);
+    let mut read = 0;
+    let mut buffer = [0; 8192];
+    loop {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "export stalled after {read} bytes"
+        );
+        let finished = export.is_finished();
+        let next = if read == 0 {
+            &mut buffer[..1]
+        } else {
+            &mut buffer[..]
+        };
+        match reader.read(next) {
+            Ok(0) => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+            Err(e) => panic!("reading the export failed: {e}"),
+            Ok(n) => {
+                read += n;
+                if let Some(action) = meanwhile.take() {
+                    action();
+                }
+                continue;
+            }
+        }
+        // An empty pipe can also mean the writer has not opened it yet.
+        if finished {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let result = export.join().unwrap();
+    assert!(read >= 1 << 20, "{read} bytes never make the export wait");
+    result
+}
+
 /// Exports Base, Lid and Pin into `folder`, replacing `agreed`, and runs `meanwhile` once Base
 /// takes its place, where a pipe waits for it.
 #[cfg(unix)]
@@ -732,22 +791,18 @@ fn while_the_first_takes_its_place(
     agreed: &[&str],
     meanwhile: impl FnOnce(),
 ) -> Result<Written, ExportError> {
-    let pipe = folder.join("Base.step");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
     let agreed: Vec<String> = agreed.iter().map(|&name| name.into()).collect();
     let to = folder.to_owned();
-    let export = std::thread::spawn(move || {
-        let mut all = parts(&["Lid", "Pin"]);
-        all.insert(0, rods("Base"));
-        let progress = Progress::default();
-        write_each(all, None, Choices::default(), &to, &agreed, &progress)
-    });
-    let mut reader = std::fs::File::open(&pipe).unwrap();
-    meanwhile();
-    let read = std::io::copy(&mut reader, &mut std::io::sink()).unwrap();
-    assert!(read > 1 << 17, "{read} bytes never make the export wait");
-    export.join().unwrap()
+    while_writing_pipe(
+        &folder.join("Base.step"),
+        move || {
+            let mut all = parts(&["Lid", "Pin"]);
+            all.insert(0, rods("Base"));
+            let progress = Progress::default();
+            write_each(all, None, Choices::default(), &to, &agreed, &progress)
+        },
+        meanwhile,
+    )
 }
 
 #[cfg(unix)]
@@ -782,10 +837,10 @@ fn an_export_that_stops_half_way_says_how_far_it_got() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-/// A product `name` whose file no pipe buffers whole.
+/// A product `name` large enough that even the first 1 MiB write fills the pipe.
 #[cfg(unix)]
 fn rods(name: &str) -> occara::step::Product {
-    let rods = parts(&["Rod"; 60]).into_iter();
+    let rods = parts(&["Rod"; 240]).into_iter();
     occara::step::Product {
         name: name.into(),
         content: occara::step::Content::Assembly(
@@ -802,14 +857,8 @@ fn stopped_while_writing(
 ) -> ExportError {
     let progress = Arc::new(Progress::default());
     let pipe = progress.staged(folder, 0);
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
     let shared = Arc::clone(&progress);
-    let export = std::thread::spawn(move || export(&shared));
-    let mut reader = std::fs::File::open(&pipe).unwrap();
-    assert!(progress.stop());
-    std::io::copy(&mut reader, &mut std::io::sink()).unwrap();
-    export.join().unwrap().unwrap_err()
+    while_writing_pipe(&pipe, move || export(&shared), || assert!(progress.stop())).unwrap_err()
 }
 
 #[cfg(unix)]
