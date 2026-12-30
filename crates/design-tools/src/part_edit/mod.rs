@@ -1,6 +1,6 @@
 //! Prepare Part operations with the desktop tool's own private draft.
 mod combine_changes;
-mod field;
+pub(crate) mod field;
 mod parameters;
 mod pattern_changes;
 mod patterns;

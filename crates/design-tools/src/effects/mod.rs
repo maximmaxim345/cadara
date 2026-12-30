@@ -1,0 +1,353 @@
+//! What a command may write at most, as data.
+//!
+//! [`of`] states it from the command and the view it runs on, without asking
+//! the planner. [`State`] reads what a transaction actually writes. Whoever
+//! accepts a plan compares the two and refuses a transaction no [`Allowed`]
+//! covers. Neither side knows a window, a grant or a transport.
+//!
+//! A declaration never proves that a value is right. A caller that has to
+//! trust solved positions or picked geometry still recomputes them.
+mod assembly;
+#[cfg(not(target_arch = "wasm32"))]
+mod drawing;
+mod part;
+mod sketch;
+mod state;
+
+pub use part::StepKind;
+pub use state::State;
+
+use assembly_module::AssemblyModule;
+use design_commands::{sketch_edit::Target as Named, Operation};
+#[cfg(not(target_arch = "wasm32"))]
+use drawing_module::DrawingModule;
+use drawing_module::TitleField;
+use modeling_module::{number::Number, operation::sketch::SketchEntity, ModelingModule};
+use project::{DataId, DocumentId, ModuleId, ProjectView};
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+/// Everything one command may write: in this data of this document only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Effects {
+    pub document: Uuid,
+    /// The primary data of the document.
+    pub data: DataId,
+    pub module: ModuleId,
+    pub allowed: Vec<Allowed>,
+}
+
+/// One kind of write a command may make.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Allowed {
+    pub action: Action,
+    pub item: Item,
+    pub target: Target,
+    /// The sketch step of a sketch item, the sheet of a drawing item.
+    pub within: Option<Uuid>,
+    /// What the command itself says about the content, when it does.
+    pub value: Option<Value>,
+    /// How many writes this covers, any number without it.
+    pub most: Option<usize>,
+}
+
+/// What one transaction writes, in the same terms.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Write {
+    pub action: Action,
+    pub item: Item,
+    pub id: Uuid,
+    pub within: Option<Uuid>,
+    pub value: Option<Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Adds an item under an ID nothing has yet.
+    Create,
+    Edit(Field),
+    Remove,
+    Reorder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    // A Part.
+    Step,
+    Folder,
+    Parameter,
+    // A sketch step of a Part.
+    Point,
+    Curve,
+    Constraint,
+    Pattern,
+    Polygon,
+    // An Assembly.
+    Instance,
+    Joint,
+    MotionLink,
+    ExplodedView,
+    // A Drawing. The first is the settings all its sheets share.
+    Drawing,
+    Sheet,
+    View,
+    Note,
+    Dimension,
+}
+
+/// The group of fields an edit writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    /// The formula of a sketch dimension, a placement or a joint.
+    Formula,
+    // A step of a Part and its parameters.
+    Suppressed,
+    /// The definition of a feature, which its number inputs belong to.
+    Inputs(StepKind),
+    NumberFormula(Number),
+    PieceMarks,
+    ParameterValue,
+    // A sketch step and what is in it.
+    Plane,
+    PlaneOffset,
+    /// Copies stored where the patterns put them.
+    Copies,
+    Position,
+    Fixed,
+    Radius,
+    Construction,
+    /// The definition of a curve, a relation, a pattern or a polygon.
+    Shape,
+    DimensionValue,
+    Driven,
+    Automatic,
+    Label,
+    CircleOrigin,
+    SplinePoints,
+    SplineArms,
+    TextHeight,
+    // The parts and joints of an Assembly.
+    Placement,
+    PlacementNumbers,
+    /// Where a flexible placement holds a joint inside it.
+    InnerPosition,
+    Grounded,
+    Overrides,
+    JointKind,
+    FirstSnap,
+    SecondSnap,
+    Axis,
+    Flip,
+    Limits,
+    /// The angle, the shifts and the swing a joint stands at.
+    Motion,
+    Together,
+    LinkedMotion,
+    ExplodeSteps,
+    Trails,
+    // A Drawing, its sheets and what is on them.
+    ProjectionAngle,
+    LengthUnit,
+    Paper,
+    Landscape,
+    Scale,
+    Title(TitleField),
+    Source,
+    Direction,
+    Place,
+    Side,
+    Gap,
+    HiddenLines,
+    TangentEdges,
+    CenterMarks,
+    Explosion,
+    Text,
+    Measures,
+    Decimals,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Id(Uuid),
+    OneOf(BTreeSet<Uuid>),
+    /// One of the IDs a planner derives in order from this seed.
+    Derived(Uuid),
+    /// Something this same plan created.
+    Added,
+    /// Any item of its kind within the scope, present or created by the plan.
+    Any,
+}
+
+/// Content a command states itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+    /// The new state of a switch, or whether a formula is set.
+    Flag(bool),
+    Text(String),
+    Feature {
+        kind: StepKind,
+        name: String,
+    },
+    Curve(CurveKind),
+    /// Where a step goes in the timeline.
+    Order {
+        before: Option<Uuid>,
+        folder: Option<Uuid>,
+    },
+    Folder {
+        name: String,
+        steps: Vec<Uuid>,
+    },
+    /// The model an instance places or a view shows.
+    Source(DataId),
+    /// The view a side view or a dimension belongs to.
+    Beside(Uuid),
+    Explosion(Option<Uuid>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurveKind {
+    Line,
+    Circle,
+    Arc,
+    Ellipse,
+    EllipticalArc,
+    Spline,
+    Text,
+    Projected,
+    Fixed,
+}
+
+impl CurveKind {
+    const fn of(entity: &SketchEntity) -> Self {
+        match entity {
+            SketchEntity::Line { .. } => Self::Line,
+            SketchEntity::Circle { .. } => Self::Circle,
+            SketchEntity::Arc { .. } => Self::Arc,
+            SketchEntity::Ellipse { .. } => Self::Ellipse,
+            SketchEntity::EllipticalArc { .. } => Self::EllipticalArc,
+            SketchEntity::Spline { .. } => Self::Spline,
+            SketchEntity::Text(_) => Self::Text,
+            SketchEntity::Projected { .. } => Self::Projected,
+            SketchEntity::Curve(_) => Self::Fixed,
+        }
+    }
+}
+
+impl Allowed {
+    const fn new(action: Action, item: Item, target: Target) -> Self {
+        Self {
+            action,
+            item,
+            target,
+            within: None,
+            value: None,
+            most: None,
+        }
+    }
+
+    const fn create(item: Item, target: Target) -> Self {
+        Self::new(Action::Create, item, target)
+    }
+
+    const fn edit(item: Item, field: Field, target: Target) -> Self {
+        Self::new(Action::Edit(field), item, target)
+    }
+
+    const fn remove(item: Item, target: Target) -> Self {
+        Self::new(Action::Remove, item, target)
+    }
+
+    const fn within(mut self, scope: Uuid) -> Self {
+        self.within = Some(scope);
+        self
+    }
+
+    fn value(mut self, value: Value) -> Self {
+        self.value = Some(value);
+        self
+    }
+
+    const fn most(mut self, count: usize) -> Self {
+        self.most = Some(count);
+        self
+    }
+
+    const fn once(self) -> Self {
+        self.most(1)
+    }
+}
+
+/// Resolved commands name their targets by ID. An alias left over names nothing.
+const fn id(target: &Named) -> Option<Uuid> {
+    target.id()
+}
+
+fn primary(view: &ProjectView, document: Uuid) -> Option<DataId> {
+    let document = view.open_document(DocumentId::from_uuid(document))?;
+    let data = document.primary();
+    (view.owner_of(data) == Some(document.id)).then_some(data)
+}
+
+/// The effects of a resolved command run on `view`, where `seed` is the ID its
+/// new item gets.
+///
+/// `None` when the command names no document of its kind, an item that is not
+/// there or, for the old separate Extrude command, when it is not a command of
+/// a batch. Nothing may be written then.
+#[must_use]
+pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
+    let effects = |document: Uuid, data, module, allowed| Effects {
+        document,
+        data,
+        module,
+        allowed,
+    };
+    match operation {
+        Operation::PartEdit { document, edit, .. } => {
+            let data = primary(view, *document)?;
+            let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
+            Some(effects(
+                *document,
+                data,
+                ModuleId::from_module::<ModelingModule>(),
+                part::effects(part, edit, seed)?,
+            ))
+        }
+        Operation::SketchEdit { document, edit, .. } => {
+            let data = primary(view, *document)?;
+            let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
+            Some(effects(
+                *document,
+                data,
+                ModuleId::from_module::<ModelingModule>(),
+                sketch::effects(part, edit, seed)?,
+            ))
+        }
+        Operation::AssemblyEdit { document, edit, .. } => {
+            let data = primary(view, *document)?;
+            let assembly = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
+            Some(effects(
+                *document,
+                data,
+                ModuleId::from_module::<AssemblyModule>(),
+                assembly::effects(view, assembly, edit, seed)?,
+            ))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Operation::DrawingEdit { document, edit, .. } => {
+            let data = primary(view, *document)?;
+            let drawing = view.open_data_by_id::<DrawingModule>(data)?.persistent;
+            Some(effects(
+                *document,
+                data,
+                ModuleId::from_module::<DrawingModule>(),
+                drawing::effects(view, drawing, edit, seed)?,
+            ))
+        }
+        #[cfg(target_arch = "wasm32")]
+        Operation::DrawingEdit { .. } => None,
+        Operation::ChangeExtrude { .. } => None,
+    }
+}

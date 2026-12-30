@@ -1,6 +1,6 @@
 use super::{Field, Number};
 
-pub(super) const fn number(field: Field) -> Number {
+pub const fn number(field: Field) -> Number {
     match field {
         Field::Depth => Number::Depth,
         Field::Radius => Number::Radius,
