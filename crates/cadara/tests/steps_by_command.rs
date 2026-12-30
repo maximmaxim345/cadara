@@ -2,15 +2,25 @@
 //! numbers. A test names every field the two differ in on purpose.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "common/fillets.rs"]
+mod fillets;
+
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::commands::part_edit::Edit;
+use design_tools::inspection::{GeometryKey, Inspection, Item, Kind, Source};
 use design_tools::part_edit;
+use model_cache::ModelCache;
 use modeling_module::operation::extrude::RegionSelection;
+use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
+use modeling_module::topo::name::{SubshapeKind, TopoRef};
 use modeling_module::ModelingModule;
 use module::DataSection;
+use project::DocumentId;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use uuid::Uuid;
 
 fn data(part: &WorkspaceHarness) -> PersistentData {
     let view = part.view();
@@ -52,6 +62,68 @@ fn both(
     (step, commanded.clone())
 }
 
+/// Like [`both`], for a command that takes the faces or edges the dialog's step holds. `command`
+/// gets the selections that stand for them.
+fn both_picked(
+    part: &mut WorkspaceHarness,
+    dialog: &[&str],
+    held: fn(&ModelingOperation) -> &[TopoRef],
+    command: impl FnOnce(Vec<Value>) -> Value,
+) -> (Step, Step) {
+    let before = data(part);
+    let document = document_of(part);
+    let opened = part.view().clone();
+    let source = Source::Definition(part.data());
+    let cache = ModelCache::new(modules::kinds());
+    let inspection = Inspection::open(&opened, &cache, document, source).expect("the part opens");
+    for message in dialog {
+        part.msg(message);
+    }
+    part.msg("accept");
+    let step = data(part).steps().last().expect("a step").clone();
+
+    let (mut keys, mut picks) = (BTreeMap::new(), Vec::new());
+    let snapshot = Uuid::new_v4();
+    for reference in held(&step.operation) {
+        let kind = Kind::Topology(reference.name.kind);
+        let (found, _) = inspection.page(kind, 0).expect("the part has a first page");
+        let is_held = |key: &GeometryKey| {
+            matches!(inspection.resolve(key, kind), Ok(Item::Subshape { reference: r, .. })
+                if r.name == reference.name)
+        };
+        let key = found.into_iter().find(is_held);
+        let id = Uuid::new_v4();
+        keys.insert(id, key.expect("the pick is on the first page"));
+        let kind = match reference.name.kind {
+            SubshapeKind::Face => "face",
+            SubshapeKind::Edge => "edge",
+            SubshapeKind::Vertex => "vertex",
+        };
+        picks.push(
+            json!({"snapshot": snapshot, "document": document.uuid(), "id": id,
+            "path": [], "kind": kind}),
+        );
+    }
+    assert!(!picks.is_empty(), "the dialog's step holds picks");
+    let mut command = command(picks);
+    command["name"] = json!(step.name);
+    let edit: Edit = serde_json::from_value(command).expect("the command is well formed");
+    let planned = part_edit::plan_selected(&opened, &cache, document.uuid(), &edit, step.id, &keys);
+    let (writes, _, _) = planned.expect("the command is accepted");
+    let mut commanded = before;
+    for write in writes {
+        commanded.apply(write);
+    }
+    let commanded = commanded.steps().last().expect("the command adds a step");
+    (step, commanded.clone())
+}
+
+fn document_of(part: &WorkspaceHarness) -> DocumentId {
+    let view = part.view();
+    view.owner_of(part.data())
+        .expect("the part is in a document")
+}
+
 /// A part with a 20 x 10 mm rectangle on XY, 10 mm beside the Y axis.
 fn beside_the_axis() -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();
@@ -86,4 +158,24 @@ fn a_revolve_is_the_same_but_for_a_command_taking_all_regions() {
             assert_eq!(picking_all(step), commanded, "{extent} {mode}");
         }
     }
+}
+
+#[test]
+fn a_fillet_of_picked_edges_is_the_same() {
+    let mut part = fillets::block();
+    part.click_world(fillets::FRONT);
+    part.click_world(fillets::RIGHT);
+    let (step, commanded) = both_picked(
+        &mut part,
+        &["add:fillet", "value:3"],
+        |operation| match operation {
+            ModelingOperation::Fillet(f) => match &f.target {
+                FilletTarget::Edges(edges) => edges,
+                _ => &[],
+            },
+            _ => &[],
+        },
+        |edges| json!({"action": "fillet", "edges": edges, "radius_mm": 3}),
+    );
+    assert_eq!(step, commanded);
 }

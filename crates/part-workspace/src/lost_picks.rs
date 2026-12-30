@@ -543,7 +543,7 @@ impl PartWorkspace {
         self.edit_draft(cx, |op| {
             let before = op.clone();
             field.drop_lost(op, &lost);
-            crate::fillet_sets::follow_ends(op, &before, picked_on.as_deref());
+            crate::fillet_sets::follow_picks(op, &before, field, picked_on.as_deref());
         });
         if self.active_field == Some(field) {
             self.activate_field(cx, field);

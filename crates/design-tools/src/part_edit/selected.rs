@@ -10,10 +10,11 @@ use modeling_module::{
     operation::{
         chamfer::{Chamfer, ChamferTarget},
         extrude::RegionSelection,
-        fillet::{Fillet, FilletTarget},
+        fillet::Fillet,
         shell::Shell,
     },
     profile::{build_profile, too_busy_for_regions, RegionRef},
+    tool::fillet::{self, FilletInput},
     topo::name::SubshapeKind,
     ModelingModule,
 };
@@ -142,10 +143,14 @@ pub fn plan_selected(
     let (name, operation) = match edit {
         Edit::Fillet {
             name, radius_mm, ..
-        } => (
-            name,
-            ModelingOperation::Fillet(Fillet::new(*radius_mm, FilletTarget::Edges(picks))),
-        ),
+        } => (name, {
+            let mut fillet = Fillet {
+                radius: *radius_mm,
+                ..Fillet::default()
+            };
+            fillet::take_edges(&mut fillet, FilletInput::Edges, picks);
+            ModelingOperation::Fillet(fillet)
+        }),
         Edit::Chamfer {
             name, distance_mm, ..
         } => (

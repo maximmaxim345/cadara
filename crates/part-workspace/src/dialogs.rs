@@ -1905,7 +1905,6 @@ impl PartWorkspace {
         }
         let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
         match operation {
-            ModelingOperation::Fillet(f) => crate::fillet_sets::first_empty(f),
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.is_empty().then_some(PickField::Edges)

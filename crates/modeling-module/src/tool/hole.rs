@@ -1,5 +1,7 @@
 //! The inputs of the Hole dialog.
 
+use super::last_sizes::{LastHole, StartSizes};
+use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::hole::Hole;
 
 /// An input of a Hole.
@@ -47,5 +49,34 @@ pub fn missing(hole: &Hole, end_face_pending: bool) -> Option<HoleInput> {
         Some(HoleInput::EndFace)
     } else {
         None
+    }
+}
+
+/// Starts a new Hole like the one accepted last, else a plain one, placed nowhere yet.
+pub fn start(hole: &mut Hole, from: &StartSizes) {
+    *hole = from.last.hole.as_ref().map_or_else(
+        || Hole::new(from.rounding.size(5.0, 0.25)),
+        LastHole::started,
+    );
+}
+
+/// Takes everything away that says where `hole` drills but its plane.
+pub fn unplace(hole: &mut Hole) {
+    hole.centers.clear();
+    hole.points = None;
+    hole.references.clear();
+    hole.concentric = None;
+    hole.cylinder = None;
+}
+
+/// Empties `input`. Without its End face a Hole goes through all.
+pub fn clear(hole: &mut Hole, input: HoleInput) {
+    match input {
+        HoleInput::Centers => unplace(hole),
+        HoleInput::References => hole.references.clear(),
+        HoleInput::EndFace if hole.extent.ends_on_face_or_datum() => {
+            hole.extent = ExtrudeExtent::ThroughAll;
+        }
+        HoleInput::EndFace => {}
     }
 }

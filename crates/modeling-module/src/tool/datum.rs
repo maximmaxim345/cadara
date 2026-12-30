@@ -101,6 +101,35 @@ pub fn missing(datum: &DatumPlane) -> Option<DatumInput> {
     }
 }
 
+/// Empties `input`. The base plane falls back to XY.
+pub fn clear(datum: &mut DatumPlane, input: DatumInput) {
+    match (input, &mut datum.kind) {
+        (DatumInput::Plane, _) => datum.base = SketchPlane::World(Plane::XY),
+        (DatumInput::Axis, kind) => {
+            if let Some(line) = kind.line_mut() {
+                *line = None;
+            }
+        }
+        (DatumInput::SecondAxis, DatumKind::Point(DatumPoint::Lines { second, .. })) => {
+            *second = None;
+        }
+        (
+            DatumInput::SecondPlane,
+            DatumKind::Midway { second } | DatumKind::Axis(DatumAxis::Planes { second, .. }),
+        ) => *second = None,
+        (
+            DatumInput::Points,
+            DatumKind::Points { points, .. } | DatumKind::Axis(DatumAxis::Points { points, .. }),
+        ) => points.clear(),
+        (
+            DatumInput::Point,
+            DatumKind::LineAndPoint { point, .. } | DatumKind::Point(DatumPoint::At { point }),
+        ) => *point = None,
+        (DatumInput::Cylinder, DatumKind::Tangent { face, .. }) => *face = None,
+        _ => {}
+    }
+}
+
 /// Adds `point` to `points`, which take it in place of the first `lost` one, else of the newest,
 /// once they are `full`.
 pub fn take_point(

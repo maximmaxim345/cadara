@@ -48,8 +48,9 @@ use modeling_module::tool::{
     convert_to_sheet::size_to_walls,
     datum::{self, DatumInput},
     extrude::{self, ExtrudeInput},
+    fillet::{self, FilletInput},
     flange,
-    hole::HoleInput,
+    hole::{unplace, HoleInput},
     inputs::{repicked_axis, StepInput},
     revolve::{self, RevolveInput},
     StepTool,
@@ -125,6 +126,12 @@ pub enum PickField {
 }
 
 impl PickField {
+    /// The input of `operation` the field takes picks for, also the End face To face waits for.
+    pub fn input(self, operation: &ModelingOperation) -> Option<StepInput> {
+        let mut inputs = StepInput::of(operation, true).into_iter();
+        inputs.find(|input| Self::of(*input) == self)
+    }
+
     /// The field that takes the picks of `input`.
     pub const fn of(input: StepInput) -> Self {
         match input {
@@ -133,6 +140,8 @@ impl PickField {
             StepInput::Extrude(ExtrudeInput::EndFace) | StepInput::Hole(HoleInput::EndFace) => {
                 Self::EndFace
             }
+            StepInput::Fillet(FilletInput::Edges) => Self::Edges,
+            StepInput::Fillet(FilletInput::SetEdges(id)) => Self::SetEdges(id),
             StepInput::Hole(HoleInput::Centers) => Self::Centers,
             StepInput::Hole(HoleInput::References) => Self::References,
             StepInput::Datum(DatumInput::Plane) => Self::Plane,
@@ -706,16 +715,8 @@ impl PickField {
 
     /// The sentence asking for this field's picks.
     pub fn hint(self, operation: &ModelingOperation) -> Cow<'static, str> {
-        let mut inputs = StepInput::of(operation, true).into_iter();
-        if let Some(input) = inputs.find(|input| Self::of(*input) == self) {
+        if let Some(input) = self.input(operation) {
             return input.hint(operation);
-        }
-        if let ModelingOperation::Fillet(f) = operation {
-            if let Some(place) =
-                crate::fillet_sets::place_of(f, self).filter(|_| !f.more_sets.is_empty())
-            {
-                return format!("Pick the edges of set {}, or remove the set.", place + 1).into();
-            }
         }
         self.single_hint(operation).into()
     }
@@ -876,7 +877,6 @@ impl PickField {
                 fields.extend(p.second().map(|_| Self::SecondAxis));
                 fields
             }
-            ModelingOperation::Fillet(f) => crate::fillet_sets::fields(f),
             ModelingOperation::Chamfer(_) | ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
@@ -1098,27 +1098,11 @@ impl PickField {
     /// Empties the field.
     #[allow(clippy::too_many_lines)]
     pub fn clear(self, operation: &mut ModelingOperation) {
+        if let Some(input) = self.input(operation) {
+            input.clear(operation);
+            return;
+        }
         match (self, operation) {
-            (Self::Profiles, ModelingOperation::Extrude(e)) => {
-                e.regions = RegionSelection::Regions(vec![]);
-                e.faces.clear();
-            }
-            (Self::EndFace, ModelingOperation::Extrude(e)) => {
-                if e.extent.ends_on_face_or_datum() {
-                    e.set_extent(ExtrudeExtent::ThroughAll);
-                }
-            }
-            (Self::EndFace, ModelingOperation::Hole(h)) => {
-                if h.extent.ends_on_face_or_datum() {
-                    h.extent = ExtrudeExtent::ThroughAll;
-                }
-            }
-            (Self::Edges, ModelingOperation::Fillet(f)) => f.target = FilletTarget::Edges(vec![]),
-            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
-                if let Some(set) = f.more_sets.iter_mut().find(|s| s.id == id) {
-                    set.edges.clear();
-                }
-            }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 c.target = ChamferTarget::Edges(vec![]);
             }
@@ -1138,17 +1122,10 @@ impl PickField {
             (Self::Faces, ModelingOperation::Thread(t)) => t.faces.clear(),
             (Self::Rim, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Faces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
-            (Self::Profiles, ModelingOperation::Revolve(r)) => {
-                revolve::clear(r, RevolveInput::Profiles);
-            }
-            (Self::Axis, ModelingOperation::Revolve(r)) => revolve::clear(r, RevolveInput::Axis),
             (Self::Axis, ModelingOperation::Coil(c)) => c.axis = None,
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
-            (field, ModelingOperation::Datum(datum)) => field.clear_datum(datum),
             (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
-            (Self::Centers, ModelingOperation::Hole(h)) => unplace(h),
-            (Self::References, ModelingOperation::Hole(h)) => h.references.clear(),
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 s.regions = RegionSelection::Regions(vec![]);
             }
@@ -1202,35 +1179,6 @@ impl PickField {
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
-            _ => {}
-        }
-    }
-
-    fn clear_datum(self, datum: &mut DatumPlane) {
-        match (self, &mut datum.kind) {
-            (Self::Plane, _) => datum.base = SketchPlane::World(Plane::XY),
-            (Self::Axis, kind) => {
-                if let Some(line) = kind.line_mut() {
-                    *line = None;
-                }
-            }
-            (Self::SecondAxis, DatumKind::Point(DatumPoint::Lines { second, .. })) => {
-                *second = None;
-            }
-            (
-                Self::SecondPlane,
-                DatumKind::Midway { second } | DatumKind::Axis(DatumAxis::Planes { second, .. }),
-            ) => *second = None,
-            (
-                Self::Points,
-                DatumKind::Points { points, .. }
-                | DatumKind::Axis(DatumAxis::Points { points, .. }),
-            ) => points.clear(),
-            (
-                Self::Point,
-                DatumKind::LineAndPoint { point, .. } | DatumKind::Point(DatumPoint::At { point }),
-            ) => *point = None,
-            (Self::Cylinder, DatumKind::Tangent { face, .. }) => *face = None,
             _ => {}
         }
     }
@@ -1975,12 +1923,13 @@ impl PickField {
                     FilletTarget::Edges(edges) => edges.as_slice(),
                     _ => &[],
                 };
-                f.target = FilletTarget::Edges(refs(state, SubshapeKind::Edge, current));
+                let edges = refs(state, SubshapeKind::Edge, current);
+                fillet::take_edges(f, FilletInput::Edges, edges);
             }
             (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
-                if let Some(set) = f.more_sets.iter_mut().find(|s| s.id == id) {
-                    set.edges = refs(state, SubshapeKind::Edge, &set.edges);
-                }
+                let held = f.set(id).map_or(&[][..], |set| &set.edges);
+                let edges = refs(state, SubshapeKind::Edge, held);
+                fillet::take_edges(f, FilletInput::SetEdges(id), edges);
             }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(current) = &c.target;
@@ -3545,15 +3494,6 @@ fn settle_round_pick(state: &mut ModelingViewportState, context: &ReadContext) {
     }
 }
 
-/// Takes everything away that says where `hole` drills but its plane.
-fn unplace(hole: &mut Hole) {
-    hole.centers.clear();
-    hole.points = None;
-    hole.references.clear();
-    hole.concentric = None;
-    hole.cylinder = None;
-}
-
 /// `distance` along the normals of `faces`, cut to half the radius of their tightest bend on that side,
 /// where a hole smaller than the distance would close.
 fn within_bends(built: &BuiltModel, faces: &[TopoRef], distance: f64) -> f64 {
@@ -3775,7 +3715,7 @@ pub fn fit_thread(
     model: &BuiltModel,
     thread: &mut ThreadStep,
     by_hand: ByHand,
-    last: &crate::draft::Sizes,
+    last: &modeling_module::tool::last_sizes::Sizes,
 ) {
     let wall = thread.faces.first().and_then(|face| model.round_wall(face));
     let Some(wall) = wall else { return };
@@ -5177,15 +5117,10 @@ impl PartWorkspace {
         }
         self.place_new_picks(&cx.read(), &mut operation, Some(&draft.item.operation));
         let picked_on = self.edges_picked_on(&cx.read());
-        crate::fillet_sets::take_from_others(
+        crate::fillet_sets::follow_picks(
             &mut operation,
             &draft.item.operation,
             field,
-            picked_on.as_deref(),
-        );
-        crate::fillet_sets::follow_ends(
-            &mut operation,
-            &draft.item.operation,
             picked_on.as_deref(),
         );
         self.follow_clicked_faces(&draft, &mut operation, &faces, picked_on.as_deref());
@@ -5356,7 +5291,6 @@ impl PartWorkspace {
     }
 
     /// Scales a new draft's default size to what was picked first on `model`.
-    #[expect(clippy::too_many_lines, reason = "one arm per operation")]
     pub(crate) fn size_to_first_pick(
         cx: &ViewCx<'_>,
         model: &BuiltModel,
@@ -5418,9 +5352,7 @@ impl PartWorkspace {
                 t.thickness = within_bends(model, &t.faces, t.thickness);
             }
             ModelingOperation::Fillet(f) => {
-                if let FilletTarget::Edges(edges) = &f.target {
-                    f.radius = start_radius(last.fillet, edges, model.fillet_room(edges), rounding);
-                }
+                fillet::size_to_edges(f, model, last.fillet, rounding);
             }
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;

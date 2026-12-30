@@ -144,6 +144,20 @@ pub fn end_on_datum(extrude: &mut Extrude, datum: Uuid) {
     extrude.set_extent(ExtrudeExtent::UpToDatum(datum));
 }
 
+/// Empties `input`. Without its End face an Extrude goes through all.
+pub fn clear(extrude: &mut Extrude, input: ExtrudeInput) {
+    match input {
+        ExtrudeInput::Profiles => {
+            extrude.regions = RegionSelection::Regions(vec![]);
+            extrude.faces.clear();
+        }
+        ExtrudeInput::EndFace if extrude.extent.ends_on_face_or_datum() => {
+            extrude.set_extent(ExtrudeExtent::ThroughAll);
+        }
+        ExtrudeInput::EndFace => {}
+    }
+}
+
 /// Sizes a new Extrude's depth to its first profiles: half the first face, or half the sketch
 /// `sketch` it extrudes.
 pub fn size_to_profiles(

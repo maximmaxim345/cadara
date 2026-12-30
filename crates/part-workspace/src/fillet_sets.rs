@@ -6,18 +6,20 @@ use crate::numbers::{Input, Number};
 use crate::params::DraftMessage;
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::operation::fillet::{ChainEnd, EndRadius, Fillet, FilletTarget, RadiusSet};
+use modeling_module::operation::fillet::{ChainEnd, EndRadius, Fillet};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::topo::name::TopoRef;
+use modeling_module::tool::fillet;
+use modeling_module::tool::inputs::StepInput;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
 
 /// The Edges field of every set of `fillet`, in order.
 pub fn fields(fillet: &Fillet) -> Vec<PickField> {
-    std::iter::once(PickField::Edges)
-        .chain(fillet.more_sets.iter().map(|s| PickField::SetEdges(s.id)))
+    let inputs = fillet::inputs(fillet).into_iter();
+    inputs
+        .map(|input| PickField::of(StepInput::Fillet(input)))
         .collect()
 }
 
@@ -29,15 +31,6 @@ pub fn field_at(fillet: &Fillet, place: usize) -> Option<PickField> {
 /// The place among the sets of `fillet` whose edges `field` holds.
 pub fn place_of(fillet: &Fillet, field: PickField) -> Option<usize> {
     fields(fillet).iter().position(|f| *f == field)
-}
-
-/// The Edges field of the first set without edges.
-pub fn first_empty(fillet: &Fillet) -> Option<PickField> {
-    fields(fillet)
-        .into_iter()
-        .enumerate()
-        .find(|(place, _)| fillet.edges_of_set(*place).is_some_and(<[_]>::is_empty))
-        .map(|(_, field)| field)
 }
 
 /// The radius beside the Edges field `field` of a fillet of several sets.
@@ -61,82 +54,25 @@ fn edges_beside(operation: &ModelingOperation, number: Number) -> Option<PickFie
     radius_beside(operation, field).map(|_| field)
 }
 
-/// Takes the edges `field` newly holds over `before` out of the other sets, with the edges
-/// `model` rounds together with them.
-pub fn take_from_others(
+/// What the picks `field` newly holds over `before` do to the other sets of a fillet and to the ends of
+/// its changing radii, in `model`.
+pub fn follow_picks(
     operation: &mut ModelingOperation,
     before: &ModelingOperation,
     field: PickField,
     model: Option<&BuiltModel>,
 ) {
+    let input = field.input(operation);
     let (ModelingOperation::Fillet(fillet), ModelingOperation::Fillet(before)) =
         (operation, before)
     else {
         return;
     };
-    let Some(place) = place_of(fillet, field).filter(|_| !fillet.more_sets.is_empty()) else {
-        return;
-    };
-    let held = before.edges_of_set(place).unwrap_or_default();
-    let added: Vec<TopoRef> = fillet
-        .edges_of_set(place)
-        .unwrap_or_default()
-        .iter()
-        .filter(|edge| held.iter().all(|h| h.name != edge.name))
-        .cloned()
-        .collect();
-    if added.is_empty() {
-        return;
+    if let Some(StepInput::Fillet(input)) = input {
+        fillet::take_from_others(fillet, before, input, model);
     }
-    let others: Vec<TopoRef> = (0..=fillet.more_sets.len())
-        .filter(|other| *other != place)
-        .flat_map(|other| fillet.edges_of_set(other).unwrap_or_default())
-        .cloned()
-        .collect();
-    let chained = model.map_or_else(Vec::new, |m| m.edges_rounded_with(&added, &others));
-    let taken = |edge: &TopoRef| {
-        added.iter().any(|a| a.name == edge.name) || chained.iter().any(|c| c.name == edge.name)
-    };
-    if place != 0 {
-        if let FilletTarget::Edges(edges) = &mut fillet.target {
-            edges.retain(|e| !taken(e));
-        }
-    }
-    for (further, set) in fillet.more_sets.iter_mut().enumerate() {
-        if further + 1 != place {
-            set.edges.retain(|e| !taken(e));
-        }
-    }
-}
-
-/// Keeps the changing radius of every set of `operation` whose edges differ from `before` starting at an end of
-/// their chain in `model`. The start stays where it is while it still is one.
-pub fn follow_ends(
-    operation: &mut ModelingOperation,
-    before: &ModelingOperation,
-    model: Option<&BuiltModel>,
-) {
-    let (ModelingOperation::Fillet(fillet), ModelingOperation::Fillet(before), Some(model)) =
-        (operation, before, model)
-    else {
-        return;
-    };
-    for place in 0..=fillet.more_sets.len() {
-        let id = fillet.id_of_set(place);
-        let edges = fillet.edges_of_set(place).unwrap_or_default();
-        if fillet.end_of(id).is_none() || before.edges_of_set(place) == Some(edges) {
-            continue;
-        }
-        let Ok(ends) = model.radius_ends(edges) else {
-            continue;
-        };
-        let at = fillet
-            .end_of(id)
-            .and_then(|end| model.radius_end_at(edges, &end.start));
-        let [first, last] = ends;
-        if let Some(end) = fillet.end_mut(id).and_then(Option::as_mut) {
-            end.start = if at == Some(1) { last } else { first };
-        }
+    if let Some(model) = model {
+        fillet::follow_ends(fillet, before, model);
     }
 }
 
@@ -222,7 +158,7 @@ impl PartWorkspace {
             }
         }
         // Greyed while a set waits for edges, so only one set at a time does.
-        let add = matches!(fillet.target, FilletTarget::Edges(_)) && first_empty(fillet).is_none();
+        let add = fillet::takes_set(fillet);
         rows.push(icara::link_button(
             "Add another radius",
             add.then_some(Message::Draft(DraftMessage::AddRadius)),
@@ -235,21 +171,15 @@ impl PartWorkspace {
         let Some(ModelingOperation::Fillet(fillet)) = Self::resolved_draft(&cx.read()) else {
             return;
         };
-        if !matches!(fillet.target, FilletTarget::Edges(_)) || first_empty(&fillet).is_some() {
+        if !fillet::takes_set(&fillet) {
             return;
         }
         self.end_typing(cx);
         Self::keep_edge_kind(&cx.read());
         let id = Uuid::new_v4();
-        let radius = fillet.more_sets.last().map_or(fillet.radius, |s| s.radius);
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Fillet(f) = op {
-                f.more_sets.push(RadiusSet {
-                    id,
-                    radius,
-                    edges: Vec::new(),
-                    end: None,
-                });
+                fillet::add_set(f, id, &fillet);
             }
         });
         self.activate_field(cx, PickField::SetEdges(id));
@@ -264,9 +194,9 @@ impl PartWorkspace {
         let ModelingOperation::Fillet(fillet) = &draft.item.operation else {
             return;
         };
-        let Some(gone) = fillet.more_sets.get(place.saturating_sub(1)).cloned() else {
+        if place > fillet.more_sets.len() || fillet.more_sets.is_empty() {
             return;
-        };
+        }
         let was_picking = self
             .active_field
             .is_some_and(|field| place_of(fillet, field).is_some());
@@ -278,28 +208,19 @@ impl PartWorkspace {
                 .find(|(input, _)| *input == Input::Number(number))
                 .map(|(_, expression)| expression.clone())
         };
-        let mut moved = vec![(Number::Radius, typed(Number::RadiusOf(gone.id)))];
-        if gone.end.is_some() {
-            moved.push((Number::EndRadius, typed(Number::EndRadiusOf(gone.id))));
-        }
+        let mut moved = Vec::new();
         self.end_typing(cx);
         // One undo step holds the edits and the expression that moves with them.
         self.dialog.batch.end();
         let batch = Some(DraftBatch::Number(Number::Radius));
         self.edit_draft_in(cx, batch, |op| {
             if let ModelingOperation::Fillet(f) = op {
-                f.more_sets.retain(|s| s.id != gone.id);
-                if place == 0 {
-                    f.radius = gone.radius;
-                    f.target = FilletTarget::Edges(gone.edges);
-                    f.end = gone.end;
-                }
+                moved = fillet::remove_set(f, place);
             }
         });
-        if place == 0 {
-            for (number, typed) in moved {
-                self.type_draft_expression(cx, batch, draft.item.id, Input::Number(number), typed);
-            }
+        for (number, was) in moved {
+            let typed = typed(was);
+            self.type_draft_expression(cx, batch, draft.item.id, Input::Number(number), typed);
         }
         self.dialog.batch.end();
         self.load_numbers();
@@ -322,14 +243,12 @@ impl PartWorkspace {
         let Some([start, _]) = self.radius_ends(cx, &fillet, place) else {
             return;
         };
-        let numbers = Number::of_set(&fillet, set);
-        let radius = numbers[0].get(&ModelingOperation::Fillet(fillet));
-        let Some(radius) = radius.filter(|_| numbers.len() == 1) else {
+        let Some(end) = fillet::changing_end(&fillet, place, start) else {
             return;
         };
         self.end_typing(cx);
         Self::keep_edge_kind(&cx.read());
-        self.edit_end(cx, set, Some(Box::new(EndRadius { radius, start })));
+        self.edit_end(cx, set, Some(end));
         self.pick_into(cx, place);
         self.number_target =
             set.map_or(Some(Number::EndRadius), |id| Some(Number::EndRadiusOf(id)));
@@ -351,18 +270,20 @@ impl PartWorkspace {
             return;
         };
         let set = fillet.id_of_set(place);
-        let Some(mut end) = fillet.end_of(set).cloned() else {
+        if fillet.end_of(set).is_none() {
+            return;
+        }
+        let Some(ends) = self.radius_ends(cx, &fillet, place) else {
             return;
         };
-        let Some([first, last]) = self.radius_ends(cx, &fillet, place) else {
-            return;
-        };
-        let at = self
+        let swapped = self
             .edges_picked_on(&cx.read())
-            .and_then(|model| model.radius_end_at(fillet.edges_of_set(place)?, &end.start));
-        end.start = if at == Some(0) { last } else { first };
+            .and_then(|model| fillet::swapped_end(&fillet, place, ends, &model));
+        let Some(end) = swapped else {
+            return;
+        };
         self.end_typing(cx);
-        self.edit_end(cx, set, Some(Box::new(end)));
+        self.edit_end(cx, set, Some(end));
         self.pick_into(cx, place);
     }
 

@@ -37,9 +37,11 @@ pub mod contour_flange;
 pub mod convert_to_sheet;
 pub mod datum;
 pub mod extrude;
+pub mod fillet;
 pub mod flange;
 pub mod hole;
 pub mod inputs;
+pub mod last_sizes;
 pub mod revolve;
 pub mod sizes;
 
