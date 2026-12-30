@@ -15,6 +15,8 @@ mod copy_joints;
 mod drafts;
 #[path = "../duplicate.rs"]
 mod duplicate;
+#[path = "../edit_tools.rs"]
+mod edit_tools;
 #[path = "../even_steps.rs"]
 mod even_steps;
 #[path = "../explode_tool.rs"]
