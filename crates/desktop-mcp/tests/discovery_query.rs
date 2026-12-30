@@ -142,3 +142,58 @@ fn action_names_require_a_guide_and_no_other_selectors() {
         assert_eq!(parse(bad), None);
     }
 }
+
+#[test]
+fn only_sketch_constrain_accepts_a_relation_name() {
+    let request = |relation| json!({"guide":"sketch","action":"constrain","relation":relation});
+    for kind in ["tangent", "equal_distance", "a_2", &"z".repeat(64)] {
+        assert_eq!(
+            parse(request(json!(kind))),
+            Some(Query::Relation(kind.to_owned()))
+        );
+    }
+    for bad in [
+        json!(null),
+        json!(false),
+        json!(1),
+        json!(["tangent"]),
+        json!({"kind":"tangent"}),
+        json!(""),
+        json!("t".repeat(65)),
+        json!("_tangent"),
+        json!("1tangent"),
+        json!("Tangent"),
+        json!("tángent"),
+        json!("kind.tangent"),
+        json!("tangent/oneOf"),
+        json!("/properties/edit/oneOf/0"),
+        json!("tangent "),
+        json!("tangent\n"),
+        json!("tangent\0"),
+    ] {
+        assert_eq!(parse(request(bad)), None);
+    }
+}
+
+#[test]
+fn a_misplaced_relation_never_falls_back_to_a_broader_query() {
+    for bad in [
+        json!({"relation":"tangent"}),
+        json!({"guide":"sketch","relation":"tangent"}),
+        json!({"action":"constrain","relation":"tangent"}),
+        json!({"group":"sketch","relation":"tangent"}),
+        json!({"tool":"sketch","relation":"tangent"}),
+        json!({"guide":"part","action":"constrain","relation":"tangent"}),
+        json!({"guide":"sketch","action":"line","relation":"tangent"}),
+        json!({"guide":"sketch","action":"constrain","kind":"tangent"}),
+        json!({"guide":"sketch","action":"constrain","path":"relation.kind"}),
+    ] {
+        assert_eq!(parse(bad), None);
+    }
+    for extra in ["tool", "group", "grant", "offset", "path", "unknown"] {
+        assert_eq!(
+            parse(json!({"guide":"sketch","action":"constrain","relation":"tangent",(extra):null})),
+            None
+        );
+    }
+}

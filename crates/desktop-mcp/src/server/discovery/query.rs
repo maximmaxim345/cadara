@@ -2,6 +2,9 @@
 
 use serde_json::Value;
 
+pub(super) const SKETCH: &str = "sketch";
+pub(super) const CONSTRAIN: &str = "constrain";
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Query {
     Overview,
@@ -9,6 +12,7 @@ pub enum Query {
     Tool(String),
     Guide(String),
     Action { guide: String, action: String },
+    Relation(String),
 }
 
 fn identifier(name: &str) -> bool {
@@ -30,6 +34,14 @@ pub fn parse(arguments: Value) -> Option<Query> {
         let action = action.as_str()?;
         let guide = fields.remove("guide")?;
         let guide = guide.as_str()?;
+        if let Some(relation) = fields.remove("relation") {
+            let relation = relation.as_str()?;
+            return (fields.is_empty()
+                && guide == SKETCH
+                && action == CONSTRAIN
+                && identifier(relation))
+            .then(|| Query::Relation(relation.to_owned()));
+        }
         return (fields.is_empty() && identifier(action) && identifier(guide)).then(|| {
             Query::Action {
                 guide: guide.to_owned(),

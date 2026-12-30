@@ -3,6 +3,8 @@
 
 #[path = "stdio/compact.rs"]
 mod compact;
+#[path = "stdio/relation.rs"]
+mod relation;
 
 use desktop_mcp::transport::{Listener, Request};
 use serde_json::{json, Value};
@@ -353,6 +355,7 @@ fn check_editor(guide: &Value, tools: &[Value]) {
 }
 
 fn check_action_guide(client: &mut Client, window: &mut Listener, guide: &Value) {
+    relation::check(client, window, guide);
     let query = |action| json!({"guide":"sketch", "action":action});
     let single = discover(client, window, query("rectangle"), false);
     let mut expected = guide["operation_schema"].clone();
