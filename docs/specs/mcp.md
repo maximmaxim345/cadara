@@ -88,19 +88,29 @@ normally. Stopping a connection cannot take back data already delivered.
 
 Any connection with project access can ask for one new file. Check its
 label, project, branch, document and format in **Assistants (MCP)**. Choose
-**Choose file and allow once** and pick a new filename ending in `.step`
-or `.pdf`. The app shows the destination only to you. **Cancel export**
+**Choose file and allow once** and pick a new file with the requested
+extension (`.step`, `.stl`, `.3mf`, `.obj` or `.pdf`). The app shows the destination only to you. **Cancel export**
 withdraws the request or approval up to delivery. Closing the picker leaves
-the request pending. Stop ends the connection and its approval.
+the request pending. Other connections can keep working while you
+choose. Stop ends the connection and its approval. A picker that is
+still open can no longer approve that request.
 Quitting cancels unfinished exports and removes their temporary files.
 
 - Call `documents` and check the design. Send `request_export` with `grant`,
-  `revision`, `document` and `format`. Use `step` for the complete Part or
-  Assembly, or `pdf` for all sheets of a Drawing. Check model issues, view
-  placement, title blocks and notes first. Missing sources, incomplete
+  `revision`, `document` and `format`. For a complete Part or Assembly, use
+  `step` for solids or `stl`, `3mf` or `obj` for a mesh. Mesh coordinates use
+  millimeters at Medium quality. STL is binary. Use `pdf` for all sheets
+  of a Drawing. Check model issues, view placement, title blocks and notes
+  first. Missing sources, incomplete
   models, empty sheets and unconfirmed dimensions can block an export.
   A PDF can contain up to 32 sheets and 128 views in total. The limits
   for drawing images below apply across all pages in a PDF.
+- A mesh can contain up to 1,024 bodies including repeats. Product and
+  material names including generated suffixes share 64 KiB. Vertices,
+  triangles and OBJ normals share a limit of 1,000,000 items. File
+  precision can flatten thin features far from the origin. The app
+  refuses collapsed triangles and a volume change above 0.1% per body
+  when rounding the mesh. Use STEP if you need the exact surfaces.
 - Keep the returned `result.handle`. One request can be outstanding per
   connection. The same request returns the same handle. It expires five
   minutes after the first request. A change to the approved revision,
@@ -116,6 +126,8 @@ Quitting cancels unfinished exports and removes their temporary files.
   requires a folder supporting hard links and a result at most 64 MiB.
   The assistant cannot specify a destination, receive file bytes or paths,
   import files or export a project archive.
+
+![The designer can choose a new file for one STL export of Enclosure or cancel the request.](../screenshots/assistant-export.png)
 
 ## Try it
 
@@ -224,6 +236,7 @@ connection's actual access. These requests take no project or grant.
 | `{"group":"part"}` | Up to 32 actions. Pass `next_offset` as `offset` with the same group until null |
 | `{"guide":"part"}` | Workflow and the full `operation_schema` for one `part_edit` |
 | `{"guide":"sketch","action":"rectangle"}` | Just the schema for the rectangle edit. Use the edit name, without a group prefix |
+| `{"guide":"sketch","action":"constrain","relation":"tangent"}` | Only the tangent relation and its enclosing edit. In an edit, send a relation object with `"kind":"tangent"` and its two operands |
 | `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
 
 Use the groups `project`, `inspection`, `sketch`, `part`, `assembly`, `drawing`
@@ -294,6 +307,8 @@ unchanged.
 | `branches` | The approved branch’s ID, name and whether it is the original main branch |
 | `history` | Recent document edits, Undo and Redo on this branch, newest first |
 | `inspect` | A `document` and a `section` from the list below |
+| `check_design` | A Part `document` and optionally the ID of a length `parameter` for two trial sizes |
+| `render_sketch` | A Part `document`, a `sketch` step ID and optional `width_px` and `height_px` |
 | `render_sheet` | A Drawing `document`, a `sheet` ID and optional `width_px` and `height_px` |
 | `render` | A Part or Assembly `document` and an optional view, pixel size, crop, focus or section |
 | `geometry` | A `document`, a `query` and an optional placement `path` for a component in an Assembly |
@@ -313,6 +328,71 @@ unchanged.
 | `stage_chunk` | The same fields as a batch and a consecutive `index`, starting at zero |
 | `finalize_batch` | The same grant, revision, request ID and preview choice, the returned `job` and the total number of `chunks` |
 | `job_status`, `job_result`, `cancel_job` | The grant and `job`. Cancel pending work before it commits |
+
+### Check a design
+
+Use `check_design` with View or editing access. Read `geometry`, then
+`sketches.omitted`. Counts cover only the sketches in `sketches.items`.
+The report looks at the first 32 sketches in Part order and can skip
+expensive solves. Use `sketch` for the details of an individual step.
+
+- `dof` is the number of degrees of freedom at the current dimensions.
+  A null value means the solver could not tell. Check the hints even if
+  the count is zero.
+- If `dof_without_fixes` is higher, the sketch relies on anchors or Fix
+  constraints. Look for a missing dimension or relation before moving
+  geometry. Projected points stay in place during this check.
+- `formula_dimensions` counts dimensions driven by expressions. For
+  example, tie a bolt hole to the plate width to keep its edge distance
+  when the plate gets wider.
+
+For a resize test, pass a literal, nonzero length parameter with a unit
+such as `20 mm`. Follow a formula back to one of its inputs. The app
+tries 90% and 110% of that length, each starting from the same original
+design. It never saves these changes. The sketch report describes the
+original size. Each trial has its own `value_mm` and `status`.
+
+| Status | What to check |
+| --- | --- |
+| `ok` | Compare dimensions and volume with the intended design. Two successful samples leave other sizes untested |
+| `warning` | Check `warnings`, the body count, unchanged measurements and any outstanding diagnostics |
+| `invalid_input` | Check the length and whether this parameter can take the sampled value |
+| `rebuild_failed` | Inspect the failing steps on the resized Part |
+| `dependency_failed` | Look at `introduced` for failures in the Part or documents that use it |
+| `too_large` | This size exceeds a design limit. The other sample can still have a result |
+| `unavailable` | The trial could not produce a usable result |
+
+A completed rebuild lists `affected_documents` and current `diagnostics`.
+`introduced` lists new or worse problems. The checks include nested
+assemblies, parameter overrides and attached drawing dimensions. A resize
+can fail even if the Part still looks right. The tool can try a Part with up to 32 dependent data sections.
+Each diagnostic list holds up to 256 entries. A change to
+the body count or no change in the reported measurements warrants a closer
+look. Check specific faces with `geometry` before accepting a fit.
+
+### Sketch images
+
+Use `render_sketch` with the ID from `inspect`, section `steps`. It returns
+a PNG of the saved sketch on white in its own XY plane, with Y pointing
+up. The size settings match `render_sheet`. The image omits drafts, other
+steps, dimensions and the grid. It cannot draw sketch text.
+
+Teal dashes mark construction curves. Blue geometry can move, dark
+geometry is constrained, purple marks a projection and gray means the
+solver could not classify it. Read `sketch` for IDs and exact values.
+
+For a pixel at column `i` and row `j`, counting from zero at the top left,
+the sketch coordinates of its center in millimeters are
+
+```text
+x = center_mm[0] + (i + 0.5 - width_px / 2) * mm_per_px
+y = center_mm[1] + (height_px / 2 - j - 0.5) * mm_per_px
+```
+
+An empty, suppressed or unsolved sketch cannot be rendered. The tool
+accepts coordinates up to 1,000,000 mm in either direction, 1,024 items
+at each stage including copies, 65,536 sampled segments and 524,288 px
+of total stroke length. Request a smaller image if the strokes are too long.
 
 ### Drawing images
 
@@ -387,8 +467,12 @@ plate that runs from Z = 0 mm to Z = 8 mm.
   unit normal N, keep points P where N dot P is at most `offset_mm`.
   The offset is signed from the origin. Set `flip` to true to keep the
   other half. Look from the removed side to see the caps. Set `hatch`
-  to false to fill them without lines. An empty view gives an error.
+  to false to fill them without lines. Hatching changes between placed
+  parts and between bodies whose faces can be identified. The 24 styles
+  repeat. A shared face uses the first owner. An empty view gives an error.
 
+A fine line marks the step between visible parallel surfaces, such as a
+raised hub seen from above. Hidden surfaces and cut caps add no such line.
 A cap shows the cut through the display mesh. It has no face ID.
 Use exact measurements to check geometry. An image cannot prove
 clearance or detect interference between overlapping solids.
@@ -403,6 +487,9 @@ Use the returned `snapshot` for the next page of the same query, passing
 - List `bodies`, `faces`, `edges`, `vertices` or `datums`. Use `regions` with
   the `sketch` step ID to find closed profiles. Use `dependencies`, `lost`
   and `diagnostics` to investigate broken references and build failures.
+  Body rows include the name from the Parts panel, even in compact replies.
+  Names can repeat or be shortened. Use the complete selection to measure
+  a body and its creating `step` for solid edits.
 - For `measure`, pass the snapshot and one complete selection as `first`.
   Add `second` for a measurement between two items. Both must belong to
   the same document. Their selections already include the placement paths.
@@ -433,9 +520,9 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude or revolve a whole sketch, drill through holes, edit feature numbers and formulas, manage parameters, steps and folders |
-| `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints and link motion |
-| `drawing` | `drawing_edit` | Start the first sheet in an empty Drawing, set paper and title, edit views, notes and associative dimensions. Use paper mm even for inch dimensions |
+| `part` | `part_edit` | Extrude, revolve, loft, drill, combine or transform bodies, make patterns and edit feature numbers, formulas, parameters and folders |
+| `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints, link motion and edit exploded views |
+| `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
 For a rectangular pocket, create a sketch named `pocket` with `as` and
 use this edit in the next `sketch_edit` operation. Here the Part already
@@ -470,6 +557,96 @@ look for the resulting constraint on the line. For `tangent`, give two
 circles, arcs or ellipses, or one of those curves and a line. Check which
 side touches after solving.
 
+Use `round_profile` for a fully dimensioned circle. Give `x_mm`, `y_mm`
+and `radius_mm` as numbers or length expressions. For example, use
+`"x_mm":"Width - 10 mm"` to keep a hole center 10 mm from the right
+edge of a plate that starts at X = 0. A literal zero aligns the center
+with an axis. A linked coordinate must stay on the same side of zero.
+The radius can be 0.001 to 500,000 mm. The dimension on the circle
+shows its **diameter**. Use that diameter in later dimension edits.
+
+The alias identifies the center point. The receipt also gives `circle`,
+`x_constraint`, `y_constraint` and `radius_constraint`. Use `set_coordinate`
+with the constraint and a signed `offset_mm` to move the center to the
+other side of an axis. Set `replace_expression` explicitly to replace a
+formula with a number. For an existing sketch, `release_fix` removes a
+point anchor or a Fix. `move_point` keeps the other constraints and fails
+if the point cannot reach the requested `xy_mm`.
+
+#### Solids and patterns
+
+- For `loft`, supply 2 to 16 sketches in section order, each with one
+  closed region. Choose `new_body`, `add` or `subtract`. The loft follows
+  changes to its sketches.
+- For `combine`, give a target, 1 to 16 distinct tools and `keep_tools`.
+  Choose `add`, `subtract` or `intersect`. Use `move` to translate a body
+  along the Part axes. To scale up to 16 bodies, choose `origin` for
+  the Part origin or `bodies` for the center of their combined bounds.
+  Use the step that created each body, even after moving or scaling it.
+  The step must still identify one intact body. For a new body in the
+  same batch, use its alias. When a cut consumes its tools, each one
+  must remove material. Moving a tool clear of the target in an earlier
+  step can invalidate the cut even if another tool still hits.
+- For `linear_pattern`, `circular_pattern` or `mirror`, pick a `step` in
+  the Part. Use `"source":"body"` for separate copies of one whole body.
+  Use `"source":"feature"` to repeat material added or cut by an Extrude
+  or Hole that still has a face. A pattern cannot be the source feature.
+- Counts include the original and range from 2 to 32. A row follows a
+  positive world axis with up to 1,000,000 mm from the first to last
+  position. A circular pattern turns about a world axis through the
+  origin. A full turn spaces copies evenly. For a partial turn the last
+  copy lands at `angle_deg`. Mirror uses the XY, XZ or YZ plane.
+- Check every copy. A skipped copy or a cut that misses the solid rejects
+  the pattern. The planner limits work to 256 additional copies per Part,
+  counting each hole center, each region of a repeated Extrude and copies
+  joined back into a body. This counts even unselected regions, since
+  a selection can expand or split after an edit.
+- For a repeated Extrude the source sketches can have up to 256 weighted
+  items each and 1,024 together. The check declines projections, text
+  outlines, sketch patterns with formulas and profiles over 1,500 crossings.
+  Consider repeating a whole body when it is a separate part.
+- Creating, growing or reactivating a pattern allows up to 16 MiB of
+  estimated topology names across instances. Restoring an earlier step
+  can reactivate a pattern. Checking a placement or a restored source
+  can require replay of up to 256 steps and 32 patterns. If this exceeds
+  the limits or an input is missing, the app declines the edit.
+
+#### Exploded views and sheets
+
+The first inserted part is already grounded. Inspect the actual placements
+before grounding others. Use `create_explosion` with a name and a first
+move. Select 1 to 32 distinct direct instances per move. Give an XYZ
+`translation_mm` in Assembly axes with length 0.001 to 1,000,000 mm.
+Moves add to the solved pose without moving the actual parts or joints.
+
+Inspect `assembly` for the explosion and step IDs. Use `add_step`,
+`edit_step` or `remove_step` to revise the sequence. Keep at least one
+move and at most 64 moves with 256 references in all. Check
+`references_complete` before editing. `rename_explosion` and `set_trails`
+preserve the ID. Trails start on. Use the Explode dialog for even spacing
+or directions linked to parts.
+
+An existing view can use a copy that only the built model identifies.
+For example, Fill holes places bolts according to the holes it finds.
+If a step moves such a copy or takes its direction from one, edit that
+view in the app. Even a rename needs a move list that Revert can verify
+from saved data. Other views in the same Assembly stay editable.
+
+Use `start_sheet` on an empty Drawing. For another sheet, use `add_sheet`
+with a Part or Assembly `source_document`, a direction and optionally a
+name. Omit `sheet`. The model must fit a landscape A4 sheet at an automatic
+scale. The alias identifies the sheet. The receipt also gives its base view.
+The tool accepts up to 32 sheets and 128 views per Drawing.
+
+In a later batch, use `set_explosion` on a base view of the same Assembly.
+Pass the sheet, view, source document and explosion UUID. To clear it,
+use `"explosion":"assembled"`. Side views inherit the change. Inspect
+`drawing` for `effective_explosion` and `collision`, then render the
+sheet. A dimension between parts that move apart can lose its measurement.
+Repair or remove it in the same batch.
+
+#### Picks and examples
+
 For features that depend on existing geometry, read the current selections
 before the batch.
 
@@ -481,9 +658,16 @@ before the batch.
   Omit a side to use its origin. Use `repick_snap` to change one side.
   `set_override` and `reset_override` affect only the chosen placement.
   Check `length_unit` and `angle_unit` on the saved override. Make units
-  explicit when copying an expression. A new override interprets bare
-  lengths in mm and angles in degrees.
+  explicit when copying an expression. A new override starts in mm and
+  degrees. If the expression could silently take the source document’s
+  units, the app asks for explicit units instead.
 - For `add_base`, set `at_mm` to `"auto"` to look for space on the sheet.
+  For `add_side`, `side` names the direction you look from. In first-angle
+  projection the right view lies on the left. In third-angle projection
+  it lies on the right. The gap can shrink to fit the sheet. Check
+  `bounds_mm` and `collision` after projecting or resizing a view.
+  The bounds cover the projected geometry. Where a separate scale label
+  appears, check `scale_label_bounds_mm` and `scale_label_collision` too.
   For `add_dimension` or `repick_dimension`, use `"picks":{"overall":"width"}`
   or `"picks":{"overall":"height"}` and omit `kind`. This requires a complete
   orthographic view with visible straight edges spanning the requested
@@ -496,8 +680,7 @@ in an existing Part. Replace each placeholder with the same document ID.
 ```json
 [
   {"op":"sketch_edit","document":"<part UUID>","as":"profile","edit":{"action":"create","plane":"xy","name":"Boss profile"}},
-  {"op":"sketch_edit","document":"<part UUID>","as":"center","edit":{"action":"point","sketch":{"ref":"profile"},"xy_mm":[55,10],"fixed":true}},
-  {"op":"sketch_edit","document":"<part UUID>","edit":{"action":"circle","sketch":{"ref":"profile"},"center":{"ref":"center"},"radius_mm":5}},
+  {"op":"sketch_edit","document":"<part UUID>","edit":{"action":"round_profile","sketch":{"ref":"profile"},"x_mm":55,"y_mm":10,"radius_mm":5}},
   {"op":"part_edit","document":"<part UUID>","edit":{"action":"extrude","sketch":{"ref":"profile"},"mode":"new_body","depth_mm":4,"name":"Boss"}}
 ]
 ```
@@ -525,6 +708,17 @@ can leave existing issues. Each missing joint snap counts separately.
 A batch can restore either snap but cannot lose the other one.
 Losing a repaired dimension counts as a new
 failure because the dimension would disappear from the exported sheet.
+A sheet also needs a source with at least one body at the end of the batch.
+Up to 16 `drawing_layout` warnings can flag border, title block and text
+collisions, including ones already present. They do not block the edit.
+A `text_overlap` warning pairs a note with a dimension label. Inspect
+both with `overlapping_note` and `overlapping_dimension`. A border or
+title block collision takes priority. If `text_check_incomplete` is true,
+check the sheet image for other overlaps. Leaders and extension lines
+are outside this check.
+Use `past_border_mm` to see how far an item extends beyond each edge.
+A warning with `component` set to `scale_label` gives the bounds of
+the label itself. Check the sheet image before export.
 For `change_extrude` the original and proposed
 literal distances must both be within 0.001 to 1,000,000 mm so that Revert
 can restore them.
@@ -546,7 +740,11 @@ edit only the acknowledgement remains. Read again before writing.
 
 - **steps** gives Part feature IDs, suppression, expressions and up to 12
   input dimensions per feature, with the full count. Use `folder.id` for
-  grouped steps. Copy a numeric input’s `field` and `field_unit` into
+  grouped steps. For a sketch dimension with `diameter` set to true,
+  use the full diameter in mm, even though a circle’s `radius_mm` is a
+  radius. For `driven` dimensions, read `sketch` for the measured value.
+  Step inspection reports saved inputs without rebuilding the model.
+  Copy a numeric input’s `field` and `field_unit` into
   `field` and `unit` for `part_edit`. To replace a linked value with a
   literal, explicitly set `replace_expression` to true. A numeric
   `editable_distance_mm` marks a one-sided Extrude from a sketch with a
@@ -574,7 +772,9 @@ edit only the acknowledgement remains. Read again before writing.
   Drawing sheets, paper sizes, scales, counts of dimensions and notes, and views.
 - **geometry**, **image** and **issues** build a Part or Assembly. Geometry
   gives bounds in mm, area in mm², volume in mm³, centroid and issue counts
-  where available. Inspect issues before relying on an incomplete model.
+  where available. Bounds come from the shape in document coordinates.
+  They exclude padding from the display mesh. Measure the relevant faces
+  to check a local thickness or clearance. Inspect issues before relying on an incomplete model.
   The isometric PNG is unavailable for an empty or failed model.
 - **comments** gives visible comments with thread IDs, resolution and pin
   context. Existing face and edge pins identify the generating step and

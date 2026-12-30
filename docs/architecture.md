@@ -3028,7 +3028,11 @@ place of the page's start function. It is a crate of its own since
 - **Boxes of models** (`BuiltModel::enclosing_box`,
   `crates/modeling-module/src/built_model.rs`): the box around a built model
   in its own frame, kept with the model from its first use. Interference and
-  the arrows of the Explode dialog turn it into place.
+  the arrows of the Explode dialog turn it into place. Two other boxes
+  have separate lazy caches. `BuiltModel::bounds` measures the exact shape.
+  `bounding_box` can include the triangles and their padding. Reading one
+  never supplies the value of the other. The caches start empty after a
+  clone or a transfer from a worker.
 - **`SELECTED`** (`crates/assembly-module/src/build.rs`): the body models of
   placed bodies, pruned of parts only it holds (section 3.4).
 
@@ -3118,6 +3122,8 @@ The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
 one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
 Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
 The four editor guides can describe one action or a whole operation.
+For a constraint, the caller can ask for just one relation. That filters
+the generated schema and keeps its enclosing operation intact.
 The `schema` feature of `design-commands` derives the shapes from the Rust
 types and adds the bounds and conditions in `schema.rs`. The two batch tools
 derive their compact action and field lists from those schemas so discovery
@@ -3133,7 +3139,9 @@ These descriptions never read a project or identify a connection. Only
    named pipe on Windows. The window assigns the channel identity and matching
    label. Account checks do not identify an assistant. The window makes the
    user choose an open, locally owned project for each live channel. Multiple
-   conversations using the same stdio process share its access.
+   conversations using the same stdio process share its access. On macOS
+   a 64 KiB send buffer lets a reader drain even a full image reply within
+   the transfer deadline at the window's normal polling rate.
 2. `assistants.rs` has the connection controls. `authority/host.rs` connects
    them to the window's open projects. `authority.rs` pins a grant to the
    project instance, user, branch, access and channel. View and Own branch
@@ -3149,7 +3157,10 @@ These descriptions never read a project or identify a connection. Only
    leaves into a temporary orthographic frame, preserving placement paths
    and body membership for focus. The same software rasterizer limits
    work for crops and hatches cuts where the nearest kept surface faces
-   away, as in the viewport. No workspace camera or window is involved.
+   away, as in the viewport. To outline a visible step between parallel
+   surfaces it compares the planes of adjacent samples. A tile includes
+   a one-pixel margin for that comparison, trimmed before encoding.
+   No workspace camera or window is involved.
    Only the approved branch supplies results. The client
    sends no changes, log entries, paths, attachments or UI commands.
 4. Parameter edits use `PersistentData::settled` and rebuild the Part.
@@ -3192,8 +3203,12 @@ These descriptions never read a project or identify a connection. Only
    the designer. A session marker grants no permissions.
 9. `authority/export.rs` holds one expiring export request and its locally
    chosen destination inside the grant. `design/export.rs` builds STEP
-   products or drawing pages from the scoped replica with the desktop
-   export code. The worker stages a private file through the approved
+   products, meshes or drawing pages from the scoped replica with the
+   desktop export code. Mesh exports use the complete model at Medium
+   quality in millimeters, in binary STL, 3MF or OBJ. The picker runs
+   separately from connection polling. Its result has to match the
+   pending request even if the native dialog outlives that connection.
+   The worker stages a private file through the approved
    directory handle while the window continues to accept cancellation.
    Staging shares the export dialog's shutdown counter. Revocation and
    window close remove the temporary name even during a blocked sync.
@@ -3201,6 +3216,24 @@ These descriptions never read a project or identify a connection. Only
    and expiry again, then links it into place without replacing a file.
    Only a receipt goes to the client. Before each partial reply resumes,
    the window checks the generation recorded when that reply began.
+
+The model checks used by assistants are available to other front ends.
+`design_tools::health` inspects solved sketches and tries releasing anchors
+and Fix constraints in a copy. `validation::check` can change one length
+in two independent replicas and rebuild. `dependencies` compares the
+affected models, placement overrides and drawing dimensions. It checks
+affected patterns and cuts at their own steps, before later features
+can obscure missing copies or consumed tools. It keeps the evidence for
+each failure separate from the compact diagnosis given to a caller.
+The edit
+path refuses a new failure. A trial instead lists it and retains the
+other sample. No temporary edit enters the original project log.
+
+`design_tools::sketch_edit::image` prepares strokes in the committed
+sketch's own plane. The desktop's `design/sketch_image.rs` maps them to
+pixels and returns a PNG with the image center and scale. The solver
+classifies the geometry. The application window and any open sketch
+draft stay out of the image.
 
 For exact measurements, `design_tools::inspection` walks committed placements
 through the model cache. It transforms measurements into the root document's
@@ -4099,6 +4132,15 @@ memory and change its width. The [example](../crates/design-tools/examples/plate
 checks the resulting volume without opening a window or connecting to MCP.
 The [rectangle tests](../crates/design-tools/tests/rectangle.rs) cover
 constraints and resizing.
+
+Run `cargo run -p design-tools --example reducer` to build a hollow
+[reducer](../crates/design-tools/examples/reducer.rs) in memory. Four
+dimensioned circles define the outer loft and the loft that cuts the
+bore. One inlet diameter controls both ends and keeps a 2 mm wall. The
+example rejects a size that would close the outlet, then enlarges the
+inlet from 60 to 80 mm. Its [test](../crates/design-tools/tests/reducer.rs)
+checks the four sketches and compares the solid's volume with the
+difference between the two frustums.
 
 Construct an edit from `design_tools::commands`,
 check its inputs and resolve references against earlier results in the same
