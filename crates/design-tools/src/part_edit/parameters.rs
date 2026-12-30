@@ -1,5 +1,6 @@
 use super::{id, problem, Edit, Error, Expression, PersistentData, Target, Tx, Unit, Units, Uuid};
-use modeling_module::expression::{parameter_literal, valid_name, Parameter, Values};
+use modeling_module::expression::{parameter_literal, Parameter, Values};
+use modeling_module::tool::parameters::ParameterTool;
 use module::DataSection;
 
 fn quantity(values: &Values<'_>, p: &Parameter) -> Result<(Unit, f64), Error> {
@@ -31,60 +32,46 @@ pub(super) fn edit(
         }
         Ok(parameter)
     };
-    let available = |name: &str| valid_name(name) && !params.iter().any(|p| p.name == name);
-    let (id, tx) = match edit {
+    // A command writes in millimeters and degrees whatever the document shows, and stores the
+    // expression as given, since the host matches both against the request.
+    let set = |id, name: &str, expression: &str| Parameter {
+        id,
+        name: name.to_owned(),
+        expression: Expression::new(expression, Units::default()),
+    };
+    let tool = ParameterTool::new(part, &[], None);
+    let (id, writes) = match edit {
         Edit::AddParameter { name, expression } => {
-            if !available(name) || params.iter().any(|p| p.id == seed) {
+            if params.iter().any(|p| p.id == seed) {
                 return Err(Error::Invalid);
             }
-            (
-                seed,
-                Tx::SetParameter(Parameter {
-                    id: seed,
-                    name: name.clone(),
-                    expression: Expression::new(expression.clone(), Units::default()),
-                }),
-            )
+            (seed, tool.save(Some(set(seed, name, expression)), None))
         }
         Edit::EditParameter {
             parameter,
             expression,
         } => {
-            let mut p = get(parameter)?.clone();
-            p.expression = Expression::new(expression.clone(), Units::default());
-            (p.id, Tx::SetParameter(p))
+            let p = get(parameter)?;
+            (p.id, tool.save(Some(set(p.id, &p.name, expression)), None))
         }
         Edit::RenameParameter { parameter, name } => {
             let p = get(parameter)?;
-            if !available(name) || !part.may_replace_parameter(&p.name, name) {
-                return Err(Error::Invalid);
-            }
-            (
-                p.id,
-                Tx::RenameParameter {
-                    from: p.name.clone(),
-                    to: name.clone(),
-                },
-            )
+            let renamed = (p.name.clone(), name.clone());
+            (p.id, tool.save(None, Some(renamed)))
         }
         Edit::RemoveParameter { parameter } => {
             let p = get(parameter)?;
-            let literal = parameter_literal(&p.name, params).ok_or(Error::Invalid)?;
-            if !part.may_replace_parameter(&p.name, &literal) {
-                return Err(Error::TooLarge);
-            }
-            (
-                p.id,
-                Tx::DeleteParameter {
-                    name: p.name.clone(),
-                    value: Some(literal),
-                    settled: None,
-                },
-            )
+            // The dialog leaves the uses of a parameter without a value unresolved, a command
+            // breaks no formula.
+            parameter_literal(&p.name, params).ok_or(Error::Invalid)?;
+            let writes = tool.delete(&p.name).map_err(|_| Error::TooLarge)?;
+            (p.id, Ok(writes))
         }
         _ => return Err(Error::Invalid),
     };
-    let writes = part.settled(vec![tx]);
+    let writes = writes.map_err(|_| Error::Invalid)?.into_persistent();
+    // What a command may do is narrower than in the panel: no parameter changes what it measures
+    // and none that has a value loses it.
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());

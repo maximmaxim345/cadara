@@ -49,5 +49,7 @@ mod overlapping_bodies;
 mod own_fonts;
 #[path = "../parameters.rs"]
 mod parameters;
+#[path = "../part_tools.rs"]
+mod part_tools;
 #[path = "../pattern.rs"]
 mod pattern;
