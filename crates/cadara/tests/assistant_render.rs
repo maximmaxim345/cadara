@@ -14,6 +14,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     hole::{Hole, HoleKind},
     sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint},
+    sweep::{RoundProfile, Sweep},
     ModelingOperation,
 };
 use project::{DataId, DocumentId};
@@ -270,6 +271,82 @@ fn a_steep_continuous_surface_has_no_triangle_outlines() {
             .unwrap();
         assert!(plain == model);
     }
+}
+
+#[test]
+fn a_bent_handle_renders_at_full_resolution_from_an_oblique_view() {
+    let mut f = Fixture::new();
+    let (doc, part) = f.document::<modeling_module::ModelingModule>();
+    let id = Uuid::from_u128;
+    let point = |x, z| SketchPoint {
+        pos: Point2D::new(x, z),
+        fixed: true,
+    };
+    let line = |a, b| SketchEntity::Line {
+        start: id(a),
+        end: id(b),
+    };
+    let bend = |a, center, b| SketchEntity::Arc {
+        start: id(a),
+        center: id(center),
+        end: id(b),
+    };
+    let path = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: vec![
+            (id(1), point(45., 0.)),
+            (id(2), point(45., 22.)),
+            (id(3), point(33., 34.)),
+            (id(4), point(-33., 34.)),
+            (id(5), point(-45., 22.)),
+            (id(6), point(-45., 0.)),
+            (id(7), point(33., 22.)),
+            (id(8), point(-33., 22.)),
+        ],
+        entities: vec![
+            (id(11), line(1, 2)),
+            (id(12), bend(2, 7, 3)),
+            (id(13), line(3, 4)),
+            (id(14), bend(4, 8, 5)),
+            (id(15), line(5, 6)),
+        ],
+        ..Sketch::default()
+    };
+    let curves = path.entities.iter().map(|(curve, _)| *curve).collect();
+    f.step(part, 100, ModelingOperation::Sketch(path));
+    f.step(
+        part,
+        101,
+        ModelingOperation::Sweep(Sweep {
+            path_sketch: id(100),
+            path: curves,
+            round: Some(RoundProfile {
+                diameter: 20.,
+                wall: Some(1.5),
+            }),
+            ..Sweep::default()
+        }),
+    );
+
+    // The 90 mm handle's hollow grip projects to long, thin triangles.
+    // Charging bounding boxes cost 112 million samples for this view,
+    // above the 96 million limit.
+    let (_, image) = render_size(
+        &f,
+        doc,
+        json!({
+            "view":{"eye":[0.42,-1,0.64],"up":[0,0,1]},
+            "crop":{"center_mm":[0,0,12.5],"width_mm":146}
+        }),
+        1344,
+        704,
+    )
+    .unwrap();
+    // Follow the projected centerline across both legs, bends and the bridge.
+    for (x, y) in [(290, 270), (320, 134), (672, 182), (1024, 285), (1054, 434)] {
+        assert_eq!(image.get_pixel(x, y)[3], 255, "missing grip at {x},{y}");
+    }
+    assert_eq!(image.get_pixel(672, 352)[3], 0);
 }
 
 #[test]

@@ -455,7 +455,8 @@ plate that runs from Z = 0 mm to Z = 8 mm.
   `"tile":{"full_width_px":2048,"full_height_px":2048,"x_px":1024,"y_px":0}`
   for the upper right quarter. Each canvas side can reach 16,384 pixels.
   The tile must fit inside the canvas and meet the usual image limits.
-  Keep the view and other options identical. Discard the set if the grant
+  If a view has too many projected triangles, try smaller tiles on the
+  same canvas to preserve detail. Keep the view and other options identical. Discard the set if the grant
   or revision changes between tiles.
 - The orthographic camera fits the model before cutting, keeping the
   framing steady across sections. To crop, supply a world point

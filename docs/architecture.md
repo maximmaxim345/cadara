@@ -3162,7 +3162,10 @@ These descriptions never read a project or identify a connection. Only
    leaves into a temporary orthographic frame, preserving placement paths
    and body membership for focus. The same software rasterizer limits
    work for crops and hatches cuts where the nearest kept surface faces
-   away, as in the viewport. To outline a visible step between parallel
+   away, as in the viewport. For long, thin triangles, the rasterizer
+   charges for clipping each scanline and testing the remaining samples.
+   Before skipping samples it verifies the nearest one with the same edge
+   test as the drawing loop. To outline a visible step between parallel
    surfaces it compares the planes of adjacent samples. A tile includes
    a one-pixel margin for that comparison, trimmed before encoding.
    No workspace camera or window is involved.

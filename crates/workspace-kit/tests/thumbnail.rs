@@ -1,0 +1,191 @@
+//! Pixel coverage and work limits of the software model renderer.
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::ops::Range;
+use workspace_kit::ui::thumbnail::{Cut, Frame, Hatch, BASE};
+
+fn frame(width: u32, height: u32) -> Frame {
+    Frame {
+        width,
+        height,
+        center: [0.; 2],
+        pixels_per_unit: 1.,
+        cut: None,
+    }
+}
+
+// Five-pixel strips use the original rectangular raster loop even with the
+// model renderer's one-pixel rim. Every strip samples the same camera.
+fn compare_strips(frame: &Frame, image: &[u8], draw: impl Fn([Range<u32>; 2]) -> Vec<u8>) {
+    assert_eq!(image.len(), (frame.width * frame.height * 4) as usize);
+    for left in (0..frame.width).step_by(5) {
+        let right = (left + 5).min(frame.width);
+        let strip = draw([left..right, 0..frame.height]);
+        let stride = (right - left) as usize * 4;
+        assert_eq!(strip.len(), stride * frame.height as usize);
+        for (y, row) in strip.chunks_exact(stride).enumerate() {
+            let at = (y * frame.width as usize + left as usize) * 4;
+            assert_eq!(row, &image[at..at + stride], "column {left}, row {y}");
+        }
+    }
+}
+
+#[test]
+fn oblique_slivers_fit_the_frame_budget_and_match_every_reference_pixel() {
+    let frame = frame(240, 128);
+    let mut positions = Vec::new();
+    for i in 0..24 {
+        let shift = (f64::from(i) - 11.5) * 0.75;
+        positions.extend([
+            [-112., -52. + shift, 0.],
+            [112., 52. + shift, 0.],
+            [112., 53. + shift, 0.],
+        ]);
+    }
+    let indices: Vec<_> = (0..positions.len()).collect();
+    let draw =
+        |tile, budget| frame.render_model_tile(tile, &positions, &indices, |_| BASE, &[], budget);
+    // Two full bounding boxes already exceed this budget.
+    let budget = u64::from(frame.width * frame.height * 4);
+    let image = draw([0..frame.width, 0..frame.height], budget)
+        .expect("all 24 narrow triangles fit at full resolution");
+    assert!(image.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
+    compare_strips(&frame, &image, |tile| draw(tile, u64::MAX).unwrap());
+}
+
+#[test]
+fn empty_spans_still_cost_work_and_covered_samples_cost_more() {
+    let frame = frame(128, 128);
+    let positions = [[-60., -60., 0.], [60., 60., 0.], [60., 59., 0.]];
+    let indices = [0, 1, 2].repeat(256);
+    let draw = |columns, budget| {
+        frame.render_tile([columns, 0..64], &positions, &indices, |_| BASE, budget)
+    };
+    // The top-left tile overlaps the boxes but no sample lies inside the
+    // triangles. The top-right tile contains a strip of the same triangles.
+    let row_cost = 256 * 120 * 4;
+    assert!(draw(0..64, row_cost - 1).is_none());
+    assert!(draw(0..64, row_cost).unwrap().iter().all(|&b| b == 0));
+    assert!(draw(64..128, row_cost).is_none());
+}
+
+#[test]
+fn broad_faces_keep_their_full_rectangle_cost() {
+    let frame = frame(64, 64);
+    let points = [
+        [-32., -32., 0.],
+        [32., -32., 0.],
+        [32., 32., 0.],
+        [-32., 32., 0.],
+    ];
+    let draw = |budget| frame.render(&points, &[0, 1, 2, 0, 2, 3], |_| BASE, budget);
+    let cost = 2 * 64 * 64 * 4;
+    assert!(draw(cost - 1).is_none());
+    assert!(draw(cost)
+        .unwrap()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .all(|p| p[3] == 255));
+}
+
+#[test]
+fn scanlines_preserve_steps_cut_faces_and_hatches_across_tile_seams() {
+    let mut frame = frame(128, 96);
+    let positions = [
+        [-64., -48., 0.],
+        [64., -48., 0.],
+        [64., 48., 0.],
+        [-64., 48., 0.],
+        [-64., -40., 1.],
+        [64., 40., 1.],
+        [64., 35., 1.],
+        [-64., -45., 1.],
+        [-58., 36., 2.],
+        [60., -38., 0.],
+        [60., -35., 0.],
+        [-58., 39., 2.],
+    ];
+    let indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 10, 9, 8, 11, 10];
+    let hatches = [0, 0, 9, 9, 18, 18].map(Hatch::for_body);
+    let base = |i| if i < 4 { BASE } else { [255., 122., 40.] };
+    for cut in [
+        None,
+        Some(Cut {
+            normal: [0., 0., 1.],
+            distance: 1.5,
+            hatch: true,
+        }),
+    ] {
+        frame.cut = cut;
+        let draw = |tile| {
+            frame
+                .render_model_tile(tile, &positions, &indices, base, &hatches, u64::MAX)
+                .unwrap()
+        };
+        let full = draw([0..frame.width, 0..frame.height]);
+        compare_strips(&frame, &full, draw);
+        let crop = draw([19..101, 13..87]);
+        for (y, row) in crop.as_chunks::<{ 82 * 4 }>().0.iter().enumerate() {
+            let at = ((13 + y) * frame.width as usize + 19) * 4;
+            assert_eq!(row, &full[at..at + 82 * 4]);
+        }
+        let plain = frame.render(&positions, &indices, base, u64::MAX).unwrap();
+        assert!(plain != full);
+    }
+}
+
+#[test]
+fn on_edge_samples_survive_winding_clipping_and_nearly_degenerate_triangles() {
+    let frame = frame(128, 128);
+    for points in [
+        [[-64., -64., 0.], [64., 64., 0.], [64., 64. - 1e-8, 0.]],
+        [[-64., -64., 0.], [64., 64., 0.], [64., 64., 0.]],
+        [[-80., 49.25, 0.], [65., -40.25, 0.], [67., -40.25, 0.]],
+        [[-250., 121., 0.], [240., -115., 0.], [0.25, -0.75, 0.]],
+        [[-1e9, -1e9, 0.], [1e9, 1e9, 0.], [0., 1e-6, 0.]],
+    ] {
+        for indices in [[0, 1, 2], [1, 0, 2], [2, 0, 1], [2, 1, 0]] {
+            let full = frame.render(&points, &indices, |_| BASE, u64::MAX).unwrap();
+            compare_strips(&frame, &full, |tile| {
+                frame
+                    .render_tile(tile, &points, &indices, |_| BASE, u64::MAX)
+                    .unwrap()
+            });
+        }
+    }
+}
+
+#[test]
+fn exactly_two_samples_per_diagonal_pixel_lie_on_a_subpixel_strip() {
+    let frame = frame(128, 128);
+    let points = [[-64., -64., 0.], [64., 64., 0.], [64., 64. - 1e-8, 0.]];
+    let full = frame
+        .render(&points, &[0, 1, 2], |_| BASE, u64::MAX)
+        .unwrap();
+    for (i, pixel) in full.as_chunks::<4>().0.iter().enumerate() {
+        let on_diagonal = i / 128 + i % 128 == 127;
+        assert_eq!(pixel[3], if on_diagonal { 128 } else { 0 });
+    }
+}
+
+#[test]
+fn a_rounded_intersection_cannot_discard_an_accepted_sample() {
+    // At the distant vertex two adjacent x values round together. The
+    // extrapolated end of the first row is zero but its first sample fits.
+    let frame = frame(128, 128);
+    let far = (2_f64.powi(54) - 128.) / 2.;
+    let points = [
+        [-64., 64., 0.],
+        [-63.5, 63.5 - 2_f64.powi(-41), 0.],
+        [far, -far, 0.],
+    ];
+    let indices = [0, 1, 2];
+    let full = frame.render(&points, &indices, |_| BASE, u64::MAX).unwrap();
+    assert!(full[3] > 0);
+    compare_strips(&frame, &full, |tile| {
+        frame
+            .render_tile(tile, &points, &indices, |_| BASE, u64::MAX)
+            .unwrap()
+    });
+}

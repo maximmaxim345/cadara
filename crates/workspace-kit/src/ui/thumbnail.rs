@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+mod spans;
 mod steps;
 
 /// Width of a stored thumbnail in pixels.
@@ -231,9 +232,9 @@ impl Frame {
         }
     }
 
-    /// Draw camera-space triangles, returning None when their screen rectangles
-    /// or the frame exceed the budget in supersamples. A tight crop can
-    /// otherwise make every triangle span the entire image.
+    /// Draw camera-space triangles, returning None when the frame or the
+    /// raster work exceeds the budget in supersamples. Thin triangles pay
+    /// for each scanline and the samples in its clipped span.
     #[must_use]
     pub fn render(
         &self,
@@ -390,14 +391,18 @@ fn draw<const MARK_STEPS: bool>(
         let cap = frame
             .cut
             .is_some_and(|plane| plane.normal[2] > 0.0 && normal[2] < 0.0);
-        budget = budget.checked_sub(u64::from(x1 - x0 + 1) * u64::from(y1 - y0 + 1))?;
+        let spans = spans::Spans::new(
+            [p0, p1, p2],
+            x0..x1 + 1,
+            y1 - y0 + 1,
+            area,
+            min_weight,
+            &mut budget,
+        )?;
         for y in y0..=y1 {
-            for x in x0..=x1 {
-                let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
-                let edge = |u: [f64; 3], v: [f64; 3]| {
-                    (v[0] - u[0]).mul_add(py - u[1], -(v[1] - u[1]) * (px - u[0])) / area
-                };
-                let (l0, l1, l2) = (edge(p1, p2), edge(p2, p0), edge(p0, p1));
+            let py = f64::from(y) + 0.5;
+            for x in spans.row(py, &mut budget)? {
+                let [l0, l1, l2] = spans.weights(x, py);
                 if l0 < min_weight || l1 < min_weight || l2 < min_weight {
                     continue;
                 }
