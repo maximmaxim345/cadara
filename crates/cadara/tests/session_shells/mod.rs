@@ -13,10 +13,8 @@ use std::time::{Duration, Instant};
 
 /// A shell on its Projects page, which reaches the service.
 pub fn shell(service: &Here) -> ShellHarness {
-    // A folder with something in it gets no example project.
-    let projects = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-example");
-    std::fs::create_dir_all(&projects).unwrap();
-    std::fs::write(projects.join("notes.txt"), "").unwrap();
+    // Each shell copies the same fixture. Writing it here would race with parallel copies.
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/no-example");
     let mut shell = ShellHarness::with_projects(&projects);
     shell.resize(1440.0, 900.0);
     use_service(&mut shell, service);
