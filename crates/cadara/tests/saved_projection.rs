@@ -44,23 +44,19 @@ fn reopen(shell: &mut ShellHarness, leave: &str) {
 
 /// Draws a sketch of 40 by 25 and extrudes it by 8 as the first body of the Part on screen.
 fn add_first_body(shell: &mut ShellHarness) {
-    shell.workspace_msg("add:sketch");
-    shell.workspace_msg("plane:xy");
-    shell.workspace_msg("tool:rect");
-    for corner in [[0.0, 0.0, 0.0], [40.0, 25.0, 0.0]] {
-        shell.settle_view();
-        let camera = shell.camera().expect("the view has a camera");
-        let at = camera
-            .world_to_screen(corner, iced::Rectangle::with_size(WINDOW))
-            .expect("the corner lies in front of the camera");
-        shell.click_view(at);
+    // The sketch camera needs the page layout before it can finish aligning to the plane.
+    for message in ["add:sketch", "plane:xy", "tool:rect"] {
+        shell.workspace_msg(message);
+        shell.settle_page();
     }
-    shell.workspace_msg("finish");
-    shell.settle();
-    shell.workspace_msg("add:extrude");
-    shell.workspace_msg("value:8");
-    shell.workspace_msg("accept");
-    shell.settle();
+    for (x, y) in [(0.0, 0.0), (40.0, 25.0)] {
+        let corner = shell.sketch_point(x, y);
+        shell.page_click(corner);
+    }
+    for message in ["finish", "add:extrude", "value:8", "accept"] {
+        shell.workspace_msg(message);
+        shell.settle_page();
+    }
     let height = shell.drawn_height().expect("the Part has a body");
     assert!((height - 8.0).abs() < 1e-6, "{height}");
 }
