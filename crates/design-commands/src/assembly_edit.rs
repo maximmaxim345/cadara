@@ -1,6 +1,6 @@
 //! Commands on one Assembly document. Targets always name direct items of that
 //! assembly, except for the source document of an insertion.
-use super::{sketch_edit::text, Selection, SelectionKind};
+use super::{sketch_edit::text, Exposure, Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -109,7 +109,9 @@ pub enum SnapSide {
     Second,
 }
 
-crate::named::commands! { "action",
+crate::named::commands! {
+/// One Assembly command without its fields.
+Action, "action",
 pub enum Edit {
     Insert {
         source_document: Target,
@@ -280,6 +282,43 @@ pub enum Edit {
         trails: bool,
     },
 }
+}
+
+impl Action {
+    /// Every command states here whether an assistant may call it.
+    #[must_use]
+    pub const fn exposure(self) -> Exposure {
+        match self {
+            Self::Insert
+            | Self::Move
+            | Self::Ground
+            | Self::RenameInstance
+            | Self::SetOverride
+            | Self::ResetOverride
+            | Self::RemoveInstance
+            | Self::CreateJoint
+            | Self::RepickSnap
+            | Self::RenameJoint
+            | Self::ChangeJointKind
+            | Self::SetAxis
+            | Self::FlipJoint
+            | Self::SetLimit
+            | Self::ClearLimit
+            | Self::DriveJoint
+            | Self::RemoveJoint
+            | Self::SolveTogether
+            | Self::CreateLink
+            | Self::RenameLink
+            | Self::ReverseLink
+            | Self::RemoveLink
+            | Self::CreateExplosion
+            | Self::AddStep
+            | Self::EditStep
+            | Self::RemoveStep
+            | Self::RenameExplosion
+            | Self::SetTrails => Exposure::Open,
+        }
+    }
 }
 
 const fn size(value: f64) -> bool {

@@ -3,7 +3,7 @@
 //! A body reference names its creating step, which must identify exactly one
 //! whole body in the current Part. Each new feature returns its own step ID.
 use super::sketch_edit::{coordinate, length, text, Plane, Target};
-use super::{Selection, SelectionKind};
+use super::{Exposure, Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -138,7 +138,9 @@ pub enum Unit {
     Turns,
 }
 
-crate::named::commands! { "action",
+crate::named::commands! {
+/// One Part command without its fields.
+Action, "action",
 pub enum Edit {
     Extrude {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -361,6 +363,42 @@ pub enum Edit {
         parameter: Target,
     },
 }
+}
+
+impl Action {
+    /// Every command states here whether an assistant may call it.
+    #[must_use]
+    pub const fn exposure(self) -> Exposure {
+        match self {
+            Self::Extrude
+            | Self::Revolve
+            | Self::LinearPattern
+            | Self::CircularPattern
+            | Self::Mirror
+            | Self::Loft
+            | Self::Sweep
+            | Self::Combine
+            | Self::Move
+            | Self::Scale
+            | Self::ThroughHole
+            | Self::Fillet
+            | Self::Chamfer
+            | Self::Shell
+            | Self::Number
+            | Self::Expression
+            | Self::Rename
+            | Self::Suppress
+            | Self::Remove
+            | Self::Reorder
+            | Self::Group
+            | Self::Ungroup
+            | Self::RenameFolder
+            | Self::AddParameter
+            | Self::EditParameter
+            | Self::RenameParameter
+            | Self::RemoveParameter => Exposure::Open,
+        }
+    }
 }
 
 impl Edit {

@@ -12,11 +12,13 @@
 pub mod assembly_edit;
 mod batch;
 pub mod drawing_edit;
+mod exposure;
 mod named;
 pub mod part_edit;
 pub mod sketch_edit;
 
 pub use batch::{Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS};
+pub use exposure::Exposure;
 const MAX_TEXT: usize = 1024;
 const MAX_VALUE: f64 = 1_000_000.0;
 
