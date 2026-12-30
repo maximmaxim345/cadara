@@ -28,6 +28,7 @@ use texts::untranslated;
 use uuid::Uuid;
 
 mod constrain;
+pub mod image;
 mod read;
 pub use read::inspect;
 

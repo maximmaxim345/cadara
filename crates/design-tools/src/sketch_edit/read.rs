@@ -10,6 +10,7 @@ use modeling_module::operation::{
     sketch_commit::constraint_value,
     sketch_diagnostics::{sketch_diagnostics, SketchDiagnostics},
 };
+use modeling_module::step_error::WalkError;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -124,7 +125,10 @@ fn constraint(step: &Step, shown: &Sketch, id: Uuid, c: &Constraint) -> Value {
     row
 }
 
-/// Read one page of committed sketch items, with the matching solver state when built.
+/// Read one page of committed sketch items and any matching solver state.
+///
+/// A missing build, failed input or unusable constraint leaves the solver
+/// and diagnostics null. The item IDs remain available for repairs.
 ///
 /// # Errors
 /// Reject missing, ambiguous or non-sketch step IDs.
@@ -142,7 +146,16 @@ pub fn inspect(
         Err(e) => return Err(e),
     };
     let shown = built.unwrap_or(stored);
-    let analysis = built.map(|s| sketch_diagnostics(stored, s));
+    // The walk keeps drawable geometry even when an expression fails,
+    // leaving a stored value in place of the requested dimension. Solving
+    // that value or dropping an invalid relation would give a false rank.
+    let failed_input = model
+        .errors
+        .iter()
+        .any(|e| e.step == id && matches!(e.error, WalkError::Input(_)));
+    let analysis = built
+        .filter(|s| !failed_input && super::image::check_semantics(s).is_ok())
+        .map(|s| sketch_diagnostics(stored, s));
     let definition = analysis.as_ref().and_then(|a| a.definition.as_ref());
     let classified = analysis.as_ref().and_then(SketchDiagnostics::classified);
     let motion = analysis.as_ref().and_then(|a| a.motion.as_ref());

@@ -17,6 +17,7 @@ pub use design_commands as commands;
 pub mod assembly_edit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod drawing_edit;
+pub mod health;
 pub mod inspection;
 pub mod layout;
 pub mod part_edit;
