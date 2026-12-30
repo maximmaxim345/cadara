@@ -2,6 +2,10 @@
 
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "../src/assistants/design/mod.rs"]
+pub mod design;
+#[path = "assistant_inspection/dimensions.rs"]
+mod dimensions;
 
 use cadara_lib::harness::inspection;
 

@@ -1,9 +1,10 @@
-//! Present only measurements and model identifiers. Private topology keys stay on the host.
+//! Present design data and measurements. Private topology keys stay on the host.
 use super::{Datum, Diagnostic, GeometryKey, Inspection, Item, Kind, LookupError, Source};
 use desktop_mcp::policy::{text, Error, GeometryQuery as Query, Tool};
 use model_cache::ModelCache;
 use model_io::measure::Quantity;
 use modeling_module::topo::name::{GeometryKey as Surface, SubshapeKind};
+use modeling_module::ModelingModule;
 use occara::shape::Stop;
 use project::{DocumentId, ProjectView};
 use serde_json::{json, Value};
@@ -42,10 +43,28 @@ fn surface(s: Surface) -> Value {
     }
 }
 
-fn describe(model: &Inspection<'_>, key: &GeometryKey) -> Value {
+fn describe(view: &ProjectView, model: &Inspection<'_>, key: &GeometryKey) -> Result<Value, Error> {
     let frame = model.placement();
-    match key.item() {
-        Item::Body(id, mark) => json!({"step":id.step,"split_piece":mark.is_some()}),
+    Ok(match key.item() {
+        Item::Body(id, mark) => {
+            // The inspected occurrence can have overrides or show just one body of its Part.
+            let built = model.model();
+            let part = view
+                .open_data_by_id::<ModelingModule>(key.source())
+                .ok_or(Error::Stale)?;
+            let body = built
+                .bodies
+                .iter()
+                .find(|b| b.id == *id)
+                .ok_or(Error::Stale)?;
+            // Bound imported labels before default_name would clone the entire string.
+            let name = part
+                .persistent
+                .body_name_in(built, id)
+                .or(body.label.as_deref())
+                .map_or_else(|| body.default_name(), text);
+            json!({"step":id.step,"name":name,"split_piece":mark.is_some()})
+        }
         Item::Subshape { reference, body } => {
             let f = reference.fingerprint.transformed(frame);
             let mut item = json!({"step":reference.name.step,"body_step":body.as_ref().map(|b|b.step),
@@ -73,7 +92,7 @@ fn describe(model: &Inspection<'_>, key: &GeometryKey) -> Value {
             json!({"sketch":region.key.sketch,"probe_sketch_mm":[region.probe.x,region.probe.y],"holes":region.holes.len()})
         }
         Item::Lost(lost) => json!({"step":lost.step,"suppressed":lost.suppressed}),
-    }
+    })
 }
 
 fn quantity(q: Quantity) -> Value {
@@ -212,7 +231,7 @@ pub fn read(
     let (keys, next) = model.page(kind, *offset).map_err(lookup)?;
     let items = keys
         .iter()
-        .map(|key| describe(&model, key))
-        .collect::<Vec<_>>();
+        .map(|key| describe(view, &model, key))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((json!({"items":items,"next_offset":next}), keys))
 }
