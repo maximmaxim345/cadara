@@ -33,6 +33,9 @@ impl Export {
         match self.format {
             ExportFormat::Step => "step",
             ExportFormat::Pdf => "pdf",
+            ExportFormat::Stl => "stl",
+            ExportFormat::ThreeMf => "3mf",
+            ExportFormat::Obj => "obj",
         }
     }
 
@@ -134,7 +137,10 @@ impl Grant {
                         .ok_or(Error::Invalid)?;
                     let kind = doc.kind().ok_or(Error::Invalid)?;
                     let valid = match format {
-                        ExportFormat::Step => {
+                        ExportFormat::Step
+                        | ExportFormat::Stl
+                        | ExportFormat::ThreeMf
+                        | ExportFormat::Obj => {
                             kind == ModuleId::from_module::<modeling_module::ModelingModule>()
                                 || kind
                                     == ModuleId::from_module::<assembly_module::AssemblyModule>()

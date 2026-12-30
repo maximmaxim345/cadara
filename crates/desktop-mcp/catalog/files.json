@@ -1,7 +1,9 @@
 {
   "name": "files",
   "steps": [
-    "Read documents and check the branch, model issues and dimension trust. Call request_export with grant, revision, document and format step for a Part or Assembly or pdf for all sheets of a Drawing. Never send paths.",
+    "Read documents and check the branch, model issues and dimension trust. Call request_export with grant, revision, document and format. Use step, stl, 3mf or obj for a complete Part or Assembly, or pdf for all sheets of a Drawing. Never send paths.",
+    "Each export needs approval for one new file up to 64 MiB. Meshes use Medium quality in millimeters. STL is binary. Only 3MF keeps mesh colors.",
+    "Mesh limits count repeated placements. Allow up to 1,024 bodies, 64 KiB of product, material and generated object names and 1,000,000 vertices, triangles and normals combined. Each placed body must stay closed and retain its tessellated volume within 0.1% at file precision.",
     "Tell the designer the connection label and ask them to choose a new destination in Assistants. Call export_file with grant and the returned handle within five minutes. If pending, wait for the person, then reuse the handle.",
     "Report exported only on success. A changed design, rejected request or expired handle needs a fresh read and approval. If the reply was lost, ask the designer to check the destination before requesting another file."
   ],
@@ -14,9 +16,9 @@
     {"id": "files.import_reference_image", "label": "Import reference image", "state": "unsupported"},
     {"id": "files.request_export", "label": "Request export approval", "state": "supported", "tool": "request_export", "requires": "export", "inspection": "documents", "test": "export_workflow"},
     {"id": "files.export_step", "label": "Export STEP", "state": "partial", "tool": "export_file", "requires": "export", "inspection": "documents", "test": "export_workflow", "limit": "One approved file for a complete Part or Assembly. No selection or overwrite."},
-    {"id": "files.export_stl", "label": "Export STL", "state": "unsupported"},
-    {"id": "files.export_3mf", "label": "Export 3MF", "state": "unsupported"},
-    {"id": "files.export_obj", "label": "Export OBJ", "state": "unsupported"},
+    {"id": "files.export_stl", "label": "Export STL", "state": "partial", "tool": "export_file", "requires": "export", "inspection": "documents", "test": "export_workflow", "limit": "One approved binary STL for a complete Part or Assembly in mm at Medium quality. No selection or overwrite."},
+    {"id": "files.export_3mf", "label": "Export 3MF", "state": "partial", "tool": "export_file", "requires": "export", "inspection": "documents", "test": "export_workflow", "limit": "One approved 3MF for a complete Part or Assembly in mm at Medium quality. No selection or overwrite."},
+    {"id": "files.export_obj", "label": "Export OBJ", "state": "partial", "tool": "export_file", "requires": "export", "inspection": "documents", "test": "export_workflow", "limit": "One approved OBJ for a complete Part or Assembly in mm at Medium quality. No selection or overwrite."},
     {"id": "files.export_sketch_dxf", "label": "Export sketch DXF", "state": "unsupported"},
     {"id": "files.export_flat_face_dxf", "label": "Export flat face DXF", "state": "unsupported"},
     {"id": "files.export_flat_pattern_dxf", "label": "Export flat pattern DXF", "state": "unsupported"},

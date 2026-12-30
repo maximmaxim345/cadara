@@ -68,6 +68,15 @@ assistants-conflict = Could not revert this batch. Check for later edits, change
 # Question under the assistant’s project and branch.
 # $name: the name of the Part or Assembly, for example Enclosure.
 assistants-step = Export “{ $name }” as STEP? This includes the complete model.
+# Question under the assistant’s project and branch. STL has no unit field.
+# $name: the name of the Part or Assembly, for example Enclosure.
+assistants-stl = Export “{ $name }” as binary STL? This includes the complete model in millimeters.
+# Question under the assistant’s project and branch. 3MF is a 3D printing format.
+# $name: the name of the Part or Assembly, for example Enclosure.
+assistants-three-mf = Export “{ $name }” as 3MF? This includes the complete model in millimeters.
+# Question under the assistant’s project and branch. OBJ is a 3D mesh format.
+# $name: the name of the Part or Assembly, for example Enclosure.
+assistants-obj = Export “{ $name }” as OBJ? This includes the complete model in millimeters.
 # Question under the assistant’s project and branch.
 # $name: the name of the Drawing, for example Lid details.
 assistants-pdf = Export “{ $name }” as PDF? This includes all sheets.

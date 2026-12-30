@@ -3,6 +3,7 @@
 mod batch;
 mod render;
 
+use desktop_mcp::policy::ExportFormat;
 use rmcp::model::{Tool, ToolAnnotations};
 use serde_json::{json, Map, Value};
 use texts::untranslated;
@@ -34,7 +35,7 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
         let schema = match field {
             "offset" => json!({"type":"integer","minimum":0,"maximum":1_000_000,"default":0,
                 "description":untranslated("Use next_offset from the previous page.")}),
-            "format" => json!({"type":"string","enum":["step","pdf"]}),
+            "format" => json!({"type":"string","enum":ExportFormat::ALL}),
             "section" => {
                 json!({"type":"string","enum":["steps","parameters","geometry","image","issues","comments","items","assembly","drawing"]})
             }
@@ -170,7 +171,7 @@ pub fn catalog() -> Vec<Tool> {
         ),
         tool(
             "request_export",
-            untranslated("Ask the designer in Assistants to choose one new file for this revision. STEP exports a Part or Assembly, PDF all sheets of a Drawing. No paths. Use the handle with export_file within five minutes."),
+            untranslated("Ask the designer in Assistants to approve one new file for the reviewed revision. Use STEP or a mesh in mm (STL, 3MF, OBJ) for a Part or Assembly, PDF for all sheets of a Drawing. No paths. Use the handle with export_file within five minutes."),
             &["document","format","revision"],
             false,
         ),

@@ -370,6 +370,9 @@ fn export_card(
     let question = match export.format {
         ExportFormat::Step => words::assistants_step(&export.name),
         ExportFormat::Pdf => words::assistants_pdf(&export.name),
+        ExportFormat::Stl => words::assistants_stl(&export.name),
+        ExportFormat::ThreeMf => words::assistants_three_mf(&export.name),
+        ExportFormat::Obj => words::assistants_obj(&export.name),
     };
     let mut body = column![text(question).size(TEXT_ROW)].spacing(8);
     let mut actions = row![].spacing(6);

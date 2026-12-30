@@ -114,6 +114,15 @@ pub enum Section {
 pub enum ExportFormat {
     Step,
     Pdf,
+    Stl,
+    #[serde(rename = "3mf")]
+    ThreeMf,
+    Obj,
+}
+
+impl ExportFormat {
+    /// The formats advertised for a single file with desktop approval.
+    pub const ALL: [Self; 5] = [Self::Step, Self::Pdf, Self::Stl, Self::ThreeMf, Self::Obj];
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -424,7 +433,9 @@ impl Call {
     pub fn parse(name: &str, mut arguments: Value) -> Result<Self, Error> {
         let fields = arguments.as_object_mut().ok_or(Error::Invalid)?;
         // Serde also accepts a unit enum as an object such as {"part":null}.
-        if name == "create_document" && !fields.get("kind").is_some_and(Value::is_string) {
+        if (name == "create_document" && !fields.get("kind").is_some_and(Value::is_string))
+            || (name == "request_export" && !fields.get("format").is_some_and(Value::is_string))
+        {
             return Err(Error::Invalid);
         }
         if fields.values().any(Value::is_null)
