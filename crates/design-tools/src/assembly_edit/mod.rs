@@ -1,6 +1,7 @@
 //! An assembly dialog runs on a private replica. Only the persistent changes
 //! it accepts are returned to the batch. Neither drafts nor visibility travel.
 mod diagnostics;
+mod explosions;
 mod joints;
 mod overrides;
 mod picks;
@@ -22,12 +23,14 @@ use assembly_module::{
     AssemblyModule,
 };
 pub use diagnostics::Failures;
+pub use explosions::validate_explosion;
 use model_cache::ModelCache;
 use modeling_module::placement::Placement;
 use module::{
     tool::{Batches, Write},
     DataSection,
 };
+pub use overrides::override_unit_conflict;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
 use serde_json::Value;
 use std::{
@@ -59,6 +62,8 @@ fn primary(view: &ProjectView, document: Uuid) -> Result<DataId, Error> {
         .ok_or(Error::Stale)
 }
 
+/// Build the committed assembly, ignoring the session of each placement.
+///
 /// # Errors
 /// Returns an error if the requested assembly has no built result.
 pub fn build(
@@ -67,8 +72,9 @@ pub fn build(
     data: DataId,
 ) -> Result<Arc<BuiltAssembly>, Error> {
     cache
-        .shown(view, data)
-        .and_then(|s| s.output::<BuiltAssembly>())
+        .committed(view, data)
+        .map_err(|_| Error::Failed)?
+        .output::<BuiltAssembly>()
         .ok_or(Error::Failed)
 }
 
@@ -96,7 +102,7 @@ pub fn each_subassembly(
 }
 
 /// Prepare an edit and verify its persisted pose, using the caller's fresh ID
-/// for a new instance or joint.
+/// for a new instance, joint, link, exploded view or step.
 ///
 /// # Errors
 /// Rejects stale or ambiguous targets, blocked edits and new model failures.
@@ -142,10 +148,12 @@ pub fn plan_selected(
         .open_data_by_id::<AssemblyModule>(data)
         .ok_or(Error::Invalid)?;
     let before = build(cache, &view, data)?;
+    let previous = Failures::collect(cache, &view, owner.persistent, &before)?;
     let mut dialog = Dialog {
         assembly: owner.persistent,
         session: AssemblySession::default(),
         built: &before,
+        failures: &previous,
         snaps: picks::resolve(&view, cache, document, &before, edit, keys)?,
     };
     if let Edit::DriveJoint {
@@ -166,7 +174,11 @@ pub fn plan_selected(
             .apply_changes(session_cb, reg)
             .map_err(|_| Error::Failed)?;
         let drafted = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
-        let preview = build(cache, &drafted, data)?;
+        // Only this build includes the dialog that the planner just opened.
+        let preview = cache
+            .shown(&drafted, data)
+            .and_then(|shown| shown.output::<BuiltAssembly>())
+            .ok_or(Error::Failed)?;
         let data = drafted
             .open_data_by_id::<AssemblyModule>(data)
             .ok_or(Error::Failed)?;
@@ -189,7 +201,6 @@ pub fn plan_selected(
         .open_data_by_id::<AssemblyModule>(data)
         .ok_or(Error::Failed)?
         .persistent;
-    let previous = Failures::collect(cache, &view, owner.persistent, &before)?;
     let failures = Failures::collect(cache, &updated, assembly, &after)?;
     failures.check(&previous)?;
     validate(&before, &after)?;
@@ -218,6 +229,9 @@ pub fn plan_selected(
 }
 
 fn check_draft(tool: ItemTool<'_>, preview: &BuiltAssembly) -> Result<(), Error> {
+    if let Some(explosion) = tool.explosion() {
+        validate_explosion(explosion, &preview.model)?;
+    }
     let status = tool.status(preview);
     if let Some(error) = status.joint_errors.first() {
         return Err(joint_error(error));
@@ -308,6 +322,7 @@ fn validate(before: &BuiltAssembly, after: &BuiltAssembly) -> Result<(), Error> 
 struct Dialog<'a> {
     assembly: &'a Assembly,
     built: &'a BuiltAssembly,
+    failures: &'a Failures,
     session: AssemblySession,
     snaps: Vec<Snap>,
 }
@@ -342,6 +357,11 @@ impl Dialog<'_> {
             || self.assembly.pattern(id).is_some()
             || self.assembly.motion_link(id).is_some()
             || self.assembly.explosion(id).is_some()
+            || self
+                .assembly
+                .explosions()
+                .iter()
+                .any(|e| e.steps.iter().any(|s| s.id == id))
             || self.built.placement(id).is_some()
         {
             return Err(Error::Invalid);
@@ -459,6 +479,12 @@ impl Dialog<'_> {
     ) -> Result<(Uuid, Vec<Tx>), Error> {
         let mut writes = Vec::new();
         let id = match edit {
+            Edit::CreateExplosion { .. }
+            | Edit::AddStep { .. }
+            | Edit::EditStep { .. }
+            | Edit::RemoveStep { .. }
+            | Edit::RenameExplosion { .. }
+            | Edit::SetTrails { .. } => return self.prepare_explosion(edit, new_id),
             Edit::Insert {
                 source_document,
                 translation_mm,
@@ -584,7 +610,7 @@ pub fn sample(
     Ok(serde_json::json!({"document":document,"samples":samples,"continuous":false}))
 }
 
-/// Page through direct placements, joints, links and overrides, including failed ones.
+/// Page through direct placements, joints, links, overrides and exploded views.
 ///
 /// # Errors
 /// Rejects a missing document, a non-assembly or a failed build.

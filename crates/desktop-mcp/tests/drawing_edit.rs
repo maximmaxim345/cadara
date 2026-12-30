@@ -25,14 +25,19 @@ fn the_schema_and_parser_accept_the_same_action_names() {
         json!({"action":"confirm_dimension","dimension":key}),
         json!({"action":"delete_dimension","dimension":key}),
         json!({"action":"start_sheet","source_document":key,"direction":"iso"}),
+        json!({"action":"add_sheet","source_document":key,"direction":"iso","name":"Detail"}),
         json!({"action":"add_base","source_document":key,"direction":"front","at_mm":[150,110]}),
         json!({"action":"add_side","parent":key,"side":"above"}),
+        json!({"action":"set_explosion","view":key,"source_document":key,"explosion":key}),
         json!({"action":"edit_view","view":key,"scale":"inherit","explosion":"assembled"}),
         json!({"action":"delete_view","view":key}),
     ];
     assert_eq!(samples.len(), actions.len());
+    let mut seen = std::collections::BTreeSet::new();
     for mut example in samples {
-        if example["action"] != "start_sheet" {
+        let name = example["action"].as_str().unwrap();
+        assert!(seen.insert(name.to_owned()), "duplicate example for {name}");
+        if !matches!(name, "start_sheet" | "add_sheet") {
             example["sheet"] = json!(key);
         }
         let action = actions

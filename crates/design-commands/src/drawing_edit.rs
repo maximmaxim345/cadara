@@ -5,6 +5,17 @@ use uuid::Uuid;
 
 pub use super::sketch_edit::Target;
 
+/// Most sheets in a drawing after adding a sheet, as for PDF export.
+pub const MAX_SHEETS: usize = 32;
+/// Most views across those sheets.
+pub const MAX_VIEWS: usize = 128;
+
+/// Replaying a sheet creation must allocate exactly the same base view.
+#[must_use]
+pub fn base_view_id(sheet: Uuid) -> Uuid {
+    Uuid::new_v5(&sheet, b"base_view")
+}
+
 macro_rules! options {
     ($name:ident { $($item:ident),+ }) => {
         #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -104,6 +115,22 @@ pub enum Paper {
     },
 }
 
+impl Paper {
+    fn valid(self, landscape: Option<bool>) -> bool {
+        let Self::Custom {
+            width_mm,
+            height_mm,
+        } = self
+        else {
+            return true;
+        };
+        landscape.is_none()
+            && [width_mm, height_mm]
+                .into_iter()
+                .all(|v| (50.0..=5000.0).contains(&v))
+    }
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
@@ -125,7 +152,18 @@ pub enum ViewScale {
 #[serde(untagged)]
 pub enum Explosion {
     Id(Uuid),
-    Assembled(Assembled),
+    Assembled(#[serde(deserialize_with = "crate::string_enum")] Assembled),
+}
+
+impl Explosion {
+    /// The saved view to show, or none to return to the assembled pose.
+    #[must_use]
+    pub const fn id(self) -> Option<Uuid> {
+        match self {
+            Self::Id(id) => Some(id),
+            Self::Assembled(_) => None,
+        }
+    }
 }
 
 /// Missing fields keep their values. A reset is explicit, never a JSON null.
@@ -246,6 +284,15 @@ pub enum Edit {
         source_document: Uuid,
         direction: Direction,
     },
+    AddSheet {
+        source_document: Uuid,
+        #[serde(deserialize_with = "crate::string_enum")]
+        direction: Direction,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "String", default))]
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 100)))]
+        name: Option<String>,
+    },
     AddBase {
         sheet: Target,
         source_document: Uuid,
@@ -260,6 +307,13 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
         #[cfg_attr(feature = "schema", schemars(range(min = 0, max = 5000)))]
         gap_mm: Option<f64>,
+    },
+    /// The source must already be the Assembly shown by this base view.
+    SetExplosion {
+        sheet: Target,
+        view: Target,
+        source_document: Uuid,
+        explosion: Explosion,
     },
     EditView {
         sheet: Target,
@@ -383,28 +437,20 @@ impl Edit {
             | Self::DeleteDimension { sheet, .. }
             | Self::AddBase { sheet, .. }
             | Self::AddSide { sheet, .. }
+            | Self::SetExplosion { sheet, .. }
             | Self::EditView { sheet, .. }
             | Self::DeleteView { sheet, .. } => Some(sheet),
-            Self::StartSheet { .. } => None,
+            Self::StartSheet { .. } | Self::AddSheet { .. } => None,
         }
     }
 
     pub fn resolve(&mut self, mut resolve: impl FnMut(&str) -> Option<Uuid>) -> bool {
-        let mut bind = |target: &mut Target| {
-            if let Target::Named { alias } = target {
-                let Some(id) = resolve(alias) else {
-                    return false;
-                };
-                *target = Target::Id(id);
-            }
-            target.valid()
-        };
         match self {
-            Self::StartSheet { .. } => true,
+            Self::StartSheet { .. } | Self::AddSheet { .. } => true,
             Self::SetSheet { sheet, .. }
             | Self::SetTitle { sheet, .. }
             | Self::AddNote { sheet, .. }
-            | Self::AddBase { sheet, .. } => bind(sheet),
+            | Self::AddBase { sheet, .. } => sheet.resolve(&mut resolve),
             Self::EditNote {
                 sheet, note: item, ..
             }
@@ -435,10 +481,15 @@ impl Edit {
                 parent: item,
                 ..
             }
+            | Self::SetExplosion {
+                sheet, view: item, ..
+            }
             | Self::EditView {
                 sheet, view: item, ..
             }
-            | Self::DeleteView { sheet, view: item } => bind(sheet) && bind(item),
+            | Self::DeleteView { sheet, view: item } => {
+                sheet.resolve(&mut resolve) && item.resolve(&mut resolve)
+            }
         }
     }
 
@@ -456,19 +507,7 @@ impl Edit {
                 length_unit,
                 ..
             } => {
-                let valid = match paper {
-                    Some(Paper::Custom {
-                        width_mm,
-                        height_mm,
-                    }) => {
-                        landscape.is_none()
-                            && [*width_mm, *height_mm]
-                                .into_iter()
-                                .all(|v| (50.0..=5000.0).contains(&v))
-                    }
-                    _ => true,
-                };
-                valid
+                paper.is_none_or(|p| p.valid(*landscape))
                     && scale.is_none_or(ratio)
                     && (paper.is_some()
                         || landscape.is_some()
@@ -525,6 +564,16 @@ impl Edit {
             Self::StartSheet {
                 source_document, ..
             } => !source_document.is_nil(),
+            Self::AddSheet {
+                source_document,
+                name,
+                ..
+            } => {
+                !source_document.is_nil()
+                    && name
+                        .as_deref()
+                        .is_none_or(|s| super::sketch_edit::text(s) && s.chars().count() <= 100)
+            }
             Self::AddBase {
                 source_document,
                 at_mm,
@@ -539,12 +588,23 @@ impl Edit {
             Self::AddSide { parent, gap_mm, .. } => {
                 parent.valid() && gap_mm.is_none_or(|v| (0.0..=5000.0).contains(&v))
             }
-            Self::EditView { .. } => self.valid_view(),
+            Self::SetExplosion { .. } | Self::EditView { .. } => self.valid_view(),
             Self::DeleteView { view, .. } => view.valid(),
         }
     }
 
     fn valid_view(&self) -> bool {
+        if let Self::SetExplosion {
+            view,
+            source_document,
+            explosion,
+            ..
+        } = self
+        {
+            return view.valid()
+                && !source_document.is_nil()
+                && !matches!(explosion, Explosion::Id(id) if id.is_nil());
+        }
         let Self::EditView {
             view,
             source_document,

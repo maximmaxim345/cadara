@@ -10,11 +10,26 @@ mod common;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
 
+use assembly_module::{
+    assembly::{AssemblyTransaction, InlinePart, InstanceTarget},
+    AssemblyModule,
+};
 use authority::{Authority, Dispatch, Open, Target, Work};
 use common::Fixture;
 use desktop_mcp::policy::{Call, Error, Role};
 use model_cache::ModelCache;
-use project::{ModuleRegistry, Project, UserId};
+use modeling_module::{
+    body::BodyId,
+    operation::{
+        import::{FileFormat, Import},
+        sketch::Plane,
+        split::{Split, SplitTool},
+        ModelingOperation,
+    },
+    persistent_data::{ModelingTransaction, RenameBody},
+    ModelingModule,
+};
+use project::{DataId, ModuleRegistry, Project, UserId};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -100,6 +115,7 @@ fn the_same_page_reuses_opaque_selections_only_in_its_own_grant() {
     let b = w.view("B");
     let query = json!({"document":doc,"query":"bodies"});
     let page = w.read(a, query.clone()).unwrap();
+    assert_eq!(page["result"]["items"][0]["name"], "Part 1");
     let pick = &page["result"]["items"][0]["selection"];
     assert_eq!(pick["kind"], "body");
     assert_eq!(pick["path"], json!([]));
@@ -120,6 +136,167 @@ fn the_same_page_reuses_opaque_selections_only_in_its_own_grant() {
     measure["document"] = json!(other);
     measure["first"]["document"] = json!(other);
     assert_eq!(w.read(a, measure), Err(Error::Stale));
+}
+
+fn name_body(f: &mut Fixture, part: DataId, index: usize, name: &str) -> BodyId {
+    let built = ModelCache::new(modules::kinds())
+        .built(&f.view(), part)
+        .unwrap();
+    let id = built.bodies[index].id.clone();
+    f.modeling(
+        part,
+        ModelingTransaction::RenameBody(RenameBody {
+            id: id.clone(),
+            new_name: name.to_owned(),
+        }),
+    );
+    id
+}
+
+#[test]
+fn duplicate_imported_names_on_one_step_keep_distinct_selections() {
+    let mut f = Fixture::new();
+    let (doc, part) = f.document::<ModelingModule>();
+    let file = include_bytes!("../../occara/tests/data/bracket.step");
+    let attachment = f.attach(Arc::new(project::Attachment::new(file.to_vec())));
+    f.step(
+        part,
+        1,
+        ModelingOperation::Import(Import {
+            attachment,
+            file_name: "bracket.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: FileFormat::Step,
+        }),
+    );
+    name_body(&mut f, part, 0, "Lid");
+    let mut w = Window::for_fixture(&f);
+    let channel = w.view("A");
+    let page = w
+        .read(channel, json!({"document":doc,"query":"bodies"}))
+        .unwrap();
+    let rows = page["result"]["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["name"], "Lid");
+    assert_eq!(rows[1]["name"], "Pin");
+    assert_eq!(rows[2]["name"], "Pin");
+    assert_eq!(rows[1]["step"], rows[2]["step"]);
+    assert_ne!(rows[1]["selection"]["id"], rows[2]["selection"]["id"]);
+    let mut args = json!({"document":doc,"query":"properties","snapshot":page["snapshot"]});
+    let centers = [1, 2].map(|i| {
+        args["first"] = rows[i]["selection"].clone();
+        w.read(channel, args.clone()).unwrap()["result"]["centroid_mm"][0]
+            .as_f64()
+            .unwrap()
+    });
+    assert!((centers[1] - centers[0] - 24.).abs() < 1e-6);
+    args["first"]["name"] = json!("Pin");
+    assert_eq!(w.read(channel, args), Err(Error::Invalid));
+}
+
+#[test]
+fn a_split_keeps_the_name_only_on_the_original_piece() {
+    let mut f = Fixture::new();
+    let (doc, part) = f.part(-0.5);
+    let body = name_body(&mut f, part, 0, "Lid");
+    f.step(
+        part,
+        3,
+        ModelingOperation::Split(Split {
+            bodies: vec![body],
+            tool: Some(SplitTool::World(Plane::YZ)),
+        }),
+    );
+    let mut w = Window::for_fixture(&f);
+    let channel = w.view("A");
+    let page = w
+        .read(channel, json!({"document":doc,"query":"bodies"}))
+        .unwrap();
+    let rows = page["result"]["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["name"], "Lid");
+    assert_eq!(rows[0]["step"], json!(Uuid::from_u128(2)));
+    assert_eq!(rows[1]["name"], "Part 2");
+    assert!(rows.iter().all(|row| row["split_piece"] == true));
+}
+
+#[test]
+fn a_nested_placement_names_only_the_selected_body_of_its_inline_part() {
+    let mut f = Fixture::new();
+    let (inner_doc, inner) = f.document::<AssemblyModule>();
+    let part = f.inline_part(inner_doc);
+    f.change(
+        inner,
+        AssemblyTransaction::AddInlinePart(InlinePart {
+            data: part,
+            name: "Housing".into(),
+        }),
+    );
+    f.cube(part, 3., 3);
+    name_body(&mut f, part, 0, "Base");
+    let mut placed = common::instance(11, part, 0.);
+    placed.name = "Cover".into();
+    placed.target = InstanceTarget::Body(name_body(&mut f, part, 1, "Lid"));
+    f.change(inner, AssemblyTransaction::AddInstance(placed));
+    let (doc, outer) = f.document::<AssemblyModule>();
+    f.place(outer, 20, inner, 0.);
+    let mut w = Window::for_fixture(&f);
+    let channel = w.view("A");
+    let path = [Uuid::from_u128(20), Uuid::from_u128(11)];
+    let page = w
+        .read(
+            channel,
+            json!({"document":doc,"query":"bodies","path":path}),
+        )
+        .unwrap();
+    let rows = page["result"]["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["name"], "Lid");
+    assert_eq!(rows[0]["step"], json!(Uuid::from_u128(4)));
+    assert_eq!(rows[0]["selection"]["path"], json!(path));
+    let direct = w
+        .read(
+            channel,
+            json!({"document":inner_doc,"query":"bodies","path":[path[1]]}),
+        )
+        .unwrap();
+    let body = &direct["result"]["items"][0];
+    assert_eq!(body["name"], "Lid");
+    assert_ne!(body["selection"]["id"], rows[0]["selection"]["id"]);
+    let wrong = json!({"document":doc,"query":"bodies","path":[path[1]]});
+    assert_eq!(w.read(channel, wrong), Err(Error::Stale));
+}
+
+#[test]
+fn a_rename_invalidates_old_picks_and_returns_bounded_project_text() {
+    let mut f = Fixture::new();
+    let (doc, part) = f.part(0.);
+    let body = name_body(&mut f, part, 0, "Lid");
+    let mut w = Window::for_fixture(&f);
+    let channel = w.view("A");
+    let query = json!({"document":doc,"query":"bodies"});
+    let old = w.read(channel, query.clone()).unwrap();
+    assert_eq!(old["result"]["items"][0]["name"], "Lid");
+    let view = w.project.create_view(&w.reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(part).unwrap();
+    let mut changes = project::ChangeBuilder::from(&data);
+    data.apply_persistent(
+        ModelingTransaction::RenameBody(RenameBody {
+            id: body,
+            new_name: format!("Lid\u{202e}\0{}", "é".repeat(1500)),
+        }),
+        &mut changes,
+    );
+    w.project.apply_changes(changes, &w.reg).unwrap();
+    let current = w.read(channel, query).unwrap();
+    let name = current["result"]["items"][0]["name"].as_str().unwrap();
+    assert!(name.starts_with("Lid��é"));
+    assert_eq!(name.chars().count(), 1024);
+    let stale = json!({"document":doc,"query":"properties","snapshot":old["snapshot"],
+        "first":old["result"]["items"][0]["selection"]});
+    assert_eq!(w.read(channel, stale), Err(Error::Stale));
 }
 
 #[test]

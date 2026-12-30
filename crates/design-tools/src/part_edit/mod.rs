@@ -1,7 +1,17 @@
 //! Prepare Part operations with the desktop tool's own private draft.
+mod combine_changes;
 mod field;
 mod parameters;
+mod pattern_changes;
+mod patterns;
+mod placements;
 mod selected;
+mod solids;
+pub(crate) use combine_changes::missing_cutters;
+pub use pattern_changes::check_source_regions;
+pub(crate) use pattern_changes::missing_copies;
+pub use patterns::{check_budget, check_budget_with_host, check_result};
+pub use placements::check_placed_budget;
 pub use selected::plan_selected;
 
 use super::wire::{
@@ -16,7 +26,7 @@ use modeling_module::{
         hole::Hole,
         pattern::{Axis, WorldAxis},
         revolve::{Revolve, RevolveExtent},
-        sketch::Point2D,
+        sketch::{Point2D, Sketch},
     },
     persistent_data::{BuiltModel, Delete, Rename, Reorder},
 };
@@ -121,16 +131,22 @@ const fn unit(number: Number) -> wire::Unit {
     }
 }
 
-fn profile(part: &PersistentData, model: &BuiltModel, target: &Target) -> Result<Uuid, Error> {
+fn profile<'a>(
+    part: &PersistentData,
+    model: &'a BuiltModel,
+    target: &Target,
+) -> Result<&'a (Uuid, Sketch), Error> {
     let id = id(target)?;
     let s = step(part, id)?;
-    if s.suppressed
-        || !matches!(s.operation, ModelingOperation::Sketch(_))
-        || !model.sketches.iter().any(|(i, _)| *i == id)
-    {
+    if s.suppressed || !matches!(s.operation, ModelingOperation::Sketch(_)) {
         return Err(Error::Invalid);
     }
-    Ok(id)
+    let mut sketches = model.sketches.iter().filter(|(i, _)| *i == id);
+    let sketch = sketches.next().ok_or(Error::Invalid)?;
+    if sketches.next().is_some() {
+        return Err(Error::Invalid);
+    }
+    Ok(sketch)
 }
 
 fn feature(
@@ -156,7 +172,7 @@ fn feature(
                 ExtrudeExtent::Blind { depth }
             };
             let extrude = Extrude {
-                sketch_id: profile(part, model, sketch)?,
+                sketch_id: profile(part, model, sketch)?.0,
                 extent,
                 picked_mode: Some(mode),
                 owns_faces: mode == ExtrudeMode::NewBody,
@@ -180,7 +196,7 @@ fn feature(
                 wire::Axis::Z => WorldAxis::Z,
             });
             let revolve = Revolve {
-                sketch_id: profile(part, model, sketch)?,
+                sketch_id: profile(part, model, sketch)?.0,
                 axis: Some(axis),
                 angle: angle_deg.to_radians(),
                 mode,
@@ -456,6 +472,12 @@ pub fn plan(
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
             (seed, feature(part, model, edit, seed)?)
         }
+        Edit::LinearPattern { .. } | Edit::CircularPattern { .. } | Edit::Mirror { .. } => {
+            (seed, patterns::create(part, model, edit, seed)?)
+        }
+        Edit::Loft { .. } | Edit::Combine { .. } | Edit::Move { .. } | Edit::Scale { .. } => {
+            (seed, solids::create(part, model, edit, seed)?)
+        }
         Edit::Number {
             step, field, unit, ..
         }
@@ -475,6 +497,7 @@ pub fn plan(
     for tx in &writes {
         next.apply(tx.clone());
     }
+    patterns::check_model_budget(part, &next, model)?;
     if next == *part {
         return Err(Error::Invalid);
     }

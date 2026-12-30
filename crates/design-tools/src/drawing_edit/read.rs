@@ -1,12 +1,18 @@
 //! Snapshot rows identify the sheet containing each editable object. A row
 //! about an unavailable view carries no cached number from a previous model.
 use super::{
-    dimensions::Projection, Drawing, DrawingModule, Editor, Error, Finite, LengthUnit, ModelCache,
-    ProjectView, ProjectionAngle, Sheet,
+    dimensions::Projection,
+    layout::{
+        SheetText, MAX_ANNOTATIONS, MAX_CHARACTERS, MAX_SEGMENTS, MAX_TEXT_CHECKS,
+        PROJECTION_BUDGET,
+    },
+    Drawing, DrawingModule, Editor, Error, Finite, LengthUnit, ModelCache, ProjectView,
+    ProjectionAngle, Sheet,
 };
 use crate::layout::place::{over, Over};
+use assembly_module::AssemblyModule;
 use design_commands::{text, PAGE_SIZE};
-use drawing_module::{Area, Dimension, Note, Scale, Shows, View};
+use drawing_module::{Area, Dimension, Note, Scale, Seen, Shows, View};
 use model_io::dimension::{self, Kind, Measured, Trust, Unmeasured, Writing};
 use project::DocumentId;
 use serde_json::{json, Value};
@@ -14,6 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[derive(Clone, Copy)]
 enum Row<'a> {
     Sheet,
     View(&'a View),
@@ -46,7 +53,7 @@ const fn ratio(scale: Scale) -> [u32; 2] {
     [scale.paper.get(), scale.model.get()]
 }
 
-const fn area(area: Area) -> [[f64; 2]; 2] {
+pub(super) const fn area(area: Area) -> [[f64; 2]; 2] {
     [area.low, area.high]
 }
 
@@ -66,12 +73,28 @@ fn sheet_row(drawing: &Drawing, sheet: &Sheet, name: &str) -> Value {
         "date":text(&title.date),"material":text(&title.material)}})
 }
 
-fn bounds(row: &mut Value, sheet: &Sheet, area_mm: Area) {
-    row["bounds_mm"] = json!(area(area_mm));
-    row["collision"] = json!(over(sheet, &area_mm).map(|why| match why {
+pub(super) const fn collision(why: Over) -> &'static str {
+    match why {
         Over::Border => "border",
         Over::TitleBlock => "title_block",
-    }));
+    }
+}
+
+fn bounds(row: &mut Value, sheet: &Sheet, area_mm: Area) {
+    row["bounds_mm"] = json!(area(area_mm));
+    row["collision"] = json!(over(sheet, &area_mm).map(collision));
+}
+
+/// Keep the view and its scale separate. The empty space beside the label
+/// can lie over the title block even when both fit.
+pub(super) fn scale_label_area(
+    scale: Option<Scale>,
+    sheet: &Sheet,
+    center: [f64; 2],
+    size: [f64; 2],
+) -> Option<Area> {
+    let label = model_io::sheet::scale_below(scale?, sheet.scale, size)?;
+    Area::of(label.moved(center).corners())
 }
 
 pub(super) fn note_area(note: &Note) -> Option<Area> {
@@ -79,13 +102,13 @@ pub(super) fn note_area(note: &Note) -> Option<Area> {
     Area::of(lines.iter().flat_map(model_io::page::Text::corners))
 }
 
-fn note_row(sheet: &Sheet, note: &Note) -> Value {
+fn note_row(sheet: &Sheet, note: &Note, area: Option<Area>) -> Value {
     let words = text(&note.text);
     let missing = model_io::font::missing(&words.replace('\n', " "));
     let mut row = json!({"type":"note","note":note.id,"at_mm":note.at.map(Finite::get),"text":words,
         "truncated":note.text.chars().nth(words.chars().count()).is_some(),
         "missing_glyphs":missing.into_iter().take(32).collect::<String>()});
-    if let Some(area) = note_area(note) {
+    if let Some(area) = area {
         bounds(&mut row, sheet, area);
     }
     row
@@ -110,10 +133,21 @@ pub(super) fn measurement(
     row["at_mm"] = json!(at);
 }
 
+fn measure(drawing: &Drawing, d: &Dimension, projection: &Projection) -> Measured {
+    let writing = Writing {
+        unit: drawing.length(),
+        decimals: d.decimals,
+    };
+    projection
+        .looking
+        .measure(&projection.model, &d.measures, writing)
+}
+
 fn dimension_row(
     drawing: &Drawing,
     sheet: &Sheet,
     d: &Dimension,
+    text: &mut SheetText,
     placed: Option<(&Projection, [f64; 2])>,
 ) -> Value {
     let kind = dimension::kind_of(&d.measures);
@@ -129,13 +163,7 @@ fn dimension_row(
     let Some((projection, center)) = placed else {
         return row;
     };
-    let writing = Writing {
-        unit: drawing.length(),
-        decimals: d.decimals,
-    };
-    let measured = projection
-        .looking
-        .measure(&projection.model, &d.measures, writing);
+    let measured = measure(drawing, d, projection);
     let (trust, export) = match measured.trust {
         Trust::Sure => ("sure", "included"),
         Trust::Repaired => ("repaired", "warning"),
@@ -157,7 +185,14 @@ fn dimension_row(
         bounds(&mut row, sheet, area);
     }
     row["label_bounds_mm"] = json!(Area::of(mark.text.corners()).map(area));
+    if !matches!(measured.trust, Trust::Lost(_)) {
+        text.label(d.view, d.id, &mark.text);
+    }
     row
+}
+
+pub(super) fn effective_direction(seen: Seen) -> Value {
+    json!(seen.direction().map(|d| format!("{d:?}").to_lowercase()))
 }
 
 fn view_row(
@@ -167,18 +202,30 @@ fn view_row(
     placed: Option<(&Projection, [f64; 2])>,
 ) -> Value {
     let drawing = editor.drawing;
+    let scale = drawing.scale_of(view.id);
     let mut row = json!({"type":"view","view":view.id,"hidden":view.hidden,"tangent":view.smooth,
         "centers":view.centers,"scale":view.scale.map_or_else(||json!("inherit"),|s|json!(ratio(s))),
-        "effective_scale":drawing.scale_of(view.id).map(ratio),"status":"unavailable"});
+        "effective_scale":scale.map(ratio),"status":"unavailable"});
     if let Some((source, seen)) = drawing.seen(view.id) {
         row["source_document"] = json!(editor
             .view
             .documents()
             .find(|doc| doc.primary() == source)
             .map(|doc| doc.id));
-        row["effective_direction"] =
-            json!(seen.direction().map(|d| format!("{d:?}").to_lowercase()));
-        row["effective_explosion"] = json!(drawing.explosion(view.id));
+        row["effective_direction"] = effective_direction(seen);
+        let explosion = drawing.explosion(view.id);
+        row["effective_explosion"] = json!(explosion);
+        if let Some(saved) = explosion.and_then(|id| {
+            editor
+                .view
+                .open_data_by_id::<AssemblyModule>(source)?
+                .persistent
+                .explosion(id)
+        }) {
+            row["explosion_name"] = json!(text(&saved.name));
+            row["explosion_step_count"] = json!(saved.steps.len());
+            row["explosion_trails"] = json!(saved.trails);
+        }
     }
     match view.shows {
         Shows::Model {
@@ -210,6 +257,14 @@ fn view_row(
     row["frame"] =
         json!({"right":frame.right(),"up":frame.up(),"toward_viewer":frame.toward_viewer()});
     bounds(&mut row, sheet, Area::around(center, projection.size));
+    if let Some(label) = scale_label_area(scale, sheet, center, projection.size) {
+        let why = over(sheet, &label).map(collision);
+        row["scale_label_bounds_mm"] = json!(area(label));
+        row["scale_label_collision"] = json!(why);
+        if row["collision"].is_null() {
+            row["collision"] = json!(why);
+        }
+    }
     row
 }
 
@@ -219,14 +274,12 @@ fn placed<'a>(
     sheet: &Sheet,
     id: Uuid,
     known: &'a mut BTreeMap<Uuid, Option<Projection>>,
+    mut project: impl FnMut(&View) -> Option<Projection>,
 ) -> Option<(&'a Projection, [f64; 2])> {
     let mut parent = Some(id);
     while let Some(key) = parent {
         let (_, v) = editor.drawing.view(key)?;
-        known
-            .entry(key)
-            .or_insert_with(|| editor.project(v).ok())
-            .as_ref()?;
+        known.entry(key).or_insert_with(|| project(v)).as_ref()?;
         parent = v.side_of();
     }
     let centers = editor.drawing.places(sheet.id, |v| {
@@ -237,6 +290,105 @@ fn placed<'a>(
     });
     let center = centers.into_iter().find(|(key, _)| *key == id)?.1;
     Some((known.get(&id)?.as_ref()?, center))
+}
+
+#[derive(Default)]
+struct PageText {
+    text: SheetText,
+    dimensions: BTreeMap<Uuid, usize>,
+    notes: BTreeMap<Uuid, usize>,
+}
+
+impl PageText {
+    // Reading a note can require labels from earlier pages. Limit extra
+    // measurements separately from the work to project their views.
+    const MAX_DIMENSIONS: usize = 128;
+
+    // A note and its dimension can be on different pages of the same sheet.
+    // Only look up missing counterparts, sharing the page's projection cache.
+    fn complete(
+        &mut self,
+        editor: &Editor<'_>,
+        sheet: &Sheet,
+        known: &mut BTreeMap<Uuid, Option<Projection>>,
+        characters: &mut usize,
+    ) -> bool {
+        if !self.dimensions.is_empty() {
+            for note in sheet.notes().iter().take(MAX_ANNOTATIONS) {
+                if self.notes.contains_key(&note.id) {
+                    continue;
+                }
+                let count = note.text.chars().take(*characters + 1).count();
+                if count > *characters {
+                    return false;
+                }
+                *characters -= count;
+                self.text.note(note);
+            }
+            if sheet.notes().len() > MAX_ANNOTATIONS {
+                return false;
+            }
+        }
+        if self.notes.is_empty() || sheet.dimensions().len() == self.dimensions.len() {
+            return true;
+        }
+        if sheet.views().len() > design_commands::drawing_edit::MAX_VIEWS {
+            return false;
+        }
+        let mut budget = PROJECTION_BUDGET;
+        let mut segments = MAX_SEGMENTS;
+        let mut complete = sheet.dimensions().len() <= Self::MAX_DIMENSIONS;
+        for d in sheet.dimensions().iter().take(Self::MAX_DIMENSIONS) {
+            if self.dimensions.contains_key(&d.id) {
+                continue;
+            }
+            let Some((projection, center)) = placed(editor, sheet, d.view, known, |v| {
+                editor.project_bounded(v, &mut budget, &mut segments).ok()
+            }) else {
+                complete = false;
+                continue;
+            };
+            let measured = measure(editor.drawing, d, projection);
+            if !matches!(measured.trust, Trust::Lost(_)) {
+                let label = measured.mark(d.at.map(Finite::get)).text.moved(center);
+                self.text.label(d.view, d.id, &label);
+            }
+        }
+        complete
+    }
+
+    fn flag(&self, items: &mut [Value], remaining: &mut usize, complete: bool) {
+        let checked = self.text.check(remaining, |label, note, _| {
+            for (index, key, other) in [
+                (
+                    self.dimensions.get(&label.dimension),
+                    "overlapping_note",
+                    note,
+                ),
+                (
+                    self.notes.get(&note),
+                    "overlapping_dimension",
+                    label.dimension,
+                ),
+            ] {
+                if let Some(&index) = index {
+                    let row = &mut items[index];
+                    if row["collision"].is_null() {
+                        row["collision"] = json!("text_overlap");
+                    }
+                    if row[key].is_null() {
+                        row[key] = json!(other);
+                    }
+                }
+            }
+            true
+        });
+        if !checked || !complete {
+            for &index in self.dimensions.values().chain(self.notes.values()) {
+                items[index]["text_check_incomplete"] = json!(true);
+            }
+        }
+    }
 }
 
 /// A page of the saved sheet objects and their projected positions.
@@ -264,31 +416,61 @@ pub fn read(
     };
     let mut known = BTreeMap::new();
     let mut items = Vec::new();
-    let mut next = None;
-    let page = drawing
+    let mut page: Vec<_> = drawing
         .sheets()
         .iter()
         .flat_map(|sheet| rows(sheet).map(move |row| (sheet, row)))
         .skip(offset)
-        .take(PAGE_SIZE + 1);
-    for (sheet, row) in page {
-        if items.len() == PAGE_SIZE {
-            next = Some(offset + PAGE_SIZE);
-            break;
+        .take(PAGE_SIZE + 1)
+        .collect();
+    let next = (page.len() > PAGE_SIZE).then(|| offset + PAGE_SIZE);
+    page.truncate(PAGE_SIZE);
+    let mut remaining = MAX_TEXT_CHECKS;
+    let mut characters = MAX_CHARACTERS;
+    let project = |v: &View| editor.project(v).ok();
+    for group in page.chunk_by(|a, b| a.0.id == b.0.id) {
+        let sheet = group[0].0;
+        let mut text = PageText::default();
+        let mut complete = true;
+        for &(_, row) in group {
+            let mut item = match row {
+                Row::Sheet => sheet_row(drawing, sheet, &doc.name()),
+                Row::Note(note) => {
+                    text.notes.insert(note.id, items.len());
+                    let count = note.text.chars().take(characters + 1).count();
+                    let area = if count > characters {
+                        complete = false;
+                        note_area(note)
+                    } else {
+                        characters -= count;
+                        text.text.note(note)
+                    };
+                    note_row(sheet, note, area)
+                }
+                Row::Dimension(d) => {
+                    text.dimensions.insert(d.id, items.len());
+                    dimension_row(
+                        drawing,
+                        sheet,
+                        d,
+                        &mut text.text,
+                        placed(&editor, sheet, d.view, &mut known, project),
+                    )
+                }
+                Row::View(v) => view_row(
+                    &editor,
+                    sheet,
+                    v,
+                    placed(&editor, sheet, v.id, &mut known, project),
+                ),
+            };
+            item["sheet"] = json!(sheet.id);
+            items.push(item);
         }
-        let mut row = match row {
-            Row::Sheet => sheet_row(drawing, sheet, &doc.name()),
-            Row::Note(note) => note_row(sheet, note),
-            Row::Dimension(d) => dimension_row(
-                drawing,
-                sheet,
-                d,
-                placed(&editor, sheet, d.view, &mut known),
-            ),
-            Row::View(v) => view_row(&editor, sheet, v, placed(&editor, sheet, v.id, &mut known)),
-        };
-        row["sheet"] = json!(sheet.id);
-        items.push(row);
+        if !sheet.notes().is_empty() && !sheet.dimensions().is_empty() {
+            complete &= text.complete(&editor, sheet, &mut known, &mut characters);
+            text.flag(&mut items, &mut remaining, complete);
+        }
     }
     Ok(json!({"items":items,"next_offset":next}))
 }

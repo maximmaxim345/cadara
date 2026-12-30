@@ -111,9 +111,11 @@ impl Adjustment<'_> {
                 "The model could not keep that value. Try a different size.",
             )));
         }
+        let (_, diagnostics) = super::batch::dependents(cache, view, &updated)?;
         Ok(
             json!({"document":doc.id,"preview":preview,"before":before,"after":inspect::parameter(actual,&values),
             "geometry_before":inspect::geometry(&original),"geometry_after":inspect::geometry(&model),
+            "diagnostics":diagnostics,
             "review":if preview {"change_parameter"} else {"history"}}),
         )
     }
@@ -148,10 +150,13 @@ pub fn parameter_edits(
         format!("{value} {unit}")
     };
     new.expression = Expression::new(text, new.expression.units);
-    Ok((
-        data,
-        part.settled(vec![ModelingTransaction::SetParameter(new)]),
-    ))
+    let edits = part.settled(vec![ModelingTransaction::SetParameter(new)]);
+    let mut next = part.clone();
+    for edit in &edits {
+        module::DataSection::apply(&mut next, edit.clone());
+    }
+    super::part_edit::check_placed_budget(view, data, part, &next)?;
+    Ok((data, edits))
 }
 
 fn rebuilt(
@@ -244,11 +249,16 @@ impl ExtrudeEdit {
         {
             return Err(problem(untranslated("The distance did not produce the expected solid change. Review the Part in Hinagata.")));
         }
+        let diagnostics = if self.batch {
+            Vec::new()
+        } else {
+            super::batch::dependents(cache, view, &updated)?.1
+        };
         Ok(json!({
             "document": doc.id, "step": self.step, "name": super::text(&step.name), "preview": preview,
             "before": {"distance_mm": old.abs()}, "after": {"distance_mm": depth.abs()},
             "reversed": depth.is_sign_negative(), "geometry_before": inspect::geometry(&original),
-            "geometry_after": inspect::geometry(&model),
+            "geometry_after": inspect::geometry(&model), "diagnostics": diagnostics,
             "review": if preview {"change_extrude"} else {"history"}
         }))
     }

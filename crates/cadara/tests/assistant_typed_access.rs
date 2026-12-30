@@ -3,14 +3,24 @@
 
 #[path = "../src/assistants/design/mod.rs"]
 pub mod actual;
+#[path = "assistant_typed_access/advanced.rs"]
+mod advanced;
 #[path = "common/assistant_work.rs"]
 mod assistant_work;
 #[path = "../src/assistants/authority.rs"]
 pub mod authority;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "assistant_typed_access/explosion_history.rs"]
+mod explosion_history;
+#[path = "assistant_typed_access/explosions.rs"]
+mod explosions;
+#[path = "assistant_typed_access/forged.rs"]
+mod forged;
 #[path = "assistant_typed_access/geometry.rs"]
 mod geometry;
+#[path = "assistant_typed_access/patterns.rs"]
+mod patterns;
 
 // Deliberately corrupt a trusted plan after its domain checks. The production
 // authority must still enforce the requested document, module and group count.
@@ -35,6 +45,13 @@ pub mod design {
                 &[Change],
             ) -> Result<(), Error>,
         ) -> Result<(Value, Vec<Vec<Change>>), Error> {
+            if let Some((view, id, group)) =
+                super::super::forged::ambiguous_override(project, reg, operations)
+            {
+                let result = check(&view, &operations[0], id, &group);
+                assert_eq!(result, Err(Error::Denied));
+                return Err(Error::Denied.at(0));
+            }
             // Simulate resolving an alias to another valid target in the same Part.
             if let [_, Operation::PartEdit {
                 output: Some(marker),
@@ -70,6 +87,11 @@ pub mod design {
                 preview,
                 keys,
                 |view, op, output, group| {
+                    if let Some(tampered) = super::super::forged::alter(op, group) {
+                        let result = check(view, op, output, &tampered);
+                        assert_eq!(result, Err(Error::Denied));
+                        return result;
+                    }
                     if matches!(op, Operation::PartEdit { output: Some(s), .. } if s == "duplicate_settle")
                     {
                         assert_eq!(group.len(), 2);
@@ -170,7 +192,7 @@ pub mod design {
 
 use assembly_module::AssemblyModule;
 use authority::{revert, Authority, Dispatch, Open, Target};
-use desktop_mcp::policy::{Call, Error};
+use desktop_mcp::policy::{Call, Error, Role};
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
 use modeling_module::{
@@ -192,6 +214,10 @@ struct Window {
 
 impl Window {
     fn new(project: Project) -> Self {
+        Self::with_role(project, Role::Main)
+    }
+
+    fn with_role(project: Project, role: Role) -> Self {
         let reg = modules::registry();
         let mut project = project;
         let cache = Arc::new(ModelCache::new(modules::kinds()));
@@ -206,17 +232,16 @@ impl Window {
             &project.create_view(&reg).unwrap(),
         )
         .unwrap();
-        auth.confirm_main(
-            channel,
-            &target,
-            Open {
-                project: &mut project,
-                cache: &cache,
-                reg: &reg,
-            },
-            || true,
-        )
-        .unwrap();
+        let open = Open {
+            project: &mut project,
+            cache: &cache,
+            reg: &reg,
+        };
+        if role == Role::Main {
+            auth.confirm_main(channel, &target, open, || true).unwrap();
+        } else {
+            auth.approve(channel, &target, role, open, || true).unwrap();
+        }
         Self {
             project,
             cache,

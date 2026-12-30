@@ -1,12 +1,14 @@
 //! Typed plans are internal worker output. Only the exact ordered transactions
 //! for the approved documents may cross into the proposal. No client-supplied
 //! transaction, new data, history choice, attachment or user state is accepted.
+#[path = "typed/aliases.rs"]
+mod aliases;
 #[path = "typed/permissions.rs"]
 mod permissions;
 #[path = "typed/restore.rs"]
 mod restore;
-pub(super) use permissions::allowed;
 use permissions::check_group;
+pub(super) use permissions::{allowed, allowed_steps};
 
 use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
@@ -92,7 +94,7 @@ pub(super) fn apply(
     // may move other placements, but only those exact corrections may travel.
     let mut writes = Vec::new();
     let mut ends = Vec::new();
-    let mut aliases = BTreeMap::new();
+    let mut aliases = aliases::Aliases::default();
     let (result, groups) = batch::plan_checked(
         project,
         &reg,
@@ -102,19 +104,10 @@ pub(super) fn apply(
         keys,
         |view, op, output, group| {
             let index = ends.len();
-            let mut requested = operations.get(index).ok_or(Error::Denied)?.clone();
-            let (document, name) = batch::resolve(&aliases, &mut requested)?;
-            if requested != *op {
-                return Err(Error::Denied);
-            }
+            let requested = operations.get(index).ok_or(Error::Denied)?;
             let seed = batch::seed(project, index)?;
-            if permissions::output_id(op, seed) != Some(output) {
-                return Err(Error::Denied);
-            }
-            check_group(view, op, seed, group)?;
-            if let Some(name) = name {
-                aliases.insert(name, (document, output));
-            }
+            aliases.check(requested, op, seed, output)?;
+            check_group(view, cache, op, seed, group)?;
             if writes.len() + group.len() > MAX_WRITES {
                 return Err(Error::TooLarge);
             }
@@ -136,6 +129,7 @@ pub(super) fn apply(
     }
     apply_exact(project, &reg, &before, &writes)?;
     let after = project.create_view(&reg).map_err(|_| Error::Failed)?;
+    permissions::check_final(&after, cache, &writes, &BTreeSet::new())?;
     // Prove the inverse actually replays before promising a reversible edit.
     let mut trial = project.fork_replica(project::UserId::new());
     reverse(
@@ -166,7 +160,7 @@ fn reverse(
     after: &ProjectView,
     edits: &[Change],
     later: &restore::Later,
-) -> Result<(), Error> {
+) -> Result<Vec<Change>, Error> {
     let current = project.create_view(reg).map_err(|_| Error::Failed)?;
     let ids = targets(edits)?;
     let mut undo = Vec::new();
@@ -195,7 +189,7 @@ fn reverse(
     {
         return Err(Error::Stale);
     }
-    Ok(())
+    Ok(undo)
 }
 
 pub(super) fn compensate(
@@ -223,7 +217,7 @@ pub(super) fn compensate(
     };
     let before = view(heads)?;
     let after = view(&[key])?;
-    let mut preserve = restore::Later::default();
+    let mut preserve = restore::Later::for_batch(project, &before, edits);
     // Check later and concurrent writes by causality, including a change
     // brought in by a merge and a field written back to the same value.
     for e in project
@@ -233,6 +227,7 @@ pub(super) fn compensate(
     {
         if let LogPayload::Changes(later) = e.payload() {
             for change in later {
+                preserve.protect_links(change)?;
                 match change {
                     Change::Transaction { id, .. } if ids.contains(id) => {
                         preserve.include(change, edits, &before, &after)?;
@@ -249,12 +244,14 @@ pub(super) fn compensate(
             }
         }
     }
-    preserve.protect_redo(project, reg, key, &ids, &before, &after)?;
     let current = Arc::new(project.create_view(reg).map_err(|_| Error::Failed)?);
+    preserve.protect_history(project, reg, key, &ids, (&before, &after), &current)?;
     let mut trial = project.fork_replica(project::UserId::new());
     let start = trial.log_len();
-    reverse(&mut trial, reg, &before, &after, edits, &preserve)?;
+    let undo = reverse(&mut trial, reg, &before, &after, edits, &preserve)?;
     let restored = Arc::new(trial.create_view(reg).map_err(|_| Error::Failed)?);
+    permissions::check_restored_budget(&before, &current, &restored)?;
+    permissions::check_final(&restored, cache, &undo, &preserve.pending_removals)?;
     batch::dependents(cache, &current, &restored)?;
     Ok(trial.log()[start..].to_vec())
 }

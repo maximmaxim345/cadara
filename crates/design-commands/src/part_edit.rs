@@ -1,11 +1,44 @@
 //! Part edits use the units of the model, independent of document settings.
+//!
+//! A body reference names its creating step, which must identify exactly one
+//! whole body in the current Part. Each new feature returns its own step ID.
 use super::sketch_edit::{coordinate, length, text, Plane, Target};
 use super::{Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Number of instances including the source in one Part pattern.
+pub const MAX_PATTERN_COUNT: u32 = 32;
+
+/// A body is copied whole. A feature repeats its material change.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternSource {
+    Body,
+    Feature,
+}
+
 /// Maximum number of distinct openings or edges on one feature.
 pub const MAX_PICKS: usize = 32;
+
+/// Maximum number of Loft sections, Combine tools or bodies to scale together.
+pub const MAX_SOLID_INPUTS: usize = 16;
+
+// Aliases can resolve to the same step. Check uniqueness both on the
+// supplied command and after substituting its document's step IDs.
+fn solid_inputs(
+    items: &mut [Target],
+    minimum: usize,
+    visit: impl FnMut(&mut Target) -> bool,
+) -> bool {
+    (minimum..=MAX_SOLID_INPUTS).contains(&items.len())
+        && items.iter_mut().all(visit)
+        && items
+            .iter()
+            .enumerate()
+            .all(|(index, item)| !items[..index].contains(item))
+}
 
 fn picks(items: &[Selection], kind: SelectionKind) -> bool {
     (1..=MAX_PICKS).contains(&items.len())
@@ -28,6 +61,23 @@ pub enum Mode {
     Add,
     Subtract,
     NewBody,
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CombineMode {
+    Add,
+    Subtract,
+    Intersect,
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleCenter {
+    Bodies,
+    Origin,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -78,6 +128,82 @@ pub enum Edit {
         angle_deg: f64,
         #[serde(default)]
         symmetric: bool,
+    },
+    LinearPattern {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        source: PatternSource,
+        step: Target,
+        #[serde(deserialize_with = "crate::string_enum")]
+        axis: Axis,
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = 32)))]
+        count: u32,
+        /// The distance from the original to the last copy cannot exceed 1000000 mm.
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        spacing_mm: f64,
+    },
+    CircularPattern {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        source: PatternSource,
+        step: Target,
+        #[serde(deserialize_with = "crate::string_enum")]
+        axis: Axis,
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = 32)))]
+        count: u32,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 360)))]
+        angle_deg: f64,
+    },
+    Mirror {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        source: PatternSource,
+        step: Target,
+        #[serde(deserialize_with = "crate::string_enum")]
+        plane: Plane,
+    },
+    Loft {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(length(min = 2, max = 16)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        sections: Vec<Target>,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: Mode,
+    },
+    Combine {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        target_step: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        tool_steps: Vec<Target>,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: CombineMode,
+        keep_tools: bool,
+    },
+    Move {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        body_step: Target,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        #[cfg_attr(feature = "schema", schemars(extend("contains" = {"anyOf":[{"minimum":0.001},{"maximum":-0.001}]})))]
+        translation_mm: [f64; 3],
+    },
+    Scale {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        body_steps: Vec<Target>,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1000)))]
+        #[cfg_attr(feature = "schema", schemars(extend("not" = {"const":1})))]
+        factor: f64,
+        #[serde(deserialize_with = "crate::string_enum")]
+        center: ScaleCenter,
     },
     ThroughHole {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -182,6 +308,17 @@ pub enum Edit {
 }
 
 impl Edit {
+    /// Copies including the original. Verify the immediate build before
+    /// another edit can consume or transform the new geometry.
+    #[must_use]
+    pub const fn pattern_count(&self) -> Option<u32> {
+        match self {
+            Self::LinearPattern { count, .. } | Self::CircularPattern { count, .. } => Some(*count),
+            Self::Mirror { .. } => Some(2),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn selections(&self) -> &[Selection] {
         match self {
@@ -193,11 +330,79 @@ impl Edit {
 
     #[must_use]
     pub fn valid(&self) -> bool {
-        self.clone().resolve(|_| Some(Uuid::max()))
+        self.clone().check(|target| target.valid())
     }
 
     pub fn resolve(&mut self, mut resolve: impl FnMut(&str) -> Option<Uuid>) -> bool {
-        let resolve = &mut resolve;
+        self.check(|target| target.resolve(&mut resolve))
+    }
+
+    fn check_solid(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::LinearPattern {
+                name,
+                step,
+                count,
+                spacing_mm,
+                ..
+            } => {
+                text(name)
+                    && visit(step)
+                    && (2..=MAX_PATTERN_COUNT).contains(count)
+                    && length(*spacing_mm)
+                    && *spacing_mm * f64::from(*count - 1) <= 1_000_000.
+            }
+            Self::CircularPattern {
+                name,
+                step,
+                count,
+                angle_deg,
+                ..
+            } => {
+                text(name)
+                    && visit(step)
+                    && (2..=MAX_PATTERN_COUNT).contains(count)
+                    && (0.001..=360.).contains(angle_deg)
+            }
+            Self::Mirror { name, step, .. } => text(name) && visit(step),
+            Self::Loft { name, sections, .. } => text(name) && solid_inputs(sections, 2, visit),
+            Self::Combine {
+                name,
+                target_step,
+                tool_steps,
+                ..
+            } => {
+                text(name)
+                    && visit(target_step)
+                    && solid_inputs(tool_steps, 1, visit)
+                    && !tool_steps.contains(target_step)
+            }
+            Self::Move {
+                name,
+                body_step,
+                translation_mm,
+            } => {
+                text(name)
+                    && visit(body_step)
+                    && translation_mm.iter().copied().all(coordinate)
+                    && translation_mm.iter().any(|d| d.abs() >= 0.001)
+            }
+            Self::Scale {
+                name,
+                body_steps,
+                factor,
+                ..
+            } => {
+                text(name)
+                    && (0.001..=1000.).contains(factor)
+                    && factor.to_bits() != 1_f64.to_bits()
+                    && solid_inputs(body_steps, 1, visit)
+            }
+            _ => false,
+        }
+    }
+
+    fn check(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
         match self {
             Self::Extrude {
                 name,
@@ -208,7 +413,7 @@ impl Edit {
                 ..
             } => {
                 text(name)
-                    && sketch.resolve(resolve)
+                    && visit(sketch)
                     && length(depth_mm.abs())
                     && (!*symmetric || *depth_mm > 0.)
                     && taper_deg.abs() < 90.
@@ -219,7 +424,14 @@ impl Edit {
                 sketch,
                 angle_deg,
                 ..
-            } => text(name) && sketch.resolve(resolve) && (0.001..=360.).contains(&angle_deg.abs()),
+            } => text(name) && visit(sketch) && (0.001..=360.).contains(&angle_deg.abs()),
+            Self::Mirror { .. }
+            | Self::LinearPattern { .. }
+            | Self::CircularPattern { .. }
+            | Self::Loft { .. }
+            | Self::Combine { .. }
+            | Self::Move { .. }
+            | Self::Scale { .. } => self.check_solid(visit),
             Self::ThroughHole {
                 name,
                 centers_mm,
@@ -246,31 +458,27 @@ impl Edit {
                 faces,
                 thickness_mm,
             } => text(name) && length(*thickness_mm) && picks(faces, SelectionKind::Face),
-            Self::Number { step, value, .. } => step.resolve(resolve) && coordinate(*value),
+            Self::Number { step, value, .. } => visit(step) && coordinate(*value),
             Self::Expression {
                 step, expression, ..
             }
             | Self::EditParameter {
                 parameter: step,
                 expression,
-            } => step.resolve(resolve) && text(expression),
+            } => visit(step) && text(expression),
             Self::Rename { step, name }
             | Self::RenameFolder { folder: step, name }
             | Self::RenameParameter {
                 parameter: step,
                 name,
-            } => step.resolve(resolve) && text(name),
+            } => visit(step) && text(name),
             Self::Suppress { step, .. }
             | Self::Remove { step }
             | Self::Ungroup { folder: step }
-            | Self::RemoveParameter { parameter: step } => step.resolve(resolve),
-            Self::Reorder { step, before } => {
-                step.resolve(resolve) && before.as_mut().is_none_or(|t| t.resolve(resolve))
-            }
+            | Self::RemoveParameter { parameter: step } => visit(step),
+            Self::Reorder { step, before } => visit(step) && before.as_mut().is_none_or(visit),
             Self::Group { steps, name } => {
-                text(name)
-                    && (1..=256).contains(&steps.len())
-                    && steps.iter_mut().all(|t| t.resolve(resolve))
+                text(name) && (1..=256).contains(&steps.len()) && steps.iter_mut().all(visit)
             }
             Self::AddParameter { name, expression } => text(name) && text(expression),
         }

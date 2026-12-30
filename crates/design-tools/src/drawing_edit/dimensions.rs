@@ -3,10 +3,11 @@
 use super::{input, point, Edit, Editor, Error, Sheet, Tx};
 use crate::layout::{lines::frame_of, place::fine};
 use assembly_module::{explosion::Extent, AssemblyModule};
-use drawing_module::{Dimension, DimensionChange as Change, ItemRef, View};
-use model_cache::{LinesError, ProjectionBudget};
+use drawing_module::{Area, Dimension, DimensionChange as Change, ItemRef, Seen, View};
+use model_cache::{LinesError, ModelCache, ProjectionBudget};
 use model_io::dimension::{self, Kind, Looking, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
+use project::{DataId, ProjectView};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -19,6 +20,44 @@ pub(super) const fn kind(value: input::Kind) -> Kind {
         input::Kind::Diameter => Kind::Diameter,
         input::Kind::Radius => Kind::Radius,
         input::Kind::Angle => Kind::Angle,
+    }
+}
+
+/// Paper position, scale and hidden lines do not change the projected outline.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct ProjectionSource {
+    pub source: DataId,
+    pub explosion: Option<Uuid>,
+    pub seen: Seen,
+    pub smooth: bool,
+}
+
+impl ProjectionSource {
+    pub(super) fn project(
+        self,
+        cache: &ModelCache,
+        view: &Arc<ProjectView>,
+        budget: &mut ProjectionBudget,
+        remaining: &mut usize,
+    ) -> Result<(crate::layout::SheetLines, Area), Error> {
+        let lines = cache
+            .drawing_projection_bounded(
+                view,
+                self.source,
+                self.explosion,
+                frame_of(self.seen),
+                self.smooth,
+                budget,
+            )
+            .map_err(|error| match error {
+                LinesError::CutOff => Error::TooLarge,
+                _ => Error::Failed,
+            })?;
+        if lines.is_empty() {
+            return Err(Error::Stale);
+        }
+        let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or(Error::TooLarge)?;
+        Ok((lines, area))
     }
 }
 
@@ -98,17 +137,13 @@ impl Editor<'_> {
         } else {
             BTreeMap::new()
         };
-        let lines = self
-            .cache
-            .drawing_projection_bounded(self.view, source, explosion, frame, view.smooth, budget)
-            .map_err(|error| match error {
-                LinesError::CutOff => Error::TooLarge,
-                _ => Error::Failed,
-            })?;
-        if lines.is_empty() {
-            return Err(Error::Stale);
+        let (lines, area) = ProjectionSource {
+            source,
+            explosion,
+            seen,
+            smooth: view.smooth,
         }
-        let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or(Error::TooLarge)?;
+        .project(self.cache, self.view, budget, remaining)?;
         let looking = Looking {
             frame,
             seen,

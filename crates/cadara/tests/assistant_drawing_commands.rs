@@ -12,7 +12,11 @@ use assembly_module::{
 };
 use common::Fixture;
 use design::{batch, drawing_edit};
-use desktop_mcp::policy::{drawing_edit::Edit, Error, Operation};
+use desktop_mcp::policy::{
+    drawing_edit::{Edit, MAX_VIEWS},
+    render::RenderSheet,
+    Error, Operation,
+};
 use drawing_module::{DrawingModule, DrawingTransaction, Measures};
 use model_cache::ModelCache;
 use project::{Change, ChangeBuilder, Project};
@@ -33,33 +37,204 @@ fn rows(project: &Project, document: Uuid) -> Vec<Value> {
 }
 
 fn run(project: &mut Project, document: Uuid, edits: Vec<Value>) -> Result<Value, Error> {
-    let registry = modules::registry();
-    let ops: Vec<Operation> = edits
+    let ops = edits
         .into_iter()
         .map(|edit| {
             let mut op = json!({"op":"drawing_edit","document":document,"edit":edit});
             if let Some(name) = op["edit"].as_object_mut().unwrap().remove("as") {
                 op["as"] = name;
             }
-            serde_json::from_value(op).unwrap()
+            op
         })
         .collect();
+    Ok(run_batch(project, Value::Array(ops), false)?["operations"].clone())
+}
+
+fn run_batch(project: &mut Project, ops: Value, preview: bool) -> Result<Value, Error> {
+    let registry = modules::registry();
+    let ops: Vec<Operation> = serde_json::from_value(ops).unwrap();
     let (result, groups) = batch::plan_checked(
         project,
         &registry,
         &cache(),
         &ops,
-        false,
+        preview,
         &std::collections::BTreeMap::new(),
         |_, _, _, _| Ok(()),
     )?;
+    if preview {
+        return Ok(result);
+    }
     let view = project.create_view(&registry).unwrap();
     let mut cb = ChangeBuilder::from(&view);
     for write in groups.into_iter().flatten() {
         cb.push(write);
     }
     project.apply_changes(cb, &registry).unwrap();
-    Ok(result["operations"].clone())
+    Ok(result)
+}
+
+#[test]
+fn a_new_sheet_requires_its_part_to_still_have_a_body_at_the_end_of_the_batch() {
+    let mut f = Fixture::new();
+    let (first, _) = f.part(0.);
+    let (source, _) = f.part(1.);
+    let (drawing, _) = f.document::<DrawingModule>();
+    let mut project = f.project().fork_replica(f.project().user());
+    run(
+        &mut project,
+        drawing.uuid(),
+        vec![json!({"action":"start_sheet","source_document":first,"direction":"front"})],
+    )
+    .unwrap();
+    // The host gives the next batch a distinct namespace for new IDs.
+    let mut project = project.fork_replica(project::UserId::new());
+    let log = project.log_len();
+    let add = json!({"op":"drawing_edit","document":drawing,
+        "edit":{"action":"add_sheet","source_document":source,"direction":"top"}});
+    let suppress = |suppressed| {
+        json!({"op":"part_edit","document":source,
+        "edit":{"action":"suppress","step":Uuid::from_u128(2),"suppressed":suppressed}})
+    };
+    for preview in [true, false] {
+        let failed = run_batch(&mut project, json!([add, suppress(true)]), preview);
+        assert!(matches!(failed, Err(Error::Design(_))), "{failed:?}");
+        assert_eq!(project.log_len(), log);
+        let restored = run_batch(
+            &mut project,
+            json!([add, suppress(true), suppress(false)]),
+            preview,
+        )
+        .unwrap();
+        assert_eq!(restored["preview"], preview);
+        assert_eq!(restored["operations"][0]["source_document"], json!(source));
+        if preview {
+            assert_eq!(project.log_len(), log);
+        }
+    }
+    let view = Arc::new(project.create_view(f.registry()).unwrap());
+    let drawn = rows(&project, drawing.uuid());
+    let request = RenderSheet {
+        document: drawing.uuid(),
+        sheet: serde_json::from_value(drawn[2]["sheet"].clone()).unwrap(),
+        width_px: 640,
+        height_px: 480,
+    };
+    let image = design::sheet_image::render(&view, &cache(), &request).unwrap();
+    assert_eq!(image["sheet"], drawn[2]["sheet"]);
+}
+
+#[test]
+fn a_new_sheet_cannot_keep_a_solid_left_by_a_failed_fillet() {
+    use modeling_module::operation::{
+        fillet::{Fillet, FilletTarget},
+        ModelingOperation,
+    };
+
+    let mut f = Fixture::new();
+    let (first, _) = f.part(0.);
+    let (source, part) = f.part(1.);
+    f.step(
+        part,
+        3,
+        ModelingOperation::Fillet(Fillet::new(8., FilletTarget::WholeBody)),
+    );
+    let model = cache().built(&f.view(), part).unwrap();
+    assert_eq!(model.body_count(), 1);
+    assert_eq!(model.errors.len(), 1);
+    let (drawing, _) = f.document::<DrawingModule>();
+    let mut project = f.project().fork_replica(f.project().user());
+    run(
+        &mut project,
+        drawing.uuid(),
+        vec![json!({"action":"start_sheet","source_document":first,"direction":"front"})],
+    )
+    .unwrap();
+    let mut project = project.fork_replica(project::UserId::new());
+    let log = project.log_len();
+    let add = json!({"op":"drawing_edit","document":drawing,
+        "edit":{"action":"add_sheet","source_document":source,"direction":"top"}});
+    let suppress = |suppressed| {
+        json!({"op":"part_edit","document":source,
+        "edit":{"action":"suppress","step":Uuid::from_u128(3),"suppressed":suppressed}})
+    };
+    for preview in [true, false] {
+        let failed = run_batch(
+            &mut project,
+            json!([suppress(true), add, suppress(false)]),
+            preview,
+        );
+        assert!(matches!(failed, Err(Error::Design(_))), "{failed:?}");
+        assert_eq!(project.log_len(), log);
+        run_batch(&mut project, json!([suppress(true), add]), preview).unwrap();
+    }
+    let view = Arc::new(project.create_view(f.registry()).unwrap());
+    design_tools::inspection::complete(&cache(), &view, part).unwrap();
+    assert_eq!(rows(&project, drawing.uuid())[3]["status"], "projected");
+}
+
+#[test]
+fn a_new_sheet_and_another_view_share_the_same_limit_in_either_order() {
+    let mut f = Fixture::new();
+    let (source, _) = f.part(0.);
+    let (drawing, data) = f.document::<DrawingModule>();
+    let mut project = f.project().fork_replica(f.project().user());
+    run(
+        &mut project,
+        drawing.uuid(),
+        vec![json!({"action":"start_sheet","source_document":source,"direction":"front"})],
+    )
+    .unwrap();
+    let view = project.create_view(f.registry()).unwrap();
+    let original = view.open_data_by_id::<DrawingModule>(data).unwrap();
+    let page = &original.persistent.sheets()[0];
+    let sheet = page.id;
+    let base = &page.views()[0];
+    let mut changes = ChangeBuilder::from(&view);
+    for _ in 1..MAX_VIEWS - 1 {
+        let mut copy = base.clone();
+        copy.id = Uuid::new_v4();
+        changes.push(Change::new_transaction::<DrawingModule>(
+            data,
+            DrawingTransaction::AddView { sheet, view: copy },
+        ));
+    }
+    project.apply_changes(changes, f.registry()).unwrap();
+    let mut project = project.fork_replica(project::UserId::new());
+    let log = project.log_len();
+    let draw = |edit| json!({"op":"drawing_edit","document":drawing,"edit":edit});
+    let add = draw(json!({"action":"add_sheet","source_document":source,"direction":"top"}));
+    let place = |at| {
+        draw(json!({
+            "action":"add_base", "sheet":sheet, "source_document":source,
+            "direction":"front", "at_mm":at
+        }))
+    };
+    let additions = [
+        place(json!([50, 50])),
+        place(json!("auto")),
+        draw(json!({"action":"add_side","sheet":sheet,"parent":base.id,"side":"above"})),
+    ];
+    for preview in [true, false] {
+        for extra in &additions {
+            for ops in [json!([add, extra]), json!([extra, add])] {
+                assert_eq!(
+                    run_batch(&mut project, ops, preview),
+                    Err(Error::TooLarge.at(1))
+                );
+                assert_eq!(project.log_len(), log);
+            }
+        }
+        run_batch(&mut project, json!([add]), preview).unwrap();
+    }
+    let view = project.create_view(f.registry()).unwrap();
+    let accepted = view.open_data_by_id::<DrawingModule>(data).unwrap();
+    let sheets = accepted.persistent.sheets();
+    assert_eq!(sheets.len(), 2);
+    assert_eq!(
+        sheets.iter().map(|s| s.views().len()).sum::<usize>(),
+        MAX_VIEWS
+    );
 }
 
 fn box_sheet() -> (Project, Uuid, Vec<Value>) {

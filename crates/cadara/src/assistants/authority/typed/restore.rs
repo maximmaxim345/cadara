@@ -6,6 +6,7 @@ use super::{
     ProjectView,
 };
 use assembly_module::assembly::Assembly;
+use assembly_module::explosion::ExplosionChange;
 use drawing_module::{Drawing, DrawingTransaction as D};
 use modeling_module::{
     operation::{sketch::SketchChange, ModelingChange, ModelingOperation},
@@ -73,20 +74,44 @@ fn undo_part(old: &PersistentData, edit: &P) -> Option<P> {
     else {
         return None;
     };
+    let sketch = || {
+        let step = old.steps().iter().find(|step| step.id == *step_id)?;
+        let ModelingOperation::Sketch(sketch) = &step.operation else {
+            return None;
+        };
+        Some(sketch)
+    };
+    let constraint = |id| {
+        sketch()?
+            .constraints
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, c)| c.clone())
+    };
     let change = match *change {
         SketchChange::AddPoint { id, .. } => SketchChange::DeletePoint { id },
         SketchChange::AddEntity { id, .. } => SketchChange::DeleteEntity { id },
         SketchChange::AddConstraint { id, .. } => SketchChange::DeleteConstraint { id },
-        SketchChange::MovePoint { id, .. } => {
-            let step = old.steps().iter().find(|step| step.id == *step_id)?;
-            let ModelingOperation::Sketch(sketch) = &step.operation else {
-                return None;
-            };
-            SketchChange::MovePoint {
-                id,
-                pos: sketch.point_position(id)?,
-            }
-        }
+        SketchChange::MovePoint { id, .. } => SketchChange::MovePoint {
+            id,
+            pos: sketch()?.point_position(id)?,
+        },
+        SketchChange::SetPointFixed { id, .. } => SketchChange::SetPointFixed {
+            id,
+            fixed: sketch()?.points.iter().find(|(i, _)| *i == id)?.1.fixed,
+        },
+        SketchChange::SetConstraint { id, .. } => SketchChange::SetConstraint {
+            id,
+            constraint: constraint(id)?,
+        },
+        SketchChange::DeleteConstraint { id } => SketchChange::AddConstraint {
+            id,
+            constraint: constraint(id)?,
+        },
+        SketchChange::SetAutomatic { id, .. } => SketchChange::SetAutomatic {
+            id,
+            snapped: sketch()?.snapped(id),
+        },
         _ => return None,
     };
     Some(P::Edit {
@@ -100,6 +125,7 @@ const fn undo_assembly(edit: &A) -> Option<A> {
         A::AddInstance(i) => Some(A::RemoveInstance(i.id)),
         A::AddJoint(j) => Some(A::RemoveJoint(j.id)),
         A::AddMotionLink(l) => Some(A::RemoveMotionLink(l.id)),
+        A::AddExplosion(e) => Some(A::RemoveExplosion(e.id)),
         _ => None,
     }
 }
@@ -162,8 +188,12 @@ pub(super) fn append(
     } else if let Ok(old) = data::<AssemblyModule>(before, id) {
         let new = data::<AssemblyModule>(after, id)?;
         let writes = if let Some(writes) =
-            fields::<AssemblyModule>(id, edits, old, new, undo_assembly, later::assembly)
-        {
+            fields::<AssemblyModule>(id, edits, old, new, undo_assembly, |a, b, tx| {
+                // Removing a newly created view also undoes every step added
+                // to it in this batch. There is no prior field to recover.
+                matches!(tx, A::EditExplosion { id, .. } if a.explosion(*id).is_none())
+                    || later::assembly(a, b, tx)
+            }) {
             writes
         } else {
             let writes = assembly(old, new);
@@ -173,7 +203,10 @@ pub(super) fn append(
                 writes.iter().filter(|w| {
                     matches!(
                         w,
-                        A::RemoveInstance(_) | A::RemoveJoint(_) | A::RemoveMotionLink(_)
+                        A::RemoveInstance(_)
+                            | A::RemoveJoint(_)
+                            | A::RemoveMotionLink(_)
+                            | A::RemoveExplosion(_)
                     )
                 }),
                 later::assembly,
@@ -274,6 +307,25 @@ fn assembly(old: &Assembly, new: &Assembly) -> Vec<A> {
             .cloned()
             .map(A::AddMotionLink),
     );
+    // A structural edit in the same batch can force this fallback. The
+    // exploded views themselves still need only their changed fields.
+    for view in new.explosions() {
+        let id = view.id;
+        let Some(original) = old.explosion(id) else {
+            writes.push(A::RemoveExplosion(id));
+            continue;
+        };
+        let mut restore = |change| writes.push(A::EditExplosion { id, change });
+        if view.name != original.name {
+            restore(ExplosionChange::Rename(original.name.clone()));
+        }
+        if view.trails != original.trails {
+            restore(ExplosionChange::SetTrails(original.trails));
+        }
+        if view.steps != original.steps {
+            restore(ExplosionChange::SetSteps(original.steps.clone()));
+        }
+    }
     writes
 }
 

@@ -128,6 +128,18 @@ impl Pair {
         plan.result
     }
 
+    fn extrude_input(&mut self, field: Number, text: &str, units: Units) {
+        self.f.modeling(
+            self.part,
+            ModelingTransaction::SetExpression {
+                step_id: Uuid::from_u128(2),
+                input: Input::Number(field),
+                expression: Some(Expression::new(text, units)),
+                settled: None,
+            },
+        );
+    }
+
     fn inspect(&self) -> Vec<Value> {
         let bytes = self.f.project().to_bytes(self.f.registry()).unwrap();
         let reopened = Project::from_bytes(&bytes, self.f.registry()).unwrap();
@@ -346,6 +358,165 @@ fn a_grounded_override_changes_only_one_placement_and_can_be_reset() {
         .inspect()
         .iter()
         .all(|row| row.get("override_of").is_none()));
+}
+
+#[test]
+fn an_override_formula_must_name_units_when_the_depth_reader_would_use_inches() {
+    use modeling_module::expression::LengthUnit;
+
+    let mut pair = Pair::new();
+    pair.f.modeling(
+        pair.part,
+        ModelingTransaction::SetParameter(Parameter::new("copies", "2")),
+    );
+    let parameter = pair.depth;
+    let set = |expression: &str| json!({"action":"set_override","instance":BASE,"parameter":parameter,"expression":expression});
+    let depth = |pair: &Pair| {
+        // The extrusion starts with a unit square, so the volume gives its depth in mm.
+        let model = pair.cache.built(&pair.f.view(), pair.data).unwrap();
+        let base = model.occurrences.iter().find(|o| o.id == BASE).unwrap();
+        base.source.shape.volume()
+    };
+    pair.edit(set("copies + 1"));
+    assert!((depth(&pair) - 3.).abs() < 1e-6);
+    pair.edit(json!({"action":"reset_override","instance":BASE,"parameter":parameter}));
+
+    pair.extrude_input(
+        Number::Depth,
+        "depth",
+        Units {
+            length: LengthUnit::Inch,
+            ..Units::default()
+        },
+    );
+    // The fitter can store the literal as 4 mm. The bare formula would give 76.2 mm.
+    pair.edit(set("4"));
+    assert!((depth(&pair) - 4.).abs() < 1e-6);
+    let before = pair.f.project().log_len();
+    assert!(matches!(
+        pair.try_edit(set("copies + 1")),
+        Err(PlanError::Design(message)) if message.contains("unit explicitly")
+    ));
+    assert_eq!(pair.f.project().log_len(), before);
+    assert!((depth(&pair) - 4.).abs() < 1e-6);
+
+    pair.edit(set("(copies + 1) mm"));
+    assert!((depth(&pair) - 3.).abs() < 1e-6);
+    let row = pair
+        .inspect()
+        .into_iter()
+        .find(|r| r["override_of"] == json!(BASE))
+        .unwrap();
+    assert_eq!(row["expression"], "(copies + 1) mm");
+    pair.edit(set("(copies + 1) in"));
+    assert!((depth(&pair) - 76.2).abs() < 1e-6);
+}
+
+// The Part starts with no reader of span. The returned transaction connects
+// it to the extrusion through the depth parameter.
+fn unused_span() -> (Pair, Uuid, ModelingTransaction) {
+    use modeling_module::expression::LengthUnit;
+
+    let mut pair = Pair::new();
+    let span = Parameter::new("span", "2 mm");
+    let id = span.id;
+    for p in [Parameter::new("copies", "2"), span] {
+        pair.f
+            .modeling(pair.part, ModelingTransaction::SetParameter(p));
+    }
+    pair.extrude_input(
+        Number::Depth,
+        "depth",
+        Units {
+            length: LengthUnit::Inch,
+            ..Units::default()
+        },
+    );
+    let read = ModelingTransaction::SetParameter(Parameter {
+        id: pair.depth,
+        ..Parameter::new("depth", "span")
+    });
+    (pair, id, read)
+}
+
+#[test]
+fn restoring_a_reader_cannot_change_another_override_from_millimeters_to_inches() {
+    let (mut pair, span, read) = unused_span();
+    pair.f.modeling(pair.part, read);
+    let depth = pair.depth;
+    let set = |parameter: Uuid, expression: &str| json!({"action":"set_override","instance":BASE,"parameter":parameter,"expression":expression});
+    let reset = json!({"action":"reset_override","instance":BASE,"parameter":depth});
+    pair.edit(set(depth, "4 mm"));
+    for bare in ["copies + 1", "3"] {
+        pair.edit(set(span, bare));
+        let before = pair.f.project().log_len();
+        for edit in [reset.clone(), set(depth, "span")] {
+            assert!(
+                matches!(pair.try_edit(edit), Err(PlanError::Design(message))
+                if message.contains("unit explicitly")),
+                "{bare}"
+            );
+        }
+        assert_eq!(pair.f.project().log_len(), before);
+    }
+    pair.edit(set(span, "(copies + 1) mm"));
+    pair.edit(reset);
+    let model = pair.cache.built(&pair.f.view(), pair.data).unwrap();
+    let base = model.occurrences.iter().find(|o| o.id == BASE).unwrap();
+    assert!((base.source.shape.volume() - 3.).abs() < 1e-6);
+}
+
+#[test]
+fn a_source_edit_cannot_activate_an_inch_reader_for_a_bare_placement_formula() {
+    use design_tools::dependencies::{dependents, report, DependencyError};
+
+    let (mut pair, parameter, read) = unused_span();
+    let set = |expression: &str| json!({"action":"set_override","instance":BASE,"parameter":parameter,"expression":expression});
+    pair.edit(set("copies + 1"));
+    let before = pair.f.view();
+    pair.f.modeling(pair.part, read);
+    let active = pair.f.view();
+    let built = pair.cache.built(&active, pair.data).unwrap();
+    let base = built.occurrences.iter().find(|o| o.id == BASE).unwrap();
+    assert!((base.source.shape.volume() - 76.2).abs() < 1e-6);
+    let trial = report(&pair.cache, &before, &active).unwrap();
+    assert_eq!(
+        trial.introduced,
+        [json!({"document":pair.doc,"kind":"override"})]
+    );
+    assert!(matches!(dependents(&pair.cache, &before, &active),
+        Err(DependencyError::Plan(PlanError::Design(message))) if message.contains("override")));
+    pair.edit(set("(copies + 1) mm"));
+    assert!(dependents(&pair.cache, &active, &pair.f.view()).is_ok());
+}
+
+#[test]
+fn an_override_formula_cannot_silently_turn_degrees_into_radians() {
+    use modeling_module::expression::AngleUnit;
+
+    let mut pair = Pair::new();
+    let slope = Parameter::new("slope", "1 deg");
+    let parameter = slope.id;
+    for p in [slope, Parameter::new("copies", "2")] {
+        pair.f
+            .modeling(pair.part, ModelingTransaction::SetParameter(p));
+    }
+    pair.extrude_input(
+        Number::Taper,
+        "slope",
+        Units {
+            angle: AngleUnit::Radian,
+            ..Units::default()
+        },
+    );
+    // Both 0.2 degrees and 0.2 radians make a valid taper.
+    let set = |expression: &str| json!({"action":"set_override","instance":BASE,"parameter":parameter,"expression":expression});
+    assert!(matches!(
+        pair.try_edit(set("copies / 10")),
+        Err(PlanError::Design(message)) if message.contains("unit explicitly")
+    ));
+    pair.edit(set("(copies / 10) deg"));
+    pair.edit(set("(copies / 10) rad"));
 }
 
 #[test]

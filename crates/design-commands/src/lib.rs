@@ -19,6 +19,17 @@ pub use batch::{Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS}
 const MAX_TEXT: usize = 1024;
 const MAX_VALUE: f64 = 1_000_000.0;
 
+// A field advertised as a string must not accept Serde's alternative
+// representation of a unit variant as a one-entry map.
+fn string_enum<'de, D, T>(input: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    let name = <String as serde::Deserialize>::deserialize(input)?;
+    T::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(name))
+}
+
 /// A positive model length in millimeters, including the endpoints.
 #[must_use]
 pub fn valid_distance_mm(value: f64) -> bool {

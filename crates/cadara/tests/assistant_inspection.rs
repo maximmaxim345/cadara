@@ -49,6 +49,35 @@ fn first(model: &Inspection<'_>, kind: Kind) -> GeometryKey {
 }
 
 #[test]
+fn summary_measures_the_solid_even_after_reading_the_mesh_bounds() {
+    let mut f = Fixture::new();
+    let (_, part) = f.document::<modeling_module::ModelingModule>();
+    let cache = cache();
+    let empty = cache.built(&f.view(), part).unwrap();
+    let summary = design_tools::dependencies::geometry(&empty);
+    for field in ["bounds", "volume_mm3", "area_mm2", "centroid_mm"] {
+        assert!(summary.get(field).unwrap().is_null(), "{summary}");
+    }
+
+    // Half a ring with a 50 mm outside diameter and a 5 mm round section.
+    f.half_turn(part, 1, [22.5, 0.], 2.5, [[0., -5.], [0., 5.]]);
+    let model = cache.built(&f.view(), part).unwrap();
+    assert!(model.bounding_box().is_some());
+    let summary = design_tools::dependencies::geometry(&model);
+    let bounds = &summary["bounds"];
+    for (field, expected) in [
+        ("min_mm", [-25., 0., -2.5]),
+        ("max_mm", [25., 25., 2.5]),
+        ("size_mm", [50., 25., 5.]),
+    ] {
+        for (axis, value) in expected.into_iter().enumerate() {
+            let actual = bounds[field][axis].as_f64().unwrap();
+            assert!((actual - value).abs() < 1e-6, "{bounds}");
+        }
+    }
+}
+
+#[test]
 fn cube_topology_resolves_again_in_an_independent_build() {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<GeometryKey>();

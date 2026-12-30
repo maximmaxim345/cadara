@@ -44,9 +44,12 @@ impl Target {
     }
 }
 
+/// Bound the stored expression as well as the input when converting a radius to a diameter.
+pub const MAX_TEXT_BYTES: usize = super::MAX_TEXT;
+
 pub(super) fn text(s: &str) -> bool {
     !s.trim().is_empty()
-        && s.len() <= 1024
+        && s.len() <= MAX_TEXT_BYTES
         && !s.chars().any(char::is_control)
         && super::text(s) == s
 }
@@ -113,6 +116,26 @@ impl Length {
     }
 }
 
+/// A signed position in the sketch's local frame, in mm or a length expression.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum Coordinate {
+    Millimeters(
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))] f64,
+    ),
+    Expression(#[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))] String),
+}
+
+impl Coordinate {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Millimeters(value) => coordinate(*value),
+            Self::Expression(expression) => text(expression),
+        }
+    }
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
@@ -149,6 +172,16 @@ pub enum Edit {
         #[serde(default)]
         fixed: bool,
     },
+    MovePoint {
+        sketch: Target,
+        point: Target,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        xy_mm: [f64; 2],
+    },
+    ReleaseFix {
+        sketch: Target,
+        geometry: Target,
+    },
     Rectangle {
         sketch: Target,
         anchor: Anchor,
@@ -156,6 +189,20 @@ pub enum Edit {
         xy_mm: [f64; 2],
         width_mm: Length,
         height_mm: Length,
+    },
+    RoundProfile {
+        sketch: Target,
+        x_mm: Coordinate,
+        y_mm: Coordinate,
+        #[cfg_attr(feature = "schema", schemars(extend("maximum" = 500_000)))]
+        radius_mm: Length,
+    },
+    SetCoordinate {
+        sketch: Target,
+        constraint: Target,
+        offset_mm: Coordinate,
+        #[serde(default)]
+        replace_expression: bool,
     },
     Line {
         sketch: Target,
@@ -385,45 +432,51 @@ impl Edit {
 
     /// The dispatcher only resolves earlier outputs in the same document.
     pub fn resolve(&mut self, mut resolve: impl FnMut(&str) -> Option<Uuid>) -> bool {
-        let resolve = &mut resolve;
+        self.resolve_targets(&mut resolve) && self.valid_values()
+    }
+
+    fn resolve_targets(&mut self, resolve: &mut impl FnMut(&str) -> Option<Uuid>) -> bool {
         match self {
-            Self::Create {
-                name, offset_mm, ..
-            } => text(name) && coordinate(*offset_mm),
+            Self::Create { .. } => true,
+            Self::Point { sketch, .. }
+            | Self::Rectangle { sketch, .. }
+            | Self::RoundProfile { sketch, .. }
+            | Self::Plane { sketch, .. }
+            | Self::Offset { sketch, .. } => sketch.resolve(resolve),
             Self::Dimension {
-                sketch,
-                constraint,
-                value,
-                unit,
-                ..
-            } => {
-                sketch.resolve(resolve)
-                    && constraint.resolve(resolve)
-                    && length(*value)
-                    && (*unit == Unit::Mm || *value <= 180.)
+                sketch, constraint, ..
             }
-            Self::Expression {
+            | Self::Expression {
+                sketch, constraint, ..
+            }
+            | Self::SetCoordinate {
+                sketch, constraint, ..
+            }
+            | Self::Keep { sketch, constraint }
+            | Self::RemoveConstraint { sketch, constraint }
+            | Self::PlaceDimension {
+                sketch, constraint, ..
+            } => sketch.resolve(resolve) && constraint.resolve(resolve),
+            Self::MovePoint { sketch, point, .. }
+            | Self::Circle {
                 sketch,
-                constraint,
-                expression,
+                center: point,
                 ..
-            } => sketch.resolve(resolve) && constraint.resolve(resolve) && text(expression),
-            Self::Point { sketch, xy_mm, .. } => sketch.resolve(resolve) && xy(*xy_mm),
-            Self::Rectangle {
+            } => sketch.resolve(resolve) && point.resolve(resolve),
+            Self::ReleaseFix { sketch, geometry }
+            | Self::Construction {
                 sketch,
-                xy_mm,
-                width_mm,
-                height_mm,
+                entity: geometry,
                 ..
-            } => sketch.resolve(resolve) && xy(*xy_mm) && width_mm.valid() && height_mm.valid(),
+            }
+            | Self::Trim {
+                sketch,
+                entity: geometry,
+                ..
+            } => sketch.resolve(resolve) && geometry.resolve(resolve),
             Self::Line { sketch, start, end } => {
                 sketch.resolve(resolve) && start.resolve(resolve) && end.resolve(resolve)
             }
-            Self::Circle {
-                sketch,
-                center,
-                radius_mm,
-            } => sketch.resolve(resolve) && center.resolve(resolve) && length(*radius_mm),
             Self::Arc {
                 sketch,
                 start,
@@ -439,48 +492,68 @@ impl Edit {
                 sketch,
                 center,
                 major,
-                minor_mm,
-            } => {
-                sketch.resolve(resolve)
-                    && center.resolve(resolve)
-                    && major.resolve(resolve)
-                    && length(*minor_mm)
-            }
-            Self::Construction { sketch, entity, .. }
-            | Self::Keep {
-                sketch,
-                constraint: entity,
-            }
-            | Self::RemoveConstraint {
-                sketch,
-                constraint: entity,
-            } => sketch.resolve(resolve) && entity.resolve(resolve),
+                ..
+            } => sketch.resolve(resolve) && center.resolve(resolve) && major.resolve(resolve),
             Self::Constrain { sketch, relation } => {
                 sketch.resolve(resolve) && relation.resolve(resolve)
             }
-            Self::PlaceDimension {
-                sketch,
-                constraint,
-                along_mm,
-                across_mm,
-            } => {
-                sketch.resolve(resolve)
-                    && constraint.resolve(resolve)
-                    && coordinate(*along_mm)
-                    && coordinate(*across_mm)
-            }
-            Self::Plane { sketch, .. } => sketch.resolve(resolve),
-            Self::Offset { sketch, offset_mm } => sketch.resolve(resolve) && coordinate(*offset_mm),
             Self::Extend {
                 sketch,
                 entity,
                 endpoint,
             } => sketch.resolve(resolve) && entity.resolve(resolve) && endpoint.resolve(resolve),
-            Self::Trim {
-                sketch,
-                entity,
-                at_mm,
-            } => sketch.resolve(resolve) && entity.resolve(resolve) && xy(*at_mm),
+        }
+    }
+
+    fn valid_values(&self) -> bool {
+        match self {
+            Self::Create {
+                name, offset_mm, ..
+            } => text(name) && coordinate(*offset_mm),
+            Self::Dimension { value, unit, .. } => {
+                length(*value) && (*unit == Unit::Mm || *value <= 180.)
+            }
+            Self::Expression { expression, .. } => text(expression),
+            Self::Point { xy_mm, .. }
+            | Self::MovePoint { xy_mm, .. }
+            | Self::Trim { at_mm: xy_mm, .. } => xy(*xy_mm),
+            Self::Rectangle {
+                xy_mm,
+                width_mm,
+                height_mm,
+                ..
+            } => xy(*xy_mm) && width_mm.valid() && height_mm.valid(),
+            Self::RoundProfile {
+                x_mm,
+                y_mm,
+                radius_mm,
+                ..
+            } => {
+                x_mm.valid() && y_mm.valid() && radius_mm.valid()
+                    // A circle's editable dimension is its diameter.
+                    && !matches!(radius_mm, Length::Millimeters(r) if *r > 500_000.)
+            }
+            Self::SetCoordinate { offset_mm, .. } => offset_mm.valid(),
+            Self::Circle { radius_mm, .. }
+            | Self::Ellipse {
+                minor_mm: radius_mm,
+                ..
+            } => length(*radius_mm),
+            Self::PlaceDimension {
+                along_mm,
+                across_mm,
+                ..
+            } => coordinate(*along_mm) && coordinate(*across_mm),
+            Self::Offset { offset_mm, .. } => coordinate(*offset_mm),
+            Self::ReleaseFix { .. }
+            | Self::Line { .. }
+            | Self::Arc { .. }
+            | Self::Construction { .. }
+            | Self::Keep { .. }
+            | Self::RemoveConstraint { .. }
+            | Self::Constrain { .. }
+            | Self::Plane { .. }
+            | Self::Extend { .. } => true,
         }
     }
 }

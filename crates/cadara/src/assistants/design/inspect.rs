@@ -8,6 +8,8 @@ use assembly_module::{
     assembly::{Assembly, InstanceTarget},
     build::BuiltAssembly,
 };
+use design_tools::dependencies::assembly_issues;
+pub(super) use design_tools::dependencies::geometry;
 use desktop_mcp::policy::{render::Render, Section, Tool};
 use drawing_module::Shows;
 use model_cache::ModelCache;
@@ -21,7 +23,6 @@ use project::DataId;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use texts::untranslated;
-use uuid::Uuid;
 
 pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> Answer {
     let (id, section, offset, render) = match tool {
@@ -161,7 +162,7 @@ fn model_section(
             .and_then(|s| s.output::<BuiltAssembly>())
             .ok_or(Error::Failed)?;
         let failures = Failures::collect(cache, view, assembly, &result)?;
-        issues.extend(assembly_issues(&result, &failures).map(|(public, _)| public));
+        issues.extend(assembly_issues(&result, &failures));
         // Only inspection needs a summary. Batch validation compares each source failure.
         if !result.failures.is_empty() {
             issues.push(json!({"severity":"error","kind":"sources","count":result.failures.len()}));
@@ -190,71 +191,12 @@ fn model_section(
     })
 }
 
-/// Only the first value is public. A different failure on the same item
-/// must still block a batch, even when the public summaries are identical.
-pub(super) fn assembly_issues<'a>(
-    result: &'a BuiltAssembly,
-    failures: &'a Failures,
-) -> impl Iterator<Item = (Value, Value)> + 'a {
-    let positions = failures.placements().map(|id| {
-        (
-            json!({"severity":"error","kind":"position","id":id}),
-            Value::Null,
-        )
-    });
-    let omitted = failures.omitted_placements().map(|id| {
-        (
-            json!({"severity":"error","kind":"placement","id":id}),
-            Value::Null,
-        )
-    });
-    direct_issues(result).chain(positions).chain(omitted)
-}
-
-fn direct_issues(result: &BuiltAssembly) -> impl Iterator<Item = (Value, Value)> + '_ {
-    fn errors<'a, T: serde::Serialize>(
-        kind: &'static str,
-        entries: &'a [(Uuid, T)],
-    ) -> impl Iterator<Item = (Value, Value)> + 'a {
-        entries.iter().map(move |(id, reason)| {
-            (
-                json!({"severity":"error","kind":kind,"id":id}),
-                json!(reason),
-            )
-        })
-    }
-
-    // Failures compares the two snaps and each nested position separately.
-    let joints = result.joint_errors.iter().map(|(id, _)| {
-        (
-            json!({"severity":"error","kind":"joint","id":id}),
-            Value::Null,
-        )
-    });
-    errors("placement", &result.instance_errors)
-        .chain(joints)
-        .chain(errors("link", &result.link_errors))
-        .chain(errors("pattern", &result.pattern_errors))
-        .chain(errors("input", &result.input_errors))
-}
-
 pub(super) fn build(
     cache: &ModelCache,
     view: &Arc<ProjectView>,
     data: DataId,
 ) -> Result<Arc<BuiltModel>, Error> {
     design_tools::inspection::build(cache, view, data).map_err(Error::from)
-}
-
-pub(super) fn geometry(model: &BuiltModel) -> Value {
-    let bounds = model.bounding_box().map(|(min, max)| {
-        let size: [f64; 3] = std::array::from_fn(|i| max[i] - min[i]);
-        json!({"min_mm":min,"max_mm":max,"size_mm":size})
-    });
-    let measures = bounds.as_ref().and_then(|_| model.shape.measures());
-    json!({"bounds":bounds,"bodies":model.body_count(),"volume_mm3":measures.as_ref().map(|m|m.volume),
-        "area_mm2":measures.as_ref().map(|m|m.area),"centroid_mm":measures.map(|m|m.center),
-        "step_errors":model.errors.len(),"step_warnings":model.warnings.len()})
 }
 
 /// Draw only the committed geometry in this replica. A window screenshot would also
@@ -363,9 +305,19 @@ fn feature(part: &PersistentData, step: &Step) -> Value {
         .take(MAX_FIELDS)
         .map(|(input, value)| {
             let mut item = field(input, value);
-            match input {
-                Input::Dimension(id) => item["dimension"] = json!(id),
-                Input::Number(number) => {
+            match (input, op) {
+                (Input::Dimension(id), ModelingOperation::Sketch(sketch)) => {
+                    // The solver holds a radius where the editable field shows a diameter.
+                    // Steps list inputs. The sketch read measures driven dimensions on the build.
+                    let diameter = sketch.shows_diameter(id);
+                    item["dimension"] = json!(id);
+                    item["diameter"] = json!(diameter);
+                    item["driven"] = json!(sketch.is_driven(id));
+                    if diameter {
+                        item["value"] = json!(value * 2.);
+                    }
+                }
+                (Input::Number(number), _) => {
                     if let Some((field, unit)) = super::part_edit::input_field(number) {
                         item["field"] = json!(field);
                         item["field_unit"] = json!(unit);

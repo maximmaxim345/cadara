@@ -78,6 +78,7 @@ tiny-skia.workspace = true
 sketch-solver.workspace = true
 data-encoding.workspace = true
 drawing-module.workspace = true
+render-setup.workspace = true
 tracing-subscriber.workspace = true
 iced_runtime.workspace = true             # The test harness drives widget trees headless
 rfd.workspace = true

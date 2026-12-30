@@ -10,7 +10,12 @@ use desktop_mcp::policy::{
     assembly_edit::{Edit, SnapSide, Target},
     Selection, SelectionKind,
 };
-use modeling_module::snap::SnapGeometry;
+use modeling_module::{
+    expression::{Expression, Parameter, ParameterOverrides, Units},
+    persistent_data::{PersistentData, TypedNote},
+    snap::SnapGeometry,
+    ModelingModule,
+};
 use project::DataId;
 
 fn snap_matches(snap: &Snap, target: &Target, picks: &[Selection]) -> bool {
@@ -29,6 +34,58 @@ fn snap_matches(snap: &Snap, target: &Target, picks: &[Selection]) -> bool {
             )
             | (Some(SelectionKind::Edge), SnapGeometry::CircleCenter(_))
     )
+}
+
+// The request contains the typed expression. History has only the fitted
+// value, which can legitimately differ after a unit conversion.
+pub(super) fn override_effect(
+    part: &PersistentData,
+    before: &PersistentData,
+    outer: &[Parameter],
+    source: &Parameter,
+    next: &ParameterOverrides,
+) -> bool {
+    let mut others = next.clone();
+    let changed = others.remove(&source.id);
+    let value = changed.as_ref().unwrap_or(&source.expression);
+    if source.id.is_nil()
+        || changed.is_some() && (value == &source.expression || value.units != Units::default())
+        || part
+            .check_override(source.id, value, &others, outer)
+            .is_err()
+    {
+        return false;
+    }
+    let after = part.overridden(next);
+    // A changed or restored reader can make another override ambiguous.
+    // Existing unrelated conflicts must not prevent a repair.
+    for set in after
+        .parameters()
+        .iter()
+        .filter(|p| next.contains_key(&p.id))
+    {
+        if design_tools::assembly_edit::override_unit_conflict(&after, set, outer)
+            && (set.id == source.id
+                || !design_tools::assembly_edit::override_unit_conflict(before, set, outer))
+        {
+            return false;
+        }
+    }
+    if changed.is_some() {
+        let reads = after.parameter_reads(outer, None);
+        let Some(set) = after.parameters().iter().find(|p| p.id == source.id) else {
+            return false;
+        };
+        if let Some(unit) = reads.unit_in_place(Some(&set.name), set, reads.scope()) {
+            if !value
+                .evaluate(unit, reads.scope())
+                .is_ok_and(|v| v.is_finite() && unit.size_refusal(v).is_none())
+            {
+                return false;
+            }
+        }
+    }
+    design_tools::part_edit::check_budget_with_host(before, &after, outer).is_ok()
 }
 
 fn instance_edit(view: &ProjectView, data: DataId, edit: &Edit, id: Uuid, change: &I) -> bool {
@@ -61,15 +118,37 @@ fn instance_edit(view: &ProjectView, data: DataId, edit: &Edit, id: Uuid, change
             let Some(item) = assembly.persistent.instance(id) else {
                 return false;
             };
+            let Some(data) = view.open_data_by_id::<ModelingModule>(item.source) else {
+                return false;
+            };
+            let part = data.persistent;
+            let mut matching = part.parameters().iter().filter(|p| p.id == *parameter);
+            let (Some(source), None) = (matching.next(), matching.next()) else {
+                return false;
+            };
+            let before = part.overridden(&item.overrides);
+            let outer = model_cache::outer_parameters(view, item.source);
             let mut expected = item.overrides.clone();
             expected.remove(parameter);
             // Fitting the expression to the source units can clear the override.
-            if matches!(edit, Edit::SetOverride { .. }) {
-                if let Some(value) = next.get(parameter) {
-                    expected.insert(*parameter, value.clone());
+            if let Edit::SetOverride { expression, .. } = edit {
+                let typed = Parameter {
+                    expression: Expression::new(expression.trim(), Units::default()),
+                    ..source.clone()
+                };
+                let fitted = before.fitting(&typed, &outer, None);
+                if matches!(fitted.note, Some(TypedNote::ReadAs { .. })) {
+                    return false;
+                }
+                let value = fitted.expression;
+                if value != source.expression {
+                    expected.insert(*parameter, value);
                 }
             }
-            instance.id() == Some(id) && expected == *next
+            instance.id() == Some(id)
+                && expected == *next
+                && item.overrides != *next
+                && override_effect(part, &before, &outer, source, next)
         }
         (Edit::Move { .. }, I::SetPlacement(_))
         | (
@@ -139,6 +218,17 @@ const fn solves(edit: &Edit) -> bool {
 }
 
 pub(super) fn matches(view: &ProjectView, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
+    if matches!(
+        edit,
+        Edit::CreateExplosion { .. }
+            | Edit::AddStep { .. }
+            | Edit::EditStep { .. }
+            | Edit::RemoveStep { .. }
+            | Edit::RenameExplosion { .. }
+            | Edit::SetTrails { .. }
+    ) {
+        return super::explosions::matches(view, edit, seed, group);
+    }
     if matches!(
         edit,
         Edit::SetOverride { .. }

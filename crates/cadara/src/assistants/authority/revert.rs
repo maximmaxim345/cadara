@@ -71,9 +71,13 @@ fn batch_entry<'a>(project: &'a Project, start: &LogEntry) -> Option<&'a LogEntr
     let LogPayload::Changes(changes) = edit.payload() else {
         return None;
     };
-    if matches!(start.payload(),LogPayload::NewSession{user,..} if user.uuid().as_bytes().starts_with(&TYPED))
-    {
-        return super::typed::allowed(changes).then_some(edit);
+    let LogPayload::NewSession { user, branch, .. } = start.payload() else {
+        return None;
+    };
+    if user.uuid().as_bytes().starts_with(&TYPED) {
+        return (super::typed::allowed(changes)
+            && super::typed::allowed_steps(project, *branch, edit, changes))
+        .then_some(edit);
     }
     if changes.is_empty() || changes.len() > desktop_mcp::policy::MAX_OPERATIONS {
         return None;
@@ -317,26 +321,61 @@ fn check_later(
             later.iter().try_for_each(check)?;
         }
     }
-    check_redo(project, reg, key, check)
+    check_history(project, reg, key, false, |_, group| {
+        group.iter().copied().try_for_each(check)
+    })
 }
 
 // A direct inverse can also hide an edit that is currently undone. History
 // identifies the exact edit reached by each Undo. A new edit or merge
 // clears Redo only in its own session and scope.
-pub(super) fn check_redo(
+pub(super) fn check_history(
     project: &Project,
     reg: &ModuleRegistry,
     batch: LogKey,
-    check: impl FnMut(&Change) -> Result<(), Error>,
+    include_active: bool,
+    mut check: impl FnMut(bool, &[&Change]) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    if !project
-        .log()
-        .iter()
-        .any(|e| e.key() > batch && matches!(e.payload(), LogPayload::Undo))
+    if !include_active
+        && !project
+            .log()
+            .iter()
+            .any(|e| e.key() > batch && matches!(e.payload(), LogPayload::Undo))
     {
         return Ok(());
     }
     let history = project.history(reg).map_err(|_| Error::Failed)?;
+    // A merge has just one Undo and one Redo on this branch. Its source
+    // edits may predate the batch, and no intermediate state is exposed.
+    let mut visit = |position, redo| {
+        let group = history
+            .changes(position)
+            .iter()
+            .chain(
+                history
+                    .brought(position)
+                    .iter()
+                    .flat_map(|&i| history.changes(i)),
+            )
+            .collect::<Vec<_>>();
+        check(redo, &group)
+    };
+    if include_active {
+        for (i, entry) in history.entries().iter().enumerate() {
+            if entry.key <= batch || entry.branch != Some(project.current_branch()) {
+                continue;
+            }
+            match entry.kind {
+                EntryKind::Edit { undone: false, .. } => visit(i, false)?,
+                EntryKind::Merge {
+                    into,
+                    undone: false,
+                    ..
+                } if into == project.current_branch() => visit(i, false)?,
+                _ => {}
+            }
+        }
+    }
     let mut cleared = BTreeSet::new();
     let mut pending = BTreeSet::new();
     for entry in history.entries().iter().rev().take_while(|e| e.key > batch) {
@@ -350,15 +389,23 @@ pub(super) fn check_redo(
             }
             EntryKind::Undo { target: Some(i) } if !cleared.contains(&stack) => {
                 let edit = &history.entries()[i];
-                if edit.key > batch && matches!(edit.kind, EntryKind::Edit { undone: true, .. }) {
-                    pending.insert(i);
+                if edit.key <= batch {
+                    continue;
+                }
+                match edit.kind {
+                    EntryKind::Edit { undone: true, .. } => {
+                        pending.insert(i);
+                    }
+                    EntryKind::Merge {
+                        into, undone: true, ..
+                    } if into == project.current_branch() => {
+                        pending.insert(i);
+                    }
+                    _ => {}
                 }
             }
             _ => {}
         }
     }
-    pending
-        .into_iter()
-        .flat_map(|i| history.changes(i))
-        .try_for_each(check)
+    pending.into_iter().try_for_each(|i| visit(i, true))
 }

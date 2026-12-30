@@ -1,11 +1,24 @@
 //! Validate each planned group against its operation and primary data.
 use super::{
-    Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, ModelingModule, Operation,
-    Part, ProjectView, MAX_WRITES,
+    Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, ModelCache, ModelingModule,
+    Operation, Part, ProjectView, MAX_WRITES,
 };
 #[path = "assembly.rs"]
 mod assembly;
-use desktop_mcp::policy::part_edit::Edit as PartEdit;
+#[path = "explosions.rs"]
+mod explosions;
+pub(super) use explosions::check_final;
+#[path = "modeling.rs"]
+mod modeling;
+pub(super) use modeling::check_restored_budget;
+#[path = "permissions/receipts.rs"]
+mod receipts;
+pub(in super::super) use receipts::allowed_steps;
+#[path = "views.rs"]
+mod views;
+use desktop_mcp::policy::{
+    drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit, sketch_edit::Edit as SketchEdit,
+};
 use project::ModuleId;
 use uuid::Uuid;
 
@@ -16,16 +29,19 @@ fn permitted(change: &Change) -> bool {
     if let Some((_, tx)) = change.transaction::<ModelingModule>() {
         use modeling_module::operation::{ModelingChange, ModelingOperation};
         return match tx {
-            Part::Create(c) => matches!(
-                c.operation,
-                ModelingOperation::Sketch(_)
-                    | ModelingOperation::Extrude(_)
-                    | ModelingOperation::Revolve(_)
-                    | ModelingOperation::Hole(_)
-                    | ModelingOperation::Fillet(_)
-                    | ModelingOperation::Chamfer(_)
-                    | ModelingOperation::Shell(_)
-            ),
+            Part::Create(c) => {
+                modeling::solid(c)
+                    || matches!(
+                        c.operation,
+                        ModelingOperation::Sketch(_)
+                            | ModelingOperation::Extrude(_)
+                            | ModelingOperation::Revolve(_)
+                            | ModelingOperation::Hole(_)
+                            | ModelingOperation::Fillet(_)
+                            | ModelingOperation::Chamfer(_)
+                            | ModelingOperation::Shell(_)
+                    )
+            }
             Part::Edit { change, .. } => !matches!(change, ModelingChange::ReferenceImage(_)),
             Part::Delete(_)
             | Part::Rename(_)
@@ -43,20 +59,23 @@ fn permitted(change: &Change) -> bool {
         };
     }
     if let Some((_, tx)) = change.transaction::<AssemblyModule>() {
-        return matches!(
-            tx,
-            Assembly::AddInstance(_)
-                | Assembly::EditInstance { .. }
-                | Assembly::RemoveInstance(_)
-                | Assembly::AddJoint(_)
-                | Assembly::EditJoint { .. }
-                | Assembly::RemoveJoint(_)
-                | Assembly::AddMotionLink(_)
-                | Assembly::EditMotionLink { .. }
-                | Assembly::RemoveMotionLink(_)
-        );
+        return explosions::permitted(tx)
+            || matches!(tx, Assembly::AddInstance(i) if i.overrides.is_empty())
+            || matches!(
+                tx,
+                Assembly::EditInstance { .. }
+                    | Assembly::RemoveInstance(_)
+                    | Assembly::AddJoint(_)
+                    | Assembly::EditJoint { .. }
+                    | Assembly::RemoveJoint(_)
+                    | Assembly::AddMotionLink(_)
+                    | Assembly::EditMotionLink { .. }
+                    | Assembly::RemoveMotionLink(_)
+            );
     }
-    change.transaction::<DrawingModule>().is_some()
+    change
+        .transaction::<DrawingModule>()
+        .is_some_and(|(_, tx)| views::permitted(tx))
 }
 
 pub(in super::super) fn allowed(changes: &[Change]) -> bool {
@@ -212,15 +231,6 @@ fn matches_drawing(
     use drawing_module::{DrawingTransaction as Tx, NoteChange, SheetChange, ViewChange};
 
     match (edit, tx) {
-        (Edit::StartSheet { .. }, Tx::AddSheet(sheet)) => {
-            sheet.id == seed
-                && sheet.views().is_empty()
-                && sheet.notes().is_empty()
-                && sheet.dimensions().is_empty()
-        }
-        (Edit::StartSheet { .. }, Tx::AddView { sheet, view }) => {
-            *sheet == seed && view.id == Uuid::new_v5(&seed, b"base_view")
-        }
         (
             Edit::SetTitle { sheet, .. },
             Tx::EditSheet {
@@ -267,12 +277,13 @@ fn matches_drawing(
         }
         (Edit::EditNote { note, .. }, Tx::EditNote { id, .. })
         | (Edit::DeleteNote { note, .. }, Tx::RemoveNote(id)) => note.id() == Some(*id),
-        (
-            Edit::AddBase { sheet, .. } | Edit::AddSide { sheet, .. },
-            Tx::AddView { sheet: page, view },
-        ) => sheet.id() == Some(*page) && view.id == seed,
-        (Edit::EditView { view, .. }, Tx::EditView { id, .. })
-        | (Edit::DeleteView { view, .. }, Tx::RemoveView(id)) => view.id() == Some(*id),
+        (Edit::AddBase { sheet, .. }, Tx::AddView { sheet: page, view }) => {
+            sheet.id() == Some(*page) && view.id == seed && view.side_of().is_none()
+        }
+        (Edit::AddSide { sheet, parent, .. }, Tx::AddView { sheet: page, view }) => {
+            sheet.id() == Some(*page) && view.id == seed && view.side_of() == parent.id()
+        }
+        (Edit::DeleteView { view, .. }, Tx::RemoveView(id)) => view.id() == Some(*id),
         (Edit::AddDimension { view, .. }, Tx::AddDimension(d)) => {
             view.id() == Some(d.view) && d.id == seed
         }
@@ -290,7 +301,6 @@ fn matches_drawing(
 }
 
 fn matches_operation(op: &Operation, seed: Uuid, change: &Change) -> bool {
-    use desktop_mcp::policy::sketch_edit::Edit as SketchEdit;
     use modeling_module::operation::{ModelingChange, ModelingOperation as Feature};
     match op {
         Operation::SketchEdit { edit, .. } => {
@@ -337,95 +347,9 @@ fn matches_operation(op: &Operation, seed: Uuid, change: &Change) -> bool {
     }
 }
 
-// Resolve the caller's alias from the requested action, independently of the
-// planner. A later write must not inherit a different target from its result.
-pub(super) const fn output_id(op: &Operation, seed: Uuid) -> Option<Uuid> {
-    use desktop_mcp::policy::{
-        assembly_edit::Edit as A, drawing_edit::Edit as D, part_edit::Edit as P,
-        sketch_edit::Edit as S,
-    };
-    match op {
-        Operation::PartEdit { edit, .. } => match edit {
-            P::Extrude { .. }
-            | P::Revolve { .. }
-            | P::ThroughHole { .. }
-            | P::Fillet { .. }
-            | P::Chamfer { .. }
-            | P::Shell { .. }
-            | P::Group { .. }
-            | P::AddParameter { .. } => Some(seed),
-            P::Number { step, .. }
-            | P::Expression { step, .. }
-            | P::Rename { step, .. }
-            | P::Suppress { step, .. }
-            | P::Remove { step }
-            | P::Reorder { step, .. } => step.id(),
-            P::Ungroup { folder } | P::RenameFolder { folder, .. } => folder.id(),
-            P::EditParameter { parameter, .. }
-            | P::RenameParameter { parameter, .. }
-            | P::RemoveParameter { parameter } => parameter.id(),
-        },
-        Operation::AssemblyEdit { edit, .. } => match edit {
-            A::Insert { .. } | A::CreateJoint { .. } | A::CreateLink { .. } => Some(seed),
-            A::Move { instance, .. }
-            | A::Ground { instance, .. }
-            | A::RenameInstance { instance, .. }
-            | A::SetOverride { instance, .. }
-            | A::ResetOverride { instance, .. }
-            | A::RemoveInstance { instance } => instance.id(),
-            A::RepickSnap { joint, .. }
-            | A::RenameJoint { joint, .. }
-            | A::ChangeJointKind { joint, .. }
-            | A::SetAxis { joint, .. }
-            | A::FlipJoint { joint }
-            | A::SetLimit { joint, .. }
-            | A::ClearLimit { joint, .. }
-            | A::DriveJoint { joint, .. }
-            | A::RemoveJoint { joint }
-            | A::SolveTogether { joint } => joint.id(),
-            A::RenameLink { link, .. } | A::ReverseLink { link } | A::RemoveLink { link } => {
-                link.id()
-            }
-        },
-        Operation::SketchEdit { edit, .. } => match edit {
-            S::Create { .. }
-            | S::Point { .. }
-            | S::Rectangle { .. }
-            | S::Line { .. }
-            | S::Circle { .. }
-            | S::Arc { .. }
-            | S::Ellipse { .. }
-            | S::Constrain { .. } => Some(seed),
-            S::Dimension { constraint, .. }
-            | S::Expression { constraint, .. }
-            | S::Keep { constraint, .. }
-            | S::RemoveConstraint { constraint, .. }
-            | S::PlaceDimension { constraint, .. } => constraint.id(),
-            S::Construction { entity, .. } | S::Trim { entity, .. } | S::Extend { entity, .. } => {
-                entity.id()
-            }
-            S::Plane { sketch, .. } | S::Offset { sketch, .. } => sketch.id(),
-        },
-        Operation::DrawingEdit { edit, .. } => match edit {
-            D::StartSheet { .. }
-            | D::AddBase { .. }
-            | D::AddSide { .. }
-            | D::AddNote { .. }
-            | D::AddDimension { .. } => Some(seed),
-            D::SetSheet { sheet, .. } | D::SetTitle { sheet, .. } => sheet.id(),
-            D::EditView { view, .. } | D::DeleteView { view, .. } => view.id(),
-            D::EditNote { note, .. } | D::DeleteNote { note, .. } => note.id(),
-            D::RepickDimension { dimension, .. }
-            | D::EditDimension { dimension, .. }
-            | D::ConfirmDimension { dimension, .. }
-            | D::DeleteDimension { dimension, .. } => dimension.id(),
-        },
-        Operation::ChangeExtrude { .. } => None,
-    }
-}
-
 pub(super) fn check_group(
     view: &ProjectView,
+    cache: &ModelCache,
     op: &Operation,
     seed: Uuid,
     group: &[Change],
@@ -447,12 +371,44 @@ pub(super) fn check_group(
     if view.owner_of(primary) != Some(document)
         || view.module_of(primary) != Some(module)
         || !allowed(group)
+        || !group.iter().all(
+            |c| matches!(c, Change::Transaction{id,..} if *id==primary && c.module()==Some(module)),
+        )
         || group.iter().any(|change| {
             matches!(change.transaction::<ModelingModule>(),
             Some((_, Part::Create(c))) if group.len() != 1 || c.id != seed)
         })
         || !match op {
             Operation::AssemblyEdit { edit, .. } => assembly::matches(view, edit, seed, group),
+            Operation::PartEdit {
+                edit:
+                    PartEdit::Loft { .. }
+                    | PartEdit::Number { .. }
+                    | PartEdit::Expression { .. }
+                    | PartEdit::LinearPattern { .. }
+                    | PartEdit::CircularPattern { .. }
+                    | PartEdit::Mirror { .. }
+                    | PartEdit::Combine { .. }
+                    | PartEdit::Move { .. }
+                    | PartEdit::Scale { .. },
+                ..
+            }
+            | Operation::SketchEdit {
+                edit:
+                    SketchEdit::RoundProfile { .. }
+                    | SketchEdit::SetCoordinate { .. }
+                    | SketchEdit::MovePoint { .. }
+                    | SketchEdit::ReleaseFix { .. },
+                ..
+            } => modeling::matches(view, cache, primary, op, seed, group),
+            Operation::DrawingEdit {
+                edit:
+                    edit @ (DrawingEdit::StartSheet { .. }
+                    | DrawingEdit::AddSheet { .. }
+                    | DrawingEdit::SetExplosion { .. }
+                    | DrawingEdit::EditView { .. }),
+                ..
+            } => views::matches(view, cache, document, edit, seed, group),
             Operation::PartEdit {
                 edit:
                     edit @ (PartEdit::AddParameter { .. }
@@ -465,11 +421,11 @@ pub(super) fn check_group(
                 .iter()
                 .all(|change| matches_operation(op, seed, change)),
         }
-        || !group.iter().all(
-            |c| matches!(c, Change::Transaction{id,..} if *id==primary && c.module()==Some(module)),
-        )
     {
         return Err(Error::Denied);
+    }
+    if module == ModuleId::from_module::<ModelingModule>() {
+        modeling::check_budget(view, primary, group)?;
     }
     Ok(())
 }

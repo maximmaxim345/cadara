@@ -29,6 +29,8 @@ use uuid::Uuid;
 
 mod constrain;
 pub mod image;
+mod point;
+mod profile;
 mod read;
 pub use read::inspect;
 
@@ -75,10 +77,6 @@ pub(super) const fn base(plane: wire::Plane) -> SketchPlane {
         wire::Plane::Xz => Plane::XZ,
         wire::Plane::Yz => Plane::YZ,
     })
-}
-
-fn solver(sketch: &Sketch) -> (SolveStatus, Value) {
-    solver_report(&solve_sketch(sketch, None))
 }
 
 fn solver_report(solved: &SolvedSketch) -> (SolveStatus, Value) {
@@ -182,6 +180,8 @@ impl Editor<'_> {
                     },
                 }],
             )),
+            Edit::MovePoint { point, xy_mm, .. } => self.move_point(point, *xy_mm),
+            Edit::ReleaseFix { geometry, .. } => self.release_fix(geometry),
             Edit::Line { start, end, .. } => added(Entity::Line {
                 start: self.point(start)?,
                 end: self.point(end)?,
@@ -348,7 +348,19 @@ impl Editor<'_> {
             self.sub_ids(),
         )
         .ok_or(Error::Invalid)?;
-        for change in &shape.changes {
+        for (id, expression) in [
+            (shape.width_constraint, width_formula),
+            (shape.height_constraint, height_formula),
+        ] {
+            if let Some(expression) = expression {
+                expressions.push((Input::Dimension(id), Some(expression)));
+            }
+        }
+        Ok(shape)
+    }
+
+    fn check_profile(&self, changes: &[Change]) -> Result<(), Error> {
+        for change in changes {
             let id = match change {
                 Change::AddPoint { id, point } => {
                     if !wire::coordinate(point.pos.x) || !wire::coordinate(point.pos.y) {
@@ -359,22 +371,22 @@ impl Editor<'_> {
                 Change::AddEntity { id, .. } | Change::AddConstraint { id, .. } => *id,
                 _ => continue,
             };
-            if self.shown.point_position(id).is_some()
-                || self.shown.entity(id).is_some()
-                || self.shown.constraints.iter().any(|(i, _)| *i == id)
+            if reserved(id)
+                || [self.stored, self.shown].iter().any(|sketch| {
+                    sketch.point_position(id).is_some()
+                        || sketch.entity(id).is_some()
+                        || sketch.constraints.iter().any(|(i, _)| *i == id)
+                })
+                || self
+                    .step
+                    .expressions
+                    .iter()
+                    .any(|(input, _)| *input == Input::Dimension(id))
             {
                 return Err(Error::Invalid);
             }
         }
-        for (id, expression) in [
-            (shape.width_constraint, width_formula),
-            (shape.height_constraint, height_formula),
-        ] {
-            if let Some(expression) = expression {
-                expressions.push((Input::Dimension(id), Some(expression)));
-            }
-        }
-        Ok(shape)
+        Ok(())
     }
 
     fn writes(&self, part: &PersistentData, edit: &Edit) -> Result<(Uuid, Vec<Tx>, Value), Error> {
@@ -401,6 +413,29 @@ impl Editor<'_> {
                 });
                 (shape.anchor, shape.changes)
             }
+            Edit::RoundProfile {
+                x_mm,
+                y_mm,
+                radius_mm,
+                ..
+            } => {
+                let (changes, profile) =
+                    self.round_profile(part, [x_mm, y_mm], radius_mm, &mut expressions)?;
+                result = profile;
+                (self.seed, changes)
+            }
+            Edit::SetCoordinate {
+                constraint,
+                offset_mm,
+                replace_expression,
+                ..
+            } => self.set_coordinate(
+                part,
+                constraint,
+                offset_mm,
+                *replace_expression,
+                &mut expressions,
+            )?,
             Edit::Dimension {
                 constraint,
                 value,
@@ -430,6 +465,28 @@ impl Editor<'_> {
             }
             _ => self.change(edit)?,
         };
+        if matches!(edit, Edit::Rectangle { .. } | Edit::RoundProfile { .. }) {
+            self.check_profile(&changes)?;
+        }
+        let writes = self.transactions(part, changes, expressions)?;
+        Ok((target, writes, result))
+    }
+
+    fn transactions(
+        &self,
+        part: &PersistentData,
+        changes: Vec<Change>,
+        mut expressions: Vec<(Input, Option<Expression>)>,
+    ) -> Result<Vec<Tx>, Error> {
+        // A signed distance or diameter may need a longer expression than the
+        // one supplied. It must still be readable and editable in full.
+        if expressions.iter().any(|(_, formula)| {
+            formula
+                .as_ref()
+                .is_some_and(|e| e.text.len() > wire::MAX_TEXT_BYTES)
+        }) {
+            return Err(Error::TooLarge);
+        }
         let changes = solve_edit(self.stored, Some((self.stored, self.shown)), changes, true)
             .map_err(|_| {
                 problem(texts::untranslated(
@@ -455,7 +512,7 @@ impl Editor<'_> {
                 expression,
                 settled: None,
             });
-        Ok((target, part.settled(tx.chain(formulas).collect()), result))
+        Ok(part.settled(tx.chain(formulas).collect()))
     }
 }
 
@@ -490,7 +547,11 @@ pub fn plan(
             return Ok((writes, seed, json!({"sketch":seed})));
         }
         Edit::Point { sketch, .. }
+        | Edit::MovePoint { sketch, .. }
+        | Edit::ReleaseFix { sketch, .. }
         | Edit::Rectangle { sketch, .. }
+        | Edit::RoundProfile { sketch, .. }
+        | Edit::SetCoordinate { sketch, .. }
         | Edit::Line { sketch, .. }
         | Edit::Circle { sketch, .. }
         | Edit::Arc { sketch, .. }
@@ -543,7 +604,10 @@ pub fn plan(
     if matches!(edit, Edit::Constrain { .. }) {
         unique(&solved.constraints, seed)?;
     }
-    let (status, report) = solver(&solved);
+    // Validate the result so removing a broken relation can repair a sketch.
+    image::check_semantics(&solved)?;
+    let solution = solve_sketch(&solved, None);
+    let (status, report) = solver_report(&solution);
     match status {
         SolveStatus::TooLarge => return Err(Error::TooLarge),
         SolveStatus::Inconsistent => {
@@ -552,6 +616,9 @@ pub fn plan(
             )))
         }
         SolveStatus::Converged => {}
+    }
+    if let Edit::MovePoint { xy_mm: [x, y], .. } = edit {
+        point::check_target(*unique(&solution.positions, object)?, Point2D::new(*x, *y))?;
     }
     result["sketch"] = json!(target);
     result["object"] = json!(object);

@@ -77,6 +77,31 @@ pub fn resolve(
 }
 
 impl Trial<'_> {
+    fn check_copies(&self, op: &Operation, id: Uuid) -> Result<(), Error> {
+        if let Operation::PartEdit {
+            document: doc,
+            edit,
+            ..
+        } = op
+        {
+            if let Some(count) = edit.pattern_count() {
+                let view = Arc::new(
+                    self.project
+                        .create_view(self.registry)
+                        .map_err(|_| Error::Failed)?,
+                );
+                let data = document(&view, *doc)?.primary();
+                let model = inspect::build(self.cache, &view, data)?;
+                part_edit::check_result(&model, id, count)?;
+                let part = view
+                    .open_data_by_id::<ModelingModule>(data)
+                    .ok_or(Error::Invalid)?;
+                part_edit::check_source_regions(part.persistent, &model, id)?;
+            }
+        }
+        Ok(())
+    }
+
     fn step(
         &mut self,
         mut op: Operation,
@@ -173,6 +198,7 @@ impl Trial<'_> {
         self.project
             .apply_changes(cb, self.registry)
             .map_err(|_| Error::Failed)?;
+        self.check_copies(&op, next.id)?;
         if let Some(name) = name {
             self.aliases.insert(name, (doc, next.id));
         }

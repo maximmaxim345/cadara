@@ -4,12 +4,14 @@ use super::{
     Target, Uuid, Value,
 };
 use assembly_module::{
+    explosion::{ExplodeStep, Places},
     interference::{compare, Overlap, Piece, CONTACT_TOLERANCE},
     joint::JointAxis,
 };
+use design_commands::assembly_edit::{first_explosion_step, MAX_STEP_INSTANCES};
 use modeling_module::occurrence::placement;
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::{cell::LazyCell, collections::BTreeMap};
 
 fn differences<'a, T: PartialEq>(
     out: &mut BTreeSet<Uuid>,
@@ -43,6 +45,13 @@ pub(super) fn changes(
     differences(&mut ids, a.joints(), b.joints(), |j| j.id);
     differences(&mut ids, a.patterns(), b.patterns(), |p| p.id);
     differences(&mut ids, a.motion_links(), b.motion_links(), |l| l.id);
+    differences(&mut ids, a.explosions(), b.explosions(), |e| e.id);
+    for view in b.explosions() {
+        if ids.contains(&view.id) {
+            let previous = a.explosion(view.id).map_or(&[][..], |e| e.steps.as_slice());
+            differences(&mut ids, previous, &view.steps, |step| step.id);
+        }
+    }
     let (start, end) = (before.places(), after.places());
     ids.extend(
         start
@@ -54,7 +63,7 @@ pub(super) fn changes(
     ids
 }
 
-fn failed_placement(built: &BuiltAssembly, failures: &Failures, id: Uuid) -> bool {
+pub(super) fn failed_placement(built: &BuiltAssembly, failures: &Failures, id: Uuid) -> bool {
     built.instance_errors.iter().any(|(item, _)| *item == id)
         || built.failures.iter().any(|e| e.instance == id)
         || failures
@@ -122,6 +131,23 @@ pub(super) fn result(
         return Err(Error::TooLarge);
     }
     let mut result = json!({"document":document,"id":id,"changed_ids":changed});
+    let explosion = match edit {
+        Edit::CreateExplosion { .. } => Some((id, Some(first_explosion_step(id)))),
+        Edit::RenameExplosion { .. } | Edit::SetTrails { .. } => Some((id, None)),
+        Edit::AddStep { explosion, .. }
+        | Edit::EditStep { explosion, .. }
+        | Edit::RemoveStep { explosion, .. } => Some((target(explosion)?, Some(id))),
+        _ => None,
+    };
+    if let Some((view, step)) = explosion {
+        let view = assembly.explosion(view).ok_or(Error::Failed)?;
+        result["explosion"] = json!(view.id);
+        result["step_count"] = json!(view.steps.len());
+        result["trails"] = json!(view.trails);
+        if let Some(step) = step {
+            result["step"] = json!(step);
+        }
+    }
     let mut poses = Vec::new();
     let mut joints = Vec::new();
     let mut inspect = changed.clone();
@@ -207,6 +233,29 @@ fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> 
         "error":failure,"snaps_found_by_position":by_position})
 }
 
+fn step_state(view: Uuid, step: &ExplodeStep, places: &Places) -> Value {
+    let instances = step
+        .instances
+        .iter()
+        .take(MAX_STEP_INSTANCES)
+        .copied()
+        .collect::<Vec<_>>();
+    let truncated = instances.len() < step.instances.len();
+    let complete = !truncated
+        && !instances.is_empty()
+        && instances.iter().all(|id| places.contains_key(id))
+        && step.along.of.is_none_or(|id| places.contains_key(&id));
+    // Even spacing gives different translations to parts at different heights.
+    let translation: Option<[f64; 3]> = step
+        .shift(places)
+        .filter(|_| complete && !step.evenly)
+        .map(Into::into);
+    json!({"explosion":view, "step":step.id, "instances":instances,
+        "instance_count":step.instances.len(), "instances_truncated":truncated, "references_complete":complete,
+        "translation_mm":translation, "direction_of":step.along.of,
+        "distance_mm":step.distance, "evenly":step.evenly})
+}
+
 pub(super) fn page(
     view: &project::ProjectView,
     assembly: &Assembly,
@@ -251,10 +300,21 @@ pub(super) fn page(
                 "length_unit":value.units.length.suffix(),"angle_unit":value.units.angle.suffix()})
         })
     });
+    let places = LazyCell::new(|| built.places());
+    let explosions = assembly.explosions().iter().flat_map(|view| {
+        let header = json!({"explosion":view.id, "name":text(&view.name),
+            "step_count":view.steps.len(), "trails":view.trails});
+        std::iter::once(header).chain(
+            view.steps
+                .iter()
+                .map(|step| step_state(view.id, step, &places)),
+        )
+    });
     let mut items = instances
         .chain(joints)
         .chain(links)
         .chain(overrides)
+        .chain(explosions)
         .skip(offset)
         .take(PAGE_SIZE + 1)
         .collect::<Vec<_>>();

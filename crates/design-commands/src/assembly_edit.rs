@@ -6,6 +6,39 @@ use uuid::Uuid;
 
 pub use super::sketch_edit::Target;
 
+/// Direct placements that can move together in one exploded view step.
+pub const MAX_STEP_INSTANCES: usize = 32;
+/// Each edit of the steps stores the whole list.
+pub const MAX_EXPLOSION_STEPS: usize = 64;
+/// Total placement references across all steps, including repeated parts.
+pub const MAX_EXPLOSION_REFERENCES: usize = 256;
+
+/// Creating a view returns its ID. Its initial step needs a second stable ID.
+#[must_use]
+pub fn first_explosion_step(explosion: Uuid) -> Uuid {
+    Uuid::new_v5(&explosion, b"first_step")
+}
+
+/// Convert an XYZ displacement in millimeters to an assembly direction and
+/// distance. The model's length limits apply to the whole move.
+#[must_use]
+pub fn explosion_motion(translation_mm: [f64; 3]) -> Option<([f64; 3], f64)> {
+    let distance = translation_mm.iter().map(|x| x * x).sum::<f64>().sqrt();
+    super::valid_distance_mm(distance).then(|| (translation_mm.map(|x| x / distance), distance))
+}
+
+#[cfg(feature = "schema")]
+fn explosion_translation(schema: &mut schemars::Schema) {
+    crate::schema::coordinates(schema);
+    schema.insert("not".into(), serde_json::json!({"const":[0,0,0]}));
+    schema.insert(
+        "description".into(),
+        serde_json::json!(texts::untranslated(
+            "XYZ displacement in Assembly axes. Its length (Euclidean norm) must be from 0.001 to 1,000,000 mm inclusive.",
+        )),
+    );
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -209,10 +242,59 @@ pub enum Edit {
     RemoveLink {
         link: Target,
     },
+    CreateExplosion {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_STEP_INSTANCES)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        instances: Vec<Target>,
+        #[cfg_attr(feature = "schema", schemars(transform = explosion_translation))]
+        translation_mm: [f64; 3],
+    },
+    AddStep {
+        explosion: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_STEP_INSTANCES)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        instances: Vec<Target>,
+        #[cfg_attr(feature = "schema", schemars(transform = explosion_translation))]
+        translation_mm: [f64; 3],
+    },
+    EditStep {
+        explosion: Target,
+        step: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_STEP_INSTANCES)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        instances: Vec<Target>,
+        #[cfg_attr(feature = "schema", schemars(transform = explosion_translation))]
+        translation_mm: [f64; 3],
+    },
+    RemoveStep {
+        explosion: Target,
+        step: Target,
+    },
+    RenameExplosion {
+        explosion: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
+    SetTrails {
+        explosion: Target,
+        trails: bool,
+    },
 }
 
 const fn size(value: f64) -> bool {
     value.abs() <= 1_000_000.
+}
+
+// Two different aliases can resolve to the same placement.
+fn step_instances(instances: &mut [Target], visit: impl FnMut(&mut Target) -> bool) -> bool {
+    (1..=MAX_STEP_INSTANCES).contains(&instances.len())
+        && instances.iter_mut().all(visit)
+        && instances
+            .iter()
+            .enumerate()
+            .all(|(index, item)| !instances[..index].contains(item))
 }
 
 impl Edit {
@@ -226,6 +308,22 @@ impl Edit {
 
     fn targets(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
         match self {
+            Self::CreateExplosion { instances, .. } => step_instances(instances, visit),
+            Self::AddStep {
+                explosion,
+                instances,
+                ..
+            } => visit(explosion) && step_instances(instances, visit),
+            Self::EditStep {
+                explosion,
+                step,
+                instances,
+                ..
+            } => visit(explosion) && visit(step) && step_instances(instances, visit),
+            Self::RemoveStep { explosion, step } => visit(explosion) && visit(step),
+            Self::RenameExplosion { explosion, .. } | Self::SetTrails { explosion, .. } => {
+                visit(explosion)
+            }
             Self::CreateLink { sides, .. } => sides.iter_mut().all(|side| visit(&mut side.joint)),
             Self::RenameLink { link, .. }
             | Self::ReverseLink { link }
@@ -259,23 +357,31 @@ impl Edit {
 
     #[must_use]
     pub fn resolve(&mut self, mut resolve: impl FnMut(&str) -> Option<Uuid>) -> bool {
-        self.targets(|target| {
-            if let Target::Named { alias } = target {
-                let Some(id) = resolve(alias) else {
-                    return false;
-                };
-                *target = Target::Id(id);
-            }
-            target.valid()
-        })
+        self.targets(|target| target.resolve(&mut resolve))
     }
 
     #[must_use]
     pub fn valid(&self) -> bool {
+        // Check the list bound before copying targets for validation.
+        if matches!(self,
+            Self::CreateExplosion { instances, .. }
+            | Self::AddStep { instances, .. }
+            | Self::EditStep { instances, .. } if instances.len() > MAX_STEP_INSTANCES
+        ) {
+            return false;
+        }
         if !self.clone().targets(|t| t.valid()) {
             return false;
         }
         match self {
+            Self::CreateExplosion {
+                name,
+                translation_mm,
+                ..
+            } => text(name) && explosion_motion(*translation_mm).is_some(),
+            Self::AddStep { translation_mm, .. } | Self::EditStep { translation_mm, .. } => {
+                explosion_motion(*translation_mm).is_some()
+            }
             Self::Insert {
                 translation_mm,
                 rotation_deg,
@@ -296,6 +402,7 @@ impl Edit {
             }
             Self::RenameInstance { name, .. }
             | Self::RenameJoint { name, .. }
+            | Self::RenameExplosion { name, .. }
             | Self::RenameLink { name, .. } => text(name),
             Self::SetOverride {
                 parameter,

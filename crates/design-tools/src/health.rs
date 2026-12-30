@@ -17,6 +17,7 @@ use sketch_solver::{ConstraintState, SolveStatus};
 use std::collections::BTreeMap;
 
 mod inputs;
+pub(crate) use inputs::cost as sketch_cost;
 
 const PART_BUDGET: usize = 1024;
 

@@ -67,10 +67,9 @@ impl Projection {
             if near(edge.low[axis], low) && near(edge.high[axis], high) && length <= TOLERANCE {
                 // With no explicit placement favor below for width and right for height.
                 let middle = edge.middle()[other];
-                let distance = at.map_or_else(
-                    || if axis == 0 { middle } else { -middle },
-                    |p| (p[other] / looking.factor - middle).abs(),
-                );
+                let distance = at.map_or(if axis == 0 { middle } else { -middle }, |p| {
+                    (p[other] / looking.factor - middle).abs()
+                });
                 if across.as_ref().is_none_or(|(best, _)| distance < *best) {
                     across = Some((distance, item));
                 }

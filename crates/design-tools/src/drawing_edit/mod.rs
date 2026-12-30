@@ -1,6 +1,8 @@
 //! Field edits for one Drawing on the current batch replica. The caller owns
 //! the revision, alias bindings, ID allocation and atomic project change.
 mod dimensions;
+mod layout;
+pub(crate) use layout::LayoutWarnings;
 mod overall;
 pub use dimensions::Projection;
 mod picks;
@@ -232,44 +234,19 @@ impl Editor<'_> {
             }
             Edit::AddBase { .. }
             | Edit::AddSide { .. }
+            | Edit::SetExplosion { .. }
             | Edit::EditView { .. }
             | Edit::DeleteView { .. } => self.view_changes(sheet, edit, new_id),
-            Edit::StartSheet { .. } => Err(Error::Invalid),
+            Edit::StartSheet { .. } | Edit::AddSheet { .. } => Err(Error::Invalid),
         }
     }
 }
 
-/// Plans one edit without changing the project. The caller supplies an ID
-/// for creations and uses the same ID when validating the writes.
-///
-/// # Errors
-/// Rejects invalid inputs, stale targets, incomplete sources for overall
-/// dimensions and edits without an effect.
-pub fn plan(
-    view: &Arc<ProjectView>,
-    cache: &ModelCache,
-    document: Uuid,
-    edit: &Edit,
-    new_id: Uuid,
-) -> Result<Plan, Error> {
-    if !edit.valid() {
-        return Err(Error::Invalid);
-    }
-    let (data, drawing) = open_drawing(view, document)?;
-    let editor = Editor {
-        document,
-        view,
-        cache,
-        drawing,
-    };
-    let mut result = json!({});
-    let (sheet, target, changes) = if let Some(sheet) = edit.sheet() {
-        let sheet = drawing.sheet(id(sheet)?).ok_or(Error::Stale)?;
-        let (target, changes) = editor.edits(sheet, edit, new_id, &mut result)?;
-        (sheet.id, target, changes)
-    } else {
-        editor.start(edit, new_id)?
-    };
+fn apply_changes(
+    drawing: &Drawing,
+    target: Uuid,
+    changes: Vec<Tx>,
+) -> Result<(Drawing, Vec<Tx>, Vec<Uuid>), Error> {
     if changes.len() > design_commands::MAX_OPERATIONS {
         return Err(Error::TooLarge);
     }
@@ -300,10 +277,49 @@ pub fn plan(
     if writes.is_empty() {
         return Err(Error::Invalid);
     }
+    Ok((after, writes, changed_ids))
+}
+
+/// Plans one edit without changing the project. The caller supplies an ID
+/// for creations and uses the same ID when validating the writes.
+///
+/// # Errors
+/// Rejects invalid inputs, stale targets, edits without an effect and incomplete
+/// sources for additional sheets, exploded views and overall dimensions.
+pub fn plan(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    new_id: Uuid,
+) -> Result<Plan, Error> {
+    if !edit.valid() {
+        return Err(Error::Invalid);
+    }
+    let (data, drawing) = open_drawing(view, document)?;
+    let editor = Editor {
+        document,
+        view,
+        cache,
+        drawing,
+    };
+    let mut result = json!({});
+    let (sheet, target, changes) = if let Some(sheet) = edit.sheet() {
+        let sheet = drawing.sheet(id(sheet)?).ok_or(Error::Stale)?;
+        let (target, changes) = editor.edits(sheet, edit, new_id, &mut result)?;
+        (sheet.id, target, changes)
+    } else {
+        editor.start(edit, new_id)?
+    };
+    let (after, writes, mut changed_ids) = apply_changes(drawing, target, changes)?;
     result["document"] = json!(document);
     result["sheet"] = json!(sheet);
     result["id"] = json!(target);
     let updated = after.sheet(sheet).ok_or(Error::Failed)?;
+    let current = Editor {
+        drawing: &after,
+        ..editor
+    };
     match edit {
         Edit::SetSheet { .. } => {
             result["paper_mm"] = json!(updated.size());
@@ -316,6 +332,26 @@ pub fn plan(
         }
         Edit::StartSheet { .. } => {
             result["view"] = json!(updated.views().first().ok_or(Error::Failed)?.id);
+        }
+        Edit::AddSheet {
+            source_document, ..
+        } => {
+            result["view"] = json!(current.fitted_base(updated)?);
+            result["source_document"] = json!(source_document);
+            result["name"] = json!(updated.name);
+        }
+        Edit::SetExplosion {
+            source_document, ..
+        } => {
+            current.check_base(after.view(target).ok_or(Error::Failed)?.1)?;
+            result["source_document"] = json!(source_document);
+            result["explosion"] = json!(after.explosion(target));
+        }
+        Edit::EditView {
+            explosion: Some(input::Explosion::Id(_)),
+            ..
+        } => {
+            current.check_base(after.view(target).ok_or(Error::Failed)?.1)?;
         }
         Edit::AddBase { .. } => {
             let (_, view) = after.view(target).ok_or(Error::Failed)?;
