@@ -114,6 +114,14 @@ pub enum Message {
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
     TogglePartsList,
+    ExportPartsList(std::sync::Weak<ProjectView>, DataId),
+    /// Capture the very file handed to the native picker or browser without opening either.
+    #[cfg(debug_driver)]
+    CapturePartsList(
+        std::sync::Weak<ProjectView>,
+        DataId,
+        Arc<std::sync::OnceLock<(String, Vec<u8>)>>,
+    ),
     ToggleJointsPanel,
     /// Folds the Views or the Parameters panel to its title.
     FoldLookUp(LookUp),
@@ -473,6 +481,8 @@ impl AssemblyWorkspace {
                 )
             }
             Message::Picker(picker) => matches!(picker, PickerMessage::Close),
+            #[cfg(debug_driver)]
+            Message::CapturePartsList(..) => true,
             Message::Poll
             | Message::Analysis(_)
             | Message::Export(_)
@@ -482,6 +492,7 @@ impl AssemblyWorkspace {
             | Message::ParamMenu(..)
             | Message::TogglePartsPanel
             | Message::TogglePartsList
+            | Message::ExportPartsList(..)
             | Message::ToggleJointsPanel
             | Message::PutTogether
             // How far an exploded view is apart lives in the session.
@@ -591,6 +602,18 @@ impl AssemblyWorkspace {
             Message::PutTogether => Self::commit_session(cx, SessionChange::Explode(None)),
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
             Message::TogglePartsList => self.toggle_parts_list(cx),
+            Message::ExportPartsList(view, data) => {
+                self.save_parts_list(cx, &view, data, |stem, bytes| {
+                    workspace_kit::save::save(stem, ("CSV", "csv"), bytes)
+                });
+            }
+            #[cfg(debug_driver)]
+            Message::CapturePartsList(view, data, file) => {
+                self.save_parts_list(cx, &view, data, |stem, bytes| {
+                    let _ = file.set((stem.to_owned(), bytes.to_vec()));
+                    Ok(None)
+                });
+            }
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
             Message::ToggleLimits => {
@@ -869,9 +892,7 @@ impl AssemblyWorkspace {
         if workspace_kit::box_select::end_box_next(cx.viewport) {
             return true;
         }
-        if !cx.shared.parts_collapsed
-            && (cx.layout.column.is_some() || cx.layout.drawer.is_some())
-            && self.parts_list.take().is_some()
+        if cx.layout.panels_shown && !cx.shared.parts_collapsed && self.parts_list.take().is_some()
         {
             return true;
         }

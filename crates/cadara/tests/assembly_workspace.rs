@@ -303,6 +303,28 @@ fn escape_closes_interference_before_the_parts_list() {
     assert!(tab.ui_text("Quantity").is_none());
 }
 
+/// Capture the bytes at the save boundary, then act as if the user cancelled the picker.
+fn capture_parts_csv(
+    tab: &mut WorkspaceHarness,
+    view: std::sync::Weak<project::ProjectView>,
+    data: project::DataId,
+) -> Option<(String, Vec<u8>)> {
+    use assembly_workspace::{AssemblyWorkspace, Message};
+    use std::sync::{Arc, OnceLock};
+    use workspace_kit::kinds::WorkspaceMessage;
+    let file = Arc::new(OnceLock::new());
+    tab.send(WorkspaceMessage::of::<AssemblyWorkspace>(
+        Message::CapturePartsList(view, data, Arc::clone(&file)),
+    ));
+    file.get().cloned()
+}
+
+fn parts_csv(tab: &mut WorkspaceHarness) -> Option<(String, Vec<u8>)> {
+    let view = std::sync::Arc::downgrade(tab.view());
+    let data = tab.data();
+    capture_parts_csv(tab, view, data)
+}
+
 #[test]
 fn the_parts_list_compares_variants_in_history_without_writing() {
     let mut assembly = assembly_with_a_part_parameter();
@@ -323,6 +345,19 @@ fn the_parts_list_compares_variants_in_history_without_writing() {
     assert!(assembly.ui_text("In /Untitled 1\nknob_h = 12 mm").is_some());
     assert!(assembly.ui_text("In /Untitled 1\nknob_h = 20 mm").is_some());
     assert!(assembly.ui_text("2 parts in total").is_some());
+    assert!(assembly.ui_text("Export CSV").is_some());
+    assembly.take_notices();
+    let (stem, bytes) = parts_csv(&mut assembly).unwrap();
+    assert_eq!(stem, "Untitled 1");
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        concat!(
+            "\u{feff}\"Part\",\"Details\",\"Quantity\"\r\n",
+            "\"Part 1\",\"In /Untitled 1\nknob_h = 20 mm\",1\r\n",
+            "\"Part 1\",\"In /Untitled 1\nknob_h = 12 mm\",1\r\n",
+        )
+    );
+    assert!(assembly.take_notices().is_empty());
     let back = assembly
         .ui_text("Back")
         .expect("the list goes back to placements");
@@ -340,8 +375,11 @@ fn the_open_parts_list_waits_for_each_new_build_and_follows_source_names() {
     assert!(assembly
         .ui_text("Waiting for the assembly to build…")
         .is_some());
+    assert!(assembly.ui_text("Export CSV").is_none());
+    assert!(parts_csv(&mut assembly).is_none());
     assembly.land_builds();
     assert!(assembly.ui_text("1 part in total").is_some());
+    let old = std::sync::Arc::downgrade(assembly.view());
 
     let mut second = instances(&assembly).remove(0);
     let source = second.source;
@@ -354,6 +392,16 @@ fn the_open_parts_list_waits_for_each_new_build_and_follows_source_names() {
         .is_some());
     assembly.land_builds();
     assert!(assembly.ui_text("2 parts in total").is_some());
+    let data = assembly.data();
+    assert!(capture_parts_csv(&mut assembly, old, data).is_none());
+    let current = std::sync::Arc::downgrade(assembly.view());
+    assert!(capture_parts_csv(&mut assembly, current, source).is_none());
+    assert!(assembly
+        .take_notices()
+        .iter()
+        .any(|text| text.contains("list changed")));
+    let (_, bytes) = parts_csv(&mut assembly).unwrap();
+    assert!(bytes.ends_with(b"\"Part 1\",\"In /Untitled 1\",2\r\n"));
 
     let view = assembly.view();
     let mut changes = project::ChangeBuilder::from(&**view);
@@ -363,6 +411,9 @@ fn the_open_parts_list_waits_for_each_new_build_and_follows_source_names() {
     assembly.apply_elsewhere(changes);
     assembly.land_builds();
     assert!(assembly.ui_text("In /Renamed block").is_some());
+    let (stem, bytes) = parts_csv(&mut assembly).unwrap();
+    assert_eq!(stem, "Renamed block");
+    assert!(bytes.ends_with(b"\"Part 1\",\"In /Renamed block\",2\r\n"));
     assembly.msg("escape");
     assert!(assembly.ui_text("Quantity").is_none());
 }
@@ -415,6 +466,8 @@ fn the_parts_list_distinguishes_empty_from_incomplete_and_closes_for_insert() {
     assembly.show_side_panels();
     assembly.msg("partslist");
     assert!(assembly.ui_text("No parts placed yet.").is_some());
+    assert!(assembly.ui_text("Export CSV").is_none());
+    assert!(parts_csv(&mut assembly).is_none());
     assembly.msg("insertsrc:1");
     assert!(assembly.ui_text("No parts placed yet.").is_none());
     assembly.msg("accept");
@@ -424,6 +477,105 @@ fn the_parts_list_distinguishes_empty_from_incomplete_and_closes_for_insert() {
         .iter()
         .any(|(line, _)| line.contains("missing or empty parts")));
     assert!(assembly.ui_text("Quantity").is_none());
+    assert!(assembly.ui_text("Export CSV").is_none());
+    assert!(parts_csv(&mut assembly).is_none());
+}
+
+#[test]
+fn the_parts_list_csv_preserves_text_and_disarms_formula_prefixes() {
+    let mut tab = assembly_with_a_part_parameter();
+    let data = instances(&tab)[0].source;
+    tab.show_side_panels();
+    tab.msg("partslist");
+    for (name, encoded) in [
+        ("A,\"Bearing\"\tL\r\nFine", "A,\"\"Bearing\"\"\tL\r\nFine"),
+        ("Plate - 1", "Plate - 1"),
+        ("螺栓-8", "螺栓-8"),
+        ("高さ = 20 mm", "高さ = 20 mm"),
+        ("٥-6", "٥-6"),
+        ("=2+2", "'=2+2"),
+        ("+4", "'+4"),
+        ("-1", "'-1"),
+        ("@sum(1)", "'@sum(1)"),
+        ("\tA", "'\tA"),
+        ("\r\n=1", "'\r\n=1"),
+        (" \u{200b}\u{feff}=2", "' \u{200b}\u{feff}=2"),
+        ("\u{2060} ＋2", "'\u{2060} ＋2"),
+        ("\u{3164}=2", "'\u{3164}=2"),
+        ("=\"x\",=3", "'=\"\"x\"\",=3"),
+    ] {
+        tab.change_assembly(AssemblyTransaction::RenameInlinePart {
+            data,
+            name: name.into(),
+        });
+        let (_, bytes) = parts_csv(&mut tab).unwrap();
+        let expected = format!(
+            "\u{feff}\"Part\",\"Details\",\"Quantity\"\r\n\"{encoded}\",\"In /Untitled 1\",1\r\n"
+        );
+        assert_eq!(String::from_utf8(bytes).unwrap(), expected);
+    }
+    for name in ["A".repeat(32_001), "A\0B".to_owned()] {
+        tab.change_assembly(AssemblyTransaction::RenameInlinePart { data, name });
+        assert!(parts_csv(&mut tab).is_none());
+        assert!(tab
+            .take_notices()
+            .iter()
+            .any(|text| text.contains("Cannot export this list")));
+    }
+}
+
+#[test]
+fn the_parts_list_bounds_shared_area_labels_and_the_union_of_sparse_settings() {
+    use modeling_module::expression::Parameter;
+    use modeling_module::persistent_data::ModelingTransaction;
+    // One long default repeated on 64 other rows, then 65 settings displayed on every row.
+    // Each variant overrides at most two parameters.
+    for (settings, padding) in [(1, 16_000), (64, 0)] {
+        let mut tab = assembly_with_a_part_parameter();
+        let mut placed = instances(&tab).remove(0);
+        let view = tab.view();
+        let assembly = view.open_data_by_id::<AssemblyModule>(tab.data()).unwrap();
+        let part = view
+            .open_data_by_id::<modeling_module::ModelingModule>(placed.source)
+            .unwrap();
+        let height = part.persistent.parameters().iter().next().unwrap().id;
+        let mut changes = project::ChangeBuilder::from(&assembly);
+        for number in 2..=65_u32 {
+            placed.id = uuid::Uuid::from_u128(number.into());
+            placed.number = number;
+            placed.overrides.clear();
+            placed.overrides.insert(
+                height,
+                Expression::new(format!("{} mm", number + 12), Units::default()),
+            );
+            if number <= settings + 1 {
+                let area = Parameter::new(
+                    format!("area{number}"),
+                    format!("2 mm * 3 mm{}", " ".repeat(padding)),
+                );
+                placed
+                    .overrides
+                    .insert(area.id, Expression::new("4 mm * 5 mm", Units::default()));
+                part.apply_persistent(ModelingTransaction::SetParameter(area), &mut changes);
+            }
+            assembly.apply_persistent(
+                AssemblyTransaction::AddInstance(placed.clone()),
+                &mut changes,
+            );
+        }
+        tab.apply_elsewhere(changes);
+        tab.show_side_panels();
+        tab.msg("partslist");
+        assert!(
+            tab.ui_texts()
+                .iter()
+                .any(|(text, _)| text.contains("bytes of labels")),
+            "expected the label limit with {settings} settings"
+        );
+        assert!(tab.ui_text("Quantity").is_none());
+        assert!(tab.ui_text("Export CSV").is_none());
+        assert!(parts_csv(&mut tab).is_none());
+    }
 }
 
 #[test]
@@ -457,6 +609,7 @@ fn the_parts_list_limits_distinct_variants_and_reuses_all_rows_when_drawing() {
         .iter()
         .any(|(label, _)| label.contains("256 rows")));
     assert!(tab.ui_text("Quantity").is_none());
+    assert!(parts_csv(&mut tab).is_none());
     tab.change_assembly(AssemblyTransaction::RemoveInstance(placed.id));
     let before = tab.build_checks();
     assert!(tab.ui_text("256 parts in total").is_some());
@@ -464,6 +617,25 @@ fn the_parts_list_limits_distinct_variants_and_reuses_all_rows_when_drawing() {
         tab.build_checks() - before <= 4,
         "a frame should reuse the list"
     );
+    tab.change_assembly(AssemblyTransaction::RenameInlinePart {
+        data: placed.source,
+        name: "\"".repeat(2200),
+    });
+    assert!(parts_csv(&mut tab).is_none());
+    assert!(tab
+        .take_notices()
+        .iter()
+        .any(|text| text.contains("Cannot export this list")));
+    tab.change_assembly(AssemblyTransaction::RenameInlinePart {
+        data: placed.source,
+        name: "A".repeat(4096),
+    });
+    assert!(tab
+        .ui_texts()
+        .iter()
+        .any(|(text, _)| text.contains("bytes of labels")));
+    assert!(tab.ui_text("Quantity").is_none());
+    assert!(parts_csv(&mut tab).is_none());
 }
 
 /// The placement and the stored overrides of the open dialog's instance.

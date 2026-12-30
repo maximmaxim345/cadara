@@ -93,6 +93,66 @@ fn counts_parts_through_repeated_assemblies_and_patterns_even_when_hidden() {
 }
 
 #[test]
+fn rejects_oversized_overrides_before_counting_repeated_patterns() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let unit = f.assembly();
+    let mut placed = instance(1, part, 0.0);
+    for i in 0..20 {
+        let parameter = Parameter::new(format!("width{i}"), "1 mm");
+        placed.overrides.insert(
+            parameter.id,
+            Expression::new(format!("2 mm{}", " ".repeat(60_000)), Units::default()),
+        );
+        f.modeling(part, ModelingTransaction::SetParameter(parameter));
+    }
+    f.change(unit, AssemblyTransaction::AddInstance(placed));
+    f.change(unit, AssemblyTransaction::AddPattern(copies(2, 1, 3)));
+    let whole = f.assembly();
+    f.place(whole, 1, unit, 0.0);
+    f.change(whole, AssemblyTransaction::AddPattern(copies(2, 1, 3)));
+    assert_eq!(
+        cache().parts_list(&f.view(), whole),
+        Err(PartsListError::ParameterLimit)
+    );
+}
+
+#[test]
+fn repeated_patterns_reuse_the_original_variant_within_its_own_assembly() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let width = Parameter::new("width", "1 mm");
+    let id = width.id;
+    f.modeling(part, ModelingTransaction::SetParameter(width));
+    let whole = f.assembly();
+    let mut expected = Vec::new();
+    for number in [1, 2] {
+        let unit = f.assembly();
+        let mut placed = instance(1, part, 0.0);
+        placed.overrides.insert(
+            id,
+            Expression::new(
+                format!("{} mm{}", number + 1, " ".repeat(6000)),
+                Units::default(),
+            ),
+        );
+        expected.push(PartQuantity {
+            source: part,
+            overrides: placed.overrides.clone(),
+            quantity: 200,
+        });
+        f.change(unit, AssemblyTransaction::AddInstance(placed));
+        f.change(unit, AssemblyTransaction::AddPattern(copies(2, 1, 20)));
+        f.place(whole, number, unit, 0.0);
+        f.change(
+            whole,
+            AssemblyTransaction::AddPattern(copies(10 + number, number, 10)),
+        );
+    }
+    assert_eq!(cache().parts_list(&f.view(), whole).unwrap(), expected);
+}
+
+#[test]
 fn an_unreadable_override_is_incomplete_even_when_no_step_uses_it() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;

@@ -30,6 +30,13 @@ pub struct PartQuantity {
     pub quantity: usize,
 }
 
+impl PartQuantity {
+    /// Limit on parameter text read for one variant and on labels retained for the list.
+    pub const MAX_LABEL_BYTES: usize = 1_000_000;
+    /// Limit on parameters read for one variant and on all displayed settings.
+    pub const MAX_SETTINGS: usize = 4_096;
+}
+
 /// Why there are no reliable quantities to show.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PartsListError {
@@ -47,6 +54,11 @@ pub enum PartsListError {
     Body(String),
     #[error("{}", words::parts_limit(MAX_PLACEMENTS, MAX_DEPTH, MAX_ROWS))]
     Limit,
+    #[error(
+        "{}",
+        words::parts_labels(PartQuantity::MAX_LABEL_BYTES, PartQuantity::MAX_SETTINGS)
+    )]
+    ParameterLimit,
 }
 
 impl ModelCache {
@@ -73,6 +85,7 @@ impl ModelCache {
         let mut count = Count {
             cache: self,
             view,
+            rows_by_instance: HashMap::new(),
             indices: HashMap::new(),
             rows: Vec::new(),
         };
@@ -109,6 +122,9 @@ fn check_size(model: &BuiltModel, room: usize, depth: usize) -> Result<usize, Pa
 struct Count<'a> {
     cache: &'a ModelCache,
     view: &'a ProjectView,
+    // Instance ids are local to the containing assembly. All visits to an original, including
+    // its copies in repeated subassemblies, share one row in this project view.
+    rows_by_instance: HashMap<(DataId, uuid::Uuid), usize>,
     indices: HashMap<(DataId, ParameterOverrides), usize>,
     rows: Vec<PartQuantity>,
 }
@@ -162,9 +178,15 @@ impl Count<'_> {
             if !matches!(instance.target, InstanceTarget::Whole) {
                 return Err(PartsListError::Body(source_name(self.view, placed.data)));
             }
-            if let Some(part) = self.view.open_data_by_id::<ModelingModule>(placed.data) {
+            if let Some(&row) = self.rows_by_instance.get(&(data, id)) {
+                self.rows[row].quantity += 1;
+            } else if let Some(part) = self.view.open_data_by_id::<ModelingModule>(placed.data) {
+                if !instance.overrides.is_empty() {
+                    check_scope(self.view, placed.data, part.persistent, &instance.overrides)?;
+                }
                 let overrides = part.persistent.effective_overrides(&instance.overrides);
-                self.add(placed.data, part.persistent, &placed.source, overrides)?;
+                let row = self.add(placed.data, part.persistent, &placed.source, overrides)?;
+                self.rows_by_instance.insert((data, id), row);
             } else {
                 let inner = built
                     .inside(id)
@@ -184,10 +206,11 @@ impl Count<'_> {
         part: &PersistentData,
         built: &BuiltModel,
         overrides: ParameterOverrides,
-    ) -> Result<(), PartsListError> {
+    ) -> Result<usize, PartsListError> {
         let key = (source, overrides);
         if let Some(&index) = self.indices.get(&key) {
             self.rows[index].quantity += 1;
+            Ok(index)
         } else {
             if self.rows.len() == MAX_ROWS {
                 return Err(PartsListError::Limit);
@@ -215,8 +238,41 @@ impl Count<'_> {
                 overrides: key.1.clone(),
                 quantity: 1,
             });
-            self.indices.insert(key, self.rows.len() - 1);
+            let index = self.rows.len() - 1;
+            self.indices.insert(key, index);
+            Ok(index)
         }
-        Ok(())
     }
+}
+
+/// Check borrowed inputs before `effective_overrides`, validation or formatting copies them.
+/// A large default still matters when the instance replaces it with a short expression.
+fn check_scope(
+    view: &ProjectView,
+    source: DataId,
+    part: &PersistentData,
+    overrides: &ParameterOverrides,
+) -> Result<(), PartsListError> {
+    let host = assembly_module::host_of(view, source).map(|(_, owner)| owner);
+    let mut bytes = PartQuantity::MAX_LABEL_BYTES;
+    let mut count = PartQuantity::MAX_SETTINGS;
+    if overrides.len() > count {
+        return Err(PartsListError::ParameterLimit);
+    }
+    for parameter in part
+        .parameters()
+        .iter()
+        .chain(host.into_iter().flat_map(|h| h.parameters().iter()))
+    {
+        count = count.checked_sub(1).ok_or(PartsListError::ParameterLimit)?;
+        bytes = bytes
+            .checked_sub(parameter.name.len() + parameter.expression.text.len())
+            .ok_or(PartsListError::ParameterLimit)?;
+    }
+    for expression in overrides.values() {
+        bytes = bytes
+            .checked_sub(expression.text.len())
+            .ok_or(PartsListError::ParameterLimit)?;
+    }
+    Ok(())
 }

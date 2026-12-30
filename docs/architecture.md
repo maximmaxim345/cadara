@@ -1560,8 +1560,10 @@ not kept. Specs: `docs/specs/assembly.md`,
 through `soon` with `Build::Built`. It bounds the walk of the occurrences before
 allocating rows. It checks each assembly's build errors, looking up the exact
 source model in the cache for a rigid placement and using the assembly held
-with a flexible one. Copies refer back to the original instance for its
-overrides. Each source and set of effective overrides gets one quantity.
+with a flexible one. Before copying any overrides it checks the borrowed
+expressions and parameter scope. Each source and set of effective overrides
+gets one quantity. The containing assembly and original instance identify
+the row for every pattern copy and repeated visit during this count.
 An error anywhere withholds the whole list.
 
 `ModelCache` (`src/lib.rs`) is one per open project, shared by its tabs,
@@ -2048,7 +2050,17 @@ the labels and counts with a weak reference to the project view and the
 current language. The workspace refreshes them on a change. While waiting
 or showing an error, it also checks the model cache's generation so a build
 that lands or is retried on the same view can supply the counts. Drawing
-the panel never walks the assembly.
+the panel never walks the assembly. Before formatting, the tab counts each
+setting once per variant that will show it and counts label bytes as it
+fills the table.
+`Layout::panels_shown` tells Esc and export whether the side panels show,
+even when a merge review reserves a column for itself. The shell clears it
+for an absent document whose previous view History retains. At export,
+`parts_list/csv.rs` checks the view that drew the button and rechecks the
+table if the build generation changed. It quotes the displayed text, guards
+against spreadsheet formulas, bounds the file and hands the bytes and the
+name with the shell's revision stamp to `workspace_kit::save` for the desktop
+picker or the browser download.
 The open Pattern dialog hands the view where its copies go
 (`pattern_handles.rs`, `Inbox::part_pattern`), and the view makes the same
 handles from it as for a sketch pattern (`viewport/pattern_handles.rs`).

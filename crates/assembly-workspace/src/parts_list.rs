@@ -9,20 +9,33 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use workspace::Read;
 
+mod csv;
+
 texts::area!(words, "parts");
+
+const MAX_LABEL_BYTES: usize = PartQuantity::MAX_LABEL_BYTES;
+const MAX_SETTINGS: usize = PartQuantity::MAX_SETTINGS;
+
+#[derive(PartialEq, Eq)]
+enum ListError {
+    Build(PartsListError),
+    Labels,
+}
 
 pub struct PartsList {
     view: Weak<ProjectView>,
     language: texts::Language,
     generation: u64,
-    table: Result<Table, PartsListError>,
+    table: Result<Table, ListError>,
 }
 
+#[derive(PartialEq, Eq)]
 struct Table {
     rows: Vec<Row>,
     total: String,
 }
 
+#[derive(PartialEq, Eq)]
 struct Row {
     name: String,
     detail: String,
@@ -75,6 +88,7 @@ impl AssemblyWorkspace {
         let table = self
             .cache
             .parts_list(cx.view, cx.data)
+            .map_err(ListError::Build)
             .and_then(|parts| table(cx, &parts));
         PartsList {
             view: Arc::downgrade(cx.view),
@@ -85,58 +99,42 @@ impl AssemblyWorkspace {
     }
 }
 
+fn charge(left: &mut usize, amount: usize) -> Result<(), ListError> {
+    *left = left.checked_sub(amount).ok_or(ListError::Labels)?;
+    Ok(())
+}
+
+/// Every variant shows the union of the parameters overridden on this source. Charge each
+/// new key once per row before making the first label, including the part's own values.
+fn settings(
+    parts: &[PartQuantity],
+) -> Result<HashMap<project::DataId, HashSet<uuid::Uuid>>, ListError> {
+    let mut variants = HashMap::new();
+    for part in parts {
+        *variants.entry(part.source).or_insert(0) += 1;
+    }
+    let mut left = MAX_SETTINGS;
+    let mut keys = HashMap::<_, HashSet<_>>::new();
+    for part in parts {
+        for &id in part.overrides.keys() {
+            if keys.entry(part.source).or_default().insert(id) {
+                charge(&mut left, variants[&part.source])?;
+            }
+        }
+    }
+    Ok(keys)
+}
+
 /// Keep source names, not aliases given to individual placements. A folder or the owning
 /// assembly distinguishes names in different places. Even equal rounded values stay distinct.
-fn table(cx: &ViewCx<'_>, parts: &[PartQuantity]) -> Result<Table, PartsListError> {
-    // Show the same dimensions for every variant, including the part's own values.
-    let mut settings = HashMap::<_, HashSet<_>>::new();
-    for part in parts.iter().filter(|part| !part.overrides.is_empty()) {
-        settings
-            .entry(part.source)
-            .or_default()
-            .extend(part.overrides.keys().copied());
-    }
+fn table(cx: &ViewCx<'_>, parts: &[PartQuantity]) -> Result<Table, ListError> {
+    let settings = settings(parts)?;
+    let mut left = MAX_LABEL_BYTES;
     let mut rows = Vec::new();
     let mut total = 0;
     for part in parts {
         total += part.quantity;
-        let name = AssemblyWorkspace::source_name(cx, part.source);
-        let document = cx
-            .view
-            .owner_of(part.source)
-            .and_then(|id| cx.view.open_document(id))
-            .ok_or(PartsListError::Unavailable)?;
-        let mut detail = Vec::new();
-        if document.primary() != part.source {
-            let path = document.path().map_or_else(
-                || document.name().into_owned(),
-                |path| path.as_str().to_owned(),
-            );
-            detail.push(words::parts_inline(path));
-        } else if let Some(FolderPath::Path(folder)) = document.path().map(project::Path::parent) {
-            detail.push(folder.as_str().to_owned());
-        }
-        if let Some(keys) = settings.get(&part.source) {
-            let design = AssemblyWorkspace::placed_part(cx, part.source)
-                .ok_or(PartsListError::Unavailable)?;
-            let outer = model_cache::outer_parameters(cx.view, part.source);
-            let mut formulas = design.formulas(&outer, None);
-            let mut table = formulas.table.clone();
-            table.apply_overrides(&part.overrides);
-            formulas.table = &table;
-            let reads = formulas.reads(AssemblyWorkspace::units(cx));
-            for parameter in table.iter().filter(|p| keys.contains(&p.id)) {
-                // The normal formatter has no suffix for a derived unit such as an area.
-                let value = workspace_kit::parameters::read_value(&reads, parameter)
-                    .unwrap_or_else(|| parameter.expression.text.clone());
-                detail.push(words::parts_setting(&parameter.name, value));
-            }
-        }
-        rows.push(Row {
-            name,
-            detail: detail.join("\n"),
-            quantity: part.quantity,
-        });
+        rows.push(part_row(cx, part, settings.get(&part.source), &mut left)?);
     }
     // Number every row together, so no generated label can match an unnumbered real name.
     let mut labels = HashSet::new();
@@ -145,12 +143,89 @@ fn table(cx: &ViewCx<'_>, parts: &[PartQuantity]) -> Result<Table, PartsListErro
         .any(|row| !labels.insert((&row.name, &row.detail)))
     {
         for (index, row) in rows.iter_mut().enumerate() {
-            row.name = words::parts_item(&row.name, index + 1);
+            let numbered = words::parts_item(&row.name, index + 1);
+            charge(&mut left, numbered.len().saturating_sub(row.name.len()))?;
+            row.name = numbered;
         }
     }
     Ok(Table {
         rows,
         total: words::parts_total(total),
+    })
+}
+
+fn part_row(
+    cx: &ViewCx<'_>,
+    part: &PartQuantity,
+    keys: Option<&HashSet<uuid::Uuid>>,
+    left: &mut usize,
+) -> Result<Row, ListError> {
+    const UNAVAILABLE: ListError = ListError::Build(PartsListError::Unavailable);
+    let document = cx
+        .view
+        .owner_of(part.source)
+        .and_then(|id| cx.view.open_document(id))
+        .ok_or(UNAVAILABLE)?;
+    if document
+        .path()
+        .is_some_and(|path| path.as_str().len() > MAX_LABEL_BYTES)
+    {
+        return Err(ListError::Labels);
+    }
+    let mut detail = String::new();
+    let host = assembly_module::host_of(cx.view, part.source).map(|(_, host)| host);
+    let name = if let Some(host) = host {
+        let inline = host
+            .parts()
+            .iter()
+            .find(|p| p.data == part.source)
+            .ok_or(UNAVAILABLE)?;
+        charge(left, inline.name.len())?;
+        let path = document
+            .path()
+            .map_or_else(|| document.name(), |p| p.as_str().into());
+        detail = words::parts_inline(path);
+        inline.name.clone()
+    } else {
+        if document.primary() != part.source {
+            return Err(UNAVAILABLE);
+        }
+        let name = document.name();
+        charge(left, name.len())?;
+        if let Some(FolderPath::Path(folder)) = document.path().map(project::Path::parent) {
+            detail.push_str(folder.as_str());
+        }
+        name.into_owned()
+    };
+    charge(left, detail.len())?;
+    if let Some(keys) = keys {
+        let design = AssemblyWorkspace::placed_part(cx, part.source).ok_or(UNAVAILABLE)?;
+        // Counting already checked the parameter scope for this source and its variants.
+        let outer = model_cache::outer_parameters(cx.view, part.source);
+        let mut formulas = design.formulas(&outer, None);
+        let mut table = formulas.table.clone();
+        table.apply_overrides(&part.overrides);
+        formulas.table = &table;
+        let reads = formulas.reads(AssemblyWorkspace::units(cx));
+        for parameter in table.iter().filter(|p| keys.contains(&p.id)) {
+            // Derived units such as areas show the expression. Borrow it until it fits.
+            let value = workspace_kit::parameters::read_value(&reads, parameter);
+            let value = value.as_deref().unwrap_or(&parameter.expression.text);
+            if parameter.name.len() + value.len() > *left {
+                return Err(ListError::Labels);
+            }
+            let line = words::parts_setting(&parameter.name, value);
+            charge(left, line.len() + usize::from(!detail.is_empty()))?;
+            if !detail.is_empty() {
+                detail.push('\n');
+            }
+            detail.push_str(&line);
+        }
+    }
+    Ok(Row {
+        name,
+        detail,
+        quantity: part.quantity,
     })
 }
 
@@ -163,13 +238,18 @@ impl PartsList {
         let body = if self.current(cx) {
             match &self.table {
                 Ok(table) if table.rows.is_empty() => note(words::parts_empty()),
-                Ok(table) => quantities(table),
-                Err(PartsListError::Building) => note(words::parts_building()),
-                Err(error) => text(error.to_string())
-                    .size(icara::theme::TEXT_BODY)
-                    .color(icara::theme::WARNING_INK)
-                    .wrapping(text::Wrapping::WordOrGlyph)
-                    .into(),
+                Ok(table) => {
+                    quantities(table, Message::ExportPartsList(self.view.clone(), cx.data))
+                }
+                Err(ListError::Build(PartsListError::Building)) => note(words::parts_building()),
+                Err(error) => text(match error {
+                    ListError::Build(error) => error.to_string(),
+                    ListError::Labels => words::parts_labels(MAX_LABEL_BYTES, MAX_SETTINGS),
+                })
+                .size(icara::theme::TEXT_BODY)
+                .color(icara::theme::WARNING_INK)
+                .wrapping(text::Wrapping::WordOrGlyph)
+                .into(),
             }
         } else {
             note(words::parts_building())
@@ -197,7 +277,7 @@ fn note(label: &str) -> Element<'_, Message> {
         .into()
 }
 
-fn quantities(parts: &Table) -> Element<'_, Message> {
+fn quantities(parts: &Table, export: Message) -> Element<'_, Message> {
     use icara::theme::{SEPARATOR, TEXT_ROW};
     let mut table = column![row![
         iced::widget::container(note(words::parts_part())).width(Length::Fill),
@@ -218,7 +298,15 @@ fn quantities(parts: &Table) -> Element<'_, Message> {
     }
     table
         .push(icara::hairline(SEPARATOR))
-        .push(text(parts.total.as_str()).size(TEXT_ROW))
+        .push(
+            row![
+                iced::widget::container(text(parts.total.as_str()).size(TEXT_ROW))
+                    .width(Length::Fill),
+                icara::pill_button(words::parts_csv_export(), Some(export)),
+            ]
+            .align_y(iced::Alignment::Center)
+            .spacing(6),
+        )
         .push(note(words::parts_included()))
         .into()
 }

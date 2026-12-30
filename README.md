@@ -8,7 +8,7 @@ Hinagata is a free and open-source parametric CAD application for the desktop an
 
 It is built with [Rust](https://www.rust-lang.org/) on the [OpenCASCADE](https://dev.opencascade.org/) modeling kernel, with [iced](https://iced.rs/), [wgpu](https://wgpu.rs/) and [WebAssembly](https://webassembly.org/). It aims to be easy to pick up without giving up the power and flexibility of parametric CAD, and it keeps the whole history of a project in a [CRDT](https://crdt.tech/)-based log.
 
-Hinagata is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Parts list export, scripting and more are still missing (see Status and Roadmap below).
+Hinagata is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Scripting and more are still missing (see Status and Roadmap below).
 
 Hinagata was previously called CADara. Projects saved since 30 November 2026 still open. Project files keep the `.cadara` extension.
 
@@ -106,7 +106,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 - Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Gear (gears, rings and racks with straight teeth), Rib, Contour flange (bent sheet), Flange (walls bent up from its edges), Convert to sheet (a hollow body bent and ripped open), Fillet, Chamfer, Hole (with ISO metric screw sizes and threads), Thread (real screw and jar lid threads for printing), Shell, Draft (faces tilted for a mold), Lid (a plate with a lip for an open box, which can snap in), Combine (join, cut with a gap for printed fits, intersect), Split, Delete face, Offset face, Move face and Thicken (also on imported bodies), Pattern (mirror, linear, circular), Move, Scale, datum planes, axes and points and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
 - Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, link two joints to move together like gears, ground them, move the joints of a placed assembly for one placement alone and model parts inline
-- An on-screen [parts list](docs/specs/assembly.md#parts-list) that counts parts across nested assemblies and patterns, with a row for each variant
+- A [parts list](docs/specs/assembly.md#parts-list) that counts parts across nested assemblies and patterns, with a row for each variant and CSV export
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
 - A material for each body, built in or your own, which colors it in the view and in STEP and 3MF files and gives its mass in Measure
@@ -120,7 +120,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 ### Not There Yet
 
 - Syncing between people who are never online at the same time: a session needs its host online
-- Parts list export and scripting
+- Scripting
 
 ## 🔨 Building and Running
 

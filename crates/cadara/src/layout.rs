@@ -400,6 +400,7 @@ impl Page {
             safe_area: self.safe_area,
             opened_card: self.opened_card,
             top: self.top(),
+            panels_shown: self.panels,
             column,
             drawer: (self.panels && self.small()).then(|| self.drawer_width()),
             dialog,

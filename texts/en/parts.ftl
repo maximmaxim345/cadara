@@ -28,6 +28,11 @@ parts-body = Only one body of { $name } was placed. The list needs whole parts.
 # $rows (number): limit on different parts and variants, for example 256.
 parts-limit = The list supports up to { $placements } placements, { $depth } levels of nested assemblies and { $rows } rows. Open a smaller assembly to count its parts.
 
+# Error when the names or parameters of the variants would make the list too large.
+# $bytes (number): most bytes of labels or parameter text, for example 1000000.
+# $settings (number): most settings displayed or read at once, for example 4096.
+parts-labels = The list supports up to { $bytes } bytes of labels or parameter text and { $settings } settings. Open a smaller assembly to count its parts.
+
 # Button in the heading of the Parts panel, also the title while it shows quantities. Two words.
 parts-list = Parts list
 
@@ -69,3 +74,25 @@ parts-setting = { $name } = { $value }
 # $name: name of the part document, for example Pin.
 # $number (number): row in this parts list, for example 3.
 parts-item = { $name } (item { $number })
+
+# Button alongside the total to save a spreadsheet of the listed parts and quantities.
+parts-csv-export = Export CSV
+
+# Heading of the column for the source folder, owning assembly and variant settings in a CSV file.
+parts-csv-details = Details
+
+# Notice after a change made the displayed quantities too old to export.
+parts-csv-changed = The parts list changed. Check the new list before exporting.
+
+# Error when a spreadsheet could lose information or the file would be too large.
+# $file (number): most bytes allowed in the file, for example 1000000.
+# $cell (number): most bytes allowed in one cell, for example 32000.
+parts-csv-limit = Cannot export this list. A parts list can use up to { $file } bytes per file and { $cell } bytes per field, without null characters.
+
+# Notice when the browser has begun to download the parts list.
+# $name: file name of the parts list, for example Mount.csv.
+parts-csv-downloading = Downloading { $name }
+
+# Notice when the parts list has been written to a file on the desktop.
+# $name: file name of the parts list, for example Mount.csv.
+parts-csv-exported = Exported { $name }
