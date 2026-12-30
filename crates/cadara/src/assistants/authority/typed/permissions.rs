@@ -1,7 +1,7 @@
 //! Validate each planned group against its operation and primary data.
 use super::{
-    Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, ModelCache, ModelingModule,
-    Operation, Part, ProjectView, MAX_WRITES,
+    Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, GeometryKey, ModelCache,
+    ModelingModule, Operation, Part, ProjectView, MAX_WRITES,
 };
 #[path = "assembly.rs"]
 mod assembly;
@@ -23,6 +23,7 @@ use desktop_mcp::policy::{
     drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit, sketch_edit::Edit as SketchEdit,
 };
 use project::ModuleId;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 fn permitted(change: &Change) -> bool {
@@ -33,6 +34,8 @@ fn permitted(change: &Change) -> bool {
         use modeling_module::{
             number::Input,
             operation::{
+                extrude::ExtrudeChange,
+                revolve::RevolveChange,
                 sketch::{Sketch, SketchChange as S, SketchPlane},
                 ModelingChange, ModelingOperation,
             },
@@ -48,17 +51,27 @@ fn permitted(change: &Change) -> bool {
                                 ..Sketch::default()
                             }
                 }
-                ModelingOperation::Extrude(_)
-                | ModelingOperation::Revolve(_)
-                | ModelingOperation::Hole(_)
+                ModelingOperation::Hole(_)
                 | ModelingOperation::Fillet(_)
                 | ModelingOperation::Chamfer(_)
                 | ModelingOperation::Shell(_) => true,
                 _ => modeling::solid(c),
             },
+            // These features accept picks on creation only. A number edit
+            // cannot change the profile input or replace the axis.
             Part::Edit { change, .. } => !matches!(
                 change,
                 ModelingChange::ReferenceImage(_)
+                    | ModelingChange::Extrude(
+                        ExtrudeChange::SetSketchId(_)
+                            | ExtrudeChange::SetRegions(_)
+                            | ExtrudeChange::SetFaces(_)
+                    )
+                    | ModelingChange::Revolve(
+                        RevolveChange::SetSketchId(_)
+                            | RevolveChange::SetRegions(_)
+                            | RevolveChange::SetAxis(_)
+                    )
                     | ModelingChange::Sketch(
                         S::SetSplineClosed { .. }
                             | S::RemoveSplinePoint { .. }
@@ -113,12 +126,6 @@ fn matches_part(edit: &desktop_mcp::policy::part_edit::Edit, tx: &Part) -> bool 
     use desktop_mcp::policy::sketch_edit::Target;
     use modeling_module::operation::ModelingOperation as Feature;
     match (edit, tx) {
-        (PartEdit::Extrude { .. }, Part::Create(c)) => {
-            matches!(c.operation, Feature::Extrude(_))
-        }
-        (PartEdit::Revolve { .. }, Part::Create(c)) => {
-            matches!(c.operation, Feature::Revolve(_))
-        }
         (PartEdit::ThroughHole { .. }, Part::Create(c)) => {
             matches!(c.operation, Feature::Hole(_))
         }
@@ -378,6 +385,7 @@ pub(super) fn check_group(
     op: &Operation,
     seed: Uuid,
     group: &[Change],
+    keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<(), Error> {
     let (document, module) = match op {
         Operation::SketchEdit { document, .. } | Operation::PartEdit { document, .. } => {
@@ -407,7 +415,9 @@ pub(super) fn check_group(
             Operation::AssemblyEdit { edit, .. } => assembly::matches(view, edit, seed, group),
             Operation::PartEdit {
                 edit:
-                    PartEdit::Loft { .. }
+                    PartEdit::Extrude { .. }
+                    | PartEdit::Revolve { .. }
+                    | PartEdit::Loft { .. }
                     | PartEdit::Sweep { .. }
                     | PartEdit::Number { .. }
                     | PartEdit::Expression { .. }
@@ -421,7 +431,7 @@ pub(super) fn check_group(
             }
             // A slot uses ordinary point, curve and relation writes. A
             // different sketch command cannot authorize those as a group.
-            | Operation::SketchEdit { .. } => modeling::matches(view, cache, primary, op, seed, group),
+            | Operation::SketchEdit { .. } => modeling::matches(view, cache, primary, op, seed, group, keys),
             Operation::DrawingEdit {
                 edit:
                     edit @ (DrawingEdit::StartSheet { .. }

@@ -2,21 +2,22 @@
 //! model. A step ID alone does not identify a piece or a sketch correction.
 use super::super::PlacedSource;
 use super::{
-    AssemblyModule, Change, Error, ModelCache, ModelingModule, Operation, Part, PartEdit,
-    ProjectView, SketchEdit, Uuid,
+    AssemblyModule, Change, Error, GeometryKey, ModelCache, ModelingModule, Operation, Part,
+    PartEdit, ProjectView, SketchEdit, Uuid,
 };
 use design_tools::part_edit::needs_placement_check;
 use desktop_mcp::policy::{
-    part_edit::{Mode, SweepProfile, MAX_PATTERN_COUNT, MAX_SOLID_INPUTS},
+    part_edit::{Mode, SweepProfile, MAX_PATTERN_COUNT, MAX_PICKS, MAX_SOLID_INPUTS},
     sketch_edit::{Target, MAX_TEXT_BYTES},
     valid_distance_mm,
 };
 use modeling_module::{
     expression::ParameterOverrides,
-    number::Input,
+    number::{Input, Number},
     operation::{
-        extrude::{ExtrudeMode, RegionSelection},
+        extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
         pattern::{Axis, AxisRef, Pattern, PatternSource},
+        revolve::RevolveExtent,
         scale::ScaleCenter,
         sketch::{SketchChange as S, SketchEntity, SketchPlane},
         sweep::{Sweep, SweepOrientation},
@@ -26,7 +27,10 @@ use modeling_module::{
 };
 use module::DataSection;
 use project::DataId;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 pub(in super::super) fn needs_budget(part: &PersistentData) -> bool {
     part.steps()
@@ -182,6 +186,10 @@ pub(in super::super) fn check_restored_budget(
     Ok(())
 }
 
+const fn world(axis: &Axis) -> bool {
+    matches!(axis.reference, AxisRef::World(_)) && !axis.flip && !axis.oriented
+}
+
 fn pattern(id: Uuid, pattern: &Pattern) -> bool {
     let source = match pattern.source() {
         PatternSource::Bodies {
@@ -194,7 +202,6 @@ fn pattern(id: Uuid, pattern: &Pattern) -> bool {
     if source.is_nil() || source == id {
         return false;
     }
-    let world = |a: &Axis| matches!(a.reference, AxisRef::World(_)) && !a.flip && !a.oriented;
     match pattern {
         Pattern::Mirror { plane, .. } => matches!(plane, SketchPlane::World(_)),
         Pattern::Linear {
@@ -265,6 +272,52 @@ fn sweep(c: &Create, sweep: &Sweep) -> bool {
         && sweep.profile_sketch != c.id
 }
 
+// Region references are checked against the sketch as it stood at this
+// point in History by permissions::profiles, after earlier writes replay.
+fn profile(c: &Create) -> bool {
+    if c.name.len() > MAX_TEXT_BYTES
+        || c.name.trim().is_empty()
+        || c.name.chars().any(char::is_control)
+        || desktop_mcp::policy::text(&c.name) != c.name
+    {
+        return false;
+    }
+    let source = |sketch: Uuid, regions: &RegionSelection| {
+        !sketch.is_nil()
+            && sketch != c.id
+            && match regions {
+                RegionSelection::All => true,
+                RegionSelection::Regions(picks) => (1..=MAX_PICKS).contains(&picks.len()),
+            }
+    };
+    match &c.operation {
+        Feature::Extrude(e) => {
+            source(e.sketch_id, &e.regions)
+                && e.picked_mode.is_some()
+                && e.owns_faces == (e.mode() == ExtrudeMode::NewBody)
+                && e.faces.is_empty()
+                && e.faces_oriented
+                && e.ends_on_plane
+                && match e.extent {
+                    ExtrudeExtent::Blind { depth } => {
+                        valid_distance_mm(depth.abs())
+                            && Number::Taper.accepts(e.taper.to_degrees())
+                    }
+                    ExtrudeExtent::Symmetric { depth } => valid_distance_mm(depth) && e.taper == 0.,
+                    _ => false,
+                }
+        }
+        Feature::Revolve(r) => {
+            source(r.sketch_id, &r.regions)
+                && r.axis.as_ref().is_some_and(world)
+                && r.owns_faces == (r.mode == ExtrudeMode::NewBody)
+                && matches!(r.extent, RevolveExtent::OneSide | RevolveExtent::Symmetric)
+                && (0.001_f64.to_radians()..=std::f64::consts::TAU).contains(&r.angle.abs())
+        }
+        _ => false,
+    }
+}
+
 // History holds transactions without the original request. Recognize only the
 // subset of these features that an assistant can append.
 pub(super) fn solid(c: &Create) -> bool {
@@ -276,12 +329,17 @@ pub(super) fn solid(c: &Create) -> bool {
         || c.part_number.is_some()
             != matches!(
                 c.operation,
-                Feature::Loft(_) | Feature::Pattern(_) | Feature::Sweep(_)
+                Feature::Extrude(_)
+                    | Feature::Revolve(_)
+                    | Feature::Loft(_)
+                    | Feature::Pattern(_)
+                    | Feature::Sweep(_)
             )
     {
         return false;
     }
     match &c.operation {
+        Feature::Extrude(_) | Feature::Revolve(_) => profile(c),
         Feature::Pattern(p) => pattern(c.id, p),
         Feature::Sweep(s) => sweep(c, s),
         Feature::Loft(l) => {
@@ -407,11 +465,13 @@ pub(super) fn matches(
     op: &Operation,
     seed: Uuid,
     group: &[Change],
+    keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> bool {
     let Some(part) = view.open_data_by_id::<ModelingModule>(primary) else {
         return false;
     };
-    let Ok(model) = cache.built(&Arc::new(view.clone()), primary) else {
+    let view = Arc::new(view.clone());
+    let Ok(model) = cache.built(&view, primary) else {
         return false;
     };
     let expected = match op {
@@ -425,6 +485,19 @@ pub(super) fn matches(
                 return false;
             }
             design_tools::part_edit::plan(part.persistent, &model, edit, seed)
+        }
+        // Recreate even the omitted selection. No other command may turn
+        // All into a subset or substitute a different valid pick or probe.
+        Operation::PartEdit {
+            document,
+            edit: edit @ (PartEdit::Extrude { .. } | PartEdit::Revolve { .. }),
+            ..
+        } => {
+            if edit.selections().is_empty() {
+                design_tools::part_edit::plan(part.persistent, &model, edit, seed)
+            } else {
+                design_tools::part_edit::plan_selected(&view, cache, *document, edit, seed, keys)
+            }
         }
         Operation::PartEdit { edit, .. } => {
             let [change] = group else { return false };

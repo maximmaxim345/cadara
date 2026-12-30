@@ -9,11 +9,15 @@ use super::{
 use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::view_state::AssemblyViewState;
 use drawing_module::{Dimension, DimensionChange, NoteChange, Shows, ViewChange};
-use modeling_module::expression::ParameterOverrides;
+use modeling_module::expression::{ParameterOverrides, Values};
 use modeling_module::operation::{
+    extrude::{ExtrudeChange, ExtrudeExtent, RegionSelection},
+    pattern::AxisRef,
+    revolve::RevolveChange,
     sweep::{PathCurve, SweepChange},
     ModelingChange, ModelingOperation,
 };
+use modeling_module::persistent_data::Step;
 use module::{DataSection, Module};
 use project::{LogKey, ModuleRegistry, Project};
 use render_setup::{RenderSetupChange, RenderSetupModule, ViewField};
@@ -26,6 +30,8 @@ use uuid::Uuid;
 mod links;
 #[path = "parameters.rs"]
 mod parameters;
+#[path = "picks.rs"]
+mod picks;
 
 type Stack = (project::SessionId, Option<DataId>);
 
@@ -290,6 +296,33 @@ impl Later {
                 Ok(())
             },
         )?;
+        for &id in ids {
+            let Some(part) = before.open_data_by_id::<ModelingModule>(id) else {
+                continue;
+            };
+            let later = self
+                .active
+                .get(&id)
+                .into_iter()
+                .chain(self.redo.get(&id))
+                .flatten()
+                .filter_map(Change::transaction::<ModelingModule>)
+                .map(|(_, tx)| tx)
+                .collect::<Vec<_>>();
+            if !later.is_empty() {
+                let added = self
+                    .added_steps
+                    .iter()
+                    .filter_map(|&(data, step)| (data == id).then_some(step))
+                    .collect();
+                picks::check(
+                    part.persistent,
+                    data::<ModelingModule>(after, id)?,
+                    &later,
+                    &added,
+                )?;
+            }
+        }
         parameters.check(before, after, &self.pending_overrides, &mut remaining)
     }
 
@@ -384,14 +417,130 @@ impl Later {
     }
 }
 
+const fn profile_sketch(operation: &ModelingOperation) -> Option<Uuid> {
+    match operation {
+        ModelingOperation::Extrude(e) if e.faces.is_empty() => Some(e.sketch_id),
+        ModelingOperation::Revolve(r) => Some(r.sketch_id),
+        _ => None,
+    }
+}
+
+// A parameter can make two curves intersect without changing the saved
+// sketch. Compare its live inputs without building a model for each Redo.
+fn changed_values<'a>(
+    old: &'a PersistentData,
+    written: &'a PersistentData,
+) -> Option<[Values<'a>; 2]> {
+    (old.parameters() != written.parameters())
+        .then(|| [old, written].map(|part| Values::new(part.parameters())))
+}
+
+fn same_geometry(
+    left: Option<&Step>,
+    right: Option<&Step>,
+    values: Option<&[Values<'_>; 2]>,
+) -> bool {
+    let (Some(step), Some(other)) = (left, right) else {
+        return left.is_none() && right.is_none();
+    };
+    // A name change cannot alter the regions or the stock a step supplies.
+    if step.operation != other.operation
+        || step.expressions != other.expressions
+        || step.suppressed != other.suppressed
+        || step.merged != other.merged
+        || step.joins_touching != other.joins_touching
+        || step.piece_marks != other.piece_marks
+    {
+        return false;
+    }
+    let Some([previous, now]) = values else {
+        return true;
+    };
+    step.live_expressions().all(|(input, expression)| {
+        let unit = input.unit(&step.operation);
+        let a = expression.evaluate_with(unit, previous);
+        let b = expression.evaluate_with(unit, now);
+        matches!((a, b), (Ok(a), Ok(b)) if a.to_bits() == b.to_bits())
+    })
+}
+
+// A repick may be pending on a different stack from a change of sketch.
+// Check the feature's original sketch and the ones named by the picks.
+fn profile_inputs(
+    tx: &P,
+    sketch: impl FnOnce(Uuid) -> Option<Uuid>,
+) -> impl Iterator<Item = Uuid> + '_ {
+    let (source, picks): (_, &[modeling_module::profile::RegionRef]) = match tx {
+        P::Create(c) => (profile_sketch(&c.operation), &[]),
+        P::Edit {
+            change:
+                ModelingChange::Extrude(ExtrudeChange::SetSketchId(id))
+                | ModelingChange::Revolve(RevolveChange::SetSketchId(id)),
+            ..
+        } => (Some(*id), &[]),
+        P::Edit {
+            step_id,
+            change:
+                ModelingChange::Extrude(ExtrudeChange::SetRegions(picks))
+                | ModelingChange::Revolve(RevolveChange::SetRegions(picks)),
+        } => {
+            let source = sketch(*step_id);
+            let picks = match picks {
+                RegionSelection::All => &[][..],
+                RegionSelection::Regions(items) => items.as_slice(),
+            };
+            (source, picks)
+        }
+        _ => (None, &[]),
+    };
+    source.into_iter().chain(
+        picks
+            .iter()
+            .map(|r| r.key.sketch)
+            .filter(move |id| Some(*id) != source),
+    )
+}
+
+// An older or independently created feature can start consuming the
+// batch's geometry with a single field write, also on a pending Redo.
+fn independent_pick(change: &ModelingChange, unchanged: impl Fn(Uuid) -> bool) -> bool {
+    match change {
+        ModelingChange::Extrude(ExtrudeChange::SetFaces(faces)) => {
+            faces.iter().all(|face| unchanged(face.name.step))
+        }
+        ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::UpToFace(face))) => {
+            unchanged(face.name.step)
+        }
+        ModelingChange::Revolve(RevolveChange::SetAxis(Some(axis))) => match &axis.reference {
+            AxisRef::World(_) => true,
+            AxisRef::Datum(id)
+            | AxisRef::DatumAxis(id)
+            | AxisRef::SketchLine { sketch: id, .. } => unchanged(*id),
+            AxisRef::Face(face) | AxisRef::Edge(face) => unchanged(face.name.step),
+        },
+        _ => true,
+    }
+}
+
 pub(super) fn part<'a>(
     old: &PersistentData,
     written: &PersistentData,
     tx: &P,
     mut edited: impl Iterator<Item = &'a P>,
 ) -> bool {
-    let unchanged =
-        |id| old.steps().iter().find(|s| s.id == id) == written.steps().iter().find(|s| s.id == id);
+    let previous = |id| old.steps().iter().find(|s| s.id == id);
+    let current = |id| written.steps().iter().find(|s| s.id == id);
+    let mut profiles = profile_inputs(tx, |id| {
+        current(id).and_then(|s| profile_sketch(&s.operation))
+    })
+    .peekable();
+    if profiles.peek().is_some() {
+        let values = changed_values(old, written);
+        if !profiles.all(|id| same_geometry(previous(id), current(id), values.as_ref())) {
+            return false;
+        }
+    }
+    let unchanged = |id| previous(id) == current(id);
     match tx {
         P::Rename(rename) => {
             let name = |part: &PersistentData| {
@@ -417,9 +566,13 @@ pub(super) fn part<'a>(
                 })
         }
         P::Create(c) => {
+            let sketch = profile_sketch(&c.operation);
             unchanged(c.id)
                 && c.before.is_none_or(unchanged)
-                && c.operation.referenced_steps().into_iter().all(unchanged)
+                && c.operation
+                    .referenced_steps()
+                    .into_iter()
+                    .all(|id| Some(id) == sketch || unchanged(id))
         }
         // A repick on an older Sweep can start using a newly added curve.
         // Redo will need that curve even if the current path no longer does.
@@ -451,8 +604,8 @@ pub(super) fn part<'a>(
                     _ => true,
                 }
         }
-        P::Edit { step_id, .. }
-        | P::SetExpression { step_id, .. }
+        P::Edit { step_id, change } => unchanged(*step_id) && independent_pick(change, unchanged),
+        P::SetExpression { step_id, .. }
         | P::ReplaceReferences { step_id, .. }
         | P::MarkPieces { step_id, .. }
         | P::Suppress { step_id, .. } => unchanged(*step_id),

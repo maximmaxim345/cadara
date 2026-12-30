@@ -16,13 +16,14 @@ use model_cache::ModelCache;
 use modeling_module::{
     expression::{Parameter, Values},
     number::{Input, Number, Unit},
-    operation::{sketch::SketchConstraint, ModelingOperation},
+    operation::{extrude::RegionSelection, sketch::SketchConstraint, ModelingOperation},
     persistent_data::{BuiltModel, PersistentData, Step},
 };
 use project::DataId;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use texts::untranslated;
+use uuid::Uuid;
 
 pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> Answer {
     let (id, section, offset, render) = match tool {
@@ -335,10 +336,26 @@ fn feature(part: &PersistentData, step: &Step) -> Value {
         "suppressed": step.suppressed, "input_error": error.is_some(),
         "dimensions": fields, "dimension_count": count, "editable_distance_mm": editable_distance_mm
     });
-    if let ModelingOperation::Sweep(sweep) = op {
-        row["sweep"] = sweep_inputs(sweep);
+    match op {
+        ModelingOperation::Extrude(e) if e.faces.is_empty() => {
+            row["profile"] = profile_inputs(e.sketch_id, &e.regions);
+        }
+        ModelingOperation::Revolve(r) => row["profile"] = profile_inputs(r.sketch_id, &r.regions),
+        ModelingOperation::Sweep(sweep) => row["sweep"] = sweep_inputs(sweep),
+        _ => {}
     }
     row
+}
+
+// Stored picks can follow a pattern or merge into one face. Report the
+// input count, never present it as a count of the resulting solids.
+fn profile_inputs(sketch: Uuid, regions: &RegionSelection) -> Value {
+    match regions {
+        RegionSelection::All => json!({"sketch":sketch, "regions":"all"}),
+        RegionSelection::Regions(picks) => {
+            json!({"sketch":sketch, "regions":"selected", "pick_count":picks.len()})
+        }
+    }
 }
 
 fn sweep_inputs(sweep: &modeling_module::operation::sweep::Sweep) -> Value {

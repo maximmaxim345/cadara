@@ -1,14 +1,19 @@
 //! Resolve the desktop's evidence against the Part as it stands at this
 //! operation in the batch, before constructing the same draft as a manual pick.
 use super::super::inspection::{GeometryKey, Inspection, Source};
-use super::{create_feature, Edit, Error, ModelingOperation, Tx};
+use super::{
+    create_feature, id, plan_with_regions, profiles, step, wire, Edit, Error, ModelingOperation,
+    PersistentData, Sketch, Tx,
+};
 use model_cache::ModelCache;
 use modeling_module::{
     operation::{
         chamfer::{Chamfer, ChamferTarget},
+        extrude::RegionSelection,
         fillet::{Fillet, FilletTarget},
         shell::Shell,
     },
+    profile::{build_profile, too_busy_for_regions, RegionRef},
     topo::name::SubshapeKind,
     ModelingModule,
 };
@@ -17,6 +22,56 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
+
+// Check the source before building profiles for either live picks or History.
+// A stored selection must be reproducible without the host's session keys.
+fn region_source(part: &PersistentData, id: Uuid) -> Result<Sketch, Error> {
+    let source = step(part, id)?;
+    if source.suppressed {
+        return Err(Error::Invalid);
+    }
+    let mut remaining = profiles::MAX_PROFILE_WORK;
+    let sketch = profiles::resolved(part, source, &[], &mut remaining)?;
+    if too_busy_for_regions(&sketch) {
+        return Err(Error::TooLarge);
+    }
+    Ok(sketch)
+}
+
+/// Check the picks for a new Extrude or Revolve against its original sketch.
+///
+/// The host can replay a receipt after the original handles expire.
+/// Every pick must still match exactly, without repair.
+///
+/// # Errors
+/// Rejects unsupported sketches and missing, ambiguous, repeated or altered picks.
+pub fn check_region_picks(
+    part: &PersistentData,
+    id: Uuid,
+    picks: &[RegionRef],
+) -> Result<(), Error> {
+    if !(1..=wire::MAX_PICKS).contains(&picks.len()) || id.is_nil() {
+        return Err(Error::Invalid);
+    }
+    let sketch = region_source(part, id)?;
+    let profile = build_profile(id, &sketch);
+    if profile.too_large {
+        return Err(Error::TooLarge);
+    }
+    let mut refs = Vec::with_capacity(picks.len());
+    for pick in picks {
+        let mut areas = profile.regions.iter().filter(|area| area.key == pick.key);
+        let area = areas.next().ok_or(Error::Stale)?;
+        if areas.next().is_some() || refs.iter().any(|r: &RegionRef| r.key == pick.key) {
+            return Err(Error::Invalid);
+        }
+        refs.push(profile.pick(area, area.probe));
+    }
+    if sketch.region_picks(id, refs) != picks {
+        return Err(Error::Stale);
+    }
+    Ok(())
+}
 
 /// Prepare a new feature from handles bound to this grant by the host.
 ///
@@ -34,25 +89,48 @@ pub fn plan_selected(
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
-    let kind = match edit {
-        Edit::Fillet { .. } | Edit::Chamfer { .. } => SubshapeKind::Edge,
-        Edit::Shell { .. } => SubshapeKind::Face,
-        _ => return Err(Error::Invalid),
-    };
     let root = DocumentId::from_uuid(document);
     let data = view.open_document(root).ok_or(Error::Stale)?.primary();
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .ok_or(Error::Invalid)?
         .persistent;
+    let keys = edit
+        .selections()
+        .iter()
+        .map(|pick| {
+            if pick.document != document {
+                return Err(Error::Stale);
+            }
+            keys.get(&pick.id).ok_or(Error::Stale)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let inspection =
         Inspection::open(view, cache, root, Source::Definition(data)).map_err(|_| Error::Stale)?;
-    let mut picks = Vec::new();
-    for selection in edit.selections() {
-        if selection.document != document {
-            return Err(Error::Stale);
+    if let Edit::Extrude { sketch, .. } | Edit::Revolve { sketch, .. } = edit {
+        if keys.is_empty() {
+            return Err(Error::Invalid);
         }
-        let key = keys.get(&selection.id).ok_or(Error::Stale)?;
+        let sketch = id(sketch)?;
+        let source = region_source(part, sketch)?;
+        let refs = inspection
+            .pick_regions(sketch, &source, &keys)
+            .map_err(|_| Error::Stale)?;
+        return plan_with_regions(
+            part,
+            inspection.model(),
+            edit,
+            seed,
+            RegionSelection::Regions(refs),
+        );
+    }
+    let kind = match edit {
+        Edit::Fillet { .. } | Edit::Chamfer { .. } => SubshapeKind::Edge,
+        Edit::Shell { .. } => SubshapeKind::Face,
+        _ => return Err(Error::Invalid),
+    };
+    let mut picks = Vec::with_capacity(keys.len());
+    for key in keys {
         let placed = inspection
             .placed_subshape(key, kind)
             .map_err(|_| Error::Stale)?;

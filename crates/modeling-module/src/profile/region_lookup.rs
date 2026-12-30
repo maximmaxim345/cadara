@@ -4,7 +4,7 @@ use super::trim_gaps::TrimGaps;
 use super::{Profile, ProfileRegion, RegionRef};
 use crate::operation::sketch::Sketch;
 use crate::operation::sketch_pattern::CopyPick;
-use crate::topo::name::RegionKey;
+use crate::topo::name::{CurveFragmentKey, RegionKey};
 use uuid::Uuid;
 
 /// The regions a pick covers now.
@@ -54,6 +54,46 @@ impl<'a, 's> RegionLookup<'a, 's> {
             .filter(|t| texts.contains(&t.text));
         Some(PickedRegions {
             regions: picked.flat_map(|t| &t.letters.regions).collect(),
+            same_outline: true,
+        })
+    }
+
+    /// The current members of a sketch pattern followed by a region pick.
+    ///
+    /// Reports each missing boundary to `missing`, including those of copies
+    /// added since the pick. A reduced count leaves those copies out entirely.
+    /// Unlike [`Self::pick`], this still returns surviving members when the
+    /// picked member itself is missing, as the modeling walk does.
+    ///
+    /// Returns `None` for text or when the pick no longer identifies a family.
+    pub fn followed_regions(
+        &self,
+        r: &RegionRef,
+        mut missing: impl FnMut(Vec<CurveFragmentKey>),
+    ) -> Option<PickedRegions<'a>> {
+        if r.key.text().is_some() || !r.pattern?.follows {
+            return None;
+        }
+        let keys = self.profile.regions.iter().map(|reg| &reg.key);
+        let CopyPick::Family { all, .. } = self.sketch.copy_pick(&r.sought(), keys)? else {
+            return None;
+        };
+        let regions = all
+            .into_iter()
+            .filter_map(|boundary| {
+                let hit = self
+                    .profile
+                    .regions
+                    .iter()
+                    .find(|reg| reg.key.boundary == boundary);
+                if hit.is_none() {
+                    missing(boundary);
+                }
+                hit
+            })
+            .collect();
+        Some(PickedRegions {
+            regions,
             same_outline: true,
         })
     }

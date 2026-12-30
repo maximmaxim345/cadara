@@ -128,7 +128,7 @@ pub(super) fn apply(
             let requested = operations.get(index).ok_or(Error::Denied)?;
             let seed = batch::seed(project, index)?;
             aliases.check(requested, op, seed, output)?;
-            check_group(view, cache, op, seed, group)?;
+            check_group(view, cache, op, seed, group, keys)?;
             if writes.len() + group.len() > MAX_WRITES {
                 return Err(Error::TooLarge);
             }

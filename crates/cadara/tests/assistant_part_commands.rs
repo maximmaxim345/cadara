@@ -6,6 +6,8 @@
 mod common;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
+#[path = "assistant_part_commands/regions.rs"]
+mod regions;
 
 use common::Fixture;
 use design::{

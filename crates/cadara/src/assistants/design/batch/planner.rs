@@ -5,6 +5,7 @@ use super::{
     dependents, document, inspect, problem, AssemblyModule, Change, ChangeBuilder, DrawingModule,
     Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project, ProjectView,
 };
+use design_tools::commands::part_edit::Edit;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -25,6 +26,7 @@ struct Trial<'a> {
     cache: &'a ModelCache,
     keys: &'a BTreeMap<Uuid, GeometryKey>,
     aliases: BTreeMap<String, (Uuid, Uuid)>,
+    edited_parts: BTreeSet<project::DataId>,
 }
 
 pub fn seed(project: &Project, index: usize) -> Result<Uuid, Error> {
@@ -89,8 +91,17 @@ impl Trial<'_> {
             return Ok(());
         };
         let count = edit.pattern_count();
-        if count.is_none() && !matches!(edit, design_tools::commands::part_edit::Edit::Sweep { .. })
-        {
+        let selected = matches!(
+            edit,
+            Edit::Extrude {
+                regions: Some(_),
+                ..
+            } | Edit::Revolve {
+                regions: Some(_),
+                ..
+            }
+        );
+        if count.is_none() && !selected && !matches!(edit, Edit::Sweep { .. }) {
             return Ok(());
         }
         let view = Arc::new(
@@ -106,6 +117,8 @@ impl Trial<'_> {
                 .open_data_by_id::<ModelingModule>(data)
                 .ok_or(Error::Invalid)?;
             part_edit::check_source_regions(part.persistent, &model, id)?;
+        } else if selected {
+            part_edit::check_profile_result(&view, data, &model, id)?;
         } else {
             part_edit::check_sweep_result(&model, id)?;
         }
@@ -128,6 +141,13 @@ impl Trial<'_> {
         let next = match &op {
             Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
                 let data = document(&current, doc)?.primary();
+                // An edit and its inverse can restore the original content hash.
+                // A pick still belongs to the revision before both edits.
+                if !self.edited_parts.insert(data)
+                    && matches!(&op, Operation::PartEdit { edit, .. } if !edit.selections().is_empty())
+                {
+                    return Err(Error::Stale);
+                }
                 let part = current
                     .open_data_by_id::<ModelingModule>(data)
                     .ok_or(Error::Invalid)?
@@ -233,6 +253,7 @@ pub fn plan_checked(
         cache,
         keys,
         aliases: BTreeMap::new(),
+        edited_parts: BTreeSet::new(),
     };
     let mut changed = BTreeSet::new();
     let mut results = Vec::new();

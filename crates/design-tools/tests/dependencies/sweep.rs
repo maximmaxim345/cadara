@@ -18,6 +18,14 @@ fn drilled_cube() -> (Fixture, DocumentId, DataId, Parameter) {
 }
 
 fn drill(round: bool, length: Option<f64>) -> (Fixture, DocumentId, DataId, Parameter) {
+    drill_with_points(round, length, 0)
+}
+
+fn drill_with_points(
+    round: bool,
+    length: Option<f64>,
+    extra: u32,
+) -> (Fixture, DocumentId, DataId, Parameter) {
     let mut f = Fixture::new();
     let (doc, data) = f.part(0.);
     let height = Parameter::new("height", "1 mm");
@@ -81,6 +89,15 @@ fn drill(round: bool, length: Option<f64>) -> (Fixture, DocumentId, DataId, Para
                 },
             ));
         }
+        section.points.extend((0..extra).map(|i| {
+            (
+                Uuid::from_u128(100 + u128::from(i)),
+                SketchPoint {
+                    pos: Point2D::new(f64::from(i), 2.),
+                    fixed: true,
+                },
+            )
+        }));
         f.step(data, 5, ModelingOperation::Sketch(section));
     }
     f.step(
@@ -289,4 +306,59 @@ fn replacing_one_collapsed_spline_span_with_another_is_not_a_repair() {
         );
     }
     assert!(check(&cache, &other, &before).introduced.is_empty());
+}
+
+#[test]
+fn the_sweep_of_a_large_desktop_sketch_cannot_bypass_a_later_pick_budget() {
+    use super::{report, DependencyError, ModelingModule, PlanError};
+    use design_tools::part_edit::{check_budget, check_sweep_profiles_for};
+    use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, RegionSelection};
+    use modeling_module::profile::build_profile;
+
+    let (mut f, _, data, mut height) = drill_with_points(false, None, 256);
+    let cache = cache();
+    let sketch_id = Uuid::from_u128(5);
+    let sweep = f.view();
+    let model = cache.built(&sweep, data).unwrap();
+    let (_, sketch) = model
+        .sketches
+        .iter()
+        .find(|(id, _)| *id == sketch_id)
+        .unwrap();
+    let profile = build_profile(sketch_id, sketch);
+    let area = &profile.regions[0];
+    f.step(
+        data,
+        6,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            picked_mode: Some(ExtrudeMode::NewBody),
+            extent: ExtrudeExtent::Blind { depth: -1. },
+            regions: RegionSelection::Regions(vec![profile.pick(area, area.probe)]),
+            ..Extrude::default()
+        }),
+    );
+    let before = f.view();
+    let original = sweep.open_data_by_id::<ModelingModule>(data).unwrap();
+    let with_pick = before.open_data_by_id::<ModelingModule>(data).unwrap();
+    assert_eq!(
+        check_budget(original.persistent, with_pick.persistent),
+        Err(PlanError::TooLarge)
+    );
+    f.part_change(
+        data,
+        ModelingTransaction::SetParameter(Parameter::new("other", "2 mm")),
+    );
+    assert!(check(&cache, &before, &f.view()).introduced.is_empty());
+    // Changing only the stock invalidates both operations, leaving the
+    // Sweep section unchanged and within its own growth limit.
+    height.expression = Expression::new("0.9 mm", Units::default());
+    f.part_change(data, ModelingTransaction::SetParameter(height));
+    let after = f.view();
+    assert!(cache.built(&after, data).unwrap().errors.is_empty());
+    check_sweep_profiles_for(&cache, &before, &after, data).unwrap();
+    assert_eq!(
+        report(&cache, &before, &after).unwrap_err(),
+        DependencyError::Plan(PlanError::TooLarge)
+    );
 }

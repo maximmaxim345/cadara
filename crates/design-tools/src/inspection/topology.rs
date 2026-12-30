@@ -5,9 +5,12 @@ use super::{
 };
 use modeling_module::{
     body::{BodyId, PieceMark},
-    operation::{datum_axis::WorldLine, sketch::ResolvedFrame},
+    operation::{
+        datum_axis::WorldLine,
+        sketch::{ResolvedFrame, Sketch},
+    },
     persistent_data::BuiltModel,
-    profile::{build_profile, ProfileRegion},
+    profile::{build_profile, Profile, ProfileRegion, RegionRef},
     step_error::{ListPick, LostPick},
     topo::name::{GeometryKey as Geometry, RefSelector, SubshapeKind, TopoName, TopoRef},
 };
@@ -138,6 +141,14 @@ pub fn exact_subshape<'a>(model: &'a BuiltModel, r: &TopoRef) -> Result<&'a Shap
     Ok(&unique(matches)?.shape)
 }
 
+fn profile(id: Uuid, sketch: &Sketch) -> Result<Profile, LookupError> {
+    let profile = build_profile(id, sketch);
+    if profile.too_large {
+        return Err(TooLarge);
+    }
+    Ok(profile)
+}
+
 impl Inspection<'_> {
     fn datums(&self) -> impl Iterator<Item = (Uuid, Datum)> + '_ {
         let planes = self
@@ -158,15 +169,43 @@ impl Inspection<'_> {
         planes.chain(points).chain(axes)
     }
 
-    // Only individual closed curve regions are selectable here. Picking a
-    // letter selects a whole text, which needs separate evidence.
-    fn regions(&self, id: Uuid) -> Result<Vec<ProfileRegion>, LookupError> {
+    fn walked_sketch(&self, id: Uuid) -> Result<&Sketch, LookupError> {
         let (_, sketch) = unique(self.model.sketches.iter().filter(|(step, _)| *step == id))?;
-        let profile = build_profile(id, sketch);
-        if profile.too_large {
-            return Err(TooLarge);
+        Ok(sketch)
+    }
+
+    // Build the profile once for the whole selection. Record the same
+    // boundaries and sketch pattern metadata as a pick in the viewport.
+    pub(crate) fn pick_regions(
+        &self,
+        id: Uuid,
+        checked: &Sketch,
+        keys: &[&GeometryKey],
+    ) -> Result<Vec<RegionRef>, LookupError> {
+        // The walked sketch must be the same bounded input that History
+        // can reproduce. Check all handles before splitting any curves.
+        if self.walked_sketch(id)? != checked {
+            return Err(Stale);
         }
-        Ok(profile.regions)
+        for key in keys {
+            self.check(key, Kind::Region(id))?;
+        }
+        let profile = profile(id, checked)?;
+        let mut picks = Vec::with_capacity(keys.len());
+        for key in keys {
+            let Item::Region(region) = &key.item else {
+                return Err(Stale);
+            };
+            // Picking a letter would select a whole text and needs separate evidence.
+            if region.text.is_some()
+                || Self::region(&profile.regions, region)? != key.item
+                || picks.iter().any(|r: &RegionRef| r.key == region.key)
+            {
+                return Err(Stale);
+            }
+            picks.push(profile.pick(region, region.probe));
+        }
+        Ok(checked.region_picks(id, picks))
     }
 
     /// Read a bounded page in registration order. The authority binds the offset
@@ -201,7 +240,7 @@ impl Inspection<'_> {
             }
             Kind::Datum => self.collect_page(self.datums(), offset, |(id, _)| self.datum(id)),
             Kind::Region(id) => {
-                let regions = self.regions(id)?;
+                let regions = profile(id, self.walked_sketch(id)?)?.regions;
                 self.collect_page(regions.iter(), offset, |r| Self::region(&regions, r))
             }
             Kind::Lost => self.collect_page(model.lost_picks.iter(), offset, |p| self.lost(p)),
@@ -284,7 +323,10 @@ impl Inspection<'_> {
             }
             Item::Body(id, _) => self.body(id)?,
             Item::Lost(p) => self.lost(p)?,
-            Item::Region(r) => Self::region(&self.regions(r.key.sketch)?, r)?,
+            Item::Region(r) => {
+                let id = r.key.sketch;
+                Self::region(&profile(id, self.walked_sketch(id)?)?.regions, r)?
+            }
             Item::Datum(id, _) => self.datum(*id)?,
         };
         if item != key.item {

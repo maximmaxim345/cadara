@@ -110,6 +110,9 @@ fn picks(kind: Value, count: (usize, usize), path: (usize, usize)) -> Schema {
     Schema::try_from(schema).expect("a selection list is a schema object")
 }
 
+pub(super) fn regions(_: &mut SchemaGenerator) -> Schema {
+    picks(json!({"const":"region"}), (1, part_edit::MAX_PICKS), (0, 0))
+}
 pub(super) fn edges(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"const":"edge"}), (1, part_edit::MAX_PICKS), (0, 0))
 }

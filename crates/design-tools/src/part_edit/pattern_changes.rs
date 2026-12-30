@@ -1,6 +1,6 @@
 //! A successful boolean can swallow a copy without a build diagnostic.
 //! Compare the missing positions of each pattern, including placed values.
-use super::{problem, BuiltModel, Error, ModelingOperation, PersistentData, Step};
+use super::{problem, BuiltModel, Error, ModelingOperation, PersistentData, Sketch, Step};
 use assembly_module::{
     assembly::{Instance, InstanceTarget},
     AssemblyModule,
@@ -14,10 +14,10 @@ use modeling_module::{
         pattern::{Pattern, PatternSource, MAX_COUNT},
     },
     persistent_data::WalkCache,
-    profile::{build_profile, RegionLookup},
+    profile::{build_profile, Profile, ProfileRegion, RegionLookup, RegionRef},
     session_data::{BeforeDraft, Rollback, ShownSession, Splice},
     step_error::WalkError,
-    topo::name::{CurveFragmentKey, NameTag, TopoName},
+    topo::name::{CurveFragmentKey, NameTag, RegionKey, TopoName},
     ModelingModule,
 };
 use occara::shape::Shape;
@@ -57,6 +57,69 @@ fn copies(model: &BuiltModel) -> Faces<'_> {
         faces.entry(name.step).or_default().push((index, name));
     }
     faces
+}
+
+// A chord across a bore can split its wall without changing the outline
+// around it. Even on that same outline a coincident replacement curve has
+// a different identity. Compare the curves after the walk checks the shape.
+fn same_curves(pick: &RegionRef, now: &RegionKey) -> bool {
+    let curve_ids = |key: &RegionKey| {
+        key.boundary
+            .iter()
+            .map(|k| k.entity)
+            .collect::<BTreeSet<_>>()
+    };
+    let sought = pick.sought();
+    let stored = &sought.key;
+    stored == now
+        || (stored.sketch == now.sketch
+            && stored.ordinal == now.ordinal
+            && curve_ids(stored) == curve_ids(now))
+}
+
+// A pick of every member of a sketch pattern follows its count. Several
+// picks can therefore resolve to the same set of regions on the next walk.
+pub(super) fn selected<'a>(
+    profile: &'a Profile,
+    sketch: &Sketch,
+    selection: &RegionSelection,
+    mut missing: Option<&mut BTreeSet<Vec<CurveFragmentKey>>>,
+    mut changed: impl FnMut(&RegionRef, &[&ProfileRegion]),
+) -> Vec<&'a ProfileRegion> {
+    let RegionSelection::Regions(picks) = selection else {
+        return profile.regions.iter().collect();
+    };
+    let mut lookup = RegionLookup::new(profile, sketch);
+    let mut seen = BTreeSet::new();
+    let mut selected = Vec::new();
+    for pick in picks {
+        // The walk reports just one error when any number of members of
+        // a followed pattern lose their regions. Keep their boundaries so
+        // a later trial can distinguish which members are now missing.
+        let family = missing.as_mut().and_then(|lost| {
+            lookup.followed_regions(pick, |boundary| {
+                lost.insert(boundary);
+            })
+        });
+        let Some(found) = family.or_else(|| lookup.pick(pick)) else {
+            // The walk reports other lost picks separately.
+            continue;
+        };
+        // A re-traced contour can build without a warning. A changed
+        // probe on the same boundary is just a resize. Accepted repairs
+        // and families that follow their count have their own identities.
+        if found.same_outline
+            && pick.key.text().is_none()
+            && !pick.pattern.is_some_and(|p| p.follows)
+            && !matches!(&found.regions[..], [only] if same_curves(pick, &only.key))
+            && !(found.regions.len() == pick.accepted.len()
+                && found.regions.iter().all(|r| pick.accepted.contains(&r.key)))
+        {
+            changed(pick, &found.regions);
+        }
+        selected.extend(found.regions.into_iter().filter(|r| seen.insert(&r.key)));
+    }
+    selected
 }
 
 // Adjacent picks are fused into one extrusion. Give each connected profile
@@ -113,40 +176,34 @@ impl<'a> Regions<'a> {
         regions
     }
 
+    fn sketch(model: &BuiltModel, id: Uuid, selection: &RegionSelection) -> Self {
+        // Use the walked sketch, including solved and projected curves.
+        let Some((_, sketch)) = model.sketches.iter().find(|(step, _)| *step == id) else {
+            return Self::default();
+        };
+        let profile = build_profile(id, sketch);
+        if profile.regions.len() < 2 {
+            return Self::default();
+        }
+        let selected = selected(&profile, sketch, selection, None, |_, _| {});
+        let curves = outlines(selected.iter().map(|area| area.key.boundary.as_slice()));
+        let required = curves.values().map(|&curve| (Some(curve), None)).collect();
+        Self {
+            curves,
+            required,
+            ..Self::default()
+        }
+    }
+
     fn of(part: &'a PersistentData, source: Uuid, model: &BuiltModel) -> Self {
         let Some(step) = active(part).find(|s| s.id == source) else {
             return Self::default();
         };
         match &step.operation {
             ModelingOperation::Extrude(e) if e.faces.is_empty() => {
-                // Use the walked sketch, including solved and projected curves.
-                let Some((id, sketch)) = model.sketches.iter().find(|(id, _)| *id == e.sketch_id)
-                else {
-                    return Self::default();
-                };
-                let profile = build_profile(*id, sketch);
-                if profile.regions.len() < 2 {
-                    return Self::default();
-                }
-                let selected: Vec<_> = match &e.regions {
-                    RegionSelection::All => profile.regions.iter().collect(),
-                    RegionSelection::Regions(picks) => {
-                        let mut lookup = RegionLookup::new(&profile, sketch);
-                        picks
-                            .iter()
-                            .filter_map(|pick| lookup.pick(pick))
-                            .flat_map(|found| found.regions)
-                            .collect()
-                    }
-                };
-                let curves = outlines(selected.iter().map(|area| area.key.boundary.as_slice()));
-                let required = curves.values().map(|&curve| (Some(curve), None)).collect();
-                Self {
-                    curves,
-                    required,
-                    ..Self::default()
-                }
+                Self::sketch(model, e.sketch_id, &e.regions)
             }
+            ModelingOperation::Revolve(r) => Self::sketch(model, r.sketch_id, &r.regions),
             ModelingOperation::Extrude(e) if e.faces.len() > 1 => {
                 let mut regions = Self::default();
                 for (index, face) in (0..).zip(&e.faces) {

@@ -19,7 +19,7 @@ pub enum PatternSource {
     Feature,
 }
 
-/// Maximum number of distinct openings or edges on one feature.
+/// Maximum number of distinct regions, openings or edges on one feature.
 pub const MAX_PICKS: usize = 32;
 
 /// Maximum number of Loft sections, Sweep curves, Combine tools or bodies to scale together.
@@ -38,6 +38,11 @@ fn solid_inputs(
             .iter()
             .enumerate()
             .all(|(index, item)| !items[..index].contains(item))
+}
+
+// Omission means the whole sketch. An explicit null must never fill a hole.
+fn regions<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Vec<Selection>>, D::Error> {
+    Vec::deserialize(input).map(Some)
 }
 
 fn picks(items: &[Selection], kind: SelectionKind) -> bool {
@@ -139,6 +144,10 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
         sketch: Target,
+        /// Omit for all regions. Otherwise use selections from geometry of this sketch.
+        #[serde(default, deserialize_with = "regions")]
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::regions"))]
+        regions: Option<Vec<Selection>>,
         mode: Mode,
         #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         depth_mm: f64,
@@ -152,6 +161,10 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
         sketch: Target,
+        /// Omit for all regions. Otherwise use selections from geometry of this sketch.
+        #[serde(default, deserialize_with = "regions")]
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::regions"))]
+        regions: Option<Vec<Selection>>,
         mode: Mode,
         axis: Axis,
         #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360), transform = crate::schema::signed_angle))]
@@ -365,6 +378,9 @@ impl Edit {
     #[must_use]
     pub fn selections(&self) -> &[Selection] {
         match self {
+            Self::Extrude { regions, .. } | Self::Revolve { regions, .. } => {
+                regions.as_deref().unwrap_or_default()
+            }
             Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges,
             Self::Shell { faces, .. } => faces,
             _ => &[],
@@ -471,6 +487,7 @@ impl Edit {
             Self::Extrude {
                 name,
                 sketch,
+                regions,
                 depth_mm,
                 symmetric,
                 taper_deg,
@@ -478,6 +495,9 @@ impl Edit {
             } => {
                 text(name)
                     && visit(sketch)
+                    && regions
+                        .as_deref()
+                        .is_none_or(|r| picks(r, SelectionKind::Region))
                     && length(depth_mm.abs())
                     && (!*symmetric || *depth_mm > 0.)
                     && taper_deg.abs() < 90.
@@ -486,9 +506,17 @@ impl Edit {
             Self::Revolve {
                 name,
                 sketch,
+                regions,
                 angle_deg,
                 ..
-            } => text(name) && visit(sketch) && (0.001..=360.).contains(&angle_deg.abs()),
+            } => {
+                text(name)
+                    && visit(sketch)
+                    && regions
+                        .as_deref()
+                        .is_none_or(|r| picks(r, SelectionKind::Region))
+                    && (0.001..=360.).contains(&angle_deg.abs())
+            }
             Self::Mirror { .. }
             | Self::LinearPattern { .. }
             | Self::CircularPattern { .. }

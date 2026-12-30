@@ -724,3 +724,77 @@ fn an_edge_selection_requires_named_fields_and_a_string_kind() {
     pick["kind"] = json!({"edge":null});
     check_operation(&fillet(pick), false);
 }
+
+#[test]
+fn extrude_and_revolve_can_use_the_regions_of_one_snapshot() {
+    let schema = schema::part();
+    let document = Uuid::new_v4();
+    let snapshot = Uuid::new_v4();
+    let sketch = Uuid::new_v4();
+    let pick = || {
+        json!({"snapshot":snapshot, "document":document, "kind":"region",
+                         "path":[], "id":Uuid::new_v4()})
+    };
+    let first = pick();
+    for edit in [
+        json!({"action":"extrude","name":"Flange","mode":"new_body","depth_mm":10,"sketch":sketch}),
+        json!({"action":"revolve","name":"Collar","mode":"new_body","axis":"x","angle_deg":360,"sketch":sketch}),
+    ] {
+        let operation = json!({"op":"part_edit","document":document,"edit":edit});
+        check_operation(&operation, true);
+        let with_regions = |list: Value, valid| {
+            let mut selected = operation.clone();
+            selected["edit"]["regions"] = list;
+            check_operation(&selected, valid);
+        };
+        with_regions(json!([first]), true);
+        let mut picks = (0..design_commands::part_edit::MAX_PICKS)
+            .map(|_| pick())
+            .collect::<Vec<_>>();
+        with_regions(json!(picks), true);
+        picks.push(pick());
+        with_regions(json!(picks), false);
+        for bad in [
+            Value::Null,
+            json!([]),
+            json!([first, first]),
+            first.clone(),
+            json!([first["id"]]),
+            json!([[snapshot, document, "region", first["id"], []]]),
+            json!([{"ref":"annulus"}]),
+        ] {
+            with_regions(bad, false);
+        }
+        for (field, bad) in [
+            ("path", json!([Uuid::new_v4()])),
+            ("snapshot", json!(Uuid::new_v4())),
+            ("document", json!(Uuid::new_v4())),
+            ("id", json!(Uuid::nil())),
+            ("kind", json!("face")),
+            ("kind", json!({"region":null})),
+            ("probe_sketch_mm", json!([2, 0])),
+        ] {
+            let mut other = pick();
+            other[field] = bad;
+            with_regions(json!([first, other]), false);
+        }
+        let variant = schema["properties"]["edit"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["properties"]["action"]["const"] == edit["action"])
+            .unwrap();
+        assert!(!variant["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("regions")));
+        let field = &variant["properties"]["regions"];
+        assert_eq!(field["type"], "array");
+        assert_eq!(field["minItems"], 1);
+        assert_eq!(field["maxItems"], design_commands::part_edit::MAX_PICKS);
+        assert_eq!(field["uniqueItems"], true);
+        assert_eq!(field["items"]["properties"]["kind"]["const"], "region");
+        assert_eq!(field["items"]["properties"]["path"]["maxItems"], 0);
+        assert_eq!(field["items"]["additionalProperties"], false);
+    }
+}

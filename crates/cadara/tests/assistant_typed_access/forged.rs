@@ -143,6 +143,9 @@ pub(super) fn alter(op: &Operation, group: &[Change]) -> Option<Vec<Change>> {
         "number" => changed[0] = pattern_field(&group[0]),
         "override" => changed[0] = override_value(&group[0]),
         "profile" => profile(&mut changed),
+        m if m.starts_with("region_") => {
+            changed[0] = super::profiles::regions::alter(m, &group[0]);
+        }
         "solver" => {
             let (data, Part::Edit { step_id, .. }) =
                 group[0].transaction::<ModelingModule>().unwrap()
