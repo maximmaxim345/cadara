@@ -1,9 +1,10 @@
 //! An exploded view adds translations to solved placements. It never writes
 //! the placements themselves or changes which view a tab shows.
 use super::{
-    problem, report::failed_placement, target, Dialog, DraftItem, Edit, Error, ItemTool, Target, Tx,
+    persistent, problem, report::failed_placement, target, Dialog, DraftItem, Edit, Error, ItemId,
+    ItemTool, ProjectView, Target, Tx,
 };
-use assembly_module::explosion::{Along, ExplodeStep, Explosion, ExplosionChange, Places};
+use assembly_module::explosion::{Along, ExplodeStep, Explosion, Places};
 use design_commands::{
     assembly_edit::{
         explosion_motion, first_explosion_step, MAX_EXPLOSION_REFERENCES, MAX_EXPLOSION_STEPS,
@@ -160,6 +161,7 @@ impl Dialog<'_> {
 
     pub(super) fn prepare_explosion(
         &mut self,
+        view: &ProjectView,
         edit: &Edit,
         new_id: Uuid,
     ) -> Result<(Uuid, Vec<Tx>), Error> {
@@ -180,26 +182,21 @@ impl Dialog<'_> {
             _ => return Err(Error::Invalid),
         };
         let mut views = self.assembly.explosions().iter().filter(|e| e.id == id);
-        let view = views.next().ok_or(Error::Stale)?;
+        let explosion = views.next().ok_or(Error::Stale)?;
         if views.next().is_some() {
             return Err(Error::Invalid);
         }
         // Check before cloning the list. An old step may still have a placement
         // even though one of the parts inside it no longer builds.
-        for part in checked_parts(view, &self.built.model)? {
+        for part in checked_parts(explosion, &self.built.model)? {
             self.require_complete_placement(part)?;
         }
         if let Edit::RenameExplosion { name, .. } = edit {
-            return Ok((
-                id,
-                vec![Tx::EditExplosion {
-                    id,
-                    change: ExplosionChange::Rename(name.trim().to_owned()),
-                }],
-            ));
+            let renamed = self.tool().rename(view, ItemId::Explosion(id), name);
+            return Ok((id, persistent(renamed)));
         }
         self.session(ItemTool::open(
-            DraftItem::Explosion(view.clone()),
+            DraftItem::Explosion(explosion.clone()),
             false,
             false,
         ));
@@ -226,10 +223,10 @@ impl Dialog<'_> {
             } => self.replace_step(target(step)?, instances, *translation_mm)?,
             Edit::RemoveStep { step, .. } => {
                 let step = target(step)?;
-                if !view.steps.iter().any(|s| s.id == step) {
+                if !explosion.steps.iter().any(|s| s.id == step) {
                     return Err(Error::Stale);
                 }
-                if view.steps.len() == 1 {
+                if explosion.steps.len() == 1 {
                     return Err(problem(untranslated(
                         "An exploded view must keep at least one step.",
                     )));
