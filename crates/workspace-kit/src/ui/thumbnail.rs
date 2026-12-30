@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+mod steps;
+
 /// Width of a stored thumbnail in pixels.
 pub const WIDTH: u32 = 128;
 /// Height of a stored thumbnail in pixels.
@@ -106,8 +108,9 @@ pub fn render(
         positions,
         projected: &projected,
         indices,
+        hatches: &[],
     };
-    draw(&frame, [0..width, 0..height], &mesh, base, u64::MAX, 0.0)
+    draw::<false>(&frame, [0..width, 0..height], &mesh, base, u64::MAX, 0.0)
         .expect("an in-memory thumbnail fits the unrestricted sample budget")
 }
 
@@ -119,14 +122,78 @@ pub struct Cut {
     pub hatch: bool,
 }
 
+/// Drafting pattern for one body of a section. Number bodies in placement
+/// order, including hidden ones, so hiding a neighbor keeps the same ink.
+#[derive(Clone, Copy, Debug)]
+pub struct Hatch {
+    reverse: bool,
+    spacing: u8,
+    style: Style,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Style {
+    Single,
+    Paired,
+    Alternating,
+}
+
+impl Hatch {
+    /// Alternate the angle, spacing and line style as in the viewport's
+    /// `faces.wgsl`. Body zero keeps the original 12 pixel diagonal repeat.
+    #[must_use]
+    pub const fn for_body(body: usize) -> Self {
+        let style = match body / 8 % 3 {
+            0 => Style::Single,
+            1 => Style::Paired,
+            _ => Style::Alternating,
+        };
+        let intervals = match style {
+            Style::Paired => [20, 26, 34, 45],
+            _ => [12, 16, 21, 28],
+        };
+        Self {
+            reverse: body % 2 == 1,
+            spacing: intervals[body / 2 % 4],
+            style,
+        }
+    }
+
+    fn ink(self, x: u32, y: u32) -> bool {
+        // Full-frame supersample coordinates. The other diagonal can be
+        // negative, including in the middle of a tile.
+        let unit = i64::from(SUPERSAMPLE);
+        let x = i64::from(x);
+        let y = if self.reverse {
+            -i64::from(y)
+        } else {
+            i64::from(y)
+        };
+        let across = x + y;
+        let spacing = i64::from(self.spacing) * unit;
+        let phase = across.rem_euclid(spacing);
+        if matches!(self.style, Style::Paired) && (6 * unit..8 * unit).contains(&phase) {
+            return true;
+        }
+        phase < 2 * unit
+            && (!matches!(self.style, Style::Alternating)
+                || across.div_euclid(spacing) % 2 == 0
+                || (x - y).rem_euclid(14 * unit) < 8 * unit)
+    }
+}
+
 impl Cut {
+    // A face on the plane belongs to the solid on its inward side.
+    fn removes(self, sides: [f64; 3], normal: [f64; 3]) -> bool {
+        sides.iter().all(|&d| d >= -1e-9)
+            && (sides.iter().any(|&d| d > 1e-9) || dot(normal, self.normal) < 0.0)
+    }
+
     // As in the viewport's behind-cut pass, the nearest kept surface is
     // a back face where the ray enters a solid through the cutting plane.
     // Tint the paper and ink so a highlighted body still stands out.
-    fn cap(self, x: u32, y: u32, base: [f32; 3]) -> [f32; 4] {
-        let line = self.hatch
-            && (u64::from(x) + u64::from(y)) % u64::from(12 * SUPERSAMPLE)
-                < u64::from(2 * SUPERSAMPLE);
+    fn cap(self, x: u32, y: u32, base: [f32; 3], hatch: Hatch) -> [f32; 4] {
+        let line = self.hatch && hatch.ink(x, y);
         let [red, green, blue] = base.map(|c| {
             if line {
                 c * 0.4
@@ -150,6 +217,20 @@ pub struct Frame {
 }
 
 impl Frame {
+    // Keep projection in the full frame. Only buffer indices are local
+    // to the tile, including when a step needs the surrounding pixels.
+    fn screen(&self) -> impl Fn([f64; 3]) -> [f64; 3] + '_ {
+        let scale = self.pixels_per_unit * f64::from(SUPERSAMPLE);
+        let [x, y] = [self.width, self.height].map(|n| f64::from(n) * f64::from(SUPERSAMPLE) / 2.0);
+        move |p| {
+            [
+                (p[0] - self.center[0]).mul_add(scale, x),
+                (self.center[1] - p[1]).mul_add(scale, y),
+                p[2],
+            ]
+        }
+    }
+
     /// Draw camera-space triangles, returning None when their screen rectangles
     /// or the frame exceed the budget in supersamples. A tight crop can
     /// otherwise make every triangle span the entire image.
@@ -189,10 +270,44 @@ impl Frame {
             positions: projected,
             projected,
             indices,
+            hatches: &[],
+        };
+        draw::<false>(self, tile, &mesh, base, budget, -1e-12)
+    }
+
+    /// Like [`Self::render_tile`], with visible steps between parallel
+    /// faces outlined and one cap pattern per triangle. All
+    /// triangles of the same body should use the same [`Hatch`]. An empty
+    /// slice uses the first pattern throughout. Any other mismatch returns
+    /// `None`. A one-pixel rim around the tile counts against the budget.
+    #[must_use]
+    pub fn render_model_tile(
+        &self,
+        tile: [Range<u32>; 2],
+        projected: &[[f64; 3]],
+        indices: &[usize],
+        base: impl Fn(usize) -> [f32; 3],
+        hatches: &[Hatch],
+        budget: u64,
+    ) -> Option<Vec<u8>> {
+        if !hatches.is_empty() && hatches.len() != indices.len() / 3 {
+            return None;
+        }
+        if tile[0].end > self.width || tile[1].end > self.height || tile.iter().any(Range::is_empty)
+        {
+            return None;
+        }
+        let mesh = Triangles {
+            positions: projected,
+            projected,
+            indices,
+            hatches,
         };
         // Both triangles sharing an edge can round an on-edge weight
         // slightly negative, letting the back face show as a false cap.
-        draw(self, tile, &mesh, base, budget, -1e-12)
+        let padded = steps::pad(&tile, self);
+        let pixels = draw::<true>(self, padded.clone(), &mesh, base, budget, -1e-12)?;
+        Some(steps::trim(pixels, &padded, tile))
     }
 }
 
@@ -200,6 +315,7 @@ struct Triangles<'a> {
     positions: &'a [[f64; 3]],
     projected: &'a [[f64; 3]],
     indices: &'a [usize],
+    hatches: &'a [Hatch],
 }
 
 #[allow(
@@ -207,7 +323,7 @@ struct Triangles<'a> {
     clippy::cast_sign_loss,
     reason = "pixel coordinates and color channels are small, clamped numbers"
 )]
-fn draw(
+fn draw<const MARK_STEPS: bool>(
     frame: &Frame,
     [columns, rows]: [Range<u32>; 2],
     mesh: &Triangles<'_>,
@@ -215,13 +331,7 @@ fn draw(
     mut budget: u64,
     min_weight: f64,
 ) -> Option<Vec<u8>> {
-    let Triangles {
-        positions,
-        projected,
-        indices,
-    } = *mesh;
-    // Clip and shade in full-frame coordinates. Only buffer indices are local,
-    // so rounding along shared edges and the hatch phase match a single image.
+    let projected = mesh.projected;
     let width = columns.end.checked_sub(columns.start)?;
     let height = rows.end.checked_sub(rows.start)?;
     let right = columns.end.checked_mul(SUPERSAMPLE)?;
@@ -232,23 +342,20 @@ fn draw(
     if count == 0 || u64::from(count) > budget {
         return None;
     }
-    let scale = frame.pixels_per_unit * f64::from(SUPERSAMPLE);
+    let to_screen = frame.screen();
     let light = normalize([0.4, -0.8, 1.0]);
-    let mut samples = vec![[0.0f32; 4]; count as usize];
-    let half = |n| f64::from(n) * f64::from(SUPERSAMPLE) / 2.0;
-    let to_screen = |p: [f64; 3]| {
-        [
-            (p[0] - frame.center[0]).mul_add(scale, half(frame.width)),
-            (frame.center[1] - p[1]).mul_add(scale, half(frame.height)),
-            p[2],
-        ]
+    let mut visible = if MARK_STEPS {
+        Some(steps::Visible::new(count, mesh.indices.len() / 3)?)
+    } else {
+        None
     };
+    let mut samples = vec![[0.0f32; 4]; count as usize];
     let mut depth = vec![f64::MIN; count as usize];
-    for (n, triangle) in indices.as_chunks::<3>().0.iter().enumerate() {
+    for (n, triangle) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let (Some(va), Some(vb), Some(vc)) = (
-            positions.get(triangle[0]),
-            positions.get(triangle[1]),
-            positions.get(triangle[2]),
+            mesh.positions.get(triangle[0]),
+            mesh.positions.get(triangle[1]),
+            mesh.positions.get(triangle[2]),
         ) else {
             continue;
         };
@@ -274,16 +381,15 @@ fn draw(
         }
         let section = frame.cut.map(|plane| {
             let sides = triangle.map(|index| dot(projected[index], plane.normal) - plane.distance);
-            (plane, sides)
+            let hatch = mesh.hatches.get(n).copied().unwrap_or(Hatch::for_body(0));
+            (plane, sides, hatch)
         });
-        // A face on the plane belongs to the solid on its inward side.
-        if let Some((plane, sides)) = section {
-            if sides.iter().all(|&d| d >= -1e-9)
-                && (sides.iter().any(|&d| d > 1e-9) || dot(normal, plane.normal) < 0.0)
-            {
-                continue;
-            }
+        if section.is_some_and(|(plane, sides, _)| plane.removes(sides, normal)) {
+            continue;
         }
+        let cap = frame
+            .cut
+            .is_some_and(|plane| plane.normal[2] > 0.0 && normal[2] < 0.0);
         budget = budget.checked_sub(u64::from(x1 - x0 + 1) * u64::from(y1 - y0 + 1))?;
         for y in y0..=y1 {
             for x in x0..=x1 {
@@ -299,19 +405,25 @@ fn draw(
                 let index = ((y - top) * sw + (x - left)) as usize;
                 if here > depth[index] {
                     let mut sample = color;
-                    if let Some((plane, [d0, d1, d2])) = section {
+                    if let Some((plane, [d0, d1, d2], hatch)) = section {
                         if l0.mul_add(d0, l1.mul_add(d1, l2 * d2)) > 1e-9 {
                             continue;
                         }
-                        if plane.normal[2] > 0.0 && normal[2] < 0.0 {
-                            sample = plane.cap(x, y, base);
+                        if cap {
+                            sample = plane.cap(x, y, base, hatch);
                         }
+                    }
+                    if let Some(visible) = &mut visible {
+                        visible.record(index, n, cap);
                     }
                     depth[index] = here;
                     samples[index] = sample;
                 }
             }
         }
+    }
+    if let Some(visible) = visible {
+        visible.ink(&mut samples, sw as usize, mesh);
     }
     Some(resolve(&samples, width, height))
 }

@@ -9,7 +9,9 @@ use occara::shape::Shape;
 use serde_json::json;
 use texts::untranslated;
 use uuid::Uuid;
-use workspace_kit::ui::thumbnail::{self, Frame};
+use workspace_kit::ui::thumbnail::{self, Frame, Hatch};
+
+const MAX_TRIANGLES: usize = 1_000_000;
 
 fn axes(view: View) -> DMat3 {
     let (x, y, z) = (DVec3::X, DVec3::Y, DVec3::Z);
@@ -41,6 +43,9 @@ struct Mesh {
     projected: Vec<[f64; 3]>,
     indices: Vec<usize>,
     selected: Vec<bool>,
+    // Empty for ordinary images and single-body Parts.
+    hatches: Vec<Hatch>,
+    mapped_faces: usize,
 }
 
 impl Mesh {
@@ -51,6 +56,7 @@ impl Mesh {
         path: &[Uuid],
         focus: Option<&Focus>,
         project: DMat3,
+        first_body: Option<usize>,
     ) -> Result<(), Error> {
         let placed = focus.is_some_and(|f| path.starts_with(&f.path));
         let isolate = focus.is_some_and(|f| f.mode == Mode::Isolate);
@@ -60,12 +66,16 @@ impl Mesh {
         // Only match a body in the exact leaf requested. A generating step can
         // own several pieces after a split, so never guess between matches.
         let body = if let Some(step) = focus.filter(|f| f.path == path).and_then(|f| f.body_step) {
-            let mut candidates = part.shape_bodies().iter().filter(|b| b.id.step == step);
-            let body = candidates.next().ok_or_else(no_focus)?;
+            let mut candidates = part
+                .shape_bodies()
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| b.id.step == step);
+            let (index, _) = candidates.next().ok_or_else(no_focus)?;
             if candidates.next().is_some() {
                 return Err(no_focus());
             }
-            Some(&body.shape)
+            Some(index)
         } else {
             None
         };
@@ -75,7 +85,7 @@ impl Mesh {
             .mesh_mapped(modeling_module::VIEW_DEFLECTION)
             .map_err(|_| Error::Failed)?;
         if self.projected.len() + mesh.vertices().len() > 2_000_000
-            || self.indices.len() + mesh.indices().len() > 3_000_000
+            || self.indices.len() + mesh.indices().len() > 3 * MAX_TRIANGLES
         {
             return Err(Error::TooLarge);
         }
@@ -84,44 +94,91 @@ impl Mesh {
             let world = placement * Point3::from(v);
             (project * DVec3::new(world.x, world.y, world.z)).to_array()
         }));
-        let mut add = |indices: &[usize], selected| {
+        let mut add = |indices: &[usize], selected, hatch: Option<Hatch>| {
             if selected || !isolate {
                 self.indices.extend(indices.iter().map(|i| base + i));
                 self.selected
                     .extend(std::iter::repeat_n(selected, indices.len() / 3));
+                if let Some(hatch) = hatch {
+                    self.hatches
+                        .extend(std::iter::repeat_n(hatch, indices.len() / 3));
+                }
             }
         };
-        if let Some(body) = body {
-            let faces = body
-                .faces()
-                .map(|face| Shape::from_face(&face).identity_hash())
-                .collect::<std::collections::HashSet<_>>();
+        let placement_hatch = first_body.map(Hatch::for_body);
+        let by_body = first_body.is_some() && part.shape_bodies().len() > 1;
+        if body.is_some() || by_body {
+            // Like the viewport mesh, use face ownership, not the order
+            // of solids, which can change when a body splits.
+            let mut faces = std::collections::HashMap::new();
+            for (index, solid) in part.shape_bodies().iter().enumerate() {
+                if !by_body && body != Some(index) {
+                    continue;
+                }
+                let hatch = first_body.map(|first| Hatch::for_body(first + index));
+                for face in solid.shape.faces() {
+                    // Bound this walk separately, even for unmeshed faces.
+                    self.mapped_faces += 1;
+                    if self.mapped_faces > MAX_TRIANGLES {
+                        return Err(Error::TooLarge);
+                    }
+                    let key = Shape::from_face(&face).identity_hash();
+                    // A shared face keeps its first owner's hatch even
+                    // when the other owner is selected.
+                    let (_, selected) = faces.entry(key).or_insert((hatch, false));
+                    *selected |= body == Some(index);
+                }
+            }
             for (span, face) in mesh.face_spans().iter().zip(part.shape.faces()) {
-                let selected = faces.contains(&Shape::from_face(&face).identity_hash());
+                let key = Shape::from_face(&face).identity_hash();
+                let (hatch, selected) =
+                    faces.get(&key).copied().unwrap_or((placement_hatch, false));
                 add(
                     &mesh.indices()[span.start..span.start + span.count],
-                    selected,
+                    whole || selected,
+                    hatch,
                 );
             }
         } else {
-            add(mesh.indices(), whole);
+            add(mesh.indices(), whole, placement_hatch);
         }
         Ok(())
     }
 
-    fn of(model: &BuiltModel, focus: Option<&Focus>, project: DMat3) -> Result<Self, Error> {
+    fn of(
+        model: &BuiltModel,
+        focus: Option<&Focus>,
+        project: DMat3,
+        hatch: bool,
+    ) -> Result<Self, Error> {
         let mut mesh = Self::default();
         if model.occurrences.is_empty() {
-            mesh.add(model, &Isometry3::identity(), &[], focus, project)?;
+            mesh.add(
+                model,
+                &Isometry3::identity(),
+                &[],
+                focus,
+                project,
+                (hatch && model.shape_bodies().len() > 1).then_some(0),
+            )?;
         } else {
-            for leaf in model.leaves().into_iter().filter(|l| l.shown) {
-                mesh.add(
-                    leaf.occurrence().shown_source(),
-                    &leaf.placement,
-                    &leaf.ids(),
-                    focus,
-                    project,
-                )?;
+            // Count each occurrence separately, even when it places the
+            // same Part. Filtering or cropping must never renumber bodies.
+            let mut first = 0;
+            for leaf in model.leaves() {
+                if leaf.shown {
+                    mesh.add(
+                        leaf.occurrence().shown_source(),
+                        &leaf.placement,
+                        &leaf.ids(),
+                        focus,
+                        project,
+                        hatch.then_some(first),
+                    )?;
+                }
+                if hatch {
+                    first += leaf.occurrence().shown_source().shape_bodies().len().max(1);
+                }
             }
         }
         if focus.is_some() && !mesh.selected.contains(&true) {
@@ -154,7 +211,16 @@ impl Mesh {
 pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
     let axes = axes(request.view);
     let project = axes.transpose();
-    let mesh = Mesh::of(model, request.focus.as_ref(), project)?;
+    let cut = request.section.map(|c| {
+        let sign = if c.flip { -1.0 } else { 1.0 };
+        thumbnail::Cut {
+            normal: (project * DVec3::from(c.normal).normalize() * sign).to_array(),
+            distance: c.offset_mm * sign,
+            hatch: c.hatch,
+        }
+    });
+    let hatch = cut.is_some_and(|plane| plane.hatch && plane.normal[2] > 0.0);
+    let mesh = Mesh::of(model, request.focus.as_ref(), project, hatch)?;
     let (width, height) = (request.width_px, request.height_px);
     let tile = request.tile.unwrap_or(Tile {
         full_width_px: width,
@@ -183,14 +249,6 @@ pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
             "A section requires closed solids. Render without section to inspect open surfaces.",
         )));
     }
-    let cut = request.section.map(|c| {
-        let sign = if c.flip { -1.0 } else { 1.0 };
-        thumbnail::Cut {
-            normal: (project * DVec3::from(c.normal).normalize() * sign).to_array(),
-            distance: c.offset_mm * sign,
-            hatch: c.hatch,
-        }
-    });
     let frame = Frame {
         width: tile.full_width_px,
         height: tile.full_height_px,
@@ -208,7 +266,14 @@ pub(super) fn image(model: &BuiltModel, request: &Render) -> Answer {
     };
     let region = [tile.x_px..tile.x_px + width, tile.y_px..tile.y_px + height];
     let rgba = frame
-        .render_tile(region, &mesh.projected, &mesh.indices, base, 96_000_000)
+        .render_model_tile(
+            region,
+            &mesh.projected,
+            &mesh.indices,
+            base,
+            &mesh.hatches,
+            96_000_000,
+        )
         .ok_or_else(|| {
             problem(untranslated(
                 "Too many projected triangles. Reduce the image size or isolate a placement.",
