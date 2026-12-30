@@ -4,8 +4,8 @@ use crate::step_error::ImportError;
 use occara::geom::{Point, Transformation};
 use occara::shape::Shape;
 use occara::step::{
-    Location, Occurrence, ReadWatch, Srgb, StepModel, StepReadError, StepSolid, StepTree,
-    TreeContent, TreeProduct, TreeSolid,
+    Location, Occurrence, ReadWatch, Srgb, StepModel, StepSolid, StepTree, TreeContent,
+    TreeProduct, TreeSolid,
 };
 use project::Attachment;
 use serde::{Deserialize, Serialize};
@@ -13,12 +13,14 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+mod away;
 mod kept;
 pub(crate) mod names;
 mod revision;
 pub(crate) mod stl;
 
 use crate::expression::LengthUnit;
+pub use away::{answer, Away, AWAY};
 pub use kept::{unkept, KeepError, Unkept, KEPT_FROM};
 pub use names::ImportNames;
 pub use revision::{compare, FaceCounts, Replacement, Revision};
@@ -406,9 +408,9 @@ impl Import {
         if self.placed_as_written || !contents.as_ref().as_ref().is_ok_and(|tree| tree.distorts) {
             return contents;
         }
-        let old = file.memo(|bytes| {
-            let read = occara::step::read_tree_as_kernel(bytes, &ReadWatch::new());
-            AsKernel(Arc::new(read.map_err(|_| ImportError::Unreadable)))
+        let old = file.memo(|_| {
+            let read = away::read(file, true, &ReadWatch::new());
+            AsKernel(Arc::new(read))
         });
         Arc::clone(&old.0)
     }
@@ -424,15 +426,8 @@ pub type FileContents = Result<StepTree, ImportError>;
 /// and held as long as `file`.
 #[must_use]
 pub fn contents(file: &Attachment) -> Arc<FileContents> {
-    let contents = file.memo(|bytes| {
-        kept::load(file).map_or_else(
-            || {
-                occara::step::read_tree(bytes, &ReadWatch::new())
-                    .map_err(|_| ImportError::Unreadable)
-            },
-            Ok,
-        )
-    });
+    let contents = file
+        .memo(|_| kept::load(file).map_or_else(|| away::read(file, false, &ReadWatch::new()), Ok));
     // Only now, so another thread finds the kept bytes or the contents at any time.
     file.forget_read();
     contents
@@ -462,12 +457,12 @@ pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline
     } else if let Some(contents) = file.memoized::<FileContents>() {
         return Some(outline(&contents));
     } else {
-        occara::step::read_tree(file, watch)
+        away::read(file, false, watch)
     };
-    if matches!(read, Err(StepReadError::Stopped)) {
+    if watch.stopped() {
         return None;
     }
-    let contents = file.memo::<FileContents>(|_| read.map_err(|_| ImportError::Unreadable));
+    let contents = file.memo::<FileContents>(|_| read);
     file.forget_read();
     Some(outline(&contents))
 }

@@ -1,5 +1,6 @@
 //! What reading a STEP file gave as bytes, which a later session loads instead of reading the
-//! file again. A read by another version of the reader or of another file counts as none.
+//! file again, and which the process that reads it for the app sends back. A read by another
+//! version of the reader or of another file counts as none.
 
 use super::FileContents;
 use occara::shape::{Compound, Shape};
@@ -101,7 +102,7 @@ pub(super) fn load(file: &Attachment) -> Option<StepTree> {
     tree
 }
 
-fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, KeepError> {
+pub(super) fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, KeepError> {
     let mut shapes = Compound::builder();
     let products = tree.products.iter().map(|product| {
         let content = match &product.content {
@@ -166,7 +167,8 @@ fn placed(occurrences: &[Occurrence]) -> Vec<Placed> {
         .collect()
 }
 
-fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
+/// The contents [`write()`] made these bytes of, `None` as for [`load`].
+pub(super) fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
     let (hash, rest) = bytes
         .strip_prefix(head(file).as_bytes())?
         .split_first_chunk::<64>()?;

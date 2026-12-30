@@ -15,6 +15,8 @@ use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+texts::area!(words, "import");
+
 /// A step that could not be applied. The walk skips it and continues.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepError {
@@ -1487,6 +1489,14 @@ pub enum ImportError {
     MissingFile,
     #[error("The imported file is not a readable STEP or STL file.")]
     Unreadable,
+    /// The kernel crashed on it, in a process of its own.
+    #[error("{}", words::import_damaged())]
+    Damaged,
+    #[error("{}", words::import_too_slow())]
+    TooSlow,
+    /// No process could be started to read it.
+    #[error("{}", words::import_no_reader())]
+    NoReader,
     #[error("The imported file holds no solids. Import another file.")]
     NoSolids,
     /// How many triangles an STL file has.
