@@ -1173,6 +1173,28 @@ part and from the sizes accepted last. Tests: `tests/step_tools/`, where
 `every_input.rs` fills and empties every input and sets every switch of
 every kind, and `tests/<kind>_tool.rs` for the longer ones.
 
+`src/tool/expressions.rs` types a formula into an input and
+`src/tool/sketch.rs` writes solved changes of a sketch, both into the open
+draft or into the part.
+
+**The tools of the tree and the panels.** The edits of a part outside a
+step dialog are functions of the data, one file per concept beside the step
+tool: `src/tool/steps.rs` (rename, suppress, delete), `folders.rs` (group,
+ungroup, rename, and moving a row, with the steps it can't pass),
+`bodies.rs` (rename, lay flat), `parameters.rs` (`ParameterTool`: save,
+rename and delete, with the refusals of a name or value, which the panel of
+an Assembly asks too) and `units.rs`. The Part workspace and the planners of
+`design-tools` both call them and build no transaction of their own for
+these edits. What differs on purpose is an argument or stays with the
+caller: the workspace trims a typed name (`tool::typed_name`), fits a typed
+value and asks before it deletes a step others use, a command stores names
+and formulas as given, in millimeters and degrees, and refuses what its host
+could not check. Tests: `tests/part_tools.rs`,
+`crates/cadara/tests/part_commands.rs`, which makes each edit both ways and
+compares the transactions, and
+`crates/part-workspace/tests/transactions.rs`, which fails when the
+workspace builds one itself.
+
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
 (`src/built_model.rs`): the shape, named subshapes (`NameRegistry`),
@@ -2081,8 +2103,9 @@ sketch tools, typing into numbers, pick fields, tool fit
 viewport picks per operation kind, so every new operation touches them.
 `selection/preselection.rs` seeds a new step from the selection, and
 `selection/failed.rs` names the input a failure points at. The dialogs
-write through `StepTool` (section 3.3), the Assembly's and its panels through
-the tools of `assembly-module` (section 3.4), and `crates/cadara/tests/tool_sessions.rs` records what
+write through `StepTool`, the Design tree and the panels through the tools
+beside it (section 3.3), the Assembly's dialogs and panels through the tools
+of `assembly-module` (section 3.4), and `crates/cadara/tests/tool_sessions.rs` records what
 Extrude and Joint sessions write, so a change to either shows in the log. Part of the
 workspace's state lives in the modeling session data (the draft, the
 rollback, the active tool), part in `PartWorkspace` fields, part in the view
@@ -3618,7 +3641,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    and the baselines, those of `crates/storage/tests/` storage and
    autosave, and the crate exports only its workspace. `RefCell` caches
    let `view` write state (`src/lib.rs`). The inputs and switches of the
-   steps are in tools with their own tests (section 3.2).
+   steps are in tools with their own tests (sections 3.2 and 3.3).
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening and saving cost more the older a project is,
    whatever its size, and so does each import of a branch and each Undo of
