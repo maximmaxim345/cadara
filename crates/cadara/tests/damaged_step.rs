@@ -109,10 +109,13 @@ fn project_with_a_damaged_part() -> Vec<u8> {
 
 #[test]
 fn a_part_with_a_damaged_file_says_so_on_its_step() {
-    let project = project_with_a_damaged_part();
     let mut shell = shell();
-    shell.add_project("Gift", &project);
-    shell.msg("openproject:0");
+    let folder = shell.projects_dir().with_extension("files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let archive = folder.join("Gift.cadara");
+    std::fs::write(&archive, project_with_a_damaged_part()).unwrap();
+    shell.import_archive(&archive);
+    shell.settle();
     // Its card builds the part before anybody opens it.
     shell.make_thumbnails();
     shell.msg("opendoc:0");
