@@ -255,11 +255,12 @@ with the file name, its size, the part it takes and `Replace file…`.
   another thread, while the file is parsed (its first 13 %) and while the
   shapes are made (from 40 % on). Only the step between the two, which makes
   the entities, runs to its end.
-- One STEP file is read or written at a time natively, since the kernel's
+- One STEP file is read or written at a time in a process, since the kernel's
   translators share unguarded global state. A read waiting for its turn stops
   too. A write during a read doesn't wait for it, since the read may take
   long: the export says "A STEP file is being read. Try again once it is
-  read, or stop it."
+  read, or stop it." The desktop app reads in other processes (below), so its
+  exports never meet that.
 - Parts that lie in other files are left out and their files named, also when
   such a file lies on this machine, since a project must build the same
   everywhere. No path of a file is looked up on the disk either. A part with
@@ -294,12 +295,54 @@ with the file name, its size, the part it takes and `Replace file…`.
 - `BRepAlgoAPI_Defeaturing` is in `TKBO`, which both builds already link.
   Delete face is in `delete-face.md`.
 
+### A damaged file
+
+One line missing from a STEP file can crash the kernel, and a crash ends the
+process it happens in. Such a file fails its import or its step, and the app
+goes on. This holds for every way a file is read: an import, `Replace file…`,
+an insert into an Assembly, the build of a part somebody else changed, a
+thumbnail and an export, and also for a file the app wrote itself.
+
+- The desktop app starts itself once more for each STEP file it reads
+  (`model_io::step_reader`). The child gets the bytes, reads them and sends back
+  what it read, as the bytes a session keeps of a large file (Part 1). The app
+  loads those and never gives a file to the kernel's STEP reader. A healthy file
+  gives the same bodies and names as before. Starting the child takes about 0.1 s.
+- What was read, or why it can't be, stays with the attachment, so a rebuild
+  starts no child. A large file starts none in a later session either, since what
+  was read from it was kept.
+- When the child crashes, the step and the import say "The imported file can't be
+  read and is probably damaged. Export it again from the program it comes from."
+  An import says before it which file failed. The step keeps its file, so
+  `Replace file…` takes a better one.
+- Other damaged files keep the kernel busy for good. A child whose percent stands
+  still for 30 s, and 2 s more for each MB of the file, is ended: "Reading the imported file took too long and was stopped."
+  Time the computer sleeps doesn't count. `Stop` ends the child at once.
+- Four files are read at once at most, since a large one takes much memory. A
+  child ends when the app does.
+- A child that can't be started, or one of another version after an update
+  replaced the app's file while it ran, gives "Hinagata could not start reading
+  the imported file. Close Hinagata, open it again and retry." The app never
+  reads the file itself instead.
+- In the browser the worker of the project reads the file. When that crashes, the
+  import says "The browser could not read it. It may be damaged, or too large for
+  the memory a page gets." A step that ends the worker twice is left out
+  (`pending-nodes.md`, "Stopping a build").
+- A damaged file the kernel reads can still trouble a later build. One that never
+  ends has `Stop`, and one that crashes ends the app, whose next start leaves the
+  step out (`pending-nodes.md`, "Stopping a build" and "After the app closed
+  during a build"). Of 1500 altered files about 300 ended or hung their reader, 2
+  hung their build and none crashed it.
+- Only STEP files go through the kernel's reader. STL files, images, DXF files
+  and fonts are read by Rust code, which reports a damaged file.
+
 ### Walk
 
 - `apply_import` reads the attachment, decodes it, and adds each solid as a
   new body next to the existing ones, never fused (like Extrude New body).
 - Errors are a typed `ImportError` in `WalkError`: the file is missing from
-  the project, it is not a readable STEP or STL file, it holds no solids, its parts
+  the project, it is not a readable STEP or STL file, it is damaged (above), it
+  holds no solids, its parts
   all lie in other files, which the error names, or it lacks the step's part.
   Free
   shells and faces are left out with a `StepWarning`.
