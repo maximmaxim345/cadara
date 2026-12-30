@@ -4,8 +4,8 @@ use crate::params::DraftMessage;
 use crate::selection::{pick_snapshot, PickField};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
-    chamfer::ChamferTarget, extrude::RegionSelection, fillet::FilletTarget, pattern::PatternSource,
-    sweep::PathCurve, ModelingOperation,
+    chamfer::ChamferTarget, extrude::RegionSelection, pattern::PatternSource, sweep::PathCurve,
+    ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::Draft;
@@ -174,6 +174,9 @@ impl PickField {
     fn entries(self, operation: &ModelingOperation) -> Vec<ListPick> {
         let steps = |ids: &[Uuid]| ids.iter().copied().map(ListPick::Step).collect();
         let items = |ids: &[Uuid]| ids.iter().copied().map(ListPick::SketchItem).collect();
+        if let Some((input, _)) = self.list_input(operation) {
+            return input.held(operation).iter().map(subshape).collect();
+        }
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) if !e.faces.is_empty() => {
                 e.faces.iter().map(subshape).collect()
@@ -185,10 +188,6 @@ impl PickField {
                     .collect(),
                 Some(RegionSelection::All) | None => Vec::new(),
             },
-            (Self::Edges, ModelingOperation::Fillet(f)) => match &f.target {
-                FilletTarget::Edges(edges) => edges.iter().map(subshape).collect(),
-                FilletTarget::WholeBody | FilletTarget::Face(_) => Vec::new(),
-            },
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.iter().map(subshape).collect()
@@ -197,9 +196,6 @@ impl PickField {
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
                 c.bends.iter().map(subshape).collect()
             }
-            (Self::SetEdges(set), ModelingOperation::Fillet(f)) => f
-                .set(set)
-                .map_or_default(|set| set.edges.iter().map(subshape).collect()),
             (Self::Faces, operation) => faces_mut(&mut operation.clone())
                 .map_or_default(|faces| faces.iter().map(subshape).collect()),
             (Self::Features, ModelingOperation::Pattern(p)) => steps(p.source_steps()),
@@ -240,6 +236,10 @@ impl PickField {
     /// Makes `picks` what the list field holds. Regions, reference edges and the curves of a path
     /// not all in one sketch are only dropped.
     fn set_entries(self, operation: &mut ModelingOperation, picks: Vec<ListPick>) {
+        if let Some((input, _)) = self.list_input(operation) {
+            input.take(operation, subshapes(picks));
+            return;
+        }
         let bodies = |picks: Vec<ListPick>| {
             picks
                 .into_iter()
@@ -258,19 +258,11 @@ impl PickField {
                     list.retain(|r| holds(&picks, &ListPick::Region(Box::new(r.clone()))));
                 }
             }
-            (Self::Edges, ModelingOperation::Fillet(f)) => {
-                f.target = FilletTarget::Edges(subshapes(picks));
-            }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 c.target = ChamferTarget::Edges(subshapes(picks));
             }
             (Self::Edges, ModelingOperation::Flange(f)) => f.edges = subshapes(picks),
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends = subshapes(picks),
-            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
-                if let Some(set) = f.more_sets.iter_mut().find(|set| set.id == id) {
-                    set.edges = subshapes(picks);
-                }
-            }
             (Self::Faces, operation) => {
                 if let Some(faces) = faces_mut(operation) {
                     *faces = subshapes(picks);

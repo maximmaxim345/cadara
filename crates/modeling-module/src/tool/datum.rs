@@ -1,6 +1,7 @@
 //! What the Datum dialog does with its picks: the ones Accept waits for, how points fill their
 //! field, what another type takes over and which way a datum made of new picks faces.
 
+use super::inputs::{repicked_axis, words};
 use crate::built_model::BuiltModel;
 use crate::operation::datum::{
     line_point_frame, line_running, points_frame, running, DatumKind, DatumPlane, POINTS,
@@ -34,27 +35,23 @@ pub enum DatumInput {
 impl DatumInput {
     /// The sentence asking for this input's picks in a datum of `kind`.
     #[must_use]
-    pub const fn hint(self, kind: &DatumKind) -> &'static str {
+    pub fn hint(self, kind: &DatumKind) -> &'static str {
         match (self, kind) {
-            (Self::Plane, _) => "Pick the plane.",
-            (Self::SecondPlane, _) => "Pick the second plane.",
-            (Self::Axis, DatumKind::Axis(_)) => {
-                "Pick what the axis runs along: an edge, sketch line or face."
-            }
+            (Self::Plane, _) => words::inputs_plane(),
+            (Self::SecondPlane, _) => words::inputs_datum_second_plane(),
+            (Self::Axis, DatumKind::Axis(_)) => words::inputs_datum_axis_along(),
             (Self::Axis, DatumKind::Point(DatumPoint::Lines { .. })) => {
-                "Pick the first of two lines that cross."
+                words::inputs_datum_first_line()
             }
-            (Self::Axis, DatumKind::Point(_)) => "Pick the line that runs through the plane.",
-            (Self::Axis, DatumKind::LineAndPoint { .. }) => "Pick the line the plane goes through.",
-            (Self::Axis, _) => "Pick the axis the plane turns about.",
-            (Self::SecondAxis, _) => "Pick the line that crosses the first one.",
-            (Self::Points, DatumKind::Axis(_)) => {
-                "Pick two points: corners, sketch points or round edges."
-            }
-            (Self::Points, _) => "Pick three points: corners, sketch points or round edges.",
-            (Self::Point, DatumKind::Point(_)) => "Pick a corner, sketch point or round edge.",
-            (Self::Point, _) => "Pick a point off the line: a corner, sketch point or round edge.",
-            (Self::Cylinder, _) => "Pick the round face the plane touches.",
+            (Self::Axis, DatumKind::Point(_)) => words::inputs_datum_line_through_plane(),
+            (Self::Axis, DatumKind::LineAndPoint { .. }) => words::inputs_datum_line_of_plane(),
+            (Self::Axis, _) => words::inputs_datum_angle_axis(),
+            (Self::SecondAxis, _) => words::inputs_datum_second_line(),
+            (Self::Points, DatumKind::Axis(_)) => words::inputs_datum_two_points(),
+            (Self::Points, _) => words::inputs_datum_three_points(),
+            (Self::Point, DatumKind::Point(_)) => words::inputs_datum_point(),
+            (Self::Point, _) => words::inputs_datum_point_off_line(),
+            (Self::Cylinder, _) => words::inputs_datum_cylinder(),
         }
     }
 }
@@ -127,6 +124,38 @@ pub fn clear(datum: &mut DatumPlane, input: DatumInput) {
         ) => *point = None,
         (DatumInput::Cylinder, DatumKind::Tangent { face, .. }) => *face = None,
         _ => {}
+    }
+}
+
+/// Puts `plane` into the plane `input`.
+pub fn take_plane(datum: &mut DatumPlane, input: DatumInput, plane: SketchPlane) {
+    match (input, &mut datum.kind) {
+        (DatumInput::Plane, _) => datum.base = plane,
+        (
+            DatumInput::SecondPlane,
+            DatumKind::Midway { second } | DatumKind::Axis(DatumAxis::Planes { second, .. }),
+        ) => *second = Some(plane),
+        _ => {}
+    }
+}
+
+/// Puts `reference`, picked in `model`, into the axis or line `input`, with Flip off when that is
+/// another one.
+pub fn take_axis(
+    datum: &mut DatumPlane,
+    input: DatumInput,
+    reference: AxisRef,
+    model: &BuiltModel,
+) {
+    let held = match (input, &mut datum.kind) {
+        (DatumInput::Axis, kind) => kind.line_mut(),
+        (DatumInput::SecondAxis, DatumKind::Point(DatumPoint::Lines { second, .. })) => {
+            Some(second)
+        }
+        _ => None,
+    };
+    if let Some(held) = held {
+        *held = Some(repicked_axis(held.as_ref(), reference, model));
     }
 }
 

@@ -1,7 +1,7 @@
 //! The inputs of the Revolve dialog: its profiles, its axis and its extent, and how a new Revolve
 //! starts from the part.
 
-use super::inputs::repicked_axis;
+use super::inputs::{repicked_axis, words};
 use super::newest_sketch;
 use crate::built_model::BuiltModel;
 use crate::operation::extrude::{ExtrudeMode, RegionSelection};
@@ -44,10 +44,10 @@ impl RevolveInput {
 
     /// The sentence asking for this input's picks.
     #[must_use]
-    pub const fn hint(self) -> &'static str {
+    pub fn hint(self) -> &'static str {
         match self {
-            Self::Profiles => "Pick the regions to revolve.",
-            Self::Axis => "Pick the axis to revolve around.",
+            Self::Profiles => words::inputs_revolve_profiles(),
+            Self::Axis => words::inputs_revolve_axis(),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! The inputs of the Fillet dialog: the edges of each of its sets, the radii that go with them,
 //! and how a new Fillet starts from the part.
 
+use super::inputs::words;
 use super::last_sizes::StartSizes;
 use super::sizes::{start_radius, Rounding};
 use crate::built_model::BuiltModel;
@@ -26,9 +27,9 @@ impl FilletInput {
     pub fn hint(self, fillet: &Fillet) -> Cow<'static, str> {
         match place_of(fillet, self) {
             Some(place) if !fillet.more_sets.is_empty() => {
-                format!("Pick the edges of set {}, or remove the set.", place + 1).into()
+                words::inputs_fillet_set(place + 1).into()
             }
-            _ => "Pick the edges to round, or faces for all their edges.".into(),
+            _ => words::inputs_fillet_edges().into(),
         }
     }
 }
@@ -58,6 +59,16 @@ pub fn missing(fillet: &Fillet) -> Option<FilletInput> {
 pub fn start(fillet: &mut Fillet, from: &StartSizes) {
     let radius = from.last.fillet.or_else(|| from.fraction(0.1));
     fillet.radius = radius.unwrap_or_else(|| from.rounding.radius());
+}
+
+/// The edges `input` holds, none while the first set rounds the whole body or a face.
+#[must_use]
+pub fn edges(fillet: &Fillet, input: FilletInput) -> &[TopoRef] {
+    match (input, &fillet.target) {
+        (FilletInput::Edges, FilletTarget::Edges(edges)) => edges,
+        (FilletInput::Edges, _) => &[],
+        (FilletInput::SetEdges(id), _) => fillet.set(id).map_or(&[], |set| &set.edges),
+    }
 }
 
 /// Rounds the edges `edges` in the set of `input`, in place of those it held.

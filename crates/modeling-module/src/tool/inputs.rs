@@ -1,5 +1,5 @@
-//! The inputs of every step kind in one type, so a dialog asks one function what a step is made of
-//! and what Accept still waits for.
+//! The inputs of every step kind in one type, so a dialog asks one function what a step is made of,
+//! what Accept still waits for and how a pick enters the step.
 
 use super::datum::DatumInput;
 use super::extrude::ExtrudeInput;
@@ -7,12 +7,17 @@ use super::fillet::FilletInput;
 use super::hole::HoleInput;
 use super::revolve::RevolveInput;
 use super::{datum, extrude, fillet, hole, revolve, StepDialog};
+use crate::body::Body;
 use crate::built_model::BuiltModel;
 use crate::operation::pattern::{Axis, AxisRef};
+use crate::operation::sketch::SketchPlane;
 use crate::operation::ModelingOperation;
+use crate::topo::name::{SubshapeKind, TopoRef};
 use std::borrow::Cow;
 
-/// An input of a step, filled by picking.
+texts::area!(pub(super) words, "inputs");
+
+/// An input of a step, filled by picking. A kind with only one input has no further name for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepInput {
     Extrude(ExtrudeInput),
@@ -45,24 +50,102 @@ impl StepInput {
     /// The sentence asking for this input's picks in `operation`.
     #[must_use]
     pub fn hint(self, operation: &ModelingOperation) -> Cow<'static, str> {
+        let hint = match (self, operation) {
+            (Self::Fillet(input), ModelingOperation::Fillet(f)) => return input.hint(f),
+            (Self::Extrude(input), _) => input.hint(),
+            (Self::Revolve(input), _) => input.hint(),
+            (Self::Hole(input), _) => input.hint(),
+            (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
+            (Self::Fillet(_) | Self::Datum(_), _) => "",
+        };
+        hint.into()
+    }
+
+    /// Empties this input of `operation`. One that always holds something goes back to what a new step
+    /// starts with.
+    pub fn clear(self, operation: &mut ModelingOperation) {
         match (self, operation) {
-            (Self::Extrude(input), _) => input.hint().into(),
-            (Self::Revolve(input), _) => input.hint().into(),
-            (Self::Fillet(input), ModelingOperation::Fillet(f)) => input.hint(f),
-            (Self::Hole(input), _) => input.hint().into(),
-            (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind).into(),
-            (Self::Fillet(_) | Self::Datum(_), _) => Cow::default(),
+            (Self::Extrude(input), ModelingOperation::Extrude(e)) => {
+                extrude::clear(e, input);
+            }
+            (Self::Revolve(input), ModelingOperation::Revolve(r)) => {
+                revolve::clear(r, input);
+            }
+            (Self::Fillet(input), ModelingOperation::Fillet(f)) => {
+                fillet::clear(f, input);
+            }
+            (Self::Hole(input), ModelingOperation::Hole(h)) => {
+                hole::clear(h, input);
+            }
+            (Self::Datum(input), ModelingOperation::Datum(d)) => {
+                datum::clear(d, input);
+            }
+            _ => {}
         }
     }
 
-    /// Empties this input of `operation`.
-    pub fn clear(self, operation: &mut ModelingOperation) {
+    /// What this input holds a list of, whole faces or edges of the part, `None` for one that holds
+    /// something else or only one pick.
+    #[must_use]
+    pub const fn lists(self) -> Option<SubshapeKind> {
+        match self {
+            Self::Fillet(_) => Some(SubshapeKind::Edge),
+            _ => None,
+        }
+    }
+
+    /// The faces or edges `operation` holds in this input, none for one [`Self::lists`] has no kind for.
+    #[must_use]
+    pub fn held(self, operation: &ModelingOperation) -> &[TopoRef] {
         match (self, operation) {
-            (Self::Extrude(input), ModelingOperation::Extrude(e)) => extrude::clear(e, input),
-            (Self::Revolve(input), ModelingOperation::Revolve(r)) => revolve::clear(r, input),
-            (Self::Fillet(input), ModelingOperation::Fillet(f)) => fillet::clear(f, input),
-            (Self::Hole(input), ModelingOperation::Hole(h)) => hole::clear(h, input),
-            (Self::Datum(input), ModelingOperation::Datum(d)) => datum::clear(d, input),
+            (Self::Fillet(input), ModelingOperation::Fillet(f)) => fillet::edges(f, input),
+            _ => &[],
+        }
+    }
+
+    /// Puts the faces or edges `refs` into this input of `operation` in place of those it held.
+    pub fn take(self, operation: &mut ModelingOperation, refs: Vec<TopoRef>) {
+        if let (Self::Fillet(input), ModelingOperation::Fillet(f)) = (self, operation) {
+            fillet::take_edges(f, input, refs);
+        }
+    }
+
+    /// Puts `plane` into this input of `operation`. An End face takes only the one
+    /// of a datum here, and an input for something else none.
+    pub fn take_plane(self, operation: &mut ModelingOperation, plane: SketchPlane) {
+        match (self, operation) {
+            (Self::Extrude(ExtrudeInput::EndFace), ModelingOperation::Extrude(e)) => {
+                if let SketchPlane::Datum(id) = plane {
+                    extrude::end_on_datum(e, id);
+                }
+            }
+            (Self::Hole(HoleInput::EndFace), ModelingOperation::Hole(h)) => {
+                if let SketchPlane::Datum(id) = plane {
+                    hole::end_on_datum(h, id);
+                }
+            }
+            (Self::Datum(input), ModelingOperation::Datum(d)) => {
+                datum::take_plane(d, input, plane);
+            }
+            _ => {}
+        }
+    }
+
+    /// Puts `reference`, picked in `model`, into this axis or direction of `operation`, with Flip off
+    /// when that is another axis. An input for something else takes none.
+    pub fn take_axis(
+        self,
+        operation: &mut ModelingOperation,
+        reference: AxisRef,
+        model: &BuiltModel,
+    ) {
+        match (self, operation) {
+            (Self::Revolve(RevolveInput::Axis), ModelingOperation::Revolve(r)) => {
+                revolve::take_axis(r, reference, model);
+            }
+            (Self::Datum(input), ModelingOperation::Datum(d)) => {
+                datum::take_axis(d, input, reference, model);
+            }
             _ => {}
         }
     }
@@ -81,6 +164,23 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
             hole::missing(h, dialog.end_face_pending).map(StepInput::Hole)
         }
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
+        _ => None,
+    }
+}
+
+/// `picked` with those a list `held` first, in the order it had them, and the new ones after them.
+#[must_use]
+pub fn in_held_order(mut picked: Vec<TopoRef>, held: &[TopoRef]) -> Vec<TopoRef> {
+    let place = |r: &TopoRef| held.iter().position(|h| h.name == r.name);
+    picked.sort_by_key(|r| place(r).unwrap_or(usize::MAX));
+    picked
+}
+
+/// The body of `model` when it has one, which a step on bodies starts with until a pick chooses others.
+#[must_use]
+pub fn only_body(model: Option<&BuiltModel>) -> Option<&Body> {
+    match model?.bodies.as_slice() {
+        [only] => Some(only),
         _ => None,
     }
 }

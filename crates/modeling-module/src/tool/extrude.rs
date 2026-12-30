@@ -1,6 +1,7 @@
 //! The inputs of the Extrude dialog: its profiles, its extent with the End face, its mode and
 //! Flip, and how a new Extrude starts from the part and the selection.
 
+use super::inputs::words;
 use super::sizes::{default_depth, default_face_depth, Rounding};
 use super::{newest_sketch, StepDialog, StepTool};
 use crate::built_model::{NextSide, Turned};
@@ -56,10 +57,10 @@ pub enum ExtrudeInput {
 impl ExtrudeInput {
     /// The sentence asking for this input's picks.
     #[must_use]
-    pub const fn hint(self) -> &'static str {
+    pub fn hint(self) -> &'static str {
         match self {
-            Self::Profiles => "Pick the regions or faces to extrude.",
-            Self::EndFace => "Pick the face or plane to extrude up to.",
+            Self::Profiles => words::inputs_extrude_profiles(),
+            Self::EndFace => words::inputs_extrude_end_face(),
         }
     }
 }
@@ -277,10 +278,8 @@ impl StepTool<'_> {
         let side = self.drafted_landing(landed)?;
         let turned = side.turned.filter(|_| self.flip_pressed_last(dialog))?;
         Some(match turned {
-            Turned::NoBody => "The profile meets no body the other way, so Flip changes nothing.",
-            Turned::PartMisses => {
-                "Part of the profile misses the body the other way, so Flip changes nothing."
-            }
+            Turned::NoBody => words::inputs_extrude_flip_meets_no_body(),
+            Turned::PartMisses => words::inputs_extrude_flip_misses_body(),
         })
     }
 

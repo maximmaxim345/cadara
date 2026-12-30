@@ -1,8 +1,11 @@
 //! The inputs of the Hole dialog.
 
+use super::inputs::words;
 use super::last_sizes::{LastHole, StartSizes};
 use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::hole::Hole;
+use crate::topo::name::TopoRef;
+use uuid::Uuid;
 
 /// An input of a Hole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,11 +19,11 @@ pub enum HoleInput {
 impl HoleInput {
     /// The sentence asking for this input's picks.
     #[must_use]
-    pub const fn hint(self) -> &'static str {
+    pub fn hint(self) -> &'static str {
         match self {
-            Self::Centers => "Pick a flat face, a cylinder or sketch points for the hole.",
-            Self::References => "Pick up to two straight edges to place the hole from.",
-            Self::EndFace => "Pick the face or plane to drill to.",
+            Self::Centers => words::inputs_hole_centers(),
+            Self::References => words::inputs_hole_references(),
+            Self::EndFace => words::inputs_hole_end_face(),
         }
     }
 }
@@ -67,6 +70,16 @@ pub fn unplace(hole: &mut Hole) {
     hole.references.clear();
     hole.concentric = None;
     hole.cylinder = None;
+}
+
+/// Drills to the plane of the datum step `datum`.
+pub fn end_on_datum(hole: &mut Hole, datum: Uuid) {
+    hole.extent = ExtrudeExtent::UpToDatum(datum);
+}
+
+/// Drills to the face `face`.
+pub fn end_on_face(hole: &mut Hole, face: TopoRef) {
+    hole.extent = ExtrudeExtent::UpToFace(Box::new(face));
 }
 
 /// Empties `input`. Without its End face a Hole goes through all.

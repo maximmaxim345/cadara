@@ -50,8 +50,8 @@ use modeling_module::tool::{
     extrude::{self, ExtrudeInput},
     fillet::{self, FilletInput},
     flange,
-    hole::{unplace, HoleInput},
-    inputs::{repicked_axis, StepInput},
+    hole::{self, unplace, HoleInput},
+    inputs::{in_held_order, repicked_axis, StepInput},
     revolve::{self, RevolveInput},
     StepTool,
 };
@@ -130,6 +130,12 @@ impl PickField {
     pub fn input(self, operation: &ModelingOperation) -> Option<StepInput> {
         let mut inputs = StepInput::of(operation, true).into_iter();
         inputs.find(|input| Self::of(*input) == self)
+    }
+
+    /// The input of `operation` the field takes a list of whole faces or edges for, with their kind.
+    pub fn list_input(self, operation: &ModelingOperation) -> Option<(StepInput, SubshapeKind)> {
+        let input = self.input(operation)?;
+        Some((input, input.lists()?))
     }
 
     /// The field that takes the picks of `input`.
@@ -1197,6 +1203,11 @@ impl PickField {
         inputs: &dyn ProjectInputs,
         built: &dyn Fn() -> &'a BuiltModel,
     ) {
+        if let Some((input, kind)) = self.list_input(operation) {
+            let held = input.held(operation).iter();
+            state.view.selected.extend(held.map(|r| to_pick(r, kind)));
+            return;
+        }
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
                 state
@@ -1222,22 +1233,6 @@ impl PickField {
                 ExtrudeExtent::UpToDatum(id) => state.view.selected_datums = vec![*id],
                 _ => {}
             },
-            (Self::Edges, ModelingOperation::Fillet(f)) => {
-                if let FilletTarget::Edges(edges) = &f.target {
-                    state
-                        .view
-                        .selected
-                        .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
-                }
-            }
-            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
-                state.view.selected.extend(
-                    f.set(id)
-                        .into_iter()
-                        .flat_map(|s| &s.edges)
-                        .map(|r| to_pick(r, SubshapeKind::Edge)),
-                );
-            }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 state
@@ -1685,23 +1680,14 @@ impl PickField {
         context: &ReadContext,
     ) {
         let steps = context.steps;
-        // Picks already in the field keep their order, new ones follow.
         let refs = |state: &ModelingViewportState, kind, current: &[TopoRef]| -> Vec<TopoRef> {
-            let mut refs: Vec<TopoRef> = state
-                .view
-                .selected
-                .iter()
-                .filter(|p| p.kind == kind)
-                .map(SelectedPick::reference)
-                .collect();
-            refs.sort_by_key(|r| {
-                current
-                    .iter()
-                    .position(|c| c.name == r.name)
-                    .unwrap_or(usize::MAX)
-            });
-            refs
+            let picked = state.view.selected.iter().filter(|p| p.kind == kind);
+            in_held_order(picked.map(SelectedPick::reference).collect(), current)
         };
+        if let Some((input, kind)) = self.list_input(operation) {
+            input.take(operation, refs(state, kind, input.held(operation)));
+            return;
+        }
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
                 unpick_pulled_sources(state, context.draft_id);
@@ -1906,7 +1892,7 @@ impl PickField {
             }
             (Self::EndFace, ModelingOperation::Hole(h)) => {
                 if let Some(datum) = read_end_datum(state, &h.extent) {
-                    h.extent = ExtrudeExtent::UpToDatum(datum);
+                    hole::end_on_datum(h, datum);
                     return;
                 }
                 let current = match &h.extent {
@@ -1914,22 +1900,9 @@ impl PickField {
                     _ => None,
                 };
                 if let Some(pick) = read_newest_pick(state, current) {
-                    h.extent = ExtrudeExtent::UpToFace(Box::new(pick.reference()));
+                    hole::end_on_face(h, pick.reference());
                     state.view.selected_datums.clear();
                 }
-            }
-            (Self::Edges, ModelingOperation::Fillet(f)) => {
-                let current = match &f.target {
-                    FilletTarget::Edges(edges) => edges.as_slice(),
-                    _ => &[],
-                };
-                let edges = refs(state, SubshapeKind::Edge, current);
-                fillet::take_edges(f, FilletInput::Edges, edges);
-            }
-            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
-                let held = f.set(id).map_or(&[][..], |set| &set.edges);
-                let edges = refs(state, SubshapeKind::Edge, held);
-                fillet::take_edges(f, FilletInput::SetEdges(id), edges);
             }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(current) = &c.target;
@@ -2612,7 +2585,6 @@ pub const fn plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
 
 const fn plane_of_mut(operation: &mut ModelingOperation) -> Option<&mut SketchPlane> {
     match operation {
-        ModelingOperation::Datum(d) => Some(&mut d.base),
         ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) => Some(plane),
         ModelingOperation::ReferenceImage(i) => Some(&mut i.plane),
         _ => None,
@@ -2661,22 +2633,11 @@ fn put_plane(
     plane: SketchPlane,
     model: &BuiltModel,
 ) {
+    if let Some(input) = field.input(operation) {
+        input.take_plane(operation, plane);
+        return;
+    }
     match (field, operation, plane) {
-        (PickField::EndFace, ModelingOperation::Extrude(e), SketchPlane::Datum(id)) => {
-            extrude::end_on_datum(e, id);
-        }
-        (PickField::EndFace, ModelingOperation::Hole(h), SketchPlane::Datum(id)) => {
-            h.extent = ExtrudeExtent::UpToDatum(id);
-        }
-        (
-            PickField::SecondPlane,
-            ModelingOperation::Datum(DatumPlane {
-                kind:
-                    DatumKind::Midway { second } | DatumKind::Axis(DatumAxis::Planes { second, .. }),
-                ..
-            }),
-            plane,
-        ) => *second = Some(plane),
         (PickField::AlignTo, operation, plane) => {
             if let Some(align) = align_of_mut(operation) {
                 crate::align::repick(align, Some(model), |align| {
@@ -2793,33 +2754,21 @@ fn put_axis(
     reference: AxisRef,
     model: &BuiltModel,
 ) {
-    if let ModelingOperation::Revolve(r) = operation {
-        revolve::take_axis(r, reference, model);
+    if let Some(input) = field.input(operation) {
+        input.take_axis(operation, reference, model);
         return;
     }
     let axis = repicked_axis(axis_in(field, operation), reference, model);
     if field == PickField::SecondAxis {
-        match operation {
-            ModelingOperation::Datum(DatumPlane {
-                kind: DatumKind::Point(DatumPoint::Lines { second, .. }),
-                ..
-            }) => *second = Some(axis),
-            ModelingOperation::Pattern(pattern) => {
-                if let Some(second) = pattern.second_mut() {
-                    second.direction = axis;
-                }
+        if let ModelingOperation::Pattern(pattern) = operation {
+            if let Some(second) = pattern.second_mut() {
+                second.direction = axis;
             }
-            _ => {}
         }
         return;
     }
     match operation {
         ModelingOperation::Coil(c) => c.axis = Some(axis),
-        ModelingOperation::Datum(datum) => {
-            if let Some(current) = datum.kind.line_mut() {
-                *current = Some(axis);
-            }
-        }
         ModelingOperation::MoveFace(m) => m.axis = Some(axis),
         ModelingOperation::Pattern(
             Pattern::Linear {

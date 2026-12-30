@@ -175,7 +175,6 @@ crates/modeling-module/src/operation/thread.rs
 crates/modeling-module/src/operation/thread_step.rs
 crates/modeling-module/src/persistent_data/transaction.rs
 crates/modeling-module/src/step_error.rs
-crates/modeling-module/src/tool/extrude.rs
 crates/modeling-module/src/transfer.rs
 crates/modeling-module/src/walk/chamfer_sides.rs
 crates/modeling-module/src/walk/combine.rs
