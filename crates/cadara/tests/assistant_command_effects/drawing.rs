@@ -1,0 +1,311 @@
+//! The commands on the sheets of a Drawing.
+use super::{
+    common::{self, Fixture},
+    json,
+    smuggle::{Extra, Named},
+    Bench, Change, DataId, Project, ProjectView, Uuid, Value,
+};
+use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
+use desktop_mcp::policy::drawing_edit::{base_view_id, Edit};
+use drawing_module::{
+    DimensionChange, Drawing, DrawingModule, DrawingTransaction as Tx, Finite, LengthUnit, Note,
+    NoteChange, Paper, ProjectionAngle, Scale, Sheet, SheetChange, TitleField, ViewChange,
+};
+
+const EXPLODED: Uuid = Uuid::from_u128(30);
+
+pub const SMUGGLED: &[&str] = &[
+    "a write to another document",
+    "a write to no document",
+    "a transaction of another module",
+    "a repeated create",
+    "a new sheet",
+    "a deleted sheet",
+    "a renamed sheet",
+    "another sheet scale",
+    "another title",
+    "another new view",
+    "another deleted view",
+    "another hidden view",
+    "another shown model",
+    "another exploded view",
+    "another moved view",
+    "another new note",
+    "another deleted note",
+    "another written note",
+    "another moved note",
+    "another new dimension",
+    "another deleted dimension",
+    "another precision",
+    "another projection",
+    "another unit",
+    // What the command says itself.
+    "another ID",
+    "another sheet",
+    "another text",
+    "the opposite exploded view",
+];
+
+fn drawing(view: &ProjectView, data: DataId) -> &Drawing {
+    view.open_data_by_id::<DrawingModule>(data)
+        .unwrap()
+        .persistent
+}
+
+#[allow(clippy::too_many_lines, reason = "one line per kind of write")]
+pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> Vec<Extra> {
+    let drawing = drawing(view, data);
+    let new = Uuid::new_v4();
+    let at = [Finite::ZERO; 2];
+    let sheet = Sheet::new("Smuggled", Paper::A4, Scale::new(1, 1).unwrap());
+    let mut extras = vec![("a new sheet", Tx::AddSheet(sheet))];
+    if !matches!(edit, Edit::SetSheet { .. }) {
+        extras.extend([
+            ("another projection", Tx::SetAngle(ProjectionAngle::Third)),
+            ("another unit", Tx::SetLength(LengthUnit::Inches)),
+        ]);
+    }
+    for sheet in drawing.sheets() {
+        let id = sheet.id;
+        extras.extend([
+            ("a deleted sheet", Tx::RemoveSheet(id)),
+            (
+                "a renamed sheet",
+                Tx::EditSheet {
+                    id,
+                    change: SheetChange::Rename("Smuggled".into()),
+                },
+            ),
+        ]);
+    }
+    for sheet in drawing.sheets().iter().filter(|s| named.none_of(s.id)) {
+        let id = sheet.id;
+        let own = |change| Tx::EditSheet { id, change };
+        extras.extend([
+            (
+                "another sheet scale",
+                own(SheetChange::SetScale(sheet.scale)),
+            ),
+            (
+                "another title",
+                own(SheetChange::SetTitle {
+                    field: TitleField::Author,
+                    text: "Smuggled".into(),
+                }),
+            ),
+            (
+                "another new note",
+                Tx::AddNote {
+                    sheet: id,
+                    note: Note {
+                        id: new,
+                        at,
+                        text: "Smuggled".into(),
+                    },
+                },
+            ),
+        ]);
+        for view in sheet.views() {
+            let mut copy = view.clone();
+            copy.id = new;
+            let own = |change| Tx::EditView {
+                id: view.id,
+                change,
+            };
+            extras.extend([
+                (
+                    "another new view",
+                    Tx::AddView {
+                        sheet: id,
+                        view: copy,
+                    },
+                ),
+                ("another deleted view", Tx::RemoveView(view.id)),
+                ("another hidden view", own(ViewChange::SetHidden(true))),
+                ("another shown model", own(ViewChange::SetSource(data))),
+                (
+                    "another exploded view",
+                    own(ViewChange::SetExplosion(Some(EXPLODED))),
+                ),
+                ("another moved view", own(ViewChange::SetPlace(at))),
+            ]);
+        }
+        for note in sheet.notes() {
+            let own = |change| Tx::EditNote {
+                id: note.id,
+                change,
+            };
+            extras.extend([
+                ("another deleted note", Tx::RemoveNote(note.id)),
+                (
+                    "another written note",
+                    own(NoteChange::SetText("Smuggled".into())),
+                ),
+                ("another moved note", own(NoteChange::SetPlace(at))),
+            ]);
+        }
+        for dimension in sheet.dimensions() {
+            let mut copy = dimension.clone();
+            copy.id = new;
+            extras.extend([
+                ("another new dimension", Tx::AddDimension(Box::new(copy))),
+                (
+                    "another deleted dimension",
+                    Tx::RemoveDimension(dimension.id),
+                ),
+                (
+                    "another precision",
+                    Tx::EditDimension {
+                        id: dimension.id,
+                        change: DimensionChange::SetDecimals(Some(1)),
+                    },
+                ),
+            ]);
+        }
+    }
+    let extras = extras.into_iter();
+    extras
+        .map(|(what, tx)| (what, Change::new_transaction::<DrawingModule>(data, tx)))
+        .collect()
+}
+
+pub fn tampered(edit: &Edit, group: &[Change]) -> Vec<(&'static str, usize, Change)> {
+    let mut tampered = Vec::new();
+    for (index, change) in group.iter().enumerate() {
+        let (data, tx) = change.transaction::<DrawingModule>().unwrap();
+        let mut add = |what, tx| {
+            let change = Change::new_transaction::<DrawingModule>(data, tx);
+            tampered.push((what, index, change));
+        };
+        let new = Uuid::new_v4();
+        match tx.clone() {
+            Tx::AddSheet(mut sheet) => {
+                sheet.id = new;
+                add("another ID", Tx::AddSheet(sheet));
+            }
+            Tx::AddView { sheet, view } => {
+                let mut other = view.clone();
+                other.id = new;
+                add("another ID", Tx::AddView { sheet, view: other });
+                add("another sheet", Tx::AddView { sheet: new, view });
+            }
+            Tx::AddNote { sheet, mut note } => {
+                let mut other = note.clone();
+                other.id = new;
+                add("another ID", Tx::AddNote { sheet, note: other });
+                note.text.push('2');
+                add("another text", Tx::AddNote { sheet, note });
+            }
+            Tx::AddDimension(mut dimension) => {
+                dimension.id = new;
+                add("another ID", Tx::AddDimension(dimension));
+            }
+            Tx::EditSheet {
+                id,
+                change: SheetChange::SetTitle { field, text },
+            } => {
+                let text = text + "2";
+                let change = SheetChange::SetTitle { field, text };
+                add("another text", Tx::EditSheet { id, change });
+            }
+            Tx::EditNote {
+                id,
+                change: NoteChange::SetText(text),
+            } => {
+                let change = NoteChange::SetText(text + "2");
+                add("another text", Tx::EditNote { id, change });
+            }
+            // An edited view takes its exploded view from a model of its
+            // own, which the host plans again.
+            Tx::EditView {
+                id,
+                change: ViewChange::SetExplosion(shown),
+            } if matches!(edit, Edit::SetExplosion { .. }) => {
+                let change = ViewChange::SetExplosion(shown.is_none().then_some(EXPLODED));
+                add("the opposite exploded view", Tx::EditView { id, change });
+            }
+            _ => {}
+        }
+    }
+    tampered
+}
+
+pub fn run() -> Bench {
+    let mut f = Fixture::new();
+    let (part, solid) = f.part(0.);
+    let (placed, assembly) = f.document::<AssemblyModule>();
+    for (id, x) in [(10, 0.), (11, 5.)] {
+        let instance = common::instance(id, solid, x);
+        f.change(assembly, AssemblyTransaction::AddInstance(instance));
+    }
+    f.change(assembly, common::pulled_apart(EXPLODED, 11, [0., 0., 9.]));
+    f.document::<DrawingModule>();
+    let (doc, _) = f.document::<DrawingModule>();
+    let mut bench = Bench::new(f.project());
+    let b = &mut bench;
+    let mut run = |edit: Value| b.run("drawing_edit", doc, edit);
+
+    let sheet = run(json!({"action":"start_sheet","source_document":part,"direction":"front"}));
+    let front = base_view_id(sheet);
+    // Everything on this sheet stands guard for the other one.
+    let guard = run(json!({"action":"add_sheet","source_document":part,"direction":"top"}));
+    run(json!({"action":"add_note","sheet":guard,"text":"Guard"}));
+    run(
+        json!({"action":"add_dimension","sheet":guard,"view":base_view_id(guard),"picks":{"overall":"width"}}),
+    );
+
+    run(
+        json!({"action":"set_sheet","sheet":sheet,"paper":"a3","landscape":true,"scale":[2,1],
+        "projection_angle":"third","length_unit":"inch"}),
+    );
+    run(json!({"action":"set_title","sheet":sheet,"field":"title","text":"Cube"}));
+    let note = run(json!({"action":"add_note","sheet":sheet,"text":"Break edges","at_mm":[40,40]}));
+    run(json!({"action":"edit_note","sheet":sheet,"note":note,"text":"Deburr","at_mm":[45,45]}));
+    // The note and the views move along with the paper.
+    run(json!({"action":"set_sheet","sheet":sheet,"paper":"a4"}));
+    run(json!({"action":"delete_note","sheet":sheet,"note":note}));
+    let side = run(json!({"action":"add_side","sheet":sheet,"parent":front,"side":"right"}));
+    let width = run(
+        json!({"action":"add_dimension","sheet":sheet,"view":front,"picks":{"overall":"width"}}),
+    );
+    for edit in [
+        json!({"action":"repick_dimension","sheet":sheet,"dimension":width,"picks":{"overall":"height"}}),
+        json!({"action":"edit_dimension","sheet":sheet,"dimension":width,"decimals":2,"at_mm":[60,60]}),
+        json!({"action":"delete_dimension","sheet":sheet,"dimension":width}),
+        json!({"action":"edit_view","sheet":sheet,"view":side,"hidden":true,"gap_mm":12}),
+        json!({"action":"delete_view","sheet":sheet,"view":side}),
+    ] {
+        run(edit);
+    }
+    let whole = run(
+        json!({"action":"add_base","sheet":sheet,"source_document":placed,"direction":"front","at_mm":"auto"}),
+    );
+    let shown = |explosion: Value| json!({"action":"set_explosion","sheet":sheet,"view":whole,"source_document":placed,"explosion":explosion});
+    run(shown(json!(EXPLODED)));
+    run(shown(json!("assembled")));
+    run(json!({"action":"edit_view","sheet":sheet,"view":whole,"source_document":part}));
+    confirm(b);
+    bench
+}
+
+/// Only a replaced face leaves a dimension to confirm. The saved plate has one
+/// at this point of its history.
+fn confirm(b: &mut Bench) {
+    let registry = modules::registry();
+    let plate =
+        Project::from_bytes(include_bytes!("../data/assistant-drawing/plate"), &registry).unwrap();
+    let key = plate.history(&registry).unwrap().entry(13).unwrap().key;
+    b.project = plate
+        .read_only_at(&registry, Some(key), project::UserStateAt::Present)
+        .unwrap();
+    let view = b.view();
+    let doc = view
+        .documents()
+        .find(|d| (view.open_data_by_id::<DrawingModule>(d.primary())).is_some())
+        .unwrap();
+    let sheet = &drawing(&view, doc.primary()).sheets()[0];
+    let edit =
+        json!({"action":"confirm_dimension","sheet":sheet.id,"dimension":sheet.dimensions()[0].id});
+    let (_, _, plan) = b.check("drawing_edit", doc.id, &edit);
+    assert_eq!(plan.len(), 1);
+}

@@ -1,4 +1,4 @@
-use design_commands::{assembly_edit::Sample, Operation, PlanError, Selection};
+use design_commands::{assembly_edit::Sample, Exposure, Operation, PlanError, Selection};
 
 #[test]
 fn commands_and_results_can_cross_worker_boundaries() {
@@ -6,5 +6,6 @@ fn commands_and_results_can_cross_worker_boundaries() {
     shared::<Operation>();
     shared::<Selection>();
     shared::<Sample>();
+    shared::<Exposure>();
     shared::<PlanError>();
 }
