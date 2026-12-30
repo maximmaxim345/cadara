@@ -610,8 +610,9 @@ turns, the group's other parts drag the group.
   and the part would have to turn back, it stops, and dragging the bar that
   can pass that point goes on through it. A part dropped there isn't held: the
   next drag takes it back out, and where the bars lie exactly in one line, like
-  a lift set flat, they may open to either side. Several loops that share a joint
-  move as one. How a part can move is found by trying, not by counting
+  a lift set flat, they may open to either side. Dragging the sliding block
+  opens the lift too, even if the block barely moves at first. Several loops
+  that share a joint move as one. How a part can move is found by trying, not by counting
   joints, so joints that say the same twice, like two hinges on one line,
   don't hold it, also when they are out of line by as little as the build
   accepts (`JOINT_TOLERANCE`). A loop of about 100 joints takes a tenth of
