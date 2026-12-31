@@ -47,7 +47,7 @@ fn short(trust: Trust) -> Option<&'static str> {
 
 /// What `paper` is called, a size of its own by it.
 pub fn paper_name(paper: Paper) -> String {
-    model_io::sheet::paper_name(paper).map_or_else(
+    paper.name().map_or_else(
         || {
             let [width, height] = paper.size().map(workspace_kit::ui::numbers::format_value);
             format!("{width} x {height} mm")

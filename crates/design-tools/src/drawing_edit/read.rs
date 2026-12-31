@@ -70,7 +70,7 @@ fn sheet_row(drawing: &Drawing, sheet: &Sheet, name: &str) -> Value {
         &title.title
     };
     let angle = angle(drawing.angle());
-    json!({"type":"sheet","name":text(&sheet.name),"paper":model_io::sheet::paper_name(sheet.paper),
+    json!({"type":"sheet","name":text(&sheet.name),"paper":sheet.paper.name(),
         "paper_mm":sheet.size(),"scale":ratio(sheet.scale),"projection_angle":angle,
         "length_unit":unit(drawing.length()),"border_mm":area(sheet.border()),"room_mm":area(sheet.room()),
         "title_block_mm":area(sheet.title_block()),"title_block":{"title":text(&title.title),

@@ -140,6 +140,24 @@ impl Sheet {
 }
 
 impl Paper {
+    /// Its name as standards write it, `None` for a size of its own.
+    #[must_use]
+    pub const fn name(self) -> Option<&'static str> {
+        Some(match self {
+            Self::A4 => "A4",
+            Self::A3 => "A3",
+            Self::A2 => "A2",
+            Self::A1 => "A1",
+            Self::A0 => "A0",
+            Self::AnsiA => "ANSI A",
+            Self::AnsiB => "ANSI B",
+            Self::AnsiC => "ANSI C",
+            Self::AnsiD => "ANSI D",
+            Self::AnsiE => "ANSI E",
+            Self::Custom { .. } => return None,
+        })
+    }
+
     /// Width and height of the upright paper, in millimeters.
     #[must_use]
     pub const fn size(self) -> [f64; 2] {
