@@ -5,9 +5,14 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod bodies;
 mod chamfer;
+mod datum;
+mod faces;
 mod hole;
 mod shell;
+mod sketched;
+mod waiting;
 
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;

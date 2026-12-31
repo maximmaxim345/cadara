@@ -198,3 +198,152 @@ fn a_shell_of_picked_faces_is_the_same() {
     );
     assert_eq!(step, commanded);
 }
+
+/// Two plates 10 mm thick, 20 mm apart along X.
+fn two_plates() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    for x in [0.0, 40.0] {
+        for message in ["add:sketch", "plane:xy", "tool:rect"] {
+            part.msg(message);
+        }
+        part.click_sketch(x, 0.0);
+        part.click_sketch(x + 20.0, 10.0);
+        for message in [
+            "finish",
+            "add:extrude",
+            "emode:newbody",
+            "value:10",
+            "accept",
+        ] {
+            part.msg(message);
+        }
+    }
+    part
+}
+
+#[test]
+fn an_extrude_is_the_same_but_for_its_regions_and_its_picked_mode() {
+    for (extent, symmetric) in [("extent:blind", false), ("extent:symmetric", true)] {
+        let mut part = beside_the_axis();
+        let dialog = ["add:extrude", extent, "emode:newbody", "value:12"];
+        let (step, commanded) = both(&mut part, &dialog, |part| {
+            json!({"action": "extrude", "sketch": part.steps()[0].id, "mode": "new_body",
+                "depth_mm": 12, "symmetric": symmetric})
+        });
+        assert_eq!(picking_all(step), commanded, "{extent}");
+    }
+}
+
+#[test]
+fn a_pattern_of_a_body_is_the_same() {
+    let cases = [
+        (
+            vec![
+                "ptype:linear",
+                "axis:y",
+                "value:count=4",
+                "value:distance=30",
+            ],
+            json!({"action": "linear_pattern", "axis": "y", "count": 4, "spacing_mm": 30}),
+        ),
+        (
+            vec![
+                "ptype:circular",
+                "axis:z",
+                "value:count=3",
+                "value:angle=180",
+            ],
+            json!({"action": "circular_pattern", "axis": "z", "count": 3, "angle_deg": 180}),
+        ),
+        (
+            vec!["ptype:mirror", "plane:xz"],
+            json!({"action": "mirror", "plane": "xz"}),
+        ),
+    ];
+    for (messages, mut command) in cases {
+        let mut part = fillets::block();
+        let mut dialog = vec!["add:pattern", "psource:bodies", "part:0"];
+        dialog.extend(messages);
+        let (step, commanded) = both(&mut part, &dialog, |part| {
+            command["source"] = json!("body");
+            command["step"] = json!(part.steps()[1].id);
+            command
+        });
+        assert_eq!(step, commanded);
+    }
+}
+
+#[test]
+fn a_combine_is_the_same() {
+    for (mode, wire) in [("cmode:join", "add"), ("cmode:intersect", "intersect")] {
+        let mut part = two_plates();
+        let dialog = ["add:combine", "part:0", "part:1", mode, "keeptools"];
+        let (step, commanded) = both(&mut part, &dialog, |part| {
+            json!({"action": "combine", "target_step": part.steps()[1].id,
+                "tool_steps": [part.steps()[3].id], "mode": wire, "keep_tools": true})
+        });
+        assert_eq!(step, commanded, "{mode}");
+    }
+}
+
+#[test]
+fn a_move_and_a_scale_of_a_body_are_the_same() {
+    let mut part = fillets::block();
+    let dialog = ["add:move", "value:x=5", "value:z=-3"];
+    let (step, commanded) = both(
+        &mut part,
+        &dialog,
+        |part| json!({"action": "move", "body_step": part.steps()[1].id, "translation_mm": [5, 0, -3]}),
+    );
+    assert_eq!(step, commanded);
+
+    for (about, center) in [
+        ("scaleabout:bodies", "bodies"),
+        ("scaleabout:origin", "origin"),
+    ] {
+        let mut part = fillets::block();
+        let dialog = ["add:scale", about, "value:2"];
+        let (step, commanded) = both(&mut part, &dialog, |part| {
+            json!({"action": "scale", "body_steps": [part.steps()[1].id], "center": center,
+                "factor": 2})
+        });
+        assert_eq!(step, commanded, "{about}");
+    }
+}
+
+#[test]
+fn a_round_sweep_is_the_same_but_for_what_the_dialog_keeps_for_a_sketched_profile() {
+    let mut part = WorkspaceHarness::part();
+    for message in ["add:sketch", "plane:xz", "tool:line"] {
+        part.msg(message);
+    }
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(60.0, 0.0);
+    for message in ["escape", "finish", "view:front", "fit", "add:pipe"] {
+        part.msg(message);
+    }
+    part.click_world([20.0, 0.0, 0.0]);
+    let before = data(&part);
+    let sketch = before.steps()[0].clone();
+    let ModelingOperation::Sketch(drawn) = &sketch.operation else {
+        panic!("a sketch");
+    };
+    let line = drawn.entities[0].0;
+    let dialog = ["value:diameter=8", "emode:newbody"];
+    let (step, mut commanded) = both(&mut part, &dialog, |_| {
+        json!({"action": "sweep", "mode": "new_body", "path_sketch": sketch.id, "path": [line],
+            "profile": {"kind": "round", "diameter_mm": 8}})
+    });
+    let ModelingOperation::Sweep(command) = &mut commanded.operation else {
+        panic!("a sweep");
+    };
+    assert_eq!(
+        (command.chain, command.profile_sketch),
+        (false, Uuid::nil())
+    );
+    assert_eq!(command.regions, RegionSelection::All);
+    command.chain = true;
+    command.profile_sketch = sketch.id;
+    command.regions = RegionSelection::Regions(Vec::new());
+    assert_eq!(step, commanded);
+}
