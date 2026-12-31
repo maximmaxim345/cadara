@@ -499,11 +499,16 @@ fn entities(file: &mut Writer, paper: Paper<'_>, layers: &[Layer<'_>]) {
 /// start a code by the code for themselves.
 fn coded(words: &str) -> String {
     let mut coded = String::new();
-    for letter in words.chars() {
+    for (at, letter) in words.char_indices() {
+        // A path like `C:\Parts` reads as typed in every program, so only what starts a code changes.
+        let starts_code = || {
+            let mut next = words[at + 1..].chars();
+            matches!(next.next(), Some('U' | 'u' | 'M' | 'm')) && next.next() == Some('+')
+        };
         match letter {
             '%' if words.contains("%%") => coded.push_str("%%%"),
             '^' => coded.push_str("^ "),
-            ' '..='~' if letter != '\\' => coded.push(letter),
+            ' '..='~' if letter != '\\' || !starts_code() => coded.push(letter),
             _ if u32::from(letter) <= 0xFFFF => {
                 write!(coded, "\\U+{:04X}", u32::from(letter)).expect("a string takes every write");
             }

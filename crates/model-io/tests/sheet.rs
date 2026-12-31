@@ -753,7 +753,7 @@ fn hatching_is_thin_and_on_a_layer_of_its_own_and_not_in_the_file_of_a_view() {
 #[test]
 fn literal_codes_and_letters_stay_distinct_in_dxf_text() {
     let mut page = sheet::blank(&drawing(Paper::A4, &[]).sheets()[0]);
-    for (x, words) in [(10., "Ø"), (50., r"\U+00D8")] {
+    for (x, words) in [(10., "Ø"), (50., r"\U+00D8"), (90., r"C:\Parts\Up")] {
         page.texts
             .push(Text::new([x, 70.], 3.5, words).turned(0., Pen::Dimension));
     }
@@ -776,5 +776,6 @@ fn literal_codes_and_letters_stay_distinct_in_dxf_text() {
             out + rest
         })
         .collect();
-    assert_eq!(decoded, ["Ø", r"\U+00D8"]);
+    assert_eq!(decoded, ["Ø", r"\U+00D8", r"C:\Parts\Up"]);
+    assert!(file.contains(r"C:\Parts\Up"), "a path stays readable");
 }
