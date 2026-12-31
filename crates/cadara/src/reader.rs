@@ -225,7 +225,9 @@ impl Shown<'_> {
         let mut children = Vec::new();
         let mut nodes = Vec::new();
         for seen in &self.inside {
-            if seen.role.is_none() && repeats(seen) {
+            // The title of a card that just appeared is said before what the card asks.
+            let announced = seen.alert && Some(seen.name.as_str()) == name;
+            if seen.role.is_none() && repeats(seen) && !announced {
                 continue;
             }
             let (node, text) = control(seen);

@@ -1635,6 +1635,13 @@ impl App {
         self.shown_file_error().is_some()
     }
 
+    /// Whether the file banner says that something went wrong, rather than how it went.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn shows_failure(&self) -> bool {
+        let shown = self.shown_file_error();
+        shown.is_some_and(|(_, on)| !matches!(on, ErrorOn::Notice))
+    }
+
     /// The last failed file operation and what it belongs to, until closed, on the page it
     /// belongs to.
     fn shown_file_error(&self) -> Option<(&str, &ErrorOn)> {

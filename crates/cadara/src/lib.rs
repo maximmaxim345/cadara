@@ -61,6 +61,7 @@ mod search;
 mod session_boxes;
 mod sessions;
 mod settings;
+mod share;
 mod step_dialog;
 mod step_import;
 mod sync_status;
@@ -160,6 +161,8 @@ struct App {
     settings: Option<settings::SettingsBox>,
     #[cfg(not(target_arch = "wasm32"))]
     assistants: assistants::Assistants,
+    /// The menu of the button Share is open.
+    share_open: bool,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -403,6 +406,8 @@ enum Message {
     SessionBox(session_boxes::BoxMessage),
     TypedText(typed_text::TypedMessage),
     Settings(settings::SettingsMessage),
+    /// Opens the menu of the button Share, or closes it.
+    ToggleShare,
     #[cfg(not(target_arch = "wasm32"))]
     Assistant(assistants::Action),
     /// The window a shot is taken of at its next frame.
@@ -534,6 +539,7 @@ impl App {
             settings: None,
             #[cfg(not(target_arch = "wasm32"))]
             assistants: assistants::Assistants::default(),
+            share_open: false,
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
@@ -635,6 +641,7 @@ impl App {
         self.end_message_of_left_page();
         if self.on_screen() != on_screen {
             self.close_drawer_over_another();
+            self.share_open = false;
         }
         if panels_shown && !self.panels_shown() {
             if let Some(tab) = self.tab_mut() {
@@ -847,6 +854,7 @@ impl App {
             Message::SessionBox(message) => return self.update_session_boxes(message),
             Message::TypedText(message) => return self.update_typed_text(message),
             Message::Settings(message) => self.update_settings(message),
+            Message::ToggleShare => self.toggle_share(),
             #[cfg(not(target_arch = "wasm32"))]
             Message::Assistant(action) => return self.update_assistants(action),
             Message::Thumbnails(event) => self.update_thumbnails(event),

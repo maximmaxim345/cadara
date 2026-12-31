@@ -1,14 +1,144 @@
-# Heading in App settings and button opening the desktop assistant connections.
-assistants-title = Assistants (MCP)
-# Button on the tab strip while local connections are enabled. MCP is the protocol name.
-# $count (number): the number of live connections, for example 2.
-assistants-count = MCP · { $count }
+# Link in App settings and heading of the box it opens, where the user connects an AI assistant. MCP
+# is the name of the way they connect, for people who look for that word.
+assistants-title = AI assistants (MCP)
+
+## The menu Share, the button that opens it and the card on the Projects page
+
+# Menu entry in the menu Share. It opens the box where the user connects an AI assistant.
+assistants-connect = Connect an AI assistant
+# Hint below "Connect an AI assistant".
+assistants-connect-hint = An assistant app on this computer looks at your design or works on it.
+# Heading of a card beside the lessons on the Projects page. A click opens the box where the user
+# connects an AI assistant.
+assistants-card = Work with an AI assistant
+# Sentence on that card, below its heading.
+assistants-card-hint = Let an assistant app on this computer look at a design, or try a change you can review.
+# Hint at the bottom of that card, in little room. MCP is the name of the way they connect.
+assistants-card-mcp = Works with any assistant app that knows MCP
+# Label at the bottom right of that card, for what a click does. One word.
+assistants-card-open = Connect
+# Name of an assistant that has not said what it is called, in the place of its name.
+assistants-unnamed = An assistant
+# Name an assistant gave itself, in quotation marks, as other texts here say it.
+# $name: what the assistant calls itself, for example Studio.
+assistants-quoted = “{ $name }”
+# State on the button Share while an assistant waits for access, in little room.
+# $name: what the assistant calls itself, for example Studio.
+assistants-asks = { $name } asks
+# State a screen reader says for the button Share while an assistant works. The button shows the name alone.
+# $name: what the assistant calls itself, for example Studio.
+assistants-works = { $name } works
+# State on the button Share while several assistants work, in little room.
+# $count (number): how many, for example 2.
+assistants-several = { $count ->
+    [one] { $count } assistant
+   *[other] { $count } assistants
+}
+# State on the button Share, heading of a card and line in the menu Share, once an assistant disconnected.
+# $name: what the assistant calls itself, for example “Studio”.
+assistants-is-done = { $name } is done
+# Name of an assistant in the menu Share with the code that tells it from others of the same name.
+# $name: what the assistant calls itself, for example Studio.
+# $label: its code, for example 6376-DC25.
+assistants-labeled = { $name } · { $label }
+# State below the name of an assistant in the menu Share. It only looks.
+# $project: the project it may use, for example Cabinet.
+assistants-looks-in = looks at { $project }
+# State below the name of an assistant in the menu Share. It works on a branch, a copy of the project beside the one of the user.
+# $project: the project it may use, for example Cabinet.
+assistants-works-in = works on its own branch in { $project }
+# State below the name of an assistant in the menu Share. It changes the project directly.
+# $project: the project it may use, for example Cabinet.
+assistants-edits-in = edits { $project } directly
+# State below the name of an assistant in the menu Share. It waits for the user to allow a file.
+# $project: the project it exports from, for example Cabinet.
+assistants-asks-export = asks to export a file from { $project }
+# State below the name of an assistant in the menu Share. It waits for the user to let it in.
+assistants-asks-access = asks for access
+# Button beside the lines of those who ask. It opens what they ask, where the user answers. One short word.
+assistants-show = Show
+# State below the name of an assistant in the menu Share, once it disconnected.
+# $project: the project it worked in, for example Cabinet.
+assistants-done-in = is done in { $project }
+
+## The card of an assistant that asks for access
+
+# Heading of the card with the request.
+# $name: what the assistant calls itself, for example “Studio”.
+# $project: the name of the project, for example Cabinet.
+assistants-wants-project = { $name } wants to work in { $project }
+# Heading of the card while the user has not chosen one of several open projects.
+# $name: what the assistant calls itself, for example “Studio”.
+assistants-wants = { $name } wants to work with you
+# Sentence below the code of the assistant, which is letters and numbers like 6376-DC25.
+assistants-check = Check that your assistant shows the same code. If not, press { assistants-decline }.
+# Hint below that sentence. Any program on the computer can pretend to be another one.
+assistants-name-hint = The name is only what the assistant calls itself. Any program can choose any name.
+# Label over the list of open projects, of which the user has to choose one.
+assistants-which = Which project may it use?
+# Label over the three buttons for what the assistant may do.
+# $project: name of the project with its collection and the open branch, for example Personal / Cabinet · Main.
+assistants-may = What may it do in { $project }?
+# Button for one of three kinds of access: the assistant looks and changes nothing. One short word.
+assistants-look = Look
+# Button for one of three kinds of access: the assistant gets a branch of its own, a copy of the project beside the one of the user. Two short words.
+assistants-own = Own branch
+# Button for one of three kinds of access: the assistant changes the project directly. One short word.
+assistants-edit = Edit
+# Sentence below the three buttons while Look is chosen.
+assistants-look-explained = It sees the design and the comments, and changes nothing.
+# Sentence below the three buttons while Own branch is chosen. History is a tool of the app.
+assistants-own-explained = It works on a copy beside yours. You look at it in History and merge what you like.
+# Sentence below the three buttons while Edit is chosen. The next step is a question the user has to confirm.
+# $branch: the name of the main branch, for example Main or Production.
+assistants-edit-explained = It changes “{ $branch }” directly, without your review. The next step asks you once more.
+# Notice at the end of the card.
+assistants-privacy = Every chat in that assistant app gets the same access. The app may send your design and comments to the company that runs it.
+# Button that refuses the assistant and disconnects it. One short word.
+assistants-decline = Decline
+# Button that gives the chosen access. Three short words.
+assistants-let-in = Let it in
+# Button in the place of "Let it in" while Edit is chosen. It opens the question about direct changes. One short word.
+assistants-continue = Continue
+# Label for which of several requests the card shows.
+# $at (number): the place of this one, for example 1.
+# $count (number): how many wait, for example 2.
+assistants-request-place = { $at } of { $count }
+# Link that shows the request of the next assistant. Two short words.
+assistants-next-request = Next request
+
+## The card after an assistant disconnected
+
+# Sentence on the card, after the assistant worked on its own branch.
+# $project: the name of the project, for example Cabinet.
+# $branch: the name of its branch, for example Assistant 6376-DC25.
+assistants-done-own = Its changes to { $project } wait on the branch “{ $branch }” until you merge them.
+# Sentence on the card, after the assistant changed the project directly.
+# $project: the name of the project, for example Cabinet.
+# $branch: the name of the main branch, for example Main or Production.
+assistants-done-direct = It changed “{ $branch }” in { $project } directly. History shows each step it took.
+# Button that hides the card. One short word.
+assistants-later = Later
+# Button that opens History at the changes. Two short words.
+assistants-see-changes = See changes
+
+## The box where the user connects assistants
+
+# Hint in the box while connections are on and nobody is connected yet.
+assistants-waiting = Now start your assistant app and ask it to connect to this project. A card then asks what it may do.
+# State in the box for a connected assistant that has not asked for anything yet.
+assistants-quiet = Connected, but it has not asked for anything yet.
+# Button in the box for an assistant that waits for access. It shows the card with its request.
+assistants-answer = Answer its request
+# State in the box for an assistant that has not given a name.
+assistants-unknown = It gave no name.
+# State in the box for a connected assistant.
+# $name: what it calls itself, for example Studio.
+assistants-reported = It calls itself “{ $name }”.
+# State for the access of an assistant that only looks. Two short words.
+assistants-view = View only
 # Hint in the desktop connection box before the user turns it on.
 assistants-setup = Open a project here. Set your assistant’s local MCP command to the cadara-mcp executable, turn on connections and restart the assistant’s connection.
-# Hint in the connection box about matching the short label shown by the assistant.
-assistants-match = Ask your assistant to call status. Match its label here before sharing a project.
-# Notice about sharing an assistant connection.
-assistants-privacy = All chats using this connection share its access. The client may send your design and comments to a remote model. Use separate connections for different access.
 # Button that starts accepting local desktop connections for this run.
 assistants-enable = Turn on connections
 # Button that disconnects every assistant and stops accepting connections.
@@ -17,30 +147,14 @@ assistants-disable = Turn off and stop all
 assistants-unavailable = Could not turn on connections. Check whether another window already has them on.
 # Error after the approved connection or open project changed.
 assistants-failed = Access could not be granted. Check the connection and choose an open local project again.
-# State on a connection card before the client has given any name.
-assistants-unknown = Unknown client
-# Label on a connection card. Clients choose their own names. Models are not identified by MCP.
-# $name: the name reported by the client, for example Studio.
-assistants-reported = Client reports “{ $name }”. Model unknown.
 # Hint on a pending connection when there are no eligible projects.
 assistants-empty = Open a local project first. Guest projects cannot be shared.
-# Heading above the list of projects the user can choose.
-assistants-choose = Choose an open project
 # Button on a connection card. The branch is the one the project has open now.
 # $project: project name including the collection, for example Personal / Cabinet.
 # $branch: name of the open branch, for example Main.
 assistants-project = { $project } · { $branch }
-# Button granting a connection read access on the selected branch.
-assistants-view = View only
-# Button making a separate branch for an assistant.
-assistants-own = Own branch
-# Button opening the confirmation of direct writes to the main branch.
-assistants-main = Main
 # Label for the access level of a connection that can make changes directly on the main branch.
 assistants-direct = Direct edits
-# Hint about the two ways an assistant can make changes.
-# $branch: current name of the original main branch, for example Main or Production.
-assistants-levels = Own branch starts from this design for review in History. Main edits “{ $branch }” directly.
 # Question before allowing direct changes on Main.
 # $label: connection label, for example A107-80C1.
 # $branch: current name of the original main branch, for example Main or Production.

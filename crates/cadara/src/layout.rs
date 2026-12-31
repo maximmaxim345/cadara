@@ -68,6 +68,8 @@ impl SizeClass {
 /// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
 /// right, with their gaps.
 pub const PHONE_ROW: f32 = 242.0;
+/// Room the round button Share takes beside them, with its gap.
+pub const SHARE_WIDTH: f32 = icara::floating::FLOATING_HEIGHT + 8.0;
 /// Part of [`PHONE_ROW`] the switcher takes without a name, with its gap.
 const SWITCHER_BARE: f32 = 70.0;
 /// Space a floating button keeps left and right of its name.
@@ -238,6 +240,8 @@ pub struct Page {
     pub opened_card: Option<iced::Size>,
     /// The side panels show, as the left column or an open drawer.
     pub panels: bool,
+    /// The round button Share floats over the page of a small window.
+    pub share: bool,
     /// Measured height of the toolbar header without tabs, 0 until known.
     pub toolbar: f32,
     /// A dialog's sheet shows only its title row and footer.
@@ -472,6 +476,12 @@ impl Page {
         (self.window.width - others - 8.0 - BUTTON_PADDING).clamp(0.0, MAX_BACK_LABEL)
     }
 
+    /// Whether the round button Share shows, which on a phone has no room beside the `finish` button
+    /// of a sketch.
+    pub fn share_fits(self, finish: bool) -> bool {
+        self.share && !(finish && self.class == SizeClass::Phone)
+    }
+
     /// The suggestion bar's shape, and whether on Compact and Phone it sits
     /// above the floating buttons, where it doesn't fit between them beside a
     /// side sheet `sheet` px wide and, on Phone, the `finish` button.
@@ -488,11 +498,16 @@ impl Page {
             (true, false) => 2.0f32.mul_add(icara::floating::FLOATING_HEIGHT, 16.0),
             (false, _) => 0.0,
         };
+        let beside = if self.share_fits(finish) {
+            history + SHARE_WIDTH
+        } else {
+            history
+        };
         let room = 2.0f32.mul_add(-FLOAT_MARGIN, self.window.width)
             - sheet
             - crate::document_page::FLOATING_LEFT
             - 8.0
-            - history;
+            - beside;
         let shape = if phone || room < Shape::COMPACT.width() {
             Shape::PHONE
         } else {
@@ -539,6 +554,11 @@ impl App {
                 .opened()
                 .filter(|_| class == SizeClass::Phone && !self.goals.is_open()),
             panels: self.panels_shown(),
+            share: class <= SizeClass::Compact
+                && history.is_none()
+                // The button back to the assembly takes its room.
+                && !(class == SizeClass::Phone && self.in_place_names().is_some())
+                && self.shares(),
             toolbar: self.toolbar_height,
             sheet_collapsed: self.sheet.collapsed,
             sheet_full: self.sheet.full,

@@ -802,6 +802,7 @@ dependencies = [
  "tiny-skia",
  "tokio",
  "tracing-subscriber",
+ "unicode-normalization",
  "uuid",
  "viewport",
  "wasm-bindgen",

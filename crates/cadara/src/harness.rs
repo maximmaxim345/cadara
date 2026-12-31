@@ -46,6 +46,7 @@ fn page_in(window: iced::Size) -> Page {
         window,
         opened_card: None,
         panels: true,
+        share: SizeClass::of(window) <= SizeClass::Compact,
         toolbar: 0.0,
         sheet_collapsed: false,
         sheet_full: false,
@@ -2280,6 +2281,13 @@ impl ShellHarness {
         self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
             now,
         )));
+    }
+
+    /// The controls of the window that take a press, by name and in order, each with its bounds.
+    pub fn ui_pressable(&mut self) -> Vec<(String, iced::Rectangle)> {
+        let mut walk = icara::focus::Walk::default();
+        self.ui_operate(&mut walk);
+        walk.pressable()
     }
 
     /// Moves the mouse to `at` over the widgets that keep their state and draws a frame there.
@@ -5480,7 +5488,21 @@ impl ShellHarness {
         self.frame();
     }
 
-    /// Keeps the buttons of a request to join grey for `time` after it shows something new.
+    /// Reads what assistants sent and answers them, as the window does ten times a second.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn poll_assistants(&mut self) {
+        self.run(crate::Message::Assistant(crate::assistants::Action::Tick));
+    }
+
+    /// The lines `dump` logs of the connected assistants and their cards.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn assistant_dump(&self) -> Vec<String> {
+        self.app.debug_assistant_dump()
+    }
+
+    /// Keeps the buttons of a request to join, or of an assistant that asks for access, grey for
+    /// `time` after it shows something new.
     pub fn settle_requests_for(&mut self, time: std::time::Duration) {
         self.app.boxes.settle_for(time);
     }

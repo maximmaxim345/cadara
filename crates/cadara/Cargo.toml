@@ -55,6 +55,7 @@ thiserror.workspace = true
 log.workspace = true
 project.workspace = true
 project-info.workspace = true
+unicode-normalization.workspace = true
 uuid.workspace = true
 image.workspace = true
 glam.workspace = true
