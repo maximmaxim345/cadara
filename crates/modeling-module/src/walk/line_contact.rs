@@ -148,7 +148,9 @@ impl Touch {
     fn of(body: &Face, tool: &Face) -> Option<Self> {
         let flat = |face: &Face| matches!(face.surface_type(), Some(SurfaceType::Plane { .. }));
         let (on_body, on_tool) = (Shape::from_face(body), Shape::from_face(tool));
-        let closest = on_body.distance(&on_tool).filter(|d| d.value <= TOUCHING)?;
+        let closest = on_body
+            .distance_within(&on_tool, TOUCHING)
+            .filter(|closest| closest.value <= TOUCHING)?;
         let normal = |face: &Face, [x, y, z]: [f64; 3]| {
             let (x, y, z) = face.normal_at(&Point::new(x, y, z))?.get_components();
             Some(Vector3::new(x, y, z))
