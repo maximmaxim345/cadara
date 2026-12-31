@@ -1,6 +1,8 @@
 //! What a build does once a step, a body or a parameter has another name.
 
 use model_cache::ModelCache;
+use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
@@ -138,6 +140,36 @@ fn a_rename_no_message_holds_builds_nothing() {
         });
         assert_eq!(spent, [0, 0], "{change:?}");
     }
+}
+
+#[test]
+fn a_parameter_rename_builds_without_walking_a_step() {
+    let mut f = Fixture::new();
+    let part = f.part(0.).1;
+    for change in [
+        ModelingTransaction::SetParameter(Parameter::new("tall", "1 mm")),
+        ModelingTransaction::SetExpression {
+            step_id: id(2),
+            input: Input::Number(Number::Depth),
+            expression: Some(Expression::new("tall", Units::default())),
+            settled: None,
+        },
+    ] {
+        f.modeling(part, change);
+    }
+    let cache = cache();
+    cache.built(&f.view(), part).unwrap();
+    f.modeling(
+        part,
+        ModelingTransaction::RenameParameter {
+            from: "tall".into(),
+            to: "height".into(),
+        },
+    );
+    let spent = cost(&cache, || {
+        cache.built(&f.view(), part).unwrap();
+    });
+    assert_eq!(spent, [1, 0]);
 }
 
 #[test]

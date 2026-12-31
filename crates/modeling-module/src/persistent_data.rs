@@ -68,7 +68,9 @@ pub struct Step {
 }
 
 impl Step {
-    /// Whether a walk applies `other` as it does this step. A name only shows in its messages.
+    /// Whether a walk applies `other` as it does this step, both with the values of their
+    /// expressions put in, or both without. A name only shows in its messages, and what an
+    /// expression reads decides just its value and the error of the step.
     pub(crate) fn applies_like(&self, other: &Self) -> bool {
         let Self {
             id,
@@ -87,7 +89,8 @@ impl Step {
             && *merged == other.merged
             && *joins_touching == other.joins_touching
             && *piece_marks == other.piece_marks
-            && *expressions == other.expressions
+            && (expressions.iter().map(|(input, _)| input))
+                .eq(other.expressions.iter().map(|(input, _)| input))
             && *operation == other.operation
     }
 }
@@ -878,8 +881,9 @@ impl DataSection for PersistentData {
             units,
             folders: _,
         } = self;
+        let same = |(a, b): (&Step, &Step)| a.applies_like(b) && a.expressions == b.expressions;
         steps.len() == other.steps.len()
-            && (steps.iter().zip(&other.steps)).all(|(step, other)| step.applies_like(other))
+            && steps.iter().zip(&other.steps).all(same)
             && *parameters == other.parameters
             && *units == other.units
     }

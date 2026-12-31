@@ -6,7 +6,7 @@ use super::{Role, SketchOutput, WalkState};
 use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
 use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
-use crate::step_error::InputError;
+use crate::step_error::{InputError, WalkError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
@@ -130,6 +130,8 @@ struct Chain {
 pub(super) struct Link {
     step: Step,
     error: Option<InputError>,
+    /// What the walk left the step out as, which goes for just the expressions it had then.
+    halted: Option<WalkedStep>,
     /// Whether the step was the previewed draft, and then whether a handle of it was dragged.
     previewed: Option<bool>,
     /// The picks of later steps that kept pieces from the step.
@@ -268,6 +270,7 @@ fn walked_alike(
             planned.role == Role::Apply
                 && link.step.applies_like(step)
                 && link.error == *error
+                && link.halted.is_none_or(|walked| walked == planned.walked)
                 && link.previewed == planned.previewed
                 && link.later_picks == planned.later_picks
                 && (same_reserved || !link.read_reserved)
@@ -670,9 +673,13 @@ impl Link {
         recorder: &Recorder<'_>,
     ) -> Self {
         let (step, error) = planned.step;
+        let halted = |error: &StepError| {
+            error.step == step.id && matches!(error.error, WalkError::Halted(_))
+        };
         Self {
             step: step.clone().into_owned(),
             error: error.clone(),
+            halted: state.errors.iter().any(halted).then_some(planned.walked),
             previewed: planned.previewed,
             later_picks: planned.later_picks.clone(),
             attachments: recorder.take(),

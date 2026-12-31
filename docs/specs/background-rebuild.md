@@ -19,6 +19,11 @@ Worker and stopping a build.
 - Switching the sketch tool, selecting, hovering, changing the active pick
   field and every other change of the session that the build does not read
   rebuilds nothing.
+- Renaming a step or a body replays nothing. Only where an error, a warning
+  or an info line of a step names it do that step and those after it replay,
+  so the line has the new name. Renaming a parameter replays no step either,
+  unless an error quotes it, and neither does typing an expression in other
+  words with the same value.
 - Natively, a build that takes longer than about a frame (16 ms) continues
   in the background. The view keeps showing the model it showed until the
   new one is ready, then swaps it in. A faster build shows at once, so small

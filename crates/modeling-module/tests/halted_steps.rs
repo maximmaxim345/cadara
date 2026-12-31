@@ -1,7 +1,11 @@
+use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::ModelingChange;
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Rename};
+use modeling_module::persistent_data::{
+    BuiltModel, ModelingTransaction, PersistentData, Rename, WalkCache,
+};
 use modeling_module::step_error::WalkError;
 use module::DataSection;
 use std::cell::RefCell;
@@ -115,4 +119,31 @@ fn a_halt_holds_through_a_rename_and_a_suppress_round_trip() {
     }
     let built = built_halting(&pd, halted);
     assert_eq!(built.errors[0].error, WalkError::Halted(Halt::Stopped));
+}
+
+#[test]
+fn a_halt_lets_go_once_a_parameter_before_it_has_another_name() {
+    let mut pd = two_cubes();
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "tall", "1 mm",
+    )));
+    pd.apply(ModelingTransaction::SetExpression {
+        step_id: Uuid::from_u128(2),
+        input: Input::Number(Number::Depth),
+        expression: Some(Expression::new("tall", Units::default())),
+        settled: None,
+    });
+    let inputs = Halting {
+        halted: vec![walked(&pd, 4)],
+        ..Halting::default()
+    };
+    let cache = WalkCache::default();
+    assert_eq!(pd.build_cached(&inputs, &cache.walk()).errors.len(), 1);
+    pd.apply(ModelingTransaction::RenameParameter {
+        from: "tall".into(),
+        to: "height".into(),
+    });
+    let built = pd.build_cached(&inputs, &cache.walk());
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
 }
