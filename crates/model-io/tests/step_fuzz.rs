@@ -30,7 +30,7 @@ fn child_that_reads() {
 }
 
 /// Numbers no shape can have or the kernel can't work with, and one the reader still takes.
-const ODD: [&str; 6] = ["1E400", "-1E308", "1E100", "-1E30", "1.1E10", "9E9"];
+const ODD: [&str; 6] = ["1E400", "-1E308", "1E100", "-1E30", "1.1E11", "9E10"];
 
 /// The files each number of which is tried.
 fn numbered() -> impl Iterator<Item = (&'static str, &'static str)> {

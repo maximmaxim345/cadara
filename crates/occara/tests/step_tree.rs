@@ -489,7 +489,7 @@ fn faces(tree: &StepTree) -> Vec<usize> {
 #[wasm_bindgen_test(unsupported = test)]
 fn a_part_with_a_number_too_large_to_work_with_comes_in_without_its_shape_alone() {
     wasm_libc::init();
-    for odd in ["1E400", "1E308", "1E100", "2E10"] {
+    for odd in ["1E400", "1E308", "1E100", "2E11"] {
         let mut file = three_rods();
         let point = file.text.find("CARTESIAN_POINT('',(7.5,").unwrap() + 20;
         file.text.replace_range(point..point + 3, odd);
@@ -531,15 +531,49 @@ fn a_file_is_damaged_when_all_its_parts_are() {
     assert_eq!(read.unwrap_err(), StepReadError::Damaged);
 }
 
+/// The east value of the second has the zone in front, as maps of Germany do. In mm.
 #[wasm_bindgen_test(unsupported = test)]
-fn a_part_as_far_away_as_a_map_puts_it_is_not_damaged() {
+fn a_part_as_far_away_as_a_map_puts_it_can_be_worked_with() {
     wasm_libc::init();
-    let far = [
-        [1.0, 0.0, 0.0, 6.9e8],
-        [0.0, 1.0, 0.0, 5.3e9],
-        [0.0, 0.0, 1.0, 5e5],
-    ];
-    let tree = Edited::new(&assembly("Site", vec![(far, part("House", 9e6))])).read();
-    assert!(tree.damaged.is_empty(), "{:?}", tree.damaged);
-    assert_eq!(faces(&tree), [3]);
+    for east in [6.9e8, 3.25e10] {
+        let far = [
+            [1.0, 0.0, 0.0, east],
+            [0.0, 1.0, 0.0, 5.93e9],
+            [0.0, 0.0, 1.0, 5e5],
+        ];
+        let part = Product {
+            name: "Column".into(),
+            content: Content::Part(column(), None),
+        };
+        // The second time the coordinates are in the points of the part.
+        let mut file = Edited::new(&assembly("Site", vec![(far, part)]));
+        for exported in [false, true] {
+            let tree = file.read();
+            assert!(tree.damaged.is_empty(), "{:?}", tree.damaged);
+            assert_eq!(faces(&tree), [3], "{east}, exported: {exported}");
+            let part = &tree.flat.solids[0].shape;
+            let (min, max) = part.bounding_box().unwrap();
+            for (axis, (middle, size)) in [(east, 600.0), (5.93e9, 600.0)].into_iter().enumerate() {
+                assert!((f64::midpoint(min[axis], max[axis]) - middle).abs() < 1.0);
+                assert!((max[axis] - min[axis] - size).abs() < 1.0);
+            }
+            assert!(!part.mesh().unwrap().indices().is_empty());
+            let mut fillet = part.fillet().unwrap();
+            let rim = part.edges().next().unwrap();
+            fillet.add(30.0, &rim).unwrap();
+            let rounded = fillet.build().unwrap();
+            assert_eq!(rounded.faces().count(), 4);
+            assert!(!rounded.mesh().unwrap().indices().is_empty());
+            file = Edited::new(&Product {
+                name: "Column".into(),
+                content: Content::Part(part.clone(), None),
+            });
+        }
+    }
+}
+
+/// A round column 60 cm wide and 2.5 m high.
+fn column() -> Shape {
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    Shape::cylinder(&base, 300.0, 2500.0).unwrap()
 }

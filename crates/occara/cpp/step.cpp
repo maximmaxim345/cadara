@@ -410,10 +410,10 @@ occara::shape::Shape moved(const TopoDS_Shape &solid, const TopLoc_Location &loc
       BRepBuilderAPI_Transform(solid.Located(TopLoc_Location()), trsf, true).Shape()};
 }
 
-// The kernel hangs, crashes or takes all memory on shapes with larger numbers, or with none. In mm
-// it is all the way from the equator to a pole, where a number no longer holds the 1e-7 the kernel
-// tells points apart by.
-constexpr double LARGEST = 1e10;
+// The kernel hangs, crashes or takes all memory on shapes with far larger numbers, or with none. Map
+// coordinates in mm reach 6.1e10, an east value with the zone in front. Saved projects build by this
+// limit (`saved-format.md` section 11).
+constexpr double LARGEST = 1e11;
 
 bool usable(double number) {
   // False for what is no number too.
