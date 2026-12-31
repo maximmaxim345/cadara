@@ -763,7 +763,7 @@ struct Create {
     asked: PathBuf,
     /// The name tried now, with a higher number once another tab turned out to have it.
     at: PathBuf,
-    /// The folder and its file, by the paths inside `asked`.
+    /// The folder and its files, by the paths inside `asked`.
     held: BTreeMap<PathBuf, Node>,
     /// The guard of its log.
     guard: Option<u32>,
@@ -797,7 +797,7 @@ struct Remove {
 ///
 /// # Errors
 /// Returns the [`io::Error`] of the mirror, or one when storage is unavailable.
-pub(super) fn create_folder(path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
+pub(super) fn create_folder(path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf> {
     let now = crate::layout::now_secs();
     STATE.with_borrow_mut(|state| {
         if state.db.is_none() {
@@ -806,7 +806,7 @@ pub(super) fn create_folder(path: &Path, file: Option<(&str, &[u8])>) -> io::Res
         let asked = free_folder(path, |path| holds(state, path));
         state.fs.create_dir_all(&asked)?;
         let mut guard = None;
-        if let Some((name, bytes)) = file {
+        for (name, bytes) in files {
             let file = asked.join(name);
             state.fs.write(&file, bytes, now)?;
             if is_log(&file) {

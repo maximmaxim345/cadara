@@ -3,7 +3,7 @@
 //! A sweep once per start moves them to a folder of their own and deletes them there a month later.
 //! In the browser they stay in place, with the day they were first found unused noted.
 
-use crate::fs::Store;
+use crate::fs::{Entry, Store};
 use crate::layout::{attachment_path, attachments_dir, reads_dir, thumbnails_dir, unused_dir};
 use crate::layout::{BACKUPS, PROJECT_LOG, RECOVERY, WAITING};
 use project::format::DecodeError;
@@ -75,8 +75,7 @@ pub fn sweep(store: &dyn Store, root: &Path, now: u64) -> Result<Swept, SweepErr
     if old(&stored, FRESH)?.is_empty() && listed(store, &aside)?.is_empty() {
         return Ok(swept);
     }
-    let mut named = HashSet::new();
-    collect(store, root, root, 0, &mut named)?;
+    let named = named(store, root)?;
     for (id, _) in listed(store, &aside)? {
         if named.contains(&id) {
             take_back(store, root, id)?;
@@ -152,36 +151,46 @@ pub(crate) fn id_at(path: &Path) -> Option<AttachmentId> {
     path.file_name()?.to_str()?.parse().ok()
 }
 
-/// Adds the attachments every saved file in `dir` names to `named`.
-fn collect(
-    store: &dyn Store,
-    root: &Path,
-    dir: &Path,
-    depth: usize,
-    named: &mut HashSet<AttachmentId>,
-) -> Result<(), SweepError> {
-    let unreadable = |path: &Path| {
-        let path = path.to_path_buf();
-        move |source| SweepError::Unreadable { path, source }
-    };
-    for entry in store.list_whole(dir).map_err(unreadable(dir))? {
-        let path = &entry.path;
-        let skipped = [
-            attachments_dir(root),
-            reads_dir(root),
-            unused_dir(root),
-            thumbnails_dir(root),
-        ];
-        if entry.is_dir {
-            if depth < DEPTH && !skipped.contains(path) {
-                collect(store, root, path, depth + 1, named)?;
+/// The attachments the saved files under `root` name.
+fn named(store: &dyn Store, root: &Path) -> Result<HashSet<AttachmentId>, SweepError> {
+    let mut all = HashSet::new();
+    for Entry { path, modified, .. } in saved_files(store, root)? {
+        let read = crate::layout::now_secs();
+        let saved = store.read(&path).map_err(unreadable(&path))?;
+        let names = names(&path, &saved)?;
+        crate::named::note(&path, modified, read, &names);
+        all.extend(names);
+    }
+    Ok(all)
+}
+
+fn unreadable(path: &Path) -> impl FnOnce(io::Error) -> SweepError {
+    let path = path.to_path_buf();
+    move |source| SweepError::Unreadable { path, source }
+}
+
+/// Every saved file under `root` that may name an attachment.
+pub(crate) fn saved_files(store: &dyn Store, root: &Path) -> Result<Vec<Entry>, SweepError> {
+    let skipped = [
+        attachments_dir(root),
+        reads_dir(root),
+        unused_dir(root),
+        thumbnails_dir(root),
+    ];
+    let mut saved = Vec::new();
+    let mut dirs = vec![(root.to_path_buf(), 0)];
+    while let Some((dir, depth)) = dirs.pop() {
+        for entry in store.list_whole(&dir).map_err(unreadable(&dir))? {
+            if !entry.is_dir {
+                if is_saved(&entry.path) {
+                    saved.push(entry);
+                }
+            } else if depth < DEPTH && !skipped.contains(&entry.path) {
+                dirs.push((entry.path, depth + 1));
             }
-        } else if is_saved(path) {
-            let saved = store.read(path).map_err(unreadable(path))?;
-            named.extend(names(path, &saved)?);
         }
     }
-    Ok(())
+    Ok(saved)
 }
 
 /// Whether the file at `path` is a project log, a copy of one, kept drafts or the entries that wait

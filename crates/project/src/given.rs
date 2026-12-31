@@ -7,7 +7,7 @@
 //! (`docs/specs/saved-format.md` section 14.16).
 
 use crate::beside::ReadBesideError;
-use crate::oplog::LogPayload;
+use crate::oplog::{LogEntry, LogPayload};
 use crate::saved::FromBytesError;
 use crate::user::{SessionId, UserId};
 use crate::{AttachmentId, Project};
@@ -132,8 +132,8 @@ impl Project {
         }
     }
 
-    /// Notes that the project, just read from an archive, was given the files of its log among
-    /// `held`, those in the archive, and no other.
+    /// Notes that the project, just read, was given the files of its log among `held` beside those it
+    /// knows of, and no other.
     pub fn take_given(&mut self, held: impl IntoIterator<Item = AttachmentId>) {
         let named = self.attachment_ids();
         self.note_given(held.into_iter().filter(|file| named.contains(file)));
@@ -164,32 +164,24 @@ impl Project {
         Ok(())
     }
 
-    /// Makes the list of a project without one from its log: every file it names when nobody else
-    /// wrote to it, else those the user of this install added. Does nothing while that user is not
-    /// known ([`Project::hold_user_state`]).
+    /// The files of the log whose entries say that the user of this install added them, `None` while
+    /// that user is not known ([`Project::hold_user_state`]).
     ///
-    /// An entry can claim any writer, so this is only for a log as it was before the list, never
-    /// for entries that come from others.
-    pub fn find_given(&mut self) {
+    /// An entry can claim any writer, so this says nothing of a log others may have written into.
+    #[must_use]
+    pub fn files_of_user(&self) -> Option<BTreeSet<AttachmentId>> {
         if self.user_state_held() {
-            return;
+            return None;
         }
-        let mut own: HashSet<SessionId> = HashSet::new();
-        let mut alone = true;
-        for entry in &self.log {
-            if let LogPayload::NewSession { user, .. } = entry.payload {
-                // Before installs had users of their own every entry was of the local one.
-                if user == self.user || user == UserId::local() {
-                    own.insert(entry.session);
-                } else {
-                    alone = false;
-                }
-            }
-        }
+        let is_own = |entry: &&LogEntry| match entry.payload {
+            // Before installs had users of their own every entry was of the local one.
+            LogPayload::NewSession { user, .. } => user == self.user || user == UserId::local(),
+            _ => false,
+        };
+        let own = self.log.iter().filter(is_own).map(|entry| entry.session);
+        let own: HashSet<SessionId> = own.collect();
         let log = self.log.iter();
-        let log = log.filter(|entry| alone || own.contains(&entry.session));
-        let files: Vec<AttachmentId> = log.flat_map(crate::LogEntry::attachments).collect();
-        self.note_given(files);
-        self.given.unread = false;
+        let log = log.filter(|entry| own.contains(&entry.session));
+        Some(log.flat_map(LogEntry::attachments).collect())
     }
 }

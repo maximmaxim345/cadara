@@ -882,7 +882,9 @@ the file format.
   leave it belongs to the project, not to a session: `Project::is_given`
   (`crates/project/src/given.rs`) knows the files the user added, a peer sent or
   an archive held, `sync` and the export ask it, and the autosave joins the list
-  into `given.state` before it writes the log. `Device` holds what all sessions
+  into `given.state` before it writes the log. `storage::beside::read` adds what
+  the list lacks as a project opens, and asks `storage::named` which files the
+  other projects name. `Device` holds what all sessions
   share, the network thread, the settings and the search on the local network.
   In the browser the
   `storage/src/fs/browser/connection.rs` reads and cleans the connection

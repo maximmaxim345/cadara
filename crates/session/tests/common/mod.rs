@@ -172,6 +172,31 @@ impl App {
         self.save();
     }
 
+    /// Another project of this user, which holds a file of `bytes`.
+    pub fn other_project(&self, bytes: &[u8]) -> AttachmentId {
+        let file = AttachmentId::of(bytes);
+        storage::layout::store_attachment(&self.root, file, bytes).unwrap();
+        let mut other = Project::new();
+        other.set_user(self.user(), None);
+        let mut changes = ChangeBuilder::from(&other);
+        changes.add_attachment(bytes.to_vec());
+        other.apply_changes(changes, &self.reg).unwrap();
+        let folder = self.root.join("Another project");
+        storage::files::create_project_folder(&folder, &other, &self.reg).unwrap();
+        file
+    }
+
+    /// Names `file` in an entry that says `user` added it.
+    pub fn name_file_as(&mut self, user: UserId, file: AttachmentId) {
+        let project = self.project.as_mut().unwrap();
+        let mut forged = project.fork_replica(user);
+        let mut changes = ChangeBuilder::from(&forged);
+        changes.push(Change::AddAttachment(file));
+        forged.apply_changes(changes, &self.reg).unwrap();
+        project.receive(&forged.missing_in(project), &self.reg);
+        self.save();
+    }
+
     /// The parts of the project.
     pub fn parts(&self) -> BTreeSet<String> {
         let Some(project) = &self.project else {
@@ -293,7 +318,7 @@ impl App {
         let log = std::fs::read(storage::layout::log_path(&self.folder)).unwrap();
         let mut project = Project::from_bytes(&log, &self.reg).unwrap();
         project.set_user(self.user(), None);
-        storage::beside::read(&self.folder, &mut project, &self.reg);
+        storage::beside::read(&self.root, &self.folder, &mut project, &self.reg);
         let saved = Autosave::opened(
             self.folder.clone(),
             &project,

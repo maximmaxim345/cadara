@@ -133,24 +133,51 @@ Entries that only wait for their replay are not listed.
 - The device keeps the files of all projects in one place, and what lies there
   of other projects is nobody's business. So a project remembers which files
   it was given, and gives out, tells of and exports only those. For any other
-  file an entry names, the peer that sent the entry is asked, also when the device has one
-  of the same hash, and it takes the time any file takes. Whoever sends an
-  entry without having its file is answered as if nobody had it: the entry
-  joins, and the file is not looked for on this device. The user still sees it
-  when it is here for another project.
+  file an entry names, the peer that sent the entry is asked, also when the
+  device has one of the same hash, and it takes the time any file takes.
+  Whoever sends an entry without having its file is answered as if nobody had
+  it: the entry joins, and the file is not looked for on this device. The user
+  still sees it when it is here for another project.
 - **What gives a project a file.** Three things do: the user adds it on this
   device, a peer sends its bytes, or the archive or project it was made from
-  held it. An entry that came over a connection never does, whoever it says
-  wrote it, since a host can write one in the name of its guest. So nobody
-  can make the list longer without sending files, and a list that is lost,
-  old or not written yet keeps files here that could be given out, never the other way
-  around. They count again once a peer sends them or the user adds
-  them.
+  held it. An entry that comes over a connection never does, whoever it says
+  wrote it, since a host can write one in the name of its guest.
+- **Files the list lacks.** An app that kept no list, on this device or on
+  another one of the user, may have added files, and a list can be lost. So
+  as a project opens, each file its log names that is on the device and not
+  on the list is looked at. It joins the list unless something else in the
+  projects folder names it too: another project, its open drafts, its backups
+  or its waiting entries. Whoever the entry says added it makes no difference.
+  - A copy of the project names its files by the same entries, so those don't
+    count. A file added to the copy alone does.
+  - A log or folder that can't be read may name any file, so then none joins.
+  - One case more counts, so that two projects of an older app that share a
+    STEP file both keep it: a file the entries say the user added, in a folder
+    that shows neither that there was a list (`given.state`,
+    `given.unread.state`, `given.lock`) nor a session (`host.state`,
+    `join.state`, `viewer.state`, `waiting.entries`).
+  - A file that is left out counts again once a peer sends it or the user
+    adds it.
+- What the other projects name is read once and kept while the app runs, and
+  again only of a file that changed. A thread does that at the start of the
+  desktop app. A project whose list lacks nothing waits for none of it.
+- **What is left of the risk.** Somebody who may write to a project, and knows
+  the hash of a file on the device that is not of this project, still gets it
+  in two cases. Nothing in the projects folder names the file any more, as
+  after the project that did was deleted or moved out of the projects folder,
+  or more than five folders deep into it, and the month until the file is
+  removed is not over. Or an older app made a copy of the shared project, or
+  imported it from an archive they prepared, and the entry naming the file
+  claims to be the user's: that folder shows nothing of a session. Whoever
+  deletes the files that tell of a list or a session makes a folder look like
+  that too.
 - The list only grows and belongs to the project folder, not to a session
   (`given.state`, `saved-format.md` section 14.16). A copy of the project
   (`Save a copy`, an offline copy, one kept because saving failed) takes it
-  along. A `.cadara` export leaves the other files out and says how many, and
-  its import is given what the archive holds.
+  along. A `.cadara` export leaves the other files out and says how many
+  somebody else added or another project uses, and that adding them again
+  brings them along, apart from those missing on the device. Its import is
+  given what the archive holds.
 - The hash says nothing about a part of a file, so the bytes of a file on
   its way are always those of one peer. A lost connection carries on in the
   middle with the peer of the same name. With any other peer, and after a
@@ -536,7 +563,12 @@ With several peers in memory, natively and on the web
 18. A host writes in the name of its guest and names a file of theirs, leaves
     that entry out of its summary, or waits until the guest hosts the project
     or a copy of it: nobody gets the file (`other_projects.rs`). Nor does
-    anybody when the list of given files is damaged, can't be written or was
-    last written by another window (`crates/session/tests/sessions.rs`), or
-    through an export, its import or a copy (`crates/cadara/tests/sessions.rs`),
-    and none of that keeps the user from working.
+    anybody when the list of given files is damaged, can't be written, was
+    never made or was last written by another window
+    (`crates/session/tests/sessions.rs`), or through an export, its import or
+    a copy (`crates/cadara/tests/sessions.rs`), and none of that keeps the
+    user from working. A project from a second device of the user, one hosted
+    since before there were lists and one whose list is lost keep their files,
+    but for those another project names, and so do two projects of an older app
+    that share a file. One that a log which doesn't read may name stays out
+    (`crates/storage/tests/given.rs`).

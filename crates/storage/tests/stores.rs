@@ -213,8 +213,8 @@ fn folders_created_with_one_name_at_once_all_get_a_place_with_their_file() {
                         let lamp = &lamp;
                         scope.spawn(move || {
                             let bytes = vec![window; 1000];
-                            let file = Some(("project.log", &bytes[..]));
-                            (store.create_folder(lamp, file).unwrap(), bytes)
+                            let file = ("project.log", &bytes[..]);
+                            (store.create_folder(lamp, &[file]).unwrap(), bytes)
                         })
                     })
                     .collect();
@@ -231,10 +231,10 @@ fn folders_created_with_one_name_at_once_all_get_a_place_with_their_file() {
         }
         let listed = store.list(lamp.parent().unwrap()).unwrap();
         assert_eq!(listed.len(), 80, "nothing half made stays");
-        let empty = store.create_folder(&lamp, None).unwrap();
+        let empty = store.create_folder(&lamp, &[]).unwrap();
         assert_eq!(empty, lamp);
         assert!(store.list(&empty).unwrap().is_empty());
-        assert_ne!(store.create_folder(&lamp, None).unwrap(), lamp);
+        assert_ne!(store.create_folder(&lamp, &[]).unwrap(), lamp);
     });
 }
 

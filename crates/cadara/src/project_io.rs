@@ -992,7 +992,8 @@ impl App {
                 );
                 // What waited beside the log shows once it is replayed, like what arrives later.
                 project.defer_arrivals(true);
-                storage::beside::read(path, &mut project, &self.reg);
+                let root = storage::layout::projects_root();
+                storage::beside::read(&root, path, &mut project, &self.reg);
                 let open = project
                     .open_branch_of_user(&self.reg)
                     .expect("modules of a loaded project are registered");

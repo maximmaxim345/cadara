@@ -2491,17 +2491,25 @@ in a file of their own, whoever hosts:
   what the window has, so an older window or browser tab removes nothing.
 - It is written before the log with the entries that add the files. A write
   that fails holds up nothing else and is tried again. A new project and a
-  copy have one from the start.
-- Without one, as in a project of an older app or an offline copy it made, the
-  app makes the list from the log when it opens the project: all files when
-  only the user of this install ever wrote to it, else those the user's own
-  entries add. It is written with the first save. Others count again once a peer
-  sends them or the user adds them.
+  copy are created with one.
+- As a project opens, a file its log names that is on the device and not on
+  the list joins it unless another project names it too (`sync.md` section 4).
+  So a project of an older app gets its list then, and one whose list is lost
+  a new one. This writes the list, never the log.
+- The desktop app keeps an empty `given.lock` beside it, which it locks to write
+  the list. With that file or a `given.unread.state` a missing list counts as
+  lost, not as one there never was. The browser has no such file, as its
+  storage loses no single record. A copy made while the list isn't known yet
+  gets an empty `given.unread.state`.
 - One that doesn't read, of a newer `version` or of another project counts as
-  missing. It is kept as `given.unread.state` before a new one takes its place.
-  It never stops the project from opening, being exported, copied or shared.
+  lost. It is kept as `given.unread.state` before a new one takes its place,
+  unless one is kept there that doesn't read either. One kept there that reads,
+  as after an update, counts beside the list. A read that fails moves nothing.
+  None of that stops the project from opening, being exported, copied or
+  shared.
 - An older app doesn't know the file and gives out every attachment. A folder
-  synced with an old list only lacks files on it.
+  synced with an old list lacks files on it, which are looked at like those of
+  an older app.
 
 How sessions connect is a setting of the install, in
 `.library/connection.json` of the projects folder:

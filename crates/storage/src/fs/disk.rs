@@ -285,24 +285,26 @@ fn create_dir(path: &Path) -> io::Result<()> {
     std::fs::create_dir(path)
 }
 
-/// Creates the folder `path` holding `file`, or with the next free number in its name.
+/// Creates the folder `path` holding `files`, or with the next free number in its name.
 ///
-/// Making an empty folder fails when something is there. A folder with a file is made under a
+/// Making an empty folder fails when something is there. A folder with files is made under a
 /// hidden name and moved into place, which fails when a folder that is not empty is there. So of
 /// two windows picking one name only one gets it.
 ///
 /// # Errors
 /// Returns the [`io::Error`] of the failed file operation.
-fn create_folder(path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
+fn create_folder(path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let Some((name, bytes)) = file else {
+    if files.is_empty() {
         return place_folder(path, |at| std::fs::create_dir(at));
-    };
+    }
     let made = temp_beside(path);
     std::fs::create_dir(&made)?;
-    let created = write_atomic(&made.join(name), bytes)
+    let created = files
+        .iter()
+        .try_for_each(|(name, bytes)| write_atomic(&made.join(name), bytes))
         .and_then(|()| place_folder(path, |at| std::fs::rename(&made, at)));
     if created.is_err() {
         let _ = std::fs::remove_dir_all(&made);
@@ -595,8 +597,8 @@ impl super::Store for DiskStore {
         create_dir_all(path)
     }
 
-    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
-        create_folder(path, file)
+    fn create_folder(&self, path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf> {
+        create_folder(path, files)
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {

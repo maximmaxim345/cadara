@@ -511,12 +511,12 @@ impl super::Store for MemoryStore {
         self.state().fs.create_dir_all(path).map(drop)
     }
 
-    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
+    fn create_folder(&self, path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf> {
         let now = crate::layout::now_secs();
         let mut state = self.state();
         let at = crate::layout::free_folder(path, |path| state.fs.exists(path));
         state.fs.create_dir_all(&at)?;
-        if let Some((name, bytes)) = file {
+        for (name, bytes) in files {
             state.fs.write(&at.join(name), bytes, now)?;
         }
         drop(state);

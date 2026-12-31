@@ -415,6 +415,13 @@ impl HostSession {
             let file: File<HostState> = read_state(left, VERSION).ok()?;
             (file.project == project.uuid()).then_some(file)
         });
+        // From now on others write into the project, and its files say so. What an app without a list
+        // left in it has to be listed before.
+        if let Some(given) = project.given_files() {
+            if let Err(e) = storage::beside::write_given(folder, given) {
+                log::error!("listing the files of {} failed: {e}", folder.display());
+            }
+        }
         // Guests of an earlier session know this host again.
         let before = before
             .filter(|file| file.user == me.user)

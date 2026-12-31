@@ -979,6 +979,10 @@ fn sweep_unused() {
     let root = storage::layout::projects_root();
     let now = storage::layout::now_secs();
     log_sweep(storage::unused::sweep(storage::fs::store(), &root, now));
+    // The first project that asks what the others name then waits for less.
+    if let Err(e) = storage::named::look_through(storage::fs::store(), &root) {
+        log::warn!("{e}");
+    }
 }
 
 /// Removes imported files no project names any more, once per start.

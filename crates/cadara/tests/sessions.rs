@@ -4,7 +4,7 @@
 mod session_shells;
 
 use cadara_lib::harness::ShellHarness;
-use project::{Access, AttachmentId, BranchId, Project, ProjectSource};
+use project::{Access, AttachmentId, BranchId, ChangeBuilder, Project, ProjectSource, UserId};
 use session::{Code, GuestSession, HostSession, NotJoined, Over, Refusal, Stage};
 use session_shells::common::{App, Here, QUIET};
 use session_shells::{
@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use workspace_kit::ui::install_user::{install_user, InstallUser};
 
 #[test]
 fn the_host_lets_a_guest_in_and_both_draw() {
@@ -639,7 +640,8 @@ fn stored(folder: &Path) -> Project {
 /// The files the project of `folder` was given, as an app that opens it knows them.
 fn given(folder: &Path) -> BTreeSet<AttachmentId> {
     let mut project = stored(folder);
-    storage::beside::read(folder, &mut project, &modules::registry());
+    let root = folder.parent().unwrap();
+    storage::beside::read(root, folder, &mut project, &modules::registry());
     project.given().clone()
 }
 
@@ -652,15 +654,33 @@ fn projects(shell: &ShellHarness) -> BTreeSet<PathBuf> {
         .collect()
 }
 
-/// A guest whose host names a file of another project of theirs. The guest's app started again
-/// since and has the project open.
+/// The user `shell` writes projects as.
+fn stored_user(shell: &ShellHarness) -> UserId {
+    let new = InstallUser::new_random();
+    let user = install_user(shell.projects_dir(), &new).unwrap().user;
+    user.unwrap().id
+}
+
+/// A guest whose host names a file of another project of theirs, in an entry that says the guest
+/// added it. The guest's app started again since and has the project open.
 fn planted(test: &str) -> (Joining, AttachmentId, PathBuf) {
     let mut both = Joining::joined(test, "Workshop", Access::Edit);
     let secret = b"of another project".to_vec();
     let file = AttachmentId::of(&secret);
     storage::layout::store_attachment(both.shell.projects_dir(), file, &secret).unwrap();
-    both.robin.name_file(file);
+    let reg = modules::registry();
     let folder = both.folder("Workshop");
+    let user = stored_user(&both.shell);
+    let mut other = Project::new();
+    other.set_user(user, None);
+    let mut changes = ChangeBuilder::from(&other);
+    changes.add_attachment(secret);
+    other.apply_changes(changes, &reg).unwrap();
+    // In a collection, so the tests find only the shared project beside it.
+    let collection = both.shell.projects_dir().join("Another collection");
+    std::fs::create_dir_all(&collection).unwrap();
+    storage::files::create_project_folder(&collection.join("Secret"), &other, &reg).unwrap();
+    both.robin.name_file_as(user, file);
     both.until("the change", |_, _, _| {
         stored(&folder).attachment_ids().contains(&file)
     });
@@ -715,6 +735,68 @@ fn a_file_of_another_project_stays_out_of_exports_and_copies() {
         let (_, files, _) = exported(&mut both.shell, number);
         assert!(files.is_empty(), "{number}");
     }
+}
+
+/// A project the user worked on with a second device before apps kept a list of its files. Its
+/// export stays a whole backup, but for a file another project names too.
+#[test]
+fn an_older_project_from_a_second_device_exports_its_files() {
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    let folder = shell.project_folder().to_path_buf();
+    shell.quit();
+    let root = shell.projects_dir().to_path_buf();
+    let reg = modules::registry();
+    let mut there = stored(&folder);
+    there.set_user(UserId::new(), None);
+    let mut changes = ChangeBuilder::from(&there);
+    let files: Vec<_> = ["one", "two"]
+        .map(|file| changes.add_attachment(file.into()))
+        .into();
+    there.apply_changes(changes, &reg).unwrap();
+    storage::files::write_project(&storage::layout::log_path(&folder), &there, &reg).unwrap();
+    for (id, file) in files.iter().zip(["one", "two"]) {
+        storage::layout::store_attachment(&root, *id, file.as_bytes()).unwrap();
+    }
+    for name in [storage::layout::GIVEN, storage::layout::GIVEN_LOCK] {
+        std::fs::remove_file(folder.join(name)).unwrap();
+    }
+    let sorted: BTreeSet<_> = files.iter().copied().collect();
+    let mut export = || {
+        shell.restart();
+        let (_, files, notice) = exported(&mut shell, 0);
+        shell.quit();
+        (files.into_iter().collect::<BTreeSet<_>>(), notice)
+    };
+    assert_eq!(export(), (sorted, String::new()));
+
+    // The list was made since.
+    for name in [storage::layout::GIVEN, storage::layout::GIVEN_LOCK] {
+        std::fs::remove_file(folder.join(name)).unwrap();
+    }
+    let mut other = Project::new();
+    let mut changes = ChangeBuilder::from(&other);
+    for file in ["one", "two"] {
+        changes.add_attachment(file.into());
+    }
+    other.apply_changes(changes, &reg).unwrap();
+    storage::files::create_project_folder(&root.join("Z other"), &other, &reg).unwrap();
+    let (held, notice) = export();
+    assert!(held.is_empty());
+    assert_eq!(
+        notice,
+        "Project exported without 2 files that somebody else added or another project uses. Add \
+         them again yourself to include them."
+    );
+    std::fs::remove_file(storage::layout::attachment_path(&root, files[0])).unwrap();
+    let (held, notice) = export();
+    assert!(held.is_empty());
+    assert_eq!(
+        notice,
+        "Project exported without 1 missing attachment. It also lacks 1 file that somebody \
+         else added or another project uses. Add it again yourself to include it."
+    );
 }
 
 /// Nothing the user can do waits for the list of the files their project was given.

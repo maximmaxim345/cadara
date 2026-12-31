@@ -114,35 +114,26 @@ fn a_list_of_another_project_or_a_newer_app_is_not_taken() {
     }
 }
 
-/// A project from before the list.
+/// For a project from before the list.
 #[test]
-fn without_a_list_the_log_says_which_files_the_user_added() {
+fn the_log_says_which_files_the_user_added() {
     let reg = registry();
     let (project, [own, _]) = with_a_named_file(&reg);
-    let mut again = reopened(&project, &reg);
-    again.find_given();
-    assert_eq!(again.given(), &BTreeSet::from([own]));
-    assert!(again.given_files().is_some());
+    let again = reopened(&project, &reg);
+    assert_eq!(again.files_of_user(), Some([own].into()));
 
-    // Nobody else wrote to it, under an app that knew no users yet either.
+    // Under an app that knew no users yet too.
     let mut alone = Project::new();
     let first = add(&mut alone, &reg, b"first");
     alone.set_user(UserId::new(), None);
     let second = add(&mut alone, &reg, b"second");
-    let mut again = reopened(&alone, &reg);
-    again.find_given();
-    assert_eq!(again.given(), &BTreeSet::from([first, second]));
-}
+    let again = reopened(&alone, &reg);
+    assert_eq!(again.files_of_user(), Some([first, second].into()));
 
-/// The first start can't store who the user is yet, so whose entries these are is not known.
-#[test]
-fn without_a_user_no_list_is_made() {
-    let reg = registry();
-    let (project, _) = with_a_named_file(&reg);
+    // The first start can't store who the user is yet, so whose entries these are is not known.
     let mut again = reload(&project, &reg);
     again.hold_user_state(true);
-    again.find_given();
-    assert!(again.given_files().is_none());
+    assert_eq!(again.files_of_user(), None);
 }
 
 #[test]

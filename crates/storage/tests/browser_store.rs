@@ -1791,10 +1791,10 @@ async fn collections_created_with_one_name_in_two_tabs_are_both_kept() {
     let beside = |name: &str| PathBuf::from(format!("{} {name}", dir.display()));
     let (shop, second) = (beside("shop"), beside("shop (2)"));
     fs::swap_tab(&mut other);
-    assert_eq!(fs::store().create_folder(&shop, None).unwrap(), shop);
+    assert_eq!(fs::store().create_folder(&shop, &[]).unwrap(), shop);
     stored().await;
     fs::swap_tab(&mut other);
-    assert_eq!(fs::store().create_folder(&shop, None).unwrap(), shop);
+    assert_eq!(fs::store().create_folder(&shop, &[]).unwrap(), shop);
     // Before it learns of the other one, and with a file to store first.
     fs::store()
         .write_blob(&dir.join("attachment"), &vec![7; 2_000_000])

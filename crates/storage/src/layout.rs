@@ -40,6 +40,10 @@ pub const GIVEN: &str = "given.state";
 /// Name of the file inside a project folder keeping a [`GIVEN`] this build could not read.
 pub const GIVEN_UNREAD: &str = "given.unread.state";
 
+/// Name of the empty file the desktop keeps beside a [`GIVEN`] and locks to write it. It tells that
+/// there was a list once that is lost.
+pub const GIVEN_LOCK: &str = "given.lock";
+
 /// Name of the file in the hidden folder of the projects root holding how sessions connect, with
 /// the password of a relay only on the desktop.
 pub const CONNECTION: &str = "connection.json";
@@ -174,6 +178,13 @@ pub fn store_deflated(
     deflated: &[u8],
 ) -> std::io::Result<()> {
     fs::store().write_blob(&attachment_path(root, id), deflated)
+}
+
+/// Whether the attachment `id` is on this device, also when it was set aside as unused.
+#[must_use]
+pub fn has_attachment(root: &Path, id: project::AttachmentId) -> bool {
+    let aside = unused_dir(root).join(id.to_string());
+    fs::store().exists(&attachment_path(root, id)) || fs::store().exists(&aside)
 }
 
 /// Starts reading the attachment `id` and what [`store_read`] wrote for it, which a later

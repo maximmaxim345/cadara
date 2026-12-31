@@ -184,7 +184,7 @@ impl Device {
         project.set_user(self.user, None);
         match &self.disk.given {
             Some(given) => project.read_given(given).unwrap(),
-            None => project.find_given(),
+            None => project.take_given(project.files_of_user().unwrap()),
         }
         if let Some(waiting) = &self.disk.waiting {
             project.read_waiting(waiting, reg).unwrap();

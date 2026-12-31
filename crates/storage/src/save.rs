@@ -137,8 +137,7 @@ impl Save {
 
     fn write(self, growing: &mut GrowingLog, saved: &mut Saved) -> Result<(), SaveError> {
         let mut held = self.held;
-        // Before the log, since a log without a list says itself which files the project was given,
-        // and by then it may hold entries of others.
+        // Before the log, so no log names a file its user added that the list lacks.
         if let Some(given) = self.given {
             let count = given.files().len();
             let wrote = crate::beside::write_given(&self.folder, given);

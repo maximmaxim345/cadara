@@ -96,18 +96,24 @@ pub fn create_project_folder(
 ) -> Result<std::path::PathBuf, SaveError> {
     let log = serialize_project(project, registry)?;
     let beside = crate::beside::Files::of(project, registry)?;
-    let file = (crate::layout::PROJECT_LOG, &log[..]);
-    let folder = crate::fs::store().create_folder(path, Some(file))?;
+    let given = project.given_files().and_then(|given| {
+        let failed = |e: &serde_json::Error| log::error!("listing the files failed: {e}");
+        given.to_bytes().inspect_err(failed).ok()
+    });
+    // The list comes with the log. A log alone is taken for one of an app that kept no list.
+    let mut files = vec![(crate::layout::PROJECT_LOG, &log[..])];
+    if let Some(given) = &given {
+        files.push((crate::layout::GIVEN, given));
+        #[cfg(not(target_arch = "wasm32"))]
+        files.push((crate::layout::GIVEN_LOCK, &[]));
+    } else {
+        // It is not known yet, which later must not look as if there never was one.
+        files.push((crate::layout::GIVEN_UNREAD, &[]));
+    }
+    let folder = crate::fs::store().create_folder(path, &files)?;
     if let Err(e) = beside.write(&folder) {
         let _ = crate::fs::store().remove_dir_all(&folder);
         return Err(e);
-    }
-    // Without the list the log says which files the project was given, and its first save tries
-    // again.
-    if let Some(given) = project.given_files() {
-        if let Err(e) = crate::beside::write_given(&folder, given) {
-            log::error!("listing the files of {} failed: {e}", folder.display());
-        }
     }
     Ok(folder)
 }
