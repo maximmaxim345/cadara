@@ -9,7 +9,7 @@ use assembly_module::assembly::{AssemblyTransaction, Instance};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
-    change_drawing, drawing, number, open, pair, serial, showing, source_of, Written,
+    change_drawing, drawing, line, number, open, pair, serial, showing, source_of, Written,
 };
 use design_tools::commands::drawing_edit::Edit;
 use design_tools::drawing_edit::plan;
@@ -434,4 +434,36 @@ fn the_command_writes_what_the_dialog_does() {
         "action": "edit_parts_list", "sheet": sheet.id, "parts_list": made.id, "at_mm": at,
     });
     assert_eq!(written(&shell), commanded(&before, edit, made.id));
+}
+
+#[test]
+fn a_view_with_every_part_left_out_has_no_numbers() {
+    let _serial = serial();
+    let (mut shell, assembly) = three();
+    list_it(&mut shell);
+    let plate = instances(&shell, assembly)[0].id;
+    let named = instances(&shell, assembly);
+    let left_out = named.iter().position(|part| part.id == THIRD).unwrap();
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg(&format!("viewpart:{left_out}"));
+    accept(&mut shell);
+    assert!(!numbers(&shell).is_empty());
+
+    let others: Vec<Uuid> = (named.iter().map(|part| part.id))
+        .filter(|id| *id != THIRD)
+        .collect();
+    assert!(others.contains(&plate));
+    for id in others {
+        shell.change_assembly(assembly, AssemblyTransaction::RemoveInstance(id));
+    }
+    shell.settle();
+    let on = |shell: &ShellHarness| line(shell, "Front");
+    assert!(on(&shell).contains("trouble=LeftOut"), "{}", on(&shell));
+    assert_eq!(numbers(&shell), [0.0; 0], "{:#?}", shell.dump());
+
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewpart:0");
+    accept(&mut shell);
+    assert!(!on(&shell).contains("trouble="), "{}", on(&shell));
+    assert_eq!(numbers(&shell).len(), 1, "the part that shows again");
 }

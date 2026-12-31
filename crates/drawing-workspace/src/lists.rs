@@ -244,9 +244,9 @@ impl Lists {
         let arranged = self.arranged.entry(sheet.id).or_default();
         // The numbers stay where they are until the new lines land.
         let waits = arranged.balloons.len() == lists.len()
-            && (shown_lines.iter().zip(&read)).any(|(lines, (.., why))| {
+            && (lists.iter().zip(&read)).any(|(list, (.., why))| {
                 // Without parts there are no lines to wait for.
-                lines.is_none() && why.is_none()
+                why.is_none() && Self::awaited(drawing, list, lines)
             });
         let same = || {
             let same_lines = (shown_lines.iter().zip(&arranged.lines))
@@ -291,6 +291,13 @@ impl Lists {
                 why,
             })
             .collect()
+    }
+
+    /// Whether the lines of the view of `list` are still worked out. A view that shows nothing gets none.
+    fn awaited(drawing: &Drawing, list: &PartsTable, lines: &Lines) -> bool {
+        let view = drawing.view(list.view);
+        let subject = view.and_then(|(_, view)| Subject::of(drawing, view));
+        subject.is_some_and(|subject| matches!(lines.settled(&subject), Ok((None, _))))
     }
 
     /// The lines of the view of `list` and how they lie, `None` until they are there.

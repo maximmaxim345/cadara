@@ -561,6 +561,7 @@ they are made of, with a number for each that stands at the part in the view too
   `Arrange the numbers` lets all of them find their places again. Both buttons are there only
   once something was moved.
 - A part with no visible line in the view has no number there, and the dialog says how many.
+  A view without lines, like one with all parts left out, has no numbers at all.
   Every part has its row all the same.
 - A click selects the list or one of its circles, and a double click on either opens the dialog.
   Deleting the list takes its circles along, and one circle can't be deleted alone. Moving either
