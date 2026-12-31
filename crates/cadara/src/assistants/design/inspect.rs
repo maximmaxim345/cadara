@@ -174,15 +174,18 @@ fn model_section(
     if section == Section::Image {
         return Ok(page(offset, std::iter::empty()));
     }
+    let part = view.open_data_by_id::<ModelingModule>(data);
+    let part = part.map(|part| part.persistent);
+    let says = |message: &str| design_tools::part_edit::says(part, message);
     let mut issues = model
         .errors
         .iter()
-        .map(|e| json!({"step":e.step,"severity":"error","message":text(&e.to_string())}))
+        .map(|e| json!({"step":e.step,"severity":"error","message":says(&e.to_string())}))
         .chain(
             model
                 .warnings
                 .iter()
-                .map(|w| json!({"step":w.step,"severity":"warning","message":text(&w.message)})),
+                .map(|w| json!({"step":w.step,"severity":"warning","message":says(&w.message)})),
         )
         .collect::<Vec<_>>();
     if let Some(assembly) = assembly {

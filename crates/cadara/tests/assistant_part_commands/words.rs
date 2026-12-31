@@ -344,7 +344,10 @@ fn a_refusal_names_the_step_no_operation_of_the_batch_made() {
         "field":"depth","unit":"mm","value":3}});
     let (at, words) = bench.refusal(&[flat]);
     assert_eq!(at, None);
-    assert!(words.starts_with("Round: The fillet is larger"), "{words}");
+    assert!(
+        words.starts_with("\"Round\": The fillet is larger"),
+        "{words}"
+    );
 }
 
 /// Patterns and picked regions have a check of their own right after they are made.

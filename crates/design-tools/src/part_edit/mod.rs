@@ -21,7 +21,7 @@ mod sheets;
 mod solids;
 mod sweep;
 pub(crate) use combine_changes::missing_cutters;
-pub use outcome::{complaint, named, without_effect};
+pub use outcome::{complaint, named, says, without_effect};
 pub(crate) use parameters::{check_values, quantity};
 pub use pattern_changes::check_source_regions;
 pub(crate) use pattern_changes::missing_copies;

@@ -295,7 +295,9 @@ impl<'a> Inspection<'a> {
         Ok(self)
     }
 
-    fn part(&self) -> Option<&PersistentData> {
+    /// The Part the model is of, `None` for an assembly.
+    #[must_use]
+    pub fn part(&self) -> Option<&PersistentData> {
         Some(
             self.view
                 .open_data_by_id::<ModelingModule>(self.context.source)?

@@ -12,7 +12,6 @@ use crate::{
     PlanError,
 };
 use assembly_module::{build::BuiltAssembly, AssemblyModule};
-use design_commands::text;
 use drawing_module::{Drawing, DrawingModule};
 use model_cache::ModelCache;
 use model_io::dimension::{Looking, Trust};
@@ -278,12 +277,17 @@ fn issues(
         issues.push(Issue {
             summary: json!({"severity":"error","step":error.step}),
             evidence: json!(error),
-            message: edited.then(|| text(&error.to_string())),
+            message: edited.then(|| error.to_string()),
         });
     }
     profiles::collect(view, other, data, baseline, &built, &mut issues)?;
     if edited {
         notes(view, other, data, &built, &mut issues)?;
+        let part = view.open_data_by_id::<ModelingModule>(data);
+        let part = part.map(|part| part.persistent);
+        for message in issues.iter_mut().filter_map(|issue| issue.message.as_mut()) {
+            *message = crate::part_edit::says(part, message);
+        }
     } else {
         for issue in &mut issues {
             issue.message = None;
@@ -366,7 +370,7 @@ fn notes(
             return Err(PlanError::TooLarge);
         }
         let summary = json!({"severity":"note","step":note.step});
-        issues.push(Issue::visible(summary).saying(Some(text(&note.message))));
+        issues.push(Issue::visible(summary).saying(Some(note.message.clone())));
     }
     Ok(())
 }

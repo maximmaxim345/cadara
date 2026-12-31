@@ -2,9 +2,9 @@
 //! step left the Part as it was.
 use super::{pattern_changes::active, BuiltModel, Error, ModelingOperation, PersistentData};
 use crate::inspection::build;
-use design_commands::text;
+use design_commands::{quoted, sentence, text};
 use model_cache::ModelCache;
-use modeling_module::ModelingModule;
+use modeling_module::{expression::valid_name, operation::sketch::SketchEntity, ModelingModule};
 use occara::shape::Shape;
 use project::{DataId, ProjectView};
 use std::{collections::BTreeSet, sync::Arc};
@@ -16,13 +16,41 @@ const SAME_MM: f64 = 1e-5;
 /// Areas and volumes closer than this part of them are the same.
 const SAME_PART: f64 = 1e-8;
 
-/// `message` of the model under the name of the step it is about.
+/// `message` of the model of `part` with the names of it that the message repeats marked as such:
+/// those of steps and font files, and of parameters that are no plain word.
+#[must_use]
+pub fn says(part: Option<&PersistentData>, message: &str) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for step in part.into_iter().flat_map(PersistentData::steps) {
+        names.push(&step.name);
+        let ModelingOperation::Sketch(sketch) = &step.operation else {
+            continue;
+        };
+        names.extend(
+            sketch
+                .entities
+                .iter()
+                .filter_map(|(_, entity)| match entity {
+                    SketchEntity::Text(text) if text.font.file().is_some() => {
+                        Some(text.font.name())
+                    }
+                    _ => None,
+                }),
+        );
+    }
+    let parameters = part.into_iter().flat_map(|part| part.parameters().iter());
+    let odd = |name: &&str| !valid_name(name) || quoted(name).trim_matches('"') != *name;
+    names.extend(parameters.map(|p| p.name.as_str()).filter(odd));
+    text(&sentence(message, names))
+}
+
+/// `message`, which [`says`] made, under the name of the step it is about.
 #[must_use]
 pub fn named(part: &PersistentData, step: Uuid, message: &str) -> String {
     let step = part.steps().iter().find(|s| s.id == step);
     step.map_or_else(
         || text(message),
-        |step| text(&format!("{}: {message}", step.name)),
+        |step| text(&format!("{}: {message}", quoted(&step.name))),
     )
 }
 
@@ -31,12 +59,16 @@ pub fn named(part: &PersistentData, step: Uuid, message: &str) -> String {
 pub fn complaint(part: &PersistentData, model: &BuiltModel, id: Uuid) -> Option<String> {
     let of = |step: &Uuid| *step == id;
     if let Some(error) = model.errors.iter().find(|error| of(&error.step)) {
-        return Some(text(&error.to_string()));
+        return Some(says(Some(part), &error.to_string()));
     }
     if let Some(error) = model.errors.first() {
-        return Some(named(part, error.step, &error.to_string()));
+        return Some(named(
+            part,
+            error.step,
+            &says(Some(part), &error.to_string()),
+        ));
     }
-    said(model, id).map(|message| text(&message))
+    said(model, id).map(|message| says(Some(part), &message))
 }
 
 /// The first warning about the step `id`, else the first note.
@@ -110,7 +142,8 @@ pub fn without_effect(
                 (None, None) => build(cache, view, data)?,
             };
             let before = Arc::new(boundary(cache, view, data, step.id)?);
-            found.extend(unchanged(&before, &after, step.id).map(|message| (step.id, message)));
+            let message = unchanged(part, &before, &after, step.id);
+            found.extend(message.map(|message| (step.id, message)));
             before_next = Some(before);
         } else {
             before_next = None;
@@ -133,13 +166,18 @@ fn boundary(
 
 /// What to report of the new step `id` when `after` has the same bodies as `before`, `None` when
 /// they differ or the step fails, which has a report of its own.
-fn unchanged(before: &BuiltModel, after: &BuiltModel, id: Uuid) -> Option<String> {
+fn unchanged(
+    part: &PersistentData,
+    before: &BuiltModel,
+    after: &BuiltModel,
+    id: Uuid,
+) -> Option<String> {
     if after.errors.iter().any(|error| error.step == id) || !same_bodies(before, after) {
         return None;
     }
     let message = said(after, id)
         .unwrap_or_else(|| untranslated("This step changes nothing in the Part.").to_owned());
-    Some(text(&message))
+    Some(says(Some(part), &message))
 }
 
 fn same_bodies(before: &BuiltModel, after: &BuiltModel) -> bool {

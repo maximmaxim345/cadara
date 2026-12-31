@@ -1,7 +1,7 @@
 //! An earlier edit can move a cut or a fit point after its immediate build.
 //! Compare the result of the complete batch in each effective placement.
 use super::{
-    text, AssemblyModule, BuiltModel, DataId, Issue, ModelingModule, PlanError, ProjectView, Uuid,
+    AssemblyModule, BuiltModel, DataId, Issue, ModelingModule, PlanError, ProjectView, Uuid,
     MAX_DIAGNOSTICS,
 };
 use assembly_module::assembly::Instance;
@@ -35,7 +35,7 @@ impl Source<'_> {
 
     /// What the model says, which stays private for a placed source.
     fn says(&self, message: &str) -> Option<String> {
-        self.instance.is_none().then(|| text(message))
+        self.instance.is_none().then(|| message.to_owned())
     }
 
     // Several placements may use the same effective dimensions. Run the

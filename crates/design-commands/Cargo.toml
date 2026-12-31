@@ -16,3 +16,6 @@ serde_json = { workspace = true, optional = true }
 
 [features]
 schema = ["dep:schemars", "dep:serde_json"]
+
+[dev-dependencies]
+serde_json.workspace = true

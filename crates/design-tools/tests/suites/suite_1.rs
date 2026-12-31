@@ -19,6 +19,8 @@ mod drawing_edit;
 mod drawing_layout;
 #[path = "../effect_ids.rs"]
 mod effect_ids;
+#[path = "../names_in_messages.rs"]
+mod names_in_messages;
 #[path = "../part_patterns.rs"]
 mod part_patterns;
 #[path = "../part_solid_inputs.rs"]
