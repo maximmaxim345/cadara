@@ -55,6 +55,7 @@ use modeling_module::tool::{
     inputs::{in_held_order, repicked_axis, StepInput},
     loft::{self, LoftInput},
     move_body::{self, MoveInput},
+    offset_face,
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
     rib,
@@ -176,7 +177,8 @@ impl PickField {
             StepInput::Shell
             | StepInput::Draft(DraftInput::Faces)
             | StepInput::Thread
-            | StepInput::Thicken => Self::Faces,
+            | StepInput::Thicken
+            | StepInput::OffsetFace => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
             StepInput::Pattern(PatternInput::Bodies)
             | StepInput::Scale(ScaleInput::Bodies)
@@ -786,9 +788,6 @@ impl PickField {
             Self::Faces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
                 "Pick the faces to delete."
             }
-            Self::Faces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
-                "Pick the faces to push in or pull out."
-            }
             Self::Faces if matches!(operation, ModelingOperation::MoveFace(_)) => {
                 "Pick the faces to move."
             }
@@ -842,7 +841,7 @@ impl PickField {
         }
         match operation {
             ModelingOperation::Flange(_) => vec![Self::Edges],
-            ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_) => {
+            ModelingOperation::DeleteFace(_) => {
                 vec![Self::Faces]
             }
             ModelingOperation::MoveFace(_) => vec![Self::Faces, Self::Axis],
@@ -1060,7 +1059,6 @@ impl PickField {
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
             (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
-            (Self::Faces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
             (Self::Faces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
@@ -1129,7 +1127,6 @@ impl PickField {
             (
                 Self::Faces,
                 ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
                 | ModelingOperation::MoveFace(MoveFace { faces, .. }),
             ) => {
                 state
@@ -1793,7 +1790,6 @@ impl PickField {
             (
                 Self::Faces,
                 ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
                 | ModelingOperation::MoveFace(MoveFace { faces, .. }),
             ) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
@@ -4820,9 +4816,7 @@ impl PartWorkspace {
                 });
                 extrude::size_to_profiles(e, sketch.as_ref(), &**cx.view, rounding);
             }
-            ModelingOperation::OffsetFace(o) => {
-                o.offset = modeling_module::tool::faces::within_bends(model, &o.faces, o.offset);
-            }
+            ModelingOperation::OffsetFace(o) => offset_face::size_to_faces(o, model),
             ModelingOperation::Thicken(t) => thicken::size_to_faces(t, model, last),
             ModelingOperation::Fillet(f) => {
                 fillet::size_to_edges(f, model, last.fillet, rounding);

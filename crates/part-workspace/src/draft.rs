@@ -381,7 +381,7 @@ impl PartWorkspace {
                 modeling_module::tool::thicken::start(thicken, &sizes);
             }
             ModelingOperation::OffsetFace(offset) => {
-                offset.offset = size(0.05).unwrap_or(offset.offset);
+                modeling_module::tool::offset_face::start(offset, &sizes);
             }
             ModelingOperation::MoveFace(m) => {
                 m.distance = size(0.1).unwrap_or(m.distance);

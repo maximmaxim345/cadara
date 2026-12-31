@@ -1907,7 +1907,6 @@ impl PartWorkspace {
             ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
             ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),
             ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::MoveFace(m) if m.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::MoveFace(m) if m.axis.is_none() => Some(PickField::Axis),
             _ => None,
