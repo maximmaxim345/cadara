@@ -19,7 +19,6 @@ use modeling_module::operation::{
     coil::CoilSection,
     contour_flange::{ContourFlange, WidthSide},
     convert_to_sheet::ConvertToSheet,
-    datum_axis::DatumAxis,
     extrude::{Extrude, ExtrudeMode},
     fillet::Fillet,
     flange::{Flange, FlangePosition, Relief},

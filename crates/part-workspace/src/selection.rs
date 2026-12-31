@@ -10,27 +10,21 @@ use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::{
     chamfer::{ChamferSide, ChamferTarget},
     coil::{CoilProfile, CoilSection},
-    contour_flange::ContourFlange,
     datum::{DatumKind, DatumPlane, POINTS},
-    datum_axis::{DatumAxis, AXIS_POINTS},
+    datum_axis::AXIS_POINTS,
     datum_point::DatumPoint,
-    delete_face::DeleteFace,
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
-    flange::Flange,
     gear::{Gear, GearCenter},
     hole::Hole,
     loft::{Loft, LoftPoint},
     move_face::{MoveFace, MoveFaceKind},
-    offset_face::OffsetFace,
     pattern::{Axis, AxisRef, Pattern, PatternSource},
     point::PointRef,
-    rib::Rib,
     scale::{Scale, ScaleCenter},
     sketch::{PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane},
     split::{Split, SplitTool},
     sweep::{CurveChain, PathCurve, Sweep},
-    thicken::Thicken,
     thread_step::{ByHand, ThreadKind},
     ModelingOperation,
 };
@@ -167,7 +161,8 @@ impl PickField {
             StepInput::Hole(HoleInput::References) => Self::References,
             StepInput::Datum(DatumInput::Plane)
             | StepInput::Pattern(PatternInput::Plane)
-            | StepInput::Draft(DraftInput::Neutral) => Self::Plane,
+            | StepInput::Draft(DraftInput::Neutral)
+            | StepInput::ReferenceImage => Self::Plane,
             StepInput::Revolve(RevolveInput::Axis)
             | StepInput::Datum(DatumInput::Axis)
             | StepInput::Pattern(PatternInput::Direction | PatternInput::Axis)
@@ -767,18 +762,8 @@ impl PickField {
 
     /// The sentence asking for this field's picks.
     pub fn hint(self, operation: &ModelingOperation) -> Cow<'static, str> {
-        if let Some(input) = self.input(operation) {
-            return input.hint(operation);
-        }
-        self.single_hint(operation).into()
-    }
-
-    #[allow(clippy::too_many_lines)]
-    const fn single_hint(self, operation: &ModelingOperation) -> &'static str {
-        match self {
-            Self::Plane => "Pick the plane.",
-            _ => "",
-        }
+        let input = self.input(operation);
+        input.map_or_default(|input| input.hint(operation))
     }
 
     /// The field a new draft of this operation starts picking into.
@@ -816,15 +801,8 @@ impl PickField {
 
     /// The pick fields the dialog of `operation` shows, in dialog order.
     pub fn fields(operation: &ModelingOperation) -> Vec<Self> {
-        // Every dialog shows its fields in the order its step asks for them.
-        let inputs = StepInput::of(operation, false);
-        if !inputs.is_empty() {
-            return inputs.into_iter().map(Self::of).collect();
-        }
-        match operation {
-            ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
-            _ => vec![],
-        }
+        let inputs = StepInput::of(operation, false).into_iter();
+        inputs.map(Self::of).collect()
     }
 
     /// The field a dialog opens picking into: the first empty required one, else
@@ -1023,13 +1001,6 @@ impl PickField {
     pub fn clear(self, operation: &mut ModelingOperation) {
         if let Some(input) = self.input(operation) {
             input.clear(operation);
-            return;
-        }
-        match (self, operation) {
-            (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
-                i.plane = SketchPlane::default();
-            }
-            _ => {}
         }
     }
 
@@ -2324,13 +2295,6 @@ pub const fn plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
     }
 }
 
-const fn plane_of_mut(operation: &mut ModelingOperation) -> Option<&mut SketchPlane> {
-    match operation {
-        ModelingOperation::ReferenceImage(i) => Some(&mut i.plane),
-        _ => None,
-    }
-}
-
 /// The plane of a datum's Second plane field.
 pub const fn second_plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
     match operation {
@@ -2365,15 +2329,6 @@ fn put_plane(
 ) {
     if let Some(input) = field.input(operation) {
         input.take_plane(operation, plane, model);
-        return;
-    }
-    match (field, operation, plane) {
-        (PickField::SecondPlane | PickField::EndFace | PickField::Splitter, ..) => {}
-        (_, operation, plane) => {
-            if let Some(current) = plane_of_mut(operation) {
-                *current = plane;
-            }
-        }
     }
 }
 

@@ -1900,12 +1900,7 @@ impl PartWorkspace {
 
     /// The first pick field the draft still needs filled before it can be accepted.
     pub(crate) fn missing_field(&self, operation: &ModelingOperation) -> Option<PickField> {
-        if let Some(input) = inputs::missing(operation, &self.dialog) {
-            return Some(PickField::of(input));
-        }
-        match operation {
-            _ => None,
-        }
+        inputs::missing(operation, &self.dialog).map(PickField::of)
     }
 
     /// Whether `step` is the draft waiting for its end face, whose build still has the extent from before.

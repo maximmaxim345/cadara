@@ -23,7 +23,7 @@ use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::extrude::RegionSelection;
-use modeling_module::operation::pattern::{Axis, AxisRef, Pattern};
+use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::sketch::{
     axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
     X_AXIS, Y_AXIS,

@@ -63,6 +63,7 @@ pub enum StepInput {
     ContourFlange,
     ConvertToSheet(ConvertInput),
     Datum(DatumInput),
+    ReferenceImage,
 }
 
 impl StepInput {
@@ -103,7 +104,8 @@ impl StepInput {
             ModelingOperation::DeleteFace(_) => vec![Self::DeleteFace],
             ModelingOperation::Flange(_) => vec![Self::Flange],
             ModelingOperation::ContourFlange(_) => vec![Self::ContourFlange],
-            _ => vec![],
+            ModelingOperation::ReferenceImage(_) => vec![Self::ReferenceImage],
+            ModelingOperation::Sketch(_) | ModelingOperation::Import(_) => vec![],
         }
     }
 
@@ -138,6 +140,7 @@ impl StepInput {
             (Self::DeleteFace, _) => words::inputs_delete_face_faces(),
             (Self::Flange, _) => words::inputs_flange_edges(),
             (Self::ContourFlange, _) => words::inputs_contour_flange_curve(),
+            (Self::ReferenceImage, _) => words::inputs_plane(),
             (Self::Fillet(_) | Self::Loft(_) | Self::MoveFace(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -208,6 +211,9 @@ impl StepInput {
             (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Flange, ModelingOperation::Flange(f)) => f.edges.clear(),
             (Self::ContourFlange, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
+            (Self::ReferenceImage, ModelingOperation::ReferenceImage(i)) => {
+                i.plane = SketchPlane::default();
+            }
             _ => {}
         }
     }
@@ -313,6 +319,7 @@ impl StepInput {
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::take_plane(d, input, plane);
             }
+            (Self::ReferenceImage, ModelingOperation::ReferenceImage(i)) => i.plane = plane,
             _ => {}
         }
     }
@@ -384,7 +391,10 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::ContourFlange(f) => {
             f.curve.is_empty().then_some(StepInput::ContourFlange)
         }
-        _ => None,
+        ModelingOperation::Gear(_)
+        | ModelingOperation::ReferenceImage(_)
+        | ModelingOperation::Sketch(_)
+        | ModelingOperation::Import(_) => None,
     }
 }
 
