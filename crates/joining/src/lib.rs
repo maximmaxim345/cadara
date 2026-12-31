@@ -34,7 +34,7 @@ pub mod proof;
 
 pub use code::{Code, Ending, NoCode, Pass, Secret};
 pub use control::{
-    BadName, Control, Description, Inquiry, Name, Person, Receipt, MAX_CONTROL, MAX_NAME,
+    unfit, BadName, Control, Description, Inquiry, Name, Person, Receipt, MAX_CONTROL, MAX_NAME,
     MAX_RECEIPTS,
 };
 pub use guest::{Guest, GuestStep, Refusal, Way, MOST_HOSTS};

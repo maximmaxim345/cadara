@@ -123,7 +123,7 @@ impl Draft {
         }
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self {
             Self::NewCollection(name)
             | Self::NewProject { name, .. }
@@ -1724,6 +1724,7 @@ impl App {
     /// The notices and the file banner at the bottom of the page.
     fn page_says(&self, page: Page) -> Option<iced::Element<'_, Message>> {
         let notice = crate::undo::above_each_other(self.page_notice(), self.running_page_notice());
+        let notice = crate::undo::above_each_other(self.lost_text(true), notice);
         let said = self.notice_and_file_error(notice, 0.0)?;
         let said = crate::document_page::at_bottom(said, self.floating_clearance(page).max(16.0));
         Some(self.in_safe_area(self.home_part(Part::View, said)))

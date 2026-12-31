@@ -605,3 +605,50 @@ sessions-nearby-ip = Local discovery can reveal local addresses before admission
 # say what still works and how to go on.
 # $project: the name of the project, for example "Desk lamp".
 sessions-files-full = Guests can't add more files to { $project } in this session. To take more, end it and start a new one. Files they add until then stay in copies on their devices.
+
+## What was typed for something another person deleted
+
+# Sentence of a notice. The user typed a new name for this thing, an answer to this comment, or a
+# text into the dialog of this note, and it was deleted before that was saved.
+# $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
+# $name: who deleted it, for example "Robin".
+sessions-deleted-by = “{ $thing }” was deleted by { $name }.
+
+# Sentence, the same when nobody knows the name of who deleted it.
+# $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
+sessions-deleted-by-somebody = “{ $thing }” was deleted by another person.
+
+# Sentence, the same when the user deleted it in another window of Hinagata.
+# $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
+sessions-deleted-in-window = “{ $thing }” was deleted in another window.
+
+# Sentence, the same when it can't be told who deleted it.
+# $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
+sessions-deleted = “{ $thing }” was deleted.
+
+# Sentence, where the user typed something into a part inside an assembly and what placed that part
+# there now places another one, so editing the part ended.
+# $thing: the name of the placed part or assembly, cut after 40 letters, for example "Pedestal".
+sessions-replaced = “{ $thing }” was replaced.
+
+# Label over the typed text, below one of the sentences above. "It" is the deleted thing.
+sessions-typed-for-it = What you typed for it:
+
+# Hint below one of the sentences above, where the user typed nothing but changed something
+# in a dialog about the thing.
+sessions-choices-lost = Its dialog closed, and what you changed there was not saved.
+
+# Button below the typed text. It puts the text on the clipboard. One word.
+sessions-typed-copy = Copy
+
+# Button in the place of "Copy" right after the text was copied. One word.
+sessions-typed-copied = Copied
+
+# Button in the place of "Copy" when the browser did not let the text be copied. Another press tries
+# again. Two or three short words.
+sessions-typed-not-copied = Couldn't copy
+
+# Hint beside the buttons of such a notice when more of them wait. The next shows once this one is
+# closed.
+# $count (number): how many wait, for example 2.
+sessions-more-deleted = { $count } more

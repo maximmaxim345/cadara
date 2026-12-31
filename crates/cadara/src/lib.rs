@@ -70,6 +70,7 @@ mod title;
 pub mod tool_places;
 mod tool_search;
 mod toolbar;
+mod typed_text;
 mod undo;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -154,6 +155,7 @@ struct App {
     sessions: sessions::Sessions,
     others_drafts: others_drafts::OthersDrafts,
     boxes: session_boxes::Boxes,
+    typed_texts: typed_text::TypedTexts,
     /// The settings of the app while their box is open.
     settings: Option<settings::SettingsBox>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -399,6 +401,7 @@ enum Message {
     /// Hides the draft of somebody else in the tab on screen, or shows it again.
     ToggleOthersDraft(uuid::Uuid),
     SessionBox(session_boxes::BoxMessage),
+    TypedText(typed_text::TypedMessage),
     Settings(settings::SettingsMessage),
     #[cfg(not(target_arch = "wasm32"))]
     Assistant(assistants::Action),
@@ -527,6 +530,7 @@ impl App {
             sessions: sessions::Sessions::default(),
             others_drafts: others_drafts::OthersDrafts::default(),
             boxes: session_boxes::Boxes::default(),
+            typed_texts: typed_text::TypedTexts::default(),
             settings: None,
             #[cfg(not(target_arch = "wasm32"))]
             assistants: assistants::Assistants::default(),
@@ -841,6 +845,7 @@ impl App {
             Message::Session(message) => return self.update_sessions(message),
             Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
             Message::SessionBox(message) => return self.update_session_boxes(message),
+            Message::TypedText(message) => return self.update_typed_text(message),
             Message::Settings(message) => self.update_settings(message),
             #[cfg(not(target_arch = "wasm32"))]
             Message::Assistant(action) => return self.update_assistants(action),

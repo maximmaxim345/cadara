@@ -1,7 +1,6 @@
 //! Undo on the project page: a tap of two fingers, the entry of its menu and the button of the
 //! notice that names what was just done there (`docs/specs/projects.md`, Undo on the page).
 
-use crate::explorer::Item;
 use crate::home::{ActiveTab, HomeMessage, HomeView};
 use crate::{App, Message};
 use assembly_module::assembly::AssemblyTransaction;
@@ -265,11 +264,7 @@ impl App {
             return;
         };
         let folders = view.folders();
-        self.home.selected.take_if(|item| match item {
-            Item::Document(document) => view.open_document(*document).is_none(),
-            Item::Part(part) => view.owner_of(*part).is_none(),
-            Item::Folder(folder) => !folders.contains(folder),
-        });
+        self.home.selected.take_if(|item| !item.is_in(&view));
         let pages = self
             .home
             .history

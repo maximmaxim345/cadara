@@ -89,6 +89,18 @@ impl Lookup {
 }
 
 impl Project {
+    /// The user `session` belongs to, `None` for a session the log doesn't start.
+    #[must_use]
+    pub fn user_of(&self, session: SessionId) -> Option<UserId> {
+        self.session_start(session).map(|(_, user, _)| user)
+    }
+
+    /// The branch `session` writes on, `None` for a session the log doesn't start.
+    #[must_use]
+    pub fn branch_of(&self, session: SessionId) -> Option<BranchId> {
+        self.session_start(session).map(|(.., branch)| branch)
+    }
+
     /// The entry at `key` in the log, as far as it is indexed, or waiting aside.
     pub(crate) fn entry_at(&self, key: &LogKey) -> Option<&LogEntry> {
         let logged = self.positions.get(key).map(|&at| &self.log[at]);

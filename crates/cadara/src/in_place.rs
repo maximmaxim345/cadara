@@ -295,19 +295,44 @@ impl App {
                 format!("{part} was deleted, so editing in place ended.")
             });
         }
-        let (gone, how) = match Place::of(view, host.at.around, &host.at.way) {
-            // Another assembly in its place may hold an instance with the id of the next one.
-            Ok(place) => (place.replaced(&host.sources)?, "replaced"),
-            // What took the place of an assembly on the way may lack the next instance.
-            Err(Gone::Instance(at)) => {
-                let before = Place::of(view, host.at.around, &host.at.way[..at]).ok();
-                let replaced = before.and_then(|before| before.replaced(&host.sources));
-                replaced.map_or((at, "removed"), |at| (at, "replaced"))
-            }
-            Err(Gone::Assembly(at)) => (at, "deleted"),
+        let (gone, how) = way_ends(view, &host.at, &host.sources)?;
+        let how = match how {
+            Ended::Removed => "removed",
+            Ended::Replaced => "replaced",
+            Ended::Deleted => "deleted",
         };
         let name = placed.get(gone).or_else(|| placed.last())?;
         Some(format!("{name} was {how}, so editing in place ended."))
+    }
+}
+
+/// Why an instance leads to the part edited in place no more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    Removed,
+    /// It places something else.
+    Replaced,
+    /// The assembly it placed is gone.
+    Deleted,
+}
+
+/// The first of the instances of `at` that leads to the part no more, by its index, `None` while
+/// all of them do. `sources` is what each of them placed when editing it began.
+pub fn way_ends(
+    view: &project::ProjectView,
+    at: &workspace::InPlace,
+    sources: &[project::DataId],
+) -> Option<(usize, Ended)> {
+    match Place::of(view, at.around, &at.way) {
+        // Another assembly in its place may hold an instance with the id of the next one.
+        Ok(place) => Some((place.replaced(sources)?, Ended::Replaced)),
+        // What took the place of an assembly on the way may lack the next instance.
+        Err(Gone::Instance(index)) => {
+            let before = Place::of(view, at.around, &at.way[..index]).ok();
+            let replaced = before.and_then(|before| before.replaced(sources));
+            Some(replaced.map_or((index, Ended::Removed), |index| (index, Ended::Replaced)))
+        }
+        Err(Gone::Assembly(index)) => Some((index, Ended::Deleted)),
     }
 }
 
@@ -319,6 +344,11 @@ pub struct Names {
 }
 
 impl Names {
+    /// The instances, the outermost first.
+    pub(crate) fn placed(&self) -> &[String] {
+        &self.placed
+    }
+
     /// The instance and the placed assemblies around it, like "Bolt 2 in Gearbox".
     pub(crate) fn instance(&self) -> String {
         let around = self.placed.iter().cloned();

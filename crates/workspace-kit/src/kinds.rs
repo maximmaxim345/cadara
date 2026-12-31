@@ -567,6 +567,7 @@ trait Dispatch {
     fn subscription(&self, show: &Show<'_>) -> iced::Subscription<WorkspaceMessage>;
     fn pointer(&self, viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>));
     fn facts(&self, show: &Show<'_>) -> workspace::Facts;
+    fn typed(&self, show: &Show<'_>) -> Vec<workspace::Typed>;
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
@@ -663,6 +664,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn facts(&self, show: &Show<'_>) -> workspace::Facts {
         Workspace::facts(self, &show.context())
+    }
+
+    fn typed(&self, show: &Show<'_>) -> Vec<workspace::Typed> {
+        Workspace::typed(self, &show.context())
     }
 
     fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
@@ -974,6 +979,12 @@ impl WorkspaceState {
     #[must_use]
     pub fn facts(&self, show: Show<'_>) -> workspace::Facts {
         self.workspace.facts(&show)
+    }
+
+    /// What the user typed for things of the data and did not save yet.
+    #[must_use]
+    pub fn typed(&self, show: Show<'_>) -> Vec<workspace::Typed> {
+        self.workspace.typed(&show)
     }
 
     pub fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String> {
