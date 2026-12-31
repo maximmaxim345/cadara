@@ -62,8 +62,10 @@ pub fn judge(
         before.extend_from_slice(group);
         assert!(!declared(&before), "{op:?} lets {what} go first: {extra:?}");
         // Alone, what is repeated here can be the plan itself.
+        let written = format!("{extra:?}");
+        let planned = group.iter().any(|change| format!("{change:?}") == written);
         assert!(
-            matches!(what, "a repeated create" | "a repeated edit") || !declared(&[extra]),
+            planned || !declared(&[extra]),
             "{op:?} lets {what} stand alone"
         );
         tried.push(what);
@@ -169,6 +171,27 @@ fn repeated(
         }
     }
     extras
+}
+
+/// Whether a plan creates something that it does not only put in the place of the same relation.
+pub fn creates_new(plan: &[Change]) -> bool {
+    let sketch = |change: &Change| {
+        let (_, tx) = change.transaction::<ModelingModule>()?;
+        match tx {
+            ModelingTransaction::Edit {
+                change: ModelingChange::Sketch(change),
+                ..
+            } => Some(change.clone()),
+            _ => None,
+        }
+    };
+    let replaced = |new: &Change| {
+        matches!(sketch(new), Some(SketchChange::AddConstraint { id, .. }) if plan
+            .iter()
+            .any(|old| sketch(old) == Some(SketchChange::DeleteConstraint { id })))
+    };
+    plan.iter()
+        .any(|change| creates(change) && !replaced(change))
 }
 
 pub fn creates(change: &Change) -> bool {

@@ -52,6 +52,15 @@ pub const fn type_of(kind: &PatternKind) -> PatternType {
     }
 }
 
+impl PatternType {
+    /// Whether a pattern of this type can become one of type `to`. A `stored` one keeps its type,
+    /// and an offset is never another one.
+    #[must_use]
+    pub fn becomes(self, to: Self, stored: bool) -> bool {
+        self == to || !stored && self != Self::Offset && to != Self::Offset
+    }
+}
+
 /// Where the layout of a type the dialog switches between is kept, `None` for an offset.
 #[must_use]
 pub const fn slot(kind: PatternType) -> Option<usize> {
@@ -372,7 +381,29 @@ pub fn take(
         }
         _ => return Err(None),
     };
+    let before = pattern.kind.clone();
     set_reference(&mut pattern.kind, field, target);
+    pattern.keep_polygons_whole(sketch, &before);
+    Ok(())
+}
+
+/// Picks every line or the center of `pattern`, which had the layout `before` and copies the same
+/// curves. A side of a polygon that no longer lays it out is copied with the others again.
+///
+/// # Errors
+///
+/// Why it takes one of `picks` no such way, `None` when there is no reason to give.
+pub fn lay_out(
+    sketch: &Sketch,
+    id: Uuid,
+    pattern: &mut SketchPattern,
+    before: &PatternKind,
+    picks: impl IntoIterator<Item = (PatternField, SketchPick)>,
+) -> Result<(), Option<String>> {
+    for (field, pick) in picks {
+        take(sketch, id, pattern, field, pick)?;
+    }
+    pattern.keep_polygons_whole(sketch, before);
     Ok(())
 }
 

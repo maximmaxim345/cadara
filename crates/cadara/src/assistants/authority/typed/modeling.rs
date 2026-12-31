@@ -5,7 +5,7 @@ use super::{
     AssemblyModule, Change, Error, GeometryKey, ModelCache, ModelingModule, Operation, Part,
     PartEdit, ProjectView, Uuid,
 };
-use design_tools::part_edit::needs_placement_check;
+use design_tools::part_edit::{needs_check, needs_placement_check};
 use desktop_mcp::policy::{
     part_edit::{Mode, SweepProfile, MAX_PATTERN_COUNT, MAX_PICKS, MAX_SOLID_INPUTS},
     sketch_edit::{Target, MAX_TEXT_BYTES},
@@ -33,9 +33,7 @@ use std::{
 };
 
 pub(in super::super) fn needs_budget(part: &PersistentData) -> bool {
-    part.steps()
-        .iter()
-        .any(|s| !s.suppressed && needs_placement_check(&s.operation))
+    part.steps().iter().any(|s| !s.suppressed && needs_check(s))
 }
 
 // Evaluate the actual proposed writes before rebuilding. A parameter or a
@@ -58,10 +56,7 @@ pub(super) fn check_budget(
         } => matches!(entity, SketchEntity::Spline { .. }),
         _ => false,
     };
-    if !before
-        .steps()
-        .iter()
-        .any(|s| needs_placement_check(&s.operation))
+    if !before.steps().iter().any(needs_check)
         && !group
             .iter()
             .filter_map(Change::transaction::<ModelingModule>)
@@ -423,8 +418,12 @@ pub(super) fn matches(
         Operation::PartEdit { edit, .. } => {
             design_tools::part_edit::plan(part.persistent, &model, edit, seed)
         }
-        Operation::SketchEdit { edit, .. } => {
-            design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
+        Operation::SketchEdit { document, edit, .. } => {
+            if edit.selections().is_empty() {
+                design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
+            } else {
+                design_tools::sketch_edit::plan_selected(&view, cache, *document, edit, seed, keys)
+            }
         }
         _ => return false,
     };

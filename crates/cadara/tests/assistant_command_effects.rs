@@ -17,6 +17,8 @@ mod host;
 mod part;
 #[path = "assistant_command_effects/sketch.rs"]
 mod sketch;
+#[path = "assistant_command_effects/sketch_modify.rs"]
+mod sketch_modify;
 #[path = "assistant_command_effects/smuggle.rs"]
 mod smuggle;
 
@@ -88,7 +90,7 @@ impl Bench {
         let (op, seed, plan) = self.check(op, document, &edit);
         self.push(plan.clone());
         // What it added is there now, so its IDs are no longer free.
-        if plan.iter().any(smuggle::creates) {
+        if smuggle::creates_new(&plan) {
             let view = self.view();
             let again = host::declared(&view, &op, seed, &plan);
             assert!(again.is_none(), "{op:?} creates what is already there");

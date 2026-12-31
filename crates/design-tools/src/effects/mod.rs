@@ -22,7 +22,14 @@ use design_commands::{sketch_edit::Target as Named, Operation};
 #[cfg(not(target_arch = "wasm32"))]
 use drawing_module::DrawingModule;
 use drawing_module::TitleField;
-use modeling_module::{number::Number, operation::sketch::SketchEntity, ModelingModule};
+use modeling_module::{
+    number::Number,
+    operation::{
+        sketch::SketchEntity,
+        sketch_text::{SketchFont, TextAlign, TextPlace},
+    },
+    ModelingModule,
+};
 use project::{DataId, DocumentId, ModuleId, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -82,6 +89,7 @@ pub enum Item {
     Constraint,
     Pattern,
     Polygon,
+    Fillet,
     // An Assembly.
     Instance,
     Joint,
@@ -117,7 +125,7 @@ pub enum Field {
     Fixed,
     Radius,
     Construction,
-    /// The definition of a curve, a relation, a pattern or a polygon.
+    /// The definition of a curve, a relation, a pattern, a polygon or a fillet.
     Shape,
     DimensionValue,
     Driven,
@@ -127,6 +135,12 @@ pub enum Field {
     SplinePoints,
     SplineArms,
     TextHeight,
+    Font,
+    Align,
+    Stands,
+    Turned,
+    /// A fillet or chamfer whose curves stay as plain ones.
+    Released,
     // The parts and joints of an Assembly.
     Placement,
     PlacementNumbers,
@@ -190,6 +204,9 @@ pub enum Value {
         name: String,
     },
     Curve(CurveKind),
+    Font(SketchFont),
+    Align(TextAlign),
+    Stands(TextPlace),
     /// Where a step goes in the timeline.
     Order {
         before: Option<Uuid>,

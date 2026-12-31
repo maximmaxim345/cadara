@@ -11,6 +11,8 @@ use modeling_module::{
 };
 use uuid::Uuid;
 
+mod modify;
+
 /// The declarations for one sketch.
 struct Scope<'a> {
     step: Uuid,
@@ -57,6 +59,13 @@ impl Scope<'_> {
             let loose = Target::OneOf(loose.into_iter().collect());
             allowed.push(self.remove(Item::Curve, loose));
         }
+        allowed
+    }
+
+    /// The plane the sketch lies on, or how far from it.
+    fn placed(&self, field: Field) -> Vec<Allowed> {
+        let mut allowed = self.cleaned();
+        allowed.push(self.step(field).once());
         allowed
     }
 
@@ -349,19 +358,21 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         Edit::PlaceDimension {
             sketch, constraint, ..
         } => field(sketch, Item::Constraint, Field::Label, constraint, None),
-        Edit::Plane { sketch, .. } => {
-            let s = scope(sketch)?;
-            let mut allowed = s.cleaned();
-            allowed.push(s.step(Field::Plane).once());
-            Some(allowed)
-        }
-        Edit::Offset { sketch, .. } => {
-            let s = scope(sketch)?;
-            let mut allowed = s.cleaned();
-            allowed.push(s.step(Field::PlaneOffset).once());
-            Some(allowed)
-        }
+        Edit::Plane { sketch, .. } => Some(scope(sketch)?.placed(Field::Plane)),
+        Edit::Offset { sketch, .. } => Some(scope(sketch)?.placed(Field::PlaneOffset)),
         Edit::Trim { sketch, .. } => Some(scope(sketch)?.trim()),
         Edit::Extend { sketch, entity, .. } => Some(scope(sketch)?.extend(id(entity)?)),
+        Edit::Delete { sketch, .. }
+        | Edit::Resize { sketch, .. }
+        | Edit::Pattern { sketch, .. }
+        | Edit::EditPattern { sketch, .. }
+        | Edit::Corner { sketch, .. }
+        | Edit::EditCorner { sketch, .. }
+        | Edit::ReleaseCorner { sketch, .. }
+        | Edit::Transform { sketch, .. }
+        | Edit::DrivenDimension { sketch, .. }
+        | Edit::Text { sketch, .. }
+        | Edit::EditText { sketch, .. }
+        | Edit::Project { sketch, .. } => scope(sketch)?.modify(edit),
     }
 }

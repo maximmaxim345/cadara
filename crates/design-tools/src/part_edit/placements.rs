@@ -1,5 +1,7 @@
 //! A placement can need more pattern copies or sketch regions than its source Part.
-use super::{patterns, profile_cuts, sweep, BuiltModel, Error, ModelingOperation, PersistentData};
+use super::{
+    patterns, profile_cuts, sweep, BuiltModel, Error, ModelingOperation, PersistentData, Step,
+};
 use crate::inspection::build;
 use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
@@ -37,10 +39,17 @@ pub(super) fn check(
     host: &[Parameter],
     model: Option<&BuiltModel>,
 ) -> Result<(), Error> {
+    crate::sketch_edit::check_counts(before, after, host)?;
     crate::sketch_edit::image::check_spline_parameters(before, after, host, model)?;
     profile_cuts::check_budget(before, after, host)?;
     sweep::check_budget(before, after, host, model)?;
     patterns::check_budget(before, after, host, model)
+}
+
+/// Whether an edit to the Part of `step` can affect the checks of its geometry or its copies.
+#[must_use]
+pub fn needs_check(step: &Step) -> bool {
+    needs_placement_check(&step.operation) || crate::sketch_edit::counts_by_formula(step)
 }
 
 /// Whether an edit to this Part can affect a placement's geometry checks.
@@ -67,7 +76,7 @@ pub fn check_placed_budget(
     if !after
         .steps()
         .iter()
-        .any(|s| !s.suppressed && needs_placement_check(&s.operation))
+        .any(|s| !s.suppressed && needs_check(s))
     {
         return Ok(());
     }

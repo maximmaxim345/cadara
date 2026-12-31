@@ -20,6 +20,13 @@ pub const fn is_fillet(shape: CornerShape) -> bool {
     matches!(shape, CornerShape::Fillet)
 }
 
+/// Whether a corner of shape `from` can become one of shape `to`. A `stored` fillet stays a fillet
+/// and a chamfer a chamfer of any kind.
+#[must_use]
+pub const fn becomes(from: CornerShape, to: CornerShape, stored: bool) -> bool {
+    !stored || is_fillet(from) == is_fillet(to)
+}
+
 /// A new fillet or chamfer as its dialog opens over what was selected: its corner points and the
 /// corners between its curves, in a size of `rounding`.
 #[must_use]

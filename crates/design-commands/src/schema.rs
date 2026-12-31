@@ -23,6 +23,10 @@ fn concise(node: &mut Value) {
         Value::Array(values) => values.iter_mut().for_each(concise),
         Value::Object(fields) => {
             fields.remove("default");
+            // One value has one type.
+            if fields.get("const").is_some_and(Value::is_string) {
+                fields.remove("type");
+            }
             if fields.get("format").is_some_and(|s| s == "double") {
                 fields.remove("format");
             }
@@ -50,37 +54,63 @@ pub fn without(edit: &mut Value, actions: &[String]) {
     }
 }
 
-/// Share a definition for repeated UUID-or-alias fields in a complete operation schema.
+/// Share a definition for the repeated parts of a complete operation schema.
 ///
-/// Call this after selecting the desired actions or relations. A schema
-/// with only one target stays inline, which is shorter for a single edit.
+/// These are UUID-or-alias fields, lists of picks, what a sketch pattern or corner takes when it
+/// is made and edited, and the numbers of sketch shapes.
+///
+/// Call this after selecting the desired actions or relations. A part that
+/// stands there only once stays inline, which is shorter for a single edit,
+/// and so do the width and height of one.
 pub fn share_targets(schema: &mut Value) {
     let Some(edit) = schema.pointer_mut("/properties/edit") else {
         return;
     };
     let target = inline::<sketch_edit::Target>();
-    let mut fields = Vec::new();
-    find_targets(edit, &target, &mut fields);
-    if fields.len() > 1 {
-        for field in fields {
-            *field = json!({"$ref":"#/$defs/target"});
+    let picks = json!({"type":"array","items":&target,"minItems":1,
+        "maxItems":sketch_edit::MAX_PICKS,"uniqueItems":true});
+    let xy = json!({"type":"array","minItems":2,"maxItems":2,
+        "items":{"type":"number","minimum":-1_000_000,"maximum":1_000_000}});
+    let mut shared = serde_json::Map::new();
+    // The larger parts go first, as they hold targets themselves.
+    for (name, part, least) in [
+        ("layout", inline::<sketch_edit::Layout>(), 2),
+        ("corner", inline::<sketch_edit::Corner>(), 2),
+        ("picks", picks, 2),
+        ("target", target, 2),
+        ("coordinate", inline::<sketch_edit::Coordinate>(), 3),
+        ("length", inline::<sketch_edit::Length>(), 3),
+        ("xy", xy, 3),
+    ] {
+        let mut fields = Vec::new();
+        find_repeated(edit, &part, &mut fields);
+        for larger in shared.values_mut() {
+            find_repeated(larger, &part, &mut fields);
         }
-        schema["$defs"]["target"] = target;
+        if fields.len() >= least {
+            for field in fields {
+                *field = json!({ "$ref": format!("#/$defs/{name}") });
+            }
+            shared.insert(name.into(), part);
+        }
+    }
+    if !shared.is_empty() {
+        schema["$defs"] = shared.into();
     }
 }
 
-fn find_targets<'a>(node: &'a mut Value, target: &Value, fields: &mut Vec<&'a mut Value>) {
-    if node == target {
+fn find_repeated<'a>(node: &'a mut Value, part: &Value, fields: &mut Vec<&'a mut Value>) {
+    if node == part {
         fields.push(node);
         return;
     }
     match node {
         Value::Array(values) => values
             .iter_mut()
-            .for_each(|v| find_targets(v, target, fields)),
+            .for_each(|v| find_repeated(v, part, fields)),
         Value::Object(map) => map
             .values_mut()
-            .for_each(|v| find_targets(v, target, fields)),
+            .for_each(|v| find_repeated(v, part, fields)),
         _ => {}
     }
 }
@@ -141,6 +171,10 @@ pub(super) fn edges(_: &mut SchemaGenerator) -> Schema {
 pub(super) fn faces(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"const":"face"}), (1, part_edit::MAX_PICKS), (0, 0))
 }
+pub(super) fn edges_and_faces(_: &mut SchemaGenerator) -> Schema {
+    let kinds = json!({"enum":["edge","face"]});
+    picks(kinds, (1, part_edit::MAX_PICKS), (0, 0))
+}
 pub(super) fn joint_picks(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"enum":["face","edge"]}), (0, 2), (1, 1))
 }
@@ -191,6 +225,30 @@ pub(super) fn linked_field(_: &mut SchemaGenerator) -> Schema {
 }
 pub(super) fn limit_field(_: &mut SchemaGenerator) -> Schema {
     schemars::json_schema!({"enum":["angle_deg","offset_mm","first_across_mm","second_across_mm","tilt_deg"]})
+}
+/// A length or an angle of either sign, but not nothing.
+pub(super) fn nonzero(schema: &mut Schema) {
+    signed_angle(schema);
+}
+fn any_of(schema: &mut Schema, fields: &[&str]) {
+    let one: Vec<Value> = fields
+        .iter()
+        .map(|field| json!({"required":[field]}))
+        .collect();
+    schema.insert("anyOf".into(), json!(one));
+}
+pub(super) fn pattern_change(schema: &mut Schema) {
+    any_of(schema, &["curves", "layout"]);
+}
+pub(super) fn corner_change(schema: &mut Schema) {
+    any_of(schema, &["corners", "shape"]);
+}
+pub(super) fn transform_change(schema: &mut Schema) {
+    any_of(schema, &["move_mm", "angle_deg", "scale"]);
+}
+pub(super) fn text_change(schema: &mut Schema) {
+    let fields = ["content", "height_mm", "font", "align", "stands", "turned"];
+    any_of(schema, &fields);
 }
 pub(super) fn signed_angle(schema: &mut Schema) {
     schema.insert(

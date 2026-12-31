@@ -5,6 +5,8 @@
 mod sessions;
 #[path = "../sheet_framing.rs"]
 mod sheet_framing;
+#[path = "../sketch_commands.rs"]
+mod sketch_commands;
 #[path = "../sketch_dialog_tools.rs"]
 mod sketch_dialog_tools;
 #[path = "../sketch_ellipses.rs"]

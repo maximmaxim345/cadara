@@ -1197,6 +1197,37 @@ compares the transactions, and
 `crates/part-workspace/tests/transactions.rs`, which fails when the
 workspace builds one itself or writes the open draft without a tool.
 
+**The tools of a sketch.** What the tools that modify a sketch decide
+without the view are functions over a `Sketch`, one file per tool beside the
+step tool: `src/tool/sketch_pattern.rs` (Mirror, Linear, Circular and
+Offset: which curves, lines and points they take, what is missing, their
+sides, what is too large), `sketch_fillet.rs` (Fillet and Chamfer: their
+corners, sizes and what they own), `sketch_transform.rs` (Move and its
+copies, or why it refuses), `sketch_polygon.rs`, `sketch_text.rs`,
+`sketch_projection.rs`, `sketch_curves.rs` (construction lines, and the
+radius of a circle nothing holds) and `sketch_delete.rs` (what goes along
+with a delete and how an edit names its losses). `sketch_names.rs` gives
+them the names of curves, patterns and constraints and holds the texts of
+`texts/en/sketch.ftl`. They read and change the values of the sub drafts and
+return `SketchChange`s, which `sketch_commit::solve_edit` solves. The
+dialogs of the Part workspace add the picks of the view, the handles and the
+preview in the draft. The planners of `design-tools`
+(`src/sketch_edit/pattern.rs`, `corner.rs`, `modify.rs`, `text.rs` and
+`project.rs`) call the same functions, with ids made from the seed of the
+operation, and refuse what the dialogs refuse. What differs on purpose stays
+with the caller. A command words a refusal with the id of the item, reports
+what it removed as ids, keeps the shape when it solves, so it can refuse an
+edit the dialog takes, and refuses a sketch of more than `MOST_CURVES`
+curves before it copies any (`src/sketch_edit/size.rs`). The check of the
+placements (`src/part_edit/placements.rs`) asks the same file when a
+parameter or an override changes the count of a pattern. A new text of a
+command starts left aligned and not turned, the dialog takes both from the
+click. A driven dimension of a command places its label itself. `resize` has
+no dialog, a user drags the circle. Tests:
+`crates/design-tools/tests/sketch_modify.rs` and
+`crates/cadara/tests/sketch_commands.rs`, which makes each other kind of
+edit in the dialog and by a command and compares the sketches.
+
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
 (`src/built_model.rs`): the shape, named subshapes (`NameRegistry`),
@@ -3334,8 +3365,12 @@ These descriptions never read a project or identify a connection. Only
    are written.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
-   and IDs. A batch of literal Extrude changes keeps its separate
-   validation path.
+   and IDs. It checks a sketch pattern by its own fields and by what the
+   tool of patterns takes as a line, a center and a curve, a deleted
+   polygon by what goes with it and a copied polygon against those its
+   sketch had before the batch. `design/batch/unproven.rs` tells the
+   assistant why a move or copy cannot be checked that way. A batch of
+   literal Extrude changes keeps its separate validation path.
 8. For each batch the new session's user UUID derives from the project,
    branch and request UUID. This lets History recognize a past edit after
    reopening without saving access credentials or changing the format.
@@ -4415,6 +4450,7 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
 - Edit: transactions recorded on a `ChangeBuilder` and applied with
   `Project::apply_changes_in` (section 2 step 4). The sketch commit rules
   are functions of `crates/modeling-module/src/operation/sketch_commit.rs`,
+  the tools of a sketch are in `crates/modeling-module/src/tool/sketch_*.rs`,
   and a draft is edited through `SessionChange`
   (`crates/modeling-module/src/session_data.rs`). `StepTool` and
   `ItemTool` give the changes a dialog writes (`tool::record` records

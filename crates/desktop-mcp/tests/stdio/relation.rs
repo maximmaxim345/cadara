@@ -35,6 +35,8 @@ pub(super) fn check(client: &mut Client, window: &mut Listener, guide: &Value) {
         .unwrap();
     actions.retain(|a| a["properties"]["action"]["const"] == "constrain");
     assert_eq!(actions.len(), 1);
+    // The other definitions belong to actions this one leaves out.
+    schema["$defs"] = json!({"target":schema["$defs"]["target"]});
     let request = json!({"guide":"sketch","action":"constrain"});
     let action = discover(client, window, request.clone(), false);
     assert_eq!(

@@ -5,6 +5,7 @@ use super::{
     create_feature, id, plan_with_regions, profiles, step, wire, Edit, Error, ModelingOperation,
     PersistentData, Sketch, Tx,
 };
+use design_commands::Selection;
 use model_cache::ModelCache;
 use modeling_module::{
     operation::{chamfer::Chamfer, extrude::RegionSelection, fillet::Fillet, shell::Shell},
@@ -73,6 +74,48 @@ pub fn check_region_picks(
     Ok(())
 }
 
+/// The Part a command edits, with what its picks were in it.
+pub struct Picked<'a> {
+    pub part: &'a PersistentData,
+    pub inspection: Inspection<'a>,
+    pub keys: Vec<&'a GeometryKey>,
+}
+
+/// Look up the handles of `picks` that the host bound to this grant.
+///
+/// # Errors
+/// Reject picks of another document and those the host did not bind.
+pub fn picked<'a>(
+    view: &'a Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    picks: &[Selection],
+    keys: &'a BTreeMap<Uuid, GeometryKey>,
+) -> Result<Picked<'a>, Error> {
+    let root = DocumentId::from_uuid(document);
+    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    let keys = picks
+        .iter()
+        .map(|pick| {
+            if pick.document != document {
+                return Err(Error::Stale);
+            }
+            keys.get(&pick.id).ok_or(Error::Stale)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let inspection =
+        Inspection::open(view, cache, root, Source::Definition(data)).map_err(|_| Error::Stale)?;
+    Ok(Picked {
+        part,
+        inspection,
+        keys,
+    })
+}
+
 /// Prepare a new feature from handles bound to this grant by the host.
 ///
 /// # Errors
@@ -89,24 +132,11 @@ pub fn plan_selected(
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
-    let root = DocumentId::from_uuid(document);
-    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
-    let part = view
-        .open_data_by_id::<ModelingModule>(data)
-        .ok_or(Error::Invalid)?
-        .persistent;
-    let keys = edit
-        .selections()
-        .iter()
-        .map(|pick| {
-            if pick.document != document {
-                return Err(Error::Stale);
-            }
-            keys.get(&pick.id).ok_or(Error::Stale)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let inspection =
-        Inspection::open(view, cache, root, Source::Definition(data)).map_err(|_| Error::Stale)?;
+    let Picked {
+        part,
+        inspection,
+        keys,
+    } = picked(view, cache, document, edit.selections(), keys)?;
     if let Edit::Extrude { sketch, .. } | Edit::Revolve { sketch, .. } = edit {
         if keys.is_empty() {
             return Err(Error::Invalid);

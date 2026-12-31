@@ -2,10 +2,13 @@
 //! delivers the exact groups together, without replaying the editing commands.
 use super::super::{assembly_edit, drawing_edit, inspection::GeometryKey, part_edit, sketch_edit};
 use super::{
-    dependents, document, inspect, problem, AssemblyModule, Change, ChangeBuilder, DrawingModule,
-    Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project, ProjectView,
+    dependents, document, inspect, problem, unproven, AssemblyModule, Change, ChangeBuilder,
+    DrawingModule, Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project,
+    ProjectView,
 };
 use design_tools::commands::part_edit::Edit;
+use modeling_module::persistent_data::ModelingTransaction;
+use project::DataId;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -26,7 +29,7 @@ struct Trial<'a> {
     cache: &'a ModelCache,
     keys: &'a BTreeMap<Uuid, GeometryKey>,
     aliases: BTreeMap<String, (Uuid, Uuid)>,
-    edited_parts: BTreeSet<project::DataId>,
+    edited_parts: BTreeSet<DataId>,
 }
 
 pub fn seed(project: &Project, index: usize) -> Result<Uuid, Error> {
@@ -78,6 +81,15 @@ pub fn resolve(
     Ok((doc, name))
 }
 
+/// Whether an edit of a Part names faces, edges or regions of its model.
+fn takes_picks(op: &Operation) -> bool {
+    match op {
+        Operation::PartEdit { edit, .. } => !edit.selections().is_empty(),
+        Operation::SketchEdit { edit, .. } => !edit.selections().is_empty(),
+        _ => false,
+    }
+}
+
 impl Trial<'_> {
     // A later operation may hide a broken feature. Check its first
     // rebuild while the inputs and the affected body are still available.
@@ -125,6 +137,38 @@ impl Trial<'_> {
         Ok(())
     }
 
+    /// Plans one edit of the Part `data` of the document `doc`, or of one of its sketches.
+    fn plan_part(
+        &self,
+        view: &Arc<ProjectView>,
+        (doc, data): (Uuid, DataId),
+        op: &Operation,
+        seed: Uuid,
+    ) -> Result<(Vec<ModelingTransaction>, Uuid, Value), Error> {
+        let part = view
+            .open_data_by_id::<ModelingModule>(data)
+            .ok_or(Error::Invalid)?
+            .persistent;
+        let model = inspect::build(self.cache, view, data)?;
+        let planned = match op {
+            Operation::SketchEdit { edit, .. } if !edit.selections().is_empty() => {
+                sketch_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
+            }
+            Operation::SketchEdit { edit, .. } => sketch_edit::plan(part, &model, edit, seed),
+            Operation::PartEdit { edit, .. } if !edit.selections().is_empty() => {
+                part_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
+            }
+            Operation::PartEdit { edit, .. } => part_edit::plan(part, &model, edit, seed),
+            _ => return Err(Error::Invalid),
+        };
+        let planned = planned?;
+        if let Operation::SketchEdit { edit, .. } = op {
+            let original = self.original.open_data_by_id::<ModelingModule>(data);
+            unproven::check(original.map(|p| p.persistent), part, edit, &planned.0)?;
+        }
+        Ok(planned)
+    }
+
     fn step(
         &mut self,
         mut op: Operation,
@@ -143,26 +187,10 @@ impl Trial<'_> {
                 let data = document(&current, doc)?.primary();
                 // An edit and its inverse can restore the original content hash.
                 // A pick still belongs to the revision before both edits.
-                if !self.edited_parts.insert(data)
-                    && matches!(&op, Operation::PartEdit { edit, .. } if !edit.selections().is_empty())
-                {
+                if !self.edited_parts.insert(data) && takes_picks(&op) {
                     return Err(Error::Stale);
                 }
-                let part = current
-                    .open_data_by_id::<ModelingModule>(data)
-                    .ok_or(Error::Invalid)?
-                    .persistent;
-                let model = inspect::build(self.cache, &current, data)?;
-                let (writes, id, result) = match &op {
-                    Operation::SketchEdit { edit, .. } => {
-                        sketch_edit::plan(part, &model, edit, seed)?
-                    }
-                    Operation::PartEdit { edit, .. } if !edit.selections().is_empty() => {
-                        part_edit::plan_selected(&current, self.cache, doc, edit, seed, self.keys)?
-                    }
-                    Operation::PartEdit { edit, .. } => part_edit::plan(part, &model, edit, seed)?,
-                    _ => return Err(Error::Invalid),
-                };
+                let (writes, id, result) = self.plan_part(&current, (doc, data), &op, seed)?;
                 Step {
                     writes: writes
                         .into_iter()

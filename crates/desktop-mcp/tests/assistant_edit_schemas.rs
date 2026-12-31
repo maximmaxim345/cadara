@@ -17,7 +17,7 @@ use uuid::Uuid;
 #[test]
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
-        ("sketch_edit", schema::sketch(), 25),
+        ("sketch_edit", schema::sketch(), 37),
         ("part_edit", schema::part(), 27),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 28),
@@ -797,4 +797,260 @@ fn extrude_and_revolve_can_use_the_regions_of_one_snapshot() {
         assert_eq!(field["items"]["properties"]["path"]["maxItems"], 0);
         assert_eq!(field["items"]["additionalProperties"], false);
     }
+}
+
+/// An edit of a sketch with an example of each field it may leave out.
+fn optional(edit: Value, fields: &[(&str, Value)]) {
+    let sketch = schema::sketch();
+    let sample = Sample::new(&sketch, edit);
+    for (field, value) in fields {
+        assert!(sample.fields.get(field).is_some(), "{field}");
+        sample.check_field(field, value.clone(), true);
+        sample.check_field(field, Value::Null, false);
+    }
+}
+
+#[test]
+fn deleting_and_resizing_name_geometry_of_one_sketch() {
+    let sketch = schema::sketch();
+    let delete = Sample::new(
+        &sketch,
+        json!({"action":"delete","sketch":{"ref":"profile"},"geometry":[{"ref":"edge"}]}),
+    );
+    delete.targets("geometry", 1, 64);
+    let resize = Sample::new(
+        &sketch,
+        json!({"action":"resize","sketch":{"ref":"profile"},"entity":{"ref":"bore"},"radius_mm":4}),
+    );
+    resize.positive_number("radius_mm", 1_000_000.);
+    let release =
+        json!({"action":"release_corner","sketch":{"ref":"profile"},"fillet":{"ref":"f"}});
+    Sample::new(&sketch, release);
+}
+
+#[test]
+fn sketch_patterns_bound_their_copies_and_name_every_field() {
+    let sketch = schema::sketch();
+    let line = json!({"ref":"rail"});
+    let pattern = Sample::new(
+        &sketch,
+        json!({"action":"pattern","sketch":{"ref":"profile"},"curves":[{"ref":"slot"}],
+            "layout":{"kind":"mirror","line":line}}),
+    );
+    pattern.targets("curves", 1, 64);
+    let row = |count: u32, second: Value| json!({"kind":"linear","line":line,"count":count,"spacing_mm":-8,"second":second});
+    let second = |count: u32| json!({"line":line,"count":count,"spacing_mm":4});
+    for (layout, valid) in [
+        (json!({"kind":"offset","distance_mm":-3}), true),
+        (json!({"kind":"offset","distance_mm":0}), false),
+        (json!({"kind":"offset","distance_mm":1_000_001}), false),
+        (json!({"kind":"offset","distance_mm":3,"line":line}), false),
+        (
+            json!({"kind":"linear","line":line,"count":2,"spacing_mm":8}),
+            true,
+        ),
+        (
+            json!({"kind":"linear","line":line,"count":1,"spacing_mm":8}),
+            false,
+        ),
+        (
+            json!({"kind":"linear","line":line,"count":2.5,"spacing_mm":8}),
+            false,
+        ),
+        (row(20, second(25)), true),
+        (row(20, second(26)), false),
+        (row(2, Value::Null), false),
+        (row(2, json!([line, 2, 4])), false),
+        (
+            json!({"kind":"circular","center":line,"count":6,"angle_deg":360}),
+            true,
+        ),
+        (
+            json!({"kind":"circular","center":line,"count":6,"angle_deg":-60,"per_copy":true}),
+            true,
+        ),
+        (
+            json!({"kind":"circular","center":line,"count":6,"angle_deg":361}),
+            false,
+        ),
+        (
+            json!({"kind":"circular","center":line,"count":6,"angle_deg":0}),
+            false,
+        ),
+        (json!({"line":line}), false),
+        (json!({"kind":"spiral"}), false),
+    ] {
+        pattern.check_field("layout", layout, valid);
+    }
+}
+
+#[test]
+fn edits_of_patterns_corners_and_texts_need_a_change() {
+    for (edit, field, value) in [
+        (
+            json!({"action":"edit_pattern","sketch":{"ref":"s"},"pattern":{"ref":"p"}}),
+            "layout",
+            json!({"kind":"offset","distance_mm":2}),
+        ),
+        (
+            json!({"action":"edit_pattern","sketch":{"ref":"s"},"pattern":{"ref":"p"}}),
+            "curves",
+            json!([{"ref":"c"}]),
+        ),
+        (
+            json!({"action":"edit_corner","sketch":{"ref":"s"},"fillet":{"ref":"f"}}),
+            "shape",
+            json!({"kind":"fillet","radius_mm":2}),
+        ),
+        (
+            json!({"action":"edit_text","sketch":{"ref":"s"},"text":{"ref":"t"}}),
+            "content",
+            json!("Lid"),
+        ),
+        (
+            json!({"action":"edit_text","sketch":{"ref":"s"},"text":{"ref":"t"}}),
+            "turned",
+            json!(false),
+        ),
+        (
+            json!({"action":"edit_text","sketch":{"ref":"s"},"text":{"ref":"t"}}),
+            "font",
+            json!("mono"),
+        ),
+    ] {
+        let mut operation =
+            json!({"op":"sketch_edit","document":Uuid::new_v4(),"as":"result","edit":edit});
+        check_operation(&operation, false);
+        operation["edit"][field] = Value::Null;
+        check_operation(&operation, false);
+        operation["edit"][field] = value;
+        check_operation(&operation, true);
+    }
+}
+
+#[test]
+fn corners_take_a_fillet_or_one_of_three_chamfers() {
+    let sketch = schema::sketch();
+    let corner = Sample::new(
+        &sketch,
+        json!({"action":"corner","sketch":{"ref":"s"},"corners":[{"ref":"a"}],
+            "shape":{"kind":"fillet","radius_mm":3}}),
+    );
+    corner.targets("corners", 1, 64);
+    for (shape, valid) in [
+        (json!({"kind":"fillet","radius_mm":0}), false),
+        (json!({"kind":"fillet","radius_mm":3,"flip":true}), false),
+        (json!({"kind":"chamfer","distance_mm":3}), true),
+        (
+            json!({"kind":"chamfer_distances","first_mm":3,"second_mm":4}),
+            true,
+        ),
+        (json!({"kind":"chamfer_distances","first_mm":3}), false),
+        (
+            json!({"kind":"chamfer_angle","distance_mm":3,"angle_deg":30,"flip":true}),
+            true,
+        ),
+        (
+            json!({"kind":"chamfer_angle","distance_mm":3,"angle_deg":180}),
+            false,
+        ),
+        (
+            json!({"kind":"chamfer_angle","distance_mm":3,"angle_deg":0}),
+            false,
+        ),
+    ] {
+        corner.check_field("shape", shape, valid);
+    }
+}
+
+#[test]
+fn a_transform_moves_turns_or_scales() {
+    let base = json!({"op":"sketch_edit","document":Uuid::new_v4(),"as":"result",
+        "edit":{"action":"transform","sketch":{"ref":"s"},"geometry":[{"ref":"c"}]}});
+    let check = |fields: Value, valid: bool| {
+        let mut operation = base.clone();
+        for (field, value) in fields.as_object().unwrap() {
+            operation["edit"][field] = value.clone();
+        }
+        check_operation(&operation, valid);
+    };
+    for (fields, valid) in [
+        (json!({}), false),
+        (json!({"copy":true}), false),
+        (json!({"move_mm":[0,0],"angle_deg":0,"scale":1}), false),
+        (json!({"move_mm":[0,2]}), true),
+        (json!({"move_mm":[0,2,1]}), false),
+        (json!({"move_mm":[0,1_000_001]}), false),
+        (
+            json!({"angle_deg":-45,"about":{"ref":"p"},"copy":true}),
+            true,
+        ),
+        (json!({"angle_deg":361}), false),
+        (json!({"scale":2,"about":null}), false),
+        (json!({"scale":0}), false),
+        (json!({"scale":-1}), false),
+        (json!({"scale":1001}), false),
+    ] {
+        check(fields, valid);
+    }
+}
+
+#[test]
+fn driven_dimensions_name_what_they_measure() {
+    let sketch = schema::sketch();
+    let driven = Sample::new(
+        &sketch,
+        json!({"action":"driven_dimension","sketch":{"ref":"s"},
+            "measure":{"kind":"radius","entity":{"ref":"bore"}}}),
+    );
+    let (a, b) = (json!({"ref":"a"}), json!({"ref":"b"}));
+    for (measure, valid) in [
+        (
+            json!({"kind":"distance","a":a,"b":b,"axis":"aligned"}),
+            true,
+        ),
+        (json!({"kind":"distance","a":a,"b":b}), false),
+        (
+            json!({"kind":"distance","a":a,"b":b,"axis":"aligned","distance_mm":3}),
+            false,
+        ),
+        (
+            json!({"kind":"point_line_distance","point":a,"line":b}),
+            true,
+        ),
+        (json!({"kind":"angle","a":a,"b":b,"reversed":false}), true),
+        (json!({"kind":"radius","a":a}), false),
+    ] {
+        driven.check_field("measure", measure, valid);
+    }
+}
+
+#[test]
+fn texts_have_printable_letters_and_named_fonts() {
+    let edit = json!({"action":"text","sketch":{"ref":"s"},"curve":{"ref":"line"},"content":"CADara",
+        "height_mm":8});
+    let sketch = schema::sketch();
+    let text = Sample::new(&sketch, edit.clone());
+    text.positive_number("height_mm", 1_000_000.);
+    for (content, valid) in [
+        (json!("\u{e4}\u{2603}"), true),
+        (json!("a".repeat(200)), true),
+        (json!("a".repeat(201)), false),
+        (json!(" "), false),
+        (json!("a\nb"), false),
+        (json!("a\u{202e}b"), false),
+    ] {
+        text.check_field("content", content, valid);
+    }
+    text.check_field("font", json!({"mono":null}), false);
+    text.check_field("font", json!("comic"), false);
+    optional(
+        edit,
+        &[
+            ("font", json!("stencil")),
+            ("align", json!("center")),
+            ("stands", json!("under")),
+            ("turned", json!(true)),
+        ],
+    );
 }

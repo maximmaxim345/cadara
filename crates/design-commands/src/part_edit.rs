@@ -45,10 +45,11 @@ fn regions<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Vec<Sele
     Vec::deserialize(input).map(Some)
 }
 
-fn picks(items: &[Selection], kind: SelectionKind) -> bool {
+/// Up to [`MAX_PICKS`] of one answer and one of `kinds`, each once.
+pub(crate) fn picks(items: &[Selection], kinds: &[SelectionKind]) -> bool {
     (1..=MAX_PICKS).contains(&items.len())
         && items.iter().enumerate().all(|(index, pick)| {
-            pick.kind == kind
+            kinds.contains(&pick.kind)
                 && pick.path.is_empty()
                 && !pick.snapshot.is_nil()
                 && !pick.document.is_nil()
@@ -535,7 +536,7 @@ impl Edit {
                     && visit(sketch)
                     && regions
                         .as_deref()
-                        .is_none_or(|r| picks(r, SelectionKind::Region))
+                        .is_none_or(|r| picks(r, &[SelectionKind::Region]))
                     && length(depth_mm.abs())
                     && (!*symmetric || *depth_mm > 0.)
                     && taper_deg.abs() < 90.
@@ -552,7 +553,7 @@ impl Edit {
                     && visit(sketch)
                     && regions
                         .as_deref()
-                        .is_none_or(|r| picks(r, SelectionKind::Region))
+                        .is_none_or(|r| picks(r, &[SelectionKind::Region]))
                     && (0.001..=360.).contains(&angle_deg.abs())
             }
             Self::Mirror { .. }
@@ -578,17 +579,17 @@ impl Edit {
                 name,
                 edges,
                 radius_mm,
-            } => text(name) && length(*radius_mm) && picks(edges, SelectionKind::Edge),
+            } => text(name) && length(*radius_mm) && picks(edges, &[SelectionKind::Edge]),
             Self::Chamfer {
                 name,
                 edges,
                 distance_mm,
-            } => text(name) && length(*distance_mm) && picks(edges, SelectionKind::Edge),
+            } => text(name) && length(*distance_mm) && picks(edges, &[SelectionKind::Edge]),
             Self::Shell {
                 name,
                 faces,
                 thickness_mm,
-            } => text(name) && length(*thickness_mm) && picks(faces, SelectionKind::Face),
+            } => text(name) && length(*thickness_mm) && picks(faces, &[SelectionKind::Face]),
             Self::Number { step, value, .. } => visit(step) && coordinate(*value),
             Self::Expression {
                 step, expression, ..

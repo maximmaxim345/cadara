@@ -159,6 +159,13 @@ impl TransformValues {
         }
     }
 
+    /// Whether they turn or scale, so that the center matters.
+    #[must_use]
+    pub fn turns(&self) -> bool {
+        let still = Self::default();
+        (self.angle - still.angle).abs() > 0. || (self.scale - still.scale).abs() > 0.
+    }
+
     #[must_use]
     pub const fn about(&self, center: Point2D) -> Transform {
         Transform {
@@ -751,6 +758,12 @@ fn with_refs(constraint: &SketchConstraint, to: impl Fn(Uuid) -> Uuid) -> Sketch
 /// that differ in their last bits only, so a small one could name the new point of another corner.
 const BRIDGE: u32 = 1 << 31;
 
+/// Id of the line a move made with `id` draws at `from` and takes away again in the same changes.
+#[must_use]
+pub fn bridge_id(id: Uuid, from: Uuid) -> Uuid {
+    copy_id(id, from, BRIDGE)
+}
+
 /// Changes to a sketch with the sketch they lead to.
 struct Edit {
     sketch: Sketch,
@@ -781,7 +794,7 @@ impl Edit {
             .map(|(id, _)| *id)
             .collect();
         // A line on both points keeps the copies of both while what hangs on one goes over to the other.
-        let bridge = copy_id(self.id, from, BRIDGE);
+        let bridge = bridge_id(self.id, from);
         let bridged = !losing.is_empty();
         if bridged {
             let referred = self.referred();

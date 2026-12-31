@@ -7,6 +7,7 @@ use desktop_mcp::policy::{
     part_edit::{Edit as P, SweepProfile},
     sketch_edit::{Edit as S, Target},
 };
+use modeling_module::operation::sketch_pattern::copy_id;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,8 +109,14 @@ fn sketch(edit: &S, seed: Uuid) -> Option<(Uuid, Kind)> {
         | S::Line { sketch, .. }
         | S::Circle { sketch, .. }
         | S::Arc { sketch, .. }
-        | S::Ellipse { sketch, .. } => (seed, Kind::Geometry(sketch.id()?)),
-        S::Constrain { sketch, .. } => (seed, Kind::Constraint(sketch.id()?)),
+        | S::Ellipse { sketch, .. }
+        | S::Pattern { sketch, .. }
+        | S::Corner { sketch, .. }
+        | S::Text { sketch, .. }
+        | S::Project { sketch, .. } => (seed, Kind::Geometry(sketch.id()?)),
+        S::Constrain { sketch, .. } | S::DrivenDimension { sketch, .. } => {
+            (seed, Kind::Constraint(sketch.id()?))
+        }
         S::Dimension {
             sketch, constraint, ..
         }
@@ -145,6 +152,40 @@ fn sketch(edit: &S, seed: Uuid) -> Option<(Uuid, Kind)> {
             ..
         } => (point.id()?, Kind::Geometry(sketch.id()?)),
         S::Plane { sketch, .. } | S::Offset { sketch, .. } => (sketch.id()?, Kind::Step),
+        S::Transform {
+            sketch,
+            geometry,
+            copy,
+            ..
+        } => {
+            let first = geometry.first()?.id()?;
+            let id = if *copy {
+                copy_id(seed, first, 1)
+            } else {
+                first
+            };
+            (id, Kind::Geometry(sketch.id()?))
+        }
+        S::Delete { geometry, .. } => (geometry.first()?.id()?, Kind::Removed),
+        S::ReleaseCorner { fillet, .. } => (fillet.id()?, Kind::Removed),
+        S::Resize {
+            sketch,
+            entity: item,
+            ..
+        }
+        | S::EditPattern {
+            sketch,
+            pattern: item,
+            ..
+        }
+        | S::EditCorner {
+            sketch,
+            fillet: item,
+            ..
+        }
+        | S::EditText {
+            sketch, text: item, ..
+        } => (item.id()?, Kind::Geometry(sketch.id()?)),
     })
 }
 
@@ -238,7 +279,19 @@ impl Aliases {
             | S::Trim { sketch, .. }
             | S::Extend { sketch, .. }
             | S::Plane { sketch, .. }
-            | S::Offset { sketch, .. } => (sketch, Kind::Geometry),
+            | S::Offset { sketch, .. }
+            | S::Delete { sketch, .. }
+            | S::Resize { sketch, .. }
+            | S::Pattern { sketch, .. }
+            | S::EditPattern { sketch, .. }
+            | S::Corner { sketch, .. }
+            | S::EditCorner { sketch, .. }
+            | S::ReleaseCorner { sketch, .. }
+            | S::Transform { sketch, .. }
+            | S::DrivenDimension { sketch, .. }
+            | S::Text { sketch, .. }
+            | S::EditText { sketch, .. }
+            | S::Project { sketch, .. } => (sketch, Kind::Geometry),
         };
         let Some(id) = self.id(sketch, Kind::Step) else {
             return false;

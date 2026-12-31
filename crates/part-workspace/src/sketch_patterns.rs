@@ -109,11 +109,8 @@ impl PartWorkspace {
             || Self::polygon_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()
             || Self::text_draft(cx).is_some();
-        let fixed = other_dialog
-            || open.is_some_and(|(open, existing)| {
-                open != kind
-                    && (existing || open == PatternType::Offset || kind == PatternType::Offset)
-            });
+        let fixed =
+            other_dialog || open.is_some_and(|(open, existing)| !open.becomes(kind, existing));
         let tip = match open {
             _ if other_dialog => Some(open_dialog_tip()),
             Some((open, _))

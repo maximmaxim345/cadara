@@ -5,7 +5,7 @@ use modeling_module::tool::sketch_names::{element_name, polygon_name};
 use modeling_module::tool::sketch_transform as tool;
 use workspace::Read;
 
-use crate::numbers::{Field, Input, NumberMessage, Unit};
+use crate::numbers::{Field, NumberMessage, Unit};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_commit::followed_changes;
 use modeling_module::operation::sketch_pattern::copy_id;
@@ -253,8 +253,10 @@ impl PartWorkspace {
             &edit.dialog,
             &**cx.view,
             &tool::expressed(&step),
-            |id| Self::conflict_name(cx, step.id, &sketch, id),
-        );
+        )
+        .map_err(|refusal| {
+            refusal.hint(&sketch, |id| Self::conflict_name(cx, step.id, &sketch, id))
+        });
         *self.transform_built.borrow_mut() = Some((edit.id, edit.dialog.clone(), built.clone()));
         Some(built)
     }
@@ -371,15 +373,10 @@ impl PartWorkspace {
         let Some(step) = Self::session(&cx.read()).active_sketch else {
             return;
         };
-        let expressions = Self::step(&cx.read(), step).map_or_else(Vec::new, |s| s.expressions);
-        for (source, copy) in copied {
-            let expression = expressions
-                .iter()
-                .find(|(input, _)| *input == Input::Dimension(source))
-                .map(|(_, expression)| expression.clone());
-            if expression.is_some() {
-                Self::set_step_expression(cx, step, Input::Dimension(copy), expression);
-            }
+        let formulas = Self::step(&cx.read(), step)
+            .map_or_else(Vec::new, |s| tool::copied_formulas(&s, &copied));
+        for (input, formula) in formulas {
+            Self::set_step_expression(cx, step, input, formula);
         }
         self.close_transform_dialog(cx);
     }

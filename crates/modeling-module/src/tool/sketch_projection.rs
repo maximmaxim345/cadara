@@ -7,6 +7,26 @@ use crate::topo::name::{SubshapeKind, TopoName, TopoRef};
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// Gives each projected edge that `changes` add its place in `built`, which its later repair holds
+/// to. Whether each has one.
+pub fn place(built: &BuiltModel, changes: &mut [SketchChange]) -> bool {
+    let place = built.placing();
+    let mut all = true;
+    for change in changes {
+        if let SketchChange::AddEntity {
+            entity: SketchEntity::Projected { reference },
+            ..
+        } = change
+        {
+            match place(reference) {
+                Some(placed) => *reference = Arc::new(placed),
+                None => all = false,
+            }
+        }
+    }
+    all
+}
+
 /// What projects the edges `picks` name and those around the faces they name into `sketch` of step
 /// `step`, an edge it holds already only once. Then why some of `picks` can't be projected.
 pub fn project(

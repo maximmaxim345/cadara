@@ -2,6 +2,7 @@
 //! profile at its position in the batch and reproduce the authored geometry
 //! without building the Part. The live check compares the entire solved plan.
 use super::{Change, ModelingModule, Part};
+use design_tools::sketch_edit::{curve_count, without_copies, MOST_CURVES};
 use desktop_mcp::policy::sketch_edit::{
     self as wire, Coordinate::Millimeters as Position, Edit as SketchEdit,
     Length::Millimeters as Size, Target,
@@ -15,11 +16,13 @@ use modeling_module::{
             axis_ends, DistanceAxis, Sketch, SketchChange as S, SketchConstraint as C,
             SketchEntity as Entity, ORIGIN, X_AXIS, Y_AXIS,
         },
-        sketch_polygon::PolygonFit,
+        sketch_pattern::{PatternKind, PatternValue, SketchPattern},
+        sketch_polygon::{PolygonFit, PolygonPart, SketchPolygon},
         sketch_spline::SplinePoint,
         ModelingChange, ModelingOperation as Feature,
     },
     persistent_data::{PersistentData, Step},
+    tool::sketch_pattern::type_of,
 };
 use project::DataId;
 use std::collections::BTreeSet;
@@ -134,6 +137,248 @@ pub(super) const fn correction(tx: &Part) -> bool {
     )
 }
 
+// The pattern that following the walk restores, as the original expressions
+// evaluate it. The sources and the way copies get their IDs stay.
+fn settles(part: &PersistentData, step: Uuid, id: Uuid, pattern: &SketchPattern) -> bool {
+    let Some((step, stored)) = sketch(part, step) else {
+        return false;
+    };
+    stored.pattern(id).is_some_and(|old| {
+        old != pattern
+            && old.sources == pattern.sources
+            && old.mixed_ids == pattern.mixed_ids
+            && pattern.kind.fits()
+            && part.resolve(step, &[]).is_ok_and(|resolved| {
+                matches!(&resolved.operation, Feature::Sketch(s) if s.pattern(id) == Some(pattern))
+            })
+    })
+}
+
+// A pattern made or edited on its own, or a polygon deleted with its center
+// in place, as opposed to what the walk and a trim write along with others.
+pub(super) fn reshapes(part: &PersistentData, tx: &Part) -> bool {
+    let Part::Edit {
+        step_id,
+        change: ModelingChange::Sketch(change),
+    } = tx
+    else {
+        return false;
+    };
+    match change {
+        S::SetPattern { id, pattern } => !settles(part, *step_id, *id, pattern),
+        S::DeletePolygon { id } => sketch(part, *step_id).is_some_and(|(_, stored)| {
+            stored
+                .polygon(*id)
+                .is_some_and(|p| stored.point_position(p.center).is_some())
+        }),
+        _ => false,
+    }
+}
+
+// A line a pattern can run along or mirror about: an axis, a line of the
+// sketch, a side of a polygon or a projected edge. A stored sketch holds the
+// copies its patterns made as well, and the tool takes none of them.
+fn is_line(sketch: &Sketch, id: Uuid) -> bool {
+    let drawn = matches!(
+        sketch.entity(id),
+        Some(Entity::Line { .. } | Entity::Projected { .. })
+    ) || matches!(sketch.polygon_of(id), Some((_, PolygonPart::Side(_))));
+    matches!(id, X_AXIS | Y_AXIS) || drawn && sketch.pattern_copy(id).is_none()
+}
+
+// A point of the sketch, of a projected edge or of a polygon, or a copy of
+// one. A copy can stand on copies of another pattern.
+fn is_point(sketch: &Sketch, mut id: Uuid) -> bool {
+    let mut seen = BTreeSet::new();
+    while seen.insert(id) {
+        if sketch.point_position(id).is_some()
+            || sketch.is_projected_point(id)
+            || matches!(
+                sketch.polygon_of(id),
+                Some((_, PolygonPart::Corner(_) | PolygonPart::Center))
+            )
+        {
+            return true;
+        }
+        let Some(copy) = sketch.pattern_copy(id) else {
+            return false;
+        };
+        id = copy.source;
+    }
+    false
+}
+
+// A pattern says all it makes, so its own fields prove it: a new ID or a
+// pattern of the same kind, curves and references its tool takes in this
+// sketch, and numbers its dialog takes. A line, center or curve the pattern
+// had already is not judged again. A number with a formula
+// keeps what that gives, as no command changes it here.
+fn pattern_fits(
+    part: &PersistentData,
+    (step, stored): (&Step, &Sketch),
+    id: Uuid,
+    pattern: &SketchPattern,
+) -> bool {
+    let old = stored.pattern(id);
+    let kept = old.map_or_else(
+        || pattern.mixed_ids && fresh(step, stored, id),
+        |old| {
+            old != pattern
+                && old.mixed_ids == pattern.mixed_ids
+                && type_of(&old.kind) == type_of(&pattern.kind)
+        },
+    );
+    let references = pattern.kind.references();
+    let had = old.map_or_default(|old| old.kind.references());
+    // An offset of a curve that stands on its copies would move with itself.
+    let circular = |source: &Uuid| {
+        matches!(pattern.kind, PatternKind::Offset { .. })
+            && !old.is_some_and(|old| old.sources.contains(source))
+            && stored.follows_copies_of(*source, id)
+    };
+    let mut seen = BTreeSet::new();
+    let sources = pattern.sources.iter().all(|source| {
+        let curve = match stored.entity(*source) {
+            Some(Entity::Projected { .. }) => stored.pattern_copy(*source).is_none(),
+            Some(_) => pattern.can_copy(stored, *source),
+            None => matches!(
+                stored.polygon_of(*source),
+                Some((_, PolygonPart::Side(_) | PolygonPart::Circle))
+            ),
+        };
+        curve && !references.contains(source) && !circular(source) && seen.insert(*source)
+    });
+    let placed = match &pattern.kind {
+        PatternKind::Circular { center, .. } => {
+            had.contains(center)
+                || is_point(stored, *center)
+                    && pattern.center_pick(stored, id, *center) == Some(*center)
+        }
+        PatternKind::Offset { right, .. } => right.iter().all(|id| pattern.sources.contains(id)),
+        PatternKind::Mirror { .. } | PatternKind::Linear { .. } => references.iter().all(|line| {
+            had.contains(line) || is_line(stored, *line) && !stored.follows_copies_of(*line, id)
+        }),
+    };
+    let numbers = PatternValue::of(&pattern.kind).iter().all(|value| {
+        let number = value.get(&pattern.kind);
+        number.is_some_and(|n| value.accepts(n) && wire::coordinate(n))
+    });
+    let written = PatternValue::of(&pattern.kind).iter().filter(|value| {
+        let input = Input::SketchPattern {
+            pattern: id,
+            value: **value,
+        };
+        step.formula(&input).is_some()
+    });
+    let written: Vec<_> = written.collect();
+    let evaluated = written.is_empty()
+        || part.resolve(step, &[]).is_ok_and(|resolved| {
+            let Feature::Sketch(now) = &resolved.operation else {
+                return false;
+            };
+            now.pattern(id).is_some_and(|now| {
+                let kept = |v: &&PatternValue| v.get(&now.kind) == v.get(&pattern.kind);
+                written.iter().all(kept)
+            })
+        });
+    kept && !pattern.sources.is_empty()
+        && sources
+        && placed
+        && numbers
+        && evaluated
+        && pattern.kind.fits()
+}
+
+// Deleting a selection takes its polygons first. A polygon goes with the
+// center it stands on, so once that point is gone there is no polygon left
+// to delete, and its corners and sides would stay behind. The deletion may
+// take along only what stands on the polygon in this sketch.
+fn deletes_alone(part: &PersistentData, step_id: Uuid, id: Uuid, tx: &Part) -> bool {
+    use module::DataSection;
+
+    let mut after = part.clone();
+    after.apply(tx.clone());
+    let (Some((_, old)), Some((_, new))) = (sketch(part, step_id), sketch(&after, step_id)) else {
+        return false;
+    };
+    let gone = |point: &Uuid| matches!(old.polygon_of(*point), Some((polygon, _)) if polygon == id);
+    old.polygon(id).is_some()
+        && part.steps().len() == after.steps().len()
+        && part
+            .steps()
+            .iter()
+            .zip(after.steps())
+            .all(|(a, b)| a.id == b.id && (a.id == step_id || a == b))
+        && part.parameters() == after.parameters()
+        && old
+            .polygons
+            .iter()
+            .filter(|(i, _)| *i != id)
+            .eq(&new.polygons)
+        && old
+            .points
+            .iter()
+            .filter(|(i, _)| !gone(i))
+            .all(|point| new.points.contains(point))
+}
+
+// History cannot tell which polygon a copy was made of. It has to be one of
+// this sketch from before the batch, so that a batch cannot vouch for a
+// polygon it made up.
+fn had_polygon(initial: &PersistentData, step: Uuid, polygon: &SketchPolygon) -> bool {
+    sketch(initial, step).is_some_and(|(_, before)| {
+        let mut had = before.polygons.iter();
+        had.any(|(_, p)| p.sides == polygon.sides && p.fit == polygon.fit)
+    })
+}
+
+// The planner refuses to copy beyond this limit before any work. Judge the
+// writes the same way, by what they make instead of by making it.
+fn grows_within(stored: &Sketch, change: &S) -> bool {
+    let mut after = without_copies(stored);
+    match change {
+        S::SetPattern { id, pattern } => {
+            after.patterns.retain(|(i, _)| i != id);
+            after.patterns.push((*id, pattern.clone()));
+        }
+        S::SetPolygon { id, polygon } => {
+            after.polygons.retain(|(i, _)| i != id);
+            after.polygons.push((*id, *polygon));
+        }
+        _ => return true,
+    }
+    let curves = curve_count(&after);
+    curves <= MOST_CURVES || curves <= curve_count(stored)
+}
+
+// The first corner and the own center of a copied polygon come right before
+// it. Everything else it makes has to be new.
+fn copies_polygon(
+    initial: &PersistentData,
+    (step, stored): (&Step, &Sketch),
+    id: Uuid,
+    polygon: &SketchPolygon,
+) -> bool {
+    let Some((_, before)) = sketch(initial, step.id) else {
+        return false;
+    };
+    let added = |point: Uuid| {
+        stored.points.iter().filter(|(i, _)| *i == point).count() == 1
+            && before.point_position(point).is_none()
+            && !stored
+                .entities
+                .iter()
+                .any(|(_, e)| e.points().contains(&point))
+    };
+    had_polygon(initial, step.id, polygon)
+        && fresh(step, stored, id)
+        && is_point(stored, polygon.center)
+        && polygon.parts(id).into_iter().all(|(i, part)| match part {
+            PolygonPart::Corner(0) | PolygonPart::Center => added(i),
+            _ => fresh(step, stored, i),
+        })
+}
+
 // A trim retains a run of the original fit points in order, and gives
 // each cut end a tangent arm. It cannot replace an arbitrary spline.
 fn trimmed(sketch: &Sketch, id: Uuid, points: &[SplinePoint]) -> bool {
@@ -212,25 +457,19 @@ pub(super) fn apply(part: &mut PersistentData, tx: &Part) -> Option<()> {
         let target = || sketch(part, *step_id);
         let valid = match change {
             // Following the walk may only restore the pattern evaluated by the
-            // original expressions. Never accept a change of sources or count
-            // on the authority of an unrelated profile in the same batch.
+            // original expressions. Any other change has to prove itself. It
+            // never stands on the authority of a profile in the same batch.
             S::SetPattern { id, pattern } => {
-                let (step, stored) = target()?;
-                let old = stored.pattern(*id)?;
-                if old == pattern
-                    || old.sources != pattern.sources
-                    || old.mixed_ids != pattern.mixed_ids
-                    || !pattern.kind.fits()
-                {
-                    return None;
+                settles(part, *step_id, *id, pattern) || {
+                    let (step, stored) = target()?;
+                    pattern_fits(part, (step, stored), *id, pattern)
                 }
-                let resolved = part.resolve(step, &[]).ok()?;
-                matches!(&resolved.operation, Feature::Sketch(s) if s.pattern(*id) == Some(pattern))
             }
             // Trimming can remove a center or leave an open piece of a spline.
             S::DeletePolygon { id } => {
                 let (_, stored) = target()?;
                 stored.point_position(stored.polygon(*id)?.center).is_none()
+                    || deletes_alone(part, *step_id, *id, tx)
             }
             S::SetEntity {
                 id,
@@ -561,6 +800,7 @@ fn fresh(step: &Step, sketch: &Sketch, id: Uuid) -> bool {
 }
 
 pub(super) fn check(
+    initial: &PersistentData,
     part: &PersistentData,
     data: DataId,
     tx: &Part,
@@ -607,6 +847,16 @@ pub(super) fn check(
     if let Some(snap) = axis_snap(change) {
         return writes.snap(step, stored, snap);
     }
+    // `apply` checks the write itself. Bound here what it grows the sketch to.
+    if matches!(change, S::SetPattern { .. } | S::DeletePolygon { .. }) {
+        return grows_within(stored, change).then_some(1);
+    }
+    let copied = |id, polygon| {
+        copies_polygon(initial, (step, stored), id, polygon) && grows_within(stored, change)
+    };
+    if let S::SetPolygon { id, polygon } = change {
+        return copied(*id, polygon).then_some(1);
+    }
     let free = |id| fresh(step, stored, id);
     if let S::AddEntity {
         id,
@@ -627,6 +877,25 @@ pub(super) fn check(
         // Only the grouped cases above may emit SetPolygon or spline arms.
         return None;
     }
+    new_profile(part, (step, stored), &writes).or_else(|| {
+        // The center and first corner of a copied polygon look like a new
+        // profile up to here. The polygon itself is checked in its turn.
+        let Some(S::SetPolygon { id: copy, polygon }) = writes.change(2) else {
+            return None;
+        };
+        let S::AddPoint { id, .. } = change else {
+            return None;
+        };
+        (free(*id) && free(*copy) && had_polygon(initial, *step_id, polygon)).then_some(1)
+    })
+}
+
+fn new_profile(
+    part: &PersistentData,
+    (step, stored): (&Step, &Sketch),
+    writes: &Writes<'_>,
+) -> Option<usize> {
+    let free = |id| fresh(step, stored, id);
     let (seed, edit) = writes.profile()?;
     let expected = design_tools::sketch_edit::profile_changes(&edit, seed).ok()?;
     for (i, change) in expected.iter().enumerate() {

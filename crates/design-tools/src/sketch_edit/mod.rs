@@ -17,10 +17,12 @@ use modeling_module::{
         sketch_edit::{extend_changes, trim_changes},
         sketch_rectangle::{dimensioned, Anchor, Dimensioned},
         sketch_solve::{defining_driven, solve_sketch, SolvedSketch},
+        sketch_transform::TransformValues,
         ModelingOperation,
     },
     persistent_data::{BuiltModel, ModelingTransaction as Tx, PersistentData, Step},
-    tool,
+    tool::{self, sketch_curves::set_construction},
+    topo::name::{SubshapeKind, TopoRef},
 };
 use module::DataSection;
 use serde_json::{json, Value};
@@ -29,15 +31,25 @@ use texts::untranslated;
 use uuid::Uuid;
 
 mod constrain;
+mod corner;
 pub mod image;
+mod modify;
+mod pattern;
 mod point;
 mod polygon;
 mod profile;
+mod project;
 mod read;
+mod size;
 mod slot;
 mod spline;
+pub(crate) mod text;
+pub(crate) use pattern::numbers;
 pub use profile::profile_changes;
+pub use project::{plan_projection, plan_selected};
 pub use read::inspect;
+pub(crate) use size::check_counts;
+pub use size::{counts_by_formula, curve_count, without_copies, MOST_CURVES};
 pub(crate) use spline::has_spline;
 
 fn problem(message: &'static str) -> Error {
@@ -236,19 +248,11 @@ impl Editor<'_> {
                 ..
             } => {
                 let id = self.entity(entity)?;
-                if stored.construction.contains(&id) == *construction
-                    || stored.shape_owning(id).is_some()
-                    || stored.is_projected(id)
-                {
+                if stored.shape_owning(id).is_some() || stored.is_projected(id) {
                     return Err(Error::Invalid);
                 }
-                Ok((
-                    id,
-                    vec![Change::SetConstruction {
-                        id,
-                        construction: *construction,
-                    }],
-                ))
+                let change = set_construction(stored, id, *construction).ok_or(Error::Invalid)?;
+                Ok((id, vec![change]))
             }
             Edit::Keep { constraint, .. } => {
                 let id = id(constraint)?;
@@ -316,6 +320,65 @@ impl Editor<'_> {
                     .ok_or(Error::Invalid)?;
                 Ok((id, changes))
             }
+            Edit::Resize {
+                entity, radius_mm, ..
+            } => self.resize(entity, *radius_mm),
+            Edit::Pattern { curves, layout, .. } => self.add_pattern(curves, layout),
+            Edit::EditPattern {
+                pattern,
+                curves,
+                layout,
+                ..
+            } => self.edit_pattern(pattern, curves.as_deref(), layout.as_ref()),
+            Edit::Corner { corners, shape, .. } => self.add_corner(corners, shape),
+            Edit::EditCorner {
+                fillet,
+                corners,
+                shape,
+                ..
+            } => self.edit_corner(fillet, corners.as_deref(), shape.as_ref()),
+            Edit::ReleaseCorner { fillet, .. } => self.release_corner(fillet),
+            Edit::DrivenDimension { measure, .. } => Ok((self.seed, self.driven(measure)?)),
+            Edit::Text {
+                curve,
+                content,
+                height_mm,
+                font,
+                align,
+                stands,
+                turned,
+                ..
+            } => self.add_text(
+                curve,
+                &text::Fields {
+                    content: Some(content),
+                    height: Some(*height_mm),
+                    font: Some(*font),
+                    align: Some(*align),
+                    stands: Some(*stands),
+                    turned: Some(*turned),
+                },
+            ),
+            Edit::EditText {
+                text,
+                content,
+                height_mm,
+                font,
+                align,
+                stands,
+                turned,
+                ..
+            } => self.edit_text(
+                text,
+                &text::Fields {
+                    content: content.as_ref(),
+                    height: *height_mm,
+                    font: *font,
+                    align: *align,
+                    stands: *stands,
+                    turned: *turned,
+                },
+            ),
             _ => Err(Error::Invalid),
         }
     }
@@ -433,8 +496,72 @@ impl Editor<'_> {
         Ok(())
     }
 
-    #[allow(clippy::too_many_lines, reason = "one arm per command")]
+    /// Checks what `planned` writes on the edited sketch and adds what its solver says.
+    fn finish(
+        &self,
+        part: &PersistentData,
+        edit: Option<&Edit>,
+        new_profile: bool,
+        (object, writes, mut result): (Uuid, Vec<Tx>, Value),
+    ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+        let target = self.step.id;
+        let mut next = part.clone();
+        for tx in &writes {
+            next.apply(tx.clone());
+        }
+        let updated = super::part_edit::step(&next, target)?;
+        if updated == self.step {
+            return Err(Error::Invalid);
+        }
+        let resolved = next.resolve(updated, &[]).map_err(|_| {
+            problem(texts::untranslated(
+                "The new sketch inputs could not be evaluated.",
+            ))
+        })?;
+        let edited = sketch(&resolved)?;
+        let solved = edited.with_projections(&project::kept_projections(self.shown, edited));
+        if matches!(
+            edit,
+            Some(Edit::Constrain { .. } | Edit::DrivenDimension { .. })
+        ) {
+            unique(&solved.constraints, self.seed)?;
+        }
+        // Validate the result so removing a broken relation can repair a sketch.
+        if new_profile {
+            image::check_solver_input(&solved)?;
+        } else {
+            image::check_semantics(&solved)?;
+        }
+        let solution = solve_sketch(&solved, None);
+        let (status, report) = solver_report(&solution);
+        match status {
+            SolveStatus::TooLarge => return Err(Error::TooLarge),
+            SolveStatus::Inconsistent => {
+                return Err(problem(texts::untranslated(
+                    "The edited sketch cannot solve. Inspect its constraints.",
+                )))
+            }
+            SolveStatus::Converged => {}
+        }
+        spline::check_edit(self.shown, &solved, &solution)?;
+        if let Some(Edit::MovePoint { xy_mm: [x, y], .. }) = edit {
+            point::check_target(*unique(&solution.positions, object)?, Point2D::new(*x, *y))?;
+        }
+        if let Some(edit) = edit {
+            let sketches = [self.stored, &solved];
+            modified(edit, sketches, &solution, object, &mut result)?;
+        }
+        // A changed contour can also multiply the work of a later pattern or sweep.
+        super::part_edit::check_budget(part, &next)?;
+        result["sketch"] = json!(target);
+        result["object"] = json!(object);
+        result["solver"] = report;
+        Ok((writes, object, result))
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one arm per edit")]
     fn writes(&self, part: &PersistentData, edit: &Edit) -> Result<(Uuid, Vec<Tx>, Value), Error> {
+        self.check_size(edit)?;
         let mut expressions = Vec::new();
         let mut result = json!({});
         let (target, changes) = match edit {
@@ -524,6 +651,35 @@ impl Editor<'_> {
                 expressions.push((input, Some(formula)));
                 self.dimension(constraint, *unit, value)?
             }
+            Edit::Delete { geometry, .. } => {
+                let written = self.delete(geometry)?;
+                result = written.report;
+                (written.target, written.changes)
+            }
+            Edit::Transform {
+                geometry,
+                move_mm: [x, y],
+                angle_deg,
+                scale,
+                about,
+                copy,
+                ..
+            } => {
+                let written = self.transform(&modify::Move {
+                    geometry,
+                    values: TransformValues {
+                        x: *x,
+                        y: *y,
+                        angle: *angle_deg,
+                        scale: *scale,
+                    },
+                    about: about.as_ref(),
+                    copy: *copy,
+                })?;
+                result = written.report;
+                expressions = written.expressions;
+                (written.target, written.changes)
+            }
             _ => self.change(edit)?,
         };
         if matches!(
@@ -590,6 +746,9 @@ fn editor<'a>(
     if shown.points.iter().any(|(i, _)| *i == seed)
         || shown.entities.iter().any(|(i, _)| *i == seed)
         || shown.constraints.iter().any(|(i, _)| *i == seed)
+        || shown.pattern(seed).is_some()
+        || shown.fillet(seed).is_some()
+        || shown.polygon(seed).is_some()
     {
         return Err(Error::Invalid);
     }
@@ -605,6 +764,32 @@ fn editor<'a>(
         shown,
         seed,
     })
+}
+
+/// Refuses the result of a modify tool as its dialog does, and reports what it made and took away.
+fn modified(
+    edit: &Edit,
+    [before, after]: [&Sketch; 2],
+    solution: &SolvedSketch,
+    object: Uuid,
+    result: &mut Value,
+) -> Result<(), Error> {
+    let report = match edit {
+        Edit::Pattern { .. } | Edit::EditPattern { .. } => pattern::check(after, object)?,
+        Edit::Corner { .. } | Edit::EditCorner { .. } => corner::report(after, object)?,
+        Edit::Text { .. } | Edit::EditText { .. } => text::report(after, object)?,
+        Edit::Resize { radius_mm, .. } => {
+            modify::check_radius(solution, object, *radius_mm)?;
+            json!({})
+        }
+        Edit::Delete { .. } | Edit::ReleaseCorner { .. } | Edit::Transform { .. } => json!({}),
+        _ => return Ok(()),
+    };
+    if let (Value::Object(result), Value::Object(report)) = (&mut *result, report) {
+        result.extend(report);
+    }
+    result["removed"] = modify::removed(before, after);
+    Ok(())
 }
 
 /// Derive the writes again on the host from the same committed build and operation seed.
@@ -660,56 +845,26 @@ pub fn plan(
         | Edit::Plane { sketch, .. }
         | Edit::Offset { sketch, .. }
         | Edit::Trim { sketch, .. }
-        | Edit::Extend { sketch, .. } => id(sketch)?,
+        | Edit::Extend { sketch, .. }
+        | Edit::Delete { sketch, .. }
+        | Edit::Resize { sketch, .. }
+        | Edit::Pattern { sketch, .. }
+        | Edit::EditPattern { sketch, .. }
+        | Edit::Corner { sketch, .. }
+        | Edit::EditCorner { sketch, .. }
+        | Edit::ReleaseCorner { sketch, .. }
+        | Edit::Transform { sketch, .. }
+        | Edit::DrivenDimension { sketch, .. }
+        | Edit::Text { sketch, .. }
+        | Edit::EditText { sketch, .. } => id(sketch)?,
+        // Its picks need the handles of the connection, see `plan_selected`.
+        Edit::Project { .. } => return Err(Error::Invalid),
     };
     let new_profile = matches!(
         edit,
         Edit::RegularPolygon { .. } | Edit::Slot { .. } | Edit::Spline { .. }
     );
     let editor = editor(part, model, target, seed, new_profile)?;
-    let (object, writes, mut result) = editor.writes(part, edit)?;
-    let mut next = part.clone();
-    for tx in &writes {
-        next.apply(tx.clone());
-    }
-    let updated = super::part_edit::step(&next, target)?;
-    if updated == editor.step {
-        return Err(Error::Invalid);
-    }
-    let resolved = next.resolve(updated, &[]).map_err(|_| {
-        problem(texts::untranslated(
-            "The new sketch inputs could not be evaluated.",
-        ))
-    })?;
-    let solved = sketch(&resolved)?.with_projections(editor.shown);
-    if matches!(edit, Edit::Constrain { .. }) {
-        unique(&solved.constraints, seed)?;
-    }
-    // Validate the result so removing a broken relation can repair a sketch.
-    if new_profile {
-        image::check_solver_input(&solved)?;
-    } else {
-        image::check_semantics(&solved)?;
-    }
-    let solution = solve_sketch(&solved, None);
-    let (status, report) = solver_report(&solution);
-    match status {
-        SolveStatus::TooLarge => return Err(Error::TooLarge),
-        SolveStatus::Inconsistent => {
-            return Err(problem(texts::untranslated(
-                "The edited sketch cannot solve. Inspect its constraints.",
-            )))
-        }
-        SolveStatus::Converged => {}
-    }
-    spline::check_edit(editor.shown, &solved, &solution)?;
-    if let Edit::MovePoint { xy_mm: [x, y], .. } = edit {
-        point::check_target(*unique(&solution.positions, object)?, Point2D::new(*x, *y))?;
-    }
-    // A changed contour can also multiply the work of a later pattern or sweep.
-    super::part_edit::check_budget(part, &next)?;
-    result["sketch"] = json!(target);
-    result["object"] = json!(object);
-    result["solver"] = report;
-    Ok((writes, object, result))
+    let planned = editor.writes(part, edit)?;
+    editor.finish(part, Some(edit), new_profile, planned)
 }
