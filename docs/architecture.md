@@ -3074,6 +3074,7 @@ place of the page's start function. It is a crate of its own since
   next one starts. The page holds the levels until they are uploaded, the first of
   them the full size image unless it is larger than a texture can be. The view draws the image's outline until the levels land,
   which asks for a frame with `appearance::refine`, and uploads them in that frame.
+  `decodable` refuses a file by the size in its header before anything decodes.
 - **Ray tracing** (`rendering/tracer/`), one shown scene per window.
   The portable backend builds a bounding volume hierarchy (BVH) per
   source mesh and a tree over its instances on a native thread or in a

@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use image::imageops::{resize, FilterType};
-use image::RgbaImage;
+use image::{ImageReader, RgbaImage};
 use project::Attachment;
+use texts::untranslated;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -77,8 +78,34 @@ impl Drop for Decode {
     }
 }
 
-/// Decodes the image file `bytes` with no side longer than `max_size`.
+/// The most pixels an image file may have. Its decoded pixels take four bytes each, however few
+/// bytes the file has.
+pub const MOST_PIXELS: u64 = 100_000_000;
+/// The longest side, which is also the longest of a JPEG. Scaling a longer strip down takes
+/// gigabytes.
+pub const LONGEST_SIDE: u32 = 65_535;
+
+/// Whether an image of `size` is small enough to decode.
+#[must_use]
+pub fn decodable([width, height]: [u32; 2]) -> bool {
+    u64::from(width) * u64::from(height) <= MOST_PIXELS && width.max(height) <= LONGEST_SIDE
+}
+
+/// Decodes the image file `bytes` with no side longer than `max_size`, unless its header says that
+/// it is too large.
 fn levels(bytes: &[u8], max_size: u32) -> Result<Levels, String> {
+    let (width, height) = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .into_dimensions()
+        .map_err(|e| e.to_string())?;
+    if !decodable([width, height]) {
+        return Err(format!(
+            "{} {width} x {height}. {}",
+            untranslated("It has too many pixels:"),
+            untranslated("At most 100 million decode, and at most 65535 along a side."),
+        ));
+    }
     let mut base = image::load_from_memory(bytes)
         .map_err(|e| e.to_string())?
         .into_rgba8();

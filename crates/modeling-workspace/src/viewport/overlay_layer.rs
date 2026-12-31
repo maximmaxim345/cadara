@@ -61,6 +61,7 @@ use pipelines::{
     create_ghost_pipeline, draw_lines, FlatShape, OverlayDepth,
 };
 use planes::PlanePickBuffers;
+pub use reference_images::decodable;
 #[cfg(debug_driver)]
 pub use reference_images::decoding as image_decoding;
 use reference_images::ImageRenderer;

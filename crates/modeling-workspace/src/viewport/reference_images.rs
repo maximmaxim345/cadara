@@ -6,6 +6,7 @@ use project::{Attachment, AttachmentId};
 use std::sync::Arc;
 use viewport::ProjectState;
 
+pub use super::overlay_layer::decodable;
 #[cfg(debug_driver)]
 pub use super::overlay_layer::image_decoding;
 pub use super::overlay_layer::KeptImage;

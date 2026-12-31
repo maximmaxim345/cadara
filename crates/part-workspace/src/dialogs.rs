@@ -245,6 +245,10 @@ impl PartWorkspace {
         lines.extend(self.other_build_lines(cx, step, &step_errors, &step_warnings));
         lines.extend(self.hidden_regions(cx, step));
         lines.extend(Self::deleted_line(cx, step));
+        if let ModelingOperation::ReferenceImage(image) = &step.operation {
+            let why = crate::reference_images::too_large(image.pixels);
+            lines.extend(why.map(icara::StatusLine::warning));
+        }
         if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));
         }
