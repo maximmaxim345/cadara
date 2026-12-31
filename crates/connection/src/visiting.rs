@@ -5,7 +5,7 @@ use crate::{
     AT_ONCE,
 };
 use joining::proof::RequestCode;
-use joining::{Guest, GuestStep, Name, Pass, Person, Refusal, Way, MOST_HOSTS};
+use joining::{Guest, GuestStep, HostId, Name, Pass, Person, Receipt, Refusal, Way, MOST_HOSTS};
 use signaling::FromService;
 use std::collections::VecDeque;
 use sync::Disconnected;
@@ -25,7 +25,10 @@ pub enum NotJoined {
     NoService,
     /// Host and guest know of each other, but no connection between them works. Without a relay on
     /// either side, one may help.
-    NoWay,
+    NoWay {
+        /// The guest found the host on the local network, not over the internet.
+        nearby: bool,
+    },
     /// The two sides ended it, before or after the guest was in.
     Refused(Refusal),
 }
@@ -40,10 +43,10 @@ impl NotJoined {
             Self::Refused(Refusal::OtherIsOlder | Refusal::Update) => 3,
             // From here on the app may not try a code again on its own.
             Self::Refused(Refusal::Broken) => 4,
-            Self::NoWay => 5,
+            Self::NoWay { .. } => 5,
             Self::Refused(Refusal::Busy) => 6,
             Self::Refused(Refusal::Wrong) => 7,
-            // Only the host the guest looks for says these. The first two end it at once.
+            // Only the host the guest looks for says these.
             Self::Refused(
                 Refusal::Ended | Refusal::Declined | Refusal::Removed | Refusal::Elsewhere,
             ) => 8,
@@ -57,9 +60,21 @@ pub enum GuestEvent {
     /// The request is with the host's user, who sees `code` beside it.
     Waiting { code: RequestCode, host: Name },
     /// The host let the guest in. The caller stores the pass and comes back with it from now on.
-    Admitted { pass: Pass, project: Name },
-    /// The guest is back in the session.
-    Welcome { host: Name },
+    /// `id` tells who the host is, and is missing for one of an earlier build.
+    Admitted {
+        pass: Pass,
+        project: Name,
+        id: Option<HostId>,
+    },
+    /// The guest is back in the session, which they were let into as `name`. A host of an earlier
+    /// build does not say it.
+    Welcome {
+        host: Name,
+        id: Option<HostId>,
+        name: Option<Name>,
+    },
+    /// The answer to an inquiry after removal. Nothing comes after this.
+    Receipts(Vec<Receipt>),
     /// It is over. Nothing comes after this.
     Ended(NotJoined),
 }
@@ -77,10 +92,8 @@ pub struct Visiting {
     calls: Vec<Call>,
     /// Whether the one call that is left is with the host.
     found: bool,
-    /// Hosts on the local network that got an offer.
-    offers: usize,
-    /// Offers those may get, one less than all when there is a service on the internet too.
-    most: usize,
+    /// Confirmations left for nearby hosts. Keep one for the service on the internet.
+    remaining: usize,
     started: Option<u64>,
     why: NotJoined,
     other_version: Option<Refusal>,
@@ -99,10 +112,10 @@ impl Visiting {
         way: Way,
         me: Person,
     ) -> Self {
-        // Each offer lets a false host guess the ending of a code once.
+        // Each sealed confirmation lets a false host guess the ending of a code once.
         let most = match way {
             Way::Code(_) => MOST_HOSTS - usize::from(address.is_some()),
-            Way::Pass(_) => usize::MAX,
+            Way::Pass(_) | Way::Receipts(..) => usize::MAX,
         };
         let mut visiting = Self {
             network,
@@ -113,8 +126,7 @@ impl Visiting {
             waiting: VecDeque::new(),
             calls: Vec::new(),
             found: false,
-            offers: 0,
-            most,
+            remaining: most,
             started: None,
             why: NotJoined::Refused(Refusal::Absent),
             other_version: None,
@@ -130,11 +142,10 @@ impl Visiting {
     }
 
     fn call(&mut self, guest: Guest, socket: Socket, address: ServiceAddress, nearby: bool) {
-        let relay = self.relay.clone();
         self.calls.push(Call {
             guest,
             address,
-            ice: Ice { stun: None, relay },
+            stun: None,
             socket: Some(socket),
             since: None,
             stage: Stage::Calling,
@@ -142,6 +153,14 @@ impl Visiting {
             connection: None,
             ended: None,
         });
+    }
+
+    /// Changes the relay for any connection not started yet, including
+    /// a request already waiting for the host to approve it.
+    pub fn use_relay(&mut self, relay: Option<&Relay>) {
+        if self.relay.as_ref() != relay {
+            self.relay = relay.cloned();
+        }
     }
 
     /// Calls the hosts nearby, a few at a time.
@@ -187,14 +206,18 @@ impl Visiting {
         self.call_found();
         let mut next = 0;
         while let Some(call) = self.calls.get_mut(next) {
-            call.pump(now, &self.network, &mut events);
-            if call.ended.is_none() && call.stage == Stage::MayOffer {
-                if !call.nearby || self.offers < self.most {
-                    self.offers += usize::from(call.nearby);
-                    call.offer(&self.network);
-                } else {
-                    call.ended = Some(NotJoined::Refused(Refusal::Broken));
-                }
+            call.pump(
+                now,
+                &self.network,
+                self.relay.as_ref(),
+                &mut self.remaining,
+                &mut events,
+            );
+            if matches!(events.last(), Some(GuestEvent::Receipts(_))) {
+                self.over = true;
+                self.calls.clear();
+                self.search = None;
+                return events;
             }
             if let Some(why) = call.ended {
                 let is_final = call.is_final(why);
@@ -239,11 +262,11 @@ enum Stage {
     Calling,
     /// The service answered.
     Greeted,
-    /// The host answered too, so it is time for an offer.
-    MayOffer,
-    Offered,
+    Confirmed,
     /// The host proved that it knows the code or the pass.
     Proven,
+    Waiting,
+    Offering,
     Open,
     /// The host let it in.
     In,
@@ -253,7 +276,7 @@ enum Stage {
 struct Call {
     guest: Guest,
     address: ServiceAddress,
-    ice: Ice,
+    stun: Option<String>,
     socket: Option<Socket>,
     since: Option<u64>,
     stage: Stage,
@@ -264,11 +287,14 @@ struct Call {
 }
 
 impl Call {
-    /// Whether the right host said so: after an offer both are sealed with the key of the code or
-    /// the pass.
+    /// Once the identity went to one host, even a loss in the same pump ends this attempt.
+    /// Before then only an authenticated refusal is final.
     fn is_final(&self, why: NotJoined) -> bool {
-        let said = matches!(why, NotJoined::Refused(Refusal::Ended | Refusal::Busy));
-        self.stage >= Stage::Offered && said
+        let said = matches!(
+            why,
+            NotJoined::Refused(Refusal::Ended | Refusal::Removed | Refusal::Busy)
+        );
+        self.stage >= Stage::Proven || (self.stage >= Stage::Confirmed && said)
     }
 
     /// The other version a host nearby told before it proved anything, which says nothing about the
@@ -276,21 +302,29 @@ impl Call {
     fn other_version(&self, why: NotJoined) -> Option<Refusal> {
         match why {
             NotJoined::Refused(why @ (Refusal::Update | Refusal::OtherIsOlder)) => {
-                (self.nearby && self.stage < Stage::Offered).then_some(why)
+                (self.nearby && self.stage < Stage::Confirmed).then_some(why)
             }
             _ => None,
         }
     }
 
-    fn offer(&mut self, network: &Network) {
-        self.stage = Stage::Offered;
-        self.connection = Some(Connection::offer(network, self.ice.clone()));
-    }
-
-    fn pump(&mut self, now: u64, network: &Network, events: &mut Vec<GuestEvent>) {
+    fn pump(
+        &mut self,
+        now: u64,
+        network: &Network,
+        relay: Option<&Relay>,
+        remaining: &mut usize,
+        events: &mut Vec<GuestEvent>,
+    ) {
         let since = *self.since.get_or_insert(now);
-        // The clock may be set back meanwhile.
-        let late = now.abs_diff(since) >= PROVING;
+        // Keep the 30 second proof deadline. A person comparing codes can use the rest
+        // of the service's two minute link lifetime.
+        let limit = if self.stage >= Stage::Waiting {
+            crate::limits::ANSWERING.as_secs()
+        } else {
+            PROVING
+        };
+        let late = now.abs_diff(since) >= limit;
         let mut left = AT_ONCE;
         while let Some(socket) = &mut self.socket {
             if left == 0 {
@@ -308,7 +342,7 @@ impl Call {
                 Ok(Some(message)) => {
                     if let FromService::Hello { stun, .. } = message {
                         self.stage = self.stage.max(Stage::Greeted);
-                        self.ice.stun = stun.map(|port| self.address.stun(port));
+                        self.stun = stun.map(|port| self.address.stun(port));
                     }
                     self.guest.service(message)
                 }
@@ -327,7 +361,7 @@ impl Call {
                 }
             };
             for step in steps {
-                self.act(step, events);
+                self.act(step, network, relay, remaining, events);
             }
         }
         loop {
@@ -347,20 +381,51 @@ impl Call {
                     self.connection = None;
                     let steps = self.guest.disconnected();
                     if self.stage < Stage::Open && !steps.is_empty() {
-                        self.ended = Some(NotJoined::NoWay);
+                        self.ended = Some(NotJoined::NoWay {
+                            nearby: self.nearby,
+                        });
                         return;
                     }
                     steps
                 }
             };
             for step in steps {
-                self.act(step, events);
+                self.act(step, network, relay, remaining, events);
             }
         }
     }
 
-    fn act(&mut self, step: GuestStep, events: &mut Vec<GuestEvent>) {
+    fn act(
+        &mut self,
+        step: GuestStep,
+        network: &Network,
+        relay: Option<&Relay>,
+        remaining: &mut usize,
+        events: &mut Vec<GuestEvent>,
+    ) {
         let event = match step {
+            GuestStep::Confirm(message) => {
+                if self.nearby {
+                    if *remaining == 0 {
+                        self.socket = None;
+                        self.ended = Some(NotJoined::Refused(Refusal::Broken));
+                        return;
+                    }
+                    *remaining -= 1;
+                }
+                self.stage = Stage::Confirmed;
+                if let Some(socket) = &self.socket {
+                    socket.send(message);
+                }
+                return;
+            }
+            GuestStep::Identify(message) => {
+                self.stage = Stage::Proven;
+                if let Some(socket) = &self.socket {
+                    socket.send(message);
+                }
+                return;
+            }
             GuestStep::Service(message) => {
                 if let Some(socket) = &self.socket {
                     socket.send(message);
@@ -368,11 +433,15 @@ impl Call {
                 return;
             }
             GuestStep::MakeOffer => {
-                self.stage = Stage::MayOffer;
+                self.stage = Stage::Offering;
+                let ice = Ice {
+                    stun: self.stun.take(),
+                    relay: relay.cloned(),
+                };
+                self.connection = Some(Connection::offer(network, ice));
                 return;
             }
             GuestStep::Connect(answer) => {
-                self.stage = Stage::Proven;
                 self.socket = None;
                 if let Some(connection) = &mut self.connection {
                     connection.accept(answer);
@@ -385,14 +454,21 @@ impl Call {
                 }
                 return;
             }
-            GuestStep::ShowRequest { code, host } => GuestEvent::Waiting { code, host },
-            GuestStep::Admitted { pass, project } => {
-                self.stage = Stage::In;
-                GuestEvent::Admitted { pass, project }
+            GuestStep::ShowRequest { code, host } => {
+                self.stage = Stage::Waiting;
+                GuestEvent::Waiting { code, host }
             }
-            GuestStep::Welcome { host } => {
+            GuestStep::Admitted { pass, project, id } => {
                 self.stage = Stage::In;
-                GuestEvent::Welcome { host }
+                GuestEvent::Admitted { pass, project, id }
+            }
+            GuestStep::Welcome { host, id, name } => {
+                self.stage = Stage::In;
+                GuestEvent::Welcome { host, id, name }
+            }
+            GuestStep::Receipts(receipts) => {
+                self.socket = None;
+                GuestEvent::Receipts(receipts)
             }
             GuestStep::Refused(why) => {
                 self.socket = None;

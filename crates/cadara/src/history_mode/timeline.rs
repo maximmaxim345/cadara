@@ -4,7 +4,8 @@
 
 use super::words;
 use icara::theme::{
-    ACCENT, DIMMED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION, TEXT_SMALL,
+    ACCENT, DIMMED_INK, DISABLED_OUTLINE, INK, LATER_MARK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION,
+    TEXT_SMALL,
 };
 use iced::time::{Duration, Instant};
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
@@ -24,9 +25,6 @@ const NAMES_Y: f32 = 6.0;
 const DOT: f32 = 9.0;
 /// The line up to the selected mark, [`SEPARATOR`] after it.
 const SHOWN_LINE: Color = DISABLED_OUTLINE;
-/// A mark after the selected one: paler than one of a used part before it, and dark enough beside
-/// the line to be found by a finger.
-const LATER: Color = Color::from_rgb(0.52, 0.52, 0.51);
 /// Height of the row of each branch.
 pub const ROW: f32 = 30.0;
 /// Radius of the curve a branch leaves its parent's row or a merge joins one with.
@@ -587,6 +585,7 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                     mouse::ScrollDelta::Pixels { x, y } => (x, y),
                 };
                 if icara::modifiers::primary_held(state.modifiers) {
+                    let y = icara::zoom_pixels(*delta);
                     Some(self.zoom(scale, (y / 200.0).exp(), at.x))
                 } else if self.line.scrolls && y.abs() > x.abs() {
                     None
@@ -897,7 +896,7 @@ fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, look: Look) {
     let color = match (used, look.shown) {
         (false, true) => INK,
         (true, true) => DIMMED_INK,
-        (false, false) => LATER,
+        (false, false) => LATER_MARK,
         (true, false) => DISABLED_OUTLINE,
     };
     let mut bar = |half: f32| {

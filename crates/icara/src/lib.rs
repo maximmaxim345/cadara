@@ -39,6 +39,7 @@ mod help_tip;
 pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
+pub mod interface_size;
 pub mod keep_focus;
 mod let_through;
 pub mod menu;
@@ -54,6 +55,7 @@ pub mod paragraph_field;
 mod point_out;
 pub mod pointer;
 mod press_tip;
+mod rested_on;
 mod resting;
 pub mod ring_marks;
 mod rows_in_view;
@@ -67,6 +69,7 @@ pub mod share_column;
 pub mod shield;
 mod show_field;
 pub mod side_scroll;
+pub mod size_key;
 pub mod slider;
 pub mod status;
 pub mod suggestion_bar;
@@ -140,6 +143,7 @@ pub use icon::{
 pub use inline_text::{
     commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,
 };
+pub use interface_size::{interface_size, zoom_pixels};
 pub use keep_focus::keep_focus;
 pub use let_through::let_through;
 pub use menu::{
@@ -158,6 +162,7 @@ pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{
     point_out, PointOut, Pointed, CONTROL, NO_CONTROL, REPEATS, TOOLS, USER_NAMES,
 };
+pub use rested_on::rested_on;
 pub use ring_marks::ring_marks;
 pub use rows_in_view::rows_in_view;
 pub use scroll_lock::scroll_lock;
@@ -171,6 +176,7 @@ pub use selection_field::{selection_field, PickMark, SelectionField};
 pub use share_column::share_column;
 pub use shield::{backdrop, inert, shield, waiting_button, waiting_panel};
 pub use show_field::{show_field, show_field_operation};
+pub use size_key::{size_key, SizeKey};
 pub use slider::slider;
 pub use status::{status_block, StatusLevel, StatusLine};
 pub use suggestion_bar::{suggestion_bar, SuggestionBar, Tile};

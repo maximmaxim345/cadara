@@ -807,7 +807,7 @@ impl PartWorkspace {
     /// While edited in place: each placement with its overrides, the builds to the end the open
     /// draft runs with their errors, the dialog's lines about them and the Parameters notes.
     fn dump_in_place(&self, cx: &ViewCx<'_>, lines: &mut Vec<String>) {
-        let (Some(in_place), Some(placements)) = (cx.in_place, Self::placements(cx)) else {
+        let Some(placements) = Self::placements(cx) else {
             return;
         };
         let part = Self::persistent(cx);
@@ -845,25 +845,15 @@ impl PartWorkspace {
                 errors(&own)
             ));
         }
-        let host = cx
-            .view
-            .open_data_by_id::<assembly_module::AssemblyModule>(in_place.host);
-        let instances = host.map_or(&[][..], |h| h.persistent.instances());
-        for run in self
-            .cache
-            .hosted_runs(in_place.host, in_place.instance, cx.data)
-        {
+        for run in self.placed_runs(cx) {
             let Some(id) = run.overrides else {
                 continue;
             };
-            let names: Vec<String> = instances
-                .iter()
-                .filter(|i| {
-                    i.source == cx.data
-                        && model_cache::override_id(cx.view, cx.data, &i.overrides) == Some(id)
-                })
-                .map(|i| workspace_kit::documents::instance_name(cx.view, instances, i.id))
-                .collect();
+            let there = |placement: &&workspace_kit::placements::Placement| {
+                model_cache::override_id(cx.view, cx.data, &placement.overrides) == Some(id)
+            };
+            let names = placements.iter().filter(there);
+            let names: Vec<String> = names.map(|placement| placement.name.clone()).collect();
             lines.push(format!(
                 "debug dump in place build: values of {} errors={:?}",
                 workspace_kit::documents::and_list(&names),

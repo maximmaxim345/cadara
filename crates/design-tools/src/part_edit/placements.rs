@@ -8,6 +8,7 @@ use assembly_module::{names::instance_name, AssemblyModule};
 use design_commands::quoted;
 use model_cache::ModelCache;
 use modeling_module::expression::{names, Parameter};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,13 +17,19 @@ use texts::untranslated;
 use uuid::Uuid;
 
 /// Check resolved pattern counts, extents, coil turns and profile inputs before rebuilding a changed Part.
-/// An unrelated edit may leave an existing large desktop pattern in place.
+///
+/// An unrelated edit may leave an existing large desktop pattern in place. `files` has those the
+/// Part imports.
 ///
 /// # Errors
 /// Rejects ambiguous steps, unsafe copy counts, extents and topology growth,
 /// or an incomplete source when a pattern grows.
-pub fn check_budget(before: &PersistentData, after: &PersistentData) -> Result<(), Error> {
-    check_budget_with_host(before, after, &[])
+pub fn check_budget(
+    before: &PersistentData,
+    after: &PersistentData,
+    files: &dyn ProjectInputs,
+) -> Result<(), Error> {
+    check_budget_with_host(before, after, &[], files)
 }
 
 /// Like [`check_budget`], resolving an inline Part's expressions in its host's scope.
@@ -33,14 +40,15 @@ pub fn check_budget_with_host(
     before: &PersistentData,
     after: &PersistentData,
     host: &[Parameter],
+    files: &dyn ProjectInputs,
 ) -> Result<(), Error> {
-    check(before, after, host, None)
+    check(before, after, (host, files), None)
 }
 
 pub(super) fn check(
     before: &PersistentData,
     after: &PersistentData,
-    host: &[Parameter],
+    (host, files): (&[Parameter], &dyn ProjectInputs),
     model: Option<&BuiltModel>,
 ) -> Result<(), Error> {
     crate::sketch_edit::check_counts(before, after, host)?;
@@ -48,7 +56,7 @@ pub(super) fn check(
     profile_cuts::check_budget(before, after, host)?;
     sweep::check_budget(before, after, host, model)?;
     coils::check_budget(before, after, host)?;
-    patterns::check_budget(before, after, host, model)
+    patterns::check_budget(before, after, (host, files), model)
 }
 
 /// Whether an edit to the Part of `step` can affect the checks of its geometry or its copies.
@@ -89,7 +97,7 @@ pub fn check_placed_budget(
         return Ok(());
     }
     let host = model_cache::outer_parameters(view, source);
-    check_budget_with_host(before, after, &host)?;
+    check_budget_with_host(before, after, &host, view)?;
     for user in view.users(source) {
         let Some(assembly) = view.open_data_by_id::<AssemblyModule>(user) else {
             continue;
@@ -100,6 +108,7 @@ pub fn check_placed_budget(
                     &before.overridden(&item.overrides),
                     &after.overridden(&item.overrides),
                     &host,
+                    view,
                 )?;
             }
         }

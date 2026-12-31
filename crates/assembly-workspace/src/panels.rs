@@ -5,11 +5,12 @@
 use crate::animation::{self, AnimationMessage};
 use crate::boundary::{Message, RowMessage};
 use crate::joints::SnapField;
-use crate::{AssemblyWorkspace, Cx, ViewCx};
+use crate::{words, AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{and_list, delete_part_question, emptied_sentence};
 use workspace_kit::kinds::Kind;
 use workspace_kit::look_up::LookUp;
+use workspace_kit::pick_list::PickListMessage;
 use workspace_kit::units::with_unit;
 
 use assembly_module::assembly::Instance;
@@ -143,7 +144,11 @@ impl AssemblyWorkspace {
         let named = |key| object.and_then(|object| object.get(key)?.as_str());
         let id = |key| named(key).and_then(|id| Uuid::parse_str(id).ok());
         let parameter = named("parameter");
-        let instance = id("instance").filter(|id| assembly.instance(*id).is_some());
+        // Copies of patterns are only in the built model.
+        let copied = |id: &Uuid| {
+            Self::shown_model(cx).is_some_and(|m| m.occurrences.iter().any(|o| o.id == *id))
+        };
+        let instance = id("instance").filter(|id| assembly.instance(*id).is_some() || copied(id));
         let joint = id("joint").filter(|id| assembly.joint(*id).is_some());
         self.params.selected = parameter
             .filter(|name| assembly.parameters().iter().any(|row| row.name == *name))
@@ -167,6 +172,26 @@ impl AssemblyWorkspace {
             || instance.is_some()
             || joint.is_some()
             || self.params.selected.is_some()
+    }
+
+    /// What to say about the placement `object` names, which was just selected or could not be:
+    /// what keeps the view from selecting it, or that it does not show.
+    pub(crate) fn selection_notice(
+        cx: &ViewCx<'_>,
+        object: Option<&serde_json::Value>,
+    ) -> Option<String> {
+        let instance = object?.get("instance")?.as_str()?;
+        let instance = Uuid::parse_str(instance).ok()?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        if state.inbox.pick_mode != PickMode::Normal {
+            return Some(if Self::draft(cx).is_some() {
+                words::assembly_dialog_first().into()
+            } else {
+                words::assembly_tool_first().into()
+            });
+        }
+        let hidden = Self::session(cx).hidden.contains(&instance);
+        hidden.then(|| words::assembly_selected_hidden(Self::instance_name(cx, instance)))
     }
 
     /// Selects `instance` as a whole part, or nothing.
@@ -386,7 +411,7 @@ impl AssemblyWorkspace {
             Some(icara::focus::said("grounded", icon))
         } else if self.move_blocker(cx, id).is_none() {
             let free = text("free").size(icara::theme::TEXT_SMALL);
-            Some(free.color(icara::theme::DISABLED_INK).into())
+            Some(free.color(icara::theme::DIMMED_INK).into())
         } else {
             None
         };
@@ -428,6 +453,9 @@ impl AssemblyWorkspace {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, text};
+        if let Some(list) = &self.parts_list {
+            return list.panel(cx);
+        }
         let hidden = &Self::session(cx).hidden;
         let exporting = self.export.is_some();
         let selected: HashSet<Uuid> = self.export.as_ref().map_or_else(
@@ -457,7 +485,7 @@ impl AssemblyWorkspace {
         if instances.is_empty() && Self::assembly(cx).parts().is_empty() {
             let none = text("No parts yet")
                 .size(icara::theme::TEXT_ROW)
-                .color(icara::theme::DISABLED_INK);
+                .color(icara::theme::DIMMED_INK);
             rows = rows.push(beside_gutter(container(none).padding([6, 6]).into()));
         }
         let comments = annotations::open_counts(cx.view);
@@ -517,7 +545,7 @@ impl AssemblyWorkspace {
                 container(
                     text("Insert a second part to join them")
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 )
                 .padding([2, 6]),
             );
@@ -529,7 +557,7 @@ impl AssemblyWorkspace {
             "Parts",
             cx.shared.parts_collapsed,
             Message::TogglePartsPanel,
-            None,
+            Some(self.parts_list_action(cx)),
             body,
         )
         .style(icara::theme::panel_translucent_style)
@@ -591,7 +619,7 @@ impl AssemblyWorkspace {
                 container(
                     text("No joints yet")
                         .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 )
                 .padding([6, 6]),
             );
@@ -657,20 +685,42 @@ impl AssemblyWorkspace {
         .into()
     }
 
-    /// Entries of a row's menu.
+    /// Entries of a row's menu, `in_view` in the order of a part's menu in the view, which starts
+    /// with those that lead to the part.
     #[expect(clippy::too_many_lines, reason = "one arm per kind of row")]
-    fn menu_items(&self, cx: &ViewCx<'_>, target: &RowTarget) -> Vec<icara::MenuItem<Message>> {
+    pub(crate) fn menu_items(
+        &self,
+        cx: &ViewCx<'_>,
+        target: &RowTarget,
+        in_view: bool,
+    ) -> Vec<icara::MenuItem<Message>> {
         let free = Self::draft(cx).is_none();
         let when = |message| free.then_some(Message::Row(message));
         let rename = || menu_item("Rename", when(RowMessage::StartRename(target.clone())));
         match *target {
-            RowTarget::Inside(ref path) => Self::inside_menu(cx, path),
+            RowTarget::Inside(ref path) => Self::inside_menu(cx, path, in_view),
             RowTarget::Instance(id) => {
                 let grounded = Self::assembly(cx).instance(id).is_some_and(|i| i.grounded);
                 let inline = Self::assembly(cx)
                     .instance(id)
                     .is_some_and(|i| Self::is_inline(cx, i.source));
-                let mut items = vec![
+                let edit = Self::edit_item(cx, &[id]);
+                let open = Self::open_item(id);
+                let (first, last) = if in_view {
+                    (vec![edit, open], Vec::new())
+                } else {
+                    (Vec::new(), vec![open, edit])
+                };
+                let mut items = first;
+                if in_view {
+                    // Its row has the eye for this.
+                    let hidden = Self::session(cx).hidden.contains(&id);
+                    items.push(menu_item(
+                        if hidden { "Show" } else { "Hide" },
+                        Some(Message::Row(RowMessage::ToggleHidden(id))),
+                    ));
+                }
+                items.extend([
                     rename(),
                     self.move_blocker(cx, id).map_or_else(
                         || menu_item("Move", when(RowMessage::Move(id))).shortcut("M"),
@@ -680,20 +730,16 @@ impl AssemblyWorkspace {
                         || menu_item("Parameters", when(RowMessage::Parameters(id))),
                         |reason| menu_item("Parameters", None).detail(reason),
                     ),
-                ];
+                ]);
                 items.extend(self.position_items(cx, id));
-                items.extend([
+                items.push(
                     menu_item(
                         if grounded { "Unground" } else { "Ground" },
                         when(RowMessage::ToggleGround(id)),
                     )
                     .shortcut("G"),
-                    menu_item("Open", Some(Message::Row(RowMessage::Open(id)))),
-                    Self::in_place_blocker(cx, id).map_or_else(
-                        || menu_item("Edit in place", when(RowMessage::EditInPlace(id))),
-                        |reason| menu_item("Edit in place", None).detail(reason),
-                    ),
-                ]);
+                );
+                items.extend(last);
                 if inline {
                     items.push(menu_item(
                         "Move to own document",
@@ -704,7 +750,7 @@ impl AssemblyWorkspace {
                 items
             }
             RowTarget::Pattern(id) => self.pattern_menu(cx, id),
-            RowTarget::Copy(id) => self.copy_menu(cx, id),
+            RowTarget::Copy(id) => self.copy_menu(cx, id, in_view),
             RowTarget::Joint(id) => {
                 let mut items = vec![menu_item("Edit", when(RowMessage::EditJoint(id)))];
                 if animation::OFFERED {
@@ -786,7 +832,7 @@ impl AssemblyWorkspace {
 
     pub(crate) fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let (target, position) = self.menu.as_ref()?;
-        let items = cx.guard_menu(self.menu_items(cx, target), Self::reads);
+        let items = cx.guard_menu(self.menu_items(cx, target, false), Self::reads);
         let window = cx.viewport.bounds();
         let height = icara::menu::menu_height(&items);
         let position = iced::Point::new(
@@ -888,6 +934,7 @@ impl AssemblyWorkspace {
             cx.request(workspace::Request::OpenTab {
                 document,
                 data: source,
+                select: None,
             });
         }
     }
@@ -902,6 +949,7 @@ impl AssemblyWorkspace {
         // The pointer leaves a Joints row on its way into the row's menu.
         if !matches!(message, RowMessage::HoverJoint(_)) {
             self.menu = None;
+            workspace_kit::pick_list::update(cx.viewport, &PickListMessage::Close);
         }
         let editable = Self::draft(&cx.read()).is_none();
         match message {
@@ -921,13 +969,14 @@ impl AssemblyWorkspace {
                     self.open_inside.insert(path);
                 }
             }
-            RowMessage::OpenInside(path) => Self::open_placed(cx, &path),
+            RowMessage::OpenInside(path) => Self::open_placed(cx, &path, None),
+            RowMessage::OpenAround(path) => Self::open_around(cx, &path),
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
                     Self::open_source(cx, source);
                 }
             }
-            RowMessage::EditInPlace(id) if editable => Self::edit_in_place(cx, id),
+            RowMessage::EditInPlace(way) if editable => Self::edit_in_place(cx, way),
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
             RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
             RowMessage::ToggleFlexible(id) if editable => self.toggle_flexible(cx, id),
@@ -1013,26 +1062,16 @@ impl AssemblyWorkspace {
             RowMessage::StartRename(target) if editable => {
                 // A hold opens the other row's menu without finishing the current name.
                 self.commit_rename(cx);
-                let text = match &target {
-                    RowTarget::Instance(id) | RowTarget::Copy(id) => {
-                        Self::instance_name(&cx.read(), *id)
-                    }
-                    RowTarget::Inside(path) => Self::placed_name(&cx.read(), path),
-                    RowTarget::Pattern(id) => Self::pattern_name(&cx.read(), *id),
-                    RowTarget::Joint(id) => Self::assembly(&cx.read())
-                        .joint(*id)
-                        .map_or_default(|j| j.name.clone()),
-                    RowTarget::MotionLink(id) => Self::assembly(&cx.read())
-                        .motion_link(*id)
-                        .map_or_default(|link| link.name.clone()),
-                    RowTarget::Part(part) => Self::source_name(&cx.read(), *part),
-                    RowTarget::Explosion(id) => Self::assembly(&cx.read())
-                        .explosion(*id)
-                        .map_or_default(|e| e.name.clone()),
-                    RowTarget::Step(_) => return iced::Task::none(),
+                let Some(text) = Self::row_name(&cx.read(), &target) else {
+                    return iced::Task::none();
                 };
                 if matches!(target, RowTarget::Explosion(_)) {
                     cx.shared.look_ups.open(LookUp::Views);
+                }
+                if matches!(target, RowTarget::Instance(_)) {
+                    // The menu of a part in the view opens over folded and closed panels too.
+                    cx.shared.parts_collapsed = false;
+                    cx.request(workspace::Request::ShowPanels);
                 }
                 self.renaming = Some((target, text));
                 return icara::system_keyboard::focus(RENAME_FIELD)
@@ -1071,6 +1110,37 @@ impl AssemblyWorkspace {
             | RowMessage::StartRename(_) => {}
         }
         iced::Task::none()
+    }
+
+    /// What the row `target` is called, `None` for a step of the open Explode dialog.
+    fn row_name(cx: &ViewCx<'_>, target: &RowTarget) -> Option<String> {
+        let assembly = Self::assembly(cx);
+        Some(match target {
+            RowTarget::Instance(id) | RowTarget::Copy(id) => Self::instance_name(cx, *id),
+            RowTarget::Inside(path) => Self::placed_name(cx, path),
+            RowTarget::Pattern(id) => Self::pattern_name(cx, *id),
+            RowTarget::Joint(id) => assembly.joint(*id).map_or_default(|j| j.name.clone()),
+            RowTarget::MotionLink(id) => {
+                let link = assembly.motion_link(*id);
+                link.map_or_default(|link| link.name.clone())
+            }
+            RowTarget::Part(part) => Self::source_name(cx, *part),
+            RowTarget::Explosion(id) => {
+                let explosion = assembly.explosion(*id);
+                explosion.map_or_default(|explosion| explosion.name.clone())
+            }
+            RowTarget::Step(_) => return None,
+        })
+    }
+
+    /// The name being typed for a row.
+    pub(crate) fn typed_name(&self, cx: &ViewCx<'_>) -> Option<workspace::Typed> {
+        let (target, text) = self.renaming.clone()?;
+        let (name, data) = (Self::row_name(cx, &target)?, cx.data);
+        workspace::Typed::name(name, &text, move |_, view| {
+            view.open_data_by_id::<assembly_module::AssemblyModule>(data)
+                .is_some_and(|assembly| Self::row_in(assembly.persistent, &target))
+        })
     }
 
     /// Commits the inline rename. Empty and unchanged names revert.

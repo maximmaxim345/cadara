@@ -630,6 +630,23 @@ impl Shape {
         logged(ffi::Shape_distance(&self.0, &other.0, &mut out))?.then(|| Distance::read(out))
     }
 
+    /// The closest points of shapes at most `reach`, a small distance, apart. The value is infinite
+    /// when they are farther apart, which between spline edges is told a hundred times sooner than
+    /// by [`Self::distance`].
+    ///
+    /// Both find the same shapes near each other, except that the kernel now and then takes one of
+    /// two solids far apart for inside the other and this doesn't. Where shapes meet in several
+    /// places or a solid reaches into another, the points may be those of another place. Which one
+    /// [`Self::distance`] gives depends on the number of processors.
+    #[must_use]
+    pub fn distance_within(&self, other: &Self, reach: f64) -> Option<Distance> {
+        let mut out = [0.0; 7];
+        logged(ffi::Shape_distance_within(
+            &self.0, &other.0, reach, &mut out,
+        ))?
+        .then(|| Distance::read(out))
+    }
+
     /// Like [`Self::distance`], which takes minutes between large shapes with many places equally
     /// near, `None` also when `stop` ended it.
     #[must_use]

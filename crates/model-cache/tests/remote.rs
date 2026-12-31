@@ -871,6 +871,45 @@ fn an_assembly_places_the_part_its_replica_left_a_step_out_of() {
 }
 
 #[test]
+fn an_assembly_left_while_the_replica_builds_around_the_part_edited_in_it_keeps_nothing() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (inner, outer) = (f.assembly(), f.assembly());
+    f.place(inner, 1, part, 0.0);
+    f.place(inner, 2, part, 3.0);
+    f.place(outer, 11, inner, 0.0);
+    let extrude = uuid::Uuid::from_u128(2);
+    f.open_depth_draft(part, extrude, 2.0);
+    let way = [11, 1].map(uuid::Uuid::from_u128);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let ask = |view: &Arc<project::ProjectView>| {
+        let (tracked, _) = project::TrackedProjectView::new(Arc::clone(view));
+        cache.hosting_tracked(&tracked, outer, &way, part).unwrap()
+    };
+    let _ = ask(&f.view());
+    f.type_depth(part, extrude, 3.0);
+    let view = f.view();
+    assert!(!ask(&view).1, "the last build stands in");
+
+    cache.release_hosting(outer, &way, inner);
+    assert!(cache.idle());
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert!(cache.hosted(outer, &way, part).is_none());
+
+    // Back in on the same state while the replica still builds it.
+    let _ = ask(&view);
+    f.type_depth(part, extrude, 4.0);
+    let view = f.view();
+    assert!(!ask(&view).1);
+    cache.release_hosting(outer, &way, inner);
+    let _ = ask(&view);
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert!(ask(&view).1, "it takes that build");
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 0, "built once");
+}
+
+#[test]
 fn a_state_opened_again_takes_the_build_released_while_it_ran() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
@@ -1225,7 +1264,7 @@ fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_aft
     let second_height = |cache: &Arc<ModelCache>, f: &Fixture| {
         let (tracked, _) = project::TrackedProjectView::new(f.view());
         let (shown, settled) = cache
-            .hosting_tracked(&tracked, table, uuid::Uuid::from_u128(1), leg)
+            .hosting_tracked(&tracked, table, &[uuid::Uuid::from_u128(1)], leg)
             .unwrap();
         let occurrences = &shown.model().occurrences;
         assert!(!occurrences[0].shown);
@@ -1238,6 +1277,40 @@ fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_aft
     assert_eq!(second_height(&cache, &f), (1.0, false));
     assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
     assert_eq!(second_height(&cache, &f), (4.0, true));
+}
+
+#[test]
+fn a_replica_leaves_out_a_part_edited_in_place_inside_a_placed_assembly_and_shows_its_draft() {
+    let mut f = Fixture::new();
+    let leg = f.part(0.0).1;
+    let (table, room) = (f.assembly(), f.assembly());
+    f.place(table, 1, leg, 0.0);
+    f.place(room, 11, table, 0.0);
+    f.place(room, 12, table, 5.0);
+    let (wire, cache) = remote();
+    let way = [11, 1].map(uuid::Uuid::from_u128);
+    let hosting = |f: &Fixture| {
+        let (tracked, _) = project::TrackedProjectView::new(f.view());
+        cache.hosting_tracked(&tracked, room, &way, leg)
+    };
+    let _ = hosting(&f);
+    f.open_depth_draft(leg, uuid::Uuid::from_u128(2), 4.0);
+    let _ = hosting(&f);
+    assert_eq!(
+        serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache),
+        1
+    );
+    let (shown, settled) = hosting(&f).unwrap();
+    assert!(settled);
+    let model = shown.model();
+    let legs: Vec<(bool, f64)> = (model.occurrences.iter())
+        .flat_map(modeling_module::occurrence::Occurrence::leaves)
+        .map(|leaf| {
+            let (min, max) = leaf.occurrence().source.shape.bounding_box().unwrap();
+            (leaf.shown, (max[2] - min[2]).round())
+        })
+        .collect();
+    assert_eq!(legs, [(false, 4.0), (true, 4.0)]);
 }
 
 /// A page that shows `part` with the draft somebody else has open in it, which the replica builds.

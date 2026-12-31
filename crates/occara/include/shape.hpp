@@ -194,6 +194,8 @@ struct Shape {
   // `false` without a solution, also once `stop`, when given, ended the search.
   bool distance(const Shape &other, double *out,
                 const StopSignal *stop = nullptr) const;
+  // As distance, but infinite when farther than the small `reach`, which is told much sooner.
+  bool distance_within(const Shape &other, double reach, double *out) const;
   bool exact_box(double *out) const;
   bool has_freeform_face() const;
   // As distance, but finds the closest spot of freeform faces too and writes last what they are at

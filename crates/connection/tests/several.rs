@@ -8,8 +8,8 @@ use connection::{
     Found, GuestEvent, HostEvent, Hosting, Network, NotJoined, Search, ServiceAddress, Socket,
     Stored, Visiting,
 };
-use futures_util::SinkExt;
-use joining::{Code, Host, HostState, Refusal, Via, Way, MOST_HOSTS};
+use futures_util::{SinkExt, StreamExt};
+use joining::{Code, Host, HostState, HostStep, Refusal, Via, Way, MOST_HOSTS};
 use signaling::{Claim, FromService, ToService};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -147,9 +147,9 @@ fn the_right_host_is_found_among_others() {
     };
     drop(guest);
     let mut guest = visit(Way::Pass(pass));
-    let host = name("Robin");
+    let robin = name("Robin");
     let event = says(&bell, &mut hosts, &mut guest);
-    assert_eq!(event, GuestEvent::Welcome { host });
+    assert!(matches!(&event, GuestEvent::Welcome { host, .. } if *host == robin));
 }
 
 #[test]
@@ -280,8 +280,139 @@ fn silent_hosts_hold_the_right_one_up_for_a_moment() {
     assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
 }
 
+/// Opens the host's rooms, leaving the test in charge of delivering the replies.
+fn listen(network: &Network, bell: &Bell, host: &mut Host, via: Via, service: &Here) -> Socket {
+    let mut socket = Socket::new(network, &service.address());
+    let hello = bell.wait("hello", || socket.receive().unwrap());
+    for step in host.service(via, hello) {
+        let HostStep::Service(_, open) = step else {
+            panic!("expected a room");
+        };
+        socket.send(open);
+        let opened = bell.wait("the room", || socket.receive().unwrap());
+        assert!(host.service(via, opened).is_empty());
+    }
+    socket
+}
+
+/// Stops just before the guest hears the answer to its confirmation.
+fn answer(
+    bell: &Bell,
+    host: &mut Host,
+    via: Via,
+    socket: &mut Socket,
+    guest: &mut Visiting,
+) -> HostStep {
+    let mut next = |socket: &mut Socket| {
+        let message = bell.wait("the guest", || {
+            assert_eq!(guest.pump(1), []);
+            socket.receive().unwrap()
+        });
+        host.service(via, message)
+    };
+    assert!(next(socket).is_empty()); // The service introduces the guest.
+    let [HostStep::Service(_, proof)] = &next(socket)[..] else {
+        panic!("expected the host's proof");
+    };
+    socket.send(proof.clone());
+    match next(socket).as_slice() {
+        [answer] | [HostStep::Store, answer, HostStep::Service(_, ToService::Leave { .. })] => {
+            answer.clone()
+        }
+        _ => panic!("expected Identify or a guarded removal"),
+    }
+}
+
 #[test]
-fn an_ended_session_is_told_at_once() {
+fn an_authenticated_end_wins_over_a_delayed_identify_on_another_route() {
+    let service = Here::start();
+    let mut table = common::table::Table::new(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let way = table.admit(&mut guest, caller, ALEX);
+    drop(guest);
+    let (network, bell) = network();
+    for (slow_via, removed, damaged, expected) in [
+        (Via(0), false, false, Refusal::Ended),
+        (Via(0), true, true, Refusal::Broken),
+        (Via(0), true, false, Refusal::Removed),
+        (Via(1), true, false, Refusal::Removed),
+    ] {
+        let mut host = Host::with(table.host.host().state().clone(), name("Robin"), 1);
+        let (internet, nearby) = (Here::start(), Here::start());
+        let found = at(nearby.address());
+        host.set_place(Via(1), Some(found.name.clone()));
+        let remote = listen(&network, &bell, &mut host, Via(0), &internet);
+        let local = listen(&network, &bell, &mut host, Via(1), &nearby);
+        let (mut slow, mut fast, fast_via) = if slow_via == Via(0) {
+            (remote, local, Via(1))
+        } else {
+            (local, remote, Via(0))
+        };
+        let search = Search::found_already(&network, vec![found]);
+        let mut guest = Visiting::new(
+            network.clone(),
+            Some(internet.address()),
+            Some(search),
+            None,
+            way.clone(),
+            person("Alex"),
+        );
+        let HostStep::Service(_, identify @ ToService::Pass { link: old, .. }) =
+            answer(&bell, &mut host, slow_via, &mut slow, &mut guest)
+        else {
+            panic!("expected Identify");
+        };
+        let (link, mut data) = if removed {
+            // A replacement may happen between proofs. The second route
+            // hears the authenticated removal before it sends its identity.
+            host.retire(ALEX);
+            let HostStep::Service(_, ToService::Pass { link, data }) =
+                answer(&bell, &mut host, fast_via, &mut fast, &mut guest)
+            else {
+                panic!("expected a removal");
+            };
+            (link, data)
+        } else {
+            // End can also happen right after the host sent Identify.
+            let HostStep::Service(_, identify_fast) =
+                answer(&bell, &mut host, fast_via, &mut fast, &mut guest)
+            else {
+                panic!("expected Identify");
+            };
+            fast.send(identify_fast);
+            host.end()
+                .into_iter()
+                .find_map(|step| match step {
+                    HostStep::Reject(via, link, data) if via == fast_via => Some((link, data)),
+                    _ => None,
+                })
+                .expect("a refusal")
+        };
+        if damaged {
+            data = signaling::Sealed::try_from(String::new()).unwrap();
+        }
+        fast.send(ToService::Pass { link, data });
+        // The guest drops this socket once it reads the answer. Only a damaged
+        // reply should leave it waiting for Identify, followed here by a loss.
+        let mut delayed = Some(identify);
+        let event = bell.wait("the answer", || {
+            if let Some(event) = guest.pump(1).pop() {
+                return Some(event);
+            }
+            if let Some(FromService::Gone { .. }) = fast.receive().unwrap() {
+                slow.send(delayed.take().unwrap());
+                slow.send(ToService::Leave { link: old });
+            }
+            None
+        });
+        assert_eq!(event, ended(expected));
+        assert_eq!(delayed.is_none(), damaged);
+        assert_eq!(guest.pump(1), []);
+    }
+}
+
+#[test]
+fn an_ended_session_is_absent_nearby_too() {
     let (network, bell) = network();
     let mut right = Neighbour::new(&network, &bell, Host::new(name("Robin"), 1));
     let way = Way::Code(right.host.host().code().unwrap().clone());
@@ -290,9 +421,12 @@ fn an_ended_session_is_told_at_once() {
     found.push(right.found());
     let search = Some(Search::found_already(&network, found));
     let mut guest = Visiting::new(network, None, search, None, way, person("Alex"));
-    // At a time that never gets later, the guest would look for others for ever.
-    let event = says(&bell, &mut [right], &mut guest);
-    assert_eq!(event, ended(Refusal::Ended));
+    assert!(guest.pump(1).is_empty());
+    let event = bell.wait("no host", || {
+        right.pump();
+        guest.pump(5).pop()
+    });
+    assert_eq!(event, ended(Refusal::Absent));
 }
 
 #[test]
@@ -366,4 +500,219 @@ fn nobody_around_takes_a_moment_to_tell() {
     assert_eq!(guest.pump(100), []);
     let event = bell.wait("the end", || guest.pump(104).pop());
     assert_eq!(event, ended(Refusal::Absent));
+}
+
+#[test]
+fn a_stale_host_rejected_by_storage_never_dials() {
+    let runtime = Runtime::new().unwrap();
+    let listener = runtime.block_on(TcpListener::bind(HERE)).unwrap();
+    let address =
+        ServiceAddress::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+    let (network, _bell) = network();
+    let mut host = Hosting::new(
+        Host::new(name("Robin"), 1),
+        network,
+        None,
+        Box::new(|_| Stored::Now(Err(std::io::Error::other("A newer file exists.")))),
+    );
+    host.listen(Via(1), address);
+    assert!(matches!(host.pump(1).as_slice(), [HostEvent::NotStored(_)]));
+    for now in [2, 65, 3600] {
+        host.pump(now);
+    }
+    runtime.block_on(async {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn a_disconnected_host_checks_again_before_redialing() {
+    let runtime = Runtime::new().unwrap();
+    let listener = runtime.block_on(TcpListener::bind(HERE)).unwrap();
+    let address =
+        ServiceAddress::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+    let (network, bell) = network();
+    let (done, later) = std::sync::mpsc::channel();
+    let mut later = Some(later);
+    let mut first = true;
+    let mut host = Hosting::new(
+        Host::new(name("Robin"), 1),
+        network,
+        None,
+        Box::new(move |_| {
+            if std::mem::take(&mut first) {
+                Stored::Now(Ok(()))
+            } else {
+                Stored::Later(later.take().unwrap())
+            }
+        }),
+    );
+    host.listen(Via(1), address);
+    host.pump(1);
+    // Drop the first connection before the service can tell us another tab took over.
+    runtime.block_on(async {
+        drop(
+            tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+    });
+    bell.wait("the lost service", || {
+        host.pump(1)
+            .into_iter()
+            .find(|event| matches!(event, HostEvent::Service { .. }))
+    });
+    assert!(host.pump(2).is_empty());
+    assert!(host.storing());
+    done.send(Err(std::io::Error::other("Another tab ended the session.")))
+        .unwrap();
+    assert!(matches!(host.pump(2).as_slice(), [HostEvent::NotStored(_)]));
+    runtime.block_on(async {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn a_late_hello_cannot_reopen_rooms_after_takeover() {
+    let runtime = Runtime::new().unwrap();
+    let listener = runtime.block_on(TcpListener::bind(HERE)).unwrap();
+    let address =
+        ServiceAddress::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+    let (network, bell) = network();
+    let (done, later) = std::sync::mpsc::channel();
+    let mut later = Some(later);
+    let mut first = true;
+    let mut host = Hosting::new(
+        Host::new(name("Robin"), 1),
+        network,
+        None,
+        Box::new(move |_| {
+            if std::mem::take(&mut first) {
+                Stored::Now(Ok(()))
+            } else if let Some(later) = later.take() {
+                Stored::Later(later)
+            } else {
+                Stored::Now(Err(std::io::Error::other("Another tab ended the session.")))
+            }
+        }),
+    );
+    host.listen(Via(1), address);
+    host.pump(1);
+    let mut socket = runtime.block_on(async {
+        let (stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        tokio_tungstenite::accept_async(stream).await.unwrap()
+    });
+    // A write already in progress when Hello arrives cannot authorize the
+    // rooms. It succeeded before takeover, but its result was delayed.
+    host.change(Host::new_code);
+    host.pump(1);
+    assert!(host.storing());
+    let hello = FromService::Hello {
+        protocol: signaling::PROTOCOL,
+        stun: None,
+    };
+    runtime
+        .block_on(socket.send(Message::text(hello.to_json())))
+        .unwrap();
+    bell.wait("the delayed Hello", || {
+        host.pump(1)
+            .into_iter()
+            .find(|e| matches!(e, HostEvent::Service { .. }))
+    });
+    done.send(Ok(())).unwrap();
+    assert!(matches!(host.pump(1).as_slice(), [HostEvent::NotStored(_)]));
+    runtime.block_on(async {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), socket.next())
+                .await
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn the_host_closes_even_unconfirmed_rooms_and_never_redials() {
+    let runtime = Runtime::new().unwrap();
+    let listener = runtime.block_on(TcpListener::bind(HERE)).unwrap();
+    let address =
+        ServiceAddress::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+    let (sent, received) = std::sync::mpsc::channel();
+    let watch = runtime.spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let hello = FromService::Hello {
+            protocol: signaling::PROTOCOL,
+            stun: None,
+        };
+        socket.send(Message::text(hello.to_json())).await.unwrap();
+        while let Some(Ok(message)) = socket.next().await {
+            if let Message::Text(text) = message {
+                sent.send(ToService::parse(&text).unwrap()).unwrap();
+            }
+        }
+        listener
+    });
+    let (network, bell) = network();
+    let mut host = Hosting::new(
+        Host::new(name("Robin"), 1),
+        network.clone(),
+        None,
+        Box::new(|_| Stored::Now(Ok(()))),
+    );
+    host.listen(Via(1), address.clone());
+    let open = bell.wait("the invitation", || {
+        host.pump(1);
+        received.try_recv().ok()
+    });
+    let ToService::Open { room, .. } = open else {
+        panic!("no invitation")
+    };
+    // Never acknowledge the open. End must close it without waiting for another pump.
+    host.change(Host::end);
+    assert_eq!(
+        received.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ToService::Close { room }
+    );
+    let listener = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), watch)
+            .await
+            .unwrap()
+            .unwrap()
+    });
+    assert!(received.try_recv().is_err());
+    let ended = host.host().state().clone();
+    for mut host in [
+        host,
+        Hosting::new(
+            Host::with(ended, name("Robin"), 1),
+            network.clone(),
+            None,
+            Box::new(|_| Stored::Now(Ok(()))),
+        ),
+    ] {
+        host.listen(Via(1), address.clone());
+        for now in [2, 65, 3600, 31 * 86400] {
+            assert!(host.pump(now).is_empty());
+        }
+    }
+    network.finish();
+    runtime.block_on(async {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), listener.accept())
+                .await
+                .is_err()
+        );
+    });
 }

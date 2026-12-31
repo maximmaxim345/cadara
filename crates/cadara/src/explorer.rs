@@ -27,6 +27,17 @@ pub enum Item {
     Part(project::DataId),
 }
 
+impl Item {
+    /// Whether `view` still holds it.
+    pub fn is_in(&self, view: &project::ProjectView) -> bool {
+        match self {
+            Self::Document(document) => view.open_document(*document).is_some(),
+            Self::Part(part) => view.owner_of(*part).is_some(),
+            Self::Folder(folder) => view.folders().contains(folder),
+        }
+    }
+}
+
 /// Interactions with the explorer tree.
 #[derive(Debug, Clone)]
 pub enum ExplorerMessage {
@@ -1528,6 +1539,12 @@ impl Tree<'_> {
             .and_then(|d| d.kind())
             .and_then(crate::workspaces::kind_of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
+        let edited = if self.app.window.width < crate::document_page::NARROW {
+            // The name needs the room more.
+            edited.trim_start_matches("edited ").to_owned()
+        } else {
+            edited
+        };
         let listed = location.is_some();
         // The rows of its inline parts mark their own drafts while they show.
         let hides_parts = listed || !self.parts_open(id);
@@ -1558,7 +1575,7 @@ impl Tree<'_> {
             }
             None => iced::widget::row![]
                 .push(kept)
-                .push(self.name_or_editor(&item, name, icara::theme::DISABLED_INK))
+                .push(self.name_or_editor(&item, name, icara::theme::DIMMED_INK))
                 .spacing(8)
                 .align_y(iced::Alignment::Center)
                 .into(),

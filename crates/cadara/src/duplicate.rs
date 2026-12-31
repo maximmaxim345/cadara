@@ -28,6 +28,8 @@ pub enum DuplicateError {
     #[error(transparent)]
     Name(#[from] project::PathCreationError),
     #[error(transparent)]
+    Library(#[from] project::ApplyError),
+    #[error(transparent)]
     Copy(#[from] project::DuplicateDocumentError),
 }
 
@@ -100,6 +102,11 @@ impl App {
                 .ok_or(DuplicateError::Gone)?;
             (&mut open.project, &mut open.view)
         };
+        // The copy outlives the Undo of a merge, so what its bodies are made of has to as well.
+        let library = materials::library_id(project);
+        let mut cb = project::ChangeBuilder::from(&*view);
+        materials::plan_keep_named(project, &view, library, original.data(), &mut cb);
+        project.apply_changes_in(cb, library, reg)?;
         let copy = project.duplicate_document(document, at, reg)?;
         let made = project
             .create_view(reg)
@@ -114,7 +121,7 @@ impl App {
         });
         let mut cb = project::ChangeBuilder::from(&made);
         for (from, to) in &pairs {
-            kinds.copy_user_state(&made, *from, *to, &mut cb);
+            kinds.copy_user_state([&made, &made], *from, *to, &mut cb);
         }
         project
             .apply_user_state(cb, reg)
@@ -135,7 +142,7 @@ impl App {
 
     /// Selects the row of `copy` on the page in its open folder, clearing a filter hiding it, and
     /// scrolls it into view.
-    fn reveal(&mut self, path: &Path, copy: DocumentId) -> iced::Task<Message> {
+    pub(crate) fn reveal(&mut self, path: &Path, copy: DocumentId) -> iced::Task<Message> {
         let Some(view) = self.project_view_of(path).cloned() else {
             return iced::Task::none();
         };
@@ -165,21 +172,24 @@ impl App {
     }
 
     /// Whether Undo on the project page may take back the copy it would take back next, else
-    /// the copy's name: no change of the copy is in effect and no draft is open on it.
+    /// the name of a document of it: no change of the copy is in effect and no draft is open on it.
     pub(crate) fn kept_copy(&self, path: &Path) -> Option<String> {
         let (project, view) = self.project_of(path)?;
-        let copy = project
-            .history_changes(false)
-            .iter()
-            .find_map(|change| match change {
-                project::Change::DuplicateDocument { document, .. } => Some(*document),
-                _ => None,
-            })?;
-        let document = view.open_document(copy)?;
-        let owned: BTreeSet<_> = document.data().iter().copied().collect();
         let kinds = crate::workspaces::kinds();
-        (project.edited_in(&owned) || owned.iter().any(|d| kinds.has_draft(view, *d)))
-            .then(|| document.name().into_owned())
+        let mut copies =
+            (project.history_changes(false).iter()).filter_map(|change| match change {
+                project::Change::DuplicateDocument { document, .. } => Some(*document),
+                project::Change::CreateDocument { id, .. } if self.home.copies.contains(id) => {
+                    Some(*id)
+                }
+                _ => None,
+            });
+        copies.find_map(|copy| {
+            let document = view.open_document(copy)?;
+            let owned: BTreeSet<_> = document.data().iter().copied().collect();
+            (project.edited_in(&owned) || owned.iter().any(|d| kinds.has_draft(view, *d)))
+                .then(|| document.name().into_owned())
+        })
     }
 }
 

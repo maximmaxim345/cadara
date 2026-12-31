@@ -16,6 +16,11 @@ struct Placed {
 fn block(tabs: &mut WorkspaceHarness, name: &str) -> DataId {
     let part = tabs.create_tab(PART, name);
     tabs.msg("addparam:thick=8");
+    extrude(tabs, "thick");
+    part
+}
+
+fn extrude(tabs: &mut WorkspaceHarness, depth: &str) {
     tabs.msg("add:sketch");
     tabs.msg("plane:xy");
     tabs.msg("tool:rect");
@@ -23,9 +28,8 @@ fn block(tabs: &mut WorkspaceHarness, name: &str) -> DataId {
     tabs.click_sketch(40.0, 25.0);
     tabs.msg("finish");
     tabs.msg("add:extrude");
-    tabs.msg("value:thick");
+    tabs.msg(&format!("value:{depth}"));
     tabs.msg("accept");
-    part
 }
 
 /// Places the `n`-th document by name in the Assembly on screen.
@@ -115,6 +119,88 @@ fn a_part_placed_without_a_failing_step_says_which() {
         &["Fillet 1 of Base fails.", "Open Base to fix it."],
     );
     assert_eq!(rows[1], "errors=[]");
+    placed.tabs.show_side_panels();
+    placed.tabs.msg("partslist");
+    assert!(placed.tabs.ui_text("Quantity").is_none());
+    assert!(placed
+        .tabs
+        .ui_texts()
+        .iter()
+        .any(|(label, _)| label.contains("build errors")));
+}
+
+#[test]
+fn the_parts_list_distinguishes_parts_with_the_same_name_by_folder() {
+    let mut tabs =
+        WorkspaceHarness::create(cadara_lib::harness::Kinds::default(), ASSEMBLY, "/Table");
+    let table = tabs.data();
+    block(&mut tabs, "/Left/Foot");
+    block(&mut tabs, "/Right/Foot");
+    tabs.show_tab_of(table);
+    insert(&mut tabs, 0);
+    insert(&mut tabs, 1);
+    tabs.show_side_panels();
+    tabs.msg("partslist");
+    let labels = tabs.ui_texts();
+    assert_eq!(
+        labels.iter().filter(|(label, _)| label == "Foot").count(),
+        2
+    );
+    assert!(tabs.ui_text("/Left").is_some());
+    assert!(tabs.ui_text("/Right").is_some());
+}
+
+#[test]
+fn the_parts_list_shows_the_expression_for_an_area_in_both_variants() {
+    let mut tabs =
+        WorkspaceHarness::create(cadara_lib::harness::Kinds::default(), ASSEMBLY, "/Table");
+    let table = tabs.data();
+    tabs.create_tab(PART, "/Foot");
+    tabs.msg("addparam:area=10 mm * 2 mm");
+    extrude(&mut tabs, "area / (2 mm)");
+    tabs.show_tab_of(table);
+    insert(&mut tabs, 0);
+    insert(&mut tabs, 0);
+    tabs.msg("partparams:1");
+    tabs.msg("override:area=12 mm * 2 mm");
+    tabs.msg("accept");
+    tabs.show_side_panels();
+    tabs.msg("partslist");
+    assert!(tabs.ui_text("area = 10 mm * 2 mm").is_some());
+    assert!(tabs.ui_text("area = 12 mm * 2 mm").is_some());
+    assert!(tabs.ui_text("2 parts in total").is_some());
+}
+
+#[test]
+fn an_inline_part_name_that_looks_like_an_item_number_stays_distinct() {
+    use assembly_module::assembly::AssemblyTransaction;
+    use assembly_module::AssemblyModule;
+
+    let mut tabs = WorkspaceHarness::assembly();
+    let main = tabs.data();
+    for name in ["Pin", "Pin", "Pin (item 1)"] {
+        tabs.msg("newpart");
+        let assembly = tabs.view().open_data_by_id::<AssemblyModule>(main).unwrap();
+        let data = assembly.persistent.parts().last().unwrap().data;
+        tabs.open_tab(data);
+        extrude(&mut tabs, "8");
+        tabs.show_tab_of(main);
+        tabs.change_assembly(AssemblyTransaction::RenameInlinePart {
+            data,
+            name: name.into(),
+        });
+    }
+    tabs.show_side_panels();
+    tabs.msg("partslist");
+    let labels = tabs.ui_texts();
+    let names = labels
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .filter(|name| name.starts_with("Pin"));
+    assert_eq!(
+        names.collect::<Vec<_>>(),
+        ["Pin (item 1)", "Pin (item 2)", "Pin (item 1) (item 3)"]
+    );
 }
 
 #[test]

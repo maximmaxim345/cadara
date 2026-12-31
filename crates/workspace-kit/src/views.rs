@@ -192,6 +192,20 @@ impl Views {
         self.renaming.is_some()
     }
 
+    /// The name typed for a view of `document`, `None` while none is.
+    #[must_use]
+    pub fn typed(
+        &self,
+        view: &ProjectView,
+        document: project::DocumentId,
+    ) -> Option<workspace::Typed> {
+        let (id, typed) = self.renaming.clone()?;
+        let name = render_setup::setup(view, document)?.shown_name(id)?;
+        workspace::Typed::name(name, &typed, move |_, view| {
+            render_setup::setup(view, document).is_some_and(|setup| setup.view(id).is_some())
+        })
+    }
+
     /// Closes the open row menu.
     pub const fn close_menu(&mut self) -> bool {
         self.menu.take().is_some()

@@ -54,14 +54,20 @@ impl App {
                 .font(icara::fonts::SANS_SEMIBOLD),
         ]
         .align_y(iced::Alignment::End);
+        let open = Message::Lesson(LessonMessage::Open(lesson.id));
         let card = icara::card(
             icara::card_title(said.title.as_str()),
             said.summary.as_str(),
             footer,
             icara::icon(lesson.icon, 64.0, theme::INK),
-            Some(Message::Lesson(LessonMessage::Open(lesson.id))),
+            Some(open.clone()),
         );
-        Some(card.into())
+        Some(crate::home::card_control(
+            card,
+            said.title.clone(),
+            open,
+            None,
+        ))
     }
 
     /// Where the user left `lesson` with the number of its step, for the newest one under way

@@ -1,11 +1,14 @@
 //! Competing writes to one field and the review items every peer derives from the log alone
 //! (`docs/specs/history-semantics.md` section 6).
+// Whoever pauses the work polls it on one thread.
+#![allow(clippy::future_not_send)]
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
+use crate::parts::whole;
 use crate::project::home_of;
 use crate::repairs::{Repaired, Repairs};
 use crate::replay::{self, State, Upto};
@@ -133,10 +136,15 @@ fn named(
 /// The writes of each field among the entries `by` applies, which show `state`, leaving out entries
 /// of format version 1 and writes whose object is gone. Each names its field as it is named now.
 /// Within one entry the last write of a field counts.
-fn writes(by: &Repairs, state: &State) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
+async fn writes(
+    by: &Repairs<'_>,
+    state: &State,
+    pause: &mut impl AsyncFnMut(),
+) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
     let mut out: BTreeMap<(DataId, String), (Value, Vec<Write>)> = BTreeMap::new();
     let reg = by.reg;
     for key in by.effective {
+        pause().await;
         let entry: &LogEntry = by.rules.entry(key);
         let (Some(_), LogPayload::Changes(changes)) = (&entry.seen, &entry.payload) else {
             continue;
@@ -460,29 +468,40 @@ impl Field<'_> {
     }
 }
 
-/// The changes of `data` that go along with a write of its field `target`, as `state` names what
-/// they write.
-fn along(
-    by: &Repairs,
-    state: &State,
-    data: DataId,
-    target: &Value,
-) -> Vec<(ChangeKey, ErasedDataTransactionArgs)> {
-    let mut along = Vec::new();
+/// The transactions of each data in the order they apply.
+type Transactions<'a> = HashMap<DataId, Vec<(ChangeKey, &'a ErasedDataTransactionArgs)>>;
+
+/// The transactions among the entries `by` applies.
+fn transactions_of<'a>(by: &Repairs<'a>) -> Transactions<'a> {
+    let mut transactions = Transactions::new();
     for key in by.effective {
         let LogPayload::Changes(changes) = &by.rules.entry(key).payload else {
             continue;
         };
         for (i, change) in changes.iter().enumerate() {
-            let Change::Transaction { id, args } = change else {
-                continue;
-            };
-            let fields = by.reg.hooks(args.module).fields;
-            if *id == data && fields.is_some_and(|fields| (fields.goes_along)(target, args)) {
-                let at = (*key, i);
-                let args = named(by, state, at, data, args).into_iter();
-                along.extend(args.map(|args| (at, args)));
+            if let Change::Transaction { id, args } = change {
+                transactions.entry(*id).or_default().push(((*key, i), args));
             }
+        }
+    }
+    transactions
+}
+
+/// The changes of `data`, all of whose transactions are `of_data`, that go along with a write of
+/// its field `target`, as `state` names what they write.
+fn along(
+    by: &Repairs,
+    state: &State,
+    data: DataId,
+    of_data: &[(ChangeKey, &ErasedDataTransactionArgs)],
+    target: &Value,
+) -> Vec<(ChangeKey, ErasedDataTransactionArgs)> {
+    let mut along = Vec::new();
+    for (at, args) in of_data {
+        let fields = by.reg.hooks(args.module).fields;
+        if fields.is_some_and(|fields| (fields.goes_along)(target, args)) {
+            let args = named(by, state, *at, data, args).into_iter();
+            along.extend(args.map(|args| (*at, args)));
         }
     }
     along
@@ -490,13 +509,14 @@ fn along(
 
 /// The open review items of `branch` at `history`, which shows `state` to `viewer`, sorted by
 /// data and field. Fields of what no longer exists and project wide data get none.
-fn items(
-    rules: &Rules,
+async fn items(
+    rules: &Rules<'_>,
     reg: &ModuleRegistry,
     viewer: UserId,
     branch: BranchId,
     history: &Rc<History>,
     state: &State,
+    pause: &mut impl AsyncFnMut(),
 ) -> Vec<ReviewItem> {
     let wide = rules.wide_ids(history);
     let origins = Origins {
@@ -516,8 +536,10 @@ fn items(
         history,
         effective: &effective,
     };
+    let transactions = OnceCell::new();
     let mut items = Vec::new();
-    for ((data, _), (target, writes)) in writes(&by, state) {
+    for ((data, _), (target, writes)) in writes(&by, state, pause).await {
+        pause().await;
         let Some(current_data) = state.data.get(&data) else {
             continue;
         };
@@ -553,7 +575,14 @@ fn items(
         }
         keys.sort();
         keys.dedup();
-        let changes = along(&by, state, data, &target);
+        let of_data = transactions.get_or_init(|| transactions_of(&by)).get(&data);
+        let changes = along(
+            &by,
+            state,
+            data,
+            of_data.map_or(&[], Vec::as_slice),
+            &target,
+        );
         let used = |earlier: &LogKey, later: &LogKey| rules.used(earlier, later);
         let (mut alternatives, mut along) = (Vec::new(), Vec::new());
         for key in &keys {
@@ -596,16 +625,47 @@ impl Project {
         self.review(reg, branch).map(|(items, _)| items)
     }
 
+    /// [`Project::review_items`] in parts like [`Project::history_in_parts`].
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub async fn review_items_in_parts(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        mut pause: impl AsyncFnMut(),
+    ) -> Result<Vec<ReviewItem>, ProjectViewError> {
+        let reviewed = self.review_in_parts(reg, branch, &mut pause).await;
+        reviewed.map(|(items, _)| items)
+    }
+
     /// The open review items of `branch` with the state it shows.
     pub(crate) fn review(
         &self,
         reg: &ModuleRegistry,
         branch: BranchId,
     ) -> Result<Reviewed, ProjectViewError> {
-        let rules = std::rc::Rc::new(Rules::new(&self.log, reg));
+        whole(self.review_in_parts(reg, branch, &mut async || {}))
+    }
+
+    async fn review_in_parts(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        pause: &mut impl AsyncFnMut(),
+    ) -> Result<Reviewed, ProjectViewError> {
+        let rules = Rc::new(Rules::new(&self.log, reg));
         let history = rules.up_to(Upto::Tip);
-        let state = replay::state_at(&rules, reg, self.user, branch, &history)?;
-        let items = items(&rules, reg, self.user, branch, &history, &state);
+        pause().await;
+        let kept = self.replayed(reg, branch, u64::MAX)?;
+        let state = kept.state_by_rules().cloned();
+        self.keep_replay(kept);
+        let state = state.map_or_else(
+            || replay::state_at(&rules, reg, self.user, branch, &history),
+            Ok,
+        )?;
+        pause().await;
+        let items = items(&rules, reg, self.user, branch, &history, &state, pause).await;
         Ok((items, state))
     }
 

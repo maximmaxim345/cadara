@@ -5,6 +5,8 @@
 mod autosave;
 #[path = "../building.rs"]
 mod building;
+#[path = "../given.rs"]
+mod given;
 #[path = "../headless.rs"]
 mod headless;
 #[path = "../memory_fs.rs"]

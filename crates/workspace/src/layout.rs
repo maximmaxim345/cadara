@@ -2,6 +2,7 @@
 
 /// The shell's floating panels over the view, in logical pixels of the window's safe area.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // Visibility is independent of the three bar positions.
 pub struct Layout {
     /// The size of the window's safe area the panels are laid out in.
     pub window: iced::Size,
@@ -10,7 +11,9 @@ pub struct Layout {
     pub safe_area: iced::Padding,
     /// Bottom of the header, where the side panels, a floating dialog and the view cube start.
     pub top: f32,
-    /// The shown side panels, `None` while they are hidden or dim the view as a drawer.
+    /// Whether the side panels are visible, as a column or in a drawer.
+    pub panels_shown: bool,
+    /// Space to leave beside the view for the side panels or a merge review.
     pub column: Option<Column>,
     /// Right edge of the open drawer of the side panels, `None` while it is closed or they show
     /// as a column.

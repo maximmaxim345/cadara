@@ -5,7 +5,7 @@ use super::{
 };
 use crate::words;
 use annotations::{Comment, OtherAnswer, Pin, PinState, Target, Thread};
-use icara::theme::{DISABLED_INK, INK, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL};
+use icara::theme::{DIMMED_INK, INK, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL};
 use iced::widget::{column, container, row, scrollable, space, text, Column, Row};
 use iced::{Element, Length};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -154,7 +154,7 @@ impl Comments {
             Card::New => {
                 let pin = cx.shared.comments().places.get(&cx.data)?;
                 let mut body = column![]
-                    .push(sheet.then(|| text(named(pin)).size(TEXT_SMALL).color(DISABLED_INK)))
+                    .push(sheet.then(|| text(named(pin)).size(TEXT_SMALL).color(DIMMED_INK)))
                     .push(self.look_up_line(cx, self.pin_state(UNPOSTED, pin), pin, None))
                     .push(self.text_field(cx, words::kit_comment_write())?)
                     .spacing(8);
@@ -204,7 +204,7 @@ impl Comments {
             .spacing(8)
             .push(sheet.then(|| {
                 let named = (help.named)(&thread.pin);
-                text(named).size(TEXT_SMALL).color(DISABLED_INK)
+                text(named).size(TEXT_SMALL).color(DIMMED_INK)
             }))
             .push(self.look_up_line(cx, self.state(thread), &thread.pin, Some(help)))
             .push(written);
@@ -218,7 +218,7 @@ impl Comments {
             .place(thread)
             .map(|_| icara::link_button(words::kit_comment_look(), Some(CommentMessage::LookAt)));
         if let Some(why) = cx.read_only {
-            let only = text(why.text.as_ref()).size(TEXT_SMALL).color(DISABLED_INK);
+            let only = text(why.text.as_ref()).size(TEXT_SMALL).color(DIMMED_INK);
             return Some(body.push(look).push(only).into());
         }
         let settle = if thread.is_resolved() {
@@ -301,7 +301,7 @@ impl Comments {
                     weight: iced::font::Weight::Semibold,
                     ..iced::Font::DEFAULT
                 }),
-            text(when).size(TEXT_CAPTION).color(DISABLED_INK),
+            text(when).size(TEXT_CAPTION).color(DIMMED_INK),
             space().width(Length::Fill),
         ]
         .spacing(6)
@@ -384,7 +384,7 @@ impl Comments {
             return Some(
                 text(words::kit_comment_deleted())
                     .size(TEXT_SMALL)
-                    .color(DISABLED_INK)
+                    .color(DIMMED_INK)
                     .into(),
             );
         }

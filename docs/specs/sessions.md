@@ -51,11 +51,11 @@ word.
 - The project's menu (on its card, its page title and its breadcrumb
   segment, `projects.md`) and the title menu of its documents have
   `Invite…`, which opens the Invite box (open point 3).
-- The Invite box says, before any code shows: "Everyone you admit
-  receives the whole project, including every branch, past change and
-  attachment. Ending their access can't take those back. Even viewers
-  can keep a copy after the session ends. People in the session see your
-  display name and your open drafts."
+- Before showing a code, the Invite box says "Anyone who asks to join
+  sees your display name. Everyone you admit receives the whole project,
+  including every branch, past change and attachment. They can also see
+  your open drafts. Even viewers can keep a copy after you remove them
+  or end the session."
 - It has a `Your display name` field, which guests see in every message
   about the host (open point 5). The settings of the app show the same name
   (`settings.md`).
@@ -69,9 +69,9 @@ word.
   person on their own (section 2).
 - `End session`, left in the box's footer beside `Close`, ends the session
   for everyone, and `Replace code` beside `Copy code` makes a new code (open
-  point 10). A replaced or ended code admits nobody: a
-  guest trying it sees "This code is no longer valid. Ask the host for a
-  new one."
+  point 10). The host stops listening on the old code immediately and
+  never listens for the guests of an ended session. A later attempt
+  normally finds no open session (`joining.md` section 6).
 - If saving `End session` fails, the host keeps trying. Until it succeeds,
   starting a session again in the same window shows the save error. Once
   saved, the host can start again with a new code. Past guests ask again.
@@ -95,6 +95,19 @@ word.
   tab is closed, guests have no host until `Invite…` is pressed in the
   older one or the page is opened again. The window that lost the session
   says so in a notice, and its `Session…` box offers `Move session here`.
+  A tab that was offline when another took over checks again before
+  reconnecting, opening rooms or letting a guest back in. Even on a
+  connection that stayed open, it neither sends nor accepts edits until
+  it knows it still hosts. It cannot bring back a session the other tab
+  ended. Ending the session in the old tab leaves the new host running.
+  Guests still connected to the old tab can reconnect to the new host.
+  This also holds if the new host renamed the project and the old tab
+  deletes it under its old name.
+  If another tab only moved the project, the host can still end the session
+  before it learns the new name.
+  When two tabs start separate sessions at once, only the first one
+  stored wins. Pressing `End session` in the other tab during startup
+  leaves the winner running.
 - A session goes on by itself only for the install that started it. In a
   project folder that was copied or synced to somebody else, `Invite…`
   starts a new session. Of a project and copies of its folder on one device
@@ -113,9 +126,10 @@ word.
   (both under `Recent projects` on Phone,
   `ux-core.md` section 5.6) (open point 3). It opens the Join box with
   two fields: `Session code` and `Your display name` (open point 5).
-- The Join box says: "The host chooses what you can edit. You get a copy of every branch,
-  the full history and all attachments. Everyone sees your display
-  name and open drafts. Your name stays with your changes in History."
+- The Join box says: "When you ask to join, the host gets your display name and
+  user ID. You see the host's name. Once you join, you get every branch, the full
+  history and all attachments. The host chooses what you can edit. Everyone sees
+  your name and open drafts. History keeps your name with your changes."
   `Request to join` sends the request and is grey until the code has all
   its 8 signs and there is a name. The code only finds the session, it
   grants nothing.
@@ -130,6 +144,11 @@ word.
     one.
   - A whole code that is pasted replaces what was typed before, also with
     the address of a signaling service after it (`joining.md` section 3).
+- Before sending and while waiting, the guest sees "Once admitted, you
+  and the host may see each other's IP addresses." The request tells the
+  host "If you admit this guest, you may see each other's IP addresses."
+  With desktop discovery on, the Join form and the request also say
+  "Local discovery can reveal local addresses before admission."
 - The guest waits with "Waiting for Robin to let you in", the request
   code of their request ("Request code 7KP-W2M", below) with "Robin sees
   this code beside your request.", and `Cancel`. `Wait in the background` or
@@ -164,6 +183,10 @@ word.
   past change and attachment. Ending access can't take those back."
 - `Decline` sends "Robin declined your request." and the guest's device
   receives no project data. The session stays open for others.
+- What a guest writes carries the name the host let them in under, and the
+  host takes nothing under another one, so nobody can sign as somebody else
+  later. A name shows only when a session would take it: 1 to 60 characters
+  on one line, none of which turns the text around it.
 - The host approves each guest (5.1A). A display name is what the guest
   typed and grants nothing. Two guests may use the same name, and the
   host tells them apart by their request codes. Neither does the user id
@@ -184,16 +207,14 @@ word.
 - Every request has a request code: 6 letters and digits, without O, 0, I
   and 1, in two groups of 3 with a dash between ("7KP-W2M"). The guest's
   waiting box and the host's request box show the same request code for the
-  same request, so the host admits the Alex whose screen shows the code in
-  the request box, read out in the room or on a call. The dash is only
-  shown: the devices exchange and prove the signs without it.
-- The request code is derived from the connection that carries the
-  request: the keys each side proves on that encrypted connection, and a
-  random value from each side, where the host's side commits to its
-  value before it sees the guest's and reveals it once the request is on
-  the host's screen. So nobody passing the traffic (the signaling
-  service, a relay) and no other requester can steer the code to one they
-  want, and nobody can try a code without the host seeing a request. When
+  same request. The host can ask Alex to read it out in the room or on
+  a call and compare it before admitting Alex. The app does not check
+  who read it or whether the people compared it. The dash is for display.
+- The request code is derived from the authenticated key exchange over
+  the signaling service and a random value from each side. The same
+  exchange protects the WebRTC descriptions after admission. The host
+  commits to its value before it sees the guest's and reveals it when it
+  submits the request for the host to review. When
   the revealed value differs from the one committed to, the guest's
   screen shows no request code and the request ends.
 - A second requester can't get the request code of Alex's request:
@@ -211,22 +232,40 @@ word.
 
 - Two desktop apps on one network find each other directly. Otherwise
   finding the host goes through a signaling service, which sees the first
-  half of the code and both sides' network addresses and passes no project
-  data (`joining.md` section 4).
-- People in a session see each other's network address.
+  half of the code and both sides' network addresses. After removal it
+  may carry encrypted entry ids and receipts (section 6). No entries,
+  files or drafts pass through it (`joining.md` section 4).
+- A new guest and host can learn each other's IP addresses through WebRTC
+  only after the host admits that request. Local discovery uses local
+  addresses earlier (`joining.md` section 4).
+- The host stores the admission before connecting. If the connection
+  fails before the guest receives a pass, the guest must ask again.
+  The host then sees the warning about the same user id.
+- Hinagata's own service is free since it only brings devices together. The
+  project goes from device to device, and Hinagata runs no relay to carry it.
+  Devices on different networks usually can't connect that way. With that
+  service and no relay of their own, users read so in the Invite box, the
+  Join box and Connection settings before they need it, and in the error when
+  it fails (`joining.md` section 3). Devices on one network are not affected.
 - If a direct connection fails and no relay is set, the guest sees
   "Couldn't connect directly to Robin. Try another network or add a relay
-  in Connection settings.",
+  in Connection settings.", or over Hinagata's own service the error above,
   with `Connection settings…` in the box (open point 9). It has the
-  `Signaling service`, `Relay address`, `Relay username`, `Relay password` and,
+  `Session server`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by
-  default. Sessions on one local network need no relay. Saved settings count
+  default. In a browser only the current tab keeps the password. After a
+  reload the app says where to enter it again and waits before hosting,
+  joining or reconnecting. Switching to a relay without a password takes
+  an explicit choice and one Save, so a returning guest never reconnects
+  between removing one relay and setting up the next (`joining.md` section 3).
+  Sessions on one local network need no relay. Saved settings count
   at once, also in a session that runs: people who are connected stay on the
   way they came, and who connects from then on uses the new ones. When the
   saved settings can't be read, the box says so. The signaling service
   and relay stay empty and local discovery stays off (`joining.md` section 3).
-- A relay, when set, passes all of the session's traffic, encrypted. It
-  sees network addresses, times and sizes (`joining.md` section 4).
+- A relay, when set, passes the session's traffic, encrypted, where devices
+  can't connect directly. It then sees network addresses, times and sizes
+  (`joining.md` section 4).
 
 ### Receiving the project
 
@@ -238,6 +277,14 @@ word.
 - An interrupted transfer resumes where it stopped the next time the guest
   connects, also after a restart. A change that arrives twice is stored
   once.
+- A guest who was in the project before and joins again with a code goes on in
+  the copy they have when it came from this host, also in a later session and
+  after the host's restart. From any other host, the project arrives in a
+  folder of its own ("Workshop (2)"), nothing is asked, and the first copy
+  stays as it is, with its edits. This is so when two people host the same
+  project in turn, each with a copy of the guest, when the host goes on from
+  an export on another device, and once for a copy that ended before the app
+  kept whose it is (`joining.md` section 5).
 - On arrival a notice says what the guest can do: "You can view Workshop.
   Robin decides who can edit.", "You can edit the branch Alex. Main
   changes only when someone who can edit it merges your work." or "You can edit
@@ -264,8 +311,10 @@ connected, with `Disconnect` and `Connect`.
   access.", in a document as on the page of the project (`+ New document`,
   `+ New folder`, `Import STEP…` and the entries of its menus). A dialog that
   was open when the role was lowered keeps its changes, which `Accept` can't
-  store, and `Cancel` closes it, also that of a text or a drawing in a sketch
-  and that of a comment being edited or deleted.
+  store, and `Cancel` closes it, also that of a text or a drawing in a sketch,
+  that of a comment being edited or deleted and every dialog of a Drawing.
+  `Accept` then says "Robin gave you view only access." and leaves the dialog
+  open, so it stores the changes once the person may edit again.
 - A viewer can open the flat pattern of a part and export it
   (`flat-pattern.md` section 3), slide and play an exploded view
   (`assembly.md` section 12), and open the comments of a document from the
@@ -304,8 +353,10 @@ connected, with `Disconnect` and `Connect`.
 - When a desktop host closes the project after failing to save the
   session, it tries once more unless another window took over. If that
   fails too, or the app crashes before saving, the session can come
-  back with its last saved guest list and roles, even after `End session`.
-  Check them again before sharing.
+  back with its last saved guest list and roles. Ending records a separate
+  local marker so a stale project file cannot restart it. Restoring the
+  whole projects root also restores the marker, and if neither write could
+  be stored the last saved state may return. Check before sharing.
 
 ## 4. Other people's drafts
 
@@ -373,6 +424,48 @@ connected, with `Disconnect` and `Connect`.
   says so: "Block was deleted by another person." With a dialog open in it
   that also says "Your open dialog comes back if they undo that before you
   close Hinagata."
+- When another person deletes a thing while this person types something for
+  it, its field goes with it and a notice keeps the text: "“Extrude 1” was
+  deleted by Robin.", then "What you typed for it:" with the text, and
+  `Copy` and `Close`.
+  - It covers the new name of a step, a folder of the Design tree, a body, a
+    placed part, a joint, a pattern, a motion link, an exploded view, a saved
+    view, a document, an inline part, a folder of the project or a branch, a
+    comment or an answer that is not posted, a changed comment, the texts of a
+    note, a title block or a dimension, the name of a sheet, and a parameter row
+    in a document that is deleted.
+  - A dialog of a drawing in which something other than a text was changed
+    says "Its dialog closed, and what you changed there was not saved.", without
+    `Copy`. A new side view or section and a new parts list go with the view they
+    belong to. A new view of a model stays, also one that comes with its sheet.
+  - What an assistant deletes counts too: "“Extrude 1” was deleted by Assistant
+    Codex."
+  - Where it names the document itself, it takes the place of the banner above,
+    and of the one about another window.
+  - The notice stays at the bottom of every page until `Close`, and a tap on it
+    never reaches what lies under it. A long text scrolls and is copied whole.
+    Several show one after the other, with "1 more" beside the buttons. In a
+    window under 300 px high, as on a phone on its side with the keyboard open,
+    it shows the sentence and the buttons in one row, without the text. Closing
+    Hinagata drops them.
+  - It names a person only when nobody else can have deleted the thing. When
+    several people changed the document at that moment, or the person has no name
+    or one that could not join a session, it says "by another person". When the
+    same person did it in another window, it says "in another window". When the
+    deletion came with a merge, it says "“Extrude 1” was deleted." alone.
+  - What this window deleted itself needs no notice, and neither does a field
+    nothing was changed in or one closed with Esc.
+  - A name of a thing longer than 40 letters is cut.
+  - A text typed while editing a part in place is also kept when another person
+    removes the placed part or deletes its Assembly, and the notice names that.
+    The same goes for each of the Assemblies around it (`edit-in-place.md`). When
+    something else took the place of one of them, it says "“Pedestal” was
+    replaced.".
+  - A folder of the project another person renames or moves keeps the name being
+    typed for it, also when they undo that. What they do to it on another branch
+    changes nothing here.
+  - A step dialog, a sketch and the dialogs of an Assembly need none, since
+    they stay open and Accept adds the thing again.
 
 ## 5. Sync status
 
@@ -416,7 +509,9 @@ connected, with `Disconnect` and `Connect`.
   acknowledgement never arrived, and every other change waiting, also one
   whose files were cut off. A guest who never reaches the host again before
   the session ends can't know of an acknowledgement that got lost: such a
-  change goes into an offline copy, although the host has it too.
+  change can go into an offline copy although the host has it too.
+  If a change by somebody else or one the host confirmed builds on it,
+  that shared history stays in the project, even across a lost receipt.
 - Opening the project from its card reconnects when the host is
   reachable (open point 7). Reconnecting goes in this order:
   1. The host establishes that it is the same person (open point 1) and
@@ -458,7 +553,15 @@ connected, with `Disconnect` and `Connect`.
   shared design.", naming the reason (access withdrawn, removed from the
   session, another branch than their own, a merge into a branch the role
   doesn't allow, the session ended before the work arrived). The host passes
-  on none of them.
+  on none of them. Two reasons read "because Robin's project could not take
+  it": all guests together added as many files as one session takes
+  (`sync.md` section 6), and the guest writes under another name than the one
+  they were let in under. The second happens only to an app from before the
+  name was kept, after its user changed their display name. They go back to the
+  name from then or ask to join with a code again.
+- The first time work is refused for its files the host reads "Guests can't
+  add more files to Workshop in this session. To take more, end it and start a
+  new one. Files they add until then stay in copies on their devices."
 - Refused work that only the user sees (camera, sections, hidden parts)
   makes no copy.
 - Waiting changes are dropped only after that copy is stored, also where
@@ -487,9 +590,27 @@ connected, with `Disconnect` and `Connect`.
   only told it holds, not yet stored in its log, counts as arrived too once
   the session is over: it lies in the host's project folder and joins the
   log later. So it goes into no offline copy.
+- On a return after removal, the guest becomes a viewer and checks all
+  its own entry ids again, including ones whose receipts may have been
+  lost. The host answers only for entries of that writer. It says which
+  are stored and which it holds aside, and refuses the rest. The guest
+  sends no edits and receives no project updates. It keeps its local
+  work while awaiting the answers and tries again after an interruption.
+  After a restart the guest stays a viewer and checks again. Each answer
+  updates only the entries it covers. If the room disappears after the
+  guest learns of the removal, the guest stays a viewer and finishes with
+  the receipts it already has. Unconfirmed edits go through the same
+  offline copy check as at session end. A guest who missed the notice
+  keeps their work offline and cannot rejoin with the old pass.
+- When the host admits somebody else with the same user id, the old pass
+  can only learn that access ended, for up to 30 days while the session
+  runs. The old guest gets no receipts about that user's work and
+  finishes the offline copy check with the answers it already has.
 - `End session` and `Remove` never delete anything on a guest's device.
-  An editor's own changes that never arrived become an offline copy at once,
-  like refused work (open point 11). Changes of others never do. What this
+  On receiving the notice, an editor's own changes that never arrived become
+  an offline copy at once, like refused work (open point 11). Without that
+  notice they stay in the local project as waiting work. Changes of others
+  never make an offline copy. What this
   device wrote as a user it lost since, as when `user.json` couldn't be read,
   counts as the editor's own.
 
@@ -542,8 +663,8 @@ where the driver runs there, and passes when the stated result holds.
    sees two requests with different request codes, each the code that
    guest's screen shows, admits the one with the invited Alex's code as
    `View only` and declines the other, who receives no project data.
-2. A replaced code and an ended code: a guest trying either sees "This
-   code is no longer valid.", and the host sees no request.
+2. A guest trying a replaced or ended code finds no matching session when
+   nobody else hosts that first group. The host sees no request.
 3. A guest on an older app: refused with "Update Hinagata to join this
    session.", nothing sent.
 4. A transfer cut halfway through a file, the guest's app restarted: the

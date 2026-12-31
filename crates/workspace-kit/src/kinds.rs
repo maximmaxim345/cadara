@@ -91,7 +91,7 @@ pub struct Kind {
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     thumbnail: fn(Arc<model_cache::ModelCache>, Arc<ProjectView>, DataId) -> Option<Drawn>,
     has_draft: fn(&ProjectView, DataId) -> bool,
-    copy_user: fn(&ProjectView, DataId, DataId, &mut ChangeBuilder),
+    copy_user: fn([&ProjectView; 2], DataId, DataId, &mut ChangeBuilder),
     kept_draft: fn(&ProjectView, DataId) -> Result<Option<String>, serde_json::Error>,
     restore_draft: fn(
         &ProjectView,
@@ -223,14 +223,14 @@ fn create<W: KindWorkspace>(
 }
 
 fn copy_user<W: KindWorkspace>(
-    view: &ProjectView,
+    [source, target]: [&ProjectView; 2],
     from: DataId,
     to: DataId,
     cb: &mut ChangeBuilder,
 ) {
     let (Some(from), Some(to)) = (
-        view.open_data_by_id::<W::Module>(from),
-        view.open_data_by_id::<W::Module>(to),
+        source.open_data_by_id::<W::Module>(from),
+        target.open_data_by_id::<W::Module>(to),
     ) else {
         return;
     };
@@ -313,16 +313,17 @@ impl Kinds {
         })
     }
 
-    /// Plans the user state of `from` for `to`, its copy, which starts with none.
+    /// Plans the user state of `from` in the first of `views` for `to` in the second, its copy,
+    /// which starts with none. Both are the same view for a copy in the same project.
     pub fn copy_user_state(
         &self,
-        view: &ProjectView,
+        views: [&ProjectView; 2],
         from: DataId,
         to: DataId,
         cb: &mut ChangeBuilder,
     ) {
-        if let Some(kind) = view.module_of(from).and_then(|module| self.of(module)) {
-            (kind.copy_user)(view, from, to, cb);
+        if let Some(kind) = views[0].module_of(from).and_then(|module| self.of(module)) {
+            (kind.copy_user)(views, from, to, cb);
         }
     }
 
@@ -495,7 +496,7 @@ impl Lend<'_> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place,
+            in_place: self.in_place.clone(),
             requests: self.requests,
             read_only: self.read_only.clone(),
             export_stamp: self.export_stamp,
@@ -542,7 +543,7 @@ impl<'a> Show<'a> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place.copied(),
+            in_place: self.in_place,
             read_only: self.read_only,
         }
     }
@@ -566,11 +567,13 @@ trait Dispatch {
     fn subscription(&self, show: &Show<'_>) -> iced::Subscription<WorkspaceMessage>;
     fn pointer(&self, viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>));
     fn facts(&self, show: &Show<'_>) -> workspace::Facts;
+    fn typed(&self, show: &Show<'_>) -> Vec<workspace::Typed>;
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
     fn asks(&self) -> bool;
     fn side_panels_hidden(&mut self);
+    fn notice_end(&mut self) -> Option<&mut iced::time::Instant>;
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
     fn change_name(
         &self,
@@ -663,6 +666,10 @@ impl<W: KindWorkspace> Dispatch for W {
         Workspace::facts(self, &show.context())
     }
 
+    fn typed(&self, show: &Show<'_>) -> Vec<workspace::Typed> {
+        Workspace::typed(self, &show.context())
+    }
+
     fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
         Workspace::undo(self, &mut lend.context(), redo)
     }
@@ -681,6 +688,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn side_panels_hidden(&mut self) {
         Workspace::side_panels_hidden(self);
+    }
+
+    fn notice_end(&mut self) -> Option<&mut iced::time::Instant> {
+        Workspace::notice_end(self)
     }
 
     fn reads_only(&self, message: &WorkspaceMessage) -> bool {
@@ -815,7 +826,7 @@ impl WorkspaceState {
     }
 
     /// A pipeline drawing this workspace's data at `in_place` in its own frame, at `placement`
-    /// inside the data of `host`, which draws dimmed around it without `hosting.instance`.
+    /// inside the data of `host`, which draws dimmed around it without the instance `hosting` leads to.
     ///
     /// # Panics
     /// Panics when a pipeline refuses a workspace's plugins.
@@ -970,6 +981,12 @@ impl WorkspaceState {
         self.workspace.facts(&show)
     }
 
+    /// What the user typed for things of the data and did not save yet.
+    #[must_use]
+    pub fn typed(&self, show: Show<'_>) -> Vec<workspace::Typed> {
+        self.workspace.typed(&show)
+    }
+
     pub fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String> {
         self.workspace.undo(lend, redo)
     }
@@ -990,6 +1007,10 @@ impl WorkspaceState {
 
     pub fn side_panels_hidden(&mut self) {
         self.workspace.side_panels_hidden();
+    }
+
+    pub fn notice_end(&mut self) -> Option<&mut iced::time::Instant> {
+        self.workspace.notice_end()
     }
 
     pub fn enter(&mut self, lend: Lend<'_>) {

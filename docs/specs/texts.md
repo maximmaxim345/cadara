@@ -5,8 +5,8 @@ a translator works on them, and what is never translated.
 
 Status: the mechanism is built. App settings, the boxes about sessions, the
 Projects page (cards, search, recent documents and project actions), project
-import, save and recovery notices, the shared toolbar, the History timeline
-and the branch dialogs use it. The files in
+import, save and recovery notices, the shared toolbar, the History timeline,
+the branch dialogs and the Assembly parts list use it. The files in
 `texts/not-moved.txt` still hold their texts in code, and move area by area.
 
 ## 1. The catalog

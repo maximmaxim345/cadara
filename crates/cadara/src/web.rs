@@ -34,6 +34,7 @@ pub fn install() {
     let Some(window) = web_sys::window() else {
         return;
     };
+    leave_zoom_to_the_browser(&window);
     add_safe_area_probe(&window);
     listen(&window, "resize", |_| fit_canvas());
     if let Some(viewport) = window.visual_viewport() {
@@ -69,11 +70,11 @@ pub fn ask_before_leaving(ask: bool) {
     }
 }
 
-/// Only the editor assembled with the website has this link.
-pub fn impressum() -> Option<web_sys::HtmlAnchorElement> {
+/// Only the hosted editor has these links.
+pub fn notice_link(id: &str) -> Option<web_sys::HtmlAnchorElement> {
     web_sys::window()?
         .document()?
-        .get_element_by_id("impressum")?
+        .get_element_by_id(id)?
         .dyn_into()
         .ok()
 }
@@ -202,9 +203,19 @@ fn dispatch_ready(mark: Option<iced::Rectangle>) -> Option<()> {
     Some(())
 }
 
+thread_local! {
+    /// CSS pixels per pixel the app lays out in, which grows with the size of the interface.
+    static INTERFACE: Cell<f32> = const { Cell::new(1.0) };
+}
+
+pub fn set_interface_scale(scale: f32) {
+    INTERFACE.set(scale);
+}
+
 /// The rectangle `bounds` of the canvas as an object in the coordinates of the page.
 fn on_page(bounds: iced::Rectangle) -> Option<wasm_bindgen::JsValue> {
     let canvas = canvas()?.get_bounding_client_rect();
+    let bounds = bounds * INTERFACE.get();
     let rectangle = js_sys::Object::new();
     for (name, value) in [
         ("x", canvas.left() + f64::from(bounds.x)),
@@ -241,6 +252,34 @@ fn listen(
     let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |event| handler(event));
     let _ = target.add_event_listener_with_callback(kind, closure.as_ref().unchecked_ref());
     closure.forget();
+}
+
+/// Whether the browser zooms the page at this key. The app has no shortcut on any of them.
+///
+/// The key of the 0 types another character without Shift on some keyboards, like `à` on a French one.
+fn is_page_zoom(event: &web_sys::KeyboardEvent) -> bool {
+    let command = event.ctrl_key() || event.meta_key();
+    let key = event.key();
+    command
+        && !event.alt_key()
+        && (matches!(key.as_str(), "+" | "=" | "-" | "_" | "0") || event.code() == "Digit0")
+}
+
+/// winit keeps every key at the canvas from the browser, so nobody could zoom the page by keyboard.
+/// The window sees a key before the canvas does and lets none of those through to it.
+fn leave_zoom_to_the_browser(window: &web_sys::Window) {
+    let before =
+        Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(|event: web_sys::KeyboardEvent| {
+            if is_page_zoom(&event) {
+                event.stop_propagation();
+            }
+        });
+    let _ = window.add_event_listener_with_callback_and_bool(
+        "keydown",
+        before.as_ref().unchecked_ref(),
+        true,
+    );
+    before.forget();
 }
 
 /// The canvas of the app, which iced puts straight into the body. The loading page has one of its own
@@ -310,7 +349,7 @@ fn add_safe_area_probe(window: &web_sys::Window) -> Option<()> {
     Some(())
 }
 
-/// The edges of the page the notch, rounded corners and home indicator cover.
+/// The edges of the page the notch, rounded corners and home indicator cover, in CSS pixels.
 pub fn safe_area() -> iced::Padding {
     let read = || {
         let window = web_sys::window()?;
@@ -359,7 +398,7 @@ fn full_height(window: &web_sys::Window) -> Option<f64> {
     Some(height)
 }
 
-/// Height used to choose the page layout. The canvas still fits the visible viewport.
+/// Height used to choose the page layout, in CSS pixels like `visible`. The canvas still fits the visible viewport.
 #[allow(clippy::cast_possible_truncation)]
 pub fn layout_height(visible: f32) -> f32 {
     web_sys::window()
@@ -460,6 +499,33 @@ impl Shared {
         }
     }
 
+    fn on_blur(&self, input: &web_sys::HtmlInputElement, event: &web_sys::Event) {
+        // A press on the canvas focuses it, and the app decides what that tap does.
+        let to_canvas = event
+            .dyn_ref::<web_sys::FocusEvent>()
+            .and_then(web_sys::FocusEvent::related_target)
+            .zip(canvas())
+            .is_some_and(|(target, canvas)| {
+                target
+                    .dyn_ref::<web_sys::Node>()
+                    .is_some_and(|n| n.is_same_node(Some(&canvas)))
+            });
+        if !self.hiding.get() && !to_canvas && self.wanted.replace(false) {
+            self.clear_password(input);
+            *self.edit.borrow_mut() = Some(Edit::Dismissed);
+            wake();
+        }
+    }
+
+    fn clear_password(&self, input: &web_sys::HtmlInputElement) {
+        if input.type_() == "password" {
+            input.set_value("");
+            let _ = input.set_selection_range(0, 0);
+            *self.known.borrow_mut() = (String::new(), 0..0);
+            self.edit.borrow_mut().take();
+        }
+    }
+
     /// Hides the keyboard a field gave up unless another field took it in the same event, so
     /// moving between fields keeps it open.
     fn settle(&self, input: &web_sys::HtmlInputElement) {
@@ -467,6 +533,7 @@ impl Shared {
         let shown = self.shown.replace(false);
         if self.hidden.replace(false) && !shown {
             self.edit.borrow_mut().take();
+            self.clear_password(input);
             self.wanted.set(false);
             self.prepared.set(false);
             self.field.set(None);
@@ -584,22 +651,9 @@ impl WebKeyboard {
             });
         }
         {
-            let shared = shared.clone();
+            let (input_ref, shared) = (input.clone(), shared.clone());
             listen(&input, "blur", move |event| {
-                // A press on the canvas focuses it, and the app decides what that tap does.
-                let to_canvas = event
-                    .dyn_ref::<web_sys::FocusEvent>()
-                    .and_then(web_sys::FocusEvent::related_target)
-                    .zip(canvas())
-                    .is_some_and(|(target, canvas)| {
-                        target
-                            .dyn_ref::<web_sys::Node>()
-                            .is_some_and(|n| n.is_same_node(Some(&canvas)))
-                    });
-                if !shared.hiding.get() && !to_canvas && shared.wanted.replace(false) {
-                    *shared.edit.borrow_mut() = Some(Edit::Dismissed);
-                    wake();
-                }
+                shared.on_blur(&input_ref, &event);
             });
         }
         {
@@ -678,8 +732,8 @@ fn lifted_at(event: &web_sys::Event) -> Option<iced::Point> {
     let canvas = canvas()?.get_bounding_client_rect();
     #[allow(clippy::cast_possible_truncation)]
     Some(iced::Point::new(
-        (f64::from(touch.client_x()) - canvas.left()) as f32,
-        (f64::from(touch.client_y()) - canvas.top()) as f32,
+        (f64::from(touch.client_x()) - canvas.left()) as f32 / INTERFACE.get(),
+        (f64::from(touch.client_y()) - canvas.top()) as f32 / INTERFACE.get(),
     ))
 }
 
@@ -708,8 +762,18 @@ fn focus(input: &web_sys::HtmlInputElement) {
 }
 
 impl WebKeyboard {
+    fn set_text(&self, value: &str, selection: Range<usize>) {
+        *self.shared.known.borrow_mut() = (value.to_owned(), selection.clone());
+        self.input.set_value(value);
+        let _ = self.input.set_selection_range(
+            utf16_offset(value, selection.start),
+            utf16_offset(value, selection.end),
+        );
+    }
+
     fn place(&self, bounds: iced::Rectangle) {
         self.shared.field.set(Some(bounds));
+        let bounds = bounds * INTERFACE.get();
         let _ = self.input.set_attribute(
             "style",
             &format!(
@@ -747,17 +811,30 @@ impl Keyboard for WebKeyboard {
     }
 
     fn sync(&self, value: &str, selection: Range<usize>) {
-        *self.shared.known.borrow_mut() = (value.to_owned(), selection.clone());
-        self.input.set_value(value);
-        let _ = self.input.set_selection_range(
-            utf16_offset(value, selection.start),
-            utf16_offset(value, selection.end),
-        );
+        if self.input.type_() == "password" {
+            self.input.set_value("");
+            self.input.set_type("text");
+        }
+        self.set_text(value, selection);
+    }
+
+    fn sync_password(&self, value: &str, selection: Range<usize>) {
+        self.input.set_type("password");
+        self.set_text(value, selection);
     }
 
     fn hide(&self) {
         self.shared.hidden.set(true);
         self.shared.settle_later(&self.input);
+    }
+
+    fn hide_password(&self) {
+        // A different field may already own the shared input.
+        if self.input.type_() == "password" {
+            self.shared.clear_password(&self.input);
+            self.shared.shown.set(false);
+            self.hide();
+        }
     }
 
     fn take(&self) -> Option<Edit> {
@@ -767,4 +844,13 @@ impl Keyboard for WebKeyboard {
     fn lines(&self) -> Option<&dyn Keyboard> {
         self.lines.as_deref().map(|lines| lines as &dyn Keyboard)
     }
+}
+
+#[cfg(feature = "web-harness")]
+pub fn password_keyboard(value: &str) -> impl FnOnce() {
+    let keyboard = WebKeyboard::new().expect("a page with a body");
+    keyboard.expect();
+    keyboard.show(iced::Rectangle::default());
+    keyboard.sync_password(value, 0..value.len());
+    move || keyboard.hide_password()
 }

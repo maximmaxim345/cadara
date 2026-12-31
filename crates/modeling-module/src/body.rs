@@ -10,6 +10,7 @@ use occara::step::Srgb;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Persistent identity of one body: the step that first created it and the
@@ -98,7 +99,8 @@ pub struct Body {
     pub file_color: Option<FileColor>,
     pub shape: Shape,
     /// Sorted untwined names of the body's faces, so body ids match those saved before twins.
-    pub(crate) faces: Vec<TopoName>,
+    /// Shared from step to step while they stay the same.
+    pub(crate) faces: Arc<[TopoName]>,
 }
 
 impl Body {
@@ -129,7 +131,7 @@ impl Body {
 pub struct Origins {
     /// Each body a step created, with its face names as that step left them.
     created: Vec<(BodyId, Vec<TopoName>)>,
-    outlines: Vec<Outline>,
+    outlines: Vec<Arc<Outline>>,
     /// Each body a cut left beside the one that kept the id, with that id.
     cut_from: Vec<(BodyId, BodyId)>,
     /// A new body, with the body it was cut from or a body Pattern or Mirror copied
@@ -204,7 +206,7 @@ struct Outline {
 /// A region a curve was deleted around since it was picked, or drawn again.
 #[derive(Debug, Clone)]
 struct ChangedRegion {
-    outline: Outline,
+    outline: Arc<Outline>,
     /// The curves around it now that were not when it was picked.
     added: Vec<Uuid>,
     /// Whether it lost as many curves as it gained, as after drawing some again.
@@ -330,7 +332,7 @@ impl Outline {
 impl ChangedRegion {
     /// `outline` made from the `chosen` regions, each given as it is now and as it was picked,
     /// `None` while every curve picked around it is still there.
-    fn of(outline: Outline, chosen: &[(RegionKey, RegionKey)]) -> Option<Self> {
+    fn of(outline: Arc<Outline>, chosen: &[(RegionKey, RegionKey)]) -> Option<Self> {
         let around = |region: &RegionKey| {
             let mut curves = region.boundary.iter();
             curves.any(|curve| outline.now.contains(curve))
@@ -742,7 +744,7 @@ impl Origins {
         if made().any(|(_, faces)| faces.binary_search(seed).is_ok()) {
             return None;
         }
-        let outlines: Vec<&Outline> = self.outlines.iter().filter(|o| o.lost(seed)).collect();
+        let outlines: Vec<&Arc<Outline>> = self.outlines.iter().filter(|o| o.lost(seed)).collect();
         let found: Vec<&(BodyId, Vec<TopoName>)> = made()
             .filter(|(made, faces)| {
                 made.index == id.index
@@ -771,7 +773,7 @@ impl Origins {
         Self {
             part: bodies
                 .iter()
-                .map(|body| (body.id.clone(), body.faces.clone()))
+                .map(|body| (body.id.clone(), body.faces.to_vec()))
                 .collect(),
             ..self.clone()
         }
@@ -1109,7 +1111,11 @@ impl BodyTracker {
                     label: body.label.clone(),
                     file_color: body.file_color.clone(),
                     shape: candidate.shape,
-                    faces: candidate.faces,
+                    faces: if *body.faces == *candidate.faces {
+                        Arc::clone(&body.faces)
+                    } else {
+                        candidate.faces.into()
+                    },
                 }
             })
             .collect();
@@ -1165,7 +1171,7 @@ impl BodyTracker {
                 label: given.label,
                 file_color: given.color.or(file_color),
                 shape: candidate.shape,
-                faces: candidate.faces,
+                faces: candidate.faces.into(),
             });
         }
         self.bodies = bodies;
@@ -1307,14 +1313,14 @@ impl BodyTracker {
                 .filter(|other| other.boundary.iter().any(|curve| now.contains(curve)))
                 .cloned()
                 .collect();
-            let outline = Outline {
+            let outline = Arc::new(Outline {
                 step,
                 picked: region.key.clone(),
                 now,
                 neighbors,
-            };
+            });
             self.changed
-                .extend(ChangedRegion::of(outline.clone(), chosen));
+                .extend(ChangedRegion::of(Arc::clone(&outline), chosen));
             self.origins.outlines.push(outline);
         }
     }

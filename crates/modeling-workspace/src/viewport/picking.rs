@@ -7,6 +7,7 @@ use std::ops::ControlFlow;
 
 use super::camera::Camera;
 use glam::{DVec3, Vec3};
+use model_mesh::names_around::NamesAround;
 use model_mesh::rich_mesh::{PickableEdge, PickableFace, RichMesh};
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 use scene::clip::Clip;
@@ -152,12 +153,13 @@ pub(super) fn edge_beside(
     face: Option<&PickHit>,
 ) -> Option<NearEdge> {
     let probe = Probe::new(mesh, camera, cursor, bounds, clip);
+    let nothing = NamesAround::default();
     let bounding = face
         .and_then(|hit| {
             let mut faces = mesh.faces.iter();
             faces.find(|f| f.fingerprint == hit.fingerprint && f.name == hit.name)
         })
-        .map_or(&[][..], |face| &face.edges);
+        .map_or(&nothing, |face| &face.edges);
     let near = near_edges_of(&probe, radius, |edge| bounding.contains(&edge.name));
     let width = strip_width(&probe, bounding, &near, radius);
     // The edge wins whenever it is itself visible: no face may lie strictly
@@ -176,7 +178,7 @@ pub(super) const STRIP_EDGE_SHARE: f32 = 0.25;
 /// its own edge nearest the cursor to the nearer of its own edges on the other
 /// side within `radius` and its nearest visible boundary straight across the
 /// cursor, which is the same edge on a round face.
-fn strip_width(probe: &Probe, bounding: &[TopoName], near: &[Near], radius: f32) -> Option<f32> {
+fn strip_width(probe: &Probe, bounding: &NamesAround, near: &[Near], radius: f32) -> Option<f32> {
     let mut own = near.iter().filter(|e| bounding.contains(&e.edge.name));
     let first = own.next()?;
     let opposite = own
@@ -260,7 +262,7 @@ impl Near<'_> {
             kind: SubshapeKind::Edge,
             fingerprint: self.edge.fingerprint,
             planar: true,
-            adjacency: self.edge.adjacency.clone(),
+            adjacency: self.edge.adjacency.to_vec(),
             t: self.t,
             thread: None,
             at: self.at,
@@ -595,7 +597,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
         kind: SubshapeKind::Face,
         fingerprint: face.fingerprint,
         planar: face.planar,
-        adjacency: face.adjacency.clone(),
+        adjacency: face.adjacency.to_vec(),
         t,
         thread: None,
         at: ray.origin + ray.dir * t,
@@ -628,7 +630,7 @@ pub fn whole_thread(mesh: &RichMesh, hit: PickHit) -> PickHit {
         kind: SubshapeKind::Face,
         fingerprint: face.fingerprint,
         planar: face.planar,
-        adjacency: face.adjacency.clone(),
+        adjacency: face.adjacency.to_vec(),
         thread: Some(of.step),
         t: hit.t,
         at: hit.at,

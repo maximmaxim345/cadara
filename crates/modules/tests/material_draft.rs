@@ -9,7 +9,7 @@ use materials::{
 use modeling_module::body::BodyId;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::ModelingModule;
-use project::{ChangeBuilder, DataId, ModuleRegistry, Project, UserId};
+use project::{BranchId, ChangeBuilder, DataId, ModuleRegistry, Project, UserId};
 use uuid::Uuid;
 
 const BODY: BodyId = BodyId {
@@ -94,7 +94,7 @@ impl Dialog {
             let view = self.project.create_view(&self.reg).expect("replays");
             let mut cb = ChangeBuilder::from(&view);
             if scope == id {
-                draft.plan_library(&view, id, part, &self.model, &mut cb)
+                draft.plan_library(&self.project, &view, id, part, &self.model, &mut cb)
             } else {
                 draft.plan_part(&view, id, part, &self.model, &mut cb)
             }
@@ -273,4 +273,33 @@ fn two_users_first_using_pla_offline_keep_the_density_one_of_them_typed() {
         assert_eq!(held.materials().len(), 1);
         assert_eq!(held.get(pla()).and_then(|m| m.density), Some(1000.0));
     }
+}
+
+#[test]
+fn a_material_a_merge_brought_stays_with_the_body_that_took_it() {
+    let mut dialog = Dialog::new();
+    let idea = BranchId::new();
+    dialog
+        .project
+        .create_branch(idea, "Idea", &dialog.reg)
+        .expect("a free name");
+    let mut added = MaterialDraft::of(vec![BODY]);
+    added.choose(Choice::Material(pla()));
+    dialog.accept(&added);
+    let taken = dialog.project.heads();
+    dialog.project.switch_branch(BranchId::main());
+    dialog
+        .project
+        .merge_branch_at(idea, BranchId::main(), taken)
+        .expect("the branch is there");
+    let mut none = MaterialDraft::of(vec![BODY]);
+    none.choose(Choice::NoMaterial);
+    assert_eq!(dialog.accept(&none), 1, "taking a material off adds none");
+    let mut chosen = MaterialDraft::of(vec![BODY]);
+    chosen.choose(Choice::Material(pla()));
+    assert_eq!(dialog.accept(&chosen), 2, "the material comes with its use");
+    assert_eq!(dialog.accept(&chosen), 0, "nothing is left to write");
+    dialog.project.undo();
+    assert_eq!(dialog.assigned(), Some(Some(pla())));
+    assert!(dialog.library().get(pla()).is_some());
 }

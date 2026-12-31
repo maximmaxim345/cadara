@@ -184,6 +184,25 @@ impl RenderSetup {
         self.views.iter_mut().find(|view| view.id == id)
     }
 
+    /// Drops the deleted views for good.
+    pub(crate) fn forget_deleted(&mut self) {
+        let deleted = std::mem::take(&mut self.deleted);
+        self.views.retain(|view| !deleted.contains(&view.id));
+        // The number goes with the views, as no change writes it without one.
+        if self.views.is_empty() {
+            self.last_number = 0;
+        }
+    }
+
+    /// The changes that make this render setup of an empty one, without deleted views.
+    pub(crate) fn writes(&self) -> Vec<RenderSetupChange> {
+        let add = |view: &NamedView| RenderSetupChange::AddView {
+            view: view.clone(),
+            number: self.last_number,
+        };
+        self.views.iter().map(add).collect()
+    }
+
     /// The highest number a default name "View N" has taken.
     #[must_use]
     pub const fn last_number(&self) -> u32 {

@@ -264,19 +264,33 @@ impl Walk {
             .collect()
     }
 
+    /// The controls of every area that take no press, by name, each with its bounds.
+    #[must_use]
+    pub fn greyed(&self) -> Vec<(String, Rectangle)> {
+        self.stops
+            .iter()
+            .filter(|stop| stop.greyed)
+            .map(|stop| (stop.name.clone(), self.shown_at(stop)))
+            .collect()
+    }
+
+    /// Where `stop` shows, which a list around it may have scrolled.
+    fn shown_at(&self, stop: &FoundStop) -> Rectangle {
+        stop.scrolls.iter().fold(stop.bounds, |bounds, scroll| {
+            bounds - self.scrolls[*scroll].translation
+        })
+    }
+
     /// The stop `index` as [`super::shown`] tells of it.
     pub(super) fn shown(&self, index: usize) -> Option<Shown> {
         let stop = &self.stops[index];
         let area = &self.areas[stop.area?];
-        let bounds = stop.scrolls.iter().fold(stop.bounds, |bounds, scroll| {
-            bounds - self.scrolls[*scroll].translation
-        });
         Some(Shown {
             name: stop.name.clone(),
             role: stop.role,
             area: area.area,
             enter_accepts: area.enter_accepts,
-            bounds,
+            bounds: self.shown_at(stop),
             key: area.key,
         })
     }

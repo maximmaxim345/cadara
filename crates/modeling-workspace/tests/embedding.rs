@@ -13,7 +13,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use project::DataId;
 use uuid::Uuid;
 use viewport::{DynamicViewportPlugin, Viewport, ViewportPipeline};
-use workspace::{DrawMode, Embedding, Hosting, InPlace};
+use workspace::{DrawMode, Embedding, InPlace};
 
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod fixture;
@@ -81,10 +81,7 @@ fn embedded(
             leg,
             Embedding {
                 placement,
-                in_place: Some(InPlace {
-                    host: table,
-                    instance: Uuid::from_u128(2),
-                }),
+                in_place: Some(InPlace::at(table, &[Uuid::from_u128(2)], table)),
                 ..Embedding::default()
             },
         ))
@@ -95,10 +92,7 @@ fn embedded(
         table,
         Embedding {
             mode: DrawMode::Dimmed,
-            hosting: Some(Hosting {
-                instance: Uuid::from_u128(2),
-                source: leg,
-            }),
+            hosting: Some(InPlace::at(table, &[Uuid::from_u128(2)], table).hosting(leg)),
             ..Embedding::default()
         },
     ))

@@ -33,6 +33,7 @@
 
 mod bodies;
 mod built_in;
+mod copying;
 mod density;
 mod draft;
 mod fields;
@@ -45,6 +46,7 @@ pub use bodies::{
     Previewed, Resolved, Source, Unweighed,
 };
 pub use built_in::{built_in, built_in_named, BuiltIn, BUILT_IN};
+pub use copying::{plan_copied, CopyMaterialsError};
 pub use density::DensityUnit;
 pub use draft::{Choice, DraftError, MaterialDraft};
 pub use fields::target;
@@ -53,8 +55,8 @@ pub use look::{
     in_unit_range, linear_from_srgb, linear_from_srgb_hex, srgb8, srgb_from_linear, srgb_hex, Look,
 };
 pub use write::{
-    assign, check_edit, library, library_id, plan_add, plan_delete, plan_edit, plan_use, AddError,
-    DeleteError, EditError, InvalidValue, UseError,
+    assign, check_edit, library, library_id, plan_add, plan_delete, plan_edit, plan_keep,
+    plan_keep_named, plan_use, AddError, DeleteError, EditError, InvalidValue, UseError,
 };
 
 use module::{DataSection, Module};

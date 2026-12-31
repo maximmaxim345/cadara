@@ -2336,9 +2336,29 @@ impl Mechanism {
                 *sum += part;
             }
         }
-        moved_by(&all)
-            .or_else(|| ways.iter().find_map(|way| moved_by(way)))
-            .unwrap_or_else(|| vec![false; start.bodies.len()])
+        let mut moved = moved_by(&all).unwrap_or_else(|| vec![false; start.bodies.len()]);
+        // On a flat lift the combined trial can turn the bars without moving
+        // the slider far enough to see. Try the directions separately while
+        // a free joint still carries a body we haven't seen move.
+        if ways.len() > 1 {
+            let untested = |moved: &[bool]| {
+                self.carried
+                    .iter()
+                    .zip(moved)
+                    .any(|(carried, &seen)| !seen && columns.iter().any(|&u| carried[u]))
+            };
+            for way in &ways {
+                if !untested(&moved) {
+                    break;
+                }
+                if let Some(also) = moved_by(way) {
+                    for (body, moves) in moved.iter_mut().zip(also) {
+                        *body |= moves;
+                    }
+                }
+            }
+        }
+        moved
     }
 
     /// How far along `way` to try whether it exists, as far as needed for the values that coast.

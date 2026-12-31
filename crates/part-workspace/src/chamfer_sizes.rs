@@ -146,7 +146,7 @@ impl PartWorkspace {
             as_fillet.map(|note| {
                 text(note)
                     .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DISABLED_INK)
+                    .color(icara::theme::DIMMED_INK)
             }),
             icara::caption(
                 "Chamfer type",

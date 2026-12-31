@@ -407,7 +407,7 @@ fn a_viewers_copy_of_a_log_it_can_not_join_is_still_a_viewers_and_still_waits() 
     let copy = copy_in(&root);
     let mut again = stored(&copy, &reg);
     assert!(again.log().iter().any(|e| e.key() == second.key()));
-    storage::beside::read(&copy, &mut again, &reg);
+    storage::beside::read(&root, &copy, &mut again, &reg);
     assert_eq!(again.access(), project::Access::View);
     let waiting: Vec<_> = again.waiting().map(project::LogEntry::key).collect();
     assert_eq!(waiting, [fourth.key()], "it waits for {:?}", third.key());

@@ -55,6 +55,14 @@ pub(crate) fn event(event: &iced::Event, status: iced::event::Status) -> Option<
 }
 
 impl App {
+    /// History retains the previous model when the selected revision has no such document.
+    /// Its workspace receives messages, but the page hides its panels.
+    fn workspace_layout(&self) -> workspace::Layout {
+        let mut layout = self.shown_page().layout();
+        layout.panels_shown &= !self.view_absent();
+        layout
+    }
+
     /// Runs `call` on the workspace of the tab on screen, then handles its requests, `None` while no tab is open.
     pub(crate) fn with_workspace<R>(
         &mut self,
@@ -69,7 +77,7 @@ impl App {
         index: usize,
         call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R,
     ) -> Option<R> {
-        let layout = self.shown_page().layout();
+        let layout = self.workspace_layout();
         let on_top = self.active_doc == Some(index);
         let stamp = self.export_stamp().filter(|_| on_top);
         let mut requests = Vec::new();
@@ -174,7 +182,7 @@ impl App {
             thumbnails: self.thumbnails.handles(&tab.path),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
-            layout: self.shown_page().layout(),
+            layout: self.workspace_layout(),
             in_place: tab.host.as_ref().map(|host| &host.at),
             read_only: tab.workspace.read_only(),
         };
@@ -202,9 +210,16 @@ impl App {
 
     fn handle_request(&mut self, request: Request) {
         match request {
-            Request::OpenTab { document, data } => {
+            Request::OpenTab {
+                document,
+                data,
+                select,
+            } => {
                 if let Some(path) = self.project_path().map(Path::to_path_buf) {
                     self.open_data(&path, document, data);
+                    if let Some(select) = select {
+                        self.select_once_open(data, select);
+                    }
                 }
             }
             Request::OpenComments(data) => {
@@ -232,6 +247,15 @@ impl App {
                 self.end_tab_error();
                 self.show_notice(text);
             }
+            Request::Refusal(text) => {
+                self.handle_request(Request::Notice(text));
+                self.shows_refusal = true;
+            }
+            Request::Changed => {
+                if self.shows_refusal {
+                    self.shell_notice = None;
+                }
+            }
             Request::ShowDialogInputs if !self.sheet.collapsed => {}
             Request::ShowDialogInputs | Request::ShortenDialog => {
                 self.sheet
@@ -244,7 +268,7 @@ impl App {
             Request::ImportFile { data } => {
                 self.file_wanted = self.project_path().map(|path| (path.to_path_buf(), data));
             }
-            Request::EditInPlace { instance } => self.edit_in_place(instance),
+            Request::EditInPlace { way } => self.edit_in_place(&way),
         }
     }
 }

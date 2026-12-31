@@ -5,6 +5,8 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
+use modeling_module::ModelingModule;
+use project::{Access, BranchId, DataId, UserId};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Keeps the tests of this file from running at the same time in one process.
@@ -242,4 +244,90 @@ fn one_part_of_a_sheet_scrolls_and_the_search_and_the_buttons_stay_in_view() {
         assert!(shell.shows_text("Rubber"), "{window} finds nothing");
         shell.workspace_msg("cancel");
     }
+}
+
+/// Opens the dialog on the first body on screen, chooses `material` and accepts.
+fn give(shell: &mut ShellHarness, material: &str) {
+    shell.workspace_msg("part:0");
+    shell.workspace_msg("material");
+    shell.workspace_msg(&format!("material:{material}"));
+    shell.workspace_msg("accept");
+}
+
+/// `Boom` on screen, to which a branch gave ABS that another person merged into Main.
+fn merged_material(shell: &mut ShellHarness) -> project::Project {
+    shell.resize(1280.0, 800.0);
+    open(shell, "Boom");
+    shell.msg("branch:new:Idea");
+    shell.settle();
+    give(shell, "ABS");
+    let mut other = shell.project().fork_replica(UserId::new());
+    let idea = other.current_branch();
+    let taken = other.heads();
+    other.switch_branch(BranchId::main());
+    other
+        .merge_branch_at(idea, BranchId::main(), taken)
+        .expect("the branch is there");
+    shell.msg("branch:switch:Main");
+    shell.settle();
+    arrive(shell, &other);
+    other
+}
+
+/// Hands the shell what `other` wrote and waits for it to show.
+fn arrive(shell: &mut ShellHarness, other: &project::Project) {
+    shell.entries_arrive(&other.missing_in(shell.project()));
+    shell.settle();
+}
+
+/// The name of the material of the first body the part `part` names, on the branch the shell
+/// shows.
+fn material(shell: &ShellHarness, part: DataId) -> Option<String> {
+    let project = shell.project();
+    let view = project
+        .create_view(&modules::registry())
+        .expect("it replays");
+    let part = view.open_data_by_id::<ModelingModule>(part)?;
+    let id = part.persistent.body_materials().first()?.1?;
+    let library = materials::library(&view, materials::library_id(project))?;
+    library.shown_name(id)
+}
+
+#[test]
+fn a_guest_with_a_branch_of_their_own_gives_a_body_what_a_merge_brought() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    let _other = merged_material(&mut shell);
+    shell.msg("branch:new:Mine");
+    shell.settle();
+    let mine = shell.project().current_branch();
+    shell.set_access(Access::OwnBranch(mine));
+    give(&mut shell, "none");
+    let part = shell.tab_data().expect("the part is open");
+    assert_eq!(material(&shell, part), None);
+
+    give(&mut shell, "ABS");
+    assert!(!has(&shell.dump(), "debug dump material dialog:"));
+    assert_eq!(shell.file_error(), None);
+    assert_eq!(material(&shell, part).as_deref(), Some("ABS"));
+}
+
+#[test]
+fn a_copy_keeps_its_materials_when_the_merge_that_brought_them_is_undone() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    let mut other = merged_material(&mut shell);
+    let part = shell.tab_data().expect("the part is open");
+    assert_eq!(material(&shell, part).as_deref(), Some("ABS"));
+    shell.msg("duplicate");
+    shell.settle();
+    let copy = shell.tab_data().expect("the part is open");
+    assert_ne!(copy, part);
+
+    let reg = modules::registry();
+    other.receive(&shell.project().missing_in(&other), &reg);
+    other.undo();
+    arrive(&mut shell, &other);
+    assert_eq!(material(&shell, part), None, "the merge is undone");
+    assert_eq!(material(&shell, copy).as_deref(), Some("ABS"));
 }

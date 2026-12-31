@@ -2,7 +2,8 @@ mod common;
 
 use common::*;
 use project::{
-    BranchId, ChangeBuilder, DataId, DocumentId, LoadReport, ModuleRegistry, Path, Project, UserId,
+    BranchId, ChangeBuilder, DataId, DocumentId, LoadReport, LogEntry, LogKey, LogPayload,
+    ModuleRegistry, Path, Project, UserId,
 };
 
 /// Checks the latest view, built on the replay of the view before, against a replay of the whole log.
@@ -344,6 +345,48 @@ fn undo_and_redo_in_three_histories(setup: Setup) -> (usize, usize) {
     (whole, project.whole_replays())
 }
 
+/// Switching to and fro between branches goes on from the view each had last, over what was
+/// written on the others meanwhile, and shows what a replay from the start does.
+#[test]
+fn switching_back_to_a_branch_goes_on_from_its_last_view() {
+    let Setup {
+        reg, project, data, ..
+    } = setup();
+    let mut project = project.fork_replica(UserId::local());
+    let main = project.current_branch();
+    let variant = BranchId::new();
+    project.merge_branch(main, variant);
+    let check = |project: &Project| {
+        let from_start = project.fork_replica(UserId::local());
+        assert_eq!(
+            serde_json::to_value(project.create_view(&reg).unwrap()).unwrap(),
+            serde_json::to_value(from_start.create_view(&reg).unwrap()).unwrap()
+        );
+    };
+    for branch in [variant, main] {
+        project.switch_branch(branch);
+        check(&project);
+    }
+    let whole = project.whole_replays();
+    for round in 0..10 {
+        for (branch, num) in [(variant, 100), (main, 200)] {
+            project.switch_branch(branch);
+            check(&project);
+            edit(&mut project, &reg, data, num + round);
+            edit_user(&mut project, &reg, data, num + round);
+            check(&project);
+            project.undo();
+            check(&project);
+        }
+    }
+    assert_eq!(project.whole_replays(), whole);
+
+    // An import brings entries from before the last view of its target.
+    project.merge_branch(variant, main);
+    check(&project);
+    assert!(project.whole_replays() > whole);
+}
+
 /// By the rules of version 2 the views of Undos and Redos in the order of the changes go over
 /// the whole log once, across two data, user state, a new change and the changes of a peer.
 #[test]
@@ -517,4 +560,44 @@ fn a_file_holding_an_entry_twice_loads_it_once() {
     loaded.create_view(&reg).unwrap();
     assert_eq!(loaded.whole_replays(), whole);
     assert_matches_full_replay(&loaded, &reg);
+}
+
+/// An import of format version 1 names nothing it took. It shows what the sessions of its source
+/// leave of the entries before it, so an Undo written there later changes its target too.
+#[test]
+fn an_undo_after_an_import_of_version_1_shows_on_its_target() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let side = BranchId::new();
+    let add = |project: &mut Project, path: &str| {
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let _ = view.create_document::<MinimalTestModule>(&mut cb, path.try_into().unwrap());
+        project.apply_changes(cb, &reg).unwrap();
+        project.log().last().unwrap().key()
+    };
+    let documents = |project: &Project| project.create_view(&reg).unwrap().documents().count();
+    for undo_of_version_1 in [true, false] {
+        let mut project = Project::new();
+        project.write_as_version_1(true);
+        add(&mut project, "/first");
+        project.switch_branch(side);
+        let session = add(&mut project, "/on the side").session;
+        project.switch_branch(BranchId::main());
+        project.merge_branch(side, BranchId::main());
+        // From here on the log follows the rules of version 2.
+        project.write_as_version_1(false);
+        project.reset_session();
+        let last = add(&mut project, "/new");
+        assert_eq!(documents(&project), 3);
+        // The session on the side goes on and takes its document back.
+        let key = LogKey {
+            lamport: last.lamport + 1,
+            session,
+        };
+        let seen = (!undo_of_version_1).then(|| project.heads());
+        project.write_unchecked(LogEntry::new(key, 0, None, seen, LogPayload::Undo));
+        assert_eq!(documents(&project), 2);
+        assert_matches_full_replay(&project, &reg);
+    }
 }

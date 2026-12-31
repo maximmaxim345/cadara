@@ -25,6 +25,7 @@ use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
 use storage::recovery::KEPT_CHECKPOINTS;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
+use workspace_kit::parameters::ParamEdit;
 use workspace_kit::ui::recovery::preview_held;
 
 /// A draft kept in the recovery file, or by the tab after Cancel.
@@ -606,7 +607,7 @@ impl Workspace for PartWorkspace {
             modeling_workspace::viewport::ModelingViewportPlugin {
                 data_uuid: self.data,
                 cache: modeling_workspace::viewport::SharedCache(Arc::clone(&self.cache)),
-                embedding: *embedding,
+                embedding: embedding.clone(),
             }
             .into(),
         )
@@ -653,10 +654,10 @@ impl Workspace for PartWorkspace {
         let mut subscriptions = vec![iced::event::listen_with(|e, status, _window| {
             event(&e, status)
         })];
-        if self.sketch_notice.is_some() || self.prompt_blink.is_some() || self.typing_k_factor() {
+        if self.prompt_blink.is_some() || self.typing_k_factor() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
-        if self.new_file_busy() || self.failed_step.is_some() {
+        if self.new_file_busy() || self.sketch_notice.is_some() || self.failed_step.is_some() {
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }
@@ -680,6 +681,14 @@ impl Workspace for PartWorkspace {
 
     fn facts(&self, cx: &ViewCx<'_>) -> workspace::Facts {
         self.lesson_facts(cx)
+    }
+
+    fn typed(&self, cx: &ViewCx<'_>) -> Vec<workspace::Typed> {
+        let mut typed = workspace_kit::comments::Comments::typed(cx);
+        typed.extend(self.typed_name(cx));
+        typed.extend(self.views.typed(cx.view, cx.document));
+        typed.extend(self.params.edit.as_ref().and_then(ParamEdit::typed));
+        typed
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
@@ -762,6 +771,14 @@ impl Workspace for PartWorkspace {
 
     fn asks(&self) -> bool {
         self.confirms_delete()
+    }
+
+    fn notice_end(&mut self) -> Option<&mut iced::time::Instant> {
+        (self.sketch_notice.as_mut().map(|notice| &mut notice.until)).or_else(|| {
+            self.failed_step
+                .as_mut()
+                .map(crate::failed_step::FailedStep::until)
+        })
     }
 
     fn side_panels_hidden(&mut self) {

@@ -65,6 +65,14 @@ pub enum ViewRequest {
     SelectionReplaced,
     /// The step a double tap outside sketch mode asks to open.
     OpenStep(Uuid),
+    /// The part a double tap asks to open while [`Inbox::placed_menu`] is set, as the instances
+    /// from the shown assembly down to it.
+    ///
+    /// [`Inbox::placed_menu`]: super::state::Inbox::placed_menu
+    OpenPlaced(Vec<Uuid>),
+    /// The press that opened the menu of a part came up away from where it went down and on no
+    /// entry of the pick list, for the application to run the action under it.
+    PlacedMenuReleased,
     /// The placement the manipulator drag's last move produced.
     ManipulatorMoved(Moved),
     /// The value the handle drag's last move produced.
@@ -78,9 +86,9 @@ pub enum ViewRequest {
     /// The ray of a click that hit nothing of the model, sketches and planes, with no drawing tool
     /// armed.
     Missed(Ray),
-    /// The instance of the assembly around the part edited in place that such a click hit, which
-    /// takes no pick, for the application to say so.
-    AroundClicked(Uuid),
+    /// The part around the one edited in place that such a click hit, as the instances down to it
+    /// from the assembly on screen. It takes no pick, for the application to say so.
+    AroundClicked(Vec<Uuid>),
     /// A click or tap stopped the animation.
     AnimationStopped,
 }

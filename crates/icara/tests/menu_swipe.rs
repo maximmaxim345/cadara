@@ -1,4 +1,4 @@
-//! A finger moving over a menu (`docs/specs/ux-core.md` section 6.1).
+//! A finger or the mouse moving over a menu and its submenu (`docs/specs/ux-core.md` section 6.1).
 
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
@@ -84,4 +84,51 @@ fn a_tap_opens_the_submenu_and_so_does_the_mouse_over_it() {
         let mouse = Event::Mouse(mouse::Event::CursorMoved { position });
         assert_eq!(sent(height, &[(mouse, position)]), [Some(1)], "{height}");
     }
+}
+
+/// What a menu whose entry 1 has its submenu open sends while the mouse moves to each of `path`:
+/// the entry of the submenu it is on, `""` for none.
+fn told(path: &[Point]) -> Vec<&'static str> {
+    let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Font::DEFAULT,
+        Pixels(16.0),
+        Some("tiny-skia"),
+    ))
+    .expect("tiny-skia renders headless");
+    let window = Size::new(900.0, 600.0);
+    let inner =
+        ["Inches", "Meters"].map(|label| icara::menu_item(label, Some(label)).on_enter(label));
+    let items = [
+        icara::menu_item("Rename", Some("Rename")),
+        icara::menu_item("Length", None).submenu(inner.to_vec()),
+    ];
+    let mut menu =
+        icara::menu::bounded_context_menu(Point::ORIGIN, window, &items, Some(1), |_| "", "close");
+    let mut tree = Tree::new(&menu);
+    let limits = layout::Limits::new(Size::ZERO, window);
+    let node = menu.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    let mut messages = Vec::new();
+    for &position in path {
+        menu.as_widget_mut().update(
+            &mut tree,
+            &Event::Mouse(mouse::Event::CursorMoved { position }),
+            Layout::new(&node),
+            mouse::Cursor::Available(position),
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::with_size(window),
+        );
+    }
+    messages
+}
+
+#[test]
+fn a_pointer_that_leaves_a_submenu_is_on_none_of_its_entries() {
+    let first = entry(1) + iced::Vector::new(icara::menu::MENU_WIDTH, 0.0);
+    let below = Point::new(first.x, 500.0);
+    assert_eq!(told(&[first]).last(), Some(&"Inches"));
+    assert_eq!(told(&[first, below]).last(), Some(&""));
+    // Back on the entry it belongs to.
+    assert_eq!(told(&[first, entry(1)]).last(), Some(&""));
 }

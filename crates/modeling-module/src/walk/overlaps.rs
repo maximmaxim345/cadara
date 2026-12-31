@@ -24,7 +24,7 @@ pub(super) struct Arguments {
     pub(super) intact: bool,
     /// The solids that overlap no other in one compound, then every other solid alone.
     pub(super) shapes: Vec<Shape>,
-    alone: Vec<BoundingBox>,
+    alone: Vec<Shape>,
 }
 
 impl Arguments {
@@ -33,16 +33,17 @@ impl Arguments {
         Self {
             intact,
             shapes: solids.to_vec(),
-            alone: solids.iter().map(Shape::bounding_box).collect(),
+            alone: solids.to_vec(),
         }
     }
 
     /// `pieces` cut from the solids, fused into one shape, `None` when the fuse fails.
     pub(super) fn united(&self, pieces: &[Shape]) -> Option<Shape> {
+        let alone: Vec<BoundingBox> = self.alone.iter().map(Shape::bounding_box).collect();
         // A piece lies in the box of its solid, so only pieces near a solid that went alone may overlap.
         let (near, far): (Vec<Shape>, Vec<Shape>) = pieces.iter().cloned().partition(|piece| {
             let piece = piece.bounding_box();
-            self.alone.iter().any(|solid| !boxes_apart(&piece, solid))
+            alone.iter().any(|solid| !boxes_apart(&piece, solid))
         });
         let mut shapes = near;
         if !far.is_empty() {
@@ -72,17 +73,20 @@ impl Overlaps {
             [solid] => vec![solid.clone()],
             _ => vec![compound_of(&apart)],
         };
-        let boxes = alone.iter().map(Shape::bounding_box).collect();
-        shapes.extend(alone);
+        shapes.extend(alone.iter().cloned());
         Some(Arguments {
             intact: false,
             shapes,
-            alone: boxes,
+            alone,
         })
     }
 
     /// Which of `solids` overlap another of them.
     fn overlapping(&mut self, solids: &[Shape]) -> Vec<bool> {
+        // The box of a curved solid takes long, and one solid has none to overlap.
+        if solids.len() < 2 {
+            return vec![false; solids.len()];
+        }
         let boxes: Vec<_> = solids.iter().map(Shape::bounding_box).collect();
         let mut indices = vec![None; solids.len()];
         let mut unknown = Vec::new();

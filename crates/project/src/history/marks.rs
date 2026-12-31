@@ -1,4 +1,6 @@
 //! Which entries the history of one data shows on a branch, see [`History::marks_on`].
+// Whoever pauses the work polls it on one thread.
+#![allow(clippy::future_not_send)]
 
 use super::{EntryDescription, EntryKind, History, Shape};
 use crate::branch::BranchId;
@@ -199,7 +201,12 @@ type Merges = HashMap<BranchId, Vec<(BranchId, u64)>>;
 
 /// For each merge of `log`, sorted, by its position the edits of other branches it brought into
 /// its branch: those the branch applies right after it and did not right before.
-pub(super) fn brought(log: &[LogEntry], reg: &ModuleRegistry) -> HashMap<usize, Vec<usize>> {
+/// Awaits `pause` before each merge.
+pub(super) async fn brought(
+    log: &[LogEntry],
+    reg: &ModuleRegistry,
+    pause: &mut impl AsyncFnMut(),
+) -> HashMap<usize, Vec<usize>> {
     let merges: Vec<(usize, BranchId)> = log
         .iter()
         .enumerate()
@@ -219,20 +226,20 @@ pub(super) fn brought(log: &[LogEntry], reg: &ModuleRegistry) -> HashMap<usize, 
             rules.effective(branch, &upto)
         })
     };
-    merges
-        .into_iter()
-        .map(|(position, into)| {
-            let before = applied(position.checked_sub(1), into);
-            let after = applied(Some(position), into);
-            let brought = (0..position)
-                .filter(|&p| matches!(log[p].payload, LogPayload::Changes(_)))
-                .filter(|&p| {
-                    let key = log[p].key();
-                    after.contains(&key) && !before.contains(&key)
-                })
-                .filter(|&p| rules.branch_of(log[p].session).is_some_and(|b| b != into))
-                .collect();
-            (position, brought)
-        })
-        .collect()
+    let mut all = HashMap::new();
+    for (position, into) in merges {
+        pause().await;
+        let before = applied(position.checked_sub(1), into);
+        let after = applied(Some(position), into);
+        let brought = (0..position)
+            .filter(|&p| matches!(log[p].payload, LogPayload::Changes(_)))
+            .filter(|&p| {
+                let key = log[p].key();
+                after.contains(&key) && !before.contains(&key)
+            })
+            .filter(|&p| rules.branch_of(log[p].session).is_some_and(|b| b != into))
+            .collect();
+        all.insert(position, brought);
+    }
+    all
 }

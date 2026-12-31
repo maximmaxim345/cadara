@@ -1,4 +1,5 @@
-//! What a greyed Move and the Interference panel of an assembly say while its model builds.
+//! What a greyed Move and the Interference panel of an assembly say while its model builds, and
+//! what the notice of the build says Stop does.
 
 use cadara_lib::harness::ShellHarness;
 use std::path::Path;
@@ -108,4 +109,40 @@ fn interference_says_the_first_model_builds() {
     shell.workspace_msg("parthide:1");
     shell.land_builds();
     assert!(shell.shows_text(TOO_FEW), "{:#?}", shell.texts());
+}
+
+/// How many placed parts the view shows.
+fn placed(shell: &ShellHarness) -> usize {
+    let shown = |line: &&String| line.contains("dump instance:") && line.contains("bounds=Some");
+    shell.dump().iter().filter(shown).count()
+}
+
+#[test]
+fn stop_in_the_first_build_leaves_the_view_empty_until_the_next_change() {
+    const EMPTY: &str = "Stop leaves the view empty until the next change.";
+    const BEFORE: &str = "Stop shows the model from before this change.";
+    // The notice tells what Stop does once a build ran 2 s.
+    let long = std::time::Duration::from_millis(2100);
+    let mut shell = project();
+    shell.hold_first_builds();
+    shell.msg("opendoc:1");
+    std::thread::sleep(long);
+    shell.poll();
+    assert!(shell.shows_text(EMPTY), "{:#?}", shell.texts());
+    shell.msg("build:stop");
+    shell.land_builds();
+    assert_eq!(placed(&shell), 0, "nothing shows");
+
+    insert(&mut shell);
+    shell.land_builds();
+    assert_eq!(placed(&shell), 3, "the next change shows all of it");
+
+    insert(&mut shell);
+    std::thread::sleep(long);
+    shell.poll();
+    assert!(shell.shows_text(BEFORE), "{:#?}", shell.texts());
+    assert!(!shell.shows_text(EMPTY));
+    shell.msg("build:stop");
+    shell.land_builds();
+    assert_eq!(placed(&shell), 3, "the model from before stays");
 }

@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../copy_to_project.rs"]
+mod copy_to_project;
 #[path = "../driver_shot.rs"]
 mod driver_shot;
 #[path = "../driver_wait.rs"]
@@ -11,8 +13,12 @@ mod duplicate;
 mod duplicate_chain;
 #[path = "../duplicate_part.rs"]
 mod duplicate_part;
+#[path = "../edit_from_view.rs"]
+mod edit_from_view;
 #[path = "../edit_in_place.rs"]
 mod edit_in_place;
+#[path = "../edit_in_place_at_depth.rs"]
+mod edit_in_place_at_depth;
 #[path = "../edit_in_place_values.rs"]
 mod edit_in_place_values;
 #[path = "../empty_project.rs"]
@@ -31,3 +37,5 @@ mod export;
 mod export_dialog;
 #[path = "../export_dxf.rs"]
 mod export_dxf;
+#[path = "../history_reading.rs"]
+mod history_reading;

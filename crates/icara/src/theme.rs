@@ -19,30 +19,42 @@ pub const INK: Color = Color::from_rgb(0.08, 0.08, 0.08);
 pub const ACTIVE_FILL: Color = Color::from_rgb(0.80, 0.80, 0.78);
 /// Hovered fill of buttons.
 pub const HOVER_FILL: Color = Color::from_rgb(0.88, 0.88, 0.86);
-/// Accent for previews and selection highlights.
-pub const ACCENT: Color = Color::from_rgb(0.30, 0.55, 0.90);
+/// Accent for previews, selection highlights and the outline of the field in use. Too light under white text ([`ACCENT_FILL`]) and as text ([`ACCENT_INK`]).
+pub const ACCENT: Color = Color::from_rgb(0.26, 0.52, 0.87);
+/// [`ACCENT`] as a fill under white text, like an armed tool.
+pub const ACCENT_FILL: Color = Color::from_rgb(0.20, 0.46, 0.82);
+/// [`ACCENT`] as text on a panel.
+pub const ACCENT_INK: Color = Color::from_rgb(0.12, 0.37, 0.72);
 /// What is picked in the view.
 pub const PICKED: Color = Color::from_rgb(0.95, 0.60, 0.15);
-/// The ring around the control the keyboard acts on, a darker blue than [`ACCENT`] that reads at 6.7:1 on [`PANEL`], 4.8:1 on [`ACTIVE_FILL`] and 3.7:1 on [`STRIP`].
+/// The ring around the control the keyboard acts on, a darker blue than [`ACCENT`].
 pub const FOCUS: Color = Color::from_rgb(0.05, 0.30, 0.70);
-/// Text of disabled controls.
-pub const DISABLED_INK: Color = Color::from_rgb(0.58, 0.58, 0.56);
+/// A control that takes no press, which [`ink`] picks. Anything somebody has to read is in [`DIMMED_INK`].
+pub(crate) const DISABLED_INK: Color = Color::from_rgb(0.58, 0.58, 0.56);
 /// Outline of disabled controls.
 pub const DISABLED_OUTLINE: Color = Color::from_rgb(0.62, 0.62, 0.60);
 /// Hairline between list rows and menu groups, between [`PANEL`] and [`OUTLINE`].
 pub const SEPARATOR: Color = Color::from_rgb(0.78, 0.78, 0.76);
 /// Danger color of the theme palette, also outlining error notices.
-pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
-/// Ink of every warning line and triangle, a darker amber than [`WARNING`] that reads at 5.97:1 on [`PANEL`], 4.30:1 on a selected row ([`ACTIVE_FILL`]) and 3.66:1 on a hovered one ([`SELECTED_HOVER_FILL`]).
-pub const WARNING_INK: Color = Color::from_rgb(0.50, 0.31, 0.0);
+pub const DANGER: Color = Color::from_rgb(0.74, 0.15, 0.15);
+/// Ink of every warning line and triangle, a darker amber than [`WARNING`].
+pub const WARNING_INK: Color = Color::from_rgb(0.46, 0.28, 0.0);
+/// Frame of a view of a drawing that warns: amber at 3:1 on the paper, told apart from [`FAILED_FRAME`] by its lightness too.
+pub const WARNING_FRAME: Color = Color::from_rgb(0.76, 0.54, 0.0);
+/// Frame of a view of a drawing that failed.
+pub const FAILED_FRAME: Color = Color::from_rgb(0.68, 0.08, 0.12);
+/// Mark of a change after the one History shows: paler than [`DIMMED_INK`], and dark enough beside the line to be found by a finger.
+pub const LATER_MARK: Color = Color::from_rgb(0.52, 0.52, 0.51);
+/// Glyph of an automatic constraint, pale so that it stands apart from a kept one in [`INK`]. No grey has 3:1 on [`CANVAS`], where it lies in a sketch, and stands apart as well.
+pub(crate) const AUTOMATIC_INK: Color = Color::from_rgb(0.58, 0.58, 0.56);
 /// Success color of the theme palette.
-pub const SUCCESS: Color = Color::from_rgb(0.25, 0.60, 0.30);
+pub const SUCCESS: Color = Color::from_rgb(0.24, 0.57, 0.29);
 /// Warning color of the theme palette.
 pub const WARNING: Color = Color::from_rgb(0.85, 0.60, 0.10);
 /// Hovered fill of a selected row, a step darker than [`ACTIVE_FILL`].
-pub const SELECTED_HOVER_FILL: Color = Color::from_rgb(0.74, 0.74, 0.72);
-/// Text of rows dimmed while another step's dialog is open.
-pub const DIMMED_INK: Color = Color::from_rgb(0.42, 0.42, 0.41);
+pub const SELECTED_HOVER_FILL: Color = Color::from_rgb(0.77, 0.77, 0.75);
+/// Secondary text: hints, units, shortcuts, placeholders and rows set back, such as rolled back ones.
+pub const DIMMED_INK: Color = Color::from_rgb(0.32, 0.32, 0.31);
 /// Text on dark fills, and the halo behind strokes drawn over the viewport.
 pub const INVERSE_INK: Color = Color::WHITE;
 
@@ -79,6 +91,16 @@ pub const TOOL_ICON: f32 = 20.0;
 pub const TEXT_HEADING: f32 = 19.0;
 /// Font size of page section headings.
 pub const TEXT_DISPLAY: f32 = 26.0;
+
+/// The ink of a control: [`INK`] while it is `enabled`, else greyed.
+#[must_use]
+pub const fn ink(enabled: bool) -> Color {
+    if enabled {
+        INK
+    } else {
+        DISABLED_INK
+    }
+}
 
 /// The application theme: a light paper palette.
 #[must_use]
@@ -218,14 +240,14 @@ pub(crate) fn ghost_button_style(_theme: &Theme, status: button::Status) -> butt
     }
 }
 
-/// The button of an armed tool, filled in [`ACCENT`] with white ink.
+/// The button of an armed tool, filled in [`ACCENT_FILL`] with white ink.
 #[must_use]
 pub fn armed_style(radius: f32) -> button::Style {
     button::Style {
-        background: Some(Background::Color(ACCENT)),
+        background: Some(Background::Color(ACCENT_FILL)),
         text_color: INVERSE_INK,
         border: Border {
-            color: ACCENT,
+            color: ACCENT_FILL,
             width: 1.2,
             radius: radius.into(),
         },

@@ -129,6 +129,7 @@ fn check_restored_placement(
             &live.overridden(previous),
             &next.overridden(values),
             &host,
+            restored,
         )?;
     }
     Ok(())
@@ -169,13 +170,18 @@ pub(in super::super) fn check_restored_budget(
                 // The parameters around the part may have changed since.
                 let live = current.open_data_by_id::<ModelingModule>(data);
                 let live = live.ok_or(Error::Stale)?.persistent;
-                design_tools::part_edit::check_budget_with_host(live, part.persistent, &host)?;
+                design_tools::part_edit::check_budget_with_host(
+                    live,
+                    part.persistent,
+                    &host,
+                    restored,
+                )?;
             }
         } else if let Some(assembly) = restored.open_data_by_id::<AssemblyModule>(data) {
             let live = current.open_data_by_id::<AssemblyModule>(data);
             let live = live.ok_or(Error::Stale)?.persistent;
             if live.parameters() != assembly.persistent.parameters() {
-                check_inline_budget(live, assembly.persistent, |part| {
+                check_inline_budget(live, assembly.persistent, restored, |part| {
                     let [old, _] = inline_part(current, part, &[])?;
                     let [new, _] = inline_part(restored, part, &[])?;
                     Some([old, new])

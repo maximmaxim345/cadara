@@ -1,5 +1,6 @@
 use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName};
 use occara::shape::Shape;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -132,7 +133,7 @@ pub(super) fn model_hit(
                             kind: SubshapeKind::Face,
                             fingerprint: face.fingerprint,
                             planar: false,
-                            adjacency: face.adjacency.clone(),
+                            adjacency: face.adjacency.to_vec(),
                             thread: None,
                             t: edge.t,
                             at: edge.at,
@@ -455,7 +456,7 @@ fn edges_around<'m>(
     mesh: &'m RichMesh,
     face: &'m PickableFace,
 ) -> impl Iterator<Item = &'m PickableEdge> {
-    let around: HashSet<&TopoName> = face.edges.iter().collect();
+    let around: HashSet<Cow<'m, TopoName>> = face.edges.iter().collect();
     mesh.edges.iter().filter(move |e| around.contains(&e.name))
 }
 
@@ -740,7 +741,7 @@ pub(super) fn face_pick(face: &PickableFace) -> SelectedPick {
         kind: modeling_module::topo::name::SubshapeKind::Face,
         fingerprint: face.fingerprint,
         planar: face.planar,
-        adjacency: face.adjacency.clone(),
+        adjacency: face.adjacency.to_vec(),
         thread: None,
     }
 }
@@ -908,7 +909,7 @@ fn corners_of_face(
         .iter()
         .filter(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
         .flat_map(|face| {
-            let around: HashSet<&TopoName> = face.edges.iter().collect();
+            let around: HashSet<Cow<'_, TopoName>> = face.edges.iter().collect();
             mesh.edges
                 .iter()
                 .filter(move |e| around.contains(&e.name))
@@ -924,7 +925,7 @@ pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
         kind: modeling_module::topo::name::SubshapeKind::Edge,
         fingerprint: edge.fingerprint,
         planar: true,
-        adjacency: edge.adjacency.clone(),
+        adjacency: edge.adjacency.to_vec(),
         thread: None,
     }
 }

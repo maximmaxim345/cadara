@@ -3,7 +3,7 @@
 use crate::animation::AnimationMessage;
 use crate::boundary::{PickerMessage, RowMessage};
 use crate::panels::joint_icon;
-use crate::{AssemblyWorkspace, Message, ViewCx};
+use crate::{words, AssemblyWorkspace, Message, ViewCx};
 use assembly_module::joint::Joint;
 use assembly_module::motion_link::MotionLink;
 use assembly_module::pattern::PlacedCopy;
@@ -43,7 +43,7 @@ impl AssemblyWorkspace {
         if let Some(path) = Self::selected_inside(cx) {
             return Some(SuggestionBar {
                 label: Self::inside_name(cx, &path),
-                detail: Some(Self::inside_blocker(cx, &path)),
+                detail: None,
                 suggestions: Self::inside_suggestions(cx, &path),
                 selected: true,
                 done: None,
@@ -144,20 +144,12 @@ impl AssemblyWorkspace {
             Icon::Ground,
             Message::Row(RowMessage::ToggleGround(id)),
         );
-        let open = tile("Open", Icon::Part, Message::Row(RowMessage::Open(id)));
-        let in_place = Self::in_place_blocker(cx, id).map_or_else(
-            || {
-                tile(
-                    "Edit in place",
-                    Icon::Sketch,
-                    Message::Row(RowMessage::EditInPlace(id)),
-                )
-            },
-            |reason| Suggestion {
-                reason: Some(reason),
-                ..greyed("Edit in place", Icon::Sketch)
-            },
+        let open = tile(
+            words::assembly_open(),
+            Icon::Part,
+            Message::Row(RowMessage::Open(id)),
         );
+        let in_place = Self::edit_tile(cx, &[id]);
         let hide = hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(id));
         let pattern = Self::pattern_of(cx, id).map_or_else(
             || match self.free_holes(id) {
@@ -210,7 +202,11 @@ impl AssemblyWorkspace {
                 Icon::NewPart,
                 Message::Row(RowMessage::TakeOut(copy.id)),
             ),
-            tile("Open", Icon::Part, Message::Row(RowMessage::Open(copy.of))),
+            tile(
+                words::assembly_open(),
+                Icon::Part,
+                Message::Row(RowMessage::Open(copy.of)),
+            ),
             hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(copy.id)),
         ]);
         tiles
@@ -308,7 +304,7 @@ fn link_suggestions(link: &MotionLink) -> Vec<Suggestion<Message>> {
 }
 
 /// A tile keeping the place of an action the selection can't take now.
-fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
+pub fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
     Suggestion {
         label: label.to_owned(),
         icon,
