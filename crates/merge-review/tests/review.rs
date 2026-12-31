@@ -10,7 +10,7 @@ mod workshop;
 
 use assemblies::{assemble, instance, joint, new_assembly, origin, JOINT, LEG, TOP};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
-use assembly_module::flexible::Position;
+use assembly_module::flexible::{Flexible, Position};
 use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits};
 use assembly_module::motion_link::{LinkedMotion, LinkedValue, MotionLink};
 use assembly_module::number::Number as AssemblyNumber;
@@ -767,12 +767,15 @@ fn assemblies_that_place_each_other_after_the_merge_are_a_loop() {
     shop.bring_to_tall();
     let table = shop.table;
     let in_room = Uuid::from_u128(0x601);
+    let in_table = Uuid::from_u128(0x602);
     let add = |shop: &mut Workshop, into, source, id| {
-        let add = AssemblyTransaction::AddInstance(instance(id, source, "", 0.0));
+        let mut placed = instance(id, source, "", 0.0);
+        placed.flexible = Some(Flexible::default());
+        let add = AssemblyTransaction::AddInstance(placed);
         assemble(&mut shop.peer, &shop.reg, into, [add]);
     };
     add(&mut shop, room, table, in_room);
-    shop.on_tall(|shop| add(shop, table, room, Uuid::from_u128(0x602)));
+    shop.on_tall(|shop| add(shop, table, room, in_table));
     let review = shop.review();
     assert!(!review.groups.is_empty());
     assert!(
@@ -781,6 +784,18 @@ fn assemblies_that_place_each_other_after_the_merge_are_a_loop() {
     );
     let names: Vec<&str> = review.items().filter_map(|i| i.name.as_deref()).collect();
     assert!(names.contains(&"Room"), "{names:?}");
+
+    shop.propose()
+        .accept(&mut shop.peer.project, &shop.reg)
+        .unwrap();
+    let view = shop.peer.project.create_view(&shop.reg).unwrap();
+    for (host, id) in [(room, in_room), (table, in_table)] {
+        let data = view
+            .open_data_by_id::<assembly_module::AssemblyModule>(host)
+            .unwrap();
+        let placed = data.persistent.instance(id).unwrap();
+        assert!(assembly_module::tool::positions::moving_joints(&view, placed).is_empty());
+    }
 }
 
 #[test]
