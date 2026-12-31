@@ -537,7 +537,7 @@ fn a_site_takes_over_no_more_rooms_than_it_may_open() {
     let mut rooms = Rooms::new(limits);
     let name = |n: u16| format!("{n:032x}");
     let opened =
-        |out: Vec<Action>| matches!(out[..], [Action::Send(_, FromService::Opened { .. }), ..]);
+        |out: Vec<Action>| matches!(out[..], [.., Action::Send(_, FromService::Opened { .. })]);
     for n in 0..10 {
         let elsewhere = rooms.connect(v6(100 + n, 0), 0).unwrap();
         assert!(opened(rooms.tell(elsewhere, &open(&name(n), 1), 0)));
@@ -556,6 +556,10 @@ fn a_site_takes_over_no_more_rooms_than_it_may_open() {
         let back = rooms.connect(v6(1, n / 2), 2).unwrap();
         assert!(opened(rooms.tell(back, &open(&name(n), 1), 2)));
     }
+    // Within its site nobody has more rooms than before.
+    let next_door = rooms.connect(v6(1, 9), 3).unwrap();
+    assert!(opened(rooms.tell(next_door, &open(&name(0), 1), 3)));
+    assert!(!opened(rooms.tell(next_door, &open(&name(8), 1), 3)));
     // A host that moves with a room or two is let through.
     let moved = rooms.connect(HERE, 3).unwrap();
     assert!(opened(rooms.tell(moved, &open(&name(9), 1), 3)));

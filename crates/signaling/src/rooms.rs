@@ -238,7 +238,7 @@ impl Rooms {
         let is_counted = kept_for_own == 0 || !is_own;
         if is_full
             || is_counted
-                && self.is_at(address, now, connections_per_address, |usage| {
+                && self.is_at(address, None, now, connections_per_address, |usage| {
                     usage.connections
                 })
         {
@@ -375,10 +375,19 @@ impl Rooms {
         })
     }
 
-    /// Whether `address`, or all of its site, has as many as it may of what `of` reads.
-    fn is_at(&mut self, address: IpAddr, now: u64, most: usize, of: fn(&Usage) -> usize) -> bool {
+    /// Whether `address`, or all of its site, has as many as it may of what `of` reads. Whoever
+    /// counts for `from` too gets no more when one moves from there.
+    fn is_at(
+        &mut self,
+        address: IpAddr,
+        from: Option<IpAddr>,
+        now: u64,
+        most: usize,
+        of: fn(&Usage) -> usize,
+    ) -> bool {
         let site = usize::try_from(self.limits.addresses_per_site).unwrap_or(usize::MAX);
-        counts(address).any(|who| {
+        let has_it = |who: &Counted| from.is_some_and(|from| counts(from).any(|had| had == *who));
+        counts(address).filter(|who| !has_it(who)).any(|who| {
             let most = match who {
                 Counted::Address(_) => most,
                 Counted::Site(_) => most.saturating_mul(site),
@@ -444,8 +453,7 @@ impl Rooms {
         if often
             || full
             // A host that comes back has its rooms already, but one that moves takes them along.
-            || own != Some(address)
-                && self.is_at(address, now, rooms_per_address, |usage| usage.rooms)
+            || self.is_at(address, own, now, rooms_per_address, |usage| usage.rooms)
             || own.is_none() && is_code(&room) && self.is_held_back(address, now)
         {
             return vec![Action::Send(conn, FromService::Busy { room })];

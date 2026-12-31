@@ -125,16 +125,19 @@ connections, 4,000 rooms, 120 joins and 1,200 opened rooms a minute and
 into one such network. An IPv4 address, which a school or a carrier may share
 among many people, has the limits of one address. A host that comes back from
 another address takes its rooms along, as long as these limits have room there.
+Coming from the same first 48 bits, it only needs room at the new address.
 
 Joining at most 30 rooms a minute, one address needs over three weeks to
 see which of the 1,048,576 first halves are in use, and learns nothing else from
 it. Somebody with many addresses meets the limit for all: past 1,000 unused
 first halves in a minute, an address that asked for two of them in that
 minute is told `busy` for every first half, in use or not. So a scan
-learns 1,000 of them a minute and two more for each further address, while
+learns 1,000 of them a minute and two more for each further address, or five
+for all addresses with the same first 48 bits, while
 somebody who joins with a code they were given still gets in, also after one
 mistake, and a host opens its room, which counts like asking for one, and
-another. After that they wait up to a minute. The rooms of guests who come back have 128 random bits and never count here.
+another. After that they wait up to a minute. The rooms of guests who come back
+have 128 random bits and never count here.
 A STUN answer is 32 bytes (44 for IPv6) to a request of 20, so the service is
 no use for flooding others.
 
