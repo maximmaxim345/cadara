@@ -81,6 +81,7 @@ impl Hinge {
                 &ViewParts::OnSheet {
                     explosion,
                     left_out: BTreeSet::new(),
+                    cut: None,
                 },
                 Direction::Front.frame(),
                 false,

@@ -153,6 +153,7 @@ fn looking(seen: Seen, factor: f64) -> Looking {
     let frame = match seen {
         Seen::Along { right, up } => Frame::new(right.map(f64::from), up.map(f64::from)),
         Seen::Iso => Frame::new([1.0, 1.0, 0.0], [-1.0, 1.0, 2.0]),
+        Seen::Cut { right, up, .. } => Frame::new(right.map(Finite::get), up.map(Finite::get)),
     };
     Looking {
         frame: frame.unwrap(),
@@ -161,6 +162,7 @@ fn looking(seen: Seen, factor: f64) -> Looking {
         middle: [0.0; 2],
         apart: BTreeMap::new(),
         left_out: BTreeSet::new(),
+        whole: BTreeSet::new(),
     }
 }
 

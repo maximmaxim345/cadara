@@ -3,7 +3,7 @@
 Scope: Drawing documents, sheets of paper with views of the parts and
 assemblies of a project (#224). Built are the data
 (`crates/drawing-module`), a workspace that shows a sheet, lays out base
-views and side views, adds dimensions and notes and fills in the title block
+views, side views and sections, adds dimensions and notes and fills in the title block
 (`crates/drawing-workspace`), and PDF and DXF files of the sheet. "Not built
 yet" lists the rest.
 
@@ -67,6 +67,9 @@ yet" lists the rest.
 - Dimensions and notes are 3.5 mm high, after ISO 3098, with thin lines and
   filled arrows of 3 mm. A center mark is a thin cross in the middle of a circle
   with a line past the circle by 2 mm on each side.
+- The line a section is cut along is a thin chain line that ends 8 mm past the view in two
+  thick strokes, with an arrow and the letter of the section at each, 5 mm high
+  ("Sections"). Cut faces are hatched with thin lines 2.5 mm apart.
 - A center line is a thin chain line along the axis of a hole or a round part seen from
   the side, drawn like a trail and 2 mm past it at both ends. It runs over what lies
   before it, so a hole shows its middle also without hidden lines. All round faces of one
@@ -172,7 +175,7 @@ yet" lists the rest.
   the suggestion bar, clear of the views. While a view is dragged and while a
   dialog is open, which says it itself, the sheet doesn't.
 - The Sheets panel lists the sheets with paper and scale and under each its
-  views with what they show, a side view under the one it belongs to. A click on
+  views with what they show, a side view or section under the one it belongs to. A click on
   a sheet or on something of it shows that sheet, which the panel then marks when
   there are several. A double click on a sheet opens its dialog. A right press on
   a view opens `Edit`, `Open what it shows` and `Delete`, one on a sheet `Edit`
@@ -245,7 +248,7 @@ yet" lists the rest.
 - `Hidden lines` and `Tangent edges` are checkboxes and start off.
   Tangent edges are those between faces that run into each other smoothly, drawn
   thin and never behind material.
-- `Iso` is off for a view that has side views.
+- `Iso` is off for a view that has side views or sections.
 - The view is previewed on the sheet and can be dragged while the dialog is
   open. The other views stay where they are, unless a new side view needs room
   ("Side views").
@@ -306,7 +309,59 @@ yet" lists the rest.
 - It is called after the direction it shows, "Right" or "Top". A side of a side
   view can show the model turned in a way no direction does, and is then called
   "Right side" or "From above".
-- Deleting a view deletes its side views, and one undo brings them all back.
+- Deleting a view deletes its side views and sections, and one undo brings them all back.
+
+### Sections
+
+A section shows the inside: what a view shows, cut open along a straight line drawn on that
+view, with what lies behind the cut drawn as usual.
+
+- `Section` in the toolbar opens the dialog and waits for the line. The first click takes
+  the view under the pointer, or the nearest one within 20 mm, and the second one ends the
+  line. A line within 5 degrees of level or upright becomes that. Each end snaps to the middle
+  of a circle the view draws and to that of the view, and a start also to the height or the
+  side of one, so a level line through a hole takes two clicks beside the view. An Iso view and
+  a section can't be cut, and the tool is greyed with that reason in a drawing without another
+  view.
+- The line cuts all of the model along its whole direction, however short it was drawn. It
+  belongs to the model, not to the paper: it moves with its view, takes its scale and stays
+  where it is in the part when that grows. A view turned to another direction keeps the line where it
+  was on it, so it cuts the model elsewhere.
+- The arrows point the way the section looks, to the left of the line as it was drawn, so up
+  for one drawn to the right. What lies behind the arrows is taken away. `Look the other way`
+  turns them around and shows the other half. A section that is on the sheet stays where it lies then,
+  and a drag puts it on the other side.
+- `Draw the line again` waits for two new clicks on the same view. The section on the sheet
+  keeps the old line until the second one. Esc drops the line begun and the wait, then acts as
+  in every dialog.
+- The first section of a drawing is A, the next one takes the first free letter, without I, O
+  and Q as ISO 128 has it, and after Z come AA and AB. Deleting another section changes no
+  letter. No two sections have the same one: when two people add one at once, or an undo brings
+  back one whose letter is taken, the later one gets the next free letter. Below the section
+  stands "A-A", with its scale when the title block names another one ("A-A (2:1)").
+- A new section takes the tangent edges, center marks and center lines of the view it cuts, but
+  no hidden lines, since a section is there to do without them. In third angle it goes beside
+  its view on the side the arrows come from, in first angle on the side they point to, and
+  to the nearest free place when there is no room. It can be dragged anywhere and doesn't move
+  with its view.
+- Each cut face is hatched. In an Assembly the parts take turns at 45, 135, 30, 120, 60 and 150
+  degrees and then with narrower and wider lines, so parts that touch look apart.
+- `Cut parts` is there for an Assembly and says `All` or how many it leaves whole ("2 stay whole").
+  Opened, it lists the parts and sub-assemblies the view shows, each with a checkbox, and a
+  click on a line of a part in the section works too. A part that stays whole is drawn as
+  drawings show bolts, nuts and shafts, and hides what lies behind it, unless all of it lies in the half
+  that is cut away. `Cut all` cuts all of them again. A new section cuts everything.
+- Which parts an Assembly shows and its exploded view come from the view that is cut, and are
+  changed there.
+- `Accept` is greyed while a line is drawn and while the line cuts nothing ("The line cuts no part.
+  Draw it across the model."). When the model changes later so that the line passes beside
+  it, the sheet says "The line cuts nothing" in place of the section, its row in the Sheets panel
+  has a mark with the reason, and an export waits, as for any view without lines. The line stays
+  on its view, and it can be drawn again.
+- Dimensions work on a section as on any view and stay on their edges and faces when the model
+  changes. The outline of a cut face belongs to the faces the cut runs through, and an edge
+  the cut goes through is measured as long as it is in the part. Hatching can't be picked.
+- A section has no side views and no section of its own.
 
 ## Dimensions
 
@@ -499,15 +554,16 @@ follows the part, and moving the part in its assembly changes nothing.
   document, also in its title.
 - `DXF` has `Contents`: the sheet on screen in millimeters of paper, or one of its views at
   full size, whatever its scale, for a laser cutter or another CAD tool.
-- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `CENTER`, `AXIS`, `TRAIL`,
+- A sheet has the layers `VISIBLE`, `HATCH`, `SECTION`, `SECTION_ENDS`, `HIDDEN`, `TANGENT`,
+  `CENTER`, `AXIS`, `TRAIL`,
   `DIMENSIONS`, `BORDER`, `TITLE` and `TEXT` with their pen widths, each only when
   something lies on it. Dimensions and notes are lines, filled arrows and text, no DXF
   dimensions. `Text` is written `As text`, which the program
   opening the file draws in a font of its own, or `As lines`, the outlines of its
   letters.
 - A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
-  the trails of an exploded view. Tangent edges, center marks, center lines and dimensions are left
-  out, since a cutter would follow them.
+  the trails of an exploded view. Tangent edges, center marks, center lines, hatching, the lines of
+  sections and dimensions are left out, since a cutter would follow them.
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.", for
   several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
   size when they differ) and
@@ -530,7 +586,7 @@ follows the part, and moving the part in its assembly changes nothing.
 ## The data
 
 - A Drawing is a document whose primary data is of the Drawing module
-  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 4 (`saved-format.md`). It holds sheets,
+  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 5 (`saved-format.md`). It holds sheets,
   the projection angle and the unit its lengths are written in, all shared
   by everyone and undone like any change. It has no user, session or shared
   data.
@@ -567,8 +623,15 @@ follows the part, and moving the part in its assembly changes nothing.
   view sees, whatever that view shows. It stores the gap between the two in
   millimeters of paper, and no place. The sheet can show a smaller gap than the
   stored one ("Side views").
-- An Iso view has no side views. Adding one to it does nothing, nor does
-  turning a view that has sides to Iso.
+- Or it is a section of another view of its sheet. It stores its place, its letter and
+  as `cut` the line it is cut along, two points in millimeters of the model, right and up from its
+  origin as that view shows it. Beside the line stand whether it looks to the right of it
+  (`flipped`) and the instances that stay whole (`whole`), a sorted list, both left out when off
+  or empty. Each part gets a change of its own (`SetPartWhole`), as for parts left out.
+  A letter another section has, an empty one and one of more than 8 letters becomes the next free one
+  when the section is added.
+- An Iso view has no side views and no sections, and a section has none either. Adding one to
+  them does nothing, nor does turning a view that has some to Iso.
 - The projection angle says where a side view lies. In third angle the right
   side lies on the right and the one above lies above, in first angle each
   lies across. The angle is one setting of the drawing, so changing it
@@ -620,7 +683,7 @@ sheets, views, dimensions and notes. An edit sets one field, so two people who e
 fields of one view both keep what they set, and of two edits of one field the
 later one counts.
 
-- Removing a view removes its sides and theirs, each with its dimensions.
+- Removing a view removes its sides, its sections and theirs, each with its dimensions.
   Removing a sheet removes everything on it.
 - A new sheet lies last. `MoveSheet` puts one right before another one, or last,
   and does nothing when either is gone. So the order comes out the same for
@@ -628,11 +691,14 @@ later one counts.
 - A dimension is added to the sheet of its view, and does nothing without that
   view.
 - Adding a sheet, view, dimension or note under an id the drawing holds does nothing, nor
-  does adding a side of a view its sheet does not hold. So a side added while
+  does adding a side or a section of a view its sheet does not hold. So a side added while
   someone else deleted its view goes with it.
 - A change to a missing sheet, view, dimension or note does nothing, nor does a place for a
   side view, an exploded view or parts to leave out for one, a gap for a view of a model or a paper without a size.
 - No number is written unless it is finite, which `Finite` makes sure of.
+- Applying a change checks what no dialog or command writes. A section whose line has no length or goes
+  farther than 1e9 mm from the origin of the model, or that lies farther than 1e6 mm from the corner of
+  the paper, is not added, and a change to such a line or place does nothing.
 
 A drawing names the models of its views as its references
 (`project::DataReferences`), so deleting a part can name the drawings that
@@ -642,6 +708,8 @@ show it.
     {"EditSheet":{"id":"S1","change":{"SetTitle":{"field":"Number","text":"BR-01"}}}}
     {"AddView":{"sheet":"S1","view":{"id":"V1","shows":{"Model":{"source":"E1","direction":"Front","at":[70.5,180.0]}},"scale":null,"hidden":false,"smooth":false,"centers":true}}}
     {"AddView":{"sheet":"S1","view":{"id":"V2","shows":{"Side":{"of":"V1","side":"Right","gap":20.0}},"scale":null,"hidden":false,"smooth":false,"centers":true}}}
+    {"AddView":{"sheet":"S1","view":{"id":"V3","shows":{"Section":{"of":"V1","letter":"A","cut":{"line":[[10.0,-5.0],[10.0,25.0]]},"at":[120.0,180.0]}},"scale":null,"hidden":false,"smooth":false,"centers":true}}}
+    {"EditView":{"id":"V3","change":{"SetPartWhole":{"part":"I2","whole":true}}}}
     {"EditView":{"id":"V1","change":{"SetPlace":[90.25,140.0]}}}
     {"EditView":{"id":"V1","change":{"SetExplosion":"X1"}}}
     {"EditView":{"id":"V1","change":{"SetPartShown":{"part":"I2","shown":false}}}}
@@ -661,6 +729,8 @@ project with a drawing, and opens every other one.
 ## Not built yet
 
 - Geometric tolerances, and the limits a fit stands for.
+- Sections along a line with steps, half sections and details, and a section line that follows
+  the hole it goes through.
 
 Some of the approved form of the data waits for what uses it, each added
 later without a migration:

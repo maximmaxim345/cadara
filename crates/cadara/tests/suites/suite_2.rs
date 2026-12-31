@@ -57,6 +57,8 @@ mod drawing_dimensions;
 mod drawing_edits_agree;
 #[path = "../drawing_saved_before.rs"]
 mod drawing_saved_before;
+#[path = "../drawing_sections.rs"]
+mod drawing_sections;
 #[path = "../drawing_thumbnails.rs"]
 mod drawing_thumbnails;
 #[path = "../drawing_workspace.rs"]

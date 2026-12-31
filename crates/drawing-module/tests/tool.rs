@@ -9,7 +9,7 @@ use drawing_module::tool::{
     Refusal, SheetChoice, ViewEdit, Writes, OWN_LETTERS,
 };
 use drawing_module::{
-    Area, DimensionText, Direction, Drawing, DrawingTransaction, Finite, LengthUnit, Measures,
+    Area, Cut, DimensionText, Direction, Drawing, DrawingTransaction, Finite, LengthUnit, Measures,
     Paper, Ray, Scale, Sheet, SheetChange, Shows, Side, TitleField, Tolerance, View, ViewChange,
 };
 use module::DataSection;
@@ -468,6 +468,192 @@ fn a_side_view_takes_the_first_side_with_room_and_else_moves_its_view() {
     assert_eq!(fit, Fit::Not);
 }
 
+/// Up the front view at X 10.
+fn line() -> [[Finite; 2]; 2] {
+    [[10.0, 0.0], [10.0, 50.0]].map(|end| end.map(finite))
+}
+
+/// The drawing with the section `id` of the front view, and that view.
+fn cut_open(drawing: &Drawing, id: u128) -> (Drawing, View) {
+    let tool = DrawingTool::new(drawing);
+    let id = Uuid::from_u128(id);
+    let view = tool.section_view(id, FRONT, Cut::along(line())).unwrap();
+    let writes = tool.add_view(SHEET, view.clone(), None).unwrap();
+    (tool.applied(writes), view)
+}
+
+fn letter(drawing: &Drawing, id: u128) -> &str {
+    let (_, view) = drawing.view(Uuid::from_u128(id)).unwrap();
+    view.section().unwrap().0
+}
+
+#[test]
+fn a_section_gets_the_first_letter_no_other_has() {
+    let mut drawing = drawn();
+    for id in 50..59 {
+        drawing = cut_open(&drawing, id).0;
+    }
+    let letters: String = (50..59).map(|id| letter(&drawing, id)).collect();
+    assert_eq!(letters, "ABCDEFGHJ", "I reads as a one");
+    drawing = edited(&drawing, |tool| tool.remove_view(Uuid::from_u128(51)));
+    assert_eq!(letter(&drawing, 52), "C", "the others keep theirs");
+    let (drawing, again) = cut_open(&drawing, 60);
+    assert_eq!(letter(&drawing, 60), "B");
+    let twice = View { id: OTHER, ..again };
+    let refused = DrawingTool::new(&drawing).add_view(SHEET, twice, None);
+    assert_eq!(refused, Err(Refusal::Taken));
+}
+
+#[test]
+fn two_sections_never_get_the_same_letter() {
+    let drawing = drawn();
+    let section = |id| {
+        let tool = DrawingTool::new(&drawing);
+        let id = Uuid::from_u128(id);
+        tool.section_view(id, FRONT, Cut::along(line())).unwrap()
+    };
+    let add = |view: View| DrawingTransaction::AddView { sheet: SHEET, view };
+    let (one, two) = (section(50), section(51));
+    // Two people each add one without having seen the other.
+    let mut drawing = drawing.clone();
+    drawing.apply(add(one.clone()));
+    drawing.apply(add(two));
+    assert_eq!([50, 51].map(|id| letter(&drawing, id)), ["A", "B"]);
+    // A goes, another one takes the letter, and an undo brings the first back.
+    drawing.apply(DrawingTransaction::RemoveView(one.id));
+    let (mut drawing, _) = cut_open(&drawing, 52);
+    drawing.apply(add(one));
+    assert_eq!([50, 51, 52].map(|id| letter(&drawing, id)), ["C", "B", "A"]);
+}
+
+#[test]
+fn a_letter_nobody_can_read_is_replaced() {
+    let mut drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let view = |id| {
+        let id = Uuid::from_u128(id);
+        tool.section_view(id, FRONT, Cut::along(line())).unwrap()
+    };
+    let bad = [String::new(), "  ".into(), "A".repeat(10_000)];
+    let views = [50, 51, 52].map(view);
+    for (mut view, bad) in views.into_iter().zip(bad) {
+        if let Shows::Section { letter, .. } = &mut view.shows {
+            *letter = bad;
+        }
+        drawing.apply(DrawingTransaction::AddView { sheet: SHEET, view });
+    }
+    assert_eq!([50, 51, 52].map(|id| letter(&drawing, id)), ["A", "B", "C"]);
+}
+
+#[test]
+fn a_section_takes_after_its_view_but_for_hidden_lines_and_goes_with_it() {
+    let lines = ViewEdit {
+        hidden: Some(true),
+        centers: Some(false),
+        axes: Some(true),
+        ..ViewEdit::default()
+    };
+    let drawing = edited(&drawn(), |tool| tool.edit_view(FRONT, lines));
+    let (cut, view) = cut_open(&drawing, 99);
+    assert!(!view.hidden && !view.centers && view.axes && !view.smooth);
+    assert_eq!(cut.scale_of(OTHER), cut.scale_of(FRONT));
+    let without = |tool: &DrawingTool<'_>| ViewEdit {
+        parts: tool.leaving_out(FRONT, None, &[NOTE].into()),
+        ..ViewEdit::default()
+    };
+    let cut = edited(&cut, |tool| tool.edit_view(FRONT, without(&tool)));
+    assert_eq!(cut.left_out(OTHER), &[NOTE].into());
+    let gone = edited(&cut, |tool| tool.remove_view(FRONT));
+    assert!(gone.view(OTHER).is_none());
+}
+
+#[test]
+fn a_view_that_can_not_be_cut_and_a_line_without_length_are_refused() {
+    let drawing = drawn();
+    let (cut, _) = cut_open(&drawing, 99);
+    let tool = DrawingTool::new(&cut);
+    let new = Uuid::from_u128(98);
+    let along = |line| Cut::along(line);
+    let refused = |of, line| tool.section_view(new, of, along(line)).err();
+    assert_eq!(refused(OTHER, line()), Some(Refusal::NoCut), "a section");
+    assert_eq!(refused(new, line()), Some(Refusal::Gone));
+    assert_eq!(refused(FRONT, [line()[0]; 2]), Some(Refusal::NoLine));
+    assert!(tool.has_sides(FRONT) && !tool.takes_sides(OTHER));
+    let iso = ViewEdit {
+        direction: Some(Direction::Iso),
+        ..ViewEdit::default()
+    };
+    let alone = edited(&cut, |tool| tool.remove_view(RIGHT));
+    let refused = DrawingTool::new(&alone).edit_view(FRONT, iso);
+    assert_eq!(refused, Err(Refusal::HasSides), "its section needs it");
+}
+
+#[test]
+fn a_section_is_edited_field_by_field() {
+    let (drawing, _) = cut_open(&drawn(), 99);
+    let tool = DrawingTool::new(&drawing);
+    let flip = ViewEdit {
+        flipped: Some(true),
+        ..ViewEdit::default()
+    };
+    assert_eq!(count(tool.edit_view(OTHER, flip.clone())), 1);
+    assert_eq!(tool.edit_view(FRONT, flip.clone()), Err(Refusal::OtherKind));
+    assert_eq!(tool.edit_view(RIGHT, flip), Err(Refusal::OtherKind));
+    assert_eq!(tool.set_gap(OTHER, finite(9.0)), Err(Refusal::OtherKind));
+    assert_eq!(count(tool.move_view(OTHER, [9.0; 2].map(finite))), 1);
+    let nowhere = ViewEdit {
+        cut_line: Some([line()[1]; 2]),
+        ..ViewEdit::default()
+    };
+    assert_eq!(tool.edit_view(OTHER, nowhere), Err(Refusal::NoLine));
+
+    // Each part that is to stay whole is a change of its own, and so is each that no longer is.
+    let [one, two] = [70, 71].map(Uuid::from_u128);
+    let whole = |tool: &DrawingTool<'_>, parts: BTreeSet<Uuid>| ViewEdit {
+        whole: tool.keeping_whole(OTHER, &parts),
+        ..ViewEdit::default()
+    };
+    let first = edited(&drawing, |tool| {
+        tool.edit_view(OTHER, whole(&tool, [one].into()))
+    });
+    let tool = DrawingTool::new(&first);
+    assert_eq!(
+        tool.keeping_whole(OTHER, &[two].into()),
+        [(one, false), (two, true)].into()
+    );
+    // The dialog writes the same.
+    let opened = first.view(OTHER).unwrap().1;
+    let mut now = opened.clone();
+    if let Shows::Section { cut, .. } = &mut now.shows {
+        cut.whole = [two].into();
+    }
+    let dialog = tool.change_view(opened, &now);
+    assert_eq!(dialog, tool.edit_view(OTHER, whole(&tool, [two].into())));
+    assert_eq!(count(dialog), 2);
+}
+
+#[test]
+fn a_new_section_lies_where_its_arrows_point_in_first_angle_and_across_in_third() {
+    let drawing = edited(&drawn(), |tool| tool.remove_view(RIGHT));
+    let place = |drawing: &Drawing, flipped| {
+        let tool = DrawingTool::new(drawing);
+        let cut = Cut {
+            flipped,
+            ..Cut::along(line())
+        };
+        let view = tool.section_view(OTHER, FRONT, cut).unwrap();
+        let at = tool.section_place(&view, &size, &[]).unwrap();
+        at.map(Finite::get)
+    };
+    // The front view lies at 100, 116 and each takes 40 mm across.
+    assert_eq!(place(&drawing, true), [160.0, 116.0]);
+    assert_eq!(place(&drawing, false), [40.0, 116.0]);
+    let mut third = drawing.clone();
+    let angle = drawing_module::ProjectionAngle::Third;
+    third.apply(DrawingTransaction::SetAngle(angle));
+    assert_eq!(place(&third, false), [160.0, 116.0]);
+}
+
 #[test]
 fn a_view_waits_for_a_model_it_can_show() {
     let nothing = || None;
@@ -786,6 +972,9 @@ fn every_refusal_says_why() {
         R::NoOwnText,
         R::LongOwnText,
         R::HiddenLetters,
+        R::NoCut,
+        R::NoLine,
+        R::CutsNothing,
     ];
     let mut said = std::collections::BTreeSet::new();
     for refusal in all {

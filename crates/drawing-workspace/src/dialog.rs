@@ -104,7 +104,7 @@ pub enum List {
     Sources,
     /// The exploded views of the assembly a view shows.
     Explosions,
-    /// The parts of the assembly a view shows, to leave some out.
+    /// The parts of the assembly a view shows, to leave some out or to keep them whole in a section.
     Parts,
     /// The views a side view can belong to.
     Views,
@@ -122,7 +122,7 @@ pub struct Dropped {
 
 #[derive(Debug)]
 pub enum Dialog {
-    View(ViewDialog),
+    View(Box<ViewDialog>),
     Sheet(SheetDialog),
     Title(TitleDialog),
     Dimension(Box<DimensionDialog>),
@@ -145,7 +145,7 @@ impl Dialog {
             dropped.typed.clear();
         }
         match self {
-            Self::View(dialog) => dialog.choices.step(redo),
+            Self::View(dialog) => dialog.step(redo),
             Self::Sheet(dialog) => dialog.step(redo),
             Self::Title(dialog) => dialog.step(redo),
             Self::Dimension(dialog) => {
@@ -309,9 +309,16 @@ impl DrawingWorkspace {
     }
 
     pub(crate) fn update_dialog(&mut self, cx: &mut Cx<'_>, message: DialogMessage) {
-        if let DialogMessage::View(ViewMessage::Of(of)) = message {
-            self.change_parent(&cx.read(), of);
-            return;
+        match message {
+            DialogMessage::View(ViewMessage::Of(of)) => {
+                self.change_parent(&cx.read(), of);
+                return;
+            }
+            DialogMessage::View(ViewMessage::Line(of, line)) => {
+                self.set_cut(&cx.read(), of, line);
+                return;
+            }
+            _ => {}
         }
         if let DialogMessage::Dimension(message) = message {
             self.update_dimension(&cx.read(), message);
@@ -388,6 +395,13 @@ impl DrawingWorkspace {
             if dimension.drop_picks() {
                 return true;
             }
+        }
+        let drops = match dialog {
+            Dialog::View(view) => view.drop_line(),
+            _ => false,
+        };
+        if drops {
+            return true;
         }
         if dialog.idle() {
             self.dialog = None;

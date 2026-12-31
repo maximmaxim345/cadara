@@ -1,12 +1,13 @@
 //! Optional advice on the proposed drawing. The dependency check still tests
 //! every association even when the remaining layout work will not fit.
-use super::{dimensions::ProjectionSource, read, Error};
+use super::{dimensions::projected, read, Error};
+use crate::layout::lines::Subject;
 use crate::layout::place::{over, Over};
 use drawing_module::{Area, Dimension, Drawing, Finite, Seen, Sheet, View};
 use model_cache::{ModelCache, ProjectionBudget};
-use model_io::dimension::{Looking, Mark, Measured, Trust};
+use model_io::dimension::{Mark, Measured, Trust};
 use model_io::page::Text;
-use project::{DataId, DocumentId, ProjectView};
+use project::{DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -133,7 +134,7 @@ pub struct LayoutWarnings<'a> {
     annotations: usize,
     characters: usize,
     text_checks: usize,
-    known: HashMap<ProjectionSource, Option<Area>>,
+    known: HashMap<Subject, Option<Area>>,
     rows: Vec<Value>,
     truncated: bool,
 }
@@ -199,13 +200,7 @@ pub struct SheetLayout<'a, 'b> {
 }
 
 impl SheetLayout<'_, '_> {
-    pub(crate) fn project(
-        &mut self,
-        item: &View,
-        source: DataId,
-        explosion: Option<Uuid>,
-        looking: &Looking,
-    ) {
+    pub(crate) fn project(&mut self, item: &View, subject: &Subject, factor: f64) {
         let layout = &mut *self.layout;
         if item
             .side_of()
@@ -222,15 +217,10 @@ impl SheetLayout<'_, '_> {
             return;
         }
         layout.views -= 1;
-        let key = ProjectionSource {
-            source,
-            explosion,
-            left_out: looking.left_out.clone(),
-            seen: looking.seen,
-            smooth: item.smooth,
-        };
-        let area = layout.known.entry(key.clone()).or_insert_with(|| {
-            match key.project(
+        let seen = subject.seen;
+        let area = layout.known.entry(subject.clone()).or_insert_with(|| {
+            match projected(
+                subject,
                 layout.cache,
                 layout.view,
                 &mut layout.budget,
@@ -251,9 +241,9 @@ impl SheetLayout<'_, '_> {
         self.projected.insert(
             item.id,
             Projected {
-                size: area.size().map(|n| n * looking.factor),
-                seen: looking.seen,
-                middle: area.middle().map(|n| n * looking.factor),
+                size: area.size().map(|n| n * factor),
+                seen,
+                middle: area.middle().map(|n| n * factor),
             },
         );
     }
@@ -339,8 +329,15 @@ impl SheetLayout<'_, '_> {
             let bounds = Area::around(*center, projection.size);
             let seen = projection.seen;
             let drawing = self.drawing;
-            let label =
-                read::scale_label_area(drawing.scale_of(*id), self.sheet, *center, projection.size);
+            let label = drawing.view(*id).and_then(|(_, view)| {
+                read::label_area(
+                    view,
+                    drawing.scale_of(*id),
+                    self.sheet,
+                    *center,
+                    projection.size,
+                )
+            });
             for (area, is_label) in [(Some(bounds), false), (label, true)] {
                 let Some(row) = area.and_then(|area| self.warning(area)) else {
                     continue;
@@ -352,7 +349,7 @@ impl SheetLayout<'_, '_> {
                 row["projection_angle"] = json!(read::angle(drawing.angle()));
                 row["effective_direction"] = read::effective_direction(seen);
                 row["at_mm"] = json!(center);
-                if let Some(parent) = drawing.view(*id).and_then(|(_, v)| v.side_of()) {
+                if let Some(parent) = drawing.view(*id).and_then(|(_, v)| v.parent()) {
                     row["parent"] = json!(parent);
                 }
             }

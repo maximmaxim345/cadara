@@ -796,7 +796,7 @@ pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
 pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
     let same_sheet_presence = |id| old.sheet(id).is_some() == written.sheet(id).is_some();
     let same_view = |id| old.view(id).map(|(_, v)| v) == written.view(id).map(|(_, v)| v);
-    // A side stores only its parent. Follow the chain to the model and pose
+    // A side or a section stores only its parent. Follow the chain to the model and pose
     // that a dimension's picks actually refer to, including for Redo.
     let same_projection = |id| {
         same_view(id)
@@ -832,7 +832,7 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
         D::AddView { sheet, view } => {
             same_sheet_presence(*sheet)
                 && same_view(view.id)
-                && view.side_of().is_none_or(same_projection)
+                && view.parent().is_none_or(same_projection)
         }
         D::EditView { id, change } => {
             let (Some((_, a)), Some((_, b))) = (old.view(*id), written.view(*id)) else {

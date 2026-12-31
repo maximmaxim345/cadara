@@ -12,6 +12,7 @@ use iced::widget::{column, container, pin, row, text};
 use iced::{Element, Length};
 use model_io::dimension::{Trust, Unmeasured};
 use model_io::sheet::scale_name;
+use std::borrow::Cow;
 use uuid::Uuid;
 use workspace::{DialogPlace, Panels, Read, Suggestion, SuggestionBar, Workspace};
 
@@ -54,14 +55,15 @@ pub fn paper_name(paper: Paper) -> String {
     )
 }
 
-/// What `view` of `drawing` is called: the direction it shows, or the side when that turns the
-/// model in a way no direction does.
-pub fn view_name(drawing: &Drawing, view: &View) -> &'static str {
+/// What `view` of `drawing` is called: the letters of a section, the direction it shows, or the
+/// side when that turns the model in a way no direction does.
+pub fn view_name(drawing: &Drawing, view: &View) -> Cow<'static, str> {
     let seen = drawing.seen(view.id);
-    match (
+    let name = match (
         seen.and_then(|(_, seen)| Seen::direction(seen)),
         &view.shows,
     ) {
+        (_, Shows::Section { letter, .. }) => return says::drawing_section_name(letter).into(),
         (Some(direction), _) | (None, &Shows::Model { direction, .. }) => direction_name(direction),
         (None, Shows::Side { side, .. }) => match side {
             Side::Left => "Left side",
@@ -69,12 +71,22 @@ pub fn view_name(drawing: &Drawing, view: &View) -> &'static str {
             Side::Above => "From above",
             Side::Below => "From below",
         },
+    };
+    name.into()
+}
+
+/// What stands before the name of `view`.
+pub const fn view_icon(view: &View) -> icara::Icon {
+    match view.shows {
+        Shows::Model { .. } => icara::Icon::BaseView,
+        Shows::Side { .. } => icara::Icon::SideView,
+        Shows::Section { .. } => icara::Icon::Section,
     }
 }
 
 /// What the view `id` of `drawing` is called.
-pub fn name_of(drawing: &Drawing, id: Uuid) -> &'static str {
-    (drawing.view(id)).map_or("View", |(_, view)| view_name(drawing, view))
+pub fn name_of(drawing: &Drawing, id: Uuid) -> Cow<'static, str> {
+    (drawing.view(id)).map_or(Cow::Borrowed("View"), |(_, view)| view_name(drawing, view))
 }
 
 /// Why `view` of `drawing` does not fit on its sheet, and what helps.
@@ -86,7 +98,7 @@ pub fn misfit_text(drawing: &Drawing, view: &PlacedView) -> Option<String> {
         }
         Misfit::OffSheet { root } => {
             let moved = if root == view.id {
-                "it"
+                "it".into()
             } else {
                 name_of(drawing, root)
             };
@@ -111,10 +123,10 @@ fn warning_text(drawing: &Drawing, view: &PlacedView) -> Option<String> {
     (!texts.is_empty()).then(|| texts.join(" "))
 }
 
-/// The views of `sheet` with each side view after the one it belongs to, and how deep it lies.
+/// The views of `sheet` with each side view and section after the one it belongs to, and how deep it lies.
 fn tree(sheet: &Sheet) -> Vec<(&View, u8)> {
     fn below<'a>(sheet: &'a Sheet, of: Option<Uuid>, depth: u8, rows: &mut Vec<(&'a View, u8)>) {
-        for view in sheet.views().iter().filter(|view| view.side_of() == of) {
+        for view in sheet.views().iter().filter(|view| view.parent() == of) {
             rows.push((view, depth));
             below(sheet, Some(view.id), depth.saturating_add(1), rows);
         }
@@ -297,12 +309,8 @@ impl DrawingWorkspace {
             .find(|placed| placed.id == id)
             .and_then(|placed| warning_text(drawing, placed));
         let warnings: Vec<_> = warning.into_iter().chain(doubtful).collect();
-        let name = icara::NameCell::Noted(view_name(drawing, view).into(), shown);
-        let icon = match view.shows {
-            Shows::Model { .. } => icara::Icon::BaseView,
-            Shows::Side { .. } => icara::Icon::SideView,
-        };
-        let row = icara::tree_row(icara::RowIcon::Icon(icon), name)
+        let name = icara::NameCell::Noted(view_name(drawing, view).into_owned(), shown);
+        let row = icara::tree_row(icara::RowIcon::Icon(view_icon(view)), name)
             .error(trouble.is_some())
             .warning(!warnings.is_empty())
             .selected(selected == Some(id))
@@ -425,14 +433,14 @@ impl DrawingWorkspace {
             |view| {
                 let side = tile("Side view", icara::Icon::SideView, Message::AddSide);
                 let mut tiles = vec![
-                    tile("Edit", icara::Icon::BaseView, Message::EditView(view.id)),
+                    tile("Edit", view_icon(view), Message::EditView(view.id)),
                     tile("Open", icara::Icon::Part, Message::OpenSource(view.id)),
                     tile("Delete", icara::Icon::Delete, Message::Delete(view.id)),
                 ];
                 if has_sides {
                     tiles.insert(1, side);
                 }
-                (view_name(drawing, view).to_owned(), tiles)
+                (view_name(drawing, view).into_owned(), tiles)
             },
         );
         SuggestionBar {

@@ -55,7 +55,7 @@ pub use layout::{Area, Rail, Seen, TITLE_BLOCK};
 pub use number::{Finite, NotFinite};
 pub use sheet::{Paper, Scale, Sheet, TitleBlock, TitleField};
 pub use transaction::{DimensionChange, DrawingTransaction, NoteChange, SheetChange, ViewChange};
-pub use view::{Direction, Shows, Side, View};
+pub use view::{Cut, Direction, Shows, Side, View};
 
 use module::DataSection;
 use project::DataId;
@@ -81,7 +81,7 @@ impl module::Module for DrawingModule {
 
     // Each version only added fields with defaults and variants, so older args read unchanged.
     fn version() -> u32 {
-        4
+        5
     }
 }
 

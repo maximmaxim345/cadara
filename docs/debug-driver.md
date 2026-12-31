@@ -1383,6 +1383,11 @@ place; sheets count from 0), `msg editsheet` or `msg editsheet:<n>`
 `msg opensource:<n>` (opens what the n-th view shows, views count from 0 over
 all sheets) and `msg fit`. Mouse and touch lines drag views and pan the sheet.
 
+`msg section` opens the dialog of a new section, whose line two clicks on the sheet draw.
+`msg sectionline:<n> <x>,<y> <x>,<y>` draws it on the n-th view instead, between two places in
+millimeters of the model, `msg sectionflip` looks the other way, `msg sectiondraw` waits for the
+line again and `msg viewpart:<n|all>` leaves the n-th part whole or cuts it again, or cuts all.
+
 `msg dimension` opens the dialog of a new dimension, which clicks on the sheet
 pick for and place. `msg dimkind:<aligned|horizontal|vertical|diameter|radius|angle>`,
 `msg decimals:<auto|0..4>`, `msg looksright` and `msg pickagain` press its

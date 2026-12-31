@@ -4,8 +4,8 @@ mod common;
 
 use common::{data_id, finite, front, sheet, side};
 use drawing_module::{
-    DimensionChange, Direction, Drawing, DrawingModule, DrawingTransaction, GivenTolerance,
-    Measures, Quantity, Ray, Shows, Side, Tolerance, ViewChange,
+    Cut, DimensionChange, Direction, Drawing, DrawingModule, DrawingTransaction, GivenTolerance,
+    Measures, Quantity, Ray, Shows, Side, Tolerance, View, ViewChange,
 };
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, UserId};
 use std::collections::BTreeSet;
@@ -253,6 +253,44 @@ fn undoing_a_part_left_out_keeps_one_someone_else_left_out_since() {
     a.undo_in(id);
     let shown = merged(a, b, id);
     assert_eq!(shown.left_out(FRONT), &[two].into());
+}
+
+#[test]
+fn two_people_keeping_a_part_whole_and_moving_the_line_keep_all_of_it() {
+    let (mut a, _, id) = project();
+    let section = Uuid::from_u128(20);
+    let line = [[10.0, 0.0], [10.0, 50.0]].map(|end| end.map(finite));
+    let shows = Shows::Section {
+        of: FRONT,
+        letter: "A".into(),
+        cut: Cut::along(line),
+        at: [150.0, 100.0].map(finite),
+    };
+    let view = View {
+        id: section,
+        ..View::new(shows)
+    };
+    let sheet = drawing(&a, id).sheets()[0].id;
+    apply(
+        &mut a,
+        id,
+        vec![DrawingTransaction::AddView { sheet, view }],
+    );
+    let mut b = a.fork_replica(UserId::new());
+    let of_section = |change| DrawingTransaction::EditView {
+        id: section,
+        change,
+    };
+    let whole = |part| of_section(ViewChange::SetPartWhole { part, whole: true });
+    let [one, two] = [70, 71].map(Uuid::from_u128);
+    let moved = [[12.0, 0.0], [12.0, 50.0]].map(|end| end.map(finite));
+    let line = of_section(ViewChange::SetCutLine(moved));
+    apply(&mut a, id, vec![whole(one), line]);
+    apply(&mut b, id, vec![whole(two)]);
+    let shown = merged(a, b, id);
+    let (_, view) = shown.view(section).expect("the section stays");
+    let (_, cut) = view.section().expect("it is a section");
+    assert_eq!((cut.line, &cut.whole), (moved, &[one, two].into()));
 }
 
 #[test]

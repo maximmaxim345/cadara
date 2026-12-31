@@ -1,9 +1,10 @@
 //! The changes of a drawing. Each sets one field, so two people editing different fields of one
 //! view both keep what they set.
 
+use crate::number::is_near_paper;
 use crate::{
-    Dimension, DimensionText, Direction, Finite, GivenTolerance, LengthUnit, Measures, Note, Paper,
-    ProjectionAngle, Scale, Sheet, Shows, Side, TitleField, View,
+    Cut, Dimension, DimensionText, Direction, Finite, GivenTolerance, LengthUnit, Measures, Note,
+    Paper, ProjectionAngle, Scale, Sheet, Shows, Side, TitleField, View,
 };
 use project::DataId;
 use serde::{Deserialize, Serialize};
@@ -29,8 +30,10 @@ pub enum DrawingTransaction {
         id: Uuid,
         before: Option<Uuid>,
     },
-    /// Does nothing when a view of the drawing has its id, or when it is the side of an Iso view
-    /// or of one the sheet does not hold.
+    /// Does nothing when a view of the drawing has its id, or when it is a side or a section of an
+    /// Iso view, of a section or of a view the sheet does not hold. A section whose line has no
+    /// length or lies far from any model, or that lies far off the paper, is not added either, and
+    /// one whose letter is taken gets the next free one.
     AddView {
         sheet: Uuid,
         view: View,
@@ -39,7 +42,7 @@ pub enum DrawingTransaction {
         id: Uuid,
         change: ViewChange,
     },
-    /// Removes the view, its sides and theirs, with their dimensions.
+    /// Removes the view, its sides and sections and theirs, with their dimensions.
     RemoveView(Uuid),
     /// Adds a dimension to the sheet of its view. Does nothing without that view or when a
     /// dimension of the drawing has its id.
@@ -76,13 +79,14 @@ pub enum SheetChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ViewChange {
-    /// Does nothing to a side view, like the next two. Another source ends the exploded view and
+    /// Does nothing to a side view and a section, like the next one. Another source ends the exploded view and
     /// brings back what was left out, which belong to the old one.
     SetSource(DataId),
-    /// [`Direction::Iso`] does nothing to a view that has sides either.
+    /// [`Direction::Iso`] does nothing to a view that has sides or sections either.
     SetDirection(Direction),
+    /// Does nothing to a side view, and none far off the paper to a section.
     SetPlace([Finite; 2]),
-    /// Does nothing to a view of a model, like the next one.
+    /// Does nothing to any but a side view, like the next one.
     SetSide(Side),
     SetGap(Finite),
     SetScale(Option<Scale>),
@@ -90,13 +94,22 @@ pub enum ViewChange {
     SetSmooth(bool),
     SetCenters(bool),
     SetAxes(bool),
-    /// Does nothing to a side view, which shows that of the view it is a side of.
+    /// Does nothing to a side view and a section, which show that of the view they belong to.
     SetExplosion(Option<Uuid>),
     /// Leaves an instance out or shows it again, one at a time, so that two people can each leave
-    /// out their own. Does nothing to a side view either.
+    /// out their own. Does nothing to a side view and a section either.
     SetPartShown {
         part: Uuid,
         shown: bool,
+    },
+    /// [`crate::Cut::line`]. Does nothing to any but a section, like the next two, and none without
+    /// a length or far from any model does something.
+    SetCutLine([[Finite; 2]; 2]),
+    SetFlipped(bool),
+    /// Whether a section keeps an instance whole, one at a time as well.
+    SetPartWhole {
+        part: Uuid,
+        whole: bool,
     },
 }
 
@@ -203,7 +216,25 @@ impl ViewChange {
                 }
             }
             (Self::SetDirection(new), Shows::Model { direction, .. }) => *direction = new,
+            (Self::SetPlace(new), Shows::Section { at, .. }) => {
+                if is_near_paper(new) {
+                    *at = new;
+                }
+            }
             (Self::SetPlace(new), Shows::Model { at, .. }) => *at = new,
+            (Self::SetCutLine(line), Shows::Section { cut, .. }) => {
+                if Cut::along(line).is_valid() {
+                    cut.line = line;
+                }
+            }
+            (Self::SetFlipped(flipped), Shows::Section { cut, .. }) => cut.flipped = flipped,
+            (Self::SetPartWhole { part, whole }, Shows::Section { cut, .. }) => {
+                if whole {
+                    cut.whole.insert(part);
+                } else {
+                    cut.whole.remove(&part);
+                }
+            }
             (Self::SetSide(new), Shows::Side { side, .. }) => *side = new,
             (Self::SetGap(new), Shows::Side { gap, .. }) => *gap = new,
             (Self::SetScale(scale), _) => view.scale = scale,
@@ -214,12 +245,16 @@ impl ViewChange {
             (
                 Self::SetSource(_)
                 | Self::SetDirection(_)
-                | Self::SetPlace(_)
                 | Self::SetExplosion(_)
                 | Self::SetPartShown { .. },
-                Shows::Side { .. },
+                Shows::Side { .. } | Shows::Section { .. },
             )
-            | (Self::SetSide(_) | Self::SetGap(_), Shows::Model { .. }) => {}
+            | (Self::SetPlace(_), Shows::Side { .. })
+            | (Self::SetSide(_) | Self::SetGap(_), Shows::Model { .. } | Shows::Section { .. })
+            | (
+                Self::SetCutLine(_) | Self::SetFlipped(_) | Self::SetPartWhole { .. },
+                Shows::Model { .. } | Shows::Side { .. },
+            ) => {}
         }
     }
 }

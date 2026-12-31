@@ -31,6 +31,7 @@ fn the_schema_and_parser_accept_the_same_action_names() {
         json!({"action":"move_sheet","position":2}),
         json!({"action":"add_base","source_document":key,"direction":"front","at_mm":[150,110]}),
         json!({"action":"add_side","parent":key,"side":"above"}),
+        json!({"action":"add_section","parent":key,"line_mm":[[-5,0],[5,0]],"flip":true,"whole":[key]}),
         json!({"action":"set_explosion","view":key,"source_document":key,"explosion":key}),
         json!({"action":"edit_view","view":key,"scale":"inherit","explosion":"assembled",
             "left_out":[key],"center_lines":true}),

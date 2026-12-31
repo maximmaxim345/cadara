@@ -1,6 +1,6 @@
 use model_cache::{
-    Background, Extras, Lines, LinesError, LinesTask, ModelCache, PartStep, Remote, Replica, Soon,
-    ViewParts,
+    Background, Extras, Lines, LinesError, LinesTask, ModelCache, PartStep, Remote, Replica,
+    SheetCut, Soon, ViewParts,
 };
 use project::{DataId, ProjectView};
 use std::collections::BTreeSet;
@@ -287,6 +287,7 @@ fn apart(id: uuid::Uuid) -> ViewParts {
     ViewParts::OnSheet {
         explosion: Some(id),
         left_out: BTreeSet::new(),
+        cut: None,
     }
 }
 
@@ -305,6 +306,7 @@ fn a_part_left_out_goes_with_its_trail_and_hides_nothing() {
     let without = |explosion, ids: &[u128]| ViewParts::OnSheet {
         explosion,
         left_out: ids.iter().map(|id| uuid::Uuid::from_u128(*id)).collect(),
+        cut: None,
     };
     let seen = |parts: &ViewParts| ask(&cache, &view, assembly, parts.clone()).get().unwrap();
     let trails = |lines: &Lines| {
@@ -606,4 +608,89 @@ fn the_axes_of_holes_come_only_when_asked_for_and_alike_from_a_replica() {
     rest.retain(|line| line.kind != LineKind::Axis);
     assert_eq!(all - rest.len(), 1);
     assert_eq!(ask(&here, false).get(), Some(Ok(Arc::new(rest))));
+}
+
+#[test]
+fn a_section_cuts_open_what_it_is_not_to_leave_whole_here_and_from_a_replica() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 5.0);
+    f.place(assembly, 2, part, 9.0);
+    let view = f.view();
+    let here = Arc::new(ModelCache::new(modules::kinds()));
+    here.built_ready(&view, assembly).unwrap();
+    // The middle of the cubes, seen from the front.
+    let cut = |whole: &[u128]| ViewParts::OnSheet {
+        explosion: None,
+        left_out: BTreeSet::new(),
+        cut: Some(SheetCut {
+            depth: -0.5,
+            spacing: 0.1,
+            whole: whole.iter().map(|id| uuid::Uuid::from_u128(*id)).collect(),
+        }),
+    };
+    let own = |parts: &ViewParts| ask(&here, &view, assembly, parts.clone()).get().unwrap();
+    // The way of the hatching of each solid, in degrees.
+    let hatching = |lines: &Lines| -> Vec<Option<f64>> {
+        let lines = lines.as_ref().unwrap();
+        let turn = |solid| {
+            let of = lines.iter().filter(move |line| line.from.solid == solid);
+            let hatch = of.clone().find(|line| line.kind == LineKind::Hatch)?;
+            let points = hatch.curve.points(0.1);
+            let [from, to] = [points[0], *points.last()?];
+            let turn = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
+            Some(turn.rem_euclid(180.0).round())
+        };
+        (0..2).map(turn).collect()
+    };
+    assert_eq!(hatching(&own(&cut(&[]))), [Some(45.0), Some(135.0)]);
+    assert_eq!(hatching(&own(&cut(&[1]))), [None, Some(135.0)]);
+
+    let (wire, cache) = remote();
+    cache.built_ready(&view, assembly).unwrap();
+    let asked = ask(&cache, &view, assembly, cut(&[1]));
+    let (id, request) = take(&wire.drawn);
+    let mut replica = Replica::new(modules::kinds());
+    let task = replica.lines(&request, f.registry()).unwrap();
+    let lines = run(task, || true).unwrap();
+    cache.land_lines(id, &LinesTask::reply(Some(&lines)));
+    assert_eq!(asked.get(), Some(own(&cut(&[1]))));
+}
+
+#[test]
+fn a_part_beside_those_of_a_sub_assembly_is_hatched_another_way() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let [inner, outer] = [f.assembly(), f.assembly()];
+    f.place(inner, 1, part, 0.0);
+    f.place(inner, 2, part, 1.0);
+    // The two of the inner assembly, then a part right beside them.
+    f.place(outer, 3, inner, 0.0);
+    f.place(outer, 4, part, 2.0);
+    let view = f.view();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    cache.built_ready(&view, outer).unwrap();
+    let cut = ViewParts::OnSheet {
+        explosion: None,
+        left_out: BTreeSet::new(),
+        cut: Some(SheetCut {
+            depth: -0.5,
+            spacing: 0.1,
+            whole: BTreeSet::new(),
+        }),
+    };
+    let lines = ask(&cache, &view, outer, cut).get().unwrap().unwrap();
+    let ways: BTreeSet<i64> = (lines.iter())
+        .filter(|line| line.kind == LineKind::Hatch)
+        .map(|line| {
+            let points = line.curve.points(0.1);
+            let [from, to] = [points[0], points[points.len() - 1]];
+            let turn = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
+            #[expect(clippy::cast_possible_truncation, reason = "whole degrees")]
+            let turn = turn.rem_euclid(180.0).round() as i64;
+            turn
+        })
+        .collect();
+    assert_eq!(ways, [30, 45, 135].into());
 }

@@ -11,6 +11,8 @@ const TEXT: &str = "TEXT";
 
 const DIMENSIONS: &str = "DIMENSIONS";
 
+const HATCH: &str = "HATCH";
+
 /// How a DXF file holds text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TextAs {
@@ -24,12 +26,15 @@ pub enum TextAs {
 impl Pen {
     const fn layer(self) -> &'static str {
         match self {
+            Self::Hatch => HATCH,
             Self::Hidden => HIDDEN,
             Self::Smooth => "TANGENT",
             Self::Center => "CENTER",
             Self::Axis => "AXIS",
             Self::Trail => TRAIL,
             Self::Visible => VISIBLE,
+            Self::Cut => "SECTION",
+            Self::CutEnd => "SECTION_ENDS",
             Self::Dimension => DIMENSIONS,
             Self::Block => "TITLE",
             Self::Border => "BORDER",
@@ -95,7 +100,7 @@ impl Page {
                 },
                 line: match pen {
                     Pen::Hidden => LineType::Dashed,
-                    Pen::Axis | Pen::Trail => LineType::Chain,
+                    Pen::Axis | Pen::Trail | Pen::Cut => LineType::Chain,
                     _ => LineType::Full,
                 },
                 paths,
@@ -108,11 +113,14 @@ impl Page {
         let pens: Vec<_> = (paths.iter())
             .map(|(_, pen, _)| (pen.width(self.size) * 100.0).round() as u16)
             .collect();
+        let arrows: Vec<_> = (self.arrows.iter())
+            .map(|(pen, arrow)| (pen.layer(), *arrow))
+            .collect();
         let paper = Paper {
             size: Some(self.size),
             pens: &pens,
             texts: &texts,
-            filled: (DIMENSIONS, &self.arrows),
+            filled: &arrows,
         };
         write_on(paper, &layers)
     }

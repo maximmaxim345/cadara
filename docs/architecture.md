@@ -2220,7 +2220,8 @@ worked out. `Item` and `Source` of `view-lines` say which edge or face a line on
 the sheet is of, which is how a click finds what to measure.
 
 `Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
-of what a view shows, kept by data, exploded view and how it is turned, and again
+of what a view shows, kept by its `Subject` (`design-tools`, `layout/lines.rs`: the data,
+exploded view, parts left out, how it is turned and where a section cuts), and again
 only once the cache holds another model of it or the exploded view changed. So moving a view asks for nothing, two views
 alike share their lines, and a view shows its last lines until new ones land.
 Of the pictures it makes of them, one per scale and with hidden lines or
@@ -3168,6 +3169,14 @@ shows. `Work::with_trails` adds lines through points in space, the trails of an
 exploded view, which the solids hide and which hide nothing. The DXF export of a
 view and the views of a drawing use it. `Options::axes` adds the axes of what is round and
 seen from the side (`src/axes.rs`), which nothing hides.
+
+`Work::cut_open` makes a section of it (`src/section.rs`): a plane square to the view takes away
+what lies before it of every solid that has a `Hatch`. It works on the triangles like the rest,
+so the kernel cuts nothing and a section costs about as much as a view. The triangles
+the plane crosses give the outline of each cut face, whose lines name the face of the model they run
+along, and the hatching fills the outline by the even odd rule. The cut faces hide what lies
+behind them, solids without a `Hatch` stay whole, and `SheetCut` of `model-cache` picks how each
+part is hatched.
 
 `ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
 lines of bodies, of placed instances, of all of a built model or of an

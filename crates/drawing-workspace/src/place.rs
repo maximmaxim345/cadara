@@ -56,3 +56,37 @@ pub fn misfit(sheet: [f64; 2], views: &[PlacedView], view: &PlacedView) -> Optio
     }
     off(1 - rail.axis).then_some(Misfit::OffSheet { root: root.id })
 }
+
+/// How level or upright a line has to be to become it, as the tangent of 5 degrees.
+const STRAIGHT: f64 = 0.0875;
+
+/// The end of a line at `at`, which started at `first`, or its start without one.
+///
+/// Within `reach` it goes to one of `marks`, else a line close to level or upright becomes that. A
+/// start or a slanted line takes the X or the Y of a mark within `reach` as well.
+#[must_use]
+pub fn snapped(at: [f64; 2], marks: &[[f64; 2]], first: Option<[f64; 2]>, reach: f64) -> [f64; 2] {
+    let far = |mark: &[f64; 2]| (mark[0] - at[0]).hypot(mark[1] - at[1]);
+    let on_it = |mark: &&[f64; 2]| far(mark) <= reach && Some(**mark) != first;
+    let near = marks.iter().filter(on_it);
+    if let Some(mark) = near.min_by(|a, b| far(a).total_cmp(&far(b))) {
+        return *mark;
+    }
+    let along = |axis: usize| {
+        let near = marks.iter().map(|mark| mark[axis]);
+        let near = near.filter(|mark| (mark - at[axis]).abs() <= reach);
+        near.min_by(|a, b| (a - at[axis]).abs().total_cmp(&(b - at[axis]).abs()))
+            .unwrap_or(at[axis])
+    };
+    let Some(first) = first else {
+        return [along(0), along(1)];
+    };
+    let [x, y] = [0, 1].map(|axis: usize| (at[axis] - first[axis]).abs());
+    if y <= x * STRAIGHT {
+        [at[0], first[1]]
+    } else if x <= y * STRAIGHT {
+        [first[0], at[1]]
+    } else {
+        [along(0), along(1)]
+    }
+}

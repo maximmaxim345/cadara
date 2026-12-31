@@ -264,15 +264,7 @@ fn drawing_record(
         (sheet.views().iter())
             .map(|shown| {
                 let scale = drawing.scale_of(shown.id);
-                let (source, seen) = drawing.seen(shown.id).expect("the view shows a model");
-                let subject = Subject {
-                    source,
-                    seen,
-                    smooth: shown.smooth,
-                    axes: shown.axes,
-                    explosion: drawing.explosion(shown.id),
-                    left_out: drawing.left_out(shown.id).clone(),
-                };
+                let subject = Subject::of(drawing, shown).expect("the view shows a model");
                 lines.catch_up(&cache, view, &[(shown.id, subject.clone())]);
                 let scale_now = scale.expect("the view is on a sheet");
                 let drawn = lines.drawn(shown, &subject, scale_now);

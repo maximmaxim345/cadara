@@ -4,7 +4,7 @@
 use crate::boundary::DialogMessage;
 use crate::dialog::{lines, segments, Dialog, Steps};
 use crate::dimension_text::{with_unit, Part, Written, WrittenMessage};
-use crate::layout::subject;
+use crate::lines::Subject;
 use crate::place::fine;
 use crate::sheet_view::{Place, PlacedView, Tool};
 use crate::title_dialog::missing_letters;
@@ -299,7 +299,7 @@ impl DrawingWorkspace {
         id: Uuid,
     ) -> Option<(Arc<BuiltModel>, Looking)> {
         let (_, view) = drawing.view(id)?;
-        let subject = subject(drawing, view)?;
+        let subject = Subject::of(drawing, view)?;
         self.lines.settled(&subject).ok()?.0?;
         self.lines.looking(&subject, drawing.scale_of(id)?)
     }
@@ -307,7 +307,7 @@ impl DrawingWorkspace {
     /// The items `source` stands for in the view `id`, `None` for nothing a dimension measures.
     fn item_of(&self, drawing: &Drawing, id: Uuid, source: Source) -> Option<ItemRef> {
         let (model, _) = self.shown_in(drawing, id)?;
-        let parts = subject(drawing, drawing.view(id)?.1)?.parts();
+        let parts = Subject::of(drawing, drawing.view(id)?.1)?.parts();
         let (instance, body) = parts.body(&model, source.solid)?;
         dimension::reference(&model, instance, &body, source.item)
     }

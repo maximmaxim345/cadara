@@ -332,6 +332,39 @@
           "hidden": false,
           "smooth": true,
           "centers": false
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000016",
+          "shows": {
+            "Section": {
+              "of": "00000000-0000-0000-0000-000000000010",
+              "letter": "A",
+              "cut": {
+                "line": [
+                  [
+                    12.5,
+                    -5.0
+                  ],
+                  [
+                    12.5,
+                    25.0
+                  ]
+                ],
+                "flipped": true,
+                "whole": [
+                  "00000000-0000-0000-0002-000000000003"
+                ]
+              },
+              "at": [
+                125.5,
+                180.0
+              ]
+            }
+          },
+          "scale": null,
+          "hidden": false,
+          "smooth": false,
+          "centers": true
         }
       ],
       "dimensions": [

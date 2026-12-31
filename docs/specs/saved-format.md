@@ -139,10 +139,11 @@ Builds on: the CRDT log of the `project` crate, attachments
 - Module versions so far, 1 and 2 the same for the Modeling and Assembly
   modules, later ones naming theirs (Materials starts at 1, section 15, and
   section 14.9 has those of Branches). The
-  Drawing module (`drawings.md`) is at version 4. Version 2 added the exploded
+  Drawing module (`drawings.md`) is at version 5. Version 2 added the exploded
   view a view shows (`Shows::Model::explosion`, `SetExplosion`), version 3
   dimensions, notes and center marks, version 4 the order of sheets (`MoveSheet`),
   tolerances and own text of dimensions, the parts a view leaves out and center lines,
+  version 5 sections (`Shows::Section`, `SetCutLine`, `SetFlipped`, `SetPartWhole`),
   and older args read unchanged. A project
   lists only the modules whose data it holds, so one without a drawing still
   opens in builds without that module:

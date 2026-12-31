@@ -232,6 +232,13 @@ pub(super) fn page_point(schema: &mut Schema) {
         json!({"type":"number","minimum":0,"maximum":5000}),
     );
 }
+pub(super) fn cut_line(schema: &mut Schema) {
+    schema.insert(
+        "items".into(),
+        json!({"type":"array","minItems":2,"maxItems":2,
+        "items":{"type":"number","minimum":-100_000,"maximum":100_000}}),
+    );
+}
 pub(super) fn ratio(schema: &mut Schema) {
     schema.insert(
         "items".into(),

@@ -85,9 +85,13 @@ impl Round {
 }
 
 /// The axes in `solid`, the one of this `number`, which lies on the `sheet` that way. What lies
-/// before one hides nothing of it.
-pub fn axes(solid: &Solid, number: u32, sheet: &Sheet) -> Vec<ViewLine> {
+/// before one hides nothing of it, but one before the plane at `depth` is cut away.
+pub fn axes(solid: &Solid, number: u32, sheet: &Sheet, depth: Option<f64>) -> Vec<ViewLine> {
     let axis = |round: Round| {
+        let near = sheet.project(round.at)[2];
+        if depth.is_some_and(|depth| near > depth + SAME) {
+            return None;
+        }
         let heights = round.heights(solid)?;
         let ends = heights.map(|height| {
             let [x, y, _] = sheet.project(add(round.at, scale(round.axis, height)));

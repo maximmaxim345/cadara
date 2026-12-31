@@ -152,7 +152,7 @@ fn a_build_before_a_bump_of_the_drawings_refuses_a_project_with_one() {
     let mut older = ModuleRegistry::new();
     older.register::<ModelingModule>();
     older.register::<AssemblyModule>();
-    older.register::<AtVersion<DrawingModule, 3>>();
+    older.register::<AtVersion<DrawingModule, 4>>();
     let error = Project::from_bytes(&saved, &older).expect_err("the drawing is newer");
     assert_eq!(error.to_string(), project::format::NEWER_CADARA);
 }

@@ -26,6 +26,7 @@ mod note_dialog;
 mod panels;
 mod parts;
 pub mod place;
+mod section;
 mod sheet_dialog;
 pub mod sheet_view;
 mod sizes;

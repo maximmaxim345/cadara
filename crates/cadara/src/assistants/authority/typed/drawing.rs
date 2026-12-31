@@ -123,7 +123,17 @@ fn view_field(
         (ViewChange::SetAxes(_), _) => ViewChange::SetAxes(view.axes),
         (ViewChange::SetSide(_), Shows::Side { side, .. }) => ViewChange::SetSide(*side),
         (ViewChange::SetGap(_), Shows::Side { gap, .. }) => ViewChange::SetGap(*gap),
-        (ViewChange::SetPlace(_), Shows::Model { at, .. }) => ViewChange::SetPlace(*at),
+        (ViewChange::SetPlace(_), Shows::Model { at, .. } | Shows::Section { at, .. }) => {
+            ViewChange::SetPlace(*at)
+        }
+        (ViewChange::SetCutLine(_), Shows::Section { cut, .. }) => ViewChange::SetCutLine(cut.line),
+        (ViewChange::SetFlipped(_), Shows::Section { cut, .. }) => {
+            ViewChange::SetFlipped(cut.flipped)
+        }
+        (&ViewChange::SetPartWhole { part, .. }, Shows::Section { cut, .. }) => {
+            let whole = cut.whole.contains(&part);
+            ViewChange::SetPartWhole { part, whole }
+        }
         (ViewChange::SetDirection(_), Shows::Model { direction, .. }) => {
             ViewChange::SetDirection(*direction)
         }

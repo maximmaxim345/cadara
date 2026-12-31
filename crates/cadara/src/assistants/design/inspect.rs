@@ -148,6 +148,9 @@ fn drawing_items(view: &ProjectView, drawing: &drawing_module::Drawing, offset: 
             Shows::Side { of, side, .. } => json!({
                 "sheet": sheet.id, "view": item.id, "side": side, "of": of
             }),
+            Shows::Section { of, letter, .. } => json!({
+                "sheet": sheet.id, "view": item.id, "section": text(letter), "of": of
+            }),
         });
         std::iter::once(summary).chain(views)
     });

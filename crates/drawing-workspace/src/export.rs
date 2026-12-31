@@ -2,19 +2,19 @@
 
 use crate::dialog::{drop_down, lines, segments};
 use crate::explosion::gone_text;
-use crate::layout::subject;
-use crate::lines::Trouble;
-use crate::panels::{misfit_text, paper_name, view_name};
+use crate::lines::{Subject, Trouble};
+use crate::panels::{misfit_text, paper_name, view_icon, view_name};
 use crate::title_dialog::missing_letters;
 use crate::view_dialog::misplaced_on;
 use crate::{says, Cx, DrawingWorkspace, Message, SheetLines, ViewCx};
-use drawing_module::{Dimension, DimensionText, Drawing, Finite, Scale, Sheet, Shows, View};
+use drawing_module::{Dimension, DimensionText, Drawing, Finite, Scale, Sheet, View};
 use iced::widget::column;
 use model_io::dimension::{Mark, Trust};
 use model_io::dxf::NotFinite;
 use model_io::page::{self, Line, Pen, TextAs};
-use model_io::sheet::{scale_below, Frame};
+use model_io::sheet::{label_below, seen, CutMark, Frame};
 use model_io::view::ViewDrawing;
+use std::borrow::Cow;
 use uuid::Uuid;
 use view_lines::LineKind;
 use workspace::Read;
@@ -94,7 +94,10 @@ enum ExportError {
     Working,
     /// A view that shows nothing, with what is wrong with it.
     #[error("{view} shows no lines. {why}")]
-    View { view: &'static str, why: String },
+    View {
+        view: Cow<'static, str>,
+        why: String,
+    },
     /// What is wrong on one of several sheets.
     #[error("{}", says::drawing_sheet_warning(sheet, error.to_string()))]
     OnSheet { sheet: String, error: Box<Self> },
@@ -314,7 +317,7 @@ impl DrawingWorkspace {
                 continue;
             }
             let name = view_name(drawing, view);
-            let Some(subject) = subject(drawing, view) else {
+            let Some(subject) = Subject::of(drawing, view) else {
                 continue;
             };
             let why = |trouble: Trouble| {
@@ -326,8 +329,8 @@ impl DrawingWorkspace {
                     view: name,
                     why: why(trouble),
                 })?;
-            // A side view on the sheet leaves it to the view it belongs to.
-            let says = alone.is_some() || view.side_of().is_none();
+            // Another view on the sheet leaves it to the one it belongs to.
+            let says = alone.is_some() || view.parent().is_none();
             if says && Self::misses_explosion(cx.view, drawing, view.id) {
                 warnings.push(gone_text(drawing, view.id));
             }
@@ -533,7 +536,7 @@ impl DrawingWorkspace {
             format!("{width} x {height} mm")
         };
         if let (Some(_), [(view, _)]) = (dialog.alone(), page.views.as_slice()) {
-            let subject = subject(Self::drawing(cx.view, self.data), view);
+            let subject = Subject::of(Self::drawing(cx.view, self.data), view);
             let size = subject.and_then(|subject| self.lines.size_of(&subject, Scale::FULL));
             return format!("{} at full size", across(size.unwrap_or_default()));
         }
@@ -561,13 +564,7 @@ impl DrawingWorkspace {
         };
         let rows = || {
             let views = self.sheet(cx).into_iter().flat_map(Sheet::views);
-            let views = views.map(|view| {
-                let icon = match view.shows {
-                    Shows::Model { .. } => icara::Icon::BaseView,
-                    Shows::Side { .. } => icara::Icon::SideView,
-                };
-                row(icon, name(view), Some(view.id))
-            });
+            let views = views.map(|view| row(view_icon(view), name(view), Some(view.id)));
             std::iter::once(row(icara::Icon::Drawing, "Sheet".into(), None))
                 .chain(views)
                 .collect()
@@ -604,8 +601,16 @@ pub fn page_of(
         let factor = scale.factor();
         let drawn = model_io::sheet::view(lines, factor, at, view.hidden);
         page.lines.extend(drawn.map(|(_, line)| line));
-        let below = scale_below(scale, sheet.scale, size_of(view));
+        let size = size_of(view);
+        let letter = view.section().map(|(letter, _)| letter);
+        let below = label_below(letter, scale, sheet.scale, size);
         page.texts.extend(below.map(|text| text.moved(at)));
+        for (_, cut) in CutMark::on(sheet, id, seen(lines).middle(), factor, size) {
+            let cut = cut.moved(at);
+            page.lines.extend(cut.lines);
+            (page.arrows).extend(cut.arrows.into_iter().map(|arrow| (Pen::CutEnd, arrow)));
+            page.texts.extend(cut.letters);
+        }
         (page.lines).extend(model_io::sheet::axes(lines, factor, at));
         if view.centers {
             (page.lines).extend(model_io::sheet::centers(lines, factor, at, view.hidden));
@@ -616,7 +621,7 @@ pub fn page_of(
             let pen = Pen::Dimension;
             page.lines
                 .extend(mark.lines.into_iter().map(|curve| Line { pen, curve }));
-            page.arrows.extend(mark.arrows);
+            (page.arrows).extend(mark.arrows.into_iter().map(|arrow| (pen, arrow)));
             page.texts.push(mark.text);
         }
     }

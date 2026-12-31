@@ -9,7 +9,7 @@ use drawing_module::tool::{
     place::{clear_place, fine, over},
     ViewEdit, SIDE_GAP,
 };
-use drawing_module::{Area, Direction, Finite, Shows, Side, View};
+use drawing_module::{Area, Cut, Direction, Drawing, Finite, Shows, Side, View};
 use model_cache::{ProjectionBudget, ViewParts};
 use modeling_module::{persistent_data::BuiltModel, ModelingModule};
 use project::{DataId, DocumentId};
@@ -35,6 +35,19 @@ const fn side(value: input::Side) -> Side {
         input::Side::Right => Side::Right,
         input::Side::Above => Side::Above,
         input::Side::Below => Side::Below,
+    }
+}
+
+fn parts(parts: Option<&Vec<Uuid>>) -> BTreeSet<Uuid> {
+    parts.into_iter().flatten().copied().collect()
+}
+
+/// Where a command cuts a view.
+pub fn cut(line: [[f64; 2]; 2], flip: Option<bool>, whole: Option<&Vec<Uuid>>) -> Cut {
+    Cut {
+        line: line.map(|end| end.map(fine)),
+        flipped: flip.unwrap_or(false),
+        whole: parts(whole),
     }
 }
 
@@ -241,6 +254,7 @@ impl Editor<'_> {
                 tool.side_view(new_id, parent.id, side(*which), gap)
                     .map_err(refused)?
             }
+            Edit::AddSection { .. } => return self.section(sheet, edit, new_id),
             Edit::DeleteView { view, .. } => {
                 let id = find(id(view)?)?.id;
                 return Ok((id, tool.remove_view(id).map_err(refused)?));
@@ -280,6 +294,71 @@ impl Editor<'_> {
         };
         let writes = tool.add_view(sheet.id, view, None).map_err(refused)?;
         Ok((new_id, writes))
+    }
+
+    /// A new section, which has to cut something.
+    fn section(&self, sheet: &Sheet, edit: &Edit, new_id: Uuid) -> Result<(Uuid, Writes), Error> {
+        let Edit::AddSection {
+            parent,
+            line_mm,
+            flip,
+            whole,
+            at_mm,
+            ..
+        } = edit
+        else {
+            return Err(Error::Invalid);
+        };
+        self.check_view_limit()?;
+        let parent = id(parent)?;
+        if !sheet.views().iter().any(|view| view.id == parent) {
+            return Err(Error::Stale);
+        }
+        let (source, _) = self.drawing.seen(parent).ok_or(Error::Stale)?;
+        if self.view.owner_of(source).is_none() {
+            return Err(Error::Invalid);
+        }
+        let cut = cut(*line_mm, *flip, whole.as_ref());
+        self.check_placed(source, &cut.whole)?;
+        let tool = self.tool();
+        let mut view = tool.section_view(new_id, parent, cut).map_err(refused)?;
+        let writes = tool.add_view(sheet.id, view.clone(), None);
+        let tried = tool.applied(writes.map_err(refused)?);
+        let with_it = Editor {
+            drawing: &tried,
+            ..*self
+        };
+        let new = with_it.project(&view)?.size;
+        let place = if let Some(at) = at_mm {
+            point(sheet, *at)?
+        } else {
+            let views = sheet.views().iter();
+            let projections: Projections = views
+                .filter_map(|view| Some((view.id, self.project(view).ok()?)))
+                .collect();
+            let marks = self.marks(sheet, &self.areas(sheet, &projections), &projections);
+            let size_of = |_: &Drawing, view: &View| {
+                let known = projections.get(&view.id);
+                known.map_or(if view.id == new_id { new } else { [0.; 2] }, |p| p.size)
+            };
+            tool.section_place(&view, &size_of, &marks)
+                .ok_or(Error::Stale)?
+        };
+        if let Shows::Section { at, .. } = &mut view.shows {
+            *at = place;
+        }
+        let writes = tool.add_view(sheet.id, view, None).map_err(refused)?;
+        Ok((new_id, writes))
+    }
+
+    /// Refuses `parts` that the assembly `source` does not place.
+    fn check_placed(&self, source: DataId, parts: &BTreeSet<Uuid>) -> Result<(), Error> {
+        if parts.is_empty() {
+            return Ok(());
+        }
+        let model = crate::inspection::complete(self.cache, self.view, source)?;
+        let known = |id: &Uuid| model.occurrences.iter().any(|part| part.id == *id);
+        parts.iter().all(known).then_some(()).ok_or(Error::Stale)
     }
 
     /// Use the same search as the view dialog, but reject its fallback
@@ -336,7 +415,8 @@ impl Editor<'_> {
     }
 
     fn marks(&self, sheet: &Sheet, areas: &[(Uuid, Area)], projections: &Projections) -> Vec<Area> {
-        model_io::sheet::marks(self.drawing, sheet, areas, |d| {
+        let middle = |view| Some(projections.get(&view)?.looking.middle);
+        model_io::sheet::marks(self.drawing, sheet, areas, middle, |d| {
             let Projection { model, looking, .. } = projections.get(&d.view)?;
             let measured = looking.read(model, d, self.drawing.length());
             Some(measured.mark(d.at.map(Finite::get)))
@@ -366,6 +446,9 @@ impl Editor<'_> {
             at_mm,
             side: which,
             gap_mm,
+            line_mm,
+            flip,
+            whole,
             scale: ratio,
             hidden,
             tangent,
@@ -378,7 +461,7 @@ impl Editor<'_> {
         };
         // Fields of the two kinds of view don't mix, which counts before the model is built.
         if source_document.is_some()
-            && (old.side_of().is_some() || which.is_some() || gap_mm.is_some())
+            && (old.parent().is_some() || which.is_some() || gap_mm.is_some())
         {
             return Err(Error::Invalid);
         }
@@ -388,36 +471,44 @@ impl Editor<'_> {
             input::ViewScale::Inherit(_) => Ok(None),
         });
         let source = source.transpose()?;
-        if let Some(parts) = left_out.as_ref().filter(|parts| !parts.is_empty()) {
+        if let Some(left_out) = left_out.as_ref().filter(|parts| !parts.is_empty()) {
             let model = match (&source, &old.shows) {
                 (Some((_, model)), _) => Arc::clone(model),
                 (None, Shows::Model { source, .. }) => {
                     crate::inspection::complete(self.cache, self.view, *source)?
                 }
-                (None, Shows::Side { .. }) => return Err(Error::Invalid),
+                (None, Shows::Side { .. } | Shows::Section { .. }) => return Err(Error::Invalid),
             };
             let known = |id: &Uuid| model.occurrences.iter().any(|part| part.id == *id);
-            if !parts.iter().all(known) {
+            if !left_out.iter().all(known) {
                 return Err(Error::Stale);
             }
         }
-        // The parts of a side view are those of its base view.
-        if left_out.is_some() && old.side_of().is_some() {
+        // The parts of a side view and of a section are those of the view they belong to.
+        if left_out.is_some() && old.parent().is_some() {
             return Err(Error::Invalid);
         }
         let source = source.map(|(source, _)| source);
-        let parts = left_out.as_ref().map(|parts| {
-            let parts = parts.iter().copied().collect();
-            self.tool().leaving_out(old.id, source, &parts)
+        let shown = left_out.as_ref().map(|left_out| {
+            let left_out = parts(Some(left_out));
+            self.tool().leaving_out(old.id, source, &left_out)
         });
+        if let Some(whole) = whole {
+            let (source, _) = self.drawing.seen(old.id).ok_or(Error::Stale)?;
+            self.check_placed(source, &parts(Some(whole)))?;
+        }
         Ok(ViewEdit {
             source,
-            parts: parts.unwrap_or_default(),
+            parts: shown.unwrap_or_default(),
             explosion: explosion.map(input::Explosion::id),
             direction: from.map(direction),
             at: at_mm.map(|at| point(sheet, at)).transpose()?,
             side: which.map(side),
             gap: gap_mm.map(fine),
+            cut_line: line_mm.map(|line| line.map(|end| end.map(fine))),
+            flipped: *flip,
+            whole: (whole.as_ref())
+                .map_or_default(|whole| self.tool().keeping_whole(old.id, &parts(Some(whole)))),
             scale: ratio.transpose()?,
             hidden: *hidden,
             smooth: *tangent,

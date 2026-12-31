@@ -11,7 +11,7 @@ use crate::sheet_dialog::SheetMessage;
 use crate::sheet_view::{Place, Sheet, SheetPlugin, SheetRequest, SheetState, Tool};
 use crate::tool_help;
 use crate::view_dialog::ViewMessage;
-use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
+use crate::{says, Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::tool::{self, DimensionEdit, DrawingTool, NoteEdit, Refusal, Writes};
 use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale, TitleField};
 use iced::keyboard::{key::Named, Key, Modifiers};
@@ -38,6 +38,8 @@ pub enum Message {
     AddSheet,
     /// Opens the dialog of a new side view.
     AddSide,
+    /// Opens the dialog of a new section.
+    AddSection,
     EditView(Uuid),
     /// Opens the dialog of the sheet.
     EditSheet(Uuid),
@@ -127,6 +129,7 @@ impl DrawingWorkspace {
             Message::AddSheet => self.add_sheet(cx),
             Message::MoveSheet(id, place) => self.move_sheet(cx, id, place),
             Message::AddSide => self.add_side(cx),
+            Message::AddSection => self.add_section(cx),
             Message::EditSheet(id) => self.edit_sheet(cx, id),
             Message::EditTitle => self.edit_title(cx),
             Message::EditView(id) => self.edit_view(cx, id),
@@ -351,9 +354,8 @@ impl DrawingWorkspace {
         (self.dialog.as_ref()).filter(|dialog| !dialog.idle() || dialog.can_step(redo))
     }
 
-    fn catch_up(&mut self, cx: &mut Cx<'_>) {
-        let requests = Self::on_sheet(cx, |s| std::mem::take(&mut s.requests)).unwrap_or_default();
-        let dropped = (requests.iter()).any(|request| matches!(request, SheetRequest::Moved(..)));
+    /// Does what the clicks and drags on the sheet asked for.
+    fn answer(&mut self, cx: &mut Cx<'_>, requests: Vec<SheetRequest>) {
         for request in requests {
             match request {
                 SheetRequest::Undo => {
@@ -372,6 +374,8 @@ impl DrawingWorkspace {
                 SheetRequest::Clicked { line, at } => {
                     if let Some(Dialog::Note(dialog)) = &mut self.dialog {
                         dialog.place(at.map(fine));
+                    } else if self.draws_cut() {
+                        self.draw_cut(&cx.read(), at);
                     } else if self.picks_parts() {
                         self.pick_part(&cx.read(), line);
                     } else {
@@ -385,6 +389,12 @@ impl DrawingWorkspace {
                 }
             }
         }
+    }
+
+    fn catch_up(&mut self, cx: &mut Cx<'_>) {
+        let requests = Self::on_sheet(cx, |s| std::mem::take(&mut s.requests)).unwrap_or_default();
+        let dropped = (requests.iter()).any(|request| matches!(request, SheetRequest::Moved(..)));
+        self.answer(cx, requests);
         // Another person, an undo or History can take away what a dialog edits.
         let drawing = Self::drawing(cx.view, self.data);
         let read_only = cx.read_only.is_some();
@@ -418,6 +428,7 @@ impl DrawingWorkspace {
         let (tool, marked) = match &self.dialog {
             Some(Dialog::Dimension(dialog)) => (dialog.tool(), self.marked(&read, dialog)),
             Some(Dialog::Note(_)) => (Some(Tool::Place), None),
+            Some(Dialog::View(_)) if self.draws_cut() => (Some(Tool::Cut), self.marked_cut(&read)),
             Some(Dialog::View(_)) if self.picks_parts() => {
                 (Some(Tool::Part), self.marked_part(&read, &sheet))
             }
@@ -570,6 +581,7 @@ impl Workspace for DrawingWorkspace {
             .expect("the sheet is a viewport plugin")]
     }
 
+    #[allow(clippy::too_many_lines, reason = "one after the other")]
     fn toolbar(&self, cx: &ViewCx<'_>) -> Vec<icara::ToolGroup<Message>> {
         let free = !self.busy();
         let open = |title: &str| {
@@ -593,6 +605,14 @@ impl Workspace for DrawingWorkspace {
             (free && no_parent.is_none()).then_some(Message::AddSide),
         )
         .help(Some(tool_help::SIDE_VIEW));
+        let no_cut = self.no_section(cx).map(Refusal::text);
+        let section = icara::Tool::new(
+            icara::Icon::Section,
+            says::drawing_section(),
+            open(says::drawing_section()),
+            (free && no_cut.is_none()).then_some(Message::AddSection),
+        )
+        .help(Some(tool_help::SECTION));
         let paper = icara::Tool::new(
             icara::Icon::Drawing,
             "Sheet",
@@ -632,6 +652,9 @@ impl Workspace for DrawingWorkspace {
                         .tip(busy),
                     side.search_names(&["projected view", "projection view"])
                         .tip(busy.or(no_parent)),
+                    section
+                        .search_names(&["section view", "cut", "cross section"])
+                        .tip(busy.or(no_cut)),
                 ],
             ),
             icara::ToolGroup::new(
@@ -795,6 +818,7 @@ impl Workspace for DrawingWorkspace {
                 | Message::AddSheet
                 | Message::MoveSheet(..)
                 | Message::AddSide
+                | Message::AddSection
                 | Message::EditView(_)
                 | Message::EditSheet(_)
                 | Message::EditTitle

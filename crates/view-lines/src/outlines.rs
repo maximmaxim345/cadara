@@ -16,21 +16,24 @@ use std::ops::Range;
 pub struct Outline {
     /// The crossing on each triangle side the outline passes, by the side's vertices.
     at: HashMap<(u32, u32), u32>,
-    crossings: Vec<Crossing>,
+    pub(crate) crossings: Vec<Crossing>,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Crossing {
-    point: V3,
-    normal: V3,
+pub struct Crossing {
+    /// On the face, as near as the normals tell.
+    pub point: V3,
+    /// On the side of the triangle.
+    pub on_side: V3,
+    pub normal: V3,
     next: [Option<u32>; 2],
 }
 
 /// A place of an outline on the sheet, with the way out of the face there, zero at the tip of a cone.
 #[derive(Debug, Clone, Copy)]
-struct Place {
-    at: V3,
-    out: V2,
+pub struct Place {
+    pub at: V3,
+    pub out: V2,
 }
 
 impl Outline {
@@ -69,6 +72,7 @@ impl Outline {
             let ends = [a, b].map(|v| (solid.vertices[v as usize], solid.normal(v)));
             self.crossings.push(Crossing {
                 point: on_face(ends, t),
+                on_side: lerp(ends[0].0, ends[1].0, t),
                 normal: lerp(ends[0].1, ends[1].1, t),
                 next: [None; 2],
             });
@@ -109,12 +113,16 @@ impl Outline {
                 }
                 Surface::Plane | Surface::Free => free(&places, from),
             };
-            out.extend(lines.into_iter().filter(Candidate::drawn));
+            let own = |line| Candidate {
+                own: face.off,
+                ..line
+            };
+            out.extend(lines.into_iter().map(own).filter(Candidate::drawn));
         }
     }
 
     /// The crossings one after another, the first again at the end of a closed chain.
-    fn chains(&self) -> Vec<Vec<usize>> {
+    pub fn chains(&self) -> Vec<Vec<usize>> {
         let next = |at: usize| {
             self.crossings[at]
                 .next
@@ -173,6 +181,7 @@ fn candidate(places: &[Place], exact: Exact, off: f64, from: Source) -> Candidat
         points: places.iter().map(|p| p.at).collect(),
         on_mesh: Vec::new(),
         outward: places.iter().map(|p| p.out).collect(),
+        own: 0.0,
         exact,
         kind: LineKind::Outline,
         from,
@@ -229,7 +238,7 @@ fn free(places: &[Place], from: Source) -> Vec<Candidate> {
 }
 
 /// An outline through `places` that bends with their normals, since it runs square to them on the sheet.
-fn rounded(places: &[Place], from: Source) -> Candidate {
+pub fn rounded(places: &[Place], from: Source) -> Candidate {
     let mut line = candidate(&places[..1], Exact::Free, 0.005, from);
     line.on_mesh = vec![places[0].at];
     for pair in places.windows(2) {

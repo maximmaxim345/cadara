@@ -32,6 +32,8 @@ pub struct Candidate {
     pub on_mesh: Vec<V3>,
     /// Per point the way out of the face on the sheet, for a line on the brink of a face.
     pub outward: Vec<V2>,
+    /// How far the triangles beside a line on the brink of a face lie from their faces.
+    pub own: f64,
     pub exact: Exact,
     pub kind: LineKind,
     pub from: Source,

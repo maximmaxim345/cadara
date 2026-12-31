@@ -12,7 +12,7 @@ use crate::sheet_view::{PlacedNote, SheetState};
 use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{LengthUnit, ProjectionAngle, Scale, TitleField};
+use drawing_module::{Drawing, Finite, LengthUnit, ProjectionAngle, Scale, TitleField};
 use model_io::page::{Pen, Text, TextAs};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
@@ -78,6 +78,21 @@ impl DrawingWorkspace {
                 view(ViewMessage::Show(listed.data))
             }
             "viewexploded" => view(ViewMessage::Explode(self.debug_explosion(cx, arg)?)),
+            "section" => Message::AddSection,
+            "sectionline" => {
+                let mut words = arg.split_whitespace();
+                let sheets = Self::drawing(cx.view, self.data).sheets().iter();
+                let mut views = sheets.flat_map(drawing_module::Sheet::views);
+                let of = views.nth(words.next()?.parse().ok()?)?.id;
+                let along = |along: &str| Finite::try_from(along.parse::<f64>().ok()?).ok();
+                let mut place = || {
+                    let (x, y) = words.next()?.split_once(',')?;
+                    Some([along(x)?, along(y)?])
+                };
+                view(ViewMessage::Line(of, [place()?, place()?]))
+            }
+            "sectionflip" => view(ViewMessage::Flip),
+            "sectiondraw" => view(ViewMessage::Draw),
             "viewpart" if arg == "all" => view(ViewMessage::AllParts),
             "viewpart" => view(ViewMessage::Part(self.debug_part(cx, arg)?)),
             "viewfrom" => {
@@ -274,6 +289,19 @@ impl DrawingWorkspace {
         Some(parts.get(arg.parse::<usize>().ok()?)?.0)
     }
 
+    /// Where the view `id` cuts the one it is a section of.
+    fn cut_line(drawing: &Drawing, id: Uuid) -> Option<String> {
+        let (_, view) = drawing.view(id)?;
+        let (_, cut) = view.section()?;
+        let of = view_name(drawing, drawing.view(view.parent()?)?.1);
+        let [[x1, y1], [x2, y2]] = cut.line.map(|end| end.map(Finite::get));
+        let flipped = if cut.flipped { " flipped" } else { "" };
+        let whole = cut.whole.len();
+        Some(format!(
+            " cuts {of} along=({x1:.2}, {y1:.2}) to ({x2:.2}, {y2:.2}){flipped} whole={whole}"
+        ))
+    }
+
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>) -> Vec<String> {
         let Some(state) = Self::state(cx) else {
             return Vec::new();
@@ -310,8 +338,8 @@ impl DrawingWorkspace {
                 explosion_of(cx.view, source, id).map_or("gone", |shown| &shown.name)
             });
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}{}",
-                (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}{}{}",
+                (saved.view(view.id)).map_or_else(|| "draft".into(), |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
                 view.at[1],
@@ -324,6 +352,7 @@ impl DrawingWorkspace {
                     .map_or_else(String::new, |label| format!(" label={}", label.words())),
                 of.map_or_else(String::new, |of| format!(" side of {of}")),
                 apart.map_or_else(String::new, |name| format!(" exploded={name:?} trails={trails}")),
+                Self::cut_line(&drawing, view.id).unwrap_or_default(),
                 match drawing.left_out(view.id).len() {
                     0 => String::new(),
                     count => format!(" left out={count}"),
@@ -345,7 +374,7 @@ impl DrawingWorkspace {
             out.push(format!(
                 "dimension {:?} of {} kind={} trust={:?} at=({:.2}, {:.2}) screen=({:.1}, {:.1}){}",
                 mark.text.words(),
-                view.unwrap_or("no view"),
+                view.unwrap_or_else(|| "no view".into()),
                 kind.map_or_else(String::new, |kind| format!("{kind:?}")),
                 dimension.measured.trust,
                 middle[0],

@@ -10,6 +10,7 @@ use drawing_module::{Area, Rail};
 use iced::{mouse, Point, Rectangle, Size, Vector};
 use model_io::dimension::{nearest, Mark, Measured, Trust};
 use model_io::page::{Pen, Text};
+use model_io::sheet::CutMark;
 use paint::SheetPrimitive;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -93,8 +94,11 @@ pub struct PlacedView {
     /// What holds a side view in line with the view it belongs to.
     pub rail: Option<Rail>,
     pub picture: Shown,
-    /// Its scale when the title block names another, placed from its middle.
+    /// The letter of a section and its scale when the title block names another, placed from its
+    /// middle.
     pub label: Option<Text>,
+    /// Where its sections cut it, each with the id of the section and placed from its middle.
+    pub cuts: Vec<(Uuid, CutMark)>,
     pub dimensions: Vec<PlacedDimension>,
     /// Something in what it shows failed, or keeps it from showing its lines.
     pub failed: bool,
@@ -181,6 +185,8 @@ pub enum Tool {
     Pick,
     /// A part by one of its lines, which light up together as [`SheetState::marked`].
     Part,
+    /// A place a section starts or ends its cut at.
+    Cut,
     Place,
 }
 
@@ -327,6 +333,15 @@ impl SheetState {
         })
     }
 
+    /// Where the sections of the sheet cut its views, each with the id of the section, as they
+    /// stand on it now.
+    pub fn cuts(&self) -> impl Iterator<Item = (Uuid, CutMark)> + '_ {
+        self.sheet.views.iter().flat_map(move |view| {
+            let middle = self.place_of(view);
+            (view.cuts.iter()).map(move |(section, mark)| (*section, mark.clone().moved(middle)))
+        })
+    }
+
     /// The notes of the sheet with their lines as they stand on it now.
     pub fn notes(&self) -> impl Iterator<Item = (&PlacedNote, Vec<Text>)> {
         self.sheet.notes.iter().map(|note| {
@@ -336,7 +351,8 @@ impl SheetState {
         })
     }
 
-    /// The color of the dimension or note `id`, whose number can be trusted that far.
+    /// The color of the dimension, note or line of a section `id`, whose number can be trusted that
+    /// far.
     #[must_use]
     pub fn ink(&self, id: Uuid, trust: Trust) -> iced::Color {
         match trust {

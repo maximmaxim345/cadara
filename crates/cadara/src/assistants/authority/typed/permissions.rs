@@ -299,7 +299,8 @@ fn proven(
             }
             // Places, numbers and what a dimension measures are not compared
             // with the command, only that they belong to its item. Its
-            // tolerance and text are, by what the command declares.
+            // tolerance and text and the letter of a section are, by what the
+            // command declares.
             DrawingEdit::SetSheet { .. }
             | DrawingEdit::SetTitle { .. }
             | DrawingEdit::RenameSheet { .. }
@@ -309,6 +310,7 @@ fn proven(
             | DrawingEdit::DeleteNote { .. }
             | DrawingEdit::AddBase { .. }
             | DrawingEdit::AddSide { .. }
+            | DrawingEdit::AddSection { .. }
             | DrawingEdit::DeleteView { .. }
             | DrawingEdit::AddDimension { .. }
             | DrawingEdit::RepickDimension { .. }

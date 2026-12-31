@@ -85,15 +85,17 @@ fn bounds(row: &mut Value, sheet: &Sheet, area_mm: Area) {
     row["collision"] = json!(over(sheet, &area_mm).map(collision));
 }
 
-/// Keep the view and its scale separate. The empty space beside the label
+/// Keep the view and its label separate. The empty space beside the label
 /// can lie over the title block even when both fit.
-pub(super) fn scale_label_area(
+pub(super) fn label_area(
+    view: &View,
     scale: Option<Scale>,
     sheet: &Sheet,
     center: [f64; 2],
     size: [f64; 2],
 ) -> Option<Area> {
-    let label = model_io::sheet::scale_below(scale?, sheet.scale, size)?;
+    let letter = view.section().map(|(letter, _)| letter);
+    let label = model_io::sheet::label_below(letter, scale?, sheet.scale, size)?;
     Area::of(label.moved(center).corners())
 }
 
@@ -253,7 +255,7 @@ fn view_row(
             row["explosion_trails"] = json!(saved.trails);
         }
     }
-    match view.shows {
+    match &view.shows {
         Shows::Model {
             direction,
             at,
@@ -269,6 +271,21 @@ fn view_row(
             row["side"] = json!(format!("{side:?}").to_lowercase());
             row["gap_mm"] = json!(gap.get());
         }
+        Shows::Section {
+            of,
+            letter,
+            cut,
+            at,
+        } => {
+            row["parent"] = json!(of);
+            row["letter"] = json!(text(letter));
+            row["line_mm"] = json!(cut.line.map(|end| end.map(Finite::get)));
+            row["flip"] = json!(cut.flipped);
+            if !cut.whole.is_empty() {
+                row["whole"] = json!(cut.whole);
+            }
+            row["saved_at_mm"] = json!(at.map(Finite::get));
+        }
     }
     let Some((projection, center)) = placed else {
         return row;
@@ -283,7 +300,7 @@ fn view_row(
     row["frame"] =
         json!({"right":frame.right(),"up":frame.up(),"toward_viewer":frame.toward_viewer()});
     bounds(&mut row, sheet, Area::around(center, projection.size));
-    if let Some(label) = scale_label_area(scale, sheet, center, projection.size) {
+    if let Some(label) = label_area(view, scale, sheet, center, projection.size) {
         let why = over(sheet, &label).map(collision);
         row["scale_label_bounds_mm"] = json!(area(label));
         row["scale_label_collision"] = json!(why);

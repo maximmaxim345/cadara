@@ -60,6 +60,8 @@ pub struct Looking {
     pub apart: BTreeMap<Uuid, Vector3<f64>>,
     /// The instances of an assembly the view leaves out.
     pub left_out: BTreeSet<Uuid>,
+    /// Those a section does not cut.
+    pub whole: BTreeSet<Uuid>,
 }
 
 /// The kinds of dimension.

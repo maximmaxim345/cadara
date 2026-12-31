@@ -101,7 +101,7 @@ fn drawn(page: &Page, letters: &mut Letters) -> Result<Vec<u8>, NotFinite> {
             content.stroke();
         }
     }
-    for arrow in &page.arrows {
+    for (_, arrow) in &page.arrows {
         straight(&mut content, arrow)?;
         content.fill_nonzero();
     }

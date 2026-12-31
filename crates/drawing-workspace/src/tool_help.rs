@@ -16,6 +16,13 @@ pub const SIDE_VIEW: ToolHelp = ToolHelp {
            the side.",
 };
 
+/// What Section does.
+pub const SECTION: ToolHelp = ToolHelp {
+    frames: &[d::SECTION_VIEW_1, d::SECTION_VIEW_2],
+    text: "Cuts a view open to show its inside. Draw a line across the view, and what the arrows \
+           point at shows beside it.",
+};
+
 /// What Sheet does.
 pub const SHEET: ToolHelp = ToolHelp {
     frames: &[d::SHEET],

@@ -1,11 +1,11 @@
 //! Views on a sheet, and the room a new side view finds beside the one it belongs to.
 
-use super::place::{fine, over, way_clear};
+use super::place::{clear_place, fine, over, way_clear};
 use super::sheet::check_scale;
 use super::{written, DrawingTool, Refusal, Writes};
 use crate::{
-    Area, Direction, Drawing, DrawingTransaction, Finite, Scale, Sheet, Shows, Side, View,
-    ViewChange,
+    Area, Cut, Direction, Drawing, DrawingTransaction, Finite, ProjectionAngle, Scale, Sheet,
+    Shows, Side, View, ViewChange,
 };
 use module::DataSection;
 use project::DataId;
@@ -35,6 +35,10 @@ pub struct ViewEdit {
     pub at: Option<[Finite; 2]>,
     pub side: Option<Side>,
     pub gap: Option<Finite>,
+    pub cut_line: Option<[[Finite; 2]; 2]>,
+    pub flipped: Option<bool>,
+    /// Whether a section keeps each of these parts whole.
+    pub whole: BTreeMap<Uuid, bool>,
     pub scale: Option<Option<Scale>>,
     pub hidden: Option<bool>,
     pub smooth: Option<bool>,
@@ -95,8 +99,19 @@ impl ViewEdit {
                 edit.side = new(old_side, side);
                 edit.gap = new(old_gap, gap);
             }
-            (Shows::Model { .. }, Shows::Side { .. })
-            | (Shows::Side { .. }, Shows::Model { .. }) => {}
+            (
+                Shows::Section {
+                    cut: old, at: from, ..
+                },
+                Shows::Section { cut, at, .. },
+            ) => {
+                edit.cut_line = new(&old.line, cut.line);
+                edit.flipped = new(&old.flipped, cut.flipped);
+                edit.whole = whole_between(&old.whole, &cut.whole);
+                edit.at = new(from, *at);
+            }
+            // A view never becomes another kind.
+            (Shows::Model { .. } | Shows::Side { .. } | Shows::Section { .. }, _) => {}
         }
         edit
     }
@@ -106,17 +121,22 @@ impl ViewEdit {
             || self.explosion.is_some()
             || !self.parts.is_empty()
             || self.direction.is_some()
-            || self.at.is_some()
     }
 
     const fn of_side(&self) -> bool {
         self.side.is_some() || self.gap.is_some()
     }
 
+    fn of_section(&self) -> bool {
+        self.cut_line.is_some() || self.flipped.is_some() || !self.whole.is_empty()
+    }
+
     fn changes(self) -> impl Iterator<Item = ViewChange> {
         // Another source ends the exploded view and what is left out, so those come after it.
         let parts = self.parts.into_iter();
         let parts = parts.map(|(part, shown)| ViewChange::SetPartShown { part, shown });
+        let whole = self.whole.into_iter();
+        let whole = whole.map(|(part, whole)| ViewChange::SetPartWhole { part, whole });
         let of_model = [
             self.source.map(ViewChange::SetSource),
             self.explosion.map(ViewChange::SetExplosion),
@@ -126,6 +146,8 @@ impl ViewEdit {
             self.at.map(ViewChange::SetPlace),
             self.side.map(ViewChange::SetSide),
             self.gap.map(ViewChange::SetGap),
+            self.cut_line.map(ViewChange::SetCutLine),
+            self.flipped.map(ViewChange::SetFlipped),
             self.scale.map(ViewChange::SetScale),
             self.hidden.map(ViewChange::SetHidden),
             self.smooth.map(ViewChange::SetSmooth),
@@ -135,6 +157,7 @@ impl ViewEdit {
         (of_model.into_iter().flatten())
             .chain(parts)
             .chain(others.into_iter().flatten())
+            .chain(whole)
     }
 }
 
@@ -142,6 +165,12 @@ impl ViewEdit {
 fn parts_between(old: &BTreeSet<Uuid>, new: &BTreeSet<Uuid>) -> BTreeMap<Uuid, bool> {
     let differ = old.symmetric_difference(new);
     differ.map(|part| (*part, old.contains(part))).collect()
+}
+
+/// Whether each part stays whole that only one of the two keeps whole.
+fn whole_between(old: &BTreeSet<Uuid>, new: &BTreeSet<Uuid>) -> BTreeMap<Uuid, bool> {
+    let differ = old.symmetric_difference(new);
+    differ.map(|part| (*part, new.contains(part))).collect()
 }
 
 /// The place a view moves to, with its sides, so that a new side view finds room.
@@ -172,18 +201,18 @@ impl Fit {
 }
 
 impl DrawingTool<'_> {
-    /// Whether the view `id` can have side views, which no Iso view has.
+    /// Whether the view `id` can have side views and sections, which no Iso view and no section has.
     #[must_use]
     pub fn takes_sides(&self, id: Uuid) -> bool {
         let seen = self.drawing.seen(id);
         seen.is_some_and(|(_, seen)| seen.side(Side::Left).is_some())
     }
 
-    /// Whether the view `id` has side views, which keep it from turning to Iso.
+    /// Whether the view `id` has side views or sections, which keep it from turning to Iso.
     #[must_use]
     pub fn has_sides(&self, id: Uuid) -> bool {
         let mut views = self.drawing.sheets().iter().flat_map(Sheet::views);
-        views.any(|view| view.side_of() == Some(id))
+        views.any(|view| view.parent() == Some(id))
     }
 
     /// The view of `sheet` a new side view belongs to: the `selected` one, else the first that
@@ -248,11 +277,84 @@ impl DrawingTool<'_> {
         })
     }
 
+    /// A new section of the view `of` along `cut`, with the next free letter and the tangent edges,
+    /// center marks and center lines of that view. A section leaves hidden lines out. It lies where
+    /// [`Self::section_place`] puts it.
+    ///
+    /// # Errors
+    /// Refuses a view that is gone, one that can't be cut and a line without length.
+    pub fn section_view(&self, id: Uuid, of: Uuid, cut: Cut) -> Result<View, Refusal> {
+        let (_, parent) = self.drawing.view(of).ok_or(Refusal::Gone)?;
+        self.check_cut(of, &cut)?;
+        Ok(View {
+            id,
+            shows: Shows::Section {
+                of,
+                letter: self.drawing.next_letter(),
+                cut,
+                at: [Finite::ZERO; 2],
+            },
+            scale: None,
+            hidden: false,
+            smooth: parent.smooth,
+            centers: parent.centers,
+            axes: parent.axes,
+        })
+    }
+
+    fn check_cut(&self, of: Uuid, cut: &Cut) -> Result<(), Refusal> {
+        if !self.takes_sides(of) {
+            return Err(Refusal::NoCut);
+        }
+        check_line(cut)
+    }
+
+    /// Where the new section `view` lies until it is dragged: beside the view it cuts, on the side
+    /// the projection angle puts what its arrows look at, else a place clear of the other views and
+    /// of `marks`.
+    #[must_use]
+    pub fn section_place(
+        &self,
+        view: &View,
+        size_of: SizeOf<'_>,
+        marks: &[Area],
+    ) -> Option<[Finite; 2]> {
+        let (of, (_, cut)) = view.parent().zip(view.section())?;
+        let (sheet, _) = self.drawing.view(of)?;
+        let mut tried = self.drawing.clone();
+        tried.apply(DrawingTransaction::AddView {
+            sheet: sheet.id,
+            view: view.clone(),
+        });
+        let size = size_of(&tried, tried.view(view.id)?.1);
+        let others = areas(self.drawing, sheet.id, size_of);
+        let (_, parent) = others.iter().find(|(id, _)| *id == of)?;
+        let [_, look] = cut.ways()?;
+        let way = match self.drawing.angle() {
+            ProjectionAngle::First => look,
+            ProjectionAngle::Third => look.map(|side| -side),
+        };
+        let half = |size: [f64; 2]| (way[0].abs()).mul_add(size[0], way[1].abs() * size[1]) / 2.0;
+        let away = half(parent.size()) + SIDE_GAP + half(size);
+        let middle = parent.middle();
+        let beside = [0, 1].map(|axis| way[axis].mul_add(away, middle[axis]));
+        let new = Area::around(beside, size);
+        let taken: Vec<Area> = others.iter().map(|(_, area)| *area).collect();
+        let is_clear = over(sheet, &new).is_none()
+            && !taken.iter().chain(marks).any(|other| other.overlaps(&new));
+        let at = if is_clear {
+            beside
+        } else {
+            clear_place(sheet, &taken, marks, size)
+        };
+        Some(at.map(fine))
+    }
+
     /// Adds `view` to `sheet`, after what `moved` for it.
     ///
     /// # Errors
-    /// Refuses an id in use, a sheet that is gone, a scale out of bounds, and the side of a view
-    /// that is Iso or not on it.
+    /// Refuses an id in use, a sheet that is gone, a scale out of bounds, a side or a section of a
+    /// view that has none or is not on it, a letter in use and a line without length.
     pub fn add_view(
         &self,
         sheet: Uuid,
@@ -262,11 +364,16 @@ impl DrawingTool<'_> {
         self.check_unused(view.id)?;
         let on = self.sheet(sheet)?;
         view.scale.map_or(Ok(()), check_scale)?;
-        if let Some(of) = view.side_of() {
+        if let Some(of) = view.parent() {
             if !on.views().iter().any(|view| view.id == of) {
                 return Err(Refusal::Gone);
             }
-            if !self.takes_sides(of) {
+            if let Some((letter, cut)) = view.section() {
+                self.check_cut(of, cut)?;
+                if !self.drawing.is_free_letter(letter) {
+                    return Err(Refusal::Taken);
+                }
+            } else if !self.takes_sides(of) {
                 return Err(Refusal::Iso);
             }
         }
@@ -298,19 +405,35 @@ impl DrawingTool<'_> {
         parts_between(old, parts)
     }
 
+    /// What [`ViewEdit::whole`] takes for the section `id` to keep `parts` whole and nothing else.
+    #[must_use]
+    pub fn keeping_whole(&self, id: Uuid, parts: &BTreeSet<Uuid>) -> BTreeMap<Uuid, bool> {
+        let none = BTreeSet::new();
+        let view = self.drawing.view(id);
+        let cut = view.and_then(|(_, view)| view.section());
+        whole_between(cut.map_or(&none, |(_, cut)| &cut.whole), parts)
+    }
+
     /// Sets the fields of `edit` of the view `id`.
     ///
     /// # Errors
-    /// Refuses a view that is gone, fields only the other kind of view has, another scale that is
-    /// out of bounds, and Iso for a view with sides.
+    /// Refuses a view that is gone, fields only another kind of view has, another scale that is out
+    /// of bounds, a line without length, and Iso for a view with sides or sections.
     pub fn edit_view(&self, id: Uuid, edit: ViewEdit) -> Result<Writes, Refusal> {
         let (_, view) = self.drawing.view(id).ok_or(Refusal::Gone)?;
         let other = match view.shows {
-            Shows::Model { .. } => edit.of_side(),
-            Shows::Side { .. } => edit.of_model(),
+            Shows::Model { .. } => edit.of_side() || edit.of_section(),
+            Shows::Side { .. } => edit.of_model() || edit.of_section() || edit.at.is_some(),
+            Shows::Section { .. } => edit.of_model() || edit.of_side(),
         };
         if other {
             return Err(Refusal::OtherKind);
+        }
+        if let Some((line, (_, cut))) = edit.cut_line.zip(view.section()) {
+            check_line(&Cut {
+                line,
+                ..cut.clone()
+            })?;
         }
         if edit.direction == Some(Direction::Iso) && self.has_sides(id) {
             return Err(Refusal::HasSides);
@@ -335,7 +458,7 @@ impl DrawingTool<'_> {
         self.edit_view(now.id, edit)
     }
 
-    /// Puts the middle of the view of a model `id` at a place, and its side views with it.
+    /// Puts the middle of the section or view of a model `id` at a place, and its side views with it.
     ///
     /// # Errors
     /// Refuses a view that is gone and a side view.
@@ -359,7 +482,7 @@ impl DrawingTool<'_> {
         self.edit_view(id, edit)
     }
 
-    /// Removes the view `id` with its side views, theirs and all their dimensions.
+    /// Removes the view `id` with its side views and sections, theirs and all their dimensions.
     ///
     /// # Errors
     /// Returns [`Refusal::Gone`] without that view.
@@ -471,6 +594,14 @@ impl DrawingTool<'_> {
         }
         Fit::Not
     }
+}
+
+/// The shortest line of a section, in millimeters of the model.
+const SHORTEST: f64 = 0.01;
+
+fn check_line(cut: &Cut) -> Result<(), Refusal> {
+    let is_line = cut.length() >= SHORTEST && cut.is_valid();
+    is_line.then_some(()).ok_or(Refusal::NoLine)
 }
 
 fn areas(drawing: &Drawing, sheet: Uuid, size_of: SizeOf<'_>) -> Vec<(Uuid, Area)> {

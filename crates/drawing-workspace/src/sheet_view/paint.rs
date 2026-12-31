@@ -7,6 +7,7 @@ use super::{Place, SheetState, Tool};
 use crate::lines::Picture;
 use iced::wgpu::{self, util::DeviceExt};
 use iced::widget::shader;
+use model_io::dimension::Trust;
 use model_io::page::{Pen, CHAIN, DASHES};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -108,7 +109,8 @@ pub const LAYER_SIZE: usize = size_of::<Layer>();
 /// The strokes of one layer.
 #[derive(Debug)]
 enum Strokes {
-    /// The empty paper, the frames around views and the dimensions, made for one frame.
+    /// The empty paper, the frames around views, the lines of sections and the dimensions, made for
+    /// one frame.
     Made(Vec<Stroke>),
     /// The lines of a view, or the border and the title block, kept on the graphics card while
     /// they show.
@@ -179,9 +181,10 @@ impl SheetPrimitive {
                 layers.push((origin, Strokes::Made(marked)));
             }
         }
-        let dimensions = dimensions(state);
-        if !dimensions.is_empty() {
-            layers.push((state.on_screen([0.0; 2]), Strokes::Made(dimensions)));
+        for over in [cuts(state), dimensions(state)] {
+            if !over.is_empty() {
+                layers.push((state.on_screen([0.0; 2]), Strokes::Made(over)));
+            }
         }
         Self {
             layers,
@@ -210,6 +213,31 @@ fn marked(state: &SheetState, id: Uuid) -> Vec<Stroke> {
         strokes.extend(hovered.map(|stroke| line(stroke.ends)));
     }
     strokes
+}
+
+/// The lines sections cut the views along, whose letters and arrows [`crate::words`] draws.
+fn cuts(state: &SheetState) -> Vec<Stroke> {
+    let strokes = state.cuts().flat_map(|(section, mark)| {
+        let ink = color(state.ink(section, Trust::Sure));
+        mark.lines.into_iter().flat_map(move |line| {
+            let [width, _] = single([line.pen.width(state.sheet.size), 0.0]);
+            let points = line.curve.points(CHORD);
+            let strokes = points.windows(2).map(|ends| {
+                let stroke = Stroke::line([ends[0], ends[1]].map(single), width, ink);
+                if line.pen.dashes().is_some() {
+                    Stroke {
+                        run: 0.0,
+                        chain: 1.0,
+                        ..stroke
+                    }
+                } else {
+                    stroke
+                }
+            });
+            strokes.collect::<Vec<_>>()
+        })
+    });
+    strokes.collect()
 }
 
 /// The lines of the dimensions, whose numbers and arrows [`crate::words`] draws.

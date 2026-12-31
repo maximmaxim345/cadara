@@ -1,7 +1,7 @@
 //! The edges and faces dimensions measure, found again in the model and laid onto the view.
 
 use super::{across, add, dot, length, sub, times, unit, Looking, P};
-use drawing_module::{Finite, HoleSpot, ItemRef};
+use drawing_module::{Finite, HoleSpot, ItemRef, Seen};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::{GeometryKey, NameTag, RefSelector, TopoName, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -339,6 +339,113 @@ impl Solid {
     }
 }
 
+/// The line the plane of a section draws across `face`, a flat one of a part that stands at `place`.
+/// `None` for another face, where the plane does not cross it and in a view that is no section.
+fn crossed(face: &Face, place: &Isometry3<f64>, looking: &Looking) -> Option<Flat> {
+    let Seen::Cut { depth, .. } = looking.seen else {
+        return None;
+    };
+    let normal = place * outward(face)?;
+    // With the part to the left of it, so its direction stays when the part changes.
+    let way = Vector3::from(looking.frame.toward_viewer()).cross(&normal);
+    let way = way.try_normalize(SAME)?;
+    let mut ends: Option<[(f64, Point3<f64>); 2]> = None;
+    for edge in face.edges() {
+        for at in crossings(&edge, place, looking, depth.get()) {
+            let far = at.coords.dot(&way);
+            let [low, high] = ends.get_or_insert([(far, at); 2]);
+            if far < low.0 {
+                *low = (far, at);
+            }
+            if far > high.0 {
+                *high = (far, at);
+            }
+        }
+    }
+    let ends = ends?.map(|(_, at)| at);
+    let length = nalgebra::distance(&ends[0], &ends[1]);
+    (length > SAME).then(|| Flat {
+        place: Place::Line(ends.map(|end| looking.place(end))),
+        length,
+        along: Some(place.inverse() * way),
+        moved: Vector3::zeros(),
+        round: None,
+    })
+}
+
+/// Which way a flat `face` looks out of its part, `None` for any other face.
+fn outward(face: &Face) -> Option<Vector3<f64>> {
+    let normal = direction(&face.surface().as_plane()?.surface_normal());
+    Some(if face.is_reversed() { -normal } else { normal })
+}
+
+/// Where `edge` of a part that stands at `place` passes the plane of a section at `depth`.
+fn crossings(
+    edge: &Edge,
+    place: &Isometry3<f64>,
+    looking: &Looking,
+    depth: f64,
+) -> Vec<Point3<f64>> {
+    /// How many points stand for a curve that is no circle.
+    const FINE: usize = 1001;
+    let viewer = Vector3::from(looking.frame.toward_viewer());
+    let ahead = |at: &Point3<f64>| viewer.dot(&at.coords) - depth;
+    let circle = edge.circle_axis().zip(edge.circle_radius());
+    let points: Option<Vec<_>> = if edge.is_line() {
+        edge.ends().map(|(from, to)| vec![from.into(), to.into()])
+    } else {
+        let count = if circle.is_some() { SAMPLES } else { FINE };
+        let points = edge.sample(count);
+        points.map(|points| points.iter().map(point).collect())
+    };
+    let points: Vec<Point3<f64>> = points.unwrap_or_default();
+    let points: Vec<_> = points.iter().map(|at| place * at).collect();
+    let mut found = Vec::new();
+    for ends in points.windows(2) {
+        let [a, b] = [ahead(&ends[0]), ahead(&ends[1])];
+        if a.abs() < SAME_AXIS || b.abs() < SAME_AXIS {
+            let on = [(a, ends[0]), (b, ends[1])].into_iter();
+            found.extend(on.filter(|(off, _)| off.abs() < SAME_AXIS).map(|on| on.1));
+        } else if (a < 0.0) != (b < 0.0) {
+            let mut at = ends[0] + (ends[1] - ends[0]) * (a / (a - b));
+            if let Some((axis, radius)) = &circle {
+                let center = place * point(&axis.location());
+                let axis = place * direction(&axis.direction());
+                at = onto_circle(at, center, axis, *radius, &viewer, depth);
+            }
+            found.push(at);
+        }
+    }
+    found
+}
+
+/// Where the circle around `center` passes the plane at `depth` toward the `viewer`, next to `at`.
+fn onto_circle(
+    at: Point3<f64>,
+    center: Point3<f64>,
+    axis: Vector3<f64>,
+    radius: f64,
+    viewer: &Vector3<f64>,
+    depth: f64,
+) -> Point3<f64> {
+    // The middle of the chord the plane cuts off, and half of that chord.
+    let across = axis.cross(viewer);
+    let steep = across.norm_squared();
+    let off = depth - viewer.dot(&center.coords);
+    let middle = center + (viewer - axis * axis.dot(viewer)) * (off / steep);
+    let half = radius
+        .mul_add(radius, -(middle - center).norm_squared())
+        .max(0.0);
+    let half = across * (half / steep).sqrt();
+    let ends = [middle - half, middle + half];
+    let far = ends.map(|end| nalgebra::distance_squared(&end, &at));
+    if far[0] < far[1] {
+        ends[0]
+    } else {
+        ends[1]
+    }
+}
+
 /// The part `item` names something of, with where it stands in `model`. `None` when an instance on
 /// the way is gone.
 fn part_of<'a>(model: &'a BuiltModel, item: &ItemRef) -> Option<(&'a BuiltModel, Isometry3<f64>)> {
@@ -474,12 +581,23 @@ fn resized_together(was: &HoleSpot, center: u32, now: &BTreeMap<u32, [f64; 3]>) 
 pub(super) fn find(model: &BuiltModel, looking: &Looking, item: &ItemRef) -> Option<(Flat, By)> {
     // Nothing says where a part that is gone stood.
     let (part, place) = part_of(model, item)?;
-    let found = located(&part.names, item).and_then(|(shape, by)| Some((Solid::of(shape)?, by)));
-    let (solid, by) = found.or_else(|| Some((Solid::remembered(&item.on)?, By::Memory)))?;
-    let along = solid.along();
-    let moved = (item.path.first()).and_then(|instance| looking.apart.get(instance));
+    let instance = item.path.first();
+    let moved = instance.and_then(|instance| looking.apart.get(instance));
     let moved = moved.copied().unwrap_or_default();
     let place = Translation3::from(moved) * place;
+    let located = located(&part.names, item);
+    let is_whole = instance.is_some_and(|instance| looking.whole.contains(instance));
+    if let Some((shape, by)) = located.filter(|_| !is_whole) {
+        let flat = shape
+            .as_face()
+            .and_then(|face| crossed(&face, &place, looking));
+        if let Some(flat) = flat {
+            return Some((Flat { moved, ..flat }, by));
+        }
+    }
+    let found = located.and_then(|(shape, by)| Some((Solid::of(shape)?, by)));
+    let (solid, by) = found.or_else(|| Some((Solid::remembered(&item.on)?, By::Memory)))?;
+    let along = solid.along();
     let flat = solid.moved(&place).seen(looking);
     Some((
         Flat {
@@ -539,10 +657,14 @@ pub fn reference(
     let index = |at: u32| usize::try_from(at).ok();
     let shape = match item {
         Item::Edge(at) => Shape::from_edge(&solid.edges().nth(index(at)?)?),
-        Item::Face(at) => Shape::from_face(&solid.faces().nth(index(at)?)?),
-        Item::Trail(_) => return None,
+        Item::Face(at) | Item::Cut(at) => Shape::from_face(&solid.faces().nth(index(at)?)?),
+        Item::Trail(_) | Item::Hatch => return None,
     };
-    Solid::of(&shape)?;
+    // A flat face is measured where a section cuts it.
+    let is_flat = || shape.as_face().is_some_and(|face| outward(&face).is_some());
+    if !(matches!(item, Item::Cut(_)) && is_flat()) {
+        Solid::of(&shape)?;
+    }
     let mut path = Vec::new();
     let mut part = model;
     if let Some(instance) = instance {

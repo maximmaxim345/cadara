@@ -84,12 +84,10 @@ impl Seen {
 impl Cover<'_> {
     /// Adds to `out` the stretches of segment `index` of `candidate` a nearer triangle hides,
     /// unsorted and numbered from 0 to 1, and says how many cells and triangles it looked at.
-    /// `own` is how far the triangles beside a line on the brink of a face lie from their faces.
     pub fn hides(
         &self,
         candidate: &Candidate,
         index: usize,
-        own: f64,
         seen: &mut Seen,
         out: &mut Vec<(f64, f64)>,
     ) -> usize {
@@ -99,6 +97,7 @@ impl Cover<'_> {
             &candidate.on_mesh
         };
         let (mut a, mut b) = (line[index], line[index + 1]);
+        let own = candidate.own;
         // A line on the brink of a face may be hidden by the face's own triangles. A step off the face clears them.
         let brink = !candidate.outward.is_empty();
         if brink {

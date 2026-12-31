@@ -21,6 +21,13 @@ impl Finite {
     }
 }
 
+/// Whether a place in millimeters of paper lies on or somewhere around the largest sheet.
+pub fn is_near_paper(at: [Finite; 2]) -> bool {
+    /// Many times the longest paper, which is five meters.
+    const FARTHEST: f64 = 1e6;
+    at.iter().all(|along| along.get().abs() <= FARTHEST)
+}
+
 impl TryFrom<f64> for Finite {
     type Error = NotFinite;
 

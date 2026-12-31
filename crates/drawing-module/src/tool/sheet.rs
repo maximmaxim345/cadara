@@ -161,10 +161,12 @@ fn moved(sheet: &Sheet, choice: &SheetChoice) -> Vec<DrawingTransaction> {
         });
     (sheet.views().iter())
         .filter_map(|view| match view.shows {
-            Shows::Model { at, .. } => Some(DrawingTransaction::EditView {
-                id: view.id,
-                change: ViewChange::SetPlace(place(at)),
-            }),
+            Shows::Model { at, .. } | Shows::Section { at, .. } => {
+                Some(DrawingTransaction::EditView {
+                    id: view.id,
+                    change: ViewChange::SetPlace(place(at)),
+                })
+            }
             Shows::Side { .. } => None,
         })
         .chain(notes)
@@ -229,7 +231,7 @@ impl DrawingTool<'_> {
     /// Adds a sheet of [`Self::new_sheet`] with its first view.
     ///
     /// # Errors
-    /// Refuses ids in use, a side view, which has nothing to belong to there, and a name, paper or
+    /// Refuses ids in use, a side view or a section, which has nothing to belong to there, and a name, paper or
     /// scale no sheet takes.
     pub fn add_sheet(&self, mut sheet: Sheet, first: View) -> Result<Writes, Refusal> {
         self.check_unused(sheet.id)?;
@@ -237,7 +239,7 @@ impl DrawingTool<'_> {
         if first.id == sheet.id {
             return Err(Refusal::Taken);
         }
-        if first.side_of().is_some() {
+        if first.parent().is_some() {
             return Err(Refusal::OtherKind);
         }
         sheet.name = self.sheet_name(Some(&sheet.name))?;

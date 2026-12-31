@@ -14,7 +14,7 @@ const CHANGES: &str = include_str!("data/changes.jsonl");
 const DRAWING: &str = include_str!("data/drawing.json");
 
 /// Every variant [`variants`] names. A new one goes here and into a line of the file.
-const ALL: [&str; 84] = [
+const ALL: [&str; 88] = [
     "A0",
     "A1",
     "A2",
@@ -75,15 +75,19 @@ const ALL: [&str; 84] = [
     "Rename",
     "Right",
     "Right side",
+    "Section",
     "SetAxes",
     "SetCenters",
+    "SetCutLine",
     "SetDirection",
     "SetExplosion",
+    "SetFlipped",
     "SetGap",
     "SetHidden",
     "SetLandscape",
     "SetPaper",
     "SetPartShown",
+    "SetPartWhole",
     "SetPlace",
     "SetScale",
     "SetSide",
@@ -139,9 +143,10 @@ const fn side(side: Side) -> &'static str {
 }
 
 const fn shows(view: &View) -> [&'static str; 2] {
-    match view.shows {
-        Shows::Model { direction: d, .. } => ["Model", direction(d)],
-        Shows::Side { side: s, .. } => ["Side", side(s)],
+    match &view.shows {
+        Shows::Model { direction: d, .. } => ["Model", direction(*d)],
+        Shows::Side { side: s, .. } => ["Side", side(*s)],
+        Shows::Section { .. } => ["Section", "Section"],
     }
 }
 
@@ -241,6 +246,9 @@ fn variants(change: &DrawingTransaction) -> Vec<&'static str> {
             ViewChange::SetSmooth(_) => vec!["SetSmooth"],
             ViewChange::SetExplosion(_) => vec!["SetExplosion"],
             ViewChange::SetPartShown { .. } => vec!["SetPartShown"],
+            ViewChange::SetCutLine(_) => vec!["SetCutLine"],
+            ViewChange::SetFlipped(_) => vec!["SetFlipped"],
+            ViewChange::SetPartWhole { .. } => vec!["SetPartWhole"],
             ViewChange::SetAxes(_) => vec!["SetAxes"],
             ViewChange::SetCenters(_) => vec!["SetCenters"],
         },

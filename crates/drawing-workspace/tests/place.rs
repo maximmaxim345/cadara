@@ -1,7 +1,7 @@
 //! Where a new view goes on its sheet.
 
 use drawing_module::{Area, Paper, Scale, Sheet};
-use drawing_workspace::place::{clear_place, over, way_clear, Over};
+use drawing_workspace::place::{clear_place, over, snapped, way_clear, Over};
 
 /// A landscape A4 sheet: its border goes from 20, 10 to 287, 200 and its title block is 180 mm
 /// wide and 22 mm high.
@@ -146,4 +146,23 @@ fn a_view_covers_a_note_rather_than_a_view() {
     let new = Area::around(at, size);
     assert!(!last.grown(10.0).overlaps(&new), "{at:?}");
     assert_eq!(over(&a4(), &new.grown(5.0)), None, "{at:?}");
+}
+
+#[test]
+fn the_line_of_a_section_goes_through_middles_and_stays_level_or_upright() {
+    let marks = [[10.0, 10.0], [40.0, 10.5]];
+    let snap = |at, first| snapped(at, &marks, first, 2.0);
+    // Its start beside the view takes the X of a middle, and a place near none stays.
+    assert_eq!(snap([11.0, -20.0], None), [10.0, -20.0]);
+    assert_eq!(snap([25.0, -20.0], None), [25.0, -20.0]);
+    assert_eq!(snap([11.0, 11.0], None), marks[0]);
+    // A crooked hand still draws an upright line, whatever lies beside it.
+    let first = Some([10.0, -20.0]);
+    assert_eq!(snap([12.5, 40.0], first), [10.0, 40.0]);
+    assert_eq!(snap([60.0, -18.0], first), [60.0, -20.0]);
+    // From middle to middle it is slanted by a little, as asked for.
+    assert_eq!(snap([39.0, 10.0], Some(marks[0])), marks[1]);
+    // The start is no end.
+    assert_eq!(snap([10.5, 10.0], Some(marks[0]))[0], 10.5);
+    assert_eq!(snap([41.0, 80.0], first), [40.0, 80.0]);
 }

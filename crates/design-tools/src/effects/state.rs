@@ -610,6 +610,9 @@ const fn view_field(change: &ViewChange) -> Field {
         ViewChange::SetAxes(_) => Field::CenterLines,
         ViewChange::SetExplosion(_) => Field::Explosion,
         ViewChange::SetPartShown { .. } => Field::HiddenParts,
+        ViewChange::SetCutLine(_) => Field::CutLine,
+        ViewChange::SetFlipped(_) => Field::Flip,
+        ViewChange::SetPartWhole { .. } => Field::Whole,
     }
 }
 
@@ -647,9 +650,16 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
         }
         Tx::AddView { sheet, view } => write(Action::Create, Item::View, view.id)
             .within(Some(*sheet))
-            .value(match view.shows {
-                Shows::Model { source, .. } => Value::Source(source),
-                Shows::Side { of, .. } => Value::Beside(of),
+            .value(match &view.shows {
+                Shows::Model { source, .. } => Value::Source(*source),
+                Shows::Side { of, .. } => Value::Beside(*of),
+                Shows::Section {
+                    of, cut, letter, ..
+                } => Value::Section {
+                    of: *of,
+                    cut: cut.clone(),
+                    letter: letter.clone(),
+                },
             }),
         Tx::EditView { id, change } => {
             let mut write = edit(Item::View, view_field(change), *id).within(view_page(*id));
@@ -659,6 +669,12 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
                     part: *part,
                     shown: *shown,
                 }),
+                ViewChange::SetPartWhole { part, whole } => Some(Value::PartWhole {
+                    part: *part,
+                    whole: *whole,
+                }),
+                ViewChange::SetCutLine(line) => Some(Value::CutLine(*line)),
+                ViewChange::SetFlipped(flipped) => Some(flag(*flipped)),
                 _ => None,
             };
             write

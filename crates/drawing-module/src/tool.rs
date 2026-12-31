@@ -109,8 +109,15 @@ pub enum Refusal {
     OnlyIso,
     /// A view with side views can't turn to Iso.
     HasSides,
-    /// A side view has no place, direction or model of its own, and a view of a model no side.
+    /// A side view has no place, only a view of a model a direction and a model of its own, only a
+    /// side view a side, and only a section a line it cuts along.
     OtherKind,
+    /// An Iso view or a section, which can't be cut.
+    NoCut,
+    /// A line of a section without length.
+    NoLine,
+    /// A section that would cut no part.
+    CutsNothing,
     /// A side of the paper outside of [`PAPER_SIDES`].
     PaperSide,
     /// A number of a scale that is zero or over [`LARGEST_SCALE`].
@@ -160,9 +167,10 @@ impl Refusal {
             Self::Iso => words::drawing_iso_selected(),
             Self::OnlyIso => words::drawing_only_iso(),
             Self::HasSides => words::drawing_has_sides(),
-            Self::OtherKind => {
-                texts::untranslated("Only a side view has a side, and only another view a place.")
-            }
+            Self::OtherKind => texts::untranslated("This kind of view has no such field."),
+            Self::NoCut => words::drawing_no_cut(),
+            Self::NoLine => words::drawing_no_line(),
+            Self::CutsNothing => words::drawing_cuts_nothing(),
             Self::PaperSide => words::drawing_paper_side(),
             Self::Scale => words::drawing_scale(),
             Self::LongTitle => {

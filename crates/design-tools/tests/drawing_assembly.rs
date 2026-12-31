@@ -813,3 +813,75 @@ fn parts_left_out_go_from_a_view_and_its_sides_and_come_back() {
     book.apply(json!({"action":"edit_view","sheet":sheet,"view":base,"source_document":part}));
     assert!(book.drawing().left_out(side).is_empty());
 }
+
+#[test]
+fn a_section_cuts_what_its_view_shows_and_leaves_parts_whole() {
+    let mut f = Fixture::new();
+    let (_, solid) = f.part(0.);
+    let (source, _) = pair(&mut f, solid);
+    let mut book = Book::new(&mut f);
+    let (sheet, base) = book.start(source);
+    let [first, second] = [11, 12].map(Uuid::from_u128);
+    let add = |line: Value, whole: Value| json!({"action":"add_section","sheet":sheet,"parent":base,"line_mm":line,"whole":whole});
+    // Along the row of the two cubes at half their height, looking up at them.
+    let level = json!([[-1.0, 0.5], [9.0, 0.5]]);
+    let refused = |book: &Book, edit| book.plan(edit, Uuid::new_v4()).err().unwrap();
+    for (line, whole, name) in [
+        (json!([[-1.0, 9.0], [9.0, 9.0]]), json!([]), "beside both"),
+        (level.clone(), json!([first, second]), "with both whole"),
+        (json!([[1.0, 1.0], [1.0, 1.0]]), json!([]), "without a way"),
+    ] {
+        let why = refused(&book, add(line, whole));
+        assert!(
+            matches!(why, Error::Design(_) | Error::Invalid),
+            "{name}: {why:?}"
+        );
+    }
+    let unknown = refused(&book, add(level.clone(), json!([Uuid::new_v4()])));
+    assert!(matches!(unknown, Error::Stale), "{unknown:?}");
+
+    let made = book.apply(add(level.clone(), json!([])));
+    assert_eq!(made.result["letter"], "A");
+    let cut = made.id;
+    let hatched = |book: &Book| {
+        let lines = book.projection(cut).lines;
+        let lines = lines.iter().filter(|line| line.kind == LineKind::Hatch);
+        let solids: std::collections::BTreeSet<u32> = lines.map(|line| line.from.solid).collect();
+        solids.len()
+    };
+    assert_eq!(hatched(&book), 2);
+    let row = |book: &Book| {
+        let rows = book.rows();
+        let rows = rows.as_array().unwrap().iter();
+        rows.clone()
+            .find(|row| row["type"] == "view" && row["view"] == json!(cut))
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(row(&book)["parent"], json!(base));
+    assert_eq!(row(&book)["line_mm"], level);
+    assert_eq!(row(&book)["flip"], false);
+    assert_eq!(row(&book)["status"], "projected");
+
+    let edit = |fields: Value| {
+        let mut edit = json!({"action":"edit_view","sheet":sheet,"view":cut});
+        let all = edit.as_object_mut().unwrap();
+        all.extend(fields.as_object().unwrap().clone());
+        edit
+    };
+    book.apply(edit(json!({"whole":[first],"flip":true})));
+    assert_eq!(hatched(&book), 1);
+    assert_eq!(row(&book)["whole"], json!([first]));
+    assert_eq!(row(&book)["flip"], true);
+    // Only a section has a line, and it can't get one of its own.
+    let on_base = json!({"action":"edit_view","sheet":sheet,"view":base,"flip":true});
+    assert!(matches!(refused(&book, on_base), Error::Invalid));
+    let mut of_cut = add(level, json!([]));
+    of_cut["parent"] = json!(cut);
+    assert!(matches!(refused(&book, of_cut), Error::Design(_)));
+    let direction = refused(&book, edit(json!({"direction":"top"})));
+    assert!(
+        matches!(direction, Error::Invalid | Error::Design(_)),
+        "{direction:?}"
+    );
+}

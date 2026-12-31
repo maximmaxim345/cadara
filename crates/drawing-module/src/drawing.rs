@@ -1,12 +1,13 @@
 //! The persistent data of a drawing.
 
+use crate::number::is_near_paper;
 use crate::{
     Dimension, Direction, DrawingTransaction, Note, Scale, Sheet, Shows, View, ViewChange,
 };
 use module::DataSection;
 use project::DataId;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,7 +83,7 @@ impl Drawing {
     pub fn scale_of(&self, id: Uuid) -> Option<Scale> {
         let (sheet, mut view) = self.view(id)?;
         loop {
-            match (view.scale, view.side_of()) {
+            match (view.scale, view.parent()) {
                 (Some(scale), _) => return Some(scale),
                 (None, Some(of)) => view = self.view(of)?.1,
                 (None, None) => return Some(sheet.scale),
@@ -90,19 +91,19 @@ impl Drawing {
         }
     }
 
-    /// The exploded view the view `id` shows its assembly as, that of the view it is a side of.
+    /// The exploded view the view `id` shows its assembly as, that of the view it belongs to.
     #[must_use]
     pub fn explosion(&self, id: Uuid) -> Option<Uuid> {
         let (_, mut view) = self.view(id)?;
         loop {
             match view.shows {
                 Shows::Model { explosion, .. } => return explosion,
-                Shows::Side { of, .. } => view = self.view(of)?.1,
+                Shows::Side { of, .. } | Shows::Section { of, .. } => view = self.view(of)?.1,
             }
         }
     }
 
-    /// The instances the view `id` leaves out of its assembly, those of the view it is a side of.
+    /// The instances the view `id` leaves out of its assembly, those of the view it belongs to.
     #[must_use]
     pub fn left_out(&self, id: Uuid) -> &BTreeSet<Uuid> {
         static NONE: BTreeSet<Uuid> = BTreeSet::new();
@@ -110,10 +111,46 @@ impl Drawing {
         loop {
             match view.map(|(_, view)| &view.shows) {
                 Some(Shows::Model { left_out, .. }) => return left_out,
-                Some(Shows::Side { of, .. }) => view = self.view(*of),
+                Some(Shows::Side { of, .. } | Shows::Section { of, .. }) => view = self.view(*of),
                 None => return &NONE,
             }
         }
+    }
+
+    /// The first letter, or letters once all are taken, that no section of the drawing has.
+    #[must_use]
+    #[expect(clippy::missing_panics_doc, reason = "the names never run out")]
+    pub fn next_letter(&self) -> String {
+        /// Without those that read as numbers, as ISO 128 has it.
+        const LETTERS: &[u8] = b"ABCDEFGHJKLMNPRSTUVWXYZ";
+        let used: HashSet<&str> = self.letters().collect();
+        let name = |mut number: usize| {
+            let mut letters = Vec::new();
+            loop {
+                letters.push(char::from(LETTERS[number % LETTERS.len()]));
+                match (number / LETTERS.len()).checked_sub(1) {
+                    Some(rest) => number = rest,
+                    None => return letters.iter().rev().collect::<String>(),
+                }
+            }
+        };
+        let mut names = (0..).map(name);
+        let free = names.find(|name| !used.contains(name.as_str()));
+        free.expect("a drawing has fewer sections than there are names")
+    }
+
+    /// Whether a new section can have `letter`, which none has yet and which is short enough to
+    /// stand at a line.
+    #[must_use]
+    pub fn is_free_letter(&self, letter: &str) -> bool {
+        const LONGEST: usize = 8;
+        let fits = !letter.trim().is_empty() && letter.chars().count() <= LONGEST;
+        fits && !self.letters().any(|other| other == letter)
+    }
+
+    fn letters(&self) -> impl Iterator<Item = &str> {
+        let views = self.sheets.iter().flat_map(|sheet| &sheet.views);
+        views.filter_map(|view| Some(view.section()?.0))
     }
 
     /// The parts and assemblies its views show, each once.
@@ -181,14 +218,27 @@ impl Drawing {
         }
     }
 
-    fn add_view(&mut self, sheet: Uuid, view: View) {
+    fn add_view(&mut self, sheet: Uuid, mut view: View) {
         if self.view(view.id).is_some() {
             return;
         }
+        if let Shows::Section {
+            letter, cut, at, ..
+        } = &mut view.shows
+        {
+            if !cut.is_valid() || !is_near_paper(*at) {
+                return;
+            }
+            // Two people can take one letter at once, and an undo can bring a taken one back.
+            if !self.is_free_letter(letter) {
+                *letter = self.next_letter();
+            }
+        }
         if let Some(sheet) = self.sheets.iter_mut().find(|s| s.id == sheet) {
-            // A view is only ever the side of an older one, so sides never form a loop.
-            let has_sides = |of| sheet.views.iter().any(|v| v.id == of && !v.is_iso());
-            if view.side_of().is_none_or(has_sides) {
+            // A view only ever belongs to an older one, so they never form a loop.
+            let takes = |v: &View| !v.is_iso() && v.section().is_none();
+            let has_sides = |of| sheet.views.iter().any(|v| v.id == of && takes(v));
+            if view.parent().is_none_or(has_sides) {
                 sheet.views.push(view);
             }
         }
@@ -197,8 +247,8 @@ impl Drawing {
     fn edit_view(&mut self, id: Uuid, change: ViewChange) {
         let to_iso = matches!(change, ViewChange::SetDirection(Direction::Iso));
         let mut views = self.sheets.iter().flat_map(|s| &s.views);
-        // An Iso view has no sides, so one that has some stays as it is.
-        if to_iso && views.any(|v| v.side_of() == Some(id)) {
+        // An Iso view has no sides and sections, so one that has some stays as it is.
+        if to_iso && views.any(|v| v.parent() == Some(id)) {
             return;
         }
         let mut views = self.sheets.iter_mut().flat_map(|s| &mut s.views);
@@ -210,9 +260,9 @@ impl Drawing {
     fn remove_view(&mut self, id: Uuid) {
         let mut gone = vec![id];
         for sheet in &mut self.sheets {
-            // Sides come after the view they belong to, so one pass finds them all.
+            // Sides and sections come after the view they belong to, so one pass finds them all.
             sheet.views.retain(|view| {
-                let goes = view.id == id || view.side_of().is_some_and(|of| gone.contains(&of));
+                let goes = view.id == id || view.parent().is_some_and(|of| gone.contains(&of));
                 if goes {
                     gone.push(view.id);
                 }

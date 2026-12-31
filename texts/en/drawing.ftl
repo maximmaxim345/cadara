@@ -30,8 +30,20 @@ drawing-iso-selected = Select a view that is not Iso first
 # its part from a corner, called Iso, and has no sides.
 drawing-only-iso = Add a base view that is not Iso first
 
-# Hint in the View dialog below the directions, where Iso, the view from a corner, is off.
-drawing-has-sides = Iso is off, since this view has side views.
+# Hint in the View dialog below the directions, where Iso, the view from a corner, is off. A
+# section is a view cut open along a line on this one.
+drawing-has-sides = Iso is off, since this view has side views or sections.
+
+# Error for an assistant that wants to cut a view open which can't be. Iso is the view from a
+# corner, and a section is a view that is cut open already.
+drawing-no-cut = Pick a view that is not Iso and not a section itself.
+
+# Error about the line a section is cut along, when both its ends lie in one place.
+drawing-no-line = The line needs two places apart from each other.
+
+# Error in the Section dialog while Accept is off. The line drawn on a view passes beside the
+# model, or only through parts that are not to be cut.
+drawing-cuts-nothing = The line cuts no part. Draw it across the model.
 
 # Error below the width or the height of a sheet of paper.
 drawing-paper-side = A length from 50 to 5000 mm.
@@ -224,3 +236,54 @@ drawing-all-left-out = Every part of { $name } is left out of this view. Edit th
 
 # State beside a selected dimension, short, whose number is lost because its part is left out of the view.
 drawing-part-left-out = Its part is left out here.
+
+# Label of the tool that adds a section to a drawing, a view cut open along a line to show the
+# inside, and title of its dialog. One word.
+drawing-section = Section
+
+# Name of a section in lists and titles, as it stands below it on the sheet.
+# $letter: the letter at both ends of its line, for example "A".
+drawing-section-name = Section { $letter }-{ $letter }
+
+# Label in the Section dialog that says which view it cuts open.
+# $view: the name of that view, for example "Front".
+drawing-section-of = Cuts { $view } open
+
+# Hint in the Section dialog while the line the view is cut along waits for its start.
+drawing-section-start = Click where the cut starts, beside a view.
+    .touch = Tap where the cut starts, beside a view.
+
+# Hint in the Section dialog while the line the view is cut along waits for its end.
+drawing-section-end = Click where the cut ends, on the other side of the view.
+    .touch = Tap where the cut ends, on the other side of the view.
+
+# Button in the Section dialog that turns the arrows of the line around, which shows the other half.
+drawing-section-flip = Look the other way
+
+# Button in the Section dialog that lets the line the view is cut along be drawn anew.
+drawing-section-draw = Draw the line again
+
+# Label of the field in the Section dialog that says which parts of an assembly are cut open, and
+# opens their list. Short.
+drawing-cut-parts = Cut parts
+
+# State in the Cut parts field of a section that leaves some parts whole. Very short.
+# $count (number): how many parts it does not cut, at least 1, for example 2.
+drawing-cut-parts-whole = { $count ->
+    [one] 1 stays whole
+   *[other] { $count } stay whole
+}
+
+# Hint below the list of the parts of a section, each with a checkbox that says whether it is cut.
+drawing-cut-parts-hint = Drawings show bolts, nuts and shafts whole.
+
+# Button below the list of the parts of a section, which cuts all of them again. Short.
+drawing-cut-all-parts = Cut all
+
+# State in the middle of a section on the sheet, in place of its lines, whose line passes beside
+# the model. Short.
+drawing-not-cut-short = The line cuts nothing
+
+# Error for a section on the sheet whose line passes beside the model, since that changed.
+# $name: the name of the part or the assembly, for example Bracket.
+drawing-not-cut = The line of this section passes beside { $name }. Edit it and draw the line again.

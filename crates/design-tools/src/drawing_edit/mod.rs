@@ -9,6 +9,7 @@ mod picks;
 pub use picks::{candidates, overall_source, validate_picks};
 mod read;
 mod views;
+pub(crate) use views::cut;
 
 pub use read::read;
 
@@ -105,6 +106,9 @@ fn refused(why: Refusal) -> Error {
         | Refusal::ToleranceOfText
         | Refusal::NoOwnText
         | Refusal::HiddenLetters
+        | Refusal::NoCut
+        | Refusal::NoLine
+        | Refusal::CutsNothing
         | Refusal::NothingLeft => Error::Design(why.text().to_owned()),
     }
 }
@@ -273,6 +277,7 @@ impl<'a> Editor<'a> {
             }
             Edit::AddBase { .. }
             | Edit::AddSide { .. }
+            | Edit::AddSection { .. }
             | Edit::SetExplosion { .. }
             | Edit::EditView { .. }
             | Edit::DeleteView { .. } => self.view_changes(sheet, edit, new_id),
@@ -368,6 +373,28 @@ pub fn plan(
         drawing: &after,
         ..editor
     };
+    if let Some(removed) = receipt(&current, drawing, updated, target, edit, &mut result)? {
+        changed_ids = removed;
+    }
+    Ok(Plan {
+        data,
+        id: target,
+        writes,
+        changed_ids,
+        result,
+    })
+}
+
+/// Adds what the command names of the sheet after it, and returns what a deleted view took along.
+fn receipt(
+    current: &Editor<'_>,
+    before: &Drawing,
+    updated: &Sheet,
+    target: Uuid,
+    edit: &Edit,
+    result: &mut Value,
+) -> Result<Option<Vec<Uuid>>, Error> {
+    let after = current.drawing;
     match edit {
         Edit::SetSheet { .. } => {
             result["paper_mm"] = json!(updated.size());
@@ -400,6 +427,22 @@ pub fn plan(
             result["source_document"] = json!(source_document);
             result["explosion"] = json!(after.explosion(target));
         }
+        Edit::AddSection { .. } => {
+            let (_, view) = after.view(target).ok_or(Error::Failed)?;
+            result["letter"] = json!(view.section().map(|(letter, _)| letter));
+            if let drawing_module::Shows::Section { at, .. } = view.shows {
+                result["at_mm"] = json!(at.map(Finite::get));
+            }
+        }
+        Edit::EditView {
+            line_mm,
+            flip,
+            whole,
+            ..
+        } if line_mm.is_some() || flip.is_some() || whole.is_some() => {
+            // Refused when it crosses nothing.
+            current.project(after.view(target).ok_or(Error::Failed)?.1)?;
+        }
         Edit::EditView {
             explosion,
             left_out,
@@ -420,21 +463,16 @@ pub fn plan(
             }
         }
         Edit::DeleteView { .. } => {
-            changed_ids = removed(drawing.sheet(sheet).ok_or(Error::Failed)?, &after);
-            if changed_ids.len() > design_commands::MAX_OPERATIONS {
+            let gone = removed(before.sheet(updated.id).ok_or(Error::Failed)?, after);
+            if gone.len() > design_commands::MAX_OPERATIONS {
                 return Err(Error::TooLarge);
             }
-            result["removed_ids"] = json!(changed_ids);
+            result["removed_ids"] = json!(gone);
+            return Ok(Some(gone));
         }
         _ => {}
     }
-    Ok(Plan {
-        data,
-        id: target,
-        writes,
-        changed_ids,
-        result,
-    })
+    Ok(None)
 }
 
 /// Project a saved view using the sheet scale, orientation and explosion.

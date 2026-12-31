@@ -279,7 +279,9 @@ fn sketch(edit: &S, seed: Uuid) -> Option<(Uuid, Kind)> {
 fn drawing(edit: &D, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
         D::StartSheet { .. } | D::AddSheet { .. } => (seed, Kind::Sheet),
-        D::AddBase { sheet, .. } | D::AddSide { sheet, .. } => (seed, Kind::View(sheet.id()?)),
+        D::AddBase { sheet, .. } | D::AddSide { sheet, .. } | D::AddSection { sheet, .. } => {
+            (seed, Kind::View(sheet.id()?))
+        }
         D::AddNote { sheet, .. } => (seed, Kind::Note(sheet.id()?)),
         D::AddDimension { sheet, .. } => (seed, Kind::Dimension(sheet.id()?)),
         D::SetSheet { sheet, .. }
@@ -523,6 +525,7 @@ impl Aliases {
             }
             D::AddDimension { view, .. }
             | D::AddSide { parent: view, .. }
+            | D::AddSection { parent: view, .. }
             | D::SetExplosion { view, .. }
             | D::EditView { view, .. }
             | D::DeleteView { view, .. } => self.id(view, Kind::View(id)).is_some(),

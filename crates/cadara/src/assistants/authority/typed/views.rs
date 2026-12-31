@@ -20,7 +20,7 @@ pub(super) fn permitted(tx: &Tx) -> bool {
                 left_out,
                 ..
             } => explosion.is_none() && left_out.is_empty(),
-            Shows::Side { .. } => true,
+            Shows::Side { .. } | Shows::Section { .. } => true,
         },
         Tx::EditView {
             change: ViewChange::SetExplosion(Some(id)),

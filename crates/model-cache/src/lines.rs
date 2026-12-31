@@ -12,14 +12,14 @@ use occara::shape::Shape;
 use occara::step::{Location, IDENTITY};
 use project::{DataId, ModuleRegistry, ProjectView};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use uuid::Uuid;
-use view_lines::{Frame, Options, Placed, Solid, ViewLine, Work};
+use view_lines::{Frame, Hatch, Options, Placed, Section, Solid, ViewLine, Work};
 use web_time::Instant;
 
 /// How long the lines are worked out between two looks at whether anyone still wants them.
@@ -31,8 +31,34 @@ const _: () = assert!(view_lines::DEFLECTION >= modeling_module::VIEW_DEFLECTION
 /// Tells the lines worked out on threads apart.
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+/// How a view on a sheet cuts a model open.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SheetCut {
+    /// How near to the viewer the plane lies that takes away what lies before it, in millimeters
+    /// from the origin of the model.
+    pub depth: f64,
+    /// Millimeters of the model between two lines of the hatching.
+    pub spacing: f64,
+    /// The instances of an assembly that are not cut.
+    pub whole: BTreeSet<Uuid>,
+}
+
+impl SheetCut {
+    /// How the cut through the part of this `number` is hatched, another way than through those
+    /// next to it in the model.
+    fn hatch(&self, number: usize) -> Hatch {
+        const TURNS: [f64; 6] = [45.0, 135.0, 30.0, 120.0, 60.0, 150.0];
+        const SPACINGS: [f64; 3] = [1.0, 0.6, 1.5];
+        let round = number / TURNS.len();
+        Hatch {
+            turn: TURNS[number % TURNS.len()].to_radians(),
+            spacing: self.spacing * SPACINGS[round % SPACINGS.len()],
+        }
+    }
+}
+
 /// The parts of a model a view shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ViewParts {
     /// Everything in a part or an assembly built to its end, whatever its session hides or drags.
     All,
@@ -43,20 +69,31 @@ pub enum ViewParts {
     Instances(Vec<Uuid>),
     /// Everything in a part or an assembly built to its end but the instances `left_out`, its parts
     /// apart as its exploded view of the id `explosion` shows them. They stand together without one
-    /// and once the assembly has none of that id.
+    /// and once the assembly has none of that id. A section `cut`s them open there.
     OnSheet {
         explosion: Option<Uuid>,
         left_out: BTreeSet<Uuid>,
+        cut: Option<SheetCut>,
     },
 }
 
 /// What a view shows.
 #[derive(Debug, Default)]
 struct Scene {
-    /// The shapes with where each of them stands.
-    parts: Vec<(Shape, Places)>,
+    parts: Vec<Stood>,
     /// The ways the parts took to stand apart.
     trails: Vec<Vec<[f64; 3]>>,
+    cut: Option<SheetCut>,
+}
+
+/// A shape a view shows.
+#[derive(Debug)]
+struct Stood {
+    shape: Shape,
+    /// Where it stands.
+    places: Places,
+    /// Whether each of its solids is a part of its own, as in an assembly.
+    is_assembly: bool,
 }
 
 impl ViewParts {
@@ -82,9 +119,9 @@ impl ViewParts {
     #[must_use]
     pub fn owners(&self, model: &BuiltModel) -> Vec<Option<Uuid>> {
         let mut owners = Vec::new();
-        for (shape, places) in self.placed(model, &model.occurrences) {
+        for Stood { shape, places, .. } in self.placed(model, &model.occurrences) {
             for _ in bodies_in(shape) {
-                owners.extend(places.iter().map(|(instance, _)| *instance));
+                owners.extend(places.iter().map(|place| place.instance));
             }
         }
         owners
@@ -95,10 +132,10 @@ impl ViewParts {
     #[must_use]
     pub fn body(&self, model: &BuiltModel, solid: u32) -> Option<(Option<Uuid>, Shape)> {
         let mut before = usize::try_from(solid).ok()?;
-        for (shape, places) in self.placed(model, &model.occurrences) {
+        for Stood { shape, places, .. } in self.placed(model, &model.occurrences) {
             for body in bodies_in(shape) {
                 if before < places.len() {
-                    return Some((places[before].0, body));
+                    return Some((places[before].instance, body));
                 }
                 before -= places.len();
             }
@@ -113,6 +150,7 @@ impl ViewParts {
             let Self::OnSheet {
                 explosion: Some(id),
                 left_out,
+                ..
             } = self
             else {
                 return None;
@@ -125,10 +163,15 @@ impl ViewParts {
                 .map(|(_, way)| way);
             Some((parts, trails.collect()))
         };
+        let cut = match self {
+            Self::OnSheet { cut, .. } => cut.clone(),
+            Self::All | Self::Bodies(_) | Self::Instances(_) => None,
+        };
         if let Some((occurrences, trails)) = apart() {
             return Scene {
                 parts: self.placed(model, &occurrences),
                 trails,
+                cut,
             };
         }
         let standing = matches!(self, Self::Instances(_))
@@ -138,13 +181,14 @@ impl ViewParts {
         let occurrences = standing.as_ref().unwrap_or(&model.occurrences);
         Scene {
             parts: self.placed(model, occurrences),
-            ..Scene::default()
+            trails: Vec::new(),
+            cut,
         }
     }
 
     /// Their shapes in `model`, each with the instances that place it and where, as `occurrences`
     /// of `model` stand.
-    fn placed(&self, model: &BuiltModel, occurrences: &[Occurrence]) -> Vec<(Shape, Places)> {
+    fn placed(&self, model: &BuiltModel, occurrences: &[Occurrence]) -> Vec<Stood> {
         match self {
             Self::All | Self::OnSheet { .. } if occurrences.is_empty() => bodies(model, |_| true),
             Self::All => instances(occurrences, |_| true),
@@ -155,8 +199,18 @@ impl ViewParts {
     }
 }
 
-/// Where a shape stands, a body of a part without an instance.
-type Places = Vec<(Option<Uuid>, Location)>;
+/// Where a shape stands.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    /// `None` for a body of a part.
+    instance: Option<Uuid>,
+    at: Location,
+    /// The number of its first body among all the model shows apart, also those that don't show. The
+    /// bodies of a part an assembly places count as one.
+    number: usize,
+}
+
+type Places = Vec<Place>;
 
 /// The solids `shape` holds, or it whole without any.
 fn bodies_in(shape: Shape) -> Vec<Shape> {
@@ -168,25 +222,54 @@ fn bodies_in(shape: Shape) -> Vec<Shape> {
     }
 }
 
-fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Places)> {
-    (model.bodies.iter())
-        .filter(|body| wanted(&body.id))
-        .map(|body| (body.shape.clone(), vec![(None, IDENTITY)]))
+fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<Stood> {
+    (model.bodies.iter().enumerate())
+        .filter(|(_, body)| wanted(&body.id))
+        .map(|(number, body)| Stood {
+            shape: body.shape.clone(),
+            places: vec![Place {
+                instance: None,
+                at: IDENTITY,
+                number,
+            }],
+            is_assembly: false,
+        })
         .collect()
 }
 
-fn instances(occurrences: &[Occurrence], wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Places)> {
+fn instances(occurrences: &[Occurrence], wanted: impl Fn(&Uuid) -> bool) -> Vec<Stood> {
     let mut sources: Vec<(&Arc<BuiltModel>, Places)> = Vec::new();
-    for occurrence in occurrences.iter().filter(|o| wanted(&o.id)) {
+    let mut counts: HashMap<*const BuiltModel, usize> = HashMap::new();
+    let mut next = 0;
+    for occurrence in occurrences {
         let source = &occurrence.source;
-        let place = (Some(occurrence.id), location(&occurrence.placement));
+        let number = next;
+        next += *(counts.entry(Arc::as_ptr(source))).or_insert_with(|| {
+            if source.occurrences.is_empty() {
+                1
+            } else {
+                source.shape.solids().len()
+            }
+        });
+        if !wanted(&occurrence.id) {
+            continue;
+        }
+        let place = Place {
+            instance: Some(occurrence.id),
+            at: location(&occurrence.placement),
+            number,
+        };
         match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
             Some((_, places)) => places.push(place),
             None => sources.push((source, vec![place])),
         }
     }
     (sources.into_iter())
-        .map(|(source, places)| (source.shape.clone(), places))
+        .map(|(source, places)| Stood {
+            shape: source.shape.clone(),
+            places,
+            is_assembly: !source.occurrences.is_empty(),
+        })
         .collect()
 }
 
@@ -503,7 +586,7 @@ impl LinesTask {
         mut go_on: impl AsyncFnMut() -> bool,
         mut budget: Option<&mut ProjectionBudget>,
     ) -> Option<Lines> {
-        let Some(Scene { parts, trails }) = self.scene else {
+        let Some(Scene { parts, trails, cut }) = self.scene else {
             return Some(Err(LinesError::Model));
         };
         if let Some(left) = budget.as_deref_mut() {
@@ -512,9 +595,10 @@ impl LinesTask {
             }
         }
         let mut solids = Vec::new();
-        for (shape, places) in parts {
-            let places = Arc::new(places);
-            for body in bodies_in(shape) {
+        let mut hatches = Vec::new();
+        for part in parts {
+            let places = Arc::new(part.places);
+            for (within, body) in bodies_in(part.shape).into_iter().enumerate() {
                 if !go_on().await {
                     return None;
                 }
@@ -525,12 +609,19 @@ impl LinesTask {
                     let cost = solid.projection_items().checked_mul(places.len())?;
                     left.inputs = left.inputs.checked_sub(cost)?;
                 }
+                if let Some(cut) = &cut {
+                    let own = if part.is_assembly { within } else { 0 };
+                    hatches.extend(places.iter().map(|place| {
+                        let is_whole = place.instance.is_some_and(|id| cut.whole.contains(&id));
+                        (!is_whole).then(|| cut.hatch(place.number + own))
+                    }));
+                }
                 solids.push((solid, Arc::clone(&places)));
             }
         }
         let placed = solids.iter().flat_map(|(solid, places)| {
-            places.iter().map(move |&(_, at)| {
-                Placed::new(solid, at).expect("an instance is only turned and moved")
+            places.iter().map(move |place| {
+                Placed::new(solid, place.at).expect("an instance is only turned and moved")
             })
         });
         // Hidden lines are cheap to have, and showing them then asks for nothing again.
@@ -540,6 +631,9 @@ impl LinesTask {
             axes: self.extras.axes,
         };
         let mut work = Work::new(placed, self.from, options).with_trails(&trails);
+        if let Some(SheetCut { depth, .. }) = cut {
+            work = work.cut_open(Section { depth, hatches });
+        }
         loop {
             if !go_on().await {
                 return None;
