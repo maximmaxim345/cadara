@@ -27,7 +27,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 #endif
-#include <BRepMesh_DelaunayNodeInsertionMeshAlgo.hxx>
+#include <BRepMesh_DelaunayDeflectionControlMeshAlgo.hxx>
 #ifdef __GNUC__
 #pragma GCC diagnostic pop
 #endif
@@ -208,7 +208,7 @@ protected:
 };
 
 // Meshes a face with the points where its rows cross.
-class RowAlgo : public BRepMesh_DelaunayNodeInsertionMeshAlgo<RowSplitter, BRepMesh_DelaunayBaseMeshAlgo> {
+class RowAlgo : public BRepMesh_DelaunayDeflectionControlMeshAlgo<RowSplitter, BRepMesh_DelaunayBaseMeshAlgo> {
   // Where the boundary crosses each row in u, in order along v. The face lies between every other two.
   std::vector<std::vector<double>> crossings(const std::vector<double> &rows) const {
     std::vector<std::vector<double>> result(rows.size());
@@ -229,6 +229,21 @@ class RowAlgo : public BRepMesh_DelaunayNodeInsertionMeshAlgo<RowSplitter, BRepM
       std::sort(crossed.begin(), crossed.end());
     }
     return result;
+  }
+
+  // Splits the triangles furthest from the surface until all lie within about the face's deflection or there
+  // are a quarter more. A straight edge has no points in between, so beside a twisted face the rows alone
+  // leave some a hundred times as far.
+  void split_far(BRepMesh_Delaun &mesher, Message_ProgressScope &steps) {
+    const auto triangles = [&] { return getStructure()->ElementsOfDomain().Extent(); };
+    const double deflection = getDFace()->GetDeflection(), most = 1.25 * triangles();
+    for (double over = 24.0; over > 1.5 && triangles() > 0 && triangles() <= most;) {
+      over = std::max(over / 2.0, 1.5);
+      getDFace()->SetDeflection(over * deflection);
+      // Afterwards the face holds how far the furthest lies.
+      optimizeMesh(mesher, steps.Next());
+      over = std::min(over, getDFace()->GetDeflection() / deflection);
+    }
   }
 
 protected:
@@ -256,7 +271,9 @@ protected:
         }
       }
     }
-    mesher.AddVertices(points, range);
+    Message_ProgressScope steps(range, "Rows", 5);
+    mesher.AddVertices(points, steps.Next());
+    split_far(mesher, steps);
   }
 };
 
