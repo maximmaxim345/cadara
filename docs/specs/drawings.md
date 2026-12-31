@@ -582,7 +582,8 @@ they are made of, with a number for each that stands at the part in the view too
   the sheet keeps the one before, the field says why and `Accept` waits. The
   typing of one side is one step to undo.
 - On other paper each view keeps its share of the room above the title block, and
-  a side view keeps its gap. The scale stays.
+  a side view keeps its gap. The scale stays. When one person changes the paper
+  size and another its orientation, the views keep their share on the resulting sheet.
 - `Scale` sets the scale of every view without
   one of its own, as in the View dialog.
 - `Side views` picks first or third angle for the whole drawing and says on

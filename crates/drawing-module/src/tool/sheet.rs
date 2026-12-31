@@ -283,15 +283,18 @@ impl DrawingTool<'_> {
         let old = self.sheet(id)?;
         let sheet = |change| DrawingTransaction::EditSheet { id, change };
         let mut changes = Vec::new();
+        let mut target = SheetChoice::of(self.drawing, old);
         if now.paper != opened.paper {
             check_paper(now.paper)?;
+            target.paper = now.paper;
             changes.push(sheet(SheetChange::SetPaper(now.paper)));
         }
         if now.landscape != opened.landscape {
+            target.landscape = now.landscape;
             changes.push(sheet(SheetChange::SetLandscape(now.landscape)));
         }
         if !changes.is_empty() {
-            changes.extend(moved(old, now));
+            changes.extend(moved(old, &target));
         }
         if now.scale != opened.scale {
             check_scale(now.scale)?;

@@ -381,6 +381,23 @@ fn assembled_still_applies_when_the_new_source_arrived_exploded() {
 }
 
 #[test]
+fn a_paper_change_places_views_on_the_orientation_that_arrived() {
+    let drawing = drawn();
+    let opened = SheetChoice::of(&drawing, &drawing.sheets()[0]);
+    let upright = SheetChoice {
+        landscape: false,
+        ..opened
+    };
+    let arrived = edited(&drawing, |tool| tool.set_sheet(SHEET, &opened, &upright));
+    let resized = |from: SheetChoice| {
+        edited(&arrived, |tool| {
+            tool.set_sheet(SHEET, &from, &from.on(Paper::A3))
+        })
+    };
+    assert_eq!(resized(opened), resized(upright));
+}
+
+#[test]
 fn a_view_with_sides_keeps_from_turning_to_iso() {
     let drawing = drawn();
     let tool = DrawingTool::new(&drawing);
