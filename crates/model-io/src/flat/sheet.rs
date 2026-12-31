@@ -1360,12 +1360,22 @@ pub(super) fn edge_curve(edge: &Edge, frame: &ResolvedFrame) -> Option<Curve2> {
     if apart(points[0], start) > apart(points[last], start) {
         points.reverse();
     }
-    if apart(points[0], start) > JOIN || apart(points[last], end) > JOIN {
-        return None;
-    }
+    // An imported corner may lie off the ends of its edges, which all move onto it.
     points[0] = start;
     points[last] = end;
-    Some(Curve2::Polyline(points))
+    Some(line_or_polyline(points))
+}
+
+/// A line where all of `points` lie on one, as many programs write a straight edge as a spline.
+fn line_or_polyline(points: Vec<[f64; 2]>) -> Curve2 {
+    let (start, end) = (points[0], points[points.len() - 1]);
+    let straight =
+        apart(start, end) > LEVEL && points.iter().all(|p| to_segment(*p, start, end) < LEVEL);
+    if straight {
+        Curve2::Line([start, end])
+    } else {
+        Curve2::Polyline(points)
+    }
 }
 
 /// The curve `sample` gives any number of points of, as lines from `start` to `end`.
@@ -1403,13 +1413,7 @@ pub(super) fn sampled(
         points[0] = start;
         let last = points.len() - 1;
         points[last] = end;
-        let straight =
-            apart(start, end) > LEVEL && points.iter().all(|p| to_segment(*p, start, end) < LEVEL);
-        return Some(if straight {
-            Curve2::Line([start, end])
-        } else {
-            Curve2::Polyline(points)
-        });
+        return Some(line_or_polyline(points));
     }
 }
 

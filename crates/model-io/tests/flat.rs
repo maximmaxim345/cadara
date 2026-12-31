@@ -1400,25 +1400,37 @@ fn a_step_face_keeps_each_wave_between_the_knots_of_one_edge() {
             )
         })
         .collect();
-    let wave = Edge::spline(&waves).unwrap();
-    let right = Edge::line(&point(160., 0.), &point(160., 15.)).unwrap();
-    let back = Edge::line(&point(160., 15.), &point(0., 15.)).unwrap();
-    let left = Edge::line(&point(0., 15.), &point(0., 0.)).unwrap();
-    let face = Wire::new(&[&wave, &right, &back, &left])
-        .unwrap()
-        .face()
-        .unwrap();
-    let plate = face.extrude(&Vector::new(0., 0., 2.)).unwrap();
     let file = write(&Product {
         name: "Wave".into(),
-        content: Content::Part(plate, None),
+        content: Content::Part(plate_along(&Edge::spline(&waves).unwrap()), None),
     })
     .unwrap();
-    let imported = read(&file).unwrap();
-    let plate = &imported.solids[0].shape;
+    // Other programs write corners a little off the ends of their edges.
+    let file = String::from_utf8(file).unwrap();
+    let at = |id: &str, y: &str| format!("{id} = CARTESIAN_POINT('',(0.,{y},2.));");
+    let mut corners = file.lines().filter_map(|line| {
+        let (_, id) = line.split_once("VERTEX_POINT('',")?;
+        id.strip_suffix(");")
+    });
+    let corner = corners.find(|id| file.contains(&at(id, "0."))).unwrap();
+    let off = file.replace(&at(corner, "0."), &at(corner, "-4.E-03"));
+    for (file, corner) in [(file, 0.), (off, -0.004)] {
+        waves_of(&read(file.as_bytes()).unwrap().solids[0].shape, corner);
+    }
+}
+
+/// Checks the face of a plate whose near side waves up and down by a millimeter every 10 mm.
+fn waves_of(plate: &Shape, corner: f64) {
+    let height = |i| if i % 2 == 0 { 1. } else { -1. };
     assert_eq!(facing(plate, UP).edges().count(), 4);
     let top = flat(plate, UP);
     assert_eq!(top.sampled(), 1);
+    near(bounds(&top.cut).unwrap()[0][0], 0., 1e-6);
+    let mut starts = top.cut[0].curves.iter().map(Curve2::start);
+    assert!(
+        starts.any(|[x, y]| x.abs() < 1e-6 && (y - corner).abs() < 1e-6),
+        "the corner lies at {corner}"
+    );
     let points = top.cut[0]
         .curves
         .iter()
@@ -1436,4 +1448,30 @@ fn a_step_face_keeps_each_wave_between_the_knots_of_one_edge() {
             "wave {i}"
         );
     }
+}
+
+/// A plate 2 mm thick from `edge`, which runs from X = 0 to 160 along Y = 0, to Y = 15.
+fn plate_along(edge: &Edge) -> Shape {
+    let line = |[a, b]: [[f64; 2]; 2]| {
+        let [a, b] = [a, b].map(|[x, y]| Point::new(x, y, 0.));
+        Edge::line(&a, &b).unwrap()
+    };
+    let right = line([[160., 0.], [160., 15.]]);
+    let back = line([[160., 15.], [0., 15.]]);
+    let left = line([[0., 15.], [0., 0.]]);
+    let face = Wire::new(&[edge, &right, &back, &left])
+        .unwrap()
+        .face()
+        .unwrap();
+    face.extrude(&Vector::new(0., 0., 2.)).unwrap()
+}
+
+#[test]
+fn a_straight_edge_written_as_a_spline_is_one_line() {
+    let at = |x| Point::new(x, 0., 0.);
+    let piece = |from: f64| ([0., 10., 50., 80.].map(|x| at(from + x)), 1.);
+    let edge = Edge::spline(&[piece(0.), piece(80.)]).unwrap();
+    assert!(!edge.is_line());
+    let top = flat(&plate_along(&edge), UP);
+    assert_eq!((top.cut[0].curves.len(), top.sampled()), (4, 0));
 }

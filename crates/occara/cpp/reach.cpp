@@ -760,14 +760,14 @@ std::vector<double> Edge::spline_chords(double gap) const {
   }
   const auto spans = arcs(curve, curve.FirstParameter(), curve.LastParameter());
   if (spans.empty()) {
-    throw Standard_ConstructionError("Cannot split the spline at its knots");
+    return {};
   }
   std::vector<double> out;
   gp_XYZ end = curve.Value(curve.FirstParameter()).XYZ();
   out.insert(out.end(), {end.X(), end.Y(), end.Z()});
   const auto add = [&](auto &self, const Arc &arc, int depth) -> void {
     const auto piece = piece_of(arc);
-    if ((piece.from - end).Modulus() > EQUAL || out.size() > 3 * 8192) {
+    if (out.size() > 3 * 8192) {
       throw Standard_ConstructionError("Cannot follow the spline within the chord tolerance");
     }
     if (piece.radius + (piece.from - end).Modulus() <= gap) {

@@ -2348,7 +2348,8 @@ impl Edge {
         })
     }
 
-    /// Chord endpoints in parameter order, empty for an edge other than a spline or Bezier.
+    /// Chord endpoints in parameter order, empty for an edge other than a spline or Bezier and for one
+    /// that can't be split at its knots.
     /// The control polygon of each piece lies within `gap` of its chord.
     ///
     /// # Errors

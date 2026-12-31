@@ -266,7 +266,7 @@ struct Edge {
   bool part(double from, double to, Edge &out) const;
   // The lengths from the curve's first end at which it crosses the plane.
   std::vector<double> crossings(const geom::Point &origin, const geom::Direction &normal) const;
-  // Endpoints of chords within gap, empty for a curve other than a spline or Bezier.
+  // Endpoints of chords within gap, empty for a curve other than a spline or Bezier and one that can't be split.
   std::vector<double> spline_chords(double gap) const;
   // Cubic Bezier pieces within `gap` of the edge from its curve's first parameter to its last, each as
   // four control points and the parameter it takes. Empty for an edge without a curve.
