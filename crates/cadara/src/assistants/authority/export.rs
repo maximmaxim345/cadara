@@ -235,9 +235,12 @@ impl Grant {
             .ok_or(Error::Stale)?;
         let staged = staged?;
         let destination = export.destination.as_ref().ok_or(Error::Denied)?;
-        let response = json!({"grant":self.id,"revision":export.revision,"result":{
+        let mut response = json!({"grant":self.id,"revision":export.revision,"result":{
             "state":"exported","document":export.document,"format":export.format,"bytes":staged.size
         }});
+        if !staged.lacking.is_empty() {
+            response["result"]["warnings"] = json!(staged.lacking);
+        }
         preflight(&response)?;
         let parent = destination.path.parent().ok_or(Error::Denied)?;
         let name = destination.path.file_name().ok_or(Error::Denied)?;
@@ -310,6 +313,8 @@ pub(super) struct Staged {
     target: Weak<Folder>,
     temp: String,
     size: usize,
+    /// What the file lacks or may have wrong, a line each.
+    lacking: Vec<String>,
     file: cap_std::fs::File,
     _unfinished: workspace_kit::export::Unfinished,
 }
@@ -369,6 +374,7 @@ impl Stage {
             self.format,
             step_watch,
         )?;
+        let lacking = super::super::design::export::lacking(project, cache, self.document)?;
         if !active() {
             return Err(Error::Cancelled);
         }
@@ -389,6 +395,7 @@ impl Stage {
             temp,
             target: self.folder,
             size: bytes.len(),
+            lacking,
             _unfinished: unfinished,
         });
         folder
