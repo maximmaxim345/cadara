@@ -352,6 +352,15 @@ impl SheetState {
         Rectangle::with_size(self.size).center() + off
     }
 
+    /// Width and height on screen of the frame around `view`.
+    #[must_use]
+    pub fn frame_of(&self, view: &PlacedView) -> Size {
+        #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+        let sides = view.size.map(|side| (side * self.looking().zoom) as f32);
+        let [width, height] = sides.map(|side| 2.0f32.mul_add(paint::FRAME_GAP, side));
+        Size::new(width, height)
+    }
+
     /// Where the middle of `view` lies now, its sides moving along with a dragged view.
     #[must_use]
     pub fn place_of(&self, view: &PlacedView) -> Place {

@@ -104,6 +104,8 @@ yet" lists the rest.
 - A view without lines says why on the sheet, and its row in the Sheets panel
   turns red with the full sentence as its tip: what it showed was deleted, has
   no shape yet, could not be built, or its lines could not be worked out.
+  The words stay inside the frame of the view, in smaller letters where it is
+  small on screen, and are left out where they would be too small to read.
 - A view showing an exploded view draws every part where all of its steps leave
   it, whatever the Assembly shows on screen, and follows when its steps change.
   Each part that moves has its trail, from the middle of the part where it stands
