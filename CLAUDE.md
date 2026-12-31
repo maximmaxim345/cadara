@@ -165,6 +165,9 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
 - **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, and a printable screw fits its nut, on every platform and on the web (`cargo make test-wasm`)
 - **`web-check`**: Tests only, the shell of the app runs in a browser (`cargo make test-wasm`, skipped without `chromedriver` in `PATH`)
+- **`design-commands`**: The edits an assistant can ask for (`part_edit`, `sketch_edit`, `assembly_edit`, `drawing_edit`, `batch`), as typed commands with the checks of their inputs, whether each is open and optional JSON schemas, without a UI crate
+- **`design-tools`**: Plans those commands as the transactions the dialogs write (`part_edit`, `sketch_edit`, `assembly_edit`, `drawing_edit`), declares what each may write (`effects`), reads models for assistants (`inspection`) and lays out drawings for the Drawing workspace (`layout`), without a UI crate
+- **`desktop-mcp`**: `cadara-mcp`, the helper an assistant starts over stdio: the MCP tools, their catalog and guides (`catalog/`) and the local transport to the open app, whose side is `crates/cadara/src/assistants` (`docs/specs/mcp.md`), without a UI crate or the kernel
 - **`signaling`**: The service that introduces two devices of a session to each other, `cadara-signaling`: its messages (also for the web), what it does with them without a network or a clock (`Rooms`) and the service over `WebSocket` with a STUN responder, without a UI crate (`docs/signaling.md`)
 - **`joining`**: How a guest proves itself to the host of a session and comes back, without a network, a clock or a UI crate, also for the web: the code, the steps of both sides (`Host`, `Guest`) and all the cryptography in one module (`src/proof.rs`)
 - **`connection`**: Connects the devices of a session, without a UI crate: to signaling services, and through them directly to each other over `WebRTC` (`Connection`, a `Transport` of `sync`), natively on a thread of its own (`src/native.rs`), on the web through the browser (`src/web.rs`, tested in headless Chrome by `cargo make test-wasm`). `Hosting` and `Visiting` run the steps of `joining` over it, and natively `Nearby` and `Search` let them find each other on the local network
@@ -434,6 +437,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `lessons.md`: the guided lessons, who is offered the first one, the Learning Center, the card and when a step is done
 - `lid.md`: the Lid step making a plate with a lip for the rim of a hollow body
 - `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing, mass and the colors of an export
+- `mcp.md`: desktop assistants over MCP: connecting one, its access and own branch, what it can read, edit and export, History and Revert of its batches and the bounds of a call
 - `move-face.md`: the Move face step moving or turning faces of any body, with the faces around them following
 - `named-views.md`: views saved under a name in a document, recalled on any screen shape, and the render setup that holds them
 - `naming.md`: stable names for faces and edges and how picks are repaired

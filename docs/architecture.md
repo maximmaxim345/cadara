@@ -2643,7 +2643,7 @@ instances.
 - **Lessons.** `lessons.rs` holds the guided lessons, their steps and the
   one of the tab on screen, `lessons/card.rs` draws its card,
   `lessons/list.rs` the Learning Center on the Projects page,
-  `lessons/leaf.rs` makes the part the hinge lesson places, and
+  `lessons/parts.rs` makes the parts the hinge lesson places, and
   `lessons/text.rs` reads the texts. `App::sync_lesson` runs in every
   refresh while the offer or a lesson shows. It asks the workspace for
   `workspace::Facts` (`Workspace::facts`, for a Part in
@@ -4047,10 +4047,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     snapshot), each `Line` would add up the data a snapshot does not share
     with the one before it, and `Line::thin` would drop the farthest
     snapshots past the budget.
-14. **Dead or interface only code.** (cosmetic) `merge_branch` and
-    `Project::merge_behind` in `project`, `links_of` in `assembly-module`
-    and `bends_freely` in `modeling-module`.
-    Placeholder docs in `crates/viewport/src/lib.rs`.
+14. **Dead or interface only code.** (cosmetic) `Project::merge_branch`,
+    which only tests call.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
     identity memo, section 3.4), the bound of the builds of visited points
     (`Copies::of_all_projects`), `transfer::label`'s
@@ -4226,7 +4224,9 @@ complete example.
   Both take every body they touch. A step that keeps to one body, like Flange
   or Convert to sheet, names it to `fuse_into_solids` and `subtract_from_solids`.
 - `dependencies.rs`: the steps and picks it references, and the error of
-  a missing input.
+  a missing input. Not asked for: `every_piece` in `operation/numbered.rs`,
+  for a step that numbers its edges like a Flange. Without it Looks right
+  keeps one piece of a cut edge.
 - `step_error.rs`: its errors.
 - `number.rs` (`Input`): its numbers that take expressions (`fixed`). Not
   asked for: `get` and `set` of a new number. Without them its field shows no
@@ -4274,6 +4274,38 @@ complete example.
   `sketch_help.rs`, those of the Assembly, the Drawing and the tools several
   workspaces share in the `tool_help.rs` of their crate.
 
+**Files on the side of the assistants**, so a command makes the step too
+(section 3.15). The compiler asks for most of them. What it does not ask for
+is marked, and there a forgotten kind or command is refused:
+
+- `crates/design-commands/src/part_edit.rs`: the command as a variant of
+  `Edit`, its picks (`selections`) and whether it is open
+  (`Action::exposure`). Not asked for: the check of its inputs beside the
+  others of its group (`check_faces`, `check_form`, `check_sheet`, called
+  from `check_step`). A number of its own that can be edited later joins
+  `Field` there.
+- `crates/design-tools/src/part_edit/`: not asked for, the planner that
+  fills the step through `NewDraft` and its `impl Kind`, in the file of its
+  group (`faces.rs`, `forms.rs`, `sheets.rs`, `solids.rs`), called from
+  `plan_with` in `mod.rs`. Asked for: `shapes_bodies` in `outcome.rs`, whether
+  the step is there to change bodies, and `needs_placement_check` in
+  `placements.rs`, whether an edit has to check it again in each placement.
+- `crates/design-tools/src/effects/part.rs`: its `StepKind`, and what the
+  command may write (`effects`).
+- `crates/cadara/src/assistants/authority/typed/`: `permissions.rs`
+  (`proven`, how the window checks the command again), `steps.rs` (`added`,
+  which forms of the step a command could have made, for History after a
+  reopen) and `aliases.rs` (the kind of its output and of the names it
+  takes). Not asked for: a kind that gets a part number joins the list in
+  `modeling.rs` (`solid`).
+- `crates/cadara/src/assistants/design/inspect.rs`: the name of its kind in
+  what an assistant reads.
+- `crates/desktop-mcp/catalog/part.json`: its row in the inventory and its
+  line in the guide, and `docs/specs/mcp.md`.
+
+Revert needs nothing for a new kind. `typed/later.rs` reads the steps a
+later change names from how the log saves it.
+
 **Files in `crates/occara`**, when the step needs a kernel call `occara`
 lacks: the C++ wrapper in `cpp/` and `include/`, its declaration in
 `src/ffi.rs` and the safe API in `src/shape.rs` or a file of its own, with
@@ -4295,6 +4327,11 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
   listed in `crates/cadara/tests/baselines.rs`, with its replay record in
   `crates/replay-check/tests/data/replay/`, listed in
   `crates/replay-check/tests/replay.rs`.
+- For its command: `crates/cadara/tests/steps_by_command/` compares it with
+  the dialog, `crates/cadara/tests/assistant_command_effects/part.rs` runs it
+  and smuggles other writes into its plan,
+  `crates/desktop-mcp/tests/assistant_edit_schemas.rs` reads its schema, and
+  `crates/desktop-mcp/tests/catalog_commands.rs` fails until it has a row.
 - A test too slow for a debug build goes into the default filter of
   `.config/nextest.toml`.
 
@@ -4672,8 +4709,18 @@ its own scheduling and cancellation behavior.
 For a client of the open desktop app see section 3.15. Extend the MCP
 tool schema and the window's typed request together. A new editor command
 does not compile before it states its exposure in `design-commands`, its
-effects in `design-tools/src/effects` and, in `proven` of
-`typed/permissions.rs`, what the window has to compute again.
+effects in `design-tools/src/effects`, in `proven` of
+`typed/permissions.rs` what the window has to compute again, and in
+`typed/aliases.rs` which kind of thing it makes and which its names stand
+for. A transaction no command wrote before also has to pass `permitted` in
+`typed/permissions.rs`, or in `typed/explosions.rs` or `typed/views.rs`.
+Revert has to take it back (`typed/restore.rs`, for a drawing
+`typed/drawing.rs`), tell which later changes do not depend on it
+(`part`, `assembly` and `drawing` in `typed/later.rs`, with `picks.rs`,
+`links.rs` and `parameters.rs` for picks, placements and formulas) and check
+what formulas read afterwards (`typed/reads.rs`). A later change that
+`typed/later.rs` does not know counts as depending on the batch, so Revert is
+refused.
 `cadara/tests/assistant_command_effects.rs` runs each command once and
 smuggles undeclared writes into its plan, and
 `assistant_typed_access/undeclared.rs` sends one through the window.
