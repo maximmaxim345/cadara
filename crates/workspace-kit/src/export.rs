@@ -190,7 +190,9 @@ pub fn file_name(name: &str, extension: &str) -> String {
     format!("{}.{extension}", without_refused(name))
 }
 
-fn without_refused(name: &str) -> String {
+/// `name` with a dash for each character Windows, macOS or Linux refuses in the name of a file.
+#[must_use]
+pub fn without_refused(name: &str) -> String {
     let refused = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
     name.replace(refused, "-")
 }

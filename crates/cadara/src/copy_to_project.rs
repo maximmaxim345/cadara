@@ -29,7 +29,11 @@ const WIDTH: f32 = 460.0;
 const HEIGHT: f32 = 560.0;
 /// From this many projects on the list has a filter.
 const FILTERED: usize = 8;
+/// Most bytes of the name offered for a new project. A folder takes 255, also with the number of
+/// a taken name and what is added while it is made.
+const NAME_BYTES: usize = 200;
 const FILTER_ID: &str = "copy-filter";
+const NAME_ID: &str = "copy-new-project";
 const KEY: &str = "copy-to-project";
 
 /// The question into which project a document goes.
@@ -45,7 +49,19 @@ pub struct CopyDialog {
     /// One of the documents has comments.
     comments: bool,
     filter: String,
-    target: Option<PathBuf>,
+    target: Option<Target>,
+    /// The name of a new project, as typed so far.
+    new_name: String,
+    /// The collection of the document's own project, which gets the new one.
+    collection: String,
+}
+
+/// Where a copy goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Target {
+    /// A project made for the copy.
+    New,
+    Project(PathBuf),
 }
 
 /// Messages of the dialog, see `App::update_copy_dialog`.
@@ -57,6 +73,10 @@ pub enum CopyMessage {
     FromTab,
     Filter(String),
     Choose(PathBuf),
+    /// Chooses a new project.
+    ChooseNew,
+    /// The name typed for the new project.
+    NewName(String),
     /// Copies into the chosen project.
     Accept,
     /// Copies into this project, for a double click.
@@ -92,19 +112,36 @@ impl App {
                 if let Some(dialog) = &mut self.copy_dialog {
                     dialog.filter = filter;
                 }
-                let gone = self.copy_target().is_none();
-                if let Some(dialog) = self.copy_dialog.as_mut().filter(|_| gone) {
-                    dialog.target = None;
+                // Enter in the field is for the projects it lists, so a new one is no longer chosen.
+                if self.copy_target().is_none() {
+                    let only = match self.copy_rows().as_slice() {
+                        [only] => Some(Target::Project(only.path.clone())),
+                        _ => None,
+                    };
+                    if let Some(dialog) = &mut self.copy_dialog {
+                        dialog.target = only;
+                    }
                 }
             }
             CopyMessage::Choose(target) => {
                 if let Some(dialog) = &mut self.copy_dialog {
-                    dialog.target = Some(target);
+                    dialog.target = Some(Target::Project(target));
+                }
+            }
+            CopyMessage::ChooseNew => {
+                if let Some(dialog) = &mut self.copy_dialog {
+                    dialog.target = Some(Target::New);
+                    return name_new_project();
+                }
+            }
+            CopyMessage::NewName(name) => {
+                if let Some(dialog) = &mut self.copy_dialog {
+                    dialog.new_name = name;
                 }
             }
             CopyMessage::Into(target) => {
                 if let Some(dialog) = &mut self.copy_dialog {
-                    dialog.target = Some(target);
+                    dialog.target = Some(Target::Project(target));
                 }
                 return self.accept_copy();
             }
@@ -141,16 +178,24 @@ impl App {
             comments,
             filter: String::new(),
             target: None,
+            new_name: String::new(),
+            collection: storage::layout::PERSONAL.to_owned(),
         });
         self.rescan();
-        // One choice is no question.
-        let only = match self.copy_targets().as_slice() {
-            [only] if self.copy_blocked(only).is_none() => Some(only.path.clone()),
+        // One other project is the likely one, and without any there is only a new one.
+        let target = match self.copy_targets().as_slice() {
+            [] => Some(Target::New),
+            [only] if self.copy_blocked(only).is_none() => Some(Target::Project(only.path.clone())),
             _ => None,
         };
+        let names_new = target == Some(Target::New);
         let filtered = self.copy_targets().len() >= FILTERED;
         if let Some(dialog) = &mut self.copy_dialog {
-            dialog.target = only;
+            if let Some(own) = self.home_listing.project(&dialog.source) {
+                dialog.collection.clone_from(&own.collection);
+            }
+            dialog.new_name = name_for_new(&dialog.collection, &dialog.name);
+            dialog.target = target;
         }
         self.modal_sheet.reset();
         self.modal_sheet
@@ -158,7 +203,12 @@ impl App {
         if self.page().small() {
             self.show_panels(false);
         }
-        if filtered && self.page().class != SizeClass::Phone {
+        // On Phone the keyboard would cover the list.
+        if self.page().class == SizeClass::Phone {
+            iced::Task::none()
+        } else if names_new {
+            name_new_project()
+        } else if filtered {
             icara::system_keyboard::focus(FILTER_ID)
         } else {
             iced::Task::none()
@@ -216,7 +266,9 @@ impl App {
 
     /// The chosen project, while the list shows it.
     fn copy_target(&self) -> Option<&ProjectCard> {
-        let chosen = self.copy_dialog.as_ref()?.target.as_ref()?;
+        let Target::Project(chosen) = self.copy_dialog.as_ref()?.target.as_ref()? else {
+            return None;
+        };
         let mut rows = self.copy_rows().into_iter();
         rows.find(|project| project.path == *chosen)
     }
@@ -227,11 +279,23 @@ impl App {
         unread.or_else(|| self.refusal(&project.path))
     }
 
-    /// Copies into the chosen project and shows the copy there. Without one the dialog stays.
+    /// The choice while the dialog shows it, with why nothing can be copied there.
+    fn copy_choice(&self) -> Option<(Target, Option<String>)> {
+        let dialog = self.copy_dialog.as_ref()?;
+        if dialog.target == Some(Target::New) {
+            let named = storage::layout::valid_name(dialog.new_name.trim());
+            let blocked = (!named).then(|| crate::home::words::projects_invalid_name().to_string());
+            return Some((Target::New, blocked));
+        }
+        let project = self.copy_target()?;
+        let target = Target::Project(project.path.clone());
+        Some((target, self.copy_blocked(project)))
+    }
+
+    /// Copies into the chosen project, made first when it is a new one, and shows the copy there.
+    /// Without a choice the dialog stays.
     fn accept_copy(&mut self) -> iced::Task<Message> {
-        let ready = |target: &&ProjectCard| self.copy_blocked(target).is_none();
-        let Some(target) = (self.copy_target().filter(ready)).map(|target| target.path.clone())
-        else {
+        let Some((target, None)) = self.copy_choice() else {
             return iced::Task::none();
         };
         let Some(dialog) = self.copy_dialog.take() else {
@@ -241,8 +305,23 @@ impl App {
         if from_tab {
             self.with_workspace(WorkspaceState::leave);
         }
-        let copied = self.copy_into(&dialog, &target);
-        let Some((copied, left_out)) = copied else {
+        let made = target == Target::New;
+        let target = match target {
+            Target::New => self.create_project(&dialog.collection, dialog.new_name.trim()),
+            Target::Project(path) => Some(path),
+        };
+        let copied = target.and_then(|target| {
+            let copied = self.copy_into(&dialog, &target);
+            if made && copied.is_none() {
+                self.remove_new_project(&target);
+            } else if made {
+                // Were the app to end before the next save, the project would stay empty. A save
+                // that fails says so.
+                let _ = self.flush_autosave();
+            }
+            Some((target, copied?))
+        });
+        let Some((target, (copied, left_out))) = copied else {
             if from_tab {
                 self.with_workspace(WorkspaceState::enter);
             }
@@ -320,19 +399,17 @@ impl App {
             .push(filter)
             .spacing(12);
         let rows = self.copy_rows();
-        let list: iced::Element<'_, Message> = if rows.is_empty() {
-            let none = if targets == 0 {
-                words::copying_no_project()
-            } else {
-                words::copying_no_match()
-            };
-            text(none).size(TEXT_BODY).color(DIMMED_INK).into()
-        } else {
-            column(self.copy_list(dialog, &rows)).spacing(2).into()
-        };
-        let target = self.copy_target();
-        let blocked = target.and_then(|target| self.copy_blocked(target));
-        let ready = target.is_some() && blocked.is_none();
+        let none = (rows.is_empty() && targets > 0).then(|| {
+            let none = text(words::copying_no_match()).size(TEXT_BODY);
+            container(none.color(DIMMED_INK)).padding([4, 8])
+        });
+        let list = column![new_project_row(dialog)]
+            .extend(self.copy_list(dialog, &rows))
+            .push(none)
+            .spacing(2);
+        let choice = self.copy_choice();
+        let ready = matches!(choice, Some((_, None)));
+        let blocked = choice.and_then(|(_, blocked)| blocked);
         let content = icara::Dialog::new(words::copying_title(), list)
             .pinned(explained)
             .list()
@@ -403,7 +480,8 @@ impl App {
                     .into(),
                 );
             }
-            let selected = dialog.target.as_ref() == Some(&project.path);
+            let selected =
+                matches!(&dialog.target, Some(Target::Project(path)) if *path == project.path);
             rows.push(project_row(
                 project,
                 selected,
@@ -418,13 +496,15 @@ impl App {
     pub(crate) fn copy_dialog_dump(&self) -> Option<String> {
         let dialog = self.copy_dialog.as_ref()?;
         let rows: Vec<_> = self.copy_rows().iter().map(|p| p.name.as_str()).collect();
-        let target = self.copy_target();
-        let blocked = target.and_then(|target| self.copy_blocked(target));
+        let choice = self.copy_choice();
+        let chosen = match &choice {
+            Some((Target::New, _)) => format!("New project: {}", dialog.new_name),
+            _ => (self.copy_target()).map_or_default(|target| target.name.clone()),
+        };
         Some(format!(
-            "debug dump copy dialog: {:?} projects {rows:?} chosen {:?} blocked {:?}",
+            "debug dump copy dialog: {:?} projects {rows:?} chosen {chosen:?} blocked {:?}",
             dialog.explained(),
-            target.map_or("", |target| target.name.as_str()),
-            blocked.unwrap_or_default(),
+            choice.and_then(|(_, blocked)| blocked).unwrap_or_default(),
         ))
     }
 
@@ -449,6 +529,78 @@ impl CopyDialog {
     }
 }
 
+/// Puts the caret into the name of the new project, all of it selected.
+fn name_new_project() -> iced::Task<Message> {
+    icara::system_keyboard::focus(NAME_ID).chain(iced::widget::operation::select_all(NAME_ID))
+}
+
+/// The name offered for a new project in `collection`, after the document `name`.
+fn name_for_new(collection: &str, name: &str) -> String {
+    let name = workspace_kit::export::without_refused(name);
+    let name = name.trim_start_matches('.').trim();
+    let name = name[..name.floor_char_boundary(NAME_BYTES)].trim_end();
+    let name = if name.is_empty() {
+        crate::home::NEW_PROJECT
+    } else {
+        name
+    };
+    let root = storage::layout::projects_root();
+    let folder = storage::layout::collection_dir(&root, collection);
+    let free = storage::layout::free_project_path(&folder, name);
+    let free = free.file_name().map(|free| free.to_string_lossy());
+    free.map_or_else(|| name.to_owned(), std::borrow::Cow::into_owned)
+}
+
+/// The first row, a new project, which takes its name once it is chosen.
+fn new_project_row(dialog: &CopyDialog) -> iced::Element<'_, Message> {
+    let selected = dialog.target == Some(Target::New);
+    let name: iced::Element<'_, Message> = if selected {
+        let field = icara::inline_text(
+            NAME_ID,
+            &dialog.new_name,
+            |name| send(CopyMessage::NewName(name)),
+            send(CopyMessage::Accept),
+        );
+        icara::name_field(field, &dialog.new_name)
+    } else {
+        text(words::copying_new_project()).size(TEXT_ROW).into()
+    };
+    let place = crate::home::words::projects_in_collection(&dialog.collection);
+    let content = row![
+        icara::icon(icara::Icon::Folder, 20.0, INK),
+        container(name).width(Fill),
+        text(place).size(TEXT_SMALL).color(DISABLED_INK),
+    ];
+    let body = row_body(content, selected);
+    if selected {
+        return body.into();
+    }
+    let choose = send(CopyMessage::ChooseNew);
+    let area = icara::tap_area(body).on_press(choose.clone());
+    icara::focus::stop(area, words::copying_new_project(), icara::focus::Role::Row)
+        .on_press_maybe(Some(move || choose.clone()))
+        .into()
+}
+
+/// `content` as a row of the list.
+fn row_body(
+    content: iced::widget::Row<'_, Message>,
+    selected: bool,
+) -> iced::widget::Container<'_, Message> {
+    let content = content
+        .spacing(10)
+        .padding([0, 8])
+        .height(icara::density::height(36.0))
+        .align_y(iced::Alignment::Center);
+    container(content)
+        .width(Fill)
+        .style(move |_| container::Style {
+            background: selected.then_some(ACTIVE_FILL.into()),
+            border: iced::border::rounded(RADIUS_SM),
+            ..container::Style::default()
+        })
+}
+
 /// The row of `project`, its name grey while nothing can be copied into it.
 fn project_row(project: &ProjectCard, selected: bool, blocked: bool) -> iced::Element<'_, Message> {
     let color = if blocked { DISABLED_INK } else { INK };
@@ -466,18 +618,8 @@ fn project_row(project: &ProjectCard, selected: bool, blocked: bool) -> iced::El
     let documents = (project.error.is_none())
         .then(|| crate::home::words::projects_documents(project.documents.len()));
     let content = row![icara::icon(icara::Icon::Folder, 20.0, color), name,]
-        .push(documents.map(|documents| text(documents).size(TEXT_SMALL).color(DISABLED_INK)))
-        .spacing(10)
-        .padding([0, 8])
-        .height(icara::density::height(36.0))
-        .align_y(iced::Alignment::Center);
-    let body = container(content)
-        .width(Fill)
-        .style(move |_| container::Style {
-            background: selected.then_some(ACTIVE_FILL.into()),
-            border: iced::border::rounded(RADIUS_SM),
-            ..container::Style::default()
-        });
+        .push(documents.map(|documents| text(documents).size(TEXT_SMALL).color(DISABLED_INK)));
+    let body = row_body(content, selected);
     let choose = send(CopyMessage::Choose(project.path.clone()));
     let into = send(CopyMessage::Into(project.path.clone()));
     let area = icara::tap_area(body)

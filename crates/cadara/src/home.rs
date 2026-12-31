@@ -1315,6 +1315,15 @@ impl App {
         self.forget_project(path);
     }
 
+    /// Removes the project just made at `path` for something it then didn't get.
+    pub(crate) fn remove_new_project(&mut self, path: &Path) {
+        self.wait_for_saves();
+        if let Err(e) = storage::fs::store().remove_dir_all(path) {
+            log::error!("removing the project made for a failed copy failed: {e}");
+        }
+        self.forget_project(path);
+    }
+
     /// Closes the tabs of the project at `path`, which is gone, and drops it from the recents and
     /// the page history.
     pub(crate) fn forget_project(&mut self, path: &Path) {

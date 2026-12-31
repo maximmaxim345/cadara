@@ -1274,6 +1274,8 @@ impl App {
                 ("project", name) => {
                     CopyMessage::Choose(self.debug_copy_target(&name.replace('_', " "))?)
                 }
+                ("new", _) => CopyMessage::ChooseNew,
+                ("name", name) => CopyMessage::NewName(name.replace('_', " ")),
                 ("filter", filter) => CopyMessage::Filter(filter.replace('_', " ")),
                 ("accept", _) => CopyMessage::Accept,
                 ("cancel", _) => CopyMessage::Cancel,

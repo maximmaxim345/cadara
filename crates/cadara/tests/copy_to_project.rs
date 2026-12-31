@@ -8,14 +8,20 @@ use project::Access;
 use session_shells::{rename_project, Joining};
 use std::path::Path;
 
-/// The shell showing `Lamps`, whose parts are named `parts`, beside the empty projects `others`.
-fn lamps_beside(others: &[&str], parts: &[&str]) -> ShellHarness {
+/// The shell without a project.
+fn no_projects() -> ShellHarness {
     // A folder with something in it gets no example project.
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("copy-to-project");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("notes.txt"), "").unwrap();
     let mut shell = ShellHarness::with_projects(&folder);
     shell.resize(1440.0, 900.0);
+    shell
+}
+
+/// The shell showing `Lamps`, whose parts are named `parts`, beside the empty projects `others`.
+fn lamps_beside(others: &[&str], parts: &[&str]) -> ShellHarness {
+    let mut shell = no_projects();
     for name in others.iter().chain(&["Lamps"]) {
         shell.msg("newproject:Personal");
         rename_project(&mut shell, name);
@@ -142,7 +148,7 @@ fn escape_and_another_page_close_the_dialog_and_nothing_is_copied() {
 }
 
 #[test]
-fn several_projects_wait_for_a_choice_and_a_filter_drops_it() {
+fn several_projects_wait_for_a_choice_and_a_filter_chooses_the_only_one_it_leaves() {
     let boxes = [
         "Box 1", "Box 2", "Box 3", "Box 4", "Box 5", "Box 6", "Box 7", "Shop",
     ];
@@ -158,13 +164,22 @@ fn several_projects_wait_for_a_choice_and_a_filter_drops_it() {
 
     shell.msg("copydialog:project=Box 3");
     chosen(&shell, "Box 3");
-    shell.msg("copydialog:filter=shop");
+    shell.msg("copydialog:filter=box");
+    chosen(&shell, "Box 3");
+    shell.msg("copydialog:filter=lathe");
     chosen(&shell, "");
     shell.msg("copydialog:filter=");
     chosen(&shell, "");
-    shell.msg("copydialog:project=Shop");
+    shell.msg("copydialog:new");
+    chosen(&shell, "New project: Arm");
+    shell.msg("copydialog:filter=o");
+    chosen(&shell, "");
+    shell.msg("copydialog:filter=shop");
+    chosen(&shell, "Shop");
+    let projects = projects_in(&shell, "");
     shell.msg("copydialog:accept");
     assert_eq!(shell.shown_notice().as_deref(), Some("Copied Arm."));
+    assert_eq!(projects_in(&shell, ""), projects, "no new project");
 }
 
 #[test]
@@ -214,4 +229,108 @@ fn a_viewer_copies_out_of_a_session_but_not_into_it() {
     shell.msg("copydialog:accept");
     assert_eq!(shell.shown_notice().as_deref(), Some("Copied Plate."));
     assert_eq!(shell.document_names().len(), 2);
+}
+
+/// The names of the project folders in `collection`, where `""` is Personal.
+fn projects_in(shell: &ShellHarness, collection: &str) -> Vec<String> {
+    let folder = shell.projects_dir().join(collection);
+    let entries = std::fs::read_dir(folder).expect("the folder is there");
+    let mut names: Vec<_> = (entries.flatten())
+        .filter(|entry| storage::layout::log_path(&entry.path()).exists())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_new_project_takes_the_name_of_the_document_counted_on_when_taken() {
+    let mut shell = lamps_beside(&["Shop", "Arm"], &["Arm"]);
+    shell.msg("copyto:0");
+    shell.click_text("New project\u{2026}");
+    let dump = shell.copy_dialog().unwrap_or_default();
+    assert!(
+        dump.ends_with("chosen \"New project: Arm (2)\" blocked \"\""),
+        "{dump}"
+    );
+    shell.click_text("Copy");
+
+    assert_eq!(shell.shown_notice().as_deref(), Some("Copied Arm."));
+    assert_eq!(shell.document_names(), ["Arm"]);
+    assert_eq!(projects_in(&shell, ""), ["Arm", "Arm (2)", "Lamps", "Shop"]);
+    shell.command_key("z");
+    assert!(shell.document_names().is_empty());
+}
+
+/// As if the app was killed right after the copy.
+#[test]
+fn a_new_project_holds_the_copy_on_disk_at_once() {
+    let mut shell = lamps_and_shop(&["Arm"]);
+    shell.msg("copyto:0");
+    shell.msg("copydialog:new");
+    shell.msg("copydialog:accept");
+    let mut window = shell.another_window();
+    window.resize(1440.0, 900.0);
+    window.click_text("Arm");
+    assert_eq!(window.document_names(), ["Arm"]);
+}
+
+#[test]
+fn a_long_document_name_is_cut_to_one_a_project_can_have() {
+    // 252 bytes, which the name a folder has while it is made would pass 255 with.
+    let mut shell = lamps_and_shop(&[&"\u{6c34}".repeat(84)]);
+    shell.msg("copyto:0");
+    shell.msg("copydialog:new");
+    shell.msg("copydialog:accept");
+    assert_eq!(shell.file_error(), None);
+    let cut = "\u{6c34}".repeat(66);
+    assert_eq!(projects_in(&shell, ""), ["Lamps", "Shop", cut.as_str()]);
+}
+
+#[test]
+fn without_another_project_a_new_one_is_chosen_in_the_same_collection() {
+    let mut shell = no_projects();
+    shell.msg("newproject:School");
+    shell.msg("newdoc");
+    shell.msg("docname:.a:b");
+    shell.msg("doccommit");
+    shell.msg("tab:0");
+
+    shell.msg("copyto:0");
+    let dump = shell.copy_dialog().unwrap_or_default();
+    assert!(
+        dump.ends_with("projects [] chosen \"New project: a-b\" blocked \"\""),
+        "{dump}"
+    );
+    shell.msg("copydialog:name=a/b");
+    shell.msg("copydialog:accept");
+    let dump = shell.copy_dialog().expect("the name is refused");
+    assert!(dump.contains("without slashes"), "{dump}");
+    shell.msg("copydialog:name=Homework");
+    shell.msg("copydialog:accept");
+
+    assert_eq!(shell.copy_dialog(), None);
+    assert_eq!(shell.document_names(), [".a:b"]);
+    assert_eq!(projects_in(&shell, "School"), ["Homework", "New project"]);
+}
+
+#[test]
+fn a_cancelled_or_failed_copy_leaves_no_new_project() {
+    let mut shell = lamps_and_shop(&["Arm"]);
+    shell.msg("copyto:0");
+    shell.msg("copydialog:new");
+    shell.msg("copydialog:cancel");
+    assert_eq!(projects_in(&shell, ""), ["Lamps", "Shop"]);
+
+    shell.msg("copyto:0");
+    shell.msg("copydialog:new");
+    shell.msg("undo");
+    assert!(shell.document_names().is_empty(), "Arm is gone");
+    shell.msg("copydialog:accept");
+    assert_eq!(shell.copy_dialog(), None);
+    assert_eq!(
+        shell.file_error(),
+        Some("Copying failed. The document no longer exists.")
+    );
+    assert_eq!(projects_in(&shell, ""), ["Lamps", "Shop"]);
 }

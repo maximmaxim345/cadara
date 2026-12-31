@@ -18,16 +18,23 @@ reaches the other.
   History", since it copies the document as it is now.
 - The dialog lists the user's other projects under their collections, by
   name. On Phone it is a sheet at the bottom edge. From 8 projects on, a
-  field filters them by name and has the caret.
+  field filters them by name and has the caret. A project that is the only one
+  left is chosen, so Enter copies there, and one the filter hides is not chosen
+  any more, nor is a new project.
 - It says what comes along: "This copies Lamp and the 3 documents it uses."
   or "This copies Lamp.", and "Comments stay here." when one of them has any.
 - A click chooses a project, a double click or Enter on its row copies.
   Enter presses `Copy`, Esc presses `Cancel`. The only other project is
   chosen from the start.
+- `New project…` is the first row, also over a filtered list. A click on it
+  chooses it and makes the row a field for the name, all of it selected. The
+  name offered is that of the document, cut where it is too long for a folder,
+  with the next free number when a project there has it, as in `Lamp (2)`. The
+  new project goes into the collection of the document's own, which the row
+  names. A name no project can have says why above the buttons and `Copy`
+  stays grey. With no other project this row is chosen from the start.
 - A project that can't be read, or that takes no change from this user, has
   a grey name. Choosing it says why above the buttons and `Copy` stays grey.
-- With no other project the dialog says "There is no other project yet. Make
-  one on the Projects page first."
 
 Then the page of the other project shows with the copy selected and scrolled
 into view, and a notice with `Undo`: "Copied Lamp and 3 more documents." The
@@ -64,9 +71,10 @@ Copying the same document twice makes two copies, each with parts of its own.
 ## 3. Undo
 
 The copy is one change of the other project. Undo on its page takes all of it
-back, and Redo brings it again. Once one of the copied documents was changed
-or has a draft open, Undo leaves the copy and says so, as with `Duplicate`.
-Added materials stay, as after any use of a material.
+back, and Redo brings it again. A project made for the copy stays, empty. Once
+one of the copied documents was changed or has a draft open, Undo leaves the
+copy and says so, as with `Duplicate`. Added materials stay, as after any use
+of a material.
 
 The project copied from is never written.
 
@@ -85,6 +93,9 @@ failed." with one of these reasons:
 - "Lamp can't be copied without changing it.", "The project holds a value that
   can't be copied." or "The name of a material is too long." for a damaged
   project.
+
+A new project is made only with `Copy`, and removed again when the copy fails.
+It is saved with the copy right away.
 
 A project that isn't open is opened as usual, so one that is damaged or was
 saved by a newer Hinagata says so as it does when it is opened, and its files
@@ -126,5 +137,5 @@ transactions that write each state from nothing.
 ## Left out
 
 Copying a folder or several documents at once, copying an inline part on its
-own (`Move to own document` first), a new project as the target, choosing the
-folder, and using parts again that were copied before.
+own (`Move to own document` first), choosing the folder, and using parts again
+that were copied before.

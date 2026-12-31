@@ -21,10 +21,10 @@ copying-comments-stay = Comments stay here.
 # Placeholder of the field that filters the list of projects by name.
 copying-filter = Filter projects
 
-# Notice in place of the list when the document's own project is the only one.
-copying-no-project = There is no other project yet. Make one on the Projects page first.
+# Label of the first row of the list. A click on it makes a new project for the copy, whose name can then be typed in the row.
+copying-new-project = New project…
 
-# Notice in place of the list when no project matches the filter.
+# Notice below New project when no project matches the filter.
 copying-no-match = No project has this in its name.
 
 # Button of the dialog. It copies the document to the chosen project.

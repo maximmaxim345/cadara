@@ -946,10 +946,11 @@ selected folder or inline part, or `nothing`), and `debug dump document:
 `msg copyto:<n>` opens the dialog of `Copy to project…` for the n-th document
 of the shown project and `msg copyto` for the document of the tab on screen
 (`docs/specs/copy-to-project.md`). There `msg copydialog:project=<name>`
-chooses a project, `copydialog:filter=<text>` filters the list,
+chooses a project, `copydialog:new` a new one, which `copydialog:name=<name>`
+names, `copydialog:filter=<text>` filters the list,
 `copydialog:accept` copies and `copydialog:cancel` closes. While it is open
 `dump` logs `debug dump copy dialog: "<what it says>" projects [<names>] chosen
-"<name>" blocked "<why>"`.
+"<name>" blocked "<why>"`, a new project as `chosen "New project: <name>"`.
 
 `msg movedoc:<n>:<folder>` moves the n-th document of the shown project
 into the folder like `Move to` (no folder after the colon moves it to the
