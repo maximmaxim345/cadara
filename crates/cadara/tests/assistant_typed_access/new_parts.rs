@@ -728,15 +728,58 @@ fn a_new_part_needs_an_assembly_and_a_name() {
     let mut op = new(&p);
     op["document"] = json!(view.owner_of(plate));
     bad.push(op);
-    // The name stands for the part and not for its placement or a sketch.
-    let ground = json!({"action":"ground","instance":{"ref":"peg"},"grounded":true});
-    let batches = bad.into_iter().map(|op| vec![op]).chain([
-        vec![new(&p), on_assembly(&p, &ground)],
-        vec![new(&p), new(&p)],
-    ]);
-    let batches: Vec<_> = batches.collect();
+    bad.push(new(&p));
+    let mut batches: Vec<_> = bad.into_iter().map(|op| vec![op]).collect();
+    let again = new(&p);
+    batches.last_mut().unwrap().push(again);
     for ops in batches {
         refused(&mut p, &ops);
+    }
+}
+
+/// The name of a new part stands for the part and neither for its placement nor for a document.
+/// The answer says so and names what to use, also for the ID of a part.
+#[test]
+fn a_part_is_neither_its_placement_nor_a_document() {
+    let mut p = parameters();
+    let placement = "Use the instance from the result";
+    let document = "Use place_inline";
+    let edits = |part: &Value| {
+        [
+            (
+                json!({"action":"ground","instance":part,"grounded":true}),
+                placement,
+            ),
+            (
+                json!({"action":"rename_instance","instance":part,"name":"First"}),
+                placement,
+            ),
+            (
+                json!({"action":"move","instance":part,"translation_mm":[1,0,0],
+                "rotation_deg":[0,0,0]}),
+                placement,
+            ),
+            (
+                json!({"action":"create_linear_pattern","items":[part],"axis":"x","count":3,
+                "spacing_mm":4}),
+                placement,
+            ),
+            (
+                json!({"action":"insert","source_document":part,"translation_mm":[1,0,0],
+                "rotation_deg":[0,0,0]}),
+                document,
+            ),
+        ]
+    };
+    for (edit, says) in edits(&json!({"ref":"peg"})) {
+        let ops = [new(&p), on_assembly(&p, &edit)];
+        let said = refused(&mut p, &ops).to_string();
+        assert!(said.contains(says), "{edit}: {said}");
+    }
+    for (edit, says) in edits(&json!(p.inside)) {
+        let op = on_assembly(&p, &edit);
+        let said = refused(&mut p, &[op]).to_string();
+        assert!(said.contains(says), "{edit}: {said}");
     }
 }
 

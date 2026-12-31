@@ -85,6 +85,22 @@ fn primary(view: &ProjectView, document: Uuid) -> Result<DataId, Error> {
         .ok_or(Error::Stale)
 }
 
+/// Whether `id` is a part modeled in `assembly`.
+fn models(assembly: &Assembly, id: Uuid) -> bool {
+    let mut parts = assembly.parts().iter();
+    parts.any(|part| part.data.uuid() == id)
+}
+
+/// Why `id`, which no placement of `assembly` has, is none.
+fn no_placement(assembly: &Assembly, id: Uuid) -> Error {
+    if !models(assembly, id) {
+        return Error::Stale;
+    }
+    problem(untranslated(
+        "This names the part itself, not its placement. Use the instance from the result in a later batch, or name a place_inline with as.",
+    ))
+}
+
 /// Build the committed assembly, ignoring the session of each placement.
 ///
 /// # Errors
@@ -573,7 +589,9 @@ impl Dialog<'_> {
     fn instance(&self, t: &Target) -> Result<&Instance, Error> {
         let id = target(t)?;
         let mut found = self.assembly.instances().iter().filter(|i| i.id == id);
-        let item = found.next().ok_or(Error::Stale)?;
+        let item = found
+            .next()
+            .ok_or_else(|| no_placement(self.assembly, id))?;
         if found.next().is_some() {
             return Err(Error::Invalid);
         }
@@ -588,7 +606,13 @@ impl Dialog<'_> {
         source_document: &Target,
         placement: Placement,
     ) -> Result<(), Error> {
-        let source = primary(view, target(source_document)?)?;
+        let document = target(source_document)?;
+        if models(self.assembly, document) {
+            return Err(problem(untranslated(
+                "This names a part inside this assembly, not a document. Use place_inline with it as inline_part.",
+            )));
+        }
+        let source = primary(view, document)?;
         self.place(view, data, new_id, source, placement)
     }
 
