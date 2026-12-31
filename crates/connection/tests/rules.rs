@@ -69,12 +69,18 @@ fn a_guest_that_leaves_as_it_comes_back_is_not_shown() {
     table.host_says("the guest is gone", |event| {
         matches!(event, HostEvent::Disconnected { .. }).then_some(())
     });
-    let mut guest = Raw::new(&table.network, &service.address(), way, person("Alex"));
+    let visit = |network| Raw::new(network, &service.address(), way.clone(), person("Alex"));
+    let mut guest = visit(&table.network);
     let bell: &Bell = &network().1;
     // From here on the window of the host is busy.
     bell.wait("the answer", || {
         table.host.pump(now());
         let steps = guest.pump();
+        // The service may not have heard yet of the room the pass leads to.
+        if steps.contains(&GuestStep::Refused(Refusal::Absent)) {
+            guest = visit(&table.network);
+            return None;
+        }
         let answered = |step: &GuestStep| matches!(step, GuestStep::Connect(_));
         steps.iter().any(answered).then_some(())
     });

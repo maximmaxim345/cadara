@@ -52,7 +52,7 @@ fn a_guest_joins_comes_back_and_hears_of_the_end() {
         )
         .then_some(())
     });
-    let mut guest = table.visit(&service, way.clone(), "Alex");
+    let (mut guest, welcome) = table.arrives(|table| table.visit(&service, way.clone(), "Alex"));
     let host = name("Robin");
     // It is known as the same host after its restart.
     let event = GuestEvent::Welcome {
@@ -60,7 +60,7 @@ fn a_guest_joins_comes_back_and_hears_of_the_end() {
         id,
         name: Some(name("Alex")),
     };
-    assert_eq!(table.guest_says(&mut guest), event);
+    assert_eq!(welcome, event);
     table.host.change(Host::end);
     assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
     let mut guest = table.visit(&service, way, "Alex");
@@ -157,8 +157,7 @@ fn a_service_that_is_not_there_is_told_and_tried_again() {
         )
         .then_some(())
     });
-    let mut guest = table.visit(&service, way, "Alex");
-    let event = table.guest_says(&mut guest);
+    let (_, event) = table.arrives(|table| table.visit(&service, way.clone(), "Alex"));
     assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
 }
 
@@ -612,16 +611,18 @@ fn neither_device_gathers_relay_candidates_until_the_host_approves() {
     let service = Here::start();
     let mut table = Table::new(&service);
     table.host.use_relay(Some(host_relay));
-    let mut guest = Visiting::new(
-        table.network.clone(),
-        Some(service.address()),
-        None,
-        Some(guest_relay),
-        Way::Code(table.code()),
-        person("Alex"),
-    );
-    let GuestEvent::Waiting { code, .. } = table.guest_says(&mut guest) else {
-        panic!("no request")
+    let (mut guest, event) = table.arrives(|table| {
+        Visiting::new(
+            table.network.clone(),
+            Some(service.address()),
+            None,
+            Some(guest_relay.clone()),
+            Way::Code(table.code()),
+            person("Alex"),
+        )
+    });
+    let GuestEvent::Waiting { code, .. } = event else {
+        panic!("no request, but {event:?}")
     };
     let caller = table
         .said
