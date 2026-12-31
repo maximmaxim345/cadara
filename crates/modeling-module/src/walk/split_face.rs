@@ -110,7 +110,7 @@ impl WalkState<'_> {
     ///
     /// They read the model the step starts from, and are true only once the step has built.
     pub(super) fn split_warnings(
-        &mut self,
+        &self,
         step: Uuid,
         picks: &[TopoRef],
         picked: &PickedFaces,
@@ -154,7 +154,7 @@ impl WalkState<'_> {
     }
 
     /// The sentences naming the `left` pieces by the parts they lie on.
-    fn left_out(&mut self, left: &[Shape], words: &SplitWords) -> String {
+    fn left_out(&self, left: &[Shape], words: &SplitWords) -> String {
         let parts = self.parts_holding(left);
         let several = left.len() > 1;
         let pieces = if several { "pieces" } else { "piece" };
@@ -175,7 +175,7 @@ impl WalkState<'_> {
     }
 
     /// The names of the parts that hold one of `pieces`, none with a single part in the model.
-    pub(super) fn parts_holding(&mut self, pieces: &[Shape]) -> Vec<String> {
+    pub(super) fn parts_holding(&self, pieces: &[Shape]) -> Vec<String> {
         let bodies = self.bodies.bodies();
         if bodies.len() < 2 {
             return Vec::new();

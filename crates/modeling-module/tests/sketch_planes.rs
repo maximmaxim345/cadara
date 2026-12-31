@@ -24,7 +24,7 @@ use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
-use common::add;
+use common::{add, assert_names_in_messages_follow};
 
 const SKETCH1: u128 = 100;
 const EXTRUDE1: u128 = 200;
@@ -345,6 +345,7 @@ fn an_extrude_on_a_failed_sketch_names_it() {
         .map(ToString::to_string)
         .collect();
     assert_eq!(errors, ["Step 300 failed, so Step 400 can't build."]);
+    assert_names_in_messages_follow(&pd);
 }
 
 #[test]

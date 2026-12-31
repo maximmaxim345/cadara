@@ -168,7 +168,7 @@ impl WalkState<'_> {
     ///
     /// It reads the model the step starts from, and is true only once the step has built.
     pub(super) fn landing_warning(
-        &mut self,
+        &self,
         step: Uuid,
         end: &EndFace,
         landings: &[Landing],
@@ -231,7 +231,7 @@ impl WalkState<'_> {
     }
 
     /// The name of the part `piece` of `end` lies on, `None` when that doesn't tell it from the others.
-    fn part_of_piece(&mut self, end: &EndFace, piece: &Shape) -> Option<String> {
+    fn part_of_piece(&self, end: &EndFace, piece: &Shape) -> Option<String> {
         let part = self.parts_holding(std::slice::from_ref(piece)).pop()?;
         let others: Vec<Shape> = end
             .pieces

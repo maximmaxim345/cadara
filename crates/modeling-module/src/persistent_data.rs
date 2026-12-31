@@ -67,6 +67,31 @@ pub struct Step {
     pub piece_marks: Vec<PieceMark>,
 }
 
+impl Step {
+    /// Whether a walk applies `other` as it does this step. A name only shows in its messages.
+    pub(crate) fn applies_like(&self, other: &Self) -> bool {
+        let Self {
+            id,
+            name: _,
+            operation,
+            part_number,
+            expressions,
+            suppressed,
+            merged,
+            joins_touching,
+            piece_marks,
+        } = self;
+        *id == other.id
+            && *part_number == other.part_number
+            && *suppressed == other.suppressed
+            && *merged == other.merged
+            && *joins_touching == other.joins_touching
+            && *piece_marks == other.piece_marks
+            && *expressions == other.expressions
+            && *operation == other.operation
+    }
+}
+
 /// The part of the data a walk reads ([`DataSection::part_eq`]): all of it but the names and
 /// the materials of the bodies, so a build holds through a rename and a material change.
 pub const WALKED: &str = "walked";

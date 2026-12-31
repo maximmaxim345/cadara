@@ -15,7 +15,7 @@ use common::split::{
     assert_silent, assert_volumes, at, block, cut, cut_box, disc, extrude, id, only_warning, tops,
     volumes, widen, CUT, PICKING, SECOND_CUT,
 };
-use common::{add, rect_sketch};
+use common::{add, assert_names_in_messages_follow, rect_sketch};
 
 const ROD: u128 = 50;
 
@@ -121,6 +121,7 @@ fn a_cut_through_the_picked_face_warns_of_the_half_left_out() {
         warning.message,
         "An earlier step split a picked face, and its piece on Part 2 is left out. Pick that piece to extrude it too."
     );
+    assert_names_in_messages_follow(&pd);
     accept(&mut pd, warning);
     let built = pd.build();
     assert_silent(&built);
@@ -276,6 +277,7 @@ fn a_rod_that_misses_its_piece_ends_on_the_one_it_meets() {
         warning.message,
         "An earlier step split the end face, so this ends on its piece on Part 2. Check it."
     );
+    assert_names_in_messages_follow(&pd);
     accept(&mut pd, warning);
     let kept = pd.build();
     assert_silent(&kept);

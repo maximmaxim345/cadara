@@ -7,6 +7,8 @@ mod region_limit;
 mod region_point;
 #[path = "../regions.rs"]
 mod regions;
+#[path = "../renames.rs"]
+mod renames;
 #[path = "../reordered_bodies.rs"]
 mod reordered_bodies;
 #[path = "../repair.rs"]
