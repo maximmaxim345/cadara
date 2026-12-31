@@ -331,3 +331,45 @@ fn a_copy_keeps_its_materials_when_the_merge_that_brought_them_is_undone() {
     assert_eq!(material(&shell, part), None, "the merge is undone");
     assert_eq!(material(&shell, copy).as_deref(), Some("ABS"));
 }
+
+#[test]
+fn material_fields_and_results_stay_in_reach_above_the_keyboard() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(360.0, 1000.0);
+    open(&mut shell, "Boom");
+    shell.workspace_msg("part:0");
+    shell.workspace_msg("material");
+    shell.workspace_msg("materialnew");
+    shell.settle_page();
+    let density = shell.visible_text("Density").expect("the Density row");
+    let fields = shell.text_fields();
+    let input = fields
+        .iter()
+        .find(|field| (field.center_y() - density.center_y()).abs() < 5.0)
+        .unwrap();
+    shell.page_tap(input.center());
+    let before = shell.typed_field().expect("Density has the caret");
+    shell.resize_above_keyboard(360.0, 1000.0, 360.0);
+    shell.settle_page();
+    let after = shell.typed_field().expect("Density stays in view");
+    assert!((before.height - after.height).abs() < 1.0, "{after:?}");
+
+    shell.resize(360.0, 1000.0);
+    shell.settle_page();
+    shell.page_tap(fields[0].center());
+    shell.resize_above_keyboard(360.0, 1000.0, 360.0);
+    shell.settle_page();
+    shell.page_type("rub");
+    assert!(shell.typed_field().is_some());
+    let list = *shell.scrollers().last().expect("the sheet scrolls");
+    for _ in 0..5 {
+        if let Some(row) = shell.visible_text("Rubber").filter(|row| row.height > 10.0) {
+            shell.page_tap(row.center());
+            assert!(has(&shell.dump(), "chosen=\"Rubber\""));
+            return;
+        }
+        shell.page_swipe_up(list);
+    }
+    panic!("Rubber is out of reach");
+}

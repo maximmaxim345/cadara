@@ -394,9 +394,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 body.into()
             },
         );
-        let inputs = column![]
-            .push(self.pinned.map(pinned_row))
-            .push(sheet_scroll(body));
+        let inputs = sheet_inputs(self.pinned, body);
         let inputs = container(crate::first_input::measure(inputs, key, 4.0, on_measure))
             .max_height(height.inputs);
         dialog_area(
@@ -488,10 +486,12 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 column![head]
                     .push(above)
                     .push(hairline(OUTLINE))
-                    .push(self.pinned.map(pinned_row))
                     .push(
-                        sheet_scroll(container(self.body).padding([8, 12]).width(Length::Fill))
-                            .height(Length::Fill),
+                        sheet_inputs(
+                            self.pinned,
+                            container(self.body).padding([8, 12]).width(Length::Fill),
+                        )
+                        .height(Length::Fill),
                     )
                     .push(self.hint.map(sheet_hint))
                     .push(self.footer.map(|f| f.in_sheet(FOOTER_CORNER))),
@@ -511,6 +511,18 @@ fn sheet_scroll<'a, Message: 'a>(
     body: impl Into<Element<'a, Message>>,
 ) -> crate::Scrollable<'a, Message> {
     crate::scrollable(body).id(SHEET_INPUTS).width(Length::Fill)
+}
+
+/// A sheet keeps its pinned rows in view as long as a field fits below them.
+fn sheet_inputs<'a, Message: 'a>(
+    pinned: Option<Element<'a, Message>>,
+    body: impl Into<Element<'a, Message>>,
+) -> crate::Scrollable<'a, Message> {
+    let list = sheet_scroll(body);
+    match pinned {
+        Some(rows) => crate::scrollable::with_pinned(pinned_row(rows).into(), list),
+        None => list,
+    }
 }
 
 /// The inputs a sheet keeps in view, over those it scrolls.

@@ -936,7 +936,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   Accept.
 - Inputs a dialog pins (`icara::Dialog::pinned`, the Material dialog's Bodies,
   search field and buttons) stay under the title of a sheet while the rest
-  scrolls. Such a bottom sheet has only its full height.
+  scrolls. If less than one field fits below them, they scroll with the
+  other inputs. Such a bottom sheet has only its full height.
 - A side sheet runs from under the header (the window's top on Phone) to
   the bottom and is at most 320 px or 42 % of the width wide. It shows
   every input and scrolls, so it needs no heights. It collapses from

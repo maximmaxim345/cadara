@@ -101,7 +101,9 @@ In a sheet only one thing scrolls. Bodies, the search field and the buttons
 `New material` and `Edit PLA` stay in view under the title, and below them the
 sheet scrolls the whole list, `No material` first. The fields show in place of
 the list, and a search lists what it finds over them again. A bottom sheet
-opens at its full height.
+opens at its full height. When less than one field fits below the buttons,
+the controls scroll with the list or editor so the field with the caret
+can still come into view.
 
 The tool search (`ux-core.md` 5.3.1) finds it as `Material and color`, also while
 nothing is selected, once the part has a body.
