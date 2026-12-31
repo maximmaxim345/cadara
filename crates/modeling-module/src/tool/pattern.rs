@@ -2,6 +2,7 @@
 //! the part and how a linear one fits what it copies.
 
 use super::inputs::{repicked_axis, words};
+use super::kind::{FirstPick, Kind, Takes};
 use super::sizes::{default_depth, Rounding};
 use crate::body::BodyId;
 use crate::built_model::BuiltModel;
@@ -13,6 +14,7 @@ use crate::operation::pattern::{
 use crate::operation::sketch::{Plane, ResolvedFrame, SketchPlane};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::Step;
+use std::borrow::Cow;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -219,9 +221,8 @@ pub fn take_axis(
 
 /// Empties `input`.
 ///
-/// A plane, an axis and a direction go back to those a new pattern starts with, and a second direction
-/// stays: [`Fit::cleared_direction`] says where the directions go that must not lie
-/// on each other.
+/// A plane, an axis and the directions go back to those a new pattern starts with. Two directions must
+/// not lie on each other, and [`Fit::cleared_direction`] says where one goes beside the other.
 pub fn clear(pattern: &mut Pattern, input: PatternInput) {
     match (input, pattern) {
         (PatternInput::Features, pattern) => {
@@ -238,6 +239,11 @@ pub fn clear(pattern: &mut Pattern, input: PatternInput) {
         (PatternInput::Direction, Pattern::Linear { direction, .. }) => {
             *direction = Axis::world(WorldAxis::X);
         }
+        (PatternInput::SecondDirection, pattern) => {
+            if let Some(second) = pattern.second_mut() {
+                second.direction = Axis::world(WorldAxis::Y);
+            }
+        }
         (PatternInput::Axis, Pattern::Circular { axis, .. }) => *axis = Axis::world(WorldAxis::Z),
         _ => {}
     }
@@ -248,7 +254,7 @@ pub fn clear(pattern: &mut Pattern, input: PatternInput) {
 pub struct Fit<'a> {
     /// The model that holds what is copied.
     pub model: &'a BuiltModel,
-    /// The steps of the part, with the open draft as it is.
+    /// The committed steps of the part, without the open draft.
     pub steps: &'a [Step],
     pub rounding: Rounding,
 }
@@ -534,5 +540,88 @@ impl Fit<'_> {
             }
             _ => None,
         }
+    }
+}
+
+/// A switch of a Pattern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternSwitch {
+    /// Runs a linear pattern the other way, or turns a circular one.
+    Flipped(bool),
+    /// Runs the second direction of a linear pattern the other way.
+    SecondFlipped(bool),
+    /// Makes bodies of their own of the copied bodies.
+    NewBody(bool),
+}
+
+impl Kind for Pattern {
+    type Input = PatternInput;
+    type Switch = PatternSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<PatternInput> {
+        inputs(self)
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<PatternInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: PatternInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: PatternInput) -> Takes {
+        match input {
+            PatternInput::Features | PatternInput::Bodies => Takes::Other,
+            PatternInput::Plane => Takes::Plane,
+            PatternInput::Direction | PatternInput::SecondDirection | PatternInput::Axis => {
+                Takes::Axis
+            }
+        }
+    }
+
+    fn clear(&mut self, input: PatternInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: PatternSwitch) {
+        match switch {
+            PatternSwitch::Flipped(flipped) => match self {
+                Self::Linear {
+                    direction: axis, ..
+                }
+                | Self::Circular { axis, .. } => axis.flip = flipped,
+                Self::Mirror { .. } => {}
+            },
+            PatternSwitch::SecondFlipped(flipped) => {
+                if let Some(second) = self.second_mut() {
+                    second.direction.flip = flipped;
+                }
+            }
+            PatternSwitch::NewBody(new_body) => {
+                if let PatternSource::Bodies { new_body: held, .. } = self.source_mut() {
+                    *held = new_body;
+                }
+            }
+        }
+    }
+
+    fn take_plane(&mut self, input: PatternInput, plane: SketchPlane, _model: &BuiltModel) {
+        if input == PatternInput::Plane {
+            take_plane(self, plane);
+        }
+    }
+
+    fn take_axis(&mut self, input: PatternInput, reference: AxisRef, model: &BuiltModel) {
+        take_axis(self, input, reference, model);
+    }
+
+    fn size_to_first_pick(&mut self, pick: &FirstPick) {
+        let fit = Fit {
+            model: pick.shown,
+            steps: pick.steps,
+            rounding: pick.rounding,
+        };
+        fit.size_to_source(self);
     }
 }

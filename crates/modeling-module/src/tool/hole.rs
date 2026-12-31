@@ -2,6 +2,7 @@
 //! changes the others.
 
 use super::inputs::words;
+use super::kind::{Kind, NewStep, Takes};
 use super::last_sizes::{LastHole, StartSizes};
 use super::sizes::Rounding;
 use super::StepTool;
@@ -12,10 +13,11 @@ use crate::operation::hole::{
 };
 use crate::operation::hole_size::{HoleFit, HoleShape};
 use crate::operation::on_cylinder::OnCylinder;
-use crate::operation::sketch::{PlaneFrame, ResolvedFrame, SketchPlane};
+use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, SketchPlane};
 use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, Step};
 use crate::topo::name::TopoRef;
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// The extents of a hole.
@@ -129,6 +131,15 @@ pub fn unplace(hole: &mut Hole) {
     hole.references.clear();
     hole.concentric = None;
     hole.cylinder = None;
+}
+
+/// Drills through the whole part at the points `centers` of `plane`, to both sides of it.
+pub fn drill_through(hole: &mut Hole, plane: SketchPlane, centers: Vec<Point2D>) {
+    unplace(hole);
+    hole.plane = plane;
+    hole.centers = centers;
+    hole.extent = ExtrudeExtent::ThroughAll;
+    hole.drill = None;
 }
 
 /// Drills at the points `points` of the sketch `sketch`, along its plane.
@@ -383,7 +394,7 @@ impl StepTool<'_> {
         }
         let mut placed = after.clone();
         line_up(&mut placed, before, model, self.steps());
-        (placed.along != after.along).then(|| ModelingTransaction::Edit {
+        (placed.along != after.along).then_some(ModelingTransaction::Edit {
             step_id,
             change: ModelingChange::Hole(HoleChange::SetAlong(placed.along)),
         })
@@ -509,5 +520,70 @@ impl StepTool<'_> {
         HoleTip::Angle {
             angle: angle.unwrap_or(Hole::DRILL_TIP_ANGLE),
         }
+    }
+}
+
+/// A switch of a Hole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HoleSwitch {
+    /// Drills out of the face instead of into it.
+    Flipped(bool),
+    /// The end of a blind hole, see [`StepTool::hole_tip`].
+    Tip(HoleTip),
+    /// How far it drills, see [`StepTool::hole_extent`].
+    Extent(ExtrudeExtent),
+}
+
+impl Kind for Hole {
+    type Input = HoleInput;
+    type Switch = HoleSwitch;
+
+    fn inputs(&self, end_face_pending: bool) -> Vec<HoleInput> {
+        inputs(self, end_face_pending)
+    }
+
+    fn missing(&self, end_face_pending: bool) -> Option<HoleInput> {
+        missing(self, end_face_pending)
+    }
+
+    fn hint(&self, input: HoleInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: HoleInput) -> Takes {
+        match input {
+            HoleInput::Centers | HoleInput::References => Takes::Other,
+            HoleInput::EndFace => Takes::Plane,
+        }
+    }
+
+    fn clear(&mut self, input: HoleInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: HoleSwitch) {
+        match switch {
+            HoleSwitch::Flipped(flipped) => {
+                if let Some(drill) = &mut self.drill {
+                    drill.flipped = flipped;
+                }
+            }
+            HoleSwitch::Tip(tip) => {
+                if let Some(drill) = &mut self.drill {
+                    drill.tip = tip;
+                }
+            }
+            HoleSwitch::Extent(extent) => self.extent = extent,
+        }
+    }
+
+    fn take_plane(&mut self, input: HoleInput, plane: SketchPlane, _model: &BuiltModel) {
+        if let (HoleInput::EndFace, SketchPlane::Datum(datum)) = (input, plane) {
+            end_on_datum(self, datum);
+        }
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, &from.sizes);
     }
 }

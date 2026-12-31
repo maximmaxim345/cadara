@@ -7,13 +7,11 @@ use crate::boundary::KeptDraft;
 use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
-use modeling_module::operation::{
-    sketch::SketchPlane,
-    sweep::{RoundProfile, Sweep},
-    ModelingOperation,
-};
+use modeling_module::operation::{sketch::SketchPlane, sweep::RoundProfile, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{DeletedStep, Draft, DraftOrigin, SessionChange, StepDraft};
+use modeling_module::tool::inputs;
+use modeling_module::tool::kind::NewStep;
 use modeling_module::tool::last_sizes::StartSizes;
 use modeling_module::tool::{StepDialog, StepTool};
 use modeling_module::ModelingModule;
@@ -275,13 +273,7 @@ impl PartWorkspace {
     ) -> Filled {
         Self::start_values(cx, operation);
         if let Some(preset) = preset {
-            preset.apply(operation);
-        }
-        if let ModelingOperation::Sweep(Sweep {
-            round: Some(round), ..
-        }) = operation
-        {
-            *round = Self::new_round_profile(cx);
+            preset.apply(operation, &Self::start_sizes(cx), &Self::model_in_view(cx));
         }
         // A datum type chosen by name wins over the type its picks ask for.
         let typed = matches!(preset, Some(Preset::Datum(_)));
@@ -304,58 +296,15 @@ impl PartWorkspace {
 
     /// Starts a new step from the steps before the rollback bar, the sizes accepted last and the scene.
     fn start_values(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
-        let built = Self::tool(cx).built_steps();
-        let sizes = Self::start_sizes(cx);
-        let rounding = sizes.rounding;
-        match operation {
-            ModelingOperation::Extrude(extrude) => {
-                modeling_module::tool::extrude::start(extrude, built, &**cx.view, rounding);
-            }
-            ModelingOperation::ContourFlange(flange) => {
-                modeling_module::tool::contour_flange::start(flange, Self::last_sheet(cx));
-            }
-            ModelingOperation::Flange(flange) => {
-                modeling_module::tool::flange::start(flange, Self::last_sheet(cx));
-            }
-            ModelingOperation::ConvertToSheet(convert) => {
-                modeling_module::tool::convert_to_sheet::start(convert, Self::last_sheet(cx));
-            }
-            ModelingOperation::Revolve(revolve) => {
-                modeling_module::tool::revolve::start(revolve, built);
-            }
-            ModelingOperation::Sweep(sweep) => {
-                modeling_module::tool::sweep::start(sweep, built);
-            }
-            ModelingOperation::Fillet(fillet) => {
-                modeling_module::tool::fillet::start(fillet, &sizes);
-            }
-            ModelingOperation::Chamfer(chamfer) => {
-                modeling_module::tool::chamfer::start(chamfer, &sizes);
-            }
-            ModelingOperation::Shell(shell) => {
-                modeling_module::tool::shell::start(shell, &sizes);
-            }
-            ModelingOperation::Lid(lid) => modeling_module::tool::lid::start(lid, &sizes),
-            ModelingOperation::Thicken(thicken) => {
-                modeling_module::tool::thicken::start(thicken, &sizes);
-            }
-            ModelingOperation::OffsetFace(offset) => {
-                modeling_module::tool::offset_face::start(offset, &sizes);
-            }
-            ModelingOperation::MoveFace(m) => {
-                modeling_module::tool::move_face::start(m, &sizes);
-            }
-            ModelingOperation::Hole(hole) => {
-                modeling_module::tool::hole::start(hole, &sizes);
-            }
-            ModelingOperation::Thread(thread) => {
-                modeling_module::tool::thread::start(thread, &sizes);
-            }
-            ModelingOperation::Coil(coil) => {
-                modeling_module::tool::coil::start(coil, rounding);
-            }
-            _ => {}
-        }
+        let model = Self::shown_model(cx);
+        let from = NewStep {
+            steps: Self::tool(cx).built_steps(),
+            inputs: &**cx.view,
+            model: model.as_deref(),
+            sizes: Self::start_sizes(cx),
+            sheet: Self::last_sheet(cx),
+        };
+        inputs::start(operation, &from);
     }
 
     /// What a new step starts its sizes from: those accepted last and the smallest side of the scene's bounding box.

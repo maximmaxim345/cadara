@@ -66,6 +66,7 @@ mod sketch_texts;
 mod sketch_transforms;
 mod step_kind;
 mod suggestions;
+mod switches;
 mod thread_dialog;
 mod tool_fit;
 mod tool_help;

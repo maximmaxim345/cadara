@@ -5,7 +5,8 @@ use super::common::fillets::cube;
 use super::common::threads::walls;
 use modeling_module::operation::datum::{DatumKind, DatumPlane};
 use modeling_module::operation::point::PointRef;
-use modeling_module::tool::datum::{self, DatumGroup, DatumInput, DatumType};
+use modeling_module::tool::datum::{self, DatumGroup, DatumInput, DatumSwitch, DatumType};
+use modeling_module::tool::kind::Kind;
 use uuid::Uuid;
 
 /// The corners of the rectangle `cube` is drawn from.
@@ -75,10 +76,10 @@ fn a_tangent_datum_takes_a_cylinder_and_flips_to_its_other_side() {
     datum::take_cylinder(&mut plane, wall);
     assert_eq!(datum::missing(&plane), None);
     assert!(datum::has_flip(&plane.kind));
-    datum::flip(&mut plane);
+    plane.switch(DatumSwitch::Flipped(true));
     assert!(matches!(plane.kind, DatumKind::Tangent { flip: true, .. }));
 
     let mut offset = of_type(DatumType::Offset);
-    datum::flip(&mut offset);
+    offset.switch(DatumSwitch::Flipped(true));
     assert_eq!(offset, of_type(DatumType::Offset));
 }

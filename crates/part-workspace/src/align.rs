@@ -27,13 +27,6 @@ pub fn align_of(operation: &ModelingOperation) -> Option<&Align> {
     }
 }
 
-pub fn align_of_mut(operation: &mut ModelingOperation) -> Option<&mut Align> {
-    match operation {
-        ModelingOperation::Move(m) => m.align.as_deref_mut(),
-        _ => None,
-    }
-}
-
 /// The plane To holds, `None` on a snap.
 pub const fn to_plane(align: &Align) -> Option<&SketchPlane> {
     match &align.to {

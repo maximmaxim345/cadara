@@ -9,6 +9,8 @@ use modeling_module::operation::reference_image::ReferenceImage;
 use modeling_module::operation::sketch::{ResolvedFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::placement::Placement;
+use modeling_module::tool::kind::Kind;
+use modeling_module::tool::reference_image::ReferenceImageSwitch;
 use modeling_workspace::viewport::calibration::Calibration;
 use modeling_workspace::viewport::manipulator::{Manipulator, PlaneAxes};
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
@@ -87,7 +89,7 @@ impl PartWorkspace {
             ImageMessage::CancelPicked => self.picked_image = None,
             ImageMessage::ToggleFlip => self.edit_draft(cx, |op| {
                 if let ModelingOperation::ReferenceImage(image) = op {
-                    image.flipped = !image.flipped;
+                    image.switch(ReferenceImageSwitch::Flipped(!image.flipped));
                 }
             }),
             ImageMessage::Calibrate if self.calibration.is_some() => {

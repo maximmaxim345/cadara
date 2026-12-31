@@ -1,12 +1,15 @@
 //! The inputs of the Coil dialog: its axis, its section and its size, and how a new Coil starts.
 
 use super::inputs::{repicked_axis, words};
+use super::kind::{FirstPick, Kind, NewStep, Takes};
 use super::sizes::Rounding;
 use crate::built_model::BuiltModel;
 use crate::inputs::ProjectInputs;
 use crate::operation::coil::{Coil, CoilProfile, CoilSection, CoilSize};
+use crate::operation::extrude::ExtrudeMode;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::AxisRef;
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// The number a coil is given besides its revolutions.
@@ -92,6 +95,15 @@ pub fn set_size_kind(coil: &mut Coil, kind: SizeKind) {
     };
 }
 
+/// Winds a section of the kind `section`. `new` sizes a new Coil whose numbers nobody typed again.
+pub fn set_section(coil: &mut Coil, section: CoilSection, new: Option<&FirstPick>) {
+    coil.section = section;
+    if let Some(pick) = new {
+        reset_pitch(coil, pick.rounding);
+        coil.size_to_first_pick(pick);
+    }
+}
+
 /// Gives a new Coil whose numbers nobody typed the pitch it starts with, before its picks size it again.
 pub fn reset_pitch(coil: &mut Coil, rounding: Rounding) {
     coil.set_pitch(rounding.size(Coil::default().pitch(), 0.25));
@@ -130,4 +142,70 @@ fn round_diameter(model: &BuiltModel, axis: &AxisRef) -> Option<f64> {
         _ => None,
     }?;
     Some(radius * 2.0)
+}
+
+/// A switch of a Coil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoilSwitch {
+    /// Winds along the axis the other way.
+    Flipped(bool),
+    /// What its size is given by, keeping the coil as it is.
+    SizeBy(SizeKind),
+}
+
+impl Kind for Coil {
+    type Input = CoilInput;
+    type Switch = CoilSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<CoilInput> {
+        inputs(self).to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<CoilInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: CoilInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: CoilInput) -> Takes {
+        match input {
+            CoilInput::Axis => Takes::Axis,
+            CoilInput::Profiles => Takes::Other,
+        }
+    }
+
+    fn clear(&mut self, input: CoilInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: CoilSwitch) {
+        match switch {
+            CoilSwitch::Flipped(flipped) => {
+                if let Some(axis) = &mut self.axis {
+                    axis.flip = flipped;
+                }
+            }
+            CoilSwitch::SizeBy(kind) => set_size_kind(self, kind),
+        }
+    }
+
+    fn take_axis(&mut self, input: CoilInput, reference: AxisRef, model: &BuiltModel) {
+        if input == CoilInput::Axis {
+            take_axis(self, reference, model);
+        }
+    }
+
+    fn set_mode(&mut self, mode: ExtrudeMode, _owns_faces: bool) {
+        self.mode = mode;
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, from.sizes.rounding);
+    }
+
+    fn size_to_first_pick(&mut self, pick: &FirstPick) {
+        size_to_picks(self, pick.model, pick.shown, pick.inputs);
+    }
 }

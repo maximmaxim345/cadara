@@ -2,12 +2,14 @@
 //! starts from the part.
 
 use super::inputs::{repicked_axis, words};
+use super::kind::{Kind, NewStep, Takes};
 use super::newest_sketch;
 use crate::built_model::BuiltModel;
 use crate::operation::extrude::{ExtrudeMode, RegionSelection};
 use crate::operation::pattern::AxisRef;
 use crate::operation::revolve::{Revolve, RevolveExtent};
 use crate::persistent_data::Step;
+use std::borrow::Cow;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -110,4 +112,66 @@ pub fn set_extent(revolve: &mut Revolve, kind: ExtentKind) {
                 * revolve.angle.abs().min(TAU - revolve.angle.abs()),
         },
     };
+}
+
+/// A switch of a Revolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevolveSwitch {
+    /// Turns the other way around the axis.
+    Flipped(bool),
+    /// Turns to one side of the profiles or to both, keeping the angle.
+    Extent(ExtentKind),
+}
+
+impl Kind for Revolve {
+    type Input = RevolveInput;
+    type Switch = RevolveSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<RevolveInput> {
+        RevolveInput::ALL.to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<RevolveInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: RevolveInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: RevolveInput) -> Takes {
+        match input {
+            RevolveInput::Profiles => Takes::Other,
+            RevolveInput::Axis => Takes::Axis,
+        }
+    }
+
+    fn clear(&mut self, input: RevolveInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: RevolveSwitch) {
+        match switch {
+            RevolveSwitch::Flipped(flipped) => {
+                if let Some(axis) = &mut self.axis {
+                    axis.flip = flipped;
+                }
+            }
+            RevolveSwitch::Extent(kind) => set_extent(self, kind),
+        }
+    }
+
+    fn take_axis(&mut self, input: RevolveInput, reference: AxisRef, model: &BuiltModel) {
+        if input == RevolveInput::Axis {
+            take_axis(self, reference, model);
+        }
+    }
+
+    fn set_mode(&mut self, mode: ExtrudeMode, owns_faces: bool) {
+        set_mode(self, mode, owns_faces);
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, from.steps);
+    }
 }

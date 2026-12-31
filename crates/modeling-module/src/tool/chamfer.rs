@@ -1,11 +1,14 @@
 //! The inputs of the Chamfer dialog: its edges, what sizes it, the faces its distance lies on and
 //! how a new Chamfer starts from the part.
 
+use super::inputs::words;
+use super::kind::{FirstPick, Kind, NewStep, Only, Takes};
 use super::last_sizes::StartSizes;
 use super::sizes::{start_radius, Rounding};
 use crate::built_model::BuiltModel;
 use crate::operation::chamfer::{Chamfer, ChamferSide, ChamferTarget, SecondSize, Uneven};
 use crate::topo::name::TopoRef;
+use std::borrow::Cow;
 use std::f64::consts::FRAC_PI_4;
 
 /// What sizes a chamfer.
@@ -129,9 +132,60 @@ pub fn misses_sides(chamfer: &Chamfer) -> bool {
     chamfer.uneven.is_some() && !edges.iter().all(has_side)
 }
 
-/// Puts the distance on the other face of every edge.
-pub fn flip(chamfer: &mut Chamfer) {
-    if let Some(uneven) = &mut chamfer.uneven {
-        uneven.flip = !uneven.flip;
+/// A switch of a Chamfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChamferSwitch {
+    /// Puts the distance on the other face of every edge of a chamfer with a second size.
+    Flipped(bool),
+}
+
+impl Kind for Chamfer {
+    type Input = Only;
+    type Switch = ChamferSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<Only> {
+        vec![Only]
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<Only> {
+        edges(self).is_empty().then_some(Only)
+    }
+
+    fn hint(&self, Only: Only) -> Cow<'static, str> {
+        words::inputs_chamfer_edges().into()
+    }
+
+    fn takes(Only: Only) -> Takes {
+        Takes::Edges
+    }
+
+    fn clear(&mut self, Only: Only) {
+        take_edges(self, Vec::new());
+    }
+
+    fn switch(&mut self, switch: ChamferSwitch) {
+        match switch {
+            ChamferSwitch::Flipped(flipped) => {
+                if let Some(uneven) = &mut self.uneven {
+                    uneven.flip = flipped;
+                }
+            }
+        }
+    }
+
+    fn held(&self, Only: Only) -> &[TopoRef] {
+        edges(self)
+    }
+
+    fn take(&mut self, Only: Only, refs: Vec<TopoRef>) {
+        take_edges(self, refs);
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, &from.sizes);
+    }
+
+    fn size_to_first_pick(&mut self, pick: &FirstPick) {
+        size_to_edges(self, pick.model, pick.last.chamfer, pick.rounding);
     }
 }

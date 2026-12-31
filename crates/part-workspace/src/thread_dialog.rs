@@ -12,7 +12,8 @@ use modeling_module::operation::thread_step::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
-use modeling_module::tool::thread;
+use modeling_module::tool::kind::Kind;
+use modeling_module::tool::thread::{self, ThreadSwitch};
 use modeling_module::topo::name::TopoRef;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
@@ -85,8 +86,8 @@ impl PartWorkspace {
                 let typed = Self::typed_length(&cx.read());
                 thread::set_whole_face(&mut thread, whole, typed);
             }
-            ThreadEdit::Flip => thread.flipped = !thread.flipped,
-            ThreadEdit::LeftHand => thread.left_handed = !thread.left_handed,
+            ThreadEdit::Flip => thread.switch(ThreadSwitch::Flipped(!thread.flipped)),
+            ThreadEdit::LeftHand => thread.switch(ThreadSwitch::LeftHanded(!thread.left_handed)),
         }
         let tool = Self::tool(&cx.read());
         let mut edits = tool.edits(&ModelingOperation::Thread(thread));

@@ -1,8 +1,11 @@
 //! The inputs of the Loft dialog: its sections and its centerline, and how it meets its ends.
 
 use super::inputs::words;
+use super::kind::{Kind, Takes};
+use crate::operation::extrude::ExtrudeMode;
 use crate::operation::loft::{Loft, LoftEnd, LoftPoint};
 use crate::topo::name::CapSide;
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// An input of a Loft.
@@ -79,5 +82,53 @@ pub fn clear(loft: &mut Loft, input: LoftInput) {
             loft.points.clear();
         }
         LoftInput::Centerline => loft.centerline.curves.clear(),
+    }
+}
+
+/// A switch of a Loft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoftSwitch {
+    /// Runs from the last section back to the first.
+    Closed(bool),
+    /// Leaves the end smoothly from its section, or freely.
+    Tangent(CapSide, bool),
+}
+
+impl Kind for Loft {
+    type Input = LoftInput;
+    type Switch = LoftSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<LoftInput> {
+        LoftInput::ALL.to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<LoftInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: LoftInput) -> Cow<'static, str> {
+        input.hint(self).into()
+    }
+
+    fn takes(input: LoftInput) -> Takes {
+        match input {
+            LoftInput::Sections | LoftInput::Centerline => Takes::Other,
+        }
+    }
+
+    fn clear(&mut self, input: LoftInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: LoftSwitch) {
+        match switch {
+            LoftSwitch::Closed(closed) => self.closed = closed,
+            LoftSwitch::Tangent(side, tangent) => set_tangent(self, side, tangent),
+        }
+    }
+
+    fn set_mode(&mut self, mode: ExtrudeMode, owns_faces: bool) {
+        self.mode = mode;
+        self.owns_faces = owns_faces;
     }
 }

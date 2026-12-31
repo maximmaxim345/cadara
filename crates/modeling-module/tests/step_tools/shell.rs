@@ -4,6 +4,7 @@ use super::{face_at, started};
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::tool::inputs::StepInput;
+use modeling_module::tool::kind::Only;
 use modeling_module::tool::shell;
 
 #[test]
@@ -16,8 +17,8 @@ fn it_asks_for_faces_to_open_and_builds_with_them() {
     );
     let top = face_at(&part, [5.0, 5.0, 10.0]);
     dialog.edit(|operation| {
-        StepInput::Shell.take(operation, vec![top.clone()]);
-        assert_eq!(StepInput::Shell.held(operation), [top]);
+        StepInput::Shell(Only).take(operation, vec![top.clone()]);
+        assert_eq!(StepInput::Shell(Only).held(operation), [top]);
     });
     dialog.accept();
 }

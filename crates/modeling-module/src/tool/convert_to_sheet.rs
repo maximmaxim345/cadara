@@ -3,10 +3,12 @@
 
 use super::contour_flange::Sheet;
 use super::inputs::words;
+use super::kind::{FirstPick, Kind, NewStep, NoSwitch, Takes};
 use super::sizes::Rounding;
 use crate::operation::convert_to_sheet::ConvertToSheet;
 use crate::topo::name::TopoRef;
 use crate::walk::HollowSheet;
+use std::borrow::Cow;
 
 /// An input of a Convert to sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,5 +102,61 @@ pub fn clear(convert: &mut ConvertToSheet, input: ConvertInput) {
     convert.bends.clear();
     if input == ConvertInput::Face {
         convert.face = None;
+    }
+}
+
+impl Kind for ConvertToSheet {
+    type Input = ConvertInput;
+    type Switch = NoSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<ConvertInput> {
+        ConvertInput::ALL.to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<ConvertInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: ConvertInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: ConvertInput) -> Takes {
+        match input {
+            ConvertInput::Face => Takes::Other,
+            ConvertInput::Edges => Takes::Edges,
+        }
+    }
+
+    fn clear(&mut self, input: ConvertInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: NoSwitch) {
+        match switch {}
+    }
+
+    fn held(&self, input: ConvertInput) -> &[TopoRef] {
+        match input {
+            ConvertInput::Edges => &self.bends,
+            ConvertInput::Face => &[],
+        }
+    }
+
+    fn take(&mut self, input: ConvertInput, refs: Vec<TopoRef>) {
+        if input == ConvertInput::Edges {
+            self.bends = refs;
+        }
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, from.sheet);
+    }
+
+    fn size_to_first_pick(&mut self, pick: &FirstPick) {
+        let face = self.face.as_ref();
+        if let Some(sheet) = face.and_then(|face| pick.shown.hollow_sheet(face)) {
+            size_to_walls(self, sheet.thickness(), pick.sheet, pick.rounding);
+        }
     }
 }

@@ -2,6 +2,7 @@
 //! and how a new Fillet starts from the part.
 
 use super::inputs::words;
+use super::kind::{FirstPick, Kind, NewStep, NoSwitch, Takes};
 use super::last_sizes::StartSizes;
 use super::sizes::{start_radius, Rounding};
 use crate::built_model::BuiltModel;
@@ -227,4 +228,49 @@ pub fn swapped_end(
     let at_first = model.radius_end_at(edges, &end.start) == Some(0);
     end.start = if at_first { last } else { first };
     Some(Box::new(end))
+}
+
+impl Kind for Fillet {
+    type Input = FilletInput;
+    type Switch = NoSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<FilletInput> {
+        inputs(self)
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<FilletInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: FilletInput) -> Cow<'static, str> {
+        input.hint(self)
+    }
+
+    fn takes(_input: FilletInput) -> Takes {
+        Takes::Edges
+    }
+
+    fn clear(&mut self, input: FilletInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: NoSwitch) {
+        match switch {}
+    }
+
+    fn held(&self, input: FilletInput) -> &[TopoRef] {
+        edges(self, input)
+    }
+
+    fn take(&mut self, input: FilletInput, refs: Vec<TopoRef>) {
+        take_edges(self, input, refs);
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, &from.sizes);
+    }
+
+    fn size_to_first_pick(&mut self, pick: &FirstPick) {
+        size_to_edges(self, pick.model, pick.last.fillet, pick.rounding);
+    }
 }

@@ -1,9 +1,10 @@
 use super::common::dialog::Dialog;
-use super::common::fillets::{cube, picked, FRONT};
+use super::common::fillets::{cube, picked, BACK, FRONT};
 use super::started;
 use modeling_module::operation::chamfer::{Chamfer, SecondSize};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::tool::chamfer::{self, SizeKind};
+use modeling_module::tool::kind::Kind;
 
 fn change(dialog: &mut Dialog, change: impl FnOnce(&mut Chamfer)) {
     dialog.edit(|operation| match operation {
@@ -30,7 +31,7 @@ fn it_asks_for_edges_and_a_second_size_keeps_the_faces_its_distance_lies_on() {
         assert!(chamfer::misses_sides(c));
         chamfer::follow_sides(c, &[], &model);
         assert!(!chamfer::misses_sides(c));
-        chamfer::flip(c);
+        c.switch(chamfer::ChamferSwitch::Flipped(true));
     });
     change(&mut dialog, |c| {
         let before = c.uneven.clone().expect("it has two sizes");
@@ -64,4 +65,31 @@ fn a_new_one_starts_with_the_last_distance_else_one_that_suits_the_part() {
     );
     assert_eq!(new(None, Some(20.0)), 2.0);
     assert_eq!(new(None, None), 1.0);
+}
+
+#[test]
+fn a_face_goes_with_its_edge_and_with_another_click() {
+    let part = cube();
+    let edges = picked(&part, &[FRONT, BACK]);
+    let model = part.build();
+    let mut held = Chamfer::default();
+    chamfer::take_edges(&mut held, edges.clone());
+    chamfer::set_size_kind(&mut held, SizeKind::Two, 1.0, None, &[]);
+    chamfer::follow_sides(&mut held, &[], &model);
+    let sides = held.sides().to_vec();
+    assert_eq!(sides.len(), 2);
+
+    let mut one = held.clone();
+    chamfer::take_edges(&mut one, edges[..1].to_vec());
+    chamfer::drop_sides(&mut one);
+    assert_eq!(one.sides().len(), 1);
+    assert_eq!(one.sides()[0].edge, edges[0]);
+
+    let clicked = sides.iter().find(|side| side.edge == edges[1]);
+    chamfer::forget_sides(
+        &mut held,
+        std::slice::from_ref(clicked.expect("it has a side")),
+    );
+    assert_eq!(held.sides(), one.sides());
+    assert!(chamfer::misses_sides(&held));
 }

@@ -7,8 +7,9 @@
 //! with its reason and [`StepTool::refusal`] says what blocks Accept. Builds include the open
 //! draft while its preview is on, and [`StepTool::status`] reads the errors, warnings and info
 //! lines a build gave the draft's step. What the dialog keeps beside the draft between actions
-//! lives in a [`StepDialog`] its caller holds. Every kind of step has its inputs in a module of its
-//! own, like [`extrude`], and [`inputs`] brings them together.
+//! lives in a [`StepDialog`] its caller holds. Every kind of step says its inputs and
+//! switches in a module of its own, like [`extrude`], as a [`Kind`](kind::Kind), and [`inputs`]
+//! brings them together.
 //!
 //! ```
 //! use modeling_module::tool::{self, StepDialog, StepTool};
@@ -39,6 +40,7 @@ pub mod combine;
 pub mod contour_flange;
 pub mod convert_to_sheet;
 pub mod datum;
+pub mod delete_face;
 pub mod draft;
 pub mod extrude;
 pub mod faces;
@@ -47,6 +49,7 @@ pub mod flange;
 pub mod gear;
 pub mod hole;
 pub mod inputs;
+pub mod kind;
 pub mod last_sizes;
 pub mod lid;
 pub mod loft;
@@ -54,6 +57,7 @@ pub mod move_body;
 pub mod move_face;
 pub mod offset_face;
 pub mod pattern;
+pub mod reference_image;
 pub mod revolve;
 pub mod rib;
 pub mod scale;
@@ -547,28 +551,9 @@ impl<'a> StepTool<'a> {
         };
         let placed = cylinder(operation);
         if placed.is_some() && placed != cylinder(&draft.item.operation) {
-            edits.extend(self.without_expressions(&[Number::FromEnd, Number::Around]));
+            edits.extend(self.dropped_expressions(&[Number::FromEnd, Number::Around]));
         }
         edits
-    }
-
-    /// The edits that drop the expressions the draft's `numbers` have.
-    fn without_expressions(&self, numbers: &[Number]) -> Vec<ModelingTransaction> {
-        let Some(draft) = self.draft() else {
-            return vec![];
-        };
-        let step_id = draft.item.id;
-        numbers
-            .iter()
-            .map(|number| Input::Number(*number))
-            .filter(|input| self.expression_of(step_id, *input).is_some())
-            .map(|input| ModelingTransaction::SetExpression {
-                step_id,
-                input,
-                expression: None,
-                settled: None,
-            })
-            .collect()
     }
 
     /// Makes `edits` to the draft, as a new undo step unless `batch` continues the batch of the
@@ -626,9 +611,9 @@ impl<'a> StepTool<'a> {
             return vec![];
         };
         let mut hole = before.clone();
-        let sizes = size.is_some();
+        let for_screw = size.is_some();
         hole.pick_size(size);
-        if sizes && !hole::fits(HoleShape::of(&hole.kind), before) {
+        if for_screw && !hole::fits(HoleShape::of(&hole.kind), before) {
             return vec![];
         }
         if hole.size.is_none() {
@@ -905,26 +890,7 @@ impl<'a> StepTool<'a> {
     #[must_use]
     pub fn with_mode(&self, mode: ExtrudeMode) -> Option<ModelingOperation> {
         let mut operation = self.draft()?.item.operation.clone();
-        match &mut operation {
-            ModelingOperation::Extrude(e) => {
-                e.pick_mode(mode);
-                e.owns_faces = self.owns_faces_as(mode);
-            }
-            ModelingOperation::Revolve(r) => revolve::set_mode(r, mode, self.owns_faces_as(mode)),
-            ModelingOperation::Sweep(s) => s.mode = mode,
-            ModelingOperation::Loft(l) => {
-                l.mode = mode;
-                l.owns_faces = self.owns_faces_as(mode);
-            }
-            ModelingOperation::Coil(c) => c.mode = mode,
-            // A hole in the shape of a gear is no ring gear, so a gear never subtracts.
-            ModelingOperation::Gear(g) if mode != ExtrudeMode::Subtract => {
-                g.new_body = mode == ExtrudeMode::NewBody;
-            }
-            ModelingOperation::Thicken(t) => t.mode = mode,
-            ModelingOperation::ContourFlange(f) => f.mode = mode,
-            _ => {}
-        }
+        inputs::set_mode(&mut operation, mode, self.owns_faces_as(mode));
         Some(operation)
     }
 

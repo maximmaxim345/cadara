@@ -2,6 +2,7 @@
 //! field, what another type takes over and which way a datum made of new picks faces.
 
 use super::inputs::{repicked_axis, words};
+use super::kind::{Kind, Takes};
 use crate::built_model::BuiltModel;
 use crate::operation::datum::{
     line_point_frame, line_running, points_frame, running, DatumKind, DatumPlane, NEW_ANGLE, POINTS,
@@ -15,6 +16,7 @@ use crate::snap::upward;
 use crate::topo::name::TopoRef;
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
+use std::borrow::Cow;
 use std::mem::discriminant;
 
 /// What a datum can be.
@@ -153,7 +155,13 @@ impl DatumType {
 /// Whether a datum of `kind` has a Flip of its own, beside the one of its Axis field.
 #[must_use]
 pub fn has_flip(kind: &DatumKind) -> bool {
-    flip_mut(&mut kind.clone()).is_some()
+    flips(kind).is_some()
+}
+
+/// Whether the Flip of its own a datum of `kind` has is on, `None` for one without.
+#[must_use]
+pub fn flips(kind: &DatumKind) -> Option<bool> {
+    flip_mut(&mut kind.clone()).copied()
 }
 
 /// Where a datum of `kind` keeps its own Flip, `None` for one without.
@@ -165,13 +173,6 @@ const fn flip_mut(kind: &mut DatumKind) -> Option<&mut bool> {
             Some(flip)
         }
         _ => None,
-    }
-}
-
-/// Faces or runs `datum` the other way, for a kind with a Flip of its own.
-pub const fn flip(datum: &mut DatumPlane) {
-    if let Some(flip) = flip_mut(&mut datum.kind) {
-        *flip = !*flip;
     }
 }
 
@@ -834,5 +835,66 @@ fn free_frame(
             line_point_frame(origin.into(), direction, at(point)?)
         }
         _ => None,
+    }
+}
+
+/// A switch of a Datum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatumSwitch {
+    /// Faces or runs the other way, for a type with a Flip of its own ([`has_flip`]).
+    Flipped(bool),
+    /// Turns or runs the other way along its axis or line.
+    AxisFlipped(bool),
+}
+
+impl Kind for DatumPlane {
+    type Input = DatumInput;
+    type Switch = DatumSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<DatumInput> {
+        inputs(&self.kind).to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<DatumInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: DatumInput) -> Cow<'static, str> {
+        input.hint(&self.kind).into()
+    }
+
+    fn takes(input: DatumInput) -> Takes {
+        match input {
+            DatumInput::Plane | DatumInput::SecondPlane => Takes::Plane,
+            DatumInput::Axis | DatumInput::SecondAxis => Takes::Axis,
+            DatumInput::Points | DatumInput::Point | DatumInput::Cylinder => Takes::Other,
+        }
+    }
+
+    fn clear(&mut self, input: DatumInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: DatumSwitch) {
+        match switch {
+            DatumSwitch::Flipped(flipped) => {
+                if let Some(flip) = flip_mut(&mut self.kind) {
+                    *flip = flipped;
+                }
+            }
+            DatumSwitch::AxisFlipped(flipped) => {
+                if let Some(Some(axis)) = self.kind.line_mut() {
+                    axis.flip = flipped;
+                }
+            }
+        }
+    }
+
+    fn take_plane(&mut self, input: DatumInput, plane: SketchPlane, _model: &BuiltModel) {
+        take_plane(self, input, plane);
+    }
+
+    fn take_axis(&mut self, input: DatumInput, reference: AxisRef, model: &BuiltModel) {
+        take_axis(self, input, reference, model);
     }
 }

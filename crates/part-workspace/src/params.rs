@@ -23,7 +23,7 @@ use modeling_module::operation::{
     fillet::Fillet,
     flange::{Flange, FlangePosition, Relief},
     gear::GearType,
-    hole::{Drill, Hole},
+    hole::Hole,
     hole_size::{HoleFit, HoleSize, HoleStandard},
     move_body::MoveBody,
     move_face::MoveFaceKind,
@@ -31,7 +31,7 @@ use modeling_module::operation::{
     scale::{Scale, ScaleCenter},
     sketch::{Sketch, SketchChange, SketchPlane},
     split::Split,
-    sweep::{PathEnd, Sweep, SweepOrientation},
+    sweep::{PathEnd, SweepOrientation},
     thread_step::{ThreadKind, ThreadStep},
     ModelingOperation,
 };
@@ -42,16 +42,13 @@ use modeling_module::tool::coil;
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
-use modeling_module::tool::hole::{self, HoleType};
-use modeling_module::tool::loft;
-use modeling_module::tool::move_body;
+use modeling_module::tool::hole::{self, HoleSwitch, HoleType};
+use modeling_module::tool::kind::Kind;
 use modeling_module::tool::move_face;
 use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
 use modeling_module::tool::scale;
-use modeling_module::tool::split;
-use modeling_module::tool::sweep::{self, BuiltPath};
-use modeling_module::tool::thicken;
+use modeling_module::tool::sweep::{self, BuiltPath, SweepSwitch};
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -234,7 +231,6 @@ impl PartWorkspace {
                 self.clear_field(cx, *field);
             }
             DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(cx, *kind),
-            DraftMessage::SetRevolveExtent(kind) => self.set_revolve_extent(cx, *kind),
             DraftMessage::SetExtrudeMode(mode) => {
                 let turn_back = Self::tool(&cx.read()).turns_back(&self.dialog, *mode);
                 self.dialog.mode_turned = None;
@@ -247,14 +243,6 @@ impl PartWorkspace {
                     self.load_numbers();
                 }
             }
-            DraftMessage::SetCoilSize(kind) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Coil(c) = op {
-                        coil::set_size_kind(c, *kind);
-                    }
-                });
-                self.load_numbers();
-            }
             DraftMessage::SetCoilSection(section) => {
                 let resize = self.wraps_coil(&cx.read());
                 let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.item.operation.clone())
@@ -262,12 +250,10 @@ impl PartWorkspace {
                     return;
                 };
                 if let ModelingOperation::Coil(c) = &mut operation {
-                    c.section = *section;
-                    if resize {
-                        coil::reset_pitch(c, Self::rounding(&cx.read()));
-                        let model = Self::model_in_view(&cx.read());
-                        Self::size_to_first_pick(&cx.read(), &model, &mut operation);
-                    }
+                    let model = Self::model_in_view(&cx.read());
+                    Self::with_first_pick(&cx.read(), &model, |pick| {
+                        coil::set_section(c, *section, resize.then_some(pick));
+                    });
                 }
                 self.edit_draft(cx, |op| *op = operation);
                 self.load_numbers();
@@ -277,52 +263,19 @@ impl PartWorkspace {
                     self.deactivate_field(cx);
                 }
             }
-            DraftMessage::SetGearType(kind) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Gear(gear) = op {
-                        gear.kind = *kind;
-                    }
-                });
-                self.load_numbers();
-            }
             DraftMessage::SetAxis(world) => {
                 self.set_axis_field(cx, PickField::Axis, AxisRef::World(*world));
             }
             DraftMessage::SetSecondAxis(world) => {
                 self.set_axis_field(cx, PickField::SecondAxis, AxisRef::World(*world));
             }
-            DraftMessage::FlipAxis => {
-                let mut direction = false;
-                self.edit_draft(cx, |op| {
-                    direction = crate::selection::sets_direction(PickField::Axis, op);
-                    if let Some(axis) = crate::selection::axis_of_mut(op) {
-                        axis.flip = !axis.flip;
-                    }
-                });
-                self.direction_set[0] |= direction;
-            }
-            DraftMessage::FlipDatum => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Datum(datum) = op {
-                    datum::flip(datum);
-                }
-            }),
             DraftMessage::FlipExtrude => self.flip_extrude(cx),
-            DraftMessage::FlipPull => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Draft(d) = op {
-                    d.flipped = !d.flipped;
-                }
-            }),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
             DraftMessage::SetMoveType(kind) => self.set_move_type(cx, *kind),
             DraftMessage::SetAlignPlane(plane) => {
                 self.set_plane_field(cx, PickField::AlignTo, plane.clone());
             }
-            DraftMessage::FlipAlign => self.edit_draft(cx, |op| {
-                if let Some(align) = crate::align::align_of_mut(op) {
-                    align.flip = !align.flip;
-                }
-            }),
             DraftMessage::SetDatumGroup(group) => {
                 let current = Self::draft(&cx.read()).and_then(|d| match &d.item.operation {
                     ModelingOperation::Datum(datum) => Some(datum.kind.clone()),
@@ -345,22 +298,8 @@ impl PartWorkspace {
             DraftMessage::UseOneRadius(place) => self.use_one_radius(cx, *place),
             DraftMessage::SwapRadiusEnds(place) => self.swap_radius_ends(cx, *place),
             DraftMessage::SetChamferType(of) => self.set_chamfer_type(cx, *of),
-            DraftMessage::FlipChamfer => self.flip_chamfer(cx),
             DraftMessage::SetHoleType(kind) => self.set_hole_type(cx, *kind),
             DraftMessage::SetHoleExtent(kind) => self.set_hole_extent(cx, *kind),
-            DraftMessage::SetHoleAngledTip(angled) => {
-                let tip = Self::tool(&cx.read()).hole_tip(*angled);
-                self.edit_hole(cx, |hole| {
-                    if let Some(drill) = &mut hole.drill {
-                        drill.tip = tip;
-                    }
-                });
-            }
-            DraftMessage::FlipHole => self.edit_hole(cx, |hole| {
-                if let Some(Drill { flipped, .. }) = &mut hole.drill {
-                    *flipped = !*flipped;
-                }
-            }),
             DraftMessage::SetHoleSize(size) => {
                 let fit = Self::drafted_hole(&cx.read())
                     .map_or(HoleFit::Normal, |hole| hole::kept_fit(&hole));
@@ -378,11 +317,6 @@ impl PartWorkspace {
             }
             DraftMessage::MakePrintable => self.make_printable(cx),
             DraftMessage::Thread(edit) => self.edit_thread(cx, *edit),
-            DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Sweep(s) = op {
-                    s.orientation = *orientation;
-                }
-            }),
             DraftMessage::SetSweepRound(round) => self.set_sweep_round(cx, *round),
             DraftMessage::ToggleSweepHollow => {
                 let wall = Self::tool(&cx.read()).drafted_before(|op| match op {
@@ -397,128 +331,49 @@ impl PartWorkspace {
                 self.load_numbers();
             }
             DraftMessage::SetSweepExtent(kind) => self.set_sweep_extent(cx, *kind),
-            DraftMessage::FlipSweep => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Sweep(Sweep {
-                    part: Some(part), ..
-                }) = op
-                {
-                    part.flipped = !part.flipped;
-                }
-            }),
-            DraftMessage::SetThickenInside(inside) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Thicken(t) = op {
-                    thicken::set_inside(t, *inside);
-                }
-            }),
             DraftMessage::SetSweepGuided(guided) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Sweep(s) = op {
-                        sweep::set_guided(s, *guided);
-                    }
-                });
+                self.switch(cx, message);
                 if *guided {
                     self.activate_field(cx, PickField::GuideRail);
                 } else if self.active_field == Some(PickField::GuideRail) {
                     self.deactivate_field(cx);
                 }
             }
-            DraftMessage::SetGuideScale(scale) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Sweep(s) = op {
-                    if let Some(guide) = &mut s.guide {
-                        guide.scale = *scale;
-                    }
-                }
-            }),
-            DraftMessage::FlipRib => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Rib(r) = op {
-                    r.flipped = !r.flipped;
-                }
-            }),
-            DraftMessage::SetRibSide(side) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Rib(r) = op {
-                    r.side = *side;
-                }
-            }),
-            DraftMessage::FlipSheet => self.edit_draft(cx, |op| {
-                if let ModelingOperation::ContourFlange(f) = op {
-                    f.flip();
-                }
-            }),
-            DraftMessage::SetWidthSide(side) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::ContourFlange(f) = op {
-                    f.side = *side;
-                }
-            }),
-            DraftMessage::SetFlangePosition(position) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Flange(f) = op {
-                    f.position = *position;
-                }
-            }),
-            DraftMessage::SetRelief(relief) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Flange(f) = op {
-                    f.relief = *relief;
-                }
-            }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
             DraftMessage::SetSecondDirection(on) => self.set_second_direction(cx, *on),
-            DraftMessage::FlipSecondAxis => {
-                self.direction_set[1] = true;
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Pattern(p) = op {
-                        if let Some(second) = p.second_mut() {
-                            second.direction.flip = !second.direction.flip;
-                        }
-                    }
-                });
-            }
-            DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Pattern(p) = op {
-                    if let PatternSource::Bodies { new_body, .. } = p.source_mut() {
-                        *new_body = !*new_body;
-                    }
-                }
-            }),
-            DraftMessage::SetCombineMode(mode) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Combine(c) = op {
-                    c.mode = *mode;
-                }
-            }),
             DraftMessage::SetScaleCenter(center) => self.set_scale_center(cx, center),
-            DraftMessage::ToggleKeepTools => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Combine(c) = op {
-                    c.keep_tools = !c.keep_tools;
-                }
-            }),
             DraftMessage::SetGap(gap) => self.set_gap(cx, *gap),
             DraftMessage::ToggleConnectedFaces => {
                 self.dialog.single_faces = !self.dialog.single_faces;
             }
-            DraftMessage::ToggleSnapFit => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Lid(l) = op {
-                        l.snap = !l.snap;
-                    }
-                });
-                self.load_numbers();
-            }
-            DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Sweep(s) = op {
-                    s.chain = !s.chain;
-                }
-            }),
-            DraftMessage::SetLoftTangent(side, tangent) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Loft(l) = op {
-                        loft::set_tangent(l, *side, *tangent);
-                    }
-                });
-                self.load_numbers();
-            }
-            DraftMessage::ToggleLoftClosed => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Loft(l) = op {
-                    l.closed = !l.closed;
-                }
-            }),
+            DraftMessage::SetRevolveExtent(_)
+            | DraftMessage::SetCoilSize(_)
+            | DraftMessage::SetGearType(_)
+            | DraftMessage::FlipAxis
+            | DraftMessage::FlipDatum
+            | DraftMessage::FlipPull
+            | DraftMessage::FlipAlign
+            | DraftMessage::FlipChamfer
+            | DraftMessage::SetHoleAngledTip(_)
+            | DraftMessage::FlipHole
+            | DraftMessage::SetSweepOrientation(_)
+            | DraftMessage::FlipSweep
+            | DraftMessage::SetThickenInside(_)
+            | DraftMessage::SetGuideScale(_)
+            | DraftMessage::FlipRib
+            | DraftMessage::SetRibSide(_)
+            | DraftMessage::FlipSheet
+            | DraftMessage::SetWidthSide(_)
+            | DraftMessage::SetFlangePosition(_)
+            | DraftMessage::SetRelief(_)
+            | DraftMessage::FlipSecondAxis
+            | DraftMessage::TogglePatternNewBody
+            | DraftMessage::SetCombineMode(_)
+            | DraftMessage::ToggleKeepTools
+            | DraftMessage::ToggleSnapFit
+            | DraftMessage::ToggleSweepChain
+            | DraftMessage::SetLoftTangent(..)
+            | DraftMessage::ToggleLoftClosed => self.switch(cx, message),
             DraftMessage::SetPlane(plane) if self.plane_pick.is_some() => {
                 self.choose_sketch_plane(cx, plane.clone());
             }
@@ -584,7 +439,7 @@ impl PartWorkspace {
         };
         self.dialog.end_face_pending = false;
         let left_end_face = self.active_field == Some(PickField::EndFace);
-        self.edit_hole(cx, |hole| hole.extent = extent);
+        self.edit_hole(cx, |hole| hole.switch(HoleSwitch::Extent(extent)));
         if left_end_face {
             self.pick_after_end_face(cx);
         }
@@ -656,7 +511,7 @@ impl PartWorkspace {
         };
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Sweep(s) = op {
-                s.part = part;
+                s.switch(SweepSwitch::Part(part));
             }
         });
         self.load_numbers();
@@ -680,11 +535,8 @@ impl PartWorkspace {
             return;
         };
         self.edit_draft(cx, |op| {
-            if let ModelingOperation::Sweep(Sweep {
-                part: Some(part), ..
-            }) = op
-            {
-                part.start = Some(shown);
+            if let ModelingOperation::Sweep(s) = op {
+                s.switch(SweepSwitch::StartsAt(shown));
             }
         });
     }
@@ -868,12 +720,12 @@ impl PartWorkspace {
                 ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),
                 "Pattern",
             ),
-            StepKind::Move => (ModelingOperation::Move(Self::new_move(cx)), "Move"),
+            StepKind::Move => (ModelingOperation::Move(MoveBody::default()), "Move"),
             StepKind::Combine => (
                 ModelingOperation::Combine(modeling_module::operation::combine::Combine::default()),
                 "Combine",
             ),
-            StepKind::Split => (ModelingOperation::Split(Self::new_split(cx)), "Split"),
+            StepKind::Split => (ModelingOperation::Split(Split::default()), "Split"),
             StepKind::Rib => (
                 ModelingOperation::Rib(modeling_module::operation::rib::Rib::default()),
                 "Rib",
@@ -913,7 +765,7 @@ impl PartWorkspace {
                 ModelingOperation::ConvertToSheet(ConvertToSheet::default()),
                 "Convert to sheet",
             ),
-            StepKind::Scale => (ModelingOperation::Scale(Self::new_scale(cx)), "Scale"),
+            StepKind::Scale => (ModelingOperation::Scale(Scale::default()), "Scale"),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })
@@ -1298,37 +1150,6 @@ impl PartWorkspace {
         } else if self.active_field == Some(PickField::Vertex) {
             self.deactivate_field(cx);
         }
-    }
-
-    /// A move of the only body, until a pick chooses another.
-    fn new_move(cx: &ViewCx<'_>) -> MoveBody {
-        let mut new = MoveBody::default();
-        move_body::start(&mut new, Self::shown_model(cx).as_deref());
-        new
-    }
-
-    /// A scale of the only body, until a pick chooses others.
-    fn new_scale(cx: &ViewCx<'_>) -> Scale {
-        let mut new = Scale::default();
-        scale::start(&mut new, Self::shown_model(cx).as_deref());
-        new
-    }
-
-    /// A split of the only body, until a pick chooses others.
-    fn new_split(cx: &ViewCx<'_>) -> Split {
-        let mut new = Split::default();
-        split::start(&mut new, Self::shown_model(cx).as_deref());
-        new
-    }
-
-    /// Switches the drafted revolve's extent, keeping its Angle.
-    fn set_revolve_extent(&mut self, cx: &mut Cx<'_>, kind: revolve::ExtentKind) {
-        self.edit_draft(cx, |op| {
-            if let ModelingOperation::Revolve(r) = op {
-                revolve::set_extent(r, kind);
-            }
-        });
-        self.load_numbers();
     }
 
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.

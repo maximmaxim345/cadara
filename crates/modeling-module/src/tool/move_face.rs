@@ -2,11 +2,13 @@
 //! one starts from the part.
 
 use super::inputs::{repicked_axis, words};
+use super::kind::{Kind, NewStep, Takes};
 use super::last_sizes::StartSizes;
 use crate::built_model::BuiltModel;
 use crate::operation::move_face::{MoveFace, MoveFaceKind};
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::topo::name::TopoRef;
+use std::borrow::Cow;
 
 /// An input of a Move face.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,4 +108,72 @@ pub fn set_kind(
         moved.axis = None;
     }
     start_direction(moved, model, chosen, &[]);
+}
+
+/// A switch of a Move face.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveFaceSwitch {
+    /// Moves along the direction, or turns around the axis, the other way.
+    Flipped(bool),
+}
+
+impl Kind for MoveFace {
+    type Input = MoveFaceInput;
+    type Switch = MoveFaceSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<MoveFaceInput> {
+        MoveFaceInput::ALL.to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<MoveFaceInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: MoveFaceInput) -> Cow<'static, str> {
+        input.hint(self).into()
+    }
+
+    fn takes(input: MoveFaceInput) -> Takes {
+        match input {
+            MoveFaceInput::Faces => Takes::Faces,
+            MoveFaceInput::Axis => Takes::Axis,
+        }
+    }
+
+    fn clear(&mut self, input: MoveFaceInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: MoveFaceSwitch) {
+        match switch {
+            MoveFaceSwitch::Flipped(flipped) => {
+                if let Some(axis) = &mut self.axis {
+                    axis.flip = flipped;
+                }
+            }
+        }
+    }
+
+    fn held(&self, input: MoveFaceInput) -> &[TopoRef] {
+        match input {
+            MoveFaceInput::Faces => &self.faces,
+            MoveFaceInput::Axis => &[],
+        }
+    }
+
+    fn take(&mut self, input: MoveFaceInput, refs: Vec<TopoRef>) {
+        if input == MoveFaceInput::Faces {
+            self.faces = refs;
+        }
+    }
+
+    fn take_axis(&mut self, input: MoveFaceInput, reference: AxisRef, model: &BuiltModel) {
+        if input == MoveFaceInput::Axis {
+            take_axis(self, reference, model);
+        }
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, &from.sizes);
+    }
 }

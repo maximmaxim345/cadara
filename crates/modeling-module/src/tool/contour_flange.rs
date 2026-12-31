@@ -1,12 +1,17 @@
 //! The inputs of the Contour flange dialog: how a new one starts from the part and what it takes from its curve.
 
+use super::inputs::words;
+use super::kind::{FirstPick, Kind, NewStep, Only, Takes};
 use super::sizes::Rounding;
 use super::StepTool;
 use crate::built_model::BuiltModel;
 use crate::expression::Parameter;
 use crate::operation::contour_flange::ContourFlange;
+use crate::operation::contour_flange::WidthSide;
+use crate::operation::extrude::ExtrudeMode;
 use crate::operation::open_chain::OpenChain;
 use crate::operation::ModelingOperation;
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// What the sheets of a part have in common, in mm.
@@ -116,5 +121,64 @@ pub fn settle(flange: &mut ContourFlange, before: Option<&ContourFlange>, model:
     }
     if let Some(chain) = model.open_chain(&flange.curve) {
         take_curve(flange, before, &chain);
+    }
+}
+
+/// A switch of a Contour flange.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContourFlangeSwitch {
+    /// Lays the sheet to the right of its first curve ([`ContourFlange::lies_right`]).
+    LiesRight(bool),
+    /// Which way the width goes.
+    Side(WidthSide),
+}
+
+impl Kind for ContourFlange {
+    type Input = Only;
+    type Switch = ContourFlangeSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<Only> {
+        vec![Only]
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<Only> {
+        self.curve.is_empty().then_some(Only)
+    }
+
+    fn hint(&self, Only: Only) -> Cow<'static, str> {
+        words::inputs_contour_flange_curve().into()
+    }
+
+    fn takes(Only: Only) -> Takes {
+        Takes::Other
+    }
+
+    fn clear(&mut self, Only: Only) {
+        self.curve.curves.clear();
+    }
+
+    fn switch(&mut self, switch: ContourFlangeSwitch) {
+        match switch {
+            ContourFlangeSwitch::LiesRight(right) => {
+                if self.lies_right() != right {
+                    self.flip();
+                }
+            }
+            ContourFlangeSwitch::Side(side) => self.side = side,
+        }
+    }
+
+    fn set_mode(&mut self, mode: ExtrudeMode, _owns_faces: bool) {
+        self.mode = mode;
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, from.sheet);
+    }
+
+    fn size_to_first_pick(&mut self, pick: &FirstPick) {
+        if let Some(chain) = pick.shown.open_chain(&self.curve) {
+            size_to_curve(self, &chain, pick.sheet, pick.rounding);
+        }
     }
 }

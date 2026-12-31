@@ -18,6 +18,7 @@ use modeling_module::operation::thread_step::{ByHand, ThreadKind, ThreadLength, 
 use modeling_module::operation::ModelingOperation;
 use modeling_module::tool::faces::{bring_faces, faces_of};
 use modeling_module::tool::inputs::StepInput;
+use modeling_module::tool::kind::Only;
 use modeling_module::tool::{draft, gear, lid, move_face, offset_face, thicken, thread};
 
 const TOP: [f64; 3] = [5.0, 5.0, 10.0];
@@ -127,7 +128,7 @@ fn an_offset_brings_the_faces_that_run_smoothly_into_a_picked_one() {
     assert!(picked(&mut offset, true));
     assert_eq!(faces_of(&offset).len(), 3, "both sides and the round one");
     let before = offset.clone();
-    StepInput::OffsetFace.take(&mut offset, faces_of(&before)[1..].to_vec());
+    StepInput::OffsetFace(Only).take(&mut offset, faces_of(&before)[1..].to_vec());
     assert!(bring_faces(&model, true, Some(&before), &mut offset));
     assert_eq!(faces_of(&offset), []);
 
@@ -184,9 +185,12 @@ fn a_gear_stays_on_a_center_picked_again() {
     let mut placed = Gear::default();
     gear::take_center(&mut placed, top.clone());
     let on_top = placed.clone();
-    gear::take_center(&mut placed, top);
+    gear::take_center(&mut placed, top.clone());
     assert_eq!(placed, on_top);
+    let below = GearCenter::Face(face_at(&part, [5.0, 5.0, 0.0]));
+    assert!(gear::same_center(&top, &top) && !gear::same_center(&top, &below));
+    assert!(!gear::same_center(&top, &GearCenter::Origin));
     let mut operation = ModelingOperation::Gear(placed);
-    StepInput::Gear.clear(&mut operation);
+    StepInput::Gear(Only).clear(&mut operation);
     assert_eq!(operation, ModelingOperation::Gear(Gear::default()));
 }

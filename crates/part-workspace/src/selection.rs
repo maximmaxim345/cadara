@@ -25,7 +25,7 @@ use modeling_module::operation::{
     sketch::{PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane},
     split::{Split, SplitTool},
     sweep::{CurveChain, PathCurve, Sweep},
-    thread_step::{ByHand, ThreadKind},
+    thread_step::ThreadKind,
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
@@ -34,7 +34,6 @@ use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{
-    chamfer,
     coil::{self, CoilInput},
     combine::{self, CombineInput},
     contour_flange,
@@ -43,21 +42,21 @@ use modeling_module::tool::{
     draft::DraftInput,
     extrude::{self, ExtrudeInput},
     faces::{bring_faces, faces_of},
-    fillet::{self, FilletInput},
+    fillet::FilletInput,
     flange, gear,
     hole::{self, HoleInput},
-    inputs::{in_held_order, StepInput},
+    inputs::{self, in_held_order, StepInput},
+    kind::{FirstPick, Only},
     loft::{self, LoftInput},
     move_body::{self, MoveInput},
     move_face::{self, MoveFaceInput},
-    offset_face,
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
     rib,
     scale::{self, ScaleInput},
     split::{self, SplitInput},
     sweep::{self, SweepInput},
-    thicken, thread, StepTool,
+    thread, StepTool,
 };
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
@@ -153,8 +152,8 @@ impl PickField {
                 Self::EndFace
             }
             StepInput::Fillet(FilletInput::Edges)
-            | StepInput::Chamfer
-            | StepInput::Flange
+            | StepInput::Chamfer(Only)
+            | StepInput::Flange(Only)
             | StepInput::ConvertToSheet(ConvertInput::Edges) => Self::Edges,
             StepInput::Fillet(FilletInput::SetEdges(id)) => Self::SetEdges(id),
             StepInput::Hole(HoleInput::Centers) => Self::Centers,
@@ -162,7 +161,7 @@ impl PickField {
             StepInput::Datum(DatumInput::Plane)
             | StepInput::Pattern(PatternInput::Plane)
             | StepInput::Draft(DraftInput::Neutral)
-            | StepInput::ReferenceImage => Self::Plane,
+            | StepInput::ReferenceImage(Only) => Self::Plane,
             StepInput::Revolve(RevolveInput::Axis)
             | StepInput::Datum(DatumInput::Axis)
             | StepInput::Pattern(PatternInput::Direction | PatternInput::Axis)
@@ -174,13 +173,13 @@ impl PickField {
             StepInput::Datum(DatumInput::Points) => Self::Points,
             StepInput::Datum(DatumInput::Point) => Self::Point,
             StepInput::Datum(DatumInput::Cylinder) => Self::Cylinder,
-            StepInput::Shell
+            StepInput::Shell(Only)
             | StepInput::Draft(DraftInput::Faces)
-            | StepInput::Thread
-            | StepInput::Thicken
-            | StepInput::OffsetFace
+            | StepInput::Thread(Only)
+            | StepInput::Thicken(Only)
+            | StepInput::OffsetFace(Only)
             | StepInput::MoveFace(MoveFaceInput::Faces)
-            | StepInput::DeleteFace => Self::Faces,
+            | StepInput::DeleteFace(Only) => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
             StepInput::Pattern(PatternInput::Bodies)
             | StepInput::Scale(ScaleInput::Bodies)
@@ -196,9 +195,9 @@ impl PickField {
             StepInput::Move(MoveInput::To) => Self::AlignTo,
             StepInput::Scale(ScaleInput::Vertex) => Self::Vertex,
             StepInput::Split(SplitInput::Splitter) => Self::Splitter,
-            StepInput::Rib | StepInput::ContourFlange => Self::Curve,
-            StepInput::Gear => Self::Center,
-            StepInput::Lid => Self::Rim,
+            StepInput::Rib(Only) | StepInput::ContourFlange(Only) => Self::Curve,
+            StepInput::Gear(Only) => Self::Center,
+            StepInput::Lid(Only) => Self::Rim,
             StepInput::ConvertToSheet(ConvertInput::Face) => Self::Face,
         }
     }
@@ -997,7 +996,6 @@ impl PickField {
     }
 
     /// Empties the field.
-    #[allow(clippy::too_many_lines)]
     pub fn clear(self, operation: &mut ModelingOperation) {
         if let Some(input) = self.input(operation) {
             input.clear(operation);
@@ -1956,7 +1954,7 @@ impl Preselection {
         }
         if let ModelingOperation::Coil(coil) = operation {
             if !self.picks.view.picked_regions.is_empty() {
-                coil.section = CoilSection::Sketch;
+                coil::set_section(coil, CoilSection::Sketch, None);
             }
         }
         if let ModelingOperation::Extrude(e) = &mut *operation {
@@ -2395,25 +2393,6 @@ pub const fn axis_in(field: PickField, operation: &ModelingOperation) -> Option<
         },
         (PickField::SecondAxis, _) => None,
         _ => axis_of(operation),
-    }
-}
-
-pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis> {
-    match operation {
-        ModelingOperation::Revolve(r) => r.axis.as_mut(),
-        ModelingOperation::Coil(c) => c.axis.as_mut(),
-        ModelingOperation::Datum(datum) => match datum.kind.line_mut() {
-            Some(line) => line.as_mut(),
-            None => None,
-        },
-        ModelingOperation::MoveFace(m) => m.axis.as_mut(),
-        ModelingOperation::Pattern(
-            Pattern::Linear {
-                direction: axis, ..
-            }
-            | Pattern::Circular { axis, .. },
-        ) => Some(axis),
-        _ => None,
     }
 }
 
@@ -4579,58 +4558,27 @@ impl PartWorkspace {
         model: &BuiltModel,
         operation: &mut ModelingOperation,
     ) {
+        Self::with_first_pick(cx, model, |pick| {
+            inputs::size_to_first_pick(operation, pick);
+        });
+    }
+
+    /// Calls `take` with what a new draft sizes itself to once it holds picks on `model`.
+    pub(crate) fn with_first_pick(
+        cx: &ViewCx<'_>,
+        model: &BuiltModel,
+        take: impl FnOnce(&FirstPick),
+    ) {
         let rounding = Self::rounding(cx);
-        let last = cx.shared.last_sizes.of(rounding);
-        match operation {
-            ModelingOperation::Coil(coil) => {
-                coil::size_to_picks(coil, model, &Self::model_in_view(cx), &**cx.view);
-            }
-            ModelingOperation::Thread(thread) => {
-                thread::fit(thread, model, ByHand::default(), last);
-            }
-            ModelingOperation::Rib(rib) => rib::size_to_curve(rib, model, rounding),
-            ModelingOperation::ContourFlange(flange) => {
-                if let Some(chain) = Self::model_in_view(cx).open_chain(&flange.curve) {
-                    contour_flange::size_to_curve(flange, &chain, Self::last_sheet(cx), rounding);
-                }
-            }
-            ModelingOperation::Flange(f) => {
-                if let Some(thickness) = flange::sheet_thickness(f, &Self::model_in_view(cx)) {
-                    flange::size_to_sheet(f, thickness, Self::last_sheet(cx), rounding);
-                }
-            }
-            ModelingOperation::ConvertToSheet(convert) => {
-                let built = Self::model_in_view(cx);
-                let sheet = convert
-                    .face
-                    .as_ref()
-                    .and_then(|face| built.hollow_sheet(face));
-                if let Some(sheet) = sheet {
-                    let last = Self::last_sheet(cx);
-                    convert_to_sheet::size_to_walls(convert, sheet.thickness(), last, rounding);
-                }
-            }
-            ModelingOperation::Extrude(e) => {
-                let sketch = Self::step(cx, e.sketch_id).and_then(|s| match s.operation {
-                    ModelingOperation::Sketch(sketch) => Some(sketch),
-                    _ => None,
-                });
-                extrude::size_to_profiles(e, sketch.as_ref(), &**cx.view, rounding);
-            }
-            ModelingOperation::OffsetFace(o) => offset_face::size_to_faces(o, model),
-            ModelingOperation::Thicken(t) => thicken::size_to_faces(t, model, last),
-            ModelingOperation::Fillet(f) => {
-                fillet::size_to_edges(f, model, last.fillet, rounding);
-            }
-            ModelingOperation::Chamfer(c) => {
-                chamfer::size_to_edges(c, model, last.chamfer, rounding);
-            }
-            ModelingOperation::Pattern(pattern) => {
-                let view = Self::model_in_view(cx);
-                Self::pattern_fit(cx, &view, &Self::steps(cx)).size_to_source(pattern);
-            }
-            _ => {}
-        }
+        take(&FirstPick {
+            model,
+            shown: &Self::model_in_view(cx),
+            steps: &Self::steps(cx),
+            inputs: &**cx.view,
+            last: cx.shared.last_sizes.of(rounding),
+            sheet: Self::last_sheet(cx),
+            rounding,
+        });
     }
 
     /// Settles the side of a rib or contour flange that took another curve than `before` held.

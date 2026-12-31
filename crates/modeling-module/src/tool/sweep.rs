@@ -2,14 +2,18 @@
 //! runs along, and how a new Sweep starts from the part.
 
 use super::inputs::words;
+use super::kind::{Kind, NewStep, Takes};
 use super::last_sizes::StartSizes;
 use super::newest_sketch;
 use super::sizes::Rounding;
 use super::StepTool;
+use crate::operation::extrude::ExtrudeMode;
 use crate::operation::extrude::RegionSelection;
+use crate::operation::sweep::SweepOrientation;
 use crate::operation::sweep::{PartLength, PathEnd, RoundProfile, Sweep, SweepGuide, SweepPart};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::Step;
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// How much of its path a sweep runs along.
@@ -209,5 +213,83 @@ impl StepTool<'_> {
             flipped: part.is_some_and(|part| part.flipped),
             start: part.and_then(|part| part.start).or(path.start),
         })
+    }
+}
+
+/// A switch of a Sweep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SweepSwitch {
+    /// How the profile stands along the path.
+    Orientation(SweepOrientation),
+    /// Follows the path past the picked curves while it runs on smoothly.
+    Chain(bool),
+    /// Has a guide rail, still to be picked, or none.
+    Guided(bool),
+    /// Scales the profile to its guide rail.
+    GuideScales(bool),
+    /// How much of the path it runs along, see [`StepTool::sweep_part`].
+    Part(Option<SweepPart>),
+    /// Measures its part from the other end of the path.
+    Flipped(bool),
+    /// The end of the path its part runs from unless flipped.
+    StartsAt(PathEnd),
+}
+
+impl Kind for Sweep {
+    type Input = SweepInput;
+    type Switch = SweepSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<SweepInput> {
+        inputs(self).to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<SweepInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: SweepInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: SweepInput) -> Takes {
+        match input {
+            SweepInput::Profiles | SweepInput::Path | SweepInput::GuideRail => Takes::Other,
+        }
+    }
+
+    fn clear(&mut self, input: SweepInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: SweepSwitch) {
+        match switch {
+            SweepSwitch::Orientation(orientation) => self.orientation = orientation,
+            SweepSwitch::Chain(chain) => self.chain = chain,
+            SweepSwitch::Guided(guided) => set_guided(self, guided),
+            SweepSwitch::GuideScales(scales) => {
+                if let Some(guide) = &mut self.guide {
+                    guide.scale = scales;
+                }
+            }
+            SweepSwitch::Part(part) => self.part = part,
+            SweepSwitch::Flipped(flipped) => {
+                if let Some(part) = &mut self.part {
+                    part.flipped = flipped;
+                }
+            }
+            SweepSwitch::StartsAt(end) => {
+                if let Some(part) = &mut self.part {
+                    part.start = Some(end);
+                }
+            }
+        }
+    }
+
+    fn set_mode(&mut self, mode: ExtrudeMode, _owns_faces: bool) {
+        self.mode = mode;
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, from.steps);
     }
 }

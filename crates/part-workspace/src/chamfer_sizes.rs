@@ -251,15 +251,6 @@ impl PartWorkspace {
         };
     }
 
-    /// Puts the distance of the drafted chamfer on the other face of every edge.
-    pub(crate) fn flip_chamfer(&mut self, cx: &mut Cx<'_>) {
-        self.edit_draft(cx, |op| {
-            if let ModelingOperation::Chamfer(chamfer) = op {
-                chamfer::flip(chamfer);
-            }
-        });
-    }
-
     /// Stores the side of every edge picked before the model it lies on was built.
     pub(crate) fn settle_chamfer_sides(&mut self, cx: &mut Cx<'_>) {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {

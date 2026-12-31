@@ -2,9 +2,12 @@
 //! from the part.
 
 use super::inputs::{only_body, words};
+use super::kind::{Kind, NewStep, Takes};
 use crate::body::Body;
 use crate::built_model::BuiltModel;
 use crate::operation::move_body::{default_pivot, Align, AlignPick, AlignTo, MoveBody};
+use crate::operation::sketch::SketchPlane;
+use std::borrow::Cow;
 
 /// An input of a Move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,5 +121,65 @@ pub fn clear(moved: &mut MoveBody, input: MoveInput) {
         (MoveInput::From, Some(align)) => repick(align, None, |align| align.from = None),
         (MoveInput::To, Some(align)) => repick(align, None, |align| align.to = None),
         (MoveInput::From | MoveInput::To, None) => {}
+    }
+}
+
+/// A switch of a Move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveSwitch {
+    /// Lays the body on something instead of moving it by numbers.
+    Aligned(bool),
+    /// Turns an aligned body around.
+    Flipped(bool),
+}
+
+impl Kind for MoveBody {
+    type Input = MoveInput;
+    type Switch = MoveSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<MoveInput> {
+        inputs(self).to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<MoveInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: MoveInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: MoveInput) -> Takes {
+        match input {
+            MoveInput::Body | MoveInput::From => Takes::Other,
+            MoveInput::To => Takes::Plane,
+        }
+    }
+
+    fn clear(&mut self, input: MoveInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: MoveSwitch) {
+        match switch {
+            MoveSwitch::Aligned(aligned) => {
+                set_aligned(self, aligned);
+            }
+            MoveSwitch::Flipped(flipped) => {
+                if let Some(align) = &mut self.align {
+                    align.flip = flipped;
+                }
+            }
+        }
+    }
+
+    fn take_plane(&mut self, input: MoveInput, plane: SketchPlane, model: &BuiltModel) {
+        if input == MoveInput::To {
+            take_to(self, AlignTo::Plane(plane), model);
+        }
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, from.model);
     }
 }

@@ -1,9 +1,13 @@
 //! What a Thread takes from its faces and what its type changes about its numbers.
 
+use super::inputs::words;
+use super::kind::{FirstPick, Kind, NewStep, Only, Takes};
 use super::last_sizes::{Sizes, StartSizes};
 use crate::built_model::BuiltModel;
 use crate::number::Number;
 use crate::operation::thread_step::{ByHand, RoundWall, ThreadKind, ThreadLength, ThreadStep};
+use crate::topo::name::TopoRef;
+use std::borrow::Cow;
 
 /// Starts a new Thread with the play accepted last for its kind.
 pub fn start(thread: &mut ThreadStep, from: &StartSizes) {
@@ -60,5 +64,61 @@ pub fn set_whole_face(thread: &mut ThreadStep, whole: bool, typed: Option<Thread
         thread.length = typed.unwrap_or(ThreadLength::Distance {
             length: thread.diameter,
         });
+    }
+}
+
+/// A switch of a Thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadSwitch {
+    /// Starts the thread at the other end of the face.
+    Flipped(bool),
+    LeftHanded(bool),
+}
+
+impl Kind for ThreadStep {
+    type Input = Only;
+    type Switch = ThreadSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<Only> {
+        vec![Only]
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<Only> {
+        self.faces.is_empty().then_some(Only)
+    }
+
+    fn hint(&self, Only: Only) -> Cow<'static, str> {
+        words::inputs_thread_faces().into()
+    }
+
+    fn takes(Only: Only) -> Takes {
+        Takes::Faces
+    }
+
+    fn clear(&mut self, Only: Only) {
+        self.faces.clear();
+    }
+
+    fn switch(&mut self, switch: ThreadSwitch) {
+        match switch {
+            ThreadSwitch::Flipped(flipped) => self.flipped = flipped,
+            ThreadSwitch::LeftHanded(left_handed) => self.left_handed = left_handed,
+        }
+    }
+
+    fn held(&self, Only: Only) -> &[TopoRef] {
+        &self.faces
+    }
+
+    fn take(&mut self, Only: Only, refs: Vec<TopoRef>) {
+        self.faces = refs;
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, &from.sizes);
+    }
+
+    fn size_to_first_pick(&mut self, pick: &FirstPick) {
+        fit(self, pick.model, ByHand::default(), pick.last);
     }
 }

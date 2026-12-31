@@ -2,8 +2,10 @@
 //! Flip, and how a new Extrude starts from the part and the selection.
 
 use super::inputs::words;
+use super::kind::{FirstPick, Kind, NewStep, NoSwitch, Takes};
 use super::sizes::{default_depth, default_face_depth, Rounding};
 use super::{newest_sketch, StepDialog, StepTool};
+use crate::built_model::BuiltModel;
 use crate::built_model::{NextSide, Turned};
 use crate::expression::{Expression, Parameter};
 use crate::inputs::ProjectInputs;
@@ -13,11 +15,13 @@ use crate::operation::extrude::{
     CUTS_FLIPPED, REMOVES_NOTHING,
 };
 use crate::operation::sketch::Sketch;
+use crate::operation::sketch::SketchPlane;
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{ModelingTransaction, Step};
 use crate::session_data::{Draft, DraftOrigin};
 use crate::step_error::StepWarning;
 use crate::topo::name::TopoRef;
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// The Extent choices of the dialog.
@@ -409,5 +413,61 @@ impl StepTool<'_> {
             .flatten()
             .map(|(_, expression)| expression.negated());
         Some((after, negated))
+    }
+}
+
+impl Kind for Extrude {
+    type Input = ExtrudeInput;
+    type Switch = NoSwitch;
+
+    fn inputs(&self, end_face_pending: bool) -> Vec<ExtrudeInput> {
+        inputs(self, end_face_pending).to_vec()
+    }
+
+    fn missing(&self, end_face_pending: bool) -> Option<ExtrudeInput> {
+        missing(self, end_face_pending)
+    }
+
+    fn hint(&self, input: ExtrudeInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: ExtrudeInput) -> Takes {
+        match input {
+            ExtrudeInput::Profiles => Takes::Other,
+            ExtrudeInput::EndFace => Takes::Plane,
+        }
+    }
+
+    fn clear(&mut self, input: ExtrudeInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: NoSwitch) {
+        match switch {}
+    }
+
+    fn take_plane(&mut self, input: ExtrudeInput, plane: SketchPlane, _model: &BuiltModel) {
+        if let (ExtrudeInput::EndFace, SketchPlane::Datum(datum)) = (input, plane) {
+            end_on_datum(self, datum);
+        }
+    }
+
+    fn set_mode(&mut self, mode: ExtrudeMode, owns_faces: bool) {
+        self.pick_mode(mode);
+        self.owns_faces = owns_faces;
+    }
+
+    fn start(&mut self, from: &NewStep) {
+        start(self, from.steps, from.inputs, from.sizes.rounding);
+    }
+
+    fn size_to_first_pick(&mut self, pick: &FirstPick) {
+        let sketch = pick.steps.iter().find(|step| step.id == self.sketch_id);
+        let sketch = sketch.and_then(|step| match &step.operation {
+            ModelingOperation::Sketch(sketch) => Some(sketch),
+            _ => None,
+        });
+        size_to_profiles(self, sketch, pick.inputs, pick.rounding);
     }
 }

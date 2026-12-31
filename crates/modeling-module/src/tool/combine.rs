@@ -1,9 +1,12 @@
 //! The inputs of the Combine dialog: the body it keeps and the other ones.
 
 use super::inputs::words;
+use super::kind::{Kind, Takes};
 use crate::body::BodyId;
 use crate::built_model::BuiltModel;
 use crate::operation::combine::Combine;
+use crate::operation::combine::CombineMode;
+use std::borrow::Cow;
 
 /// An input of a Combine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,5 +53,47 @@ pub fn clear(combine: &mut Combine, input: CombineInput) {
     match input {
         CombineInput::Target => combine.target = None,
         CombineInput::Tools => combine.tools.clear(),
+    }
+}
+
+/// A switch of a Combine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CombineSwitch {
+    Mode(CombineMode),
+    /// Keeps the other bodies too.
+    KeepTools(bool),
+}
+
+impl Kind for Combine {
+    type Input = CombineInput;
+    type Switch = CombineSwitch;
+
+    fn inputs(&self, _end_face_pending: bool) -> Vec<CombineInput> {
+        CombineInput::ALL.to_vec()
+    }
+
+    fn missing(&self, _end_face_pending: bool) -> Option<CombineInput> {
+        missing(self)
+    }
+
+    fn hint(&self, input: CombineInput) -> Cow<'static, str> {
+        input.hint().into()
+    }
+
+    fn takes(input: CombineInput) -> Takes {
+        match input {
+            CombineInput::Target | CombineInput::Tools => Takes::Other,
+        }
+    }
+
+    fn clear(&mut self, input: CombineInput) {
+        clear(self, input);
+    }
+
+    fn switch(&mut self, switch: CombineSwitch) {
+        match switch {
+            CombineSwitch::Mode(mode) => self.mode = mode,
+            CombineSwitch::KeepTools(keep) => self.keep_tools = keep,
+        }
     }
 }
