@@ -15,6 +15,9 @@ ci=$(cd "$(dirname "$0")" && pwd)
 python=$(command -v python3 || command -v python)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+# The same on every computer: git knows nobody's name and does not guess one.
+printf '[user]\n\tuseConfigOnly = true\n' > "$scratch/gitconfig"
+export GIT_CONFIG_GLOBAL=$scratch/gitconfig GIT_CONFIG_NOSYSTEM=1
 checks=0
 failures=0
 
@@ -57,8 +60,8 @@ repo=$scratch/repo
 mkdir -p "$repo/ci" "$repo/crates/project/src" "$repo/crates/part/src" "$repo/.github/workflows"
 cp "$ci/release-check.sh" "$ci/release-version.sh" "$repo/ci/"
 git -C "$repo" init -q -b main
-git -C "$repo" config user.name rehearsal
-git -C "$repo" config user.email rehearsal@localhost
+sign_as() { git -C "$1" config user.name rehearsal && git -C "$1" config user.email rehearsal@localhost; }
+sign_as "$repo"
 set_version() {
     printf '[workspace]\n\n[workspace.package]\nversion = "%s"\n\n[patch.crates-io]\n' "$1" > "$repo/Cargo.toml"
     printf '[[package]]\nname = "cadara"\nversion = "%s"\ndependencies = [\n "other",\n]\n\n[[package]]\nname = "other"\nversion = "0.2.0"\nsource = "registry"\n\n[[package]]\nname = "storage"\nversion = "%s"\n' "$1" "${2:-$1}" > "$repo/Cargo.lock"
@@ -191,6 +194,7 @@ unset GITHUB_OUTPUT GITHUB_STEP_SUMMARY RELEASE_DRY_RUN RELEASE_FAIL_AFTER FAKE_
 # The checkout of the job that publishes, with a remote of its own.
 remote=$scratch/remote.git
 git clone -q --no-tags "file://$repo" "$scratch/checkout"
+sign_as "$scratch/checkout"
 cd "$scratch/checkout"
 parent=$(git rev-parse HEAD)
 built=$(git commit-tree "$parent^{tree}" -p "$parent" -m built)
@@ -339,7 +343,7 @@ refuse "an asset SHA256SUMS does not list fails the run" "does not list" env FAK
 holds "and leaves the draft without SHA256SUMS" test "$(query "sorted(a['name'] for r in state['releases'] for a in r['assets'] if a['name'] == 'SHA256SUMS')")" = "[]"
 
 state
-git -c user.name=x -c user.email=x tag -a -m annotated v0.2.0 "$built"
+git tag -a -m annotated v0.2.0 "$built"
 git push -q "$remote" refs/tags/v0.2.0
 expect "takes an annotated tag at the version commit" publish dist1
 refuse "refuses an annotated tag at another commit" "never moves a tag" publish dist1 "$other"
