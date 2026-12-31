@@ -1,11 +1,14 @@
 //! Competing writes to one field and the review items every peer derives from the log alone
 //! (`docs/specs/history-semantics.md` section 6).
+// Whoever pauses the work polls it on one thread.
+#![allow(clippy::future_not_send)]
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
+use crate::parts::whole;
 use crate::project::home_of;
 use crate::repairs::{Repaired, Repairs};
 use crate::replay::{self, State, Upto};
@@ -133,10 +136,15 @@ fn named(
 /// The writes of each field among the entries `by` applies, which show `state`, leaving out entries
 /// of format version 1 and writes whose object is gone. Each names its field as it is named now.
 /// Within one entry the last write of a field counts.
-fn writes(by: &Repairs, state: &State) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
+async fn writes(
+    by: &Repairs<'_>,
+    state: &State,
+    pause: &mut impl AsyncFnMut(),
+) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
     let mut out: BTreeMap<(DataId, String), (Value, Vec<Write>)> = BTreeMap::new();
     let reg = by.reg;
     for key in by.effective {
+        pause().await;
         let entry: &LogEntry = by.rules.entry(key);
         let (Some(_), LogPayload::Changes(changes)) = (&entry.seen, &entry.payload) else {
             continue;
@@ -501,13 +509,14 @@ fn along(
 
 /// The open review items of `branch` at `history`, which shows `state` to `viewer`, sorted by
 /// data and field. Fields of what no longer exists and project wide data get none.
-fn items(
-    rules: &Rules,
+async fn items(
+    rules: &Rules<'_>,
     reg: &ModuleRegistry,
     viewer: UserId,
     branch: BranchId,
     history: &Rc<History>,
     state: &State,
+    pause: &mut impl AsyncFnMut(),
 ) -> Vec<ReviewItem> {
     let wide = rules.wide_ids(history);
     let origins = Origins {
@@ -529,7 +538,8 @@ fn items(
     };
     let transactions = OnceCell::new();
     let mut items = Vec::new();
-    for ((data, _), (target, writes)) in writes(&by, state) {
+    for ((data, _), (target, writes)) in writes(&by, state, pause).await {
+        pause().await;
         let Some(current_data) = state.data.get(&data) else {
             continue;
         };
@@ -615,14 +625,38 @@ impl Project {
         self.review(reg, branch).map(|(items, _)| items)
     }
 
+    /// [`Project::review_items`] in parts like [`Project::history_in_parts`].
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub async fn review_items_in_parts(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        mut pause: impl AsyncFnMut(),
+    ) -> Result<Vec<ReviewItem>, ProjectViewError> {
+        let reviewed = self.review_in_parts(reg, branch, &mut pause).await;
+        reviewed.map(|(items, _)| items)
+    }
+
     /// The open review items of `branch` with the state it shows.
     pub(crate) fn review(
         &self,
         reg: &ModuleRegistry,
         branch: BranchId,
     ) -> Result<Reviewed, ProjectViewError> {
-        let rules = std::rc::Rc::new(Rules::new(&self.log, reg));
+        whole(self.review_in_parts(reg, branch, &mut async || {}))
+    }
+
+    async fn review_in_parts(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        pause: &mut impl AsyncFnMut(),
+    ) -> Result<Reviewed, ProjectViewError> {
+        let rules = Rc::new(Rules::new(&self.log, reg));
         let history = rules.up_to(Upto::Tip);
+        pause().await;
         let kept = self.replayed(reg, branch, u64::MAX)?;
         let state = kept.state_by_rules().cloned();
         self.keep_replay(kept);
@@ -630,7 +664,8 @@ impl Project {
             || replay::state_at(&rules, reg, self.user, branch, &history),
             Ok,
         )?;
-        let items = items(&rules, reg, self.user, branch, &history, &state);
+        pause().await;
+        let items = items(&rules, reg, self.user, branch, &history, &state, pause).await;
         Ok((items, state))
     }
 

@@ -194,6 +194,7 @@ mod migration;
 mod module_data;
 mod names;
 mod oplog;
+mod parts;
 mod places;
 mod private;
 mod project;

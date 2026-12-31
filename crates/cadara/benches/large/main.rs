@@ -296,6 +296,18 @@ fn log(report: &Report, bytes: &[u8], part: project::DataId, reg: &ModuleRegistr
     report.time("log: history", took);
     drop(history);
     held("after branches");
+    let copy = || {
+        let copy = project.read_only_at(reg, None, project::UserStateAt::Present);
+        copy.expect("it replays")
+    };
+    let (copy, took) = time(copy);
+    report.time("log: copy to read only", took);
+    held("with a copy to read only");
+    drop(copy);
+    let open = project.current_branch();
+    let (items, took) = time(|| project.review_items(reg, open).expect("it replays"));
+    report.time("log: review items", took);
+    drop(items);
 }
 
 /// Lets what the shell asked the kernel for finish, however long it takes.
@@ -341,9 +353,7 @@ fn in_part(report: &Report, archive: &[u8], part: project::DataId, size: &Size) 
     quiet(report, &mut shell, &mut renderer, "a part");
     edits(report, &mut shell, part, size);
     branches(report, &mut shell);
-    let ((), took) = time(|| shell.msg("history"));
-    report.time("shell: open History", took);
-    settle(&mut shell);
+    open_history(report, &mut shell);
     let ((), took) = time(|| shell.draw_window(&mut renderer));
     report.time("shell: draw History", took);
     let ((), took) = time(|| shell.msg("present"));
@@ -387,6 +397,24 @@ fn written(shell: &mut ShellHarness) -> Took {
         time(|| shell.poll()).1
     });
     polls.max_by_key(|took| took.cpu).expect("it polls")
+}
+
+/// Opens History as the window does, whose frames go on while the changes are read.
+fn open_history(report: &Report, shell: &mut ShellHarness) {
+    shell.read_history_like_the_window(false);
+    let mut polls = Vec::new();
+    let ((), all) = time(|| {
+        let ((), took) = time(|| shell.msg("history"));
+        report.time("shell: open History", took);
+        while shell.reads_history() {
+            std::thread::sleep(Duration::from_millis(15));
+            polls.push(time(|| shell.poll()).1);
+        }
+    });
+    report.time("shell: until History names the changes", all);
+    // The longest is its last column.
+    report.times("shell: a poll while History reads and names them", polls);
+    settle(shell);
 }
 
 /// Edits, saves, Undo and Redo in the open part.

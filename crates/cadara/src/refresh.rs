@@ -180,6 +180,7 @@ impl App {
             || self.others_drafts.waits()
             || self.passes_point()
             || self.lacks_words()
+            || self.reads_history()
             || self.reviews_on_time()
             || storage::fs::store().busy()
             || self

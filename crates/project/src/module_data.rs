@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Debug;
 use std::marker::PhantomData;
+use std::sync::Arc;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -65,7 +66,7 @@ impl fmt::Display for ModuleId {
 /// # Arguments
 /// * `$d` - The data type to implement type erasure for
 /// * `$reg_entry` - Field name in [`ModuleRegistryEntry`] containing the deserializer function.
-///   The field must be of type `BoxedDeserializeFunction<Box<dyn dTrait>>` where `d` is
+///   The field must be of type `BoxedDeserializeFunction<Arc<dyn dTrait>>` where `d` is
 ///   the name of the type passed into this macro.
 ///
 /// # Generated Types
@@ -88,7 +89,6 @@ macro_rules! define_type_erased {
                 fn as_mut_any(&mut self) -> &mut dyn Any;
             }
 
-            dyn_clone::clone_trait_object!([<$d Trait>]);
             erased_serde::serialize_trait_object!([<$d Trait>]);
 
             impl<M: Module> [<$d Trait>] for $d<M> {
@@ -106,8 +106,8 @@ macro_rules! define_type_erased {
             pub struct [<Erased $d>] {
                 // globally unique identifier of the module, over that the struct contained in `data` is generic
                 pub(crate) module: ModuleId,
-                #[doc = "Type erased [`" $d "`]"]
-                pub(crate) data: Box<dyn [<$d Trait>]>,
+                #[doc = "Type erased [`" $d "`], shared with its clones until one of them changes."]
+                pub(crate) data: Arc<dyn [<$d Trait>]>,
             }
 
             #[allow(dead_code)]
@@ -117,7 +117,7 @@ macro_rules! define_type_erased {
                 }
 
                 pub(crate) fn downcast_mut<M: Module>(&mut self) -> Option<&mut $d<M>> {
-                    self.data.as_mut_any().downcast_mut()
+                    dyn_clone::arc_make_mut(&mut self.data).as_mut_any().downcast_mut()
                 }
 
             }
@@ -126,7 +126,7 @@ macro_rules! define_type_erased {
                 fn from(d: $d<M>) -> Self {
                     Self {
                         module: ModuleId::from_module::<M>(),
-                        data: Box::new(d),
+                        data: Arc::new(d),
                     }
                 }
             }
@@ -414,19 +414,19 @@ define_type_erased!(
 type ErasedDeserializeFn<O> =
     for<'de> fn(&mut dyn erased_serde::Deserializer<'de>) -> Result<O, erased_serde::Error>;
 
-/// A seed type for deserializing a boxed trait object.
+/// A seed type for deserializing a shared trait object.
 ///
 /// This struct provides the necessary machinery to deserialize type-erased data that is stored
-/// as a boxed trait object. It uses a given deserialization function to perform the deserialization.
+/// as a shared trait object. It uses a given deserialization function to perform the deserialization.
 ///
 /// # Type Parameters
 /// * `O` - The trait object type to be deserialized.
-struct ErasedDeserializeSeed<O: ?Sized>(pub ErasedDeserializeFn<Box<O>>);
+struct ErasedDeserializeSeed<O: ?Sized>(pub ErasedDeserializeFn<Arc<O>>);
 
 impl<'de, O: ?Sized> DeserializeSeed<'de> for ErasedDeserializeSeed<O> {
-    type Value = Box<O>;
+    type Value = Arc<O>;
 
-    /// Deserializes a value using the contained boxed deserializer function.
+    /// Deserializes a value using the contained deserializer function.
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
         self.0(&mut <dyn erased_serde::Deserializer>::erase(deserializer))
             .map_err(serde::de::Error::custom)
@@ -459,16 +459,16 @@ pub struct ModuleRegistryEntry {
     pub(crate) migrate_user_args: MigrateFn,
     pub(crate) migrate_draft: MigrateFn,
     pub(crate) migrate_target: MigrateFn,
-    pub(crate) deserialize_data: ErasedDeserializeFn<Box<dyn DataTrait>>,
-    pub(crate) deserialize_transaction_args: ErasedDeserializeFn<Box<dyn DataTransactionArgsTrait>>,
+    pub(crate) deserialize_data: ErasedDeserializeFn<Arc<dyn DataTrait>>,
+    pub(crate) deserialize_transaction_args: ErasedDeserializeFn<Arc<dyn DataTransactionArgsTrait>>,
     pub(crate) deserialize_user_transaction_args:
-        ErasedDeserializeFn<Box<dyn UserDataTransactionArgsTrait>>,
+        ErasedDeserializeFn<Arc<dyn UserDataTransactionArgsTrait>>,
     pub(crate) deserialize_session_transaction_args:
-        ErasedDeserializeFn<Box<dyn SessionDataTransactionArgsTrait>>,
+        ErasedDeserializeFn<Arc<dyn SessionDataTransactionArgsTrait>>,
     pub(crate) deserialize_shared_transaction_args:
-        ErasedDeserializeFn<Box<dyn SharedDataTransactionArgsTrait>>,
-    pub(crate) deserialize_shared: ErasedDeserializeFn<Box<dyn SharedDataTrait>>,
-    pub(crate) deserialize_session: ErasedDeserializeFn<Box<dyn SessionDataTrait>>,
+        ErasedDeserializeFn<Arc<dyn SharedDataTransactionArgsTrait>>,
+    pub(crate) deserialize_shared: ErasedDeserializeFn<Arc<dyn SharedDataTrait>>,
+    pub(crate) deserialize_session: ErasedDeserializeFn<Arc<dyn SessionDataTrait>>,
     /// Creates a new instance of type-erased module data
     pub(crate) init_data: fn() -> ErasedData,
     /// Creates a new instance of type-erased session data
@@ -664,44 +664,44 @@ impl ModuleRegistry {
                 migrate_user_args: M::migrate_user_args,
                 migrate_draft: M::migrate_draft,
                 migrate_target: M::migrate_target,
-                deserialize_data: |d| Ok(Box::new(erased_serde::deserialize::<Data<M>>(d)?)),
+                deserialize_data: |d| Ok(Arc::new(erased_serde::deserialize::<Data<M>>(d)?)),
                 deserialize_transaction_args: |d| {
-                    Ok(Box::new(
+                    Ok(Arc::new(
                         erased_serde::deserialize::<DataTransactionArgs<M>>(d)?,
                     ))
                 },
                 deserialize_user_transaction_args: |d| {
-                    Ok(Box::new(erased_serde::deserialize::<
+                    Ok(Arc::new(erased_serde::deserialize::<
                         UserDataTransactionArgs<M>,
                     >(d)?))
                 },
                 deserialize_session_transaction_args: |d| {
-                    Ok(Box::new(erased_serde::deserialize::<
+                    Ok(Arc::new(erased_serde::deserialize::<
                         SessionDataTransactionArgs<M>,
                     >(d)?))
                 },
                 deserialize_shared_transaction_args: |d| {
-                    Ok(Box::new(erased_serde::deserialize::<
+                    Ok(Arc::new(erased_serde::deserialize::<
                         SharedDataTransactionArgs<M>,
                     >(d)?))
                 },
                 deserialize_shared: |d| {
-                    Ok(Box::new(erased_serde::deserialize::<SharedData<M>>(d)?))
+                    Ok(Arc::new(erased_serde::deserialize::<SharedData<M>>(d)?))
                 },
                 deserialize_session: |d| {
-                    Ok(Box::new(erased_serde::deserialize::<SessionData<M>>(d)?))
+                    Ok(Arc::new(erased_serde::deserialize::<SessionData<M>>(d)?))
                 },
                 init_data: || ErasedData {
                     module: ModuleId::from_module::<M>(),
-                    data: Box::new(Data::<M>::default()),
+                    data: Arc::new(Data::<M>::default()),
                 },
                 init_session_data: || ErasedSessionData {
                     module: ModuleId::from_module::<M>(),
-                    data: Box::new(SessionData::<M>::default()),
+                    data: Arc::new(SessionData::<M>::default()),
                 },
                 init_shared_data: || ErasedSharedData {
                     module: ModuleId::from_module::<M>(),
-                    data: Box::new(SharedData::<M>::default()),
+                    data: Arc::new(SharedData::<M>::default()),
                 },
                 apply_data_transaction: |data, args| {
                     let data = data

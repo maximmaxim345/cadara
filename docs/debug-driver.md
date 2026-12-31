@@ -1744,6 +1744,10 @@ On desktop `msg historyrevert` invokes Revert for the selected assistant
 batch. Wait for the background check before inspecting the result.
 The keys Left, Right, Home and End step too.
 
+`shot` and `dump` wait until the changes on the timeline are read. `msg
+historyhold:on`, before or in History, keeps what is read from landing, so
+they show what stands in for it, and `msg historyhold:off` lets it land.
+
 History shows a row for each branch. `msg branchmenu` opens the branch menu
 and `msg branchpick:<name>` picks a branch in it. The dump names the branch
 under preview, the open branch and the one the arrows follow.
