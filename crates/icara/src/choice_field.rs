@@ -2,8 +2,8 @@
 
 use crate::button::{button, Style};
 use crate::theme::{
-    button_style, ghost_button_style, panel_style, ACCENT, DIMMED_INK, DISABLED_INK, HOVER_FILL,
-    INK, OUTLINE, PANEL, RADIUS_MD, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL,
+    button_style, ghost_button_style, panel_style, ACCENT, DIMMED_INK, HOVER_FILL, INK, OUTLINE,
+    PANEL, RADIUS_MD, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL,
 };
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::{Background, Border, Element, Length};
@@ -185,7 +185,7 @@ fn rows<'a, Message: Clone + 'a>(
             row![
                 text(choice.label).size(TEXT_BODY).color(INK),
                 space().width(Length::Fill),
-                text(choice.detail).size(TEXT_SMALL).color(DISABLED_INK),
+                text(choice.detail).size(TEXT_SMALL).color(DIMMED_INK),
             ]
             .height(Length::Fill)
             .align_y(iced::Alignment::Center),

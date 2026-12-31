@@ -11,8 +11,8 @@ pub mod messages;
 
 use peers::Peer as Part;
 use project::{
-    Access, Admission, AttachmentId, Change, ChangeBuilder, LogEntry, LogKey, ModuleRegistry,
-    ParticipantId, Project, ProjectSource, RefusedWork, UserId,
+    Access, Admission, AttachmentId, BranchId, Change, ChangeBuilder, GivenFiles, LogEntry, LogKey,
+    LogPayload, ModuleRegistry, ParticipantId, Project, ProjectSource, RefusedWork, UserId,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -92,6 +92,8 @@ pub struct Disk {
     pub viewer: Option<Vec<u8>>,
     /// Whom a host admitted.
     pub admission: Option<Vec<u8>>,
+    /// The files the project was given ([`Project::given_files`]).
+    pub given: Option<GivenFiles>,
     /// The projects of refused work, by their id.
     pub copies: BTreeMap<uuid::Uuid, Vec<u8>>,
     pub files: BTreeMap<AttachmentId, Vec<u8>>,
@@ -171,6 +173,7 @@ impl Device {
         self.disk.viewer = project.viewer_to_bytes(reg).unwrap();
         let admission = self.peer.admission();
         self.disk.admission = admission.map(|admission| admission.to_bytes().unwrap());
+        self.disk.given = project.given_files();
         self.dropped = project.times_dropped();
         self.stored = project.log_len();
     }
@@ -179,6 +182,10 @@ impl Device {
     pub fn restart(&mut self, reg: &ModuleRegistry) {
         let mut project = Project::from_bytes(&self.disk.log, reg).unwrap();
         project.set_user(self.user, None);
+        match &self.disk.given {
+            Some(given) => project.read_given(given).unwrap(),
+            None => project.take_given(project.files_of_user().unwrap()),
+        }
         if let Some(waiting) = &self.disk.waiting {
             project.read_waiting(waiting, reg).unwrap();
         }
@@ -375,6 +382,38 @@ impl World {
             errors: [None, None],
         });
         self.cables.len() - 1
+    }
+
+    /// A session of the guest `guest` and a change in it that names `files`, as an app without them
+    /// would write it.
+    pub fn naming(&self, guest: usize, files: &[AttachmentId]) -> [LogEntry; 2] {
+        let guest = &self.devices[guest];
+        let admission = self.devices[0].peer.admission().unwrap();
+        let grant = admission.grant(guest.participant.unwrap()).unwrap();
+        let session = grant.key.session(guest.project().uuid(), BranchId::main());
+        let seen = guest.project().heads();
+        let lamport = seen.iter().map(|key| key.lamport).max().unwrap() + 1;
+        let start = LogPayload::NewSession {
+            user: guest.user,
+            branch: BranchId::main(),
+            root: None,
+            name: None,
+        };
+        let start = LogEntry::new(LogKey { lamport, session }, 0, None, Some(seen), start);
+        let key = LogKey {
+            lamport: lamport + 1,
+            session,
+        };
+        let changes = files.iter().map(|file| Change::AddAttachment(*file));
+        let changes = LogPayload::Changes(changes.collect());
+        let change = LogEntry::new(key, 0, None, Some(vec![start.key()]), changes);
+        [start, change]
+    }
+
+    /// Puts `frames` on their way to the side `side` of a connection.
+    pub fn put(&self, cable: usize, side: usize, frames: Vec<Vec<u8>>) {
+        let frames = frames.into_iter().map(|frame| (Channel::Reliable, frame));
+        self.cables[cable].wire.borrow_mut().to[side].extend(frames);
     }
 
     /// Changes what the guest `guest` may write.

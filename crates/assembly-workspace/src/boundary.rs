@@ -6,11 +6,12 @@ use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
+use crate::part_menu::PartMenuMessage;
 use crate::positions::PositionMessage;
 use crate::slide::SlideMessage;
 use crate::tool_help;
 use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
-use assembly_module::assembly::AssemblyTransaction;
+use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::shared_data::{OthersDraft, SharedChange};
@@ -37,6 +38,7 @@ use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::look_up::LookUp;
+use workspace_kit::parameters::ParamEdit;
 use workspace_kit::pick_list::PickListMessage;
 use workspace_kit::ui::recovery::preview_held;
 use workspace_kit::view_frame::Framing;
@@ -93,6 +95,7 @@ pub enum Message {
     OpenMenu(RowTarget, iced::Point),
     CloseMenu,
     PickList(PickListMessage),
+    PartMenu(PartMenuMessage),
     /// Makes a new part of this assembly and opens it.
     NewPart,
     AddJoint,
@@ -115,6 +118,15 @@ pub enum Message {
     Params(workspace_kit::parameters::ParamMessage),
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
+    TogglePartsList,
+    ExportPartsList(std::sync::Weak<ProjectView>, DataId),
+    /// Capture the very file handed to the native picker or browser without opening either.
+    #[cfg(debug_driver)]
+    CapturePartsList(
+        std::sync::Weak<ProjectView>,
+        DataId,
+        Arc<std::sync::OnceLock<(String, Vec<u8>)>>,
+    ),
     ToggleJointsPanel,
     /// Folds the Views or the Parameters panel to its title.
     FoldLookUp(LookUp),
@@ -233,8 +245,8 @@ pub enum RowMessage {
     Select(Uuid),
     /// Opens the instance's source in its tab.
     Open(Uuid),
-    /// Edits the instance's source in place, inside this tab.
-    EditInPlace(Uuid),
+    /// Edits the part these instances lead to in place, inside this tab.
+    EditInPlace(Vec<Uuid>),
     Move(Uuid),
     /// Opens the dialog setting the instance's part parameters.
     Parameters(Uuid),
@@ -257,6 +269,8 @@ pub enum RowMessage {
     ToggleInside(Vec<Uuid>),
     /// Opens the document of a part or assembly inside a placed one.
     OpenInside(Vec<Uuid>),
+    /// Opens the assembly placing a part inside a placed one, with that part selected.
+    OpenAround(Vec<Uuid>),
     /// Opens an inline part in its tab.
     OpenPart(DataId),
     /// Opens a part or an assembly in its tab with all its comments.
@@ -438,6 +452,7 @@ impl AssemblyWorkspace {
                     | Row::SelectInside(_)
                     | Row::ToggleInside(_)
                     | Row::OpenInside(_)
+                    | Row::OpenAround(_)
                     | Row::SelectJoint(_)
                     | Row::PressOutsideJoints(_)
                     | Row::HoverJoint(_)
@@ -474,14 +489,19 @@ impl AssemblyWorkspace {
                 )
             }
             Message::Picker(picker) => matches!(picker, PickerMessage::Close),
+            #[cfg(debug_driver)]
+            Message::CapturePartsList(..) => true,
             Message::Poll
             | Message::Analysis(_)
             | Message::Export(_)
             | Message::OpenMenu(..)
             | Message::CloseMenu
             | Message::PickList(_)
+            | Message::PartMenu(_)
             | Message::ParamMenu(..)
             | Message::TogglePartsPanel
+            | Message::TogglePartsList
+            | Message::ExportPartsList(..)
             | Message::ToggleJointsPanel
             | Message::PutTogether
             // How far an exploded view is apart lives in the session.
@@ -570,6 +590,7 @@ impl AssemblyWorkspace {
                 self.params.menu = None;
             }
             Message::PickList(message) => workspace_kit::pick_list::update(cx.viewport, &message),
+            Message::PartMenu(message) => self.update_part_menu(cx, message),
             Message::Params(message) => return self.update_parameters(cx, message),
             Message::ParamMenu(name, at) => self.params.menu = Some((name, at)),
             Message::FoldLookUp(panel) => cx.shared.look_ups.fold(panel),
@@ -590,6 +611,19 @@ impl AssemblyWorkspace {
             Message::Explode => self.open_explode(cx, None),
             Message::PutTogether => Self::commit_session(cx, SessionChange::Explode(None)),
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
+            Message::TogglePartsList => self.toggle_parts_list(cx),
+            Message::ExportPartsList(view, data) => {
+                self.save_parts_list(cx, &view, data, |stem, bytes| {
+                    workspace_kit::save::save(stem, ("CSV", "csv"), bytes)
+                });
+            }
+            #[cfg(debug_driver)]
+            Message::CapturePartsList(view, data, file) => {
+                self.save_parts_list(cx, &view, data, |stem, bytes| {
+                    let _ = file.set((stem.to_owned(), bytes.to_vec()));
+                    Ok(None)
+                });
+            }
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
             Message::ToggleLimits => {
@@ -808,7 +842,7 @@ impl AssemblyWorkspace {
 
     /// Esc backs out one level: the pick list, an animation, a part, handle or arrow drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Interference panel unless a draft hides it, the Section
-    /// panel, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
+    /// panel, the visible parts list, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says. `false` when there was none of them.
     fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if workspace_kit::pick_list::close(cx.viewport)
@@ -852,6 +886,10 @@ impl AssemblyWorkspace {
             SectionEscape::NotOpen => {}
         }
         if workspace_kit::box_select::end_box_next(cx.viewport) {
+            return true;
+        }
+        if cx.layout.panels_shown && !cx.shared.parts_collapsed && self.parts_list.take().is_some()
+        {
             return true;
         }
         let drafting = Self::draft(&cx.read());
@@ -1360,7 +1398,7 @@ impl AssemblyWorkspace {
             self.comment_card(cx),
             self.insert_picker(cx),
             self.menu_layer(cx)
-                .or_else(|| Self::pick_list_layer(cx))
+                .or_else(|| self.pick_list_layer(cx))
                 .or_else(|| self.parameter_menu(cx))
                 .or_else(|| self.delete_dialog(cx))
                 .or_else(|| self.delete_parameter_dialog(cx))
@@ -1537,12 +1575,15 @@ impl AssemblyWorkspace {
         self.sync_holes(&cx.read());
         self.drop_gone_selection(&cx.read());
         self.sync_export(&cx.read());
+        self.sync_parts_list(&cx.read());
         self.unfold_to_selection(&cx.read());
+        let placed_menu = self.bar_shown(&cx.read());
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if !s.inbox.pick_list_offered {
+                if !s.inbox.pick_list_offered || s.inbox.placed_menu != placed_menu {
                     s.inbox.pick_list_offered = true;
+                    s.inbox.placed_menu = placed_menu;
                 }
             });
         self.sync_manipulator(&cx.read());
@@ -1725,17 +1766,23 @@ impl AssemblyWorkspace {
     }
 
     fn row_exists(cx: &ViewCx<'_>, target: &RowTarget) -> bool {
-        let assembly = Self::assembly(cx);
+        match target {
+            RowTarget::Step(id) => Self::draft_explosion(cx)
+                .is_some_and(|explosion| explosion.steps.iter().any(|step| step.id == *id)),
+            _ => Self::row_in(Self::assembly(cx), target),
+        }
+    }
+
+    /// Whether `assembly` holds what the row `target` names.
+    pub(crate) fn row_in(assembly: &Assembly, target: &RowTarget) -> bool {
         match *target {
             RowTarget::Instance(id) => assembly.instance(id).is_some(),
             RowTarget::Joint(id) => assembly.joint(id).is_some(),
             RowTarget::MotionLink(id) => assembly.motion_link(id).is_some(),
             RowTarget::Pattern(id) => assembly.pattern(id).is_some(),
-            RowTarget::Copy(_) | RowTarget::Inside(_) => false,
+            RowTarget::Copy(_) | RowTarget::Inside(_) | RowTarget::Step(_) => false,
             RowTarget::Part(data) => assembly.parts().iter().any(|p| p.data == data),
             RowTarget::Explosion(id) => assembly.explosion(id).is_some(),
-            RowTarget::Step(id) => Self::draft_explosion(cx)
-                .is_some_and(|explosion| explosion.steps.iter().any(|step| step.id == id)),
         }
     }
 }
@@ -1791,7 +1838,7 @@ impl Workspace for AssemblyWorkspace {
             modeling_workspace::viewport::ModelingViewportPlugin {
                 data_uuid: self.data,
                 cache: modeling_workspace::viewport::SharedCache(Arc::clone(&self.cache)),
-                embedding: *embedding,
+                embedding: embedding.clone(),
             }
             .into(),
         )
@@ -1849,6 +1896,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        self.follow_part_parameters(cx);
         let renamed = self.follow_parameters(cx);
         self.follow_edited_item(cx);
         if renamed {
@@ -1856,7 +1904,9 @@ impl Workspace for AssemblyWorkspace {
         }
         self.place_inserted(cx);
         let row = self.follow_edited_parameter(cx);
-        iced::Task::batch([row, self.catch_up(cx)])
+        self.open_double_clicked(cx);
+        let run = self.follow_part_menu(cx);
+        iced::Task::batch([row, run, self.catch_up(cx)])
     }
 
     fn shortcut(
@@ -1909,6 +1959,14 @@ impl Workspace for AssemblyWorkspace {
             Key::Character("m") if plain => Some(Message::Move),
             _ => None,
         }
+    }
+
+    fn typed(&self, cx: &ViewCx<'_>) -> Vec<workspace::Typed> {
+        let mut typed = workspace_kit::comments::Comments::typed(cx);
+        typed.extend(self.typed_name(cx));
+        typed.extend(self.views.typed(cx.view, cx.document));
+        typed.extend(self.params.edit.as_ref().and_then(ParamEdit::typed));
+        typed
     }
 
     fn facts(&self, cx: &ViewCx<'_>) -> workspace::Facts {
@@ -2026,7 +2084,11 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn select_object(&mut self, cx: &mut Cx<'_>, object: Option<&serde_json::Value>) -> bool {
-        self.select_named(&cx.read(), object)
+        let found = self.select_named(&cx.read(), object);
+        if let Some(notice) = Self::selection_notice(&cx.read(), object).filter(|_| found) {
+            cx.request(workspace::Request::Notice(notice));
+        }
+        found
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {

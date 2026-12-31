@@ -348,6 +348,25 @@ projects-export-incomplete = { $count ->
    *[other] Project exported without { $count } missing attachments.
 }
 
+# Notice after exporting a project. The archive was written without files, such as STEP files, that
+# the project shows but may not give away: another person working on it added them, or another
+# project on this device uses them. The user can add the same file themselves, then the next export
+# holds it.
+# $count (number): how many of these files the archive lacks, for example 2.
+projects-export-foreign = { $count ->
+    [one] Project exported without 1 file that somebody else added or another project uses. Add it again yourself to include it.
+   *[other] Project exported without { $count } files that somebody else added or another project uses. Add them again yourself to include them.
+}
+
+# Notice after exporting a project when both the notice "Project exported without 2 missing
+# attachments." and the notice above apply.
+# $missing: the whole first notice, for example "Project exported without 2 missing attachments."
+# $count (number): how many such files the archive lacks too, for example 2.
+projects-export-incomplete-foreign = { $count ->
+    [one] { $missing } It also lacks 1 file that somebody else added or another project uses. Add it again yourself to include it.
+   *[other] { $missing } It also lacks { $count } files that somebody else added or another project uses. Add them again yourself to include them.
+}
+
 ## Backups and unsaved changes
 
 # Notice in the browser after the project was saved in a newer format. The original is kept too.

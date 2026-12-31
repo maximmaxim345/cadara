@@ -95,6 +95,26 @@ impl project::DataReferences for DrawingModule {
     }
 }
 
+impl project::RemapReferences for DrawingModule {
+    fn remap(data: &mut Drawing, map: &std::collections::HashMap<DataId, DataId>) {
+        data.remap(map);
+    }
+}
+
+impl project::WritesState for DrawingModule {
+    /// The parts a parts list has a number for, also those the assembly lost since.
+    fn left_behind(data: &Drawing) -> Vec<DataId> {
+        let sheets = data.sheets().iter();
+        let numbers = sheets.flat_map(|sheet| &sheet.parts_tables);
+        let numbers = numbers.flat_map(|table| &table.numbers);
+        numbers.map(|given| given.part.source).collect()
+    }
+
+    fn writes(data: &Drawing) -> Vec<DrawingTransaction> {
+        data.writes()
+    }
+}
+
 /// The user, session and shared data of a drawing, which hold nothing.
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoState;

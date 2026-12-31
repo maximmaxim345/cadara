@@ -1111,7 +1111,7 @@ impl App {
             return false;
         }
         self.tab().is_some_and(|tab| {
-            let host = tab.host.as_ref().map(|host| host.at.host);
+            let host = tab.host.as_ref().map(|host| host.at.around);
             crate::workspaces::kinds().has_draft(&self.project_view, tab.data)
                 || std::iter::once(tab.data)
                     .chain(host)

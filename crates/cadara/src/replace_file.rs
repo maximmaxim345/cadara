@@ -357,7 +357,7 @@ impl App {
         ))]
         .push(
             self.file_before(&import.target.project, replace.data)
-                .map(|was| line(format!("was {was}")).color(icara::theme::DISABLED_INK)),
+                .map(|was| line(format!("was {was}")).color(icara::theme::DIMMED_INK)),
         )
         .spacing(8)
         .extend(replace.told().into_iter().map(|told| line(told).into()));

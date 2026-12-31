@@ -88,6 +88,8 @@ impl Gear {
     pub const MODULE: RangeInclusive<f64> = 0.5..=20.0;
     pub const FEWEST_TEETH: u32 = 8;
     pub const MOST_TEETH: u32 = 200;
+    /// The most teeth a gear builds, more than its field takes.
+    pub const MOST_BUILT_TEETH: u32 = 1_000;
 
     /// The tooth of a gear with teeth outside.
     #[must_use]
@@ -118,7 +120,7 @@ impl Gear {
     #[must_use]
     pub fn size(&self) -> f64 {
         match self.kind {
-            GearType::Outside => self.module * f64::from(self.teeth + 2),
+            GearType::Outside => self.module * (f64::from(self.teeth) + 2.0),
             GearType::Ring => math::mul_add(
                 self.module,
                 math::mul_add(DEDENDUM, 2.0, f64::from(self.teeth)),
@@ -184,7 +186,7 @@ impl Gear {
         };
         let turn = math::mul_add(turned, -(f64::from(self.teeth) / f64::from(teeth)), half);
         GearPartner {
-            distance: self.module * f64::from(self.teeth + teeth) / 2.0,
+            distance: self.module * (f64::from(self.teeth) + f64::from(teeth)) / 2.0,
             turn: up_to_a_tooth(turn, pitch),
         }
     }

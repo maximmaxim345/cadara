@@ -625,7 +625,9 @@ stands in for it, as the Flat pattern dialog says too.
 
 `rename_body` names one body. `set_material` gives 1 to 16 bodies a material
 the project has, and `remove_material` leaves them without one on purpose, also
-a body cut off or copied from one that has a material. Revert puts back what a
+a body cut off or copied from one that has a material. When only a merge brought
+the material, `set_material` also adds it to the project again as it is, so it
+stays with the bodies when that merge is undone. Revert puts back what a
 body had, also when it had no name or material of its own.
 
 Four commands change the materials all documents of the branch share, through
@@ -799,8 +801,8 @@ constrained, only a copy brings those of its original along and names them.
 - `text` writes letters along a line, an arc or a spline, and `edit_text`
   changes its fields. A new text starts at the left and is not turned.
   `notice` names letters the font lacks, or says that they were not checked
-  because the font is a file of the project. A turn or scale of such a text
-  needs `about`.
+  because the font file is missing or cannot be read. A turn or scale of such
+  a text needs `about`.
 
 For three holes in a row and a rounded corner:
 

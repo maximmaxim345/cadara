@@ -8,6 +8,8 @@ use project::{
 };
 use random::Random;
 use serde::{Deserialize, Serialize};
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -1512,6 +1514,41 @@ fn check_random_history(seed: u64, version_1: bool) {
             marks_via(&whole, root),
             "seed {seed}, version 1: {version_1}"
         );
+    }
+    let open = project.current_branch();
+    let (parts, pauses) = in_parts(project.history_in_parts(&reg, pause));
+    let parts = parts.unwrap();
+    assert_eq!(parts.entries(), history.entries(), "seed {seed}");
+    for &root in &data {
+        assert_eq!(parts.line(root, open), history.line(root, open));
+    }
+    assert!(pauses > project.log_len(), "each entry is a part");
+    let (items, _) = in_parts(project.review_items_in_parts(&reg, open, pause));
+    assert_eq!(items.unwrap(), project.review_items(&reg, open).unwrap());
+}
+
+/// A pause that ends when polled again.
+async fn pause() {
+    let mut polled = false;
+    std::future::poll_fn(|_| {
+        if std::mem::replace(&mut polled, true) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+}
+
+/// What `work` comes to and how often it paused.
+fn in_parts<T>(work: impl Future<Output = T>) -> (T, usize) {
+    let mut work = std::pin::pin!(work);
+    let mut pauses = 0;
+    loop {
+        match work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(done) => return (done, pauses),
+            Poll::Pending => pauses += 1,
+        }
     }
 }
 

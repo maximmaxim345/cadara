@@ -82,7 +82,8 @@ those lines drawn):
   coordinates, viewport only like `press`. `uitouch` takes the same
   arguments and replays into the whole widget tree (see Touch below).
 - `pinch M` (macOS): a native touchpad pinch of magnification M.
-- `resize W H`: resize the window to W x H logical pixels. `wait`, `shot`
+- `resize W H`: resize the window to W x H pixels of the system, which
+  `msg interfacesize` doesn't change. `wait`, `shot`
   and the other lines that wait do so until the window has that size and the
   view drew it. A system that keeps another size ends that after 2 s
   (`debug resize: the window kept Size { width: 1440.0, height: 900.0 }`).
@@ -267,10 +268,15 @@ and `up` in one command file, since a press held for 0.5 s becomes a long
 press. A long press is `down`, a `sleep` of at least 0.6 s, then `move`
 lines or `up`.
 
+`msg motion:reduced` makes the camera jump as for a user who asked their system
+for less motion, `msg motion:full` makes it fly whatever the system says, and
+`msg motion:system` asks the system again (`ux-core.md` 6.8).
+
 `msg density:on` turns `Touch-sized controls` of the app's settings on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size
-class, the orientation, the window size, whether touch density is on, the
+class, the orientation, the size of the page, how large the interface is
+drawn (`interface 150%`), whether touch density is on, the
 side panels (`column`, `hidden`, `drawer open`, `drawer closed`), how step
 dialogs show (`dialog`, `bottom sheet`, `side sheet`, `collapsed bottom
 sheet`, `collapsed side sheet`, and `chip open` or `chip closed` while the
@@ -325,7 +331,7 @@ Debug sessions install a stand-in for the system keyboard that the web
 build opens for text fields: a field focused after a finger logs
 `debug keyboard: show X Y W H`, each change of its text or selection
 `debug keyboard: sync "TEXT" START..END` (byte offsets), and losing focus
-`debug keyboard: hide`. A finger down on such a field logs
+`debug keyboard: hide`. Password fields skip the sync log. A finger down on such a field logs
 `debug keyboard: prepare Some(BOUNDS)` (`prepare None` once it won't
 focus it), and a focus the app asks for logs `debug keyboard: expect`.
 `msg kbtype:<text>` types the field's whole text
@@ -373,9 +379,12 @@ the test from other windows. Use the normal `CADARA_PROJECTS_DIR` and
 them (`docs/specs/settings.md`). `msg settingsname:<name>` types the display
 name (`_` for a space), and while the box is open the messages of the printer
 (`printsize`, `printtyped`, `printsizes`, `printslicers`, `printslicer`) go to
-it. `dump` then
+it. `msg interfacesize:<100|125|150|200>` sets the `Size of the interface`, also
+without the box. Every place the driver takes or logs then counts in the
+larger pixels of the page: at 200% a window of 1440 x 900 is 720 x 450, which
+`dump` says. A shot has the pixels of the screen as always. `dump` then
 logs what it shows (`debug dump settings: new documents=mm scroll=Automatic
-touch=false printer=220 x 220 x 250 slicer=None name="Alex" error=None`).
+touch=false printer=220 x 220 x 250 slicer=None name="Alex" error=None interface=100%`).
 
 `hold [cmd|ctrl|shift]...` holds modifiers until the next `hold`, which
 `hold` alone ends: the viewport and the widget tree see them held for every
@@ -932,6 +941,8 @@ screen with its kind (`Part`, `Assembly`, or `none` for a document that lost
 its content), the assembly holding it when it is an inline part, and the
 tab's label.
 
+`msg renamerow:<n>` starts renaming the n-th document of the shown project
+in its row, and `msg draft:<name>` types the name, `_` for a space.
 `msg duplicaterow:<n>` duplicates the n-th document of the shown project,
 counted as `msg opendoc:<n>` counts, like `Duplicate` in its row menu, and
 `msg duplicate` duplicates the document of the tab on screen from its
@@ -942,6 +953,15 @@ filter (empty clears it). `dump` logs `debug dump page: selected document
 selected folder or inline part, or `nothing`), and `debug dump document:
 "<name>" <id> in "<folder>" duplicated <true|false>` in a document tab,
 `true` when Duplicate opened it.
+
+`msg copyto:<n>` opens the dialog of `Copy to project…` for the n-th document
+of the shown project and `msg copyto` for the document of the tab on screen
+(`docs/specs/copy-to-project.md`). There `msg copydialog:project=<name>`
+chooses a project, `copydialog:new` a new one, which `copydialog:name=<name>`
+names, `copydialog:filter=<text>` filters the list,
+`copydialog:accept` copies and `copydialog:cancel` closes. While it is open
+`dump` logs `debug dump copy dialog: "<what it says>" projects [<names>] chosen
+"<name>" blocked "<why>"`, a new project as `chosen "New project: <name>"`.
 
 `msg movedoc:<n>:<folder>` moves the n-th document of the shown project
 into the folder like `Move to` (no folder after the colon moves it to the
@@ -1136,6 +1156,9 @@ joints in the Joints panel from the top, and documents by name as on the
 Projects page (`msg partparams:0` opens the Parameters dialog of the first
 instance).
 
+`msg partslist` switches the Parts panel between the placements and the
+quantities of whole parts across all the assemblies inside this one.
+
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
 `msg insertfilter:<text>` types into its filter,
@@ -1262,7 +1285,10 @@ row's menu. `dump` logs the selected and the hidden parts inside and the
 unfolded rows (`debug dump inside: selected=["Bolt 2 in Gearbox"] hidden=[]
 unfolded=["Gearbox"]`). `msg picklist`, `msg pickhover:<n>` and
 `msg pickchoose:<n>` drive the pick list as in a Part (see Steps), with the
-same `debug dump pick list:` line, and `dump` logs the suggestion bar
+same `debug dump pick list:` line. While no dialog or tool is open the list is
+part of the menu of the part under the cursor, and `dump` logs the menu's
+entries too (`debug dump part menu: ["Bolt 2", "Open Gearbox", ...]`, with
+"(greyed)" behind those that do nothing). `dump` logs the suggestion bar
 (`debug dump suggestions:`).
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
@@ -1329,6 +1355,8 @@ it.
 `msg partinplace:<n>` (or `msg embedpart:<n>`) edits the part the n-th
 instance places in place, like `Edit in place` in its row menu
 (`docs/specs/edit-in-place.md`), and does nothing where that is greyed.
+`msg partinplace:<path>` edits a part inside a placed Assembly, named like
+in `msg inside:<path>` (`msg partinplace:1/0`).
 The tab shows the part's workspace with the assembly drawn dimmed around
 it from a second plugin chain (`ViewportPipeline::set_host`). The part's
 own chain draws, picks and sketches in the part's coordinates, with the
@@ -1510,7 +1538,7 @@ and requests count from 0 as `dump` lists them.
 
 - `msg signaling:<address>` uses this signaling service
   (`ws://127.0.0.1:8900`), without an address none, `msg
-  relay:<address>:<user>:<password>` a relay, and `msg localnetwork:on` or
+  relay:<address>:<user>:<password>` a relay (`msg relay:` none), and `msg localnetwork:on` or
   `:off` the local network. The projects folder keeps them.
 - `msg invite`, `msg join` and `msg connection` open the Invite or session box
   of the project, the Join box and the connection settings. `msg
@@ -1534,6 +1562,10 @@ and requests count from 0 as `dump` lists them.
   a lock of its own took. While another window holds it that does nothing.
 - `msg hidedraft:<n>` hides the n-th draft of somebody else in the shown
   tab, or shows it again.
+
+- `msg losttext:copy` and `msg losttext:close` press the buttons of the notice
+  about a text typed for something another person deleted. `dump` logs it as
+  `debug dump lost text: “Extrude 1” was deleted by Robin. typed="Riser" more=0`.
 
 `dump` logs the open box, the request on screen with the role chosen for it,
 whether its buttons take presses (`ready`) and whether it is folded,
@@ -1745,6 +1777,10 @@ presses `Tools`, which opens the gallery with the tools History allows.
 On desktop `msg historyrevert` invokes Revert for the selected assistant
 batch. Wait for the background check before inspecting the result.
 The keys Left, Right, Home and End step too.
+
+`shot` and `dump` wait until the changes on the timeline are read. `msg
+historyhold:on`, before or in History, keeps what is read from landing, so
+they show what stands in for it, and `msg historyhold:off` lets it land.
 
 History shows a row for each branch. `msg branchmenu` opens the branch menu
 and `msg branchpick:<name>` picks a branch in it. The dump names the branch

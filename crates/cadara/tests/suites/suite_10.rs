@@ -1,6 +1,12 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../calm_interface.rs"]
+mod calm_interface;
+#[path = "../drawn_contrast.rs"]
+mod drawn_contrast;
+#[path = "../interface_size.rs"]
+mod interface_size;
 #[path = "../thumbnail.rs"]
 mod thumbnail;
 #[path = "../thumbnail_colors.rs"]
@@ -33,6 +39,8 @@ mod typed_field_shows;
 mod typed_inches;
 #[path = "../typed_sizes.rs"]
 mod typed_sizes;
+#[path = "../typed_text.rs"]
+mod typed_text;
 #[path = "../typing_after_enter.rs"]
 mod typing_after_enter;
 #[path = "../typing_habits.rs"]

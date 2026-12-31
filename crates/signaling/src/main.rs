@@ -23,6 +23,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
         listen: SocketAddr::from(([127, 0, 0, 1], 8900)),
         stun: None,
         behind_proxy: false,
+        refuse_pages: false,
         limits: Limits::default(),
     };
     while let Some(arg) = args.next() {

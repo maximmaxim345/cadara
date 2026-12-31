@@ -190,11 +190,12 @@ pub fn plan_in(
         .ok_or_else(|| input(crate::commands::NO_PART))?
         .persistent;
     let model = crate::inspection::build(cache, view, data)?;
+    let inputs = Inputs::of(view, data, &model);
     if matches!(edit, Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. }) {
         let library = materials::library_in(view).and_then(|id| materials::library(view, id));
-        return checked(part, &model, bodies::assign(part, &model, library, edit)?);
+        let made = bodies::assign(part, &model, library, edit)?;
+        return checked(part, &model, &inputs, made);
     }
-    let inputs = Inputs::of(view, data, &model);
     let all = RegionSelection::All;
     plan_with(part, &model, edit, seed, all, (Picks::default(), &inputs))
 }
@@ -273,13 +274,13 @@ pub fn plan_selected(
             Edit::EditDatum { step, .. } => found_by(view, cache, document, id(step)?)?,
             _ => None,
         };
-        let inputs = datum::Inputs {
+        let read = datum::Inputs {
             model: earlier.as_ref().map_or(shown, Inspection::model),
             shown,
             pick: &pick,
         };
-        let made = datum::plan(part, &inputs, edit, seed)?;
-        return checked(part, shown, made);
+        let made = datum::plan(part, &read, edit, seed)?;
+        return checked(part, shown, &inputs, made);
     }
     match edit {
         Edit::Fillet { .. } | Edit::Chamfer { .. } | Edit::Shell { .. } => {

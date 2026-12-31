@@ -5,7 +5,7 @@
 //! typing and nothing else.
 
 use crate::one_line::{ends_paragraph, lines, lines_range};
-use crate::theme::{ACCENT, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_SM, TEXT_SMALL};
+use crate::theme::{ACCENT, DIMMED_INK, INK, OUTLINE, PANEL, RADIUS_SM, TEXT_SMALL};
 use iced::keyboard::key::Named;
 use iced::keyboard::Key;
 use iced::widget::text_editor::{
@@ -318,7 +318,7 @@ impl<'a, Message: Clone + 'a> From<TextArea<'a, Message>> for Element<'a, Messag
                         width: if focused { 1.5 } else { 1.0 },
                         radius: RADIUS_SM.into(),
                     },
-                    placeholder: DISABLED_INK,
+                    placeholder: DIMMED_INK,
                     value: INK,
                     selection: ACCENT,
                 }

@@ -158,11 +158,12 @@ impl History {
                 // Compare the same Redo on both sides of Revert. A newly
                 // combined pattern can grow past the limit even when the
                 // original desktop pattern had still more copies.
-                check_budget_with_host(&written, &projected, &host)?;
+                check_budget_with_host(&written, &projected, &host, after)?;
                 for &(previous, restored) in &tables {
                     let next = projected.overridden(restored);
                     if next != original.overridden(restored) {
-                        check_budget_with_host(&written.overridden(previous), &next, &host)?;
+                        let written = written.overridden(previous);
+                        check_budget_with_host(&written, &next, &host, after)?;
                     }
                 }
             }

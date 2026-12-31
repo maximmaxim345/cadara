@@ -24,6 +24,23 @@ impl project::RemapReferences for AssemblyModule {
     }
 }
 
+impl project::WritesState for AssemblyModule {
+    /// Drops the files no placement is from any more, and the inline parts its document doesn't
+    /// hold, which only a damaged project lists.
+    fn settle(data: &mut Self::PersistentData, own: &[DataId]) -> Result<(), String> {
+        data.settle(own);
+        Ok(())
+    }
+
+    fn files(data: &Self::PersistentData) -> Vec<project::AttachmentId> {
+        data.files().iter().map(|file| file.attachment).collect()
+    }
+
+    fn writes(data: &Self::PersistentData) -> Vec<crate::assembly::AssemblyTransaction> {
+        data.writes()
+    }
+}
+
 /// The reads [`insertable`] makes, from a plain or a tracked view.
 pub trait ProjectQueries {
     fn module_of(&self, data: DataId) -> Option<ModuleId>;

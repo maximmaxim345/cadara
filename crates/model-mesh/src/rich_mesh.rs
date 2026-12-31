@@ -8,7 +8,7 @@ use modeling_module::persistent_data::{
     BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning, WallThread,
 };
 use modeling_module::topo::cut_thread::CutThread;
-use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
+use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::topo::registry::{NameRegistry, WallRun};
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::Isometry3;
@@ -21,6 +21,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::{
     mesh_cache::{SharedModel, Sources},
+    names_around::{placed, NamesAround},
     pick_index::{PickIndex, PickIndexSlot, PieceBoxes},
     snap::{SnapKind, SnapPoint},
 };
@@ -210,9 +211,9 @@ pub enum Cylinder {
 pub struct FaceNames {
     pub name: TopoName,
     /// Names of the faces around it, stored with picks for repair.
-    pub adjacency: Vec<TopoName>,
+    pub adjacency: NamesAround,
     /// Named edges bounding the face, whose snaps it offers too.
-    pub edges: Vec<TopoName>,
+    pub edges: NamesAround,
 }
 
 /// Reads its [`FaceNames`] as its own fields.
@@ -243,7 +244,7 @@ pub struct EdgeData {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
     /// Names of the faces around it, stored with picks for repair.
-    pub adjacency: Vec<TopoName>,
+    pub adjacency: NamesAround,
     pub polyline: Vec<glam::Vec3>,
     pub snaps: Vec<SnapPoint>,
     /// Straight and circular edges give an axis.
@@ -650,10 +651,13 @@ impl Derive for RichMesh {
             size_of_val(&mesh.vertices[..]) + size_of_val(&mesh.indices[..])
         }
         let named = || {
-            let faces = self.faces.iter().map(face_size);
+            let faces = self
+                .faces
+                .iter()
+                .map(|face| face_size(face) + around_face(face));
             let edges = self.edges.iter().map(|edge| {
                 let (points, snaps) = (edge.polyline.len(), edge.snaps.len());
-                edge_size(edge, points, snaps)
+                edge_size(edge, points, snaps) + edge.adjacency.size()
             });
             faces.chain(edges).sum::<usize>()
                 + lines_size(&self.unnamed_edges)
@@ -684,22 +688,20 @@ fn lines_size<P>(lines: &[Vec<P>]) -> usize {
     size_of_val(lines) + points * size_of::<glam::Vec3>()
 }
 
-fn names_size(names: &[TopoName]) -> usize {
-    size_of_val(names) + names.iter().map(TopoName::heap_size).sum::<usize>()
-}
-
+/// The bytes of `face` but for the names around it.
 fn face_size(face: &PickableFace) -> usize {
-    size_of_val(face)
-        + face.name.heap_size()
-        + names_size(&face.adjacency)
-        + names_size(&face.edges)
+    size_of_val(face) + size_of::<FaceNames>() + face.name.heap_size()
 }
 
-/// The bytes of `edge` with so many `points` and `snaps`.
+fn around_face(face: &PickableFace) -> usize {
+    face.adjacency.size() + face.edges.size()
+}
+
+/// The bytes of `edge` with so many `points` and `snaps` but for the names around it.
 fn edge_size(edge: &PickableEdge, points: usize, snaps: usize) -> usize {
     size_of_val(edge)
+        + size_of::<EdgeData>()
         + edge.name.heap_size()
-        + names_size(&edge.adjacency)
         + points * size_of::<glam::Vec3>()
         + snaps * size_of::<SnapPoint>()
 }
@@ -1078,7 +1080,7 @@ pub struct SourceMesh {
     unnamed: usize,
     /// Shared by the pick index of every mesh placing this one, made on first use.
     boxes: OnceLock<Arc<PieceBoxes>>,
-    /// The bytes of its faces and edges and how many names those hold, counted on first use.
+    /// The bytes of its faces, edges and lines, and of the names around those, counted on first use.
     size: OnceLock<(usize, usize)>,
 }
 
@@ -1106,12 +1108,19 @@ impl SourceMesh {
             + size_of_val(&self.bodies[..])
             + size_of_val(&self.indices[..])
             + self.placed_size(0)
+            + self.sizes().1
     }
 
     /// About how many bytes the faces and edges of a placement of it, `depth` instances down,
-    /// take with their names.
+    /// take. The names around them are in this mesh alone.
     fn placed_size(&self, depth: usize) -> usize {
-        let (size, names) = *self.size.get_or_init(|| {
+        // Each instance on the way wraps every name in one of its own.
+        let names = self.faces.len() + self.edges.len();
+        self.sizes().0 + names * depth * size_of::<TopoName>()
+    }
+
+    fn sizes(&self) -> (usize, usize) {
+        *self.size.get_or_init(|| {
             let faces = self.faces.iter().map(|(face, _)| face_size(face));
             let edges = self.edges.iter().map(|(edge, polyline, anchor)| {
                 let snaps = anchor.map_or(0, |a| a.snaps(&point).len());
@@ -1121,12 +1130,9 @@ impl SourceMesh {
                 + lines_size(&self.unnamed_edges)
                 + lines_size(&self.thread_lines);
             let faces = self.faces.iter().map(|(face, _)| face);
-            let of_faces = faces.map(|face| 1 + face.adjacency.len() + face.edges.len());
-            let of_edges = self.edges.iter().map(|(e, ..)| 1 + e.adjacency.len());
-            (size, of_faces.chain(of_edges).sum::<usize>())
-        });
-        // Each instance on the way wraps every name in one of its own.
-        size + names * depth * size_of::<TopoName>()
+            let edges = self.edges.iter().map(|(edge, ..)| edge.adjacency.size());
+            (size, faces.map(around_face).chain(edges).sum())
+        })
     }
 
     /// The vertices in the model's own frame, as the kernel made them.
@@ -1189,11 +1195,12 @@ impl SourceMesh {
                     PickableFace {
                         names: Arc::new(FaceNames {
                             name: name.clone(),
-                            adjacency: around.of(&sub),
+                            adjacency: around.of(&sub).into(),
                             edges: face
                                 .edges()
                                 .filter_map(|e| semantic_name(&built.names, &Shape::from_edge(&e)))
-                                .collect(),
+                                .collect::<Vec<_>>()
+                                .into(),
                         }),
                         fingerprint,
                         planar,
@@ -1232,7 +1239,7 @@ impl SourceMesh {
                     PickableEdge(Arc::new(EdgeData {
                         name: name.clone(),
                         fingerprint,
-                        adjacency: around.of(&sub),
+                        adjacency: around.of(&sub).into(),
                         polyline: Vec::new(),
                         snaps: Vec::new(),
                         axial: edge.is_line() || edge.circle_axis().is_some(),
@@ -1368,14 +1375,8 @@ impl SourceMesh {
         };
         // Each assembly on the way names what its instance shows, the innermost one first.
         let path = at.map_or(&[][..], |leaf| &leaf.path);
-        let name = |n: &TopoName| {
-            path.iter().rev().fold(n.clone(), |n, placing| TopoName {
-                step: placing.id,
-                kind: n.kind,
-                tag: NameTag::Inserted,
-                parents: vec![n],
-            })
-        };
+        let ids: Arc<[uuid::Uuid]> = path.iter().map(|placing| placing.id).collect();
+        let name = |n: &TopoName| placed(n, &ids);
         // Placed step by step, so it equals the one the model's names hold to the last bit.
         let fingerprint = |f: Fingerprint| {
             path.iter()
@@ -1409,8 +1410,8 @@ impl SourceMesh {
             .extend(self.faces.iter().map(|(face, anchor)| PickableFace {
                 names: Arc::new(FaceNames {
                     name: name(&face.name),
-                    adjacency: face.adjacency.iter().map(name).collect(),
-                    edges: face.edges.iter().map(name).collect(),
+                    adjacency: face.adjacency.placed_by(&ids),
+                    edges: face.edges.placed_by(&ids),
                 }),
                 fingerprint: fingerprint(face.fingerprint),
                 planar: face.planar,
@@ -1426,7 +1427,7 @@ impl SourceMesh {
                 PickableEdge(Arc::new(EdgeData {
                     name: name(&edge.name),
                     fingerprint: fingerprint(edge.fingerprint),
-                    adjacency: edge.adjacency.iter().map(name).collect(),
+                    adjacency: edge.adjacency.placed_by(&ids),
                     polyline: polyline.iter().map(moved).collect(),
                     snaps: snaps(*anchor),
                     axial: edge.axial,

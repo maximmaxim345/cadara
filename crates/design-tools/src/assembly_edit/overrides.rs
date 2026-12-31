@@ -115,7 +115,7 @@ impl Dialog<'_> {
             }
         }
         // Resetting one override can also change the value of another.
-        crate::part_edit::check_budget_with_host(&before, &next, &outer)?;
+        crate::part_edit::check_budget_with_host(&before, &next, &outer, view)?;
         if let Some(value) = overrides.get(&parameter) {
             let size = tool.check_size(parameter, value);
             size.map_err(|refusal| match refusal {

@@ -1069,7 +1069,9 @@ promise covers more than the bytes:
   a curved wall gets holes that go through, and its other copies keep their
   shape and names. A copied cut in a freeform face counts only once the body
   lost all of the copy and nothing else, so a saved part whose copies left
-  plugs or lost more gets the right shape. Where no try passes that, the copies
+  plugs or lost more gets the right shape. A Pattern also checks the piece
+  removed from a freeform face before copying it, since a broken face on
+  that piece can break the body at each copy. Where no try passes, the copies
   are cut as before, and the step fails only when the volume of the body can't
   come from them or the body is no longer valid.
 - Bodies sharing a face: an Extrude with New body from a flat face or up to
@@ -1258,7 +1260,7 @@ and its step warns. No known project comes near.
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
 is reported and dropped, the project still opens), `waiting.entries`,
-`viewer.state`, `host.state`, `join.state` and
+`viewer.state`, `host.state`, `join.state`, `given.state` and
 `.library/connection.json` (section 14.16),
 `.library/state.json`
 (section 9) and session and shared data, which are never saved.
@@ -1931,7 +1933,9 @@ random ids:
 It creates the data empty and joins its owner once when the data does not
 exist, does nothing when it exists with the same module, owner and
 purpose, and is reported and applies nothing when the data exists as
-other data (`history-semantics.md` section 14).
+other data (`history-semantics.md` section 14). A log can hold several for
+one data, also by one writer, who writes it again when the Undo of a merge
+could take back the first.
 
 ### 14.6 Fixed ids
 
@@ -2389,16 +2393,39 @@ Two more files in the project folder keep the session a project is in
 folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
-    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
-    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
+    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","name":"Sam","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
-  each was admitted with. It stays after the session ended, so a guest who
-  comes back later still hears so, and goes once nobody is left to hear it.
+  each was admitted with. On end a guarded write leaves an inactive record
+  without the code, passes, admission keys or request codes. Removing it
+  would let a stale writer replace a missing file. Older lists of retired
+  codes and passes marked ended are discarded before opening any rooms.
+  An older invitation without its own claim keeps using the session claim
+  until replaced.
+  A pass also records `removed`. Where missing the project admission
+  decides. A replaced participant's pass has both `removed` and an expiry
+  `retired_until`. It can learn only of the removal, and only while the
+  session runs.
   `user` is the user of the install that hosts, and no other one goes on
   with it. `folder` tells the project from a copy of its folder. `written`
   moves with every write.
+  The session's `key` is the secret half of the key pair by which guests know
+  this host again (`joining.md` section 5). It stays in the inactive record,
+  so the next session of the same install in this folder has it too. A file
+  without one, of an older build, gets one when it is read.
+  Each pass also keeps the `name` its guest was let in under, which the host
+  tells them when they come back. Where missing the project admission says it.
+- `generation` is the value of `.library/hosting/<project>.end.bin` when
+  hosting starts, absent or null before the first end. End replaces this
+  value with a fresh random UUID (16 bytes), even during a project save.
+  If a host write can still lose to another tab, End stops the host at
+  once but changes the marker only after that write succeeds. On restart
+  an inactive record in its original folder finishes a failed marker
+  write only while the marker still matches its generation.
+  A session held by a stale copy of the folder
+  with a different value never resumes. Nothing sends this value.
 - One window hosts a project: it holds the lock of
   `.library/hosting/<project>.lock` in the projects root, which the system
   gives back however the app ends. The lock isn't in the project folder,
@@ -2406,9 +2433,31 @@ nothing of them reaches the log:
   browser, and in any case beside them, `host.state` is only written over
   what the window last read or wrote (`Store::write_guarded`). A window that
   finds another file there leaves the session to who wrote it.
+  In the browser End checks the saved generation and the revision of
+  `host.state` in one transaction before changing the marker. Another tab
+  can resume the same generation while the old tab is offline. Both End
+  and a write of `host.state` follow moves by the project id. When a project
+  is deleted, the transaction removing its host file retires its generation.
+  An empty folder at the old name gives no right to change the marker.
+  Each write checks its revision and the marker together. The first write
+  requires the file to be absent. An older tab can still save its edits to
+  the project after another tab ends a session and starts the next one.
+- A browser host about to let a guest in or open rooms also checks that
+  the successful write was not replaced while its tab slept. The write
+  leaves an empty `cadara pending host <hash of host.state>` entry in
+  `localStorage` until the revision is replaced, ended or deleted. Only the
+  tab that won that write can use the entry. Without it the host retries
+  before opening rooms or admitting guests. End checks it too, closing
+  silently if ownership is uncertain so guests can try the new host.
+  End and project saves do not wait for room in `localStorage`.
 - `join.state` lies with a guest: the service the session was joined over
   (`null` on the local network), the pass that brings it back and, once it
-  doesn't come back any more, why. `told` is what the host said to have
+  doesn't come back any more, why. `host_id` is the public key of the host the
+  copy came from, by which a guest who joins with a code finds the copy to go
+  on in. It may be missing, as in files of older builds, until a host with one
+  takes the pass. `name` is what the guest called themselves when they were let
+  in, under which they go on writing. Without one, as in older files, that is the
+  last name they wrote under. `told` is what the host said to have
   stored, to hold aside and to have refused, per session as runs of clocks,
   and whether it spoke of the guest's own entries only. From it the guest
   knows after a restart which changes still wait. It holds no secret. It is
@@ -2419,8 +2468,20 @@ nothing of them reaches the log:
   while in the session, more than one when the install lost its user. The
   entries of all of them are the guest's own. It may be missing as well, and
   one that doesn't read counts as missing.
-- On Unix the app writes `host.state`, `join.state`, `viewer.state` and
-  `.library/connection.json` with mode 0600, including the temporary file
+- While a removed guest checks its entries, `join.state` holds
+  `"checking":true` (absent in older files, then false). Each batch updates
+  `told` for the keys it answers. A restart checks the keys again. Once
+  finished, `over` is `"removed"` even if the host ended the session during
+  the check. Both states make this project view only on opening, even if
+  autosave left an older grant in `viewer.state`. The guest keeps the
+  receipts so it can recover the same offline work if the shorter log
+  didn't reach disk.
+- `host.state` stays after `End session`, with the secret key by which guests
+  know this host. So whoever gets the whole project folder can pass as the
+  host towards them. To give a project away, use `Export project…`, which holds
+  none of these files.
+- On Unix the app writes `host.state`, `join.state`, `given.state`,
+  `viewer.state` and `.library/connection.json` with mode 0600, including the temporary file
   used to replace each one. On reading an older file it tries to remove
   group and other access without adding owner rights. It leaves links and
   files with several names alone. On Windows the files have the rights of
@@ -2430,6 +2491,37 @@ nothing of them reaches the log:
   doesn't read is reported and kept as it is. The project opens without
   its session, as `Edit` or as whatever `viewer.state` says.
 
+The attachments of this device the project was given (`sync.md` section 4) are
+in a file of their own, whoever hosts:
+
+    given.state  {"version":1,"project":"P","files":["<file>"]}
+
+- The project shows every attachment its log names that is on the device, and
+  sends and exports only those in `files`.
+- Nothing takes a file off the list. Each write joins what is on disk with
+  what the window has, so an older window or browser tab removes nothing.
+- It is written before the log with the entries that add the files. A write
+  that fails holds up nothing else and is tried again. A new project and a
+  copy are created with one.
+- As a project opens, a file its log names that is on the device and not on
+  the list joins it unless another project names it too (`sync.md` section 4).
+  So a project of an older app gets its list then, and one whose list is lost
+  a new one. This writes the list, never the log.
+- The desktop app keeps an empty `given.lock` beside it, which it locks to write
+  the list. With that file or a `given.unread.state` a missing list counts as
+  lost, not as one there never was. The browser has no such file, as its
+  storage loses no single record. A copy made while the list isn't known yet
+  gets an empty `given.unread.state`.
+- One that doesn't read, of a newer `version` or of another project counts as
+  lost. It is kept as `given.unread.state` before a new one takes its place,
+  unless one is kept there that doesn't read either. One kept there that reads,
+  as after an update, counts beside the list. A read that fails moves nothing.
+  None of that stops the project from opening, being exported, copied or
+  shared.
+- An older app doesn't know the file and gives out every attachment. A folder
+  synced with an old list lacks files on it, which are looked at like those of
+  an older app.
+
 How sessions connect is a setting of the install, in
 `.library/connection.json` of the projects folder:
 
@@ -2437,7 +2529,16 @@ How sessions connect is a setting of the install, in
 
 - `service` is missing while the user keeps the one of the build, so a later
   build can name another one, and empty when they want none. `relay` is
-  missing without one. The password lies there in plain text.
+  missing without one. On the desktop the password lies there in plain text.
+- In a browser the relay has a boolean `password_required` in place of
+  `password`. A true value pauses new connections until the user enters
+  the password again in that tab, explicitly chooses to use a relay
+  without a password or removes the relay. The replacement is one write.
+  The settings writer leaves out the password. The browser checks this
+  record on each load and Save in IndexedDB version 2 (`web.md`).
+  An address that carried credentials becomes empty with `password_required`
+  true. This remains a blocked relay until explicitly repaired or removed.
+  Neither format belongs to a project, its recovery file or an export.
 - Without a file the app uses the settings of the build. If the file
   can't be read, contains an unknown field in version 1 or gives an
   invalid address, the app uses no signaling service

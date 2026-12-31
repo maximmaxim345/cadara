@@ -347,7 +347,7 @@ fn positions(pattern: &Pattern) -> impl Iterator<Item = u32> {
 
 // A boundary replay must read the same attachments and inline parameters,
 // and leave out the same stopped steps as the build it checks.
-pub(super) struct Inputs<'a> {
+pub struct Inputs<'a> {
     pub(super) view: &'a ProjectView,
     pub(super) outer: Vec<Parameter>,
     pub(super) model: &'a BuiltModel,
@@ -355,7 +355,7 @@ pub(super) struct Inputs<'a> {
 
 impl<'a> Inputs<'a> {
     /// What the walk that built `model` for `data` read.
-    pub(super) fn of(view: &'a ProjectView, data: DataId, model: &'a BuiltModel) -> Self {
+    pub fn of(view: &'a ProjectView, data: DataId, model: &'a BuiltModel) -> Self {
         Self {
             view,
             outer: model_cache::outer_parameters(view, data),

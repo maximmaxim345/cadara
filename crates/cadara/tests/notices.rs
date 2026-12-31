@@ -26,6 +26,31 @@ fn a_notice_shows_above_the_open_drawer_on_a_phone() {
     );
 }
 
+#[test]
+fn a_change_ends_the_refusal_before_it_and_no_other_notice() {
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    let uses = vec!["d"; 16_000].join("+");
+    shell.workspace_msg(&format!("addparam:d=1{}", "0".repeat(280)));
+    shell.workspace_msg(&format!("addparam:sum={uses}"));
+    shell.workspace_msg("delparam:d");
+    let refusal = "“d” stays, too many values use it to write its value into each.";
+    assert_eq!(shell.notice().as_deref(), Some(refusal));
+    shell.workspace_msg("addparam:a=1");
+    assert_eq!(shell.notice(), None);
+    shell.workspace_msg("delparam:d");
+    assert_eq!(shell.notice().as_deref(), Some(refusal));
+    shell.msg("undo");
+    assert_eq!(shell.notice(), None);
+
+    shell.workspace_msg("delparam:d");
+    let notice = "Bracket is ready.";
+    shell.show_notice(notice);
+    shell.workspace_msg("addparam:b=1");
+    assert_eq!(shell.notice().as_deref(), Some(notice));
+}
+
 /// A phone with the drawer open over a part of eight parameters, whose rows fill the drawer.
 fn phone_with_full_drawer() -> ShellHarness {
     let mut shell = ShellHarness::new();
@@ -42,9 +67,25 @@ fn phone_with_full_drawer() -> ShellHarness {
 
 #[test]
 fn a_tap_on_the_notice_above_the_drawer_reaches_the_row_under_it() {
+    check_notice_passes_input(ShellHarness::tap_at);
+}
+
+#[test]
+fn a_click_on_the_notice_above_the_drawer_reaches_the_row_under_it() {
+    check_notice_passes_input(ShellHarness::click_at);
+}
+
+fn check_notice_passes_input(press: fn(&mut ShellHarness, iced::Point)) {
+    // The suggestion bar can switch between mouse and touch hints independently of the drawer.
+    let selected = |shell: &ShellHarness| {
+        shell
+            .dump()
+            .into_iter()
+            .find(|line| line.starts_with("debug dump parameters: selected=Some("))
+    };
     let notice = "Extrude 1 uses Sketch 1, so it must stay after it.";
     let mut shell = phone_with_full_drawer();
-    let before = shell.dump();
+    let before = selected(&shell);
     shell.show_notice(notice);
     // The left end of the notice lies over the name of a parameter row, its middle over the
     // row's value field.
@@ -52,19 +93,21 @@ fn a_tap_on_the_notice_above_the_drawer_reaches_the_row_under_it() {
         .text_bounds(notice)
         .expect("the window shows the notice");
     let at = iced::Point::new(bounds.x + 8.0, bounds.center_y());
-    shell.click_at(at);
-    let through_notice = shell.dump();
+    press(&mut shell, at);
+    let through_notice = selected(&shell);
 
     let mut shell = phone_with_full_drawer();
-    shell.click_at(at);
-    let without_notice = shell.dump();
+    press(&mut shell, at);
+    let without_notice = selected(&shell).expect("the press selects a parameter row");
     assert_ne!(
-        before, without_notice,
-        "the tap lands on a row of the drawer"
+        before.as_ref(),
+        Some(&without_notice),
+        "the press changes the selection"
     );
     assert_eq!(
-        through_notice, without_notice,
-        "the tap acts on the row as if no notice showed"
+        through_notice,
+        Some(without_notice),
+        "the press selects the same row through the notice"
     );
 }
 

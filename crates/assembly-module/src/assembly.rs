@@ -477,6 +477,24 @@ impl Assembly {
         self.joints.iter().find(|j| j.id == id)
     }
 
+    /// The placements of the part `source` that set one of its parameters `own` to a value naming
+    /// `name`, which reads the part's parameter of that name, else for an inline part the assembly's.
+    pub fn overrides_naming<'a, 'b>(
+        &'a self,
+        source: DataId,
+        own: &'b [Parameter],
+        name: &'b str,
+    ) -> impl Iterator<Item = &'a Instance> + use<'a, 'b> {
+        let placed = self.instances.iter().filter(move |i| i.source == source);
+        placed.filter(move |instance| {
+            let mut set = instance.overrides.iter();
+            set.any(|(id, value)| {
+                own.iter().any(|p| p.id == *id)
+                    && expression::names(&value.text).iter().any(|n| n == name)
+            })
+        })
+    }
+
     /// Points the placements and inline parts naming data of `map` at their copies.
     pub fn remap(&mut self, map: &std::collections::HashMap<DataId, DataId>) {
         for instance in &mut self.instances {
@@ -489,6 +507,48 @@ impl Assembly {
                 part.data = *copy;
             }
         }
+    }
+
+    /// Leaves what a copy of a document with the data `own` holds of this assembly.
+    pub(crate) fn settle(&mut self, own: &[DataId]) {
+        self.parts.retain(|part| own.contains(&part.data));
+        let origins = self.instances.iter().filter_map(|i| i.origin.as_ref());
+        let used: BTreeSet<Uuid> = origins.map(|origin| origin.file).collect();
+        self.files.retain(|file| used.contains(&file.id));
+    }
+
+    /// The transactions that make this assembly of an empty one.
+    pub(crate) fn writes(&self) -> Vec<AssemblyTransaction> {
+        use AssemblyTransaction as T;
+        // Named field by field, so a new field can't be left out of the copy.
+        let Self {
+            instances,
+            joints,
+            parts,
+            parameters,
+            patterns,
+            explosions,
+            files,
+            motion_links,
+            units,
+        } = self;
+        let Units { length, angle } = *units;
+        let start = Units::default();
+        // The parameters go first, since each transaction stores the values they give the others.
+        let units = [
+            (length != start.length).then_some(T::SetLengthUnit(length)),
+            (angle != start.angle).then_some(T::SetAngleUnit(angle)),
+        ];
+        (units.into_iter().flatten())
+            .chain(parameters.iter().cloned().map(T::SetParameter))
+            .chain(files.iter().cloned().map(T::AddFile))
+            .chain(parts.iter().cloned().map(T::AddInlinePart))
+            .chain(instances.iter().cloned().map(T::AddInstance))
+            .chain(joints.iter().cloned().map(T::AddJoint))
+            .chain(motion_links.iter().cloned().map(T::AddMotionLink))
+            .chain(patterns.iter().cloned().map(T::AddPattern))
+            .chain(explosions.iter().cloned().map(T::AddExplosion))
+            .collect()
     }
 
     #[must_use]

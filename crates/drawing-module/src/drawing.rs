@@ -181,6 +181,40 @@ impl Drawing {
         sources
     }
 
+    /// Points the views and the numbered parts of data of `map` at their copies.
+    pub(crate) fn remap(&mut self, map: &std::collections::HashMap<DataId, DataId>) {
+        for sheet in &mut self.sheets {
+            let views = sheet.views.iter_mut();
+            let shown = views.filter_map(|view| match &mut view.shows {
+                Shows::Model { source, .. } => Some(source),
+                _ => None,
+            });
+            let numbers = sheet.parts_tables.iter_mut().flat_map(|t| &mut t.numbers);
+            for source in shown.chain(numbers.map(|given| &mut given.part.source)) {
+                if let Some(copy) = map.get(source) {
+                    *source = *copy;
+                }
+            }
+        }
+    }
+
+    /// The transactions that make this drawing of an empty one.
+    pub(crate) fn writes(&self) -> Vec<DrawingTransaction> {
+        // Named field by field, so a new field can't be left out of the copy.
+        let Self {
+            angle,
+            length,
+            sheets,
+        } = self;
+        let start = Self::default();
+        let settings = [
+            (*angle != start.angle).then_some(DrawingTransaction::SetAngle(*angle)),
+            (*length != start.length).then_some(DrawingTransaction::SetLength(*length)),
+        ];
+        let sheets = sheets.iter().cloned().map(DrawingTransaction::AddSheet);
+        settings.into_iter().flatten().chain(sheets).collect()
+    }
+
     fn add_sheet(&mut self, mut sheet: Sheet) {
         if self.sheet(sheet.id).is_some() || !sheet.paper.is_valid() {
             return;

@@ -1,5 +1,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "common/budget.rs"]
+mod budget;
+
+use budget::check_budget;
 use design_tools::{
     commands::sketch_edit::{Edit, Target},
     sketch_edit, PlanError,
@@ -305,10 +309,10 @@ fn a_parameter_cannot_solve_two_distinct_fit_points_onto_each_other() {
         Expression::new("20 mm", Units::default()),
     )]));
     assert!(matches!(
-        design_tools::part_edit::check_budget(&part, &collapsed),
+        check_budget(&part, &collapsed),
         Err(PlanError::Design(message)) if message.contains("distinct fit points")
     ));
-    design_tools::part_edit::check_budget(&collapsed, &part).unwrap();
+    check_budget(&collapsed, &part).unwrap();
     assert!(contacts(&part).is_empty());
     assert_eq!(
         contacts(&collapsed),
@@ -346,7 +350,7 @@ fn check_large_placement(mut part: PersistentData, reach: Uuid, pair: [Uuid; 2])
         )]))
     };
     let valid = resize(16);
-    design_tools::part_edit::check_budget(&part, &valid).unwrap();
+    check_budget(&part, &valid).unwrap();
     assert!(contacts(&valid).is_empty());
     assert_eq!(contacts(&resize(20)), vec![(SKETCH, CURVE, pair)]);
 }

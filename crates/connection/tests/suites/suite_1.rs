@@ -7,6 +7,8 @@ mod direct;
 mod encrypted;
 #[path = "../foreign.rs"]
 mod foreign;
+#[path = "../listener.rs"]
+mod listener;
 #[path = "../nearby.rs"]
 mod nearby;
 #[path = "../relay.rs"]
