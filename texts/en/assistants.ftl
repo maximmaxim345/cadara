@@ -40,11 +40,11 @@ assistants-main = Main
 assistants-direct = Direct edits
 # Hint about the two ways an assistant can make changes.
 # $branch: current name of the original main branch, for example Main or Production.
-assistants-levels = Own branch starts from this design for review in History. Main edits “{ $branch }” directly.
-# Hint under the choice of access, about "Own branch". The assistant works on a branch of its own and
+assistants-levels = Own branch lets the assistant start up to 8 branches from this design. You review them in History. Main edits “{ $branch }” directly.
+# Hint under the choice of access, about "Own branch". The assistant works on branches of its own and
 # cannot read the branch it started from. It is told a number of comments and nothing else.
 # $branch: name of the open branch, which the own branch starts from, for example Main.
-assistants-start-count = On its own branch, it also learns how many comments people add to “{ $branch }” later, not what they say.
+assistants-start-count = On its own branches, it also learns how many comments people add to “{ $branch }” later, not what they say.
 # Hint under the choice of access and under the question before direct changes. Materials belong to
 # no single document, so this goes further than editing documents.
 assistants-materials = An assistant that can edit may also add, change and delete materials. All documents of the branch share them.
@@ -64,6 +64,15 @@ assistants-stop = Stop
 # $project: project name, for example Cabinet.
 # $branch: branch name, for example Main.
 assistants-access = { $role } · { $project } · { $branch }
+# State on an approved connection that made several branches. A line for each branch follows.
+# $role: the access level, for example Own branch.
+# $project: project name, for example Personal / Cabinet.
+assistants-shared = { $role } · { $project }
+# Label of the branch the assistant works on now, among the names of its other branches.
+# $branch: branch name, for example Assistant A107-80C1: round base.
+assistants-works-on = { $branch } · working here
+# Hint below the branches one assistant made to try different ideas.
+assistants-review-several = Open a document’s History to look at each branch. Merge the one you want and delete the others.
 # Hint on an assistant's private branch.
 assistants-review = Open a document’s History to inspect this branch and merge it when ready.
 # Hint when starting an assistant branch from an empty project. Only a document has History.

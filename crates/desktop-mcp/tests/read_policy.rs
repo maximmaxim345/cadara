@@ -61,7 +61,7 @@ fn design_checks_take_only_named_non_nil_ids() {
     for (key, value) in [
         ("role", json!("main")),
         ("project", json!(Uuid::new_v4())),
-        ("branch", json!(Uuid::new_v4())),
+        ("branch", json!("main")),
         ("revision", json!(Uuid::new_v4())),
         ("request_id", json!(Uuid::new_v4())),
         ("tool", json!("change_parameter")),

@@ -3,6 +3,9 @@
 //! The assistant has no access to that branch. It is told this number and nothing else of it, so it
 //! can ask for what they say. Every limit here narrows a permission: the documents its own branch
 //! holds, comments on open threads, written by people and after the start.
+//!
+//! Every branch of one approval has the start of the first, also one made later or from another own
+//! branch. What such a branch lacks is what people wrote since the approval.
 
 use super::is_assistant;
 use annotations::AnnotationsModule;
@@ -11,7 +14,7 @@ use project::{BranchId, BranchesModule, Change, LogEntry, LogPayload, ModuleRegi
 pub(super) struct Start {
     branch: BranchId,
     own: BranchId,
-    /// When the own branch started, by the clock of this device.
+    /// When the first own branch started, by the clock of this device.
     at: u64,
     count: usize,
 }
@@ -25,6 +28,17 @@ impl Start {
             at: project::now_wall_clock(),
             count: 0,
         }
+    }
+
+    /// The same start for `own`, another branch of the approval, as `host` with both counts it.
+    pub fn of(&self, own: BranchId, host: &Project, reg: &ModuleRegistry) -> Self {
+        let mut start = Self { own, ..*self };
+        start.count = start.counted(host, reg).unwrap_or(0);
+        start
+    }
+
+    pub const fn own(&self) -> BranchId {
+        self.own
     }
 
     /// Counts again when an entry of `host` from position `since` on can change the number.

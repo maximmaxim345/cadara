@@ -25,9 +25,11 @@ use drawing_module::DrawingModule;
 use model_cache::ModelCache;
 use modeling_module::{expression::LengthUnit, ModelingModule};
 use project::{
-    DataId, DocumentId, DocumentView, EntryKind, ModuleId, ModuleRegistry, Project, ProjectView,
+    DataId, DocumentId, DocumentView, EntryKind, LogKey, ModuleId, ModuleRegistry, Project,
+    ProjectView,
 };
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
@@ -85,7 +87,7 @@ pub fn history(
     project: &Project,
     reg: &ModuleRegistry,
     offset: usize,
-    batches: &std::collections::BTreeSet<project::LogKey>,
+    batches: &BTreeSet<LogKey>,
 ) -> Answer {
     let history = project.history(reg).map_err(|_| Error::Failed)?;
     let entries = history.entries().iter().rev().filter_map(|entry| {
@@ -108,17 +110,61 @@ pub fn history(
     Ok(page(offset, entries))
 }
 
-fn branches(project: &Project, reg: &ModuleRegistry, offset: usize) -> Answer {
+/// The branches a reply may list.
+pub struct Listed {
+    pub branches: Vec<project::BranchId>,
+    pub current: project::BranchId,
+    /// What the owner shared, for a connection that starts branches from it.
+    pub shared: Option<project::BranchId>,
+}
+
+pub fn branches(project: &Project, reg: &ModuleRegistry, offset: usize, listed: &Listed) -> Answer {
     let branches = project.branches(reg).map_err(|_| Error::Failed)?;
-    let current = branches.iter().filter(|b| b.id == project.current_branch());
+    let own = branches.iter().filter(|b| listed.branches.contains(&b.id));
     Ok(page(
         offset,
-        current.map(|b| {
-            json!({
-                "branch": b.id, "name": text(&b.name), "main": b.id == project::BranchId::main()
-            })
+        own.map(|b| {
+            let mut row = json!({
+                "branch": b.id, "name": text(&b.name), "main": b.id == project::BranchId::main(),
+                "current": b.id == listed.current,
+            });
+            // Null when the branch it started from was deleted.
+            if let Some(shared) = listed.shared {
+                let own = b.parent.filter(|from| listed.branches.contains(from));
+                row["from"] = if b.parent == Some(shared) {
+                    json!("shared")
+                } else {
+                    json!(own)
+                };
+            }
+            row
         }),
     ))
+}
+
+/// The changes only one side applies, by the words History has for them.
+pub fn compare(
+    project: &Project,
+    reg: &ModuleRegistry,
+    here: &BTreeSet<LogKey>,
+    there: &BTreeSet<LogKey>,
+) -> Answer {
+    let history = project.history(reg).map_err(|_| Error::Failed)?;
+    let only = |one: &BTreeSet<LogKey>, other: &BTreeSet<LogKey>| {
+        let only = |key| one.contains(key) && !other.contains(key);
+        let entries = history.entries().iter().rev();
+        let entries = entries.filter(|e| only(&e.key) && !e.documents.is_empty());
+        let rows = entries
+            .clone()
+            .take(PAGE_SIZE)
+            .map(|e| {
+                let documents = e.documents.iter().take(PAGE_SIZE).collect::<Vec<_>>();
+                json!({"label":text(&e.label),"documents":documents})
+            })
+            .collect::<Vec<_>>();
+        json!({"count":entries.count(),"changes":rows})
+    };
+    Ok(json!({"only_here":only(here, there),"only_there":only(there, here)}))
 }
 
 fn inspect_sketch(view: &Arc<ProjectView>, cache: &ModelCache, tool: &Tool) -> Answer {
@@ -213,6 +259,10 @@ fn dispatch(
         | Tool::ExportFile { .. }
         | Tool::DrawingItems { .. }
         | Tool::Geometry { .. }
+        | Tool::Branches { .. }
+        | Tool::CreateBranch { .. }
+        | Tool::SwitchBranch
+        | Tool::CompareBranches { .. }
         | Tool::Snapshot { .. }
         | Tool::StageChunk { .. }
         | Tool::FinalizeBatch { .. }
@@ -220,10 +270,7 @@ fn dispatch(
         | Tool::JobStatus { .. }
         | Tool::JobResult { .. } => Err(Error::Invalid),
         Tool::Documents { offset } => Ok(documents(&view, *offset)),
-        Tool::Branches { offset } => branches(project, &reg, *offset),
-        Tool::History { offset } => {
-            history(project, &reg, *offset, &std::collections::BTreeSet::new())
-        }
+        Tool::History { offset } => history(project, &reg, *offset, &BTreeSet::new()),
         Tool::RenderSketch(request) => sketch_image::render(&view, cache, request),
         Tool::RenderSheet(request) => sheet_image::render(&view, cache, request),
         Tool::Render(_) | Tool::Inspect { .. } => inspect::read(cache, &view, tool),

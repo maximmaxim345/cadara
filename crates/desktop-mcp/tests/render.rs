@@ -187,7 +187,7 @@ fn reject_invalid_image(name: &str, target: &str) {
         json!({"height_px":1536}),
         json!({"sheet":Uuid::new_v4(),"sketch":Uuid::new_v4()}),
         json!({"role":"main"}),
-        json!({"branch":Uuid::new_v4()}),
+        json!({"branch":"main"}),
         json!({"view":"front"}),
         json!({"tile":{"full_width_px":800,"full_height_px":600,"x_px":0,"y_px":0}}),
         json!({"filename":"sheet.png"}),

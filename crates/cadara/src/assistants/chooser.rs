@@ -14,7 +14,7 @@ pub(super) struct Chooser {
 
 struct Pending {
     channel: Uuid,
-    grant: Uuid,
+    id: Uuid,
     handle: Uuid,
     path: oneshot::Receiver<PathBuf>,
     _cancel: iced::task::Handle,
@@ -39,13 +39,9 @@ impl Chooser {
     where
         F: Future<Output = Option<rfd::FileHandle>> + Send + 'static,
     {
-        let Some(grant) = auth.get(channel).filter(|_| !self.is_open()) else {
-            return Task::none();
-        };
-        let Some(export) = grant
-            .export
-            .as_ref()
-            .filter(|e| e.handle == handle && e.destination().is_none())
+        let Some((grant, export)) = auth
+            .export(channel)
+            .filter(|(_, e)| !self.is_open() && e.handle == handle && e.destination().is_none())
         else {
             return Task::none();
         };
@@ -60,7 +56,7 @@ impl Chooser {
         .abortable();
         self.pending = Some(Pending {
             channel,
-            grant: grant.id,
+            id: grant.id,
             handle,
             path,
             _cancel: cancel.abort_on_drop(),
@@ -70,11 +66,9 @@ impl Chooser {
 
     pub(super) fn prune(&mut self, auth: &Authority) {
         self.pending.take_if(|p| {
-            !auth
-                .get(p.channel)
-                .filter(|grant| grant.id == p.grant)
-                .and_then(|grant| grant.export.as_ref())
-                .is_some_and(|e| e.handle == p.handle && e.destination().is_none())
+            !auth.export(p.channel).is_some_and(|(grant, e)| {
+                grant.id == p.id && e.handle == p.handle && e.destination().is_none()
+            })
         });
     }
 

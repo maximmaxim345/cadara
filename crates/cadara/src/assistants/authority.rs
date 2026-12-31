@@ -1,5 +1,7 @@
 //! Window-owned, in-memory grants. Neither a reported name, a project path,
 //! nor a tab selection can identify a channel or confer access.
+#[path = "authority/branches.rs"]
+pub mod branches;
 #[path = "authority/changes.rs"]
 mod changes;
 #[path = "authority/expiry.rs"]
@@ -21,7 +23,8 @@ mod typed;
 #[path = "authority/unread.rs"]
 mod unread;
 
-use super::design::inspection::GeometryKey;
+use super::design::{inspection::GeometryKey, Listed};
+use branches::{Approval, Other};
 use desktop_mcp::policy::Selection;
 
 use desktop_mcp::policy::{text, Call, Error, Role, Section, Tool};
@@ -36,6 +39,8 @@ use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
 const MAX_WORKERS: usize = 4;
+/// The most of them one connection has running, so the others get one too.
+const MAX_OF_ONE: usize = 2;
 
 /// The cache moves with the open project when switching tabs. A weak handle
 /// prevents address reuse without keeping a closed project alive.
@@ -99,6 +104,8 @@ pub struct Open<'a> {
     pub reg: &'a ModuleRegistry,
 }
 
+/// What one approval allows on one branch. The grants of its other branches
+/// share the ID and nothing issued here, see `branches::Approval`.
 pub struct Grant {
     pub id: Uuid,
     pub target: Target,
@@ -250,14 +257,20 @@ impl Grant {
     }
 }
 
+type Generation = (Uuid, Vec<(BranchId, usize)>);
+
 pub struct Connection {
     pub id: Uuid,
     pub label: String,
     pub client: Option<String>,
-    grant: Option<Grant>,
+    grant: Option<Approval>,
+    // The branches the one outstanding call shows.
+    answering: Vec<BranchId>,
     // Captured at serialization. An approval or another writer can invalidate
     // this before the next poll even if that poll observes no new changes.
-    reply: Option<(Uuid, usize)>,
+    reply: Option<Generation>,
+    // One more reference per worker it started, held like `Authority::slots`.
+    running: Arc<()>,
 }
 
 #[derive(Default)]
@@ -286,7 +299,9 @@ impl Authority {
             label,
             client: None,
             grant: None,
+            answering: Vec::new(),
             reply: None,
+            running: Arc::default(),
         });
     }
 
@@ -298,13 +313,20 @@ impl Authority {
         self.connections.iter_mut().find(|c| c.id == channel)
     }
 
+    /// Drops the branches refused by `keep`, and a connection with its last one.
     pub fn retain(&mut self, mut keep: impl FnMut(Uuid, Option<&mut Grant>) -> bool) {
-        self.connections
-            .retain_mut(|c| keep(c.id, c.grant.as_mut()));
+        self.connections.retain_mut(|c| {
+            let Some(approval) = &mut c.grant else {
+                return keep(c.id, None);
+            };
+            approval.branches.retain_mut(|g| keep(c.id, Some(g)));
+            !approval.branches.is_empty()
+        });
     }
 
     pub fn report(&mut self, channel: Uuid, client: Option<String>) {
         if let Some(connection) = self.connection_mut(channel) {
+            connection.answering.clear();
             // The first presented name is all the host was shown when approving.
             if connection.client.is_none() && connection.grant.is_none() {
                 connection.client = client;
@@ -325,7 +347,12 @@ impl Authority {
         self.background.clear();
     }
 
+    /// The grant of the current branch, or of another one after that was deleted.
     pub fn get(&self, channel: Uuid) -> Option<&Grant> {
+        Some(self.approval(channel)?.front())
+    }
+
+    pub fn approval(&self, channel: Uuid) -> Option<&Approval> {
         self.connection(channel)?.grant.as_ref()
     }
 
@@ -366,22 +393,30 @@ impl Authority {
         }
     }
 
-    fn generation(&self, channel: Uuid) -> Option<(Uuid, usize)> {
-        self.get(channel).map(|g| (g.id, g.version))
+    // An edit on a branch the reply is not about leaves it alone.
+    fn generation(&self, channel: Uuid) -> Option<Generation> {
+        let connection = self.connection(channel)?;
+        let approval = connection.grant.as_ref()?;
+        let shown = approval.branches.iter();
+        let shown = shown.filter(|g| connection.answering.contains(&g.target.branch));
+        let on = shown.map(|g| (g.target.branch, g.version)).collect();
+        Some((approval.id(), on))
     }
 
     pub fn status(&self, channel: Uuid) -> Result<Value, Error> {
         let connection = self.connection(channel).ok_or(Error::Denied)?;
-        let Some(grant) = &connection.grant else {
+        let Some(approval) = &connection.grant else {
             return Ok(json!({"label":connection.label, "approved":false}));
         };
+        let grant = approval.front();
         let target = &grant.target;
+        let current = approval.current().map(|g| &g.target);
         let mut status = json!({
             "label":connection.label, "approved":true, "grant":grant.id, "role":grant.role,
             "project":target.project, "project_name":text(&target.name),
-            "branch":target.branch.uuid(), "branch_name":text(&target.branch_name),
+            "branch":current.map(|t| t.branch), "branch_name":current.map(|t| text(&t.branch_name)),
         });
-        grant.tell_unread(&mut status);
+        approval.tell_unread(&mut status);
         Ok(status)
     }
 
@@ -433,10 +468,12 @@ impl Authority {
             return Err(Error::Denied);
         }
         let author = UserId::new();
-        let from = (role == Role::Own).then_some(target.branch);
-        if role == Role::Own {
+        let shared = (target.branch, host.heads());
+        let id = Uuid::new_v4();
+        let grant = if role == Role::Own {
+            let start = start::Start::new(target.branch, BranchId::new());
             let mut replica = replica(host, author, &connection.label, target.branch);
-            target.branch = BranchId::new();
+            target.branch = start.own();
             let base = author_name(&connection.label);
             let mut name = base.clone();
             let mut number = 2;
@@ -448,13 +485,18 @@ impl Authority {
             replica
                 .create_branch(target.branch, &name, reg)
                 .map_err(|_| Error::Failed)?;
-            changes::receive(host, &replica.log()[host.log_len()..], reg, live)?;
             target.branch_name = name;
-        }
-        let id = Uuid::new_v4();
-        let mut grant = Grant::new(id, target, role, author, host, cache, reg)?;
-        grant.start = from.map(|branch| start::Start::new(branch, grant.target.branch));
-        connection.grant = Some(grant);
+            // Everything that can fail does so before the project gets the branch.
+            let entries = &replica.log()[host.log_len()..];
+            changes::receive_checked(host, entries, reg, live, |trial| {
+                let mut grant = Grant::new(id, target, role, author, trial, cache, reg)?;
+                grant.start = Some(start);
+                Ok(grant)
+            })?
+        } else {
+            Grant::new(id, target, role, author, host, cache, reg)?
+        };
+        connection.grant = Some(Approval::new(grant, shared));
         Ok(())
     }
 
@@ -467,16 +509,38 @@ impl Authority {
         cache: &Arc<ModelCache>,
         reg: &ModuleRegistry,
     ) -> Result<(), Error> {
+        self.check_on(channel, |_| true, host, cache, reg)
+    }
+
+    // A call checks the branches it uses. The others are checked with theirs.
+    fn check_on(
+        &mut self,
+        channel: Uuid,
+        used: impl Fn(BranchId) -> bool,
+        host: &Project,
+        cache: &Arc<ModelCache>,
+        reg: &ModuleRegistry,
+    ) -> Result<(), Error> {
         let connection = self.connection_mut(channel).ok_or(Error::Denied)?;
-        let grant = connection.grant.as_mut().ok_or(Error::Denied)?;
-        if host.log_len() >= grant.checked
-            && grant.target.matches(host, cache)
-            && grant.refresh(host, cache, reg)?
-        {
-            return Ok(());
+        let approval = connection.grant.as_mut().ok_or(Error::Denied)?;
+        let mut result = Ok(());
+        approval.branches.retain_mut(|grant| {
+            if host.log_len() < grant.checked || !grant.target.matches(host, cache) {
+                return false;
+            }
+            if !used(grant.target.branch) {
+                return true;
+            }
+            grant.refresh(host, cache, reg).unwrap_or_else(|error| {
+                result = Err(error);
+                true
+            })
+        });
+        if approval.branches.is_empty() {
+            connection.grant = None;
+            return Err(Error::Denied);
         }
-        connection.grant = None;
-        Err(Error::Denied)
+        result
     }
 
     pub fn begin(
@@ -487,17 +551,55 @@ impl Authority {
         reg: &ModuleRegistry,
         call: Call,
     ) -> Result<Dispatch, Error> {
-        self.check(channel, host, cache, reg)?;
+        let approval = self.approval(channel).ok_or(Error::Denied)?;
+        let branch = approval.branch_of(&call)?;
+        let call = call.on(branch.uuid());
+        let mut dispatch = self.begin_on(channel, branch, host, cache, reg, call)?;
+        if let (Dispatch::Retry(reply), Some(approval)) = (&mut dispatch, self.approval(channel)) {
+            approval.name(branch, reply);
+        }
+        Ok(dispatch)
+    }
+
+    fn begin_on(
+        &mut self,
+        channel: Uuid,
+        branch: BranchId,
+        host: &Project,
+        cache: &Arc<ModelCache>,
+        reg: &ModuleRegistry,
+        call: Call,
+    ) -> Result<Dispatch, Error> {
+        let with = match call.tool() {
+            Tool::CompareBranches { with } => with.map(BranchId::from_uuid),
+            _ => None,
+        };
+        let used = |b| b == branch || Some(b) == with;
+        self.check_on(channel, used, host, cache, reg)?;
         let connection = self
             .connections
             .iter_mut()
             .find(|c| c.id == channel)
             .ok_or(Error::Denied)?;
-        let grant = connection
+        connection.answering = std::iter::once(branch).chain(with).collect();
+        let approval = connection
             .grant
             .as_mut()
-            .filter(|g| g.id == call.grant())
+            .filter(|a| a.id() == call.grant())
             .ok_or(Error::Denied)?;
+        if matches!(call.tool(), Tool::SwitchBranch) {
+            return approval.switch(branch).map(Dispatch::Retry);
+        }
+        let other = approval.other(&call)?;
+        let listed = matches!(call.tool(), Tool::Branches { .. }).then(|| approval.listed());
+        // The person decides on one file at a time.
+        let waiting = |g: &Grant| g.target.branch != branch && g.export.is_some();
+        if matches!(call.tool(), Tool::RequestExport { .. })
+            && approval.branches.iter().any(waiting)
+        {
+            return Err(Error::ExportWaiting);
+        }
+        let grant = approval.on(branch)?;
         if let Some((revision, request)) = call.edit() {
             if grant.role == Role::View
                 && (call.tool().writes()
@@ -522,10 +624,12 @@ impl Authority {
         if let Some(value) = grant.control(&call)? {
             return Ok(Dispatch::Retry(value));
         }
-        if Arc::strong_count(&self.slots) > MAX_WORKERS {
+        // A cancelled worker counts until it ends, since it still takes a core.
+        if Arc::strong_count(&self.slots) > MAX_WORKERS
+            || Arc::strong_count(&connection.running) > MAX_OF_ONE
+        {
             return Err(Error::Busy);
         }
-        let branch = grant.target.branch;
         let (token, geometry) = grant.scope.page(call.tool())?;
         let batch_id = call
             .edit()
@@ -554,8 +658,11 @@ impl Authority {
         }
         Ok(Dispatch::Run(Box::new(Work {
             _slot: Arc::clone(&self.slots),
+            _of_one: Arc::clone(&connection.running),
             export: grant.start_export(&tool)?,
             batches: matches!(tool, Tool::History { .. }).then(|| grant.batches.clone()),
+            other,
+            listed,
             channel,
             call,
             tool,
@@ -575,29 +682,40 @@ impl Authority {
         host: &mut Project,
         cache: &Arc<ModelCache>,
         reg: &ModuleRegistry,
-        done: Completion,
+        mut done: Completion,
         live: impl Fn() -> bool,
     ) -> Result<Value, Error> {
         if channel != done.channel || !live() {
             return Err(Error::Denied);
         }
-        self.check(channel, host, cache, reg)?;
-        let grant = self
+        // The branch the call started on, wherever the assistant works by now.
+        let branch = done.call.branch().map(BranchId::from_uuid);
+        let branch = branch.ok_or(Error::Denied)?;
+        let used = |b| b == branch || matches!(&done.other, Some(Other::Branch(o, _)) if *o == b);
+        self.check_on(channel, used, host, cache, reg)?;
+        let approval = self
             .connection_mut(channel)
             .and_then(|c| c.grant.as_mut())
-            .filter(|g| g.id == done.call.grant())
+            .filter(|a| a.id() == done.call.grant())
             .ok_or(Error::Denied)?;
+        if !approval.holds(done.other.as_ref()) {
+            return Err(Error::Stale);
+        }
+        let grant = approval.on(branch)?;
         if grant.version != done.version || grant.halts != done.halts {
             return Err(Error::Stale);
         }
         if let Tool::ExportFile { handle } = done.call.tool() {
-            return grant.deliver_export(*handle, done.file.ok_or(Error::Failed)?, live);
+            let file = done.file.ok_or(Error::Failed)?;
+            let mut reply = grant.deliver_export(*handle, file, live)?;
+            approval.name(branch, &mut reply);
+            return Ok(reply);
         }
         let job = done.job();
         if job.is_some_and(|id| !grant.running(id)) {
             return Err(Error::Cancelled);
         }
-        let (result, entries) = done.result?;
+        let (result, entries) = std::mem::replace(&mut done.result, Err(Error::Failed))?;
         if done
             .call
             .edit()
@@ -606,21 +724,8 @@ impl Authority {
             return Err(Error::Stale);
         }
         if !done.call.tool().writes() {
-            let revision = grant.read.get_or_insert_with(Uuid::new_v4);
-            let mut response = json!({"grant":grant.id,"revision":revision,"result":result});
-            if let Some(token) = done.token {
-                response["snapshot"] = json!(token);
-            }
-            preflight(&response)?;
-            if !live() {
-                return Err(Error::Denied);
-            }
-            if done.token.is_some() {
-                grant
-                    .scope
-                    .publish(done.picks, done.call.tool(), &mut response["result"])?;
-            }
-            grant.note_read(done.call.tool(), &response["result"]);
+            let mut response = grant.answer(done, &result, live)?;
+            approval.after_read(branch, &mut response);
             return Ok(response);
         }
         if let Some((read, _)) = done.call.edit() {
@@ -690,15 +795,46 @@ impl Authority {
         self.background = background
             .into_iter()
             .filter(|(channel, job, _)| {
-                live(*channel) && self.get(*channel).is_some_and(|grant| grant.running(*job))
+                live(*channel) && self.approval(*channel).is_some_and(|a| a.running(*job))
             })
             .collect();
     }
 
     pub fn complete(&mut self, channel: Uuid, id: Uuid, result: Result<Value, Error>) {
-        if let Some(grant) = self.connection_mut(channel).and_then(|c| c.grant.as_mut()) {
+        let approval = self.connection_mut(channel).and_then(|c| c.grant.as_mut());
+        // Only the branch that started the job knows its ID.
+        let mut branches = approval.into_iter().flat_map(|a| &mut a.branches);
+        if let Some(grant) = branches.find(|grant| grant.running(id)) {
             grant.complete(id, result);
         }
+    }
+}
+
+impl Grant {
+    /// The reply to a read. The branch is given what the reply names only
+    /// once the reply is known to fit.
+    fn answer(
+        &mut self,
+        done: Completion,
+        result: &Value,
+        live: impl Fn() -> bool,
+    ) -> Result<Value, Error> {
+        let revision = self.read.get_or_insert_with(Uuid::new_v4);
+        let mut response = json!({"grant":self.id,"branch":self.target.branch.uuid(),
+            "revision":revision,"result":result});
+        if let Some(token) = done.token {
+            response["snapshot"] = json!(token);
+        }
+        preflight(&response)?;
+        if !live() {
+            return Err(Error::Denied);
+        }
+        if done.token.is_some() {
+            self.scope
+                .publish(done.picks, done.call.tool(), &mut response["result"])?;
+        }
+        self.note_read(done.call.tool(), &response["result"]);
+        Ok(response)
     }
 }
 
@@ -731,8 +867,11 @@ pub enum Dispatch {
 
 pub struct Work {
     _slot: Arc<()>,
+    _of_one: Arc<()>,
     export: Option<export::Stage>,
     batches: Option<BTreeSet<LogKey>>,
+    other: Option<Other>,
+    listed: Option<Listed>,
     tool: Tool,
     geometry: Option<scope::Geometry>,
     keys: BTreeMap<Uuid, GeometryKey>,
@@ -775,6 +914,7 @@ pub struct Completion {
     call: Call,
     version: usize,
     halts: HashMap<PartStep, Halt>,
+    other: Option<Other>,
     result: Result<(Value, Vec<LogEntry>), Error>,
 }
 
@@ -807,6 +947,9 @@ impl Completion {
     pub fn revision(&self) -> Option<Uuid> {
         self.call.edit().map(|(revision, _)| revision)
     }
+    pub const fn branch(&self) -> Option<Uuid> {
+        self.call.branch()
+    }
 }
 const fn job_id(call: &Call) -> Option<Uuid> {
     if let Tool::FinalizeBatch { job, .. } = call.tool() {
@@ -820,6 +963,11 @@ impl Work {
     pub const fn job(&self) -> Option<Uuid> {
         job_id(&self.call)
     }
+
+    pub const fn branch(&self) -> BranchId {
+        self.project.current_branch()
+    }
+
     /// Count all tools as kernel work. This protects kernel teardown even
     /// if the listener has stopped and no longer expects a completion.
     pub fn spawn(
@@ -900,6 +1048,10 @@ impl Work {
             typed::apply(project, cache, operations, preview, &self.keys)
         } else if let (Tool::History { offset }, Some(keys)) = (tool, self.batches) {
             super::design::history(project, &modules::registry(), *offset, &keys)
+        } else if let (Tool::Branches { offset }, Some(listed)) = (tool, self.listed) {
+            super::design::branches(project, &modules::registry(), *offset, &listed)
+        } else if let Some(other) = &self.other {
+            other.read(project, &modules::registry())
         } else if let Some(query) = self.geometry {
             query.read(project, cache, tool, &mut picks)
         } else if let (
@@ -959,6 +1111,7 @@ impl Work {
             call: self.call,
             version: self.version,
             halts: self.halts,
+            other: self.other,
             result,
         }
     }
