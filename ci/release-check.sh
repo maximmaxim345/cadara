@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Decides the version and the commit of a release, with git alone.
 #
-#   ci/release-check.sh LAST_TAG LOWEST [VERSION]
+#   ci/release-check.sh LAST_TAG LOWEST [VERSION [PRERELEASES]]
 #
 # LAST_TAG is the last published release and LOWEST the version release-drafter works out from the
 # pull requests merged since. Both are empty for the first release, whose version is FIRST_VERSION
@@ -9,8 +9,10 @@
 # with the minor raised when the saved format or a module version changed since LAST_TAG. A typed
 # VERSION may be higher and has to follow the same rules.
 #
-# A tag above LAST_TAG belongs to a run that broke off while it published, after every check. Then
-# the release takes the commit and version of that tag again.
+# A run that broke off while it published may leave a tag without a release. When that tag is the
+# version commit on HEAD, this release finishes it. When something was merged since, for example the
+# fix, the tag stays as it is and the release takes the next number. So it does for the tag of a
+# pre-release. PRERELEASES names the ones that are published, separated by spaces.
 #
 # Prints version=, parent=, the commit on main, commit=, the version commit on top of it that
 # ci/release-version.sh makes, date=, the day of both, and from=, FIRST_FROM of release-drafter.yml
@@ -18,9 +20,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-last=${1?usage: $0 LAST_TAG LOWEST [VERSION]}
-lowest=${2?usage: $0 LAST_TAG LOWEST [VERSION]}
+last=${1?usage: $0 LAST_TAG LOWEST [VERSION [PRERELEASES]]}
+lowest=${2?usage: $0 LAST_TAG LOWEST [VERSION [PRERELEASES]]}
 typed=${3:-}
+prereleases=${4:-}
 
 fail() {
     echo "::error::$*" >&2
@@ -83,6 +86,24 @@ parent_of() {
     git rev-parse "$1^1"
 }
 
+# Whether the version $1 has a tag, but the version commit on HEAD and no release.
+unfinished() {
+    local tagged
+    tagged=$(git rev-parse -q --verify "refs/tags/v$1^{commit}") || return 1
+    [ "$(git rev-parse -q --verify "$tagged^")" = "$parent" ] && [ "$(ci/release-version.sh "$1")" = "$tagged" ] &&
+        [[ " $prereleases " != *" v$1 "* ]]
+}
+
+# Whether this release can take the version $1.
+free() { ! git rev-parse -q --verify "refs/tags/v$1" > /dev/null || unfinished "$1"; }
+
+# Prints the version $1, or the next patch of it that this release can take.
+next_free() {
+    local next=$1
+    until free "$next"; do next=${next%.*}.$((${next##*.} + 1)); done
+    echo "$next"
+}
+
 parent=$(git rev-parse HEAD)
 from=
 last_version=
@@ -91,29 +112,22 @@ if [ -n "$last" ]; then
     [[ $last_version =~ $semver ]] || fail "The last release $last has no version of the form MAJOR.MINOR.PATCH."
 fi
 
-unfinished=()
-while read -r name; do
-    [[ ${name#v} =~ $semver ]] || continue
-    if [ -z "$last" ] || lower "$last_version" "${name#v}"; then unfinished+=("$name"); fi
-done < <(git tag --list 'v*')
-[ ${#unfinished[@]} -le 1 ] || fail "Several tags are not published: ${unfinished[*]}. Delete the ones that are no release."
-resumed=${unfinished[0]:-}
-if [ -n "$resumed" ]; then
-    [ -z "$typed" ] || [ "v$typed" = "$resumed" ] ||
-        fail "$resumed is tagged but not published. Leave the version empty to finish it, or delete the tag."
-    parent=$(parent_of "$resumed^{commit}")
-    git merge-base --is-ancestor "$parent" HEAD || fail "$resumed is made on $parent, which is not on main."
-    typed=${resumed#v}
-    lowest=$typed
-    echo "$resumed is tagged but not published, so this run finishes it."
+if [ -z "$typed" ]; then
+    # Also one above LOWEST, which somebody typed.
+    while read -r name; do
+        [[ ${name#v} =~ $semver ]] || continue
+        if { [ -z "$last" ] || lower "$last_version" "${name#v}"; } && unfinished "${name#v}"; then typed=${name#v}; fi
+    done < <(git tag --list 'v*' | sort -V)
+    [ -z "$typed" ] || echo "v$typed is tagged but not published, so this run finishes it."
 fi
 
 if [ -z "$last" ]; then
     first=$(drafter_env FIRST_VERSION)
     from=$(drafter_env FIRST_FROM)
     [ -n "$first" ] && [ -n "$from" ] || fail "release-drafter.yml sets no FIRST_VERSION and FIRST_FROM for the first release."
-    version=${typed:-$first}
-    [ "$version" = "$first" ] || fail "The first release is $first, as release-drafter.yml says, not $version."
+    lowest=$first
+    version=${typed:-$(next_free "$first")}
+    [ "$version" = "$(next_free "$first")" ] || fail "The first release is $(next_free "$first"), not $version. Leave the version empty."
     git merge-base --is-ancestor "$from" "$parent" || fail "FIRST_FROM $from is no ancestor of $parent."
 else
     [[ $lowest =~ $semver ]] || fail "release-drafter gave no version (\"$lowest\")."
@@ -131,19 +145,17 @@ else
         lowest=${l[0]}.$((l[1] + 1)).0
         echo "The saved format or a module version changed since $last, so this is at least $lowest."
     fi
-    version=${typed:-$lowest}
+    version=${typed:-$(next_free "$lowest")}
     lower "$last_version" "$version" || fail "$version is not higher than the last release $last."
     ! lower "$version" "$lowest" || fail "The changes since $last call for at least $lowest, not $version."
-    if [ -n "$changed" ] && [ "${version##*.}" != 0 ]; then
+    if [ -n "$changed" ] && [ "${version##*.}" != 0 ] && free "${version%.*}.0"; then
         fail "The saved format or a module version changed since $last, so $version must raise the minor and start at patch 0."
     fi
+    free "$version" || fail "v$version is the tag of a pre-release or of a run that broke off. Leave the version empty, or type $(next_free "$version")."
 fi
+[ -n "$typed" ] || [ "$version" = "$lowest" ] || echo "v$lowest is the tag of a pre-release or of a run that broke off, so this release is $version."
 
-git -c advice.detachedHead=false checkout -q --detach "$parent"
 commit=$(ci/release-version.sh "$version")
-if [ -n "$resumed" ] && [ "$(git rev-parse "$resumed^{commit}")" != "$commit" ]; then
-    fail "$resumed points at another commit than $commit, which a release of $parent makes."
-fi
 date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d "$commit")
 
 echo "Version $version is $commit, made on $parent."

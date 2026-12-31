@@ -2,6 +2,7 @@
 # The GitHub side of the Release workflow, through `gh api` on GITHUB_REPOSITORY.
 #
 #   ci/release-github.sh last                prints the tag of the last published release, if any
+#   ci/release-github.sh prereleases         prints the tags of the published pre-releases
 #   ci/release-github.sh checks COMMIT       fails unless the workflows in RELEASE_REQUIRED (one name per
 #                                            line) have a successful push run on COMMIT
 #   ci/release-github.sh previous DIR        downloads the Flatpak repository of the last release into DIR
@@ -57,6 +58,10 @@ last() {
     tags=$(gh api --paginate "repos/$repo/releases" --jq '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name') ||
         fail "Could not list the releases, so the last release is unknown."
     { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags" || true; } | sort -V | tail -n 1
+}
+
+prereleases() {
+    gh api --paginate "repos/$repo/releases" --jq '.[] | select(.draft | not) | select(.prerelease) | .tag_name'
 }
 
 checks() {
@@ -151,8 +156,10 @@ publish() {
     ours=$(awk -F'\t' '$2 == "true" && $3 == "true" && $4 == "github-actions[bot]" { print $1 }' <<< "$releases")
     local tagged
     tagged=$(tag_commit "$tag")
-    [ -z "$tagged" ] || [ "$tagged" = "$commit" ] || fail "$tag points at $tagged, not at $commit. A release never moves a tag."
+    [ -z "$tagged" ] || [ "$tagged" = "$commit" ] || fail "$tag points at $tagged, not at $commit. A release never moves a tag. Press Run workflow, which takes the next number."
     if [ -n "$published" ]; then
+        ! awk -F'\t' '$2 == "false" { print $3 }' <<< "$releases" | grep true > /dev/null ||
+            fail "$tag is published as a pre-release, which a run never touches. Press Run workflow, which takes the next number."
         if [ -z "$tagged" ] || ! asset "$published" SHA256SUMS "$work/published" || ! cmp -s "$work/published" "$dist/SHA256SUMS"; then
             fail "$tag is already published with other packages. Start a new run for a new version."
         fi
@@ -334,9 +341,9 @@ current() {
 }
 
 case "${1:-}:$#" in
-    last:1 | checks:2 | previous:2 | publish:6 | fits:3 | site:2 | site:3 | current:2 | current:3) "$@" ;;
+    last:1 | prereleases:1 | checks:2 | previous:2 | publish:6 | fits:3 | site:2 | site:3 | current:2 | current:3) "$@" ;;
     *)
-        sed -n '4,20p' "$0" | cut -c3- >&2
+        sed -n '4,21p' "$0" | cut -c3- >&2
         exit 2
         ;;
 esac

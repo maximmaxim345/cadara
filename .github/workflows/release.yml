@@ -57,6 +57,8 @@ jobs:
         run: |
           tag=$(ci/release-github.sh last)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          prereleases=$(ci/release-github.sh prereleases)
+          echo "prereleases=${prereleases//$'\n'/ }" >> "$GITHUB_OUTPUT"
       - name: Ask release-drafter for the version the merged pull requests call for
         id: drafter
         if: steps.last.outputs.tag != ''
@@ -70,7 +72,8 @@ jobs:
           LAST: ${{ steps.last.outputs.tag }}
           LOWEST: ${{ steps.drafter.outputs.resolved_version }}
           TYPED: ${{ inputs.version }}
-        run: ci/release-check.sh "$LAST" "$LOWEST" "$TYPED"
+          PRERELEASES: ${{ steps.last.outputs.prereleases }}
+        run: ci/release-check.sh "$LAST" "$LOWEST" "$TYPED" "$PRERELEASES"
       - name: Require green runs on the commit
         env:
           GH_TOKEN: ${{ github.token }}

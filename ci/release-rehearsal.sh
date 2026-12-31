@@ -4,7 +4,7 @@
 #   ci/release-rehearsal.sh
 #
 # ci/release-check.sh and ci/release-version.sh run on a scratch repository with merges, releases,
-# changed format and module versions and a tag that was never published. ci/release-github.sh runs
+# changed format and module versions, tags that were never published and pre-releases. ci/release-github.sh runs
 # against ci/release-fake-gh.py and a scratch remote: the lookups, a first release, failed and broken
 # off uploads with the attempts after them, a tag without its release, a second run with new packages,
 # a failed final check, dry runs, other drafts, the site and the refusals. The import check of
@@ -128,11 +128,23 @@ refuse "refuses another version commit than the one expected" "not $first" other
 
 expect "finds the first version once more" check "" ""
 tag v0.2.0
-later=$(merge "fix: merged after the tag" set_format 1)
-expect "finishes a tag that was not published" check "" ""
+expect "finishes a tag that was not published when nothing was merged since" check "" ""
 holds "on the commit of that tag" test "$(gave commit)" = "$first"
-holds "and not on the newer tip" test "$(gave parent)" = "$tip"
-refuse "refuses another version while a tag is not published" "tagged but not published" check "" "" 0.3.0
+expect "also when its version is typed" check "" "" 0.2.0
+expect "takes the next number when it was published by hand as a pre-release" check "" "" "" "v0.1.0 v0.2.0"
+holds "and it is 0.2.1" test "$(gave version)" = 0.2.1
+later=$(merge "fix: merged after the tag" set_format 1)
+expect "takes the next number when a fix was merged after the tag" check "" ""
+holds "and it is 0.2.1 as well" test "$(gave version)" = 0.2.1
+holds "made on the tip with the fix" test "$(gave parent)" = "$later"
+holds "it says why" grep -q "v0.2.0 is the tag of .* so this release is 0.2.1" "$scratch/out"
+holds "the notes still start at FIRST_FROM" test "$(gave from)" = "$start"
+holds "and the tag stays" test "$(git -C "$repo" rev-parse v0.2.0)" = "$first"
+refuse "refuses the number that is taken when it is typed" "The first release is 0.2.1, not 0.2.0" check "" "" 0.2.0
+git -C "$repo" tag v0.2.1 "$(cd "$repo" && ci/release-version.sh 0.2.1)"
+expect "finishes the second try as well" check "" ""
+holds "and it is still 0.2.1" test "$(gave version)" = 0.2.1
+git -C "$repo" tag -d v0.2.1 > /dev/null
 
 expect "takes the version of the merged pull requests" check v0.2.0 0.2.1
 holds "and it is 0.2.1" test "$(gave version)" = 0.2.1
@@ -152,6 +164,11 @@ refuse "refuses a typed patch release after a module version rose" "at least 0.3
 refuse "refuses a typed minor release that does not start at patch 0" "must raise the minor" check v0.2.0 0.2.1 0.3.1
 expect "raises the minor by itself after a module version rose" check v0.2.0 0.2.1
 holds "and it is 0.3.0 too" test "$(gave version)" = 0.3.0
+git -C "$repo" tag v0.3.0 main
+expect "goes on from there when a pre-release has that number" check v0.2.0 0.2.1
+holds "and it is 0.3.1" test "$(gave version)" = 0.3.1
+git -C "$repo" tag -d v0.3.0 > /dev/null
+expect "finds 0.3.0 once more" check v0.2.0 0.2.1
 tag v0.3.0
 refuse "refuses a release with nothing new" "Nothing was merged" check v0.3.0 0.3.1
 
@@ -173,17 +190,22 @@ merge "chore: half a version" half > /dev/null
 refuse "refuses a Cargo.lock that disagrees" "Not every package" check v0.3.0 0.4.0
 merge "chore: the development version" set_version 0.0.0-dev > /dev/null
 
-git -C "$repo" tag v0.4.0 main
-refuse "refuses a tag that is no version commit" "is no version commit" check v0.3.0 0.4.0
-git -C "$repo" tag -d v0.4.0 > /dev/null
-git -C "$repo" checkout -q --detach v0.3.0^
-echo else > "$repo/else" && commit "feat: elsewhere" > /dev/null
-elsewhere=$(cd "$repo" && ci/release-version.sh 0.4.0)
-git -C "$repo" checkout -q main
-git -C "$repo" tag v0.4.0 "$elsewhere"
-refuse "refuses a tag that is not on main" "not on main" check v0.3.0 0.4.0
-git -C "$repo" tag v0.5.0 v0.3.0
-refuse "refuses several tags that are not published" "Several tags" check v0.3.0 0.4.0
+git -C "$repo" tag v0.6.0 main
+expect "a pre-release above the next version stands in nobody's way" check v0.3.0 0.4.0
+holds "and it is 0.4.0 again" test "$(gave version)" = 0.4.0
+refuse "refuses its number when it is typed" "Leave the version empty, or type 0.6.1" check v0.3.0 0.4.0 0.6.0
+expect "takes a higher version that is typed" check v0.3.0 0.4.0 0.5.0
+tag v0.5.0
+expect "finishes that one when no version is typed again" check v0.3.0 0.4.0
+holds "and it is 0.5.0" test "$(gave version)" = 0.5.0
+git -C "$repo" tag v0.4.0 v0.3.0
+merge "fix: merged after two tags" true > /dev/null
+expect "takes the next number after several tags without a release" check v0.3.0 0.4.0
+holds "and it is 0.4.1" test "$(gave version)" = 0.4.1
+git -C "$repo" tag v0.4.1-rc.1 main
+expect "a pre-release with a suffix takes no number" check v0.3.0 0.4.0
+holds "and it is 0.4.1 too" test "$(gave version)" = 0.4.1
+git -C "$repo" tag -d v0.4.0 v0.5.0 v0.6.0 > /dev/null
 
 echo "== ci/release-github.sh"
 mkdir "$scratch/bin"
@@ -252,6 +274,7 @@ add_release v0.1.1 published pre someone
 add_release v0.3.0 draft normal 'github-actions[bot]'
 expect "last finds the newest published release" "$github" last
 holds "and it is v0.1.0" test "$(cat "$scratch/out")" = v0.1.0
+holds "the published pre-releases are known apart" test "$("$github" prereleases)" = v0.1.1
 refuse "last fails when the releases cannot be listed" "Could not list the releases" env FAKE_GH_FAIL="GET releases" "$github" last
 
 export RELEASE_REQUIRED=$'Build and Test\nRelease Builds'
@@ -280,6 +303,10 @@ expect "the same job once more has nothing to do" publish dist1
 holds "and writes nothing" test ! -s "$FAKE_GH_LOG"
 refuse "refuses other packages for a published release" "already published with other packages" publish dist2
 holds "and writes nothing for them" test ! -s "$FAKE_GH_LOG"
+
+change "[r.update(prerelease=True) for r in state['releases']]"
+refuse "a release published by hand as a pre-release is left alone" "takes the next number" publish dist1
+holds "and nothing is written to it" test ! -s "$FAKE_GH_LOG"
 
 state
 add_release v0.10.0 published normal someone
@@ -451,6 +478,7 @@ before() { awk -v one="$2" -v two="$3" 'index($0, one) { first = NR } index($0, 
 holds "the size of the site is checked before the release is public" before release.yml "release-github.sh fits" "release-github.sh publish"
 holds "a release looks for a newer one right before the deploy" before release.yml "release-github.sh current" "actions/deploy-pages@"
 holds "and so does the emergency deploy" before pages.yml "release-github.sh current" "actions/deploy-pages@"
+holds "a pre-release does not count as the first release for the draft" grep -q -e "--exclude-pre-releases" .github/workflows/release-drafter.yml
 
 echo "== ci/release-package.sh native"
 expect "native archives include the desktop helper and notices" "$ci/release-package-test.sh"
