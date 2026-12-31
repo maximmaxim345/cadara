@@ -296,6 +296,18 @@ fn log(report: &Report, bytes: &[u8], part: project::DataId, reg: &ModuleRegistr
     report.time("log: history", took);
     drop(history);
     held("after branches");
+    let copy = || {
+        let copy = project.read_only_at(reg, None, project::UserStateAt::Present);
+        copy.expect("it replays")
+    };
+    let (copy, took) = time(copy);
+    report.time("log: copy to read only", took);
+    held("with a copy to read only");
+    drop(copy);
+    let open = project.current_branch();
+    let (items, took) = time(|| project.review_items(reg, open).expect("it replays"));
+    report.time("log: review items", took);
+    drop(items);
 }
 
 /// Lets what the shell asked the kernel for finish, however long it takes.
