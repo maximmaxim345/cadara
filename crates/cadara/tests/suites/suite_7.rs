@@ -5,6 +5,8 @@
 mod outdated_thumbnails;
 #[path = "../outside_tool.rs"]
 mod outside_tool;
+#[path = "../override_reads_another_parameter.rs"]
+mod override_reads_another_parameter;
 #[path = "../own_thumbnails.rs"]
 mod own_thumbnails;
 #[path = "../page_keys.rs"]

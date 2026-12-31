@@ -9,12 +9,13 @@ use crate::design_panel::MenuTarget;
 use crate::numbers::{Field, Unit};
 use crate::parts_panel::PanelMessage;
 
+use assembly_module::tool::host::HostWrites;
+use assembly_module::tool::part_parameters::PartParameterTool;
 use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::ParameterReads;
 use modeling_module::session_data::{ReadParameters, SessionChange};
-use modeling_module::tool::parameters::ParameterTool;
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
 use std::sync::Arc;
@@ -132,7 +133,7 @@ impl PartWorkspace {
                 let refused = Self::parameter_tool(&read, &outer).stand_in(&name).err();
                 if let Some(stays) = refused {
                     cx.request(workspace::Request::Refusal(stays.to_string()));
-                } else if Self::parameter_uses(&cx.read(), &name).is_empty() {
+                } else if Self::parameter_users(&cx.read(), &name).is_empty() {
                     self.delete_parameter(cx, &name);
                 } else {
                     self.params.confirm_delete = Some(name);
@@ -185,6 +186,24 @@ impl PartWorkspace {
         Self::persistent(cx).parameter_uses(name, Self::draft(cx).map(|d| &d.item))
     }
 
+    /// The steps using parameter `name`, then the placements of an inline part whose value reads it.
+    fn parameter_users(cx: &ViewCx<'_>, name: &str) -> Vec<String> {
+        let steps = Self::parameter_uses(cx, name).into_iter();
+        let steps = steps.filter_map(|id| Some(Self::step(cx, id)?.name));
+        let outer = Self::outer_parameters(cx);
+        let placed = Self::parameter_tool(cx, &outer).readers(name);
+        steps.chain(placed).collect()
+    }
+
+    /// Commits what an edit of a parameter writes to the part, and to the assembly around an inline
+    /// one, as one undo step.
+    fn commit_host(cx: &mut Cx<'_>, writes: HostWrites) {
+        if !writes.is_empty() {
+            let view = cx.view.clone();
+            Self::commit(cx, |data, cb| writes.record_for_part(&view, data.id, cb));
+        }
+    }
+
     pub(crate) fn clear_parameter_selection(&mut self) {
         self.params.selected = None;
         self.params.shown_uses.clear();
@@ -195,7 +214,7 @@ impl PartWorkspace {
         let read = cx.read();
         let outer = Self::outer_parameters(&read);
         match Self::parameter_tool(&read, &outer).delete(name) {
-            Ok(writes) => Self::commit_writes(cx, writes),
+            Ok(writes) => Self::commit_host(cx, writes),
             Err(stays) => {
                 cx.request(workspace::Request::Refusal(stays.to_string()));
                 return;
@@ -315,11 +334,21 @@ impl PartWorkspace {
                 Self::units(cx),
             )
         })
+        .or_else(|| {
+            let refusal = Self::parameter_tool(cx, &outer).read_refusal(edit.name.trim())?;
+            Some(EditError {
+                field: EditField::Name,
+                message: refusal.to_string(),
+                unfinished: true,
+            })
+        })
     }
 
     /// The part's parameters, read beside `outer`, those of the assembly around it.
-    fn parameter_tool<'v>(cx: &ViewCx<'v>, outer: &'v [Parameter]) -> ParameterTool<'v> {
-        ParameterTool::new(
+    fn parameter_tool<'v>(cx: &ViewCx<'v>, outer: &'v [Parameter]) -> PartParameterTool<'v> {
+        PartParameterTool::new(
+            cx.view,
+            cx.data,
             Self::persistent(cx),
             outer,
             Self::draft(cx).map(|d| &d.item),
@@ -381,7 +410,7 @@ impl PartWorkspace {
             return;
         };
         self.params.edit = None;
-        Self::commit_writes(cx, writes);
+        Self::commit_host(cx, writes);
         self.drop_vanished_picks(&cx.read());
         self.follow_parameters(cx);
         self.apply_typed_numbers(cx);
@@ -439,7 +468,7 @@ impl PartWorkspace {
         let Ok(writes) = Self::parameter_tool(&read, &outer).save(Some(created), None) else {
             return;
         };
-        Self::commit_writes(cx, writes);
+        Self::commit_host(cx, writes);
     }
 
     /// How the part reads its parameters, reading its formulas again only once they changed.
@@ -546,10 +575,7 @@ impl PartWorkspace {
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
         let name = self.params.confirm_delete.as_ref()?;
-        let names: Vec<String> = Self::parameter_uses(cx, name)
-            .into_iter()
-            .filter_map(|id| Some(Self::step(cx, id)?.name))
-            .collect();
+        let names = Self::parameter_users(cx, name);
         Some(workspace_kit::parameters::delete_dialog(
             name,
             &names,

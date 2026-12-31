@@ -1118,9 +1118,24 @@ When the part changes:
 - A parameter whose kind changes (a length becomes an angle) makes the
   stored override fail where steps read it, as a wrong value in the part
   would, and the dialog shows the error under its field.
-- An override reading another parameter by name (`width * 2`) is text:
-  renaming `width` in the part leaves it reading a missing name, and its
-  field shows the error until it is typed again.
+- An override of an inline part reading another parameter of the part by
+  name (`width * 2`) follows it. Renaming `width` puts the new name into the
+  override of every placement reading it, also of one typed in an open
+  dialog, and Delete names those placements among the users and puts the
+  value `width` has there in its place. That is one undo step of the part.
+  The assembly may have a `width` too, which the override would read
+  without a word otherwise.
+- The part takes no name of a parameter of the assembly that such an
+  override reads. Adding it or renaming to it is refused under the row,
+  "Leg 2 reads the parameter “gap” of the assembly.".
+- A rename or delete sets all overrides of a placement at once, like the
+  dialog does. When two people change the same placement at once the later
+  change holds, and an Undo in the assembly's tab of an override set before
+  a rename leaves what the rename wrote.
+- An override of a part with its own document is text: renaming or deleting
+  `width` there leaves it reading a missing name, as the part's panel
+  changes no other document. The placement and its field show the error
+  until it is typed again.
 - An override that makes a step of the part fail, where the part's own
   values build, marks the instance's Parts row with the error badge and
   the dialog names the step in its status lines above the footer
