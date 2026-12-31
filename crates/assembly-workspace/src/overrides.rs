@@ -135,9 +135,9 @@ impl AssemblyWorkspace {
         })
     }
 
-    /// Whether a parameter field of the open dialog holds text that can't be set.
+    /// Whether a parameter field of the open dialog shows text the draft has not taken.
     pub(crate) fn has_invalid_override(&self, cx: &ViewCx<'_>) -> bool {
-        !self.refused_overrides(cx).is_empty()
+        !self.pending_overrides(cx).is_empty()
     }
 
     /// Writes the units `before` out in the texts typed into parameter fields, once the assembly's changed.
@@ -191,23 +191,31 @@ impl AssemblyWorkspace {
         batch: Option<Batch>,
         edits: Vec<AssemblyTransaction>,
     ) {
-        let refused = self.refused_overrides(&cx.read());
         self.edit_draft(cx, batch, edits);
-        for (id, text) in refused {
-            let read = cx.read();
-            let outer = Self::override_scope(&read);
-            let edits = Self::override_tool(&read, &outer).and_then(|tool| {
-                let typed = tool.typed(id, &text, Self::units(&read)).ok()?;
-                Some(tool.set(typed))
+        let mut pending = self.pending_overrides(&cx.read());
+        // A later field can break a cycle that kept an earlier one from applying.
+        while !pending.is_empty() {
+            let before = pending.len();
+            pending.retain(|(id, text)| {
+                let read = cx.read();
+                let outer = Self::override_scope(&read);
+                let Some(tool) = Self::override_tool(&read, &outer) else {
+                    return true;
+                };
+                let Ok(typed) = tool.typed(*id, text, Self::units(&read)) else {
+                    return true;
+                };
+                self.edit_draft(cx, Some(Batch::Override(*id)), tool.set(typed));
+                false
             });
-            if let Some(edits) = edits.filter(|edits| !edits.is_empty()) {
-                self.edit_draft(cx, Some(Batch::Override(id)), edits);
+            if pending.len() == before {
+                break;
             }
         }
     }
 
-    /// The texts in the parameter fields of the open dialog that can't be set.
-    fn refused_overrides(&self, cx: &ViewCx<'_>) -> Vec<(Uuid, String)> {
+    /// A readable formula may still differ from the draft, for example after the part changed.
+    fn pending_overrides(&self, cx: &ViewCx<'_>) -> Vec<(Uuid, String)> {
         let outer = Self::override_scope(cx);
         let Some(tool) = Self::override_tool(cx, &outer) else {
             return Vec::new();
@@ -215,7 +223,11 @@ impl AssemblyWorkspace {
         let units = Self::units(cx);
         self.typed_overrides
             .iter()
-            .filter(|(id, text)| tool.typed(**id, text, units).is_err())
+            .filter(|(id, text)| {
+                !tool
+                    .typed(**id, text, units)
+                    .is_ok_and(|set| tool.set(set).is_empty())
+            })
             .map(|(id, text)| (*id, text.clone()))
             .collect()
     }

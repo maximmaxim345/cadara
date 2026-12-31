@@ -659,6 +659,76 @@ fn click_last_field(assembly: &mut WorkspaceHarness) {
 }
 
 #[test]
+fn linked_overrides_save_the_shown_size_in_both_id_orders() {
+    use modeling_module::expression::{parameter_value, Parameter};
+    use modeling_module::persistent_data::ModelingTransaction;
+    use modeling_module::ModelingModule;
+    use storage::files::{archive_project, serialize_project};
+
+    for id in [1, u128::MAX] {
+        let mut assembly = assembly_with_a_part_parameter();
+        let source = instances(&assembly)[0].source;
+        // Put depth on either side of the fixture's knob_h in the retry order.
+        let depth = Parameter {
+            id: uuid::Uuid::from_u128(id),
+            ..Parameter::new("depth", "knob_h")
+        };
+        let height = Parameter::new("height", "depth");
+        assembly.change_elsewhere::<ModelingModule>(
+            source,
+            [depth, height].map(ModelingTransaction::SetParameter),
+        );
+        assembly.msg("partparams:0");
+        assembly.msg("override:knob_h=depth");
+        assembly.msg("override:depth=height");
+        assembly.msg("accept");
+        assert!(assembly.has_dialog(), "both formulas still make cycles");
+        assembly.msg("override:height=20 mm");
+        assembly.msg("accept");
+        assert!(!assembly.has_dialog());
+
+        let saved = serialize_project(assembly.project(), &modules::registry()).unwrap();
+        let archive = archive_project(&saved, std::iter::empty()).unwrap();
+        let reopened = WorkspaceHarness::import(&archive, assembly.data());
+        let copy = &instances(&reopened)[0];
+        let part = reopened
+            .view()
+            .open_data_by_id::<ModelingModule>(source)
+            .unwrap();
+        let configured = part.persistent.overridden(&copy.overrides);
+        let size = parameter_value("knob_h", &configured.parameters().scoped(&[])).unwrap();
+        assert!((size.value - 20.0).abs() < 1e-9, "{size:?}");
+        assert_eq!(copy.overrides.len(), 3);
+    }
+}
+
+#[test]
+fn accept_waits_for_a_readable_override_to_reach_the_draft() {
+    use modeling_module::expression::Parameter;
+    use modeling_module::persistent_data::ModelingTransaction;
+
+    let mut assembly = assembly_with_a_part_parameter();
+    let source = instances(&assembly)[0].source;
+    assembly.msg("partparams:0");
+    assembly.msg("override:knob_h=depth");
+    assembly.change_elsewhere::<modeling_module::ModelingModule>(
+        source,
+        [ModelingTransaction::SetParameter(Parameter::new(
+            "depth", "20 mm",
+        ))],
+    );
+    assembly.msg("accept");
+    assert!(
+        assembly.has_dialog(),
+        "the field reads now but was never applied"
+    );
+    assembly.msg("override:knob_h=depth");
+    assembly.msg("accept");
+    assert!(!assembly.has_dialog());
+    assert_eq!(instances(&assembly)[0].overrides.len(), 1);
+}
+
+#[test]
 fn fractions_place_a_part_and_set_its_parameters() {
     let mut assembly = assembly_with_a_part_parameter();
     assembly.ui_msg("partparams:0");
