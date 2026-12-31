@@ -933,6 +933,9 @@ Extrude flow B, tool first:
 └────────────────┴─────────────────┘
 ```
 
+- Picking the region between two nested circles leaves the inner disk out,
+  even where the gap is smaller than the distance from the drawn chords to
+  the rim. Picking both regions fills the disk too.
 - The bottom sheet opens through Operation so the direction, taper and
   choice of Add, Subtract or New body show together where space allows.
 - An extrude's depth is signed along the profile normal: outward for

@@ -217,6 +217,46 @@ fn extrude_ring_cuts_hole() {
 }
 
 #[test]
+fn extrude_keeps_a_circular_hole_close_to_the_rim() {
+    for (x, y) in [(799.9, -10.0), (10.0, 799.9), (-799.9, 10.0)] {
+        let circle = |id, center, radius| {
+            (
+                Uuid::from_u128(id),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(center),
+                    radius,
+                },
+            )
+        };
+        let sketch = Sketch {
+            points: vec![
+                (Uuid::from_u128(1), pt(0.0, 0.0)),
+                (Uuid::from_u128(2), pt(x, y)),
+            ],
+            entities: vec![circle(11, 1, 1000.0), circle(12, 2, 200.0)],
+            ..Sketch::default()
+        };
+        let probe = Point2D::new(-500.0, 0.0);
+        let built = model_with_selected_region(sketch.clone(), probe).build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let volume = built.shape.volume();
+        assert!(
+            (volume - 960_000.0 * PI * DEPTH).abs() < 1e-6,
+            "hole at ({x}, {y}), volume {volume}"
+        );
+
+        // A pick saved with just the rim as its boundary still covers the whole disk.
+        let mut disk = sketch;
+        let (id, entity) = disk.entities.pop().unwrap();
+        let mut pd = model_with_selected_region(disk, probe);
+        edit_sketch(&mut pd, SketchChange::AddEntity { id, entity });
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!((built.shape.volume() - 1_000_000.0 * PI * DEPTH).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn extrude_plate_cuts_rectangular_hole() {
     let mut sketch = square_with_hole();
     sketch.entities.retain(|(id, _)| *id != Uuid::from_u128(15));

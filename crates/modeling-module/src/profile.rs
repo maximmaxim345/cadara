@@ -3089,18 +3089,29 @@ fn traverse_loops(fragments: &[CurveFragment], alive: &[bool]) -> Vec<LoopData> 
     loops
 }
 
-/// The loop of `ccw` each loop of `cw` is a hole of: the smallest one containing a point just
-/// outside the clockwise loop's interior.
+/// A circle that forms a whole loop, in either direction.
+const fn loop_circle(fragments: &[CurveFragment], outline: &LoopData) -> Option<(Point2D, f64)> {
+    let [edge] = outline.half_edges.as_slice() else {
+        return None;
+    };
+    let fragment = &fragments[edge.fragment];
+    match fragment.curve {
+        FragmentCurve::Arc { center, radius, .. } if fragment.of_circle => Some((center, radius)),
+        _ => None,
+    }
+}
+
+/// The smallest loop of `ccw` surrounding each loop of `cw`.
 fn assign_holes(
     fragments: &[CurveFragment],
     ccw: &[&LoopData],
     cw: &[&LoopData],
 ) -> Vec<Option<usize>> {
-    let boxes: Vec<(Bounds, f64)> = ccw
+    let boxes: Vec<_> = ccw
         .iter()
         .map(|outer| {
             let bounds = Bounds::of(&outer.polygon);
-            (bounds, bounds.slack())
+            (bounds, bounds.slack(), loop_circle(fragments, outer))
         })
         .collect();
     let mut hole_assignment: Vec<Option<usize>> = vec![None; cw.len()];
@@ -3109,12 +3120,17 @@ fn assign_holes(
             continue;
         };
         let at = Bounds::of(&[sample]);
+        let circle = loop_circle(fragments, hole);
         let mut best: Option<(usize, f64)> = None;
-        for (region_idx, (outer, (bounds, slack))) in ccw.iter().zip(&boxes).enumerate() {
-            if !bounds.apart(&at, *slack)
-                && point_in_polygon(&outer.polygon, sample)
-                && best.is_none_or(|(_, a)| outer.area < a)
-            {
+        for (region_idx, (outer, &(bounds, slack, rim))) in ccw.iter().zip(&boxes).enumerate() {
+            // The gap between two circles can be smaller than the chord error of either.
+            let contains = match (rim, circle) {
+                (Some((a, outer_radius)), Some((b, inner_radius))) => {
+                    outer_radius > inner_radius && a.distance(b) < outer_radius - inner_radius
+                }
+                _ => !bounds.apart(&at, slack) && point_in_polygon(&outer.polygon, sample),
+            };
+            if contains && best.is_none_or(|(_, a)| outer.area < a) {
                 best = Some((region_idx, outer.area));
             }
         }
