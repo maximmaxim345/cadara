@@ -2834,7 +2834,12 @@ impl App {
             items = items.into_iter().map(|item| item.map(&choose)).collect();
         }
         let height = icara::menu::menu_height(&items);
-        let window = self.home.window;
+        // Before the first frame the page sensor has not reported its size yet.
+        let window = if self.home.window == iced::Size::ZERO {
+            self.window
+        } else {
+            self.home.window
+        };
         let position = iced::Point::new(
             menu.position.x.clamp(
                 0.0,
@@ -2842,10 +2847,11 @@ impl App {
             ),
             menu.position
                 .y
-                .clamp(0.0, (window.height - height).max(0.0)),
+                .clamp(0.0, (window.height - height - icara::menu::EDGE).max(0.0)),
         );
-        Some(icara::context_menu(
+        Some(icara::bounded_context_menu(
             position,
+            window,
             &items,
             menu.submenu,
             |index| Message::Home(HomeMessage::HoverMenu(index)),

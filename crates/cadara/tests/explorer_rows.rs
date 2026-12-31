@@ -210,3 +210,27 @@ fn enter_closes_a_menu_opened_before_the_folder_rename() {
         .iter()
         .any(|(path, _)| path == "/Survive/Inner"));
 }
+
+#[test]
+fn a_long_move_menu_scrolls_to_the_last_folder_on_a_phone() {
+    let mut shell = project_page();
+    shell.resize(360.0, 640.0);
+    for n in 10..28 {
+        shell.msg(&format!("newfolder:Shop{n}"));
+    }
+    shell.msg("newdoc");
+    shell.msg("tab:0");
+    shell.ui_msg("docmenu:0");
+    shell.settle_page();
+    tap(&mut shell, "Move to");
+    let list = *shell.scrollers().last().expect("the destinations scroll");
+    assert!(list.x >= 0.0 && list.x + list.width <= 360.0);
+    shell.page_swipe_up(list);
+    shell.page_tap(iced::Point::new(
+        list.center_x(),
+        list.y + list.height - 22.0,
+    ));
+    let view = shell.project_view().unwrap();
+    let path = view.documents().next().unwrap().path().unwrap().to_string();
+    assert_eq!(path, "/Shop27/Untitled 1");
+}

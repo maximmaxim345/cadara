@@ -1000,10 +1000,13 @@ impl PartWorkspace {
             position
                 .x
                 .clamp(0.0, (window.width - icara::menu::MENU_WIDTH).max(0.0)),
-            position.y.clamp(0.0, (window.height - height).max(0.0)),
+            position
+                .y
+                .clamp(0.0, (window.height - height - icara::menu::EDGE).max(0.0)),
         );
-        icara::context_menu(
+        icara::bounded_context_menu(
             position,
+            window.size(),
             &items,
             self.menu_submenu,
             Message::HoverMenu,

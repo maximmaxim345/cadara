@@ -222,6 +222,7 @@ greyed with no tooltip needed:
 8. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
 9. `Delete` (Delete / Backspace)
 
+The menu scrolls when the window is too short for all its rows.
 With several rows selected the menu shows items 3, 5, 7, 8 and 9. It reads
 `Hide` while one of the steps with an eye shows, and `Suppress` while one
 is not suppressed, so mixed ones end alike.

@@ -264,7 +264,8 @@ document explorer.
 - Each tree level draws a faint guide line under its parent's chevron,
   inline parts included.
 - A finger drag on a row or card scrolls the page, a long press opens its
-  menu and moving on from there drags it.
+  menu and moving on from there drags it. Menus and submenus stay inside
+  the window and scroll when their rows do not fit.
 - Project cards drag onto the collection cards of the home page, and the
   project menu's `Move to collection` does the same. A taken name gets a
   numeric suffix, and a free one drops it. If the destination is gone

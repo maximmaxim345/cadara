@@ -5724,6 +5724,36 @@ impl ShellHarness {
         self.settle_page();
     }
 
+    /// Swipes up through a list, keeping its scroll position for the next press.
+    pub fn page_swipe_up(&mut self, list: iced::Rectangle) {
+        use iced::touch::{Event, Finger};
+        let id = Finger(1);
+        let at = |fraction: f32| {
+            iced::Point::new(list.center_x(), fraction.mul_add(list.height, list.y))
+        };
+        for event in [
+            Event::FingerPressed {
+                id,
+                position: at(0.9),
+            },
+            Event::FingerMoved {
+                id,
+                position: at(0.8),
+            },
+            Event::FingerMoved {
+                id,
+                position: at(0.1),
+            },
+            Event::FingerLifted {
+                id,
+                position: at(0.1),
+            },
+        ] {
+            self.page_event(&iced::Event::Touch(event));
+        }
+        self.settle_page();
+    }
+
     /// Presses the key `name` into the focused widget, else to the shell's shortcuts.
     pub fn page_key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
