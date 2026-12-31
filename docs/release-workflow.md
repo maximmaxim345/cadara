@@ -25,11 +25,12 @@ off everybody who missed that update.
 ## Each release
 
 1. Look at the draft that release-drafter keeps on the Releases page. It
-   shows the version and the notes. Labels and titles of the merged pull
-   requests decide both.
-2. Press "Run workflow" on Release. Leave the version empty to take that
-   one, or type a higher one. `dry-run` does everything but publish and
-   deploy.
+   shows the notes and suggests a version. Labels and titles of the merged
+   pull requests decide both.
+2. Press "Run workflow" on Release and leave the version empty, or type a
+   higher one. `dry-run` does everything but publish and deploy.
+3. The summary of the run shows the version it takes. That is higher than
+   the suggested one when the saved format changed or the number is taken.
 
 The five workflows "Build and Test", "Test macOS and Windows", "Lint Rust
 Source", "Lint Rust Documentation" and "Release Builds" must have passed on
@@ -99,7 +100,8 @@ GitHub's `ubuntu-latest`. The Flatpak brings its own.
 
 - **Before "Publish the release"**: nothing is public. When a download or a
   machine failed, press "Re-run failed jobs". When you merged a fix, press
-  "Run workflow", since a repeated run keeps its old commit.
+  "Run workflow", since a repeated run keeps its old commit. Press it too
+  when a package is missing because its artifact was deleted.
 - **In "Publish the release"**: press "Re-run failed jobs" when nothing was
   merged. It keeps the files the draft holds already. When you merged a fix,
   press "Run workflow". The run before may have pushed its tag already. A
@@ -109,7 +111,11 @@ GitHub's `ubuntu-latest`. The Flatpak brings its own.
   tagged version instead. GitHub may refuse the tag when a workflow file
   changed on `main` meanwhile. Nothing is public then, and a new run works.
 - **After it**: the release is public and only the deploy is missing. Press
-  "Re-run failed jobs". A new run would find nothing to release.
+  "Re-run failed jobs". A new run would find nothing to release. When
+  GitHub does not show the new release yet, the run says so: wait a minute
+  and press it again.
+- **An older run after a newer release**: leave it alone. It stops before it
+  publishes or deploys anything.
 
 A release never moves a tag and never changes a published release. No tag
 has to be deleted, not even one of a pre-release: a number that is taken is
@@ -124,8 +130,9 @@ for emergencies. The Flatpak repository and `release.json` come from the
 last release, so installed Flatpaks still find their updates. The web app is
 then newer than the desktop app until the next release. A repeated run
 deploys only while its commit is still the tip of `main` and no release came
-after it. Repeating the deploy of the last release puts the web app of that
-release back.
+after it. When it failed and `main` moved on, start "Deploy Web App" again.
+Leave a failed deploy of the last release alone afterwards, since repeating
+it puts the web app of that release back.
 
 ## The Flatpak repository
 
@@ -153,10 +160,9 @@ which installed Flatpaks accept as well.
   instead, after it asked. Everybody who has not updated since the change
   must then open the link again, as after a leak. When the first key turns
   up later, `create` with its stick repairs this.
-- **A run says that a signing key is the wrong one.** Delete the secret it
-  names under Settings, Environments, `release` and run the command again
-  that made it, as for one that is gone. The scripts never replace a secret
-  that is there. After a change of the key a release checks both, since
+- **A run says that a signing key is the wrong one.** Do what it says for
+  the secret it names, and leave the other one alone. GitHub never shows a
+  secret again, so one that is deleted without its stick is gone. After a change of the key a release checks both, since
   installed apps that missed the change find no update signed without the
   first one.
 - **The key leaked**, for example the secret on GitHub was read. Whoever has
