@@ -4,10 +4,36 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use project::Attachment;
 
-use super::{levels, Awaited, Levels, MOST_PIXELS};
+use super::{levels, Awaited, Buffer, Levels, MOST_PIXELS};
 use crate::viewport::appearance::refine;
 
 type Outcome = Result<Levels, String>;
+
+/// The pixels of one part of an image.
+#[derive(Debug)]
+pub(super) struct Strip(Buffer);
+
+impl Strip {
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(super) fn into_bytes(self) -> Buffer {
+        self.0
+    }
+}
+
+fn decode(file: &[u8], max_size: u32) -> Outcome {
+    let levels = levels(file, max_size, MOST_PIXELS)?;
+    let first = &levels[0];
+    let (size, channels) = ((first.width, first.height), first.channels);
+    let mut strips = Vec::new();
+    // Each level goes before the next one is cut.
+    for level in levels {
+        strips.extend(level.strips().map(|strip| Strip(strip.into())));
+    }
+    Ok(Levels::new(size, channels, strips).expect("they are of the levels just made"))
+}
 
 /// Held while a file decodes, which nothing can stop, so the next one waits for a dropped one.
 pub(super) static TURN: Mutex<()> = Mutex::new(());
@@ -44,7 +70,7 @@ impl Job {
                 if !landing.awaited.0.load(Ordering::SeqCst) {
                     return;
                 }
-                let outcome = levels(&file, max_size, MOST_PIXELS);
+                let outcome = decode(&file, max_size);
                 drop(turn);
                 if let Some(send) = &landing.send {
                     // Nobody waits for an image no longer shown.

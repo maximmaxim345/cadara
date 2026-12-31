@@ -4,6 +4,9 @@ use image::{ColorType, ImageDecoder, ImageResult};
 
 use super::buffer::Buffer;
 
+/// The bytes one strip of an image takes as a texture.
+pub(super) const STRIP_BYTES: usize = 16 << 20;
+
 /// An image of 8 bits per channel, its rows from the top.
 #[derive(Debug)]
 pub(super) struct Pixels {
@@ -12,6 +15,16 @@ pub(super) struct Pixels {
     /// One for gray, three for color, and one more for transparency.
     pub(super) channels: usize,
     pub(super) bytes: Buffer,
+}
+
+/// The rows of a strip of an image `width` across.
+pub(super) const fn strip_rows(width: u32) -> usize {
+    let rows = STRIP_BYTES / (4 * width as usize);
+    if rows == 0 {
+        1
+    } else {
+        rows
+    }
 }
 
 impl Pixels {
@@ -44,6 +57,11 @@ impl Pixels {
     /// The bytes of one row.
     const fn row(&self) -> usize {
         self.width as usize * self.channels
+    }
+
+    /// The image in strips of [`strip_rows`].
+    pub(super) fn strips(&self) -> impl Iterator<Item = &[u8]> {
+        self.bytes[..self.height as usize * self.row()].chunks(strip_rows(self.width) * self.row())
     }
 
     /// This image with `width` x `height` pixels, the same as `image::imageops::resize` makes with

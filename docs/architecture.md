@@ -3301,9 +3301,16 @@ place of the page's start function. It is a crate of its own since
   the drawing thread, one file at a time (`Decode`, `reference_images/decode.rs`): on a
   native thread, or in a Web Worker started for the file and ended with it, which frees
   what decoding took. A file dropped while it decodes ends on its thread before the
-  next one starts. The page holds the levels until they are uploaded, the first of
-  them the full size image unless it is larger than a texture can be. The view draws the image's outline until the levels land,
-  which asks for a frame with `appearance::refine`, and uploads them in that frame.
+  next one starts. The levels, the first of them the full size image unless it is
+  larger than a texture can be, keep the channels of the file and are scaled row by
+  row (`decode/scale.rs`), with the same pixels as the `image` crate gives. They
+  land cut into strips, which asks for a frame with `appearance::refine`. Each frame
+  then uploads up to 16 MB of them (`Levels::next_parts`) and asks for the next, and
+  the view draws the image's outline until the last one. Pixels lie in a `Buffer`
+  (`decode/buffer.rs`), memory from the system instead of the allocator, since macOS
+  keeps every large block the allocator frees. On the web the strips stay outside the
+  memory of the page's program, which never shrinks, until their frame. A file that
+  does not decode leaves its reason in `Outbox::unread_images` for the panels.
   `decodable` refuses a file by the size in its header before anything decodes.
 - **Images for assistants** (`KeptImages`, `reference_images/decode/kept.rs`), one for
   the whole app and native only: the reference images the pictures of assistants drew

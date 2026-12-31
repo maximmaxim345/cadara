@@ -2,13 +2,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use image::RgbaImage;
 use js_sys::{Array, Uint8Array};
 use project::Attachment;
 use wasm_bindgen::prelude::{wasm_bindgen, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
-use super::{half, levels, Awaited, Levels, MOST_PIXELS};
+use super::{levels, Awaited, Buffer, Levels, MOST_PIXELS};
 use crate::viewport::appearance::refine;
 use crate::viewport::web_worker::{self, Answering};
 
@@ -16,10 +15,25 @@ thread_local! {
     static SCRIPT: Result<String, JsValue> = web_worker::script_url(include_str!("web.js"));
 }
 
+/// The pixels of one part of an image, outside the memory of the page's program, which never
+/// shrinks.
+#[derive(Debug)]
+pub(super) struct Strip(Uint8Array);
+
+impl Strip {
+    pub(super) fn len(&self) -> usize {
+        self.0.length() as usize
+    }
+
+    pub(super) fn into_bytes(self) -> Buffer {
+        self.0.to_vec().into()
+    }
+}
+
 /// How a worker answers.
 #[derive(Debug)]
 enum Reply {
-    /// The width and height of the image and the pixels of each level, or why the file is none.
+    /// What [`serve_image`] returns, or why the file is none.
     Decoded(Result<Array, String>),
     /// The worker never started this program.
     NotStarted,
@@ -70,7 +84,8 @@ impl Job {
                 }
             }
         }
-        Some(levels(&self.file, self.max_size, MOST_PIXELS))
+        let reply = reply(&self.file, self.max_size);
+        Some(reply.map(|reply| read(&reply).expect("the page wrote it")))
     }
 }
 
@@ -111,27 +126,34 @@ fn read(reply: &Array) -> Option<Levels> {
         )]
         reply.get(at).as_f64().map(|n| n as u32)
     };
-    let mut size = (number(0)?, number(1)?);
-    let mut levels = Vec::new();
-    for pixels in reply.iter().skip(2) {
-        let pixels: Uint8Array = pixels.dyn_into().ok()?;
-        levels.push(RgbaImage::from_raw(size.0, size.1, pixels.to_vec())?);
-        size = half(size);
-    }
-    (!levels.is_empty()).then_some(levels)
+    let size = (number(0)?, number(1)?);
+    let strips = reply.iter().skip(3).map(|strip| strip.dyn_into().ok());
+    let strips = strips
+        .map(|strip| strip.map(Strip))
+        .collect::<Option<_>>()?;
+    Levels::new(size, number(2)? as usize, strips)
 }
 
-/// Runs inside the worker: the width and height of the image `file` holds and the pixels of each level.
+/// The width, the height and the channels of the image `file` holds and the strips of its levels.
+fn reply(file: &[u8], max_size: u32) -> Result<Array, String> {
+    let levels = levels(file, max_size, MOST_PIXELS)?;
+    let first = &levels[0];
+    let channels = first.channels as u32;
+    let reply = Array::of3(&first.width.into(), &first.height.into(), &channels.into());
+    for level in levels {
+        for strip in level.strips() {
+            reply.push(&Uint8Array::from(strip));
+        }
+    }
+    Ok(reply)
+}
+
+/// Runs inside the worker: the width, the height and the channels of the image `file` holds and
+/// the strips of its levels.
 ///
 /// # Errors
 /// Returns why `file` is no readable image.
 #[wasm_bindgen]
 pub fn serve_image(file: &[u8], max_size: u32) -> Result<Array, JsError> {
-    let levels = levels(file, max_size, MOST_PIXELS).map_err(|e| JsError::new(&e))?;
-    let (width, height) = levels[0].dimensions();
-    let reply = Array::of2(&width.into(), &height.into());
-    for level in &levels {
-        reply.push(&Uint8Array::from(level.as_raw().as_slice()));
-    }
-    Ok(reply)
+    reply(file, max_size).map_err(|e| JsError::new(&e))
 }

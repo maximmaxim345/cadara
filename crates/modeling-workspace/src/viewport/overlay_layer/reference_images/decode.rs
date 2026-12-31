@@ -1,11 +1,13 @@
 //! Decodes an image file away from the thread that draws: on a native thread, or in a Web Worker
-//! that ends with the file, which frees the memory decoding took. The page holds the levels until
-//! they are uploaded, the first of them the full size image unless no texture can be that large.
+//! that ends with the file, which frees the memory decoding took. The page holds the levels in
+//! strips and lets go of each once it is uploaded, the first level the full size image unless no
+//! texture can be that large.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use image::{ImageReader, RgbaImage};
+use image::ImageReader;
 use project::Attachment;
 use texts::untranslated;
 
@@ -21,14 +23,78 @@ mod web;
 #[cfg(not(target_arch = "wasm32"))]
 pub use kept::{KeptImage, KeptImages};
 #[cfg(not(target_arch = "wasm32"))]
-use native::Job;
+use native::{Job, Strip};
 #[cfg(target_arch = "wasm32")]
-use web::Job;
+use web::{Job, Strip};
 
-use scale::{rgba, Pixels};
+use buffer::Buffer;
+use scale::{rgba, strip_rows, Pixels, STRIP_BYTES};
 
-/// The image no larger than a texture can be, then each half as large down to one pixel.
-pub(super) type Levels = Vec<RgbaImage>;
+/// Some rows of one size of an image.
+#[derive(Debug)]
+pub(super) struct Part {
+    pub(super) level: u32,
+    /// The first row.
+    pub(super) y: u32,
+    pub(super) width: u32,
+    pub(super) rows: u32,
+}
+
+/// The image no larger than a texture can be, then each half as large down to one pixel, in the
+/// parts not uploaded yet.
+#[derive(Debug)]
+pub(super) struct Levels {
+    /// Width and height of the first and how many there are.
+    pub(super) size: (u32, u32, u32),
+    channels: usize,
+    parts: VecDeque<(Part, Strip)>,
+}
+
+impl Levels {
+    /// The levels of an image of `size` from `strips` in order, `None` when they aren't its.
+    fn new((width, height): (u32, u32), channels: usize, strips: Vec<Strip>) -> Option<Self> {
+        let levels = width.max(height).bit_width();
+        let mut parts = Vec::new();
+        let (mut w, mut h) = (width, height);
+        for level in 0..levels {
+            #[allow(clippy::cast_possible_truncation, reason = "at most 4 million rows")]
+            let step = strip_rows(w) as u32;
+            parts.extend((0..h).step_by(step as usize).map(|y| Part {
+                level,
+                y,
+                width: w,
+                rows: step.min(h - y),
+            }));
+            (w, h) = half((w, h));
+        }
+        let fits = |(part, strip): (&Part, &Strip)| {
+            strip.len() == part.width as usize * part.rows as usize * channels
+        };
+        (parts.len() == strips.len() && parts.iter().zip(&strips).all(fits)).then(|| Self {
+            size: (width, height, levels),
+            channels,
+            parts: parts.into_iter().zip(strips).collect(),
+        })
+    }
+
+    /// The next parts with their pixels as red, green, blue and alpha, no more than one frame has
+    /// the time to upload. None once all are out.
+    pub(super) fn next_parts(&mut self) -> Vec<(Part, Buffer)> {
+        let mut bytes = 0;
+        let mut next = Vec::new();
+        while let Some((part, strip)) = self.parts.pop_front_if(|(part, _)| {
+            bytes += 4 * part.width as usize * part.rows as usize;
+            bytes <= STRIP_BYTES || next.is_empty()
+        }) {
+            next.push((part, rgba(strip.into_bytes(), self.channels)));
+        }
+        next
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.parts.is_empty()
+    }
+}
 
 /// The files that decode and that a view waits for.
 static AWAITED: AtomicUsize = AtomicUsize::new(0);
@@ -39,12 +105,13 @@ pub fn decoding() -> bool {
     AWAITED.load(Ordering::SeqCst) > 0
 }
 
-/// Counts a file until it lands or no view waits for it any more, whichever comes first.
+/// Counts a file until it lands or no view waits for it any more, whichever comes first, and once
+/// more while it uploads.
 #[derive(Debug)]
-struct Awaited(AtomicBool);
+pub(super) struct Awaited(AtomicBool);
 
 impl Awaited {
-    fn start() -> Arc<Self> {
+    pub(super) fn start() -> Arc<Self> {
         AWAITED.fetch_add(1, Ordering::SeqCst);
         Arc::new(Self(AtomicBool::new(true)))
     }
@@ -53,6 +120,12 @@ impl Awaited {
         if self.0.swap(false, Ordering::SeqCst) {
             AWAITED.fetch_sub(1, Ordering::SeqCst);
         }
+    }
+}
+
+impl Drop for Awaited {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -109,7 +182,7 @@ fn fits([width, height]: [u32; 2], most_pixels: u64) -> bool {
 /// Decodes the image file `bytes` with no side longer than `max_size`, unless its header says that
 /// it has more than `most_pixels` or is too long. The first is no larger than that, each other half
 /// as large as the one before it, down to one pixel.
-fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Levels, String> {
+fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Vec<Pixels>, String> {
     let reader = || {
         ImageReader::new(std::io::Cursor::new(bytes))
             .with_guessed_format()
@@ -146,12 +219,7 @@ fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Levels, Strin
         levels.push(std::mem::replace(&mut base, next));
     }
     levels.push(base);
-    Ok(levels.into_iter().map(whole).collect())
-}
-
-fn whole(level: Pixels) -> RgbaImage {
-    let pixels = rgba(level.bytes, level.channels).to_vec();
-    RgbaImage::from_raw(level.width, level.height, pixels).expect("four bytes for each pixel")
+    Ok(levels)
 }
 
 /// The size of the level after one of size `(w, h)`.

@@ -4,7 +4,7 @@ use image::RgbaImage;
 use project::Attachment;
 
 use super::native::TURN;
-use super::{levels, MOST_WITHOUT_VIEW};
+use super::{levels, rgba, Pixels, MOST_WITHOUT_VIEW};
 
 /// A decoded image file or why it is none, for pictures drawn without a view.
 #[derive(Debug)]
@@ -48,8 +48,9 @@ impl KeptImages {
         let entry = known.map_or_else(
             || {
                 let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-                let image = KeptImage(levels(file, KeptImage::MAX_SIDE, MOST_WITHOUT_VIEW));
+                let levels = levels(file, KeptImage::MAX_SIDE, MOST_WITHOUT_VIEW);
                 drop(turn);
+                let image = KeptImage(levels.map(|l| l.into_iter().map(whole).collect()));
                 (Arc::downgrade(file), Arc::new(image))
             },
             |at| kept.remove(at),
@@ -68,6 +69,11 @@ impl KeptImages {
     pub fn bytes(&self) -> usize {
         held(&self.kept.lock().unwrap_or_else(PoisonError::into_inner))
     }
+}
+
+fn whole(level: Pixels) -> RgbaImage {
+    let pixels = rgba(level.bytes, level.channels).to_vec();
+    RgbaImage::from_raw(level.width, level.height, pixels).expect("four bytes for each pixel")
 }
 
 fn held(kept: &[(Weak<Attachment>, Arc<KeptImage>)]) -> usize {

@@ -10,7 +10,7 @@ use crate::viewport::appearance::refine;
 use crate::viewport::outbox::UnreadImages;
 use crate::viewport::reference_images::{ImageDrawData, ImageQuad};
 pub use decode::decodable;
-use decode::{Decode, Levels};
+use decode::{Awaited, Decode, Levels};
 #[cfg(not(target_arch = "wasm32"))]
 pub use decode::{KeptImage, KeptImages};
 
@@ -46,6 +46,76 @@ impl ImageVertex {
 /// Texture coordinates of the corners in texture order, the image's top row first in memory.
 const CORNER_UVS: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
 
+/// What is still to do for an image that is to show.
+#[derive(Debug)]
+enum Loading {
+    Decode(Decode),
+    Upload(Upload),
+}
+
+/// A decoded image that uploads over several frames, so none of them waits for all of it.
+#[derive(Debug)]
+struct Upload {
+    texture: wgpu::Texture,
+    levels: Levels,
+    _awaited: Arc<Awaited>,
+}
+
+impl Upload {
+    fn start(device: &wgpu::Device, format: wgpu::TextureFormat, levels: Levels) -> Self {
+        let (width, height, mip_level_count) = levels.size;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("reference image"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        Self {
+            texture,
+            levels,
+            _awaited: Awaited::start(),
+        }
+    }
+
+    /// Uploads what one frame has the time for, `true` once the texture is complete.
+    fn go_on(&mut self, queue: &wgpu::Queue) -> bool {
+        for (part, pixels) in self.levels.next_parts() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.texture,
+                    mip_level: part.level,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: part.y,
+                        z: 0,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * part.width),
+                    rows_per_image: Some(part.rows),
+                },
+                wgpu::Extent3d {
+                    width: part.width,
+                    height: part.rows,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        self.levels.is_empty()
+    }
+}
+
 /// Draws reference images, decoding each image file once while an open document shows it and its outline meanwhile.
 #[derive(Debug)]
 pub(super) struct ImageRenderer {
@@ -56,8 +126,9 @@ pub(super) struct ImageRenderer {
     texture_format: wgpu::TextureFormat,
     /// Texture of each image file seen, or why it does not decode.
     textures: HashMap<AttachmentId, Result<wgpu::BindGroup, Arc<str>>>,
-    /// The file that decodes, one at a time since a large photo takes much memory meanwhile.
-    decoding: Option<(AttachmentId, Decode)>,
+    /// The file that decodes or uploads, one at a time since a large photo takes much memory
+    /// meanwhile.
+    loading: Option<(AttachmentId, Loading)>,
     quads: Option<wgpu::Buffer>,
     draws: Vec<(AttachmentId, Range<u32>)>,
     /// Outlines of images without a texture, a line list.
@@ -157,14 +228,14 @@ impl ImageRenderer {
             sampler,
             texture_format,
             textures: HashMap::new(),
-            decoding: None,
+            loading: None,
             quads: None,
             draws: Vec::new(),
             outlines: None,
         }
     }
 
-    /// Uploads the texture that decoded and starts on the next image without one, `picked` among
+    /// Goes on uploading the image that decoded and starts on the next image without one, `picked` among
     /// them, drops those neither drawn nor `retained` and tells `unread` which don't decode.
     pub(super) fn update(
         &mut self,
@@ -179,26 +250,13 @@ impl ImageRenderer {
             retained.contains(id) || data.images.iter().any(|quad| quad.image == *id)
         };
         self.textures.retain(|id, _| used(id));
-        self.decoding.take_if(|(id, _)| !used(id));
-        if let Some((id, decode)) = &mut self.decoding {
-            if let Some(decoded) = decode.landed() {
-                let id = *id;
-                self.decoding = None;
-                let texture = match decoded {
-                    Ok(levels) => Ok(self.upload(device, queue, &levels)),
-                    Err(e) => {
-                        log::error!("a reference image does not decode: {e}");
-                        Err(e.into())
-                    }
-                };
-                self.textures.insert(id, texture);
-            }
-        }
+        self.loading.take_if(|(id, _)| !used(id));
+        self.go_on(device, queue);
         if unread.set(self.unread()) {
             // The panels say so with the next frame.
             refine();
         }
-        if self.decoding.is_none() {
+        if self.loading.is_none() {
             let next = data
                 .images
                 .iter()
@@ -209,9 +267,9 @@ impl ImageRenderer {
                     let file = stored.or_else(picked)?;
                     Some((quad.image, Arc::clone(file)))
                 });
-            self.decoding = next.map(|(id, file)| {
+            self.loading = next.map(|(id, file)| {
                 let max_size = device.limits().max_texture_dimension_2d;
-                (id, Decode::start(file, max_size))
+                (id, Loading::Decode(Decode::start(file, max_size)))
             });
         }
         let mut vertices: Vec<ImageVertex> = Vec::new();
@@ -256,6 +314,38 @@ impl ImageRenderer {
         });
     }
 
+    /// Takes the image that decoded and uploads the next part of it.
+    fn go_on(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let Some((id, loading)) = self.loading.take() else {
+            return;
+        };
+        let decoded = match loading {
+            Loading::Upload(upload) => Ok(upload),
+            Loading::Decode(mut decode) => {
+                let Some(levels) = decode.landed() else {
+                    self.loading = Some((id, Loading::Decode(decode)));
+                    return;
+                };
+                levels.map(|levels| Upload::start(device, self.texture_format, levels))
+            }
+        };
+        let texture = match decoded {
+            Ok(mut upload) => {
+                if !upload.go_on(queue) {
+                    self.loading = Some((id, Loading::Upload(upload)));
+                    refine();
+                    return;
+                }
+                Ok(self.bind_group(device, &upload.texture))
+            }
+            Err(e) => {
+                log::error!("a reference image does not decode: {e}");
+                Err(e.into())
+            }
+        };
+        self.textures.insert(id, texture);
+    }
+
     /// Why the files that don't decode don't.
     fn unread(&self) -> BTreeMap<AttachmentId, Arc<str>> {
         let failed = |(id, texture): (&AttachmentId, &Result<_, Arc<str>>)| {
@@ -264,51 +354,7 @@ impl ImageRenderer {
         self.textures.iter().filter_map(failed).collect()
     }
 
-    /// The bind group of a texture holding `levels`.
-    fn upload(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        levels: &Levels,
-    ) -> wgpu::BindGroup {
-        let (width, height) = levels[0].dimensions();
-        #[allow(clippy::cast_possible_truncation, reason = "at most 32 levels")]
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("reference image"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: levels.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.texture_format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        for (level, pixels) in (0u32..).zip(levels) {
-            let (w, h) = pixels.dimensions();
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                pixels.as_raw(),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * w),
-                    rows_per_image: Some(h),
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
+    fn bind_group(&self, device: &wgpu::Device, texture: &wgpu::Texture) -> wgpu::BindGroup {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("reference image"),

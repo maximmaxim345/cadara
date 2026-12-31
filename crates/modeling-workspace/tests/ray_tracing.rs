@@ -548,6 +548,42 @@ fn an_image_dropped_while_it_decodes_keeps_no_later_one_from_showing() {
     assert_eq!(middle_once_red(&mut gpu, &view), RED);
 }
 
+#[test]
+fn an_image_that_uploads_in_parts_has_each_row_in_its_place() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    // 29 MB as a texture, more than one frame uploads.
+    const BANDS: u32 = 12;
+    let shade = |y: u32| image::Rgb([20 * (1 + y * BANDS / 2400), 0, 0].map(|c| c as u8));
+    let mut file = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(3000, 2400, |_, y| shade(y))
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    let file: Arc<[u8]> = file.into_inner().into();
+    let mut view = view_of_images(std::slice::from_ref(&file));
+    view.overlays.images.images[0].file = Some(ImageFile(stored(&file)));
+    gpu.prepare_once(&view);
+    let outline = gpu.pixels(&view);
+    let start = Instant::now();
+    let picture = loop {
+        gpu.prepare_once(&view);
+        let picture = gpu.pixels(&view);
+        if picture != outline {
+            break picture;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "never shown");
+    };
+    let mut bands: Vec<u8> = (0..picture.height())
+        .map(|y| picture.get_pixel(160, y).0)
+        .filter(|[r, g, b, _]| g == b && *b == 0 && *r > 0 && r % 20 == 0)
+        .map(|[r, ..]| r / 20)
+        .collect();
+    bands.dedup();
+    let whole: Vec<u8> = (1..=BANDS as u8).collect();
+    assert_eq!(bands, whole, "the picture has the rows in another order");
+}
+
 /// `file` as a project shares it.
 fn stored(file: &[u8]) -> Arc<Attachment> {
     let reg = modules::registry();
