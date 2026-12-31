@@ -276,3 +276,42 @@ fn the_list_of_open_documents_on_a_phone_ends_with_it() {
     assert_eq!(shell.shown_tab().as_deref(), Some("Base"));
     assert!(!shell.shows_text(REOPEN_ROW));
 }
+
+#[test]
+fn cancel_and_close_distinguish_two_imports_of_one_part() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    let archive = include_bytes!("data/baselines/holes.cadara");
+    shell.add_project("Lamp", archive);
+    shell.add_project("Shelf", archive);
+    shell.resize(1280.0, 800.0);
+    shell.msg(&format!("openproject:{}", shell.project_index("Lamp")));
+    shell.msg("opendoc:0");
+    let original = shell.shown_tab().unwrap();
+    show_every_project(&mut shell);
+    shell.msg(&format!("openproject:{}", shell.project_index("Shelf")));
+    shell.msg("opendoc:0");
+    shell.msg("docrename");
+    shell.msg("docname:Copy");
+    shell.msg("doccommit");
+    assert_eq!(shell.tab_names(), [original.as_str(), "Copy"]);
+
+    shell.cancel_drag_on_tab(1);
+    assert_eq!(shell.shown_tab().as_deref(), Some("Copy"));
+    shell.msg("docrename");
+    shell.msg("docname:Shade");
+    shell.msg("doccommit");
+    assert_eq!(shell.tab_names(), [original.as_str(), "Shade"]);
+    shell.right_click_text("Shade");
+    shell.click_text(CLOSE);
+    assert_eq!(shell.tab_names(), [original.as_str()]);
+    shell.tab_bar_key("t");
+    assert_eq!(shell.shown_tab().as_deref(), Some("Shade"));
+
+    shell.msg("save");
+    shell.restart();
+    shell.msg(&format!("openproject:{}", shell.project_index("Lamp")));
+    assert!(shell.document_names().contains(&original));
+    shell.msg(&format!("openproject:{}", shell.project_index("Shelf")));
+    assert!(shell.document_names().iter().any(|name| name == "Shade"));
+}

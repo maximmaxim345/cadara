@@ -610,7 +610,9 @@ Two search surfaces, as the mockups draw both:
   right end that lists all open tabs with thumbnails (VS Code "open editors"
   menu) is not built yet. Compact and Phone have the document switcher
   (`ux-core.md` 5.4).
-- Documents from different projects may be open at once.
+- Documents from different projects may be open at once. Even when two
+  imports of the same document are open, Esc keeps the dragged tab selected
+  and Close acts on the tab whose menu was opened.
 - A renamed document updates its tab label live.
 
 ## Unified documents

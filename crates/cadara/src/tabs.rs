@@ -92,6 +92,19 @@ impl Tab {
         }
     }
 
+    /// The tab survives editing in place, and imports can share its data id.
+    pub fn home_key(&self) -> Shown {
+        Shown {
+            path: self.path.clone(),
+            data: self.home().1,
+        }
+    }
+
+    /// Checks the key without cloning the folder on every comparison.
+    pub fn has_home(&self, key: &Shown) -> bool {
+        self.path == key.path && self.home().1 == key.data
+    }
+
     /// The document and data the tab belongs to: its assembly's while it edits a part in place,
     /// its own while it reviews a merge in another one.
     pub fn home(&self) -> (project::DocumentId, project::DataId) {
@@ -216,7 +229,7 @@ pub enum TabMessage {
 #[derive(Debug, Default)]
 pub struct TabStrip {
     /// Tab being dragged, and the order before the drag for Esc.
-    pub drag: Option<(usize, Vec<project::DataId>)>,
+    pub drag: Option<(usize, Vec<Shown>)>,
     /// First tab shown when they do not all fit.
     pub first: usize,
     /// Width of the strip, as last laid out.
@@ -781,8 +794,8 @@ impl App {
         }
     }
 
-    fn tab_order(&self) -> Vec<project::DataId> {
-        self.tabs.iter().map(|t| t.home().1).collect()
+    fn tab_order(&self) -> Vec<Shown> {
+        self.tabs.iter().map(Tab::home_key).collect()
     }
 
     /// Esc during a tab drag puts the tabs back in their old order.
@@ -790,10 +803,11 @@ impl App {
         let Some((_, order)) = self.tab_strip.drag.take() else {
             return;
         };
-        let active = self.active_doc.map(|a| self.tabs[a].home().1);
+        let active = self.active_doc.map(|a| self.tabs[a].home_key());
         self.tabs
-            .sort_by_key(|t| order.iter().position(|id| *id == t.home().1));
-        self.active_doc = active.and_then(|id| self.tabs.iter().position(|t| t.home().1 == id));
+            .sort_by_key(|tab| order.iter().position(|key| tab.has_home(key)));
+        self.active_doc =
+            active.and_then(|key| self.tabs.iter().position(|tab| tab.has_home(&key)));
     }
 
     /// Tells the view which image files the open documents show, so switching tabs keeps them decoded.
