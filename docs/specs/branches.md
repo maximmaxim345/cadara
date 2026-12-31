@@ -458,6 +458,11 @@ keeps the source frozen while the review is open (section 5).
     deleted on Main, so this change has no effect."
   - A constraint, joint, motion link, pattern or other reference whose
     target the other branch removed (a lost anchor), skipped in the result.
+  - A placement of a part, an inline part or an assembly the other branch
+    deleted, under the name it has on its branch: "Peg was deleted on Main,
+    so this placement shows nothing." The merge keeps its row, which then
+    reads as in `assembly.md`. It shows at once, before the models are
+    checked.
   - A change the other branch built on and then undid: its edits of the
     undone objects have no effect, and steps it added on them show step
     errors.

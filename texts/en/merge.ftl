@@ -44,6 +44,12 @@ merge-choices = Your choices apply to { $target } when you merge. If you leave a
 # $branch: the open branch that will change, for example Main.
 merge-choices-now = Each choice updates { $branch } immediately.
 
+# Sentence below the name of a part placed in an assembly, before a merge. One branch placed the
+# part while the other deleted it, so after the merge its row in the assembly has nothing to show.
+# $part: the name of the deleted part or assembly, for example Peg.
+# $branch: the branch it was deleted on, for example Main.
+merge-placed-deleted = { $part } was deleted on { $branch }, so this placement shows nothing.
+
 ## The model visible behind the dialog
 
 # Label on the model before applying the proposed merge.

@@ -15,6 +15,7 @@ use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits}
 use assembly_module::motion_link::{LinkedMotion, LinkedValue, MotionLink};
 use assembly_module::number::Number as AssemblyNumber;
 use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
+use assembly_module::{delete_inline_part, new_inline_part, AssemblyModule};
 use merge_review::{review_left, About, Item, Review, Session};
 use model_cache::ModelCache;
 use modeling_module::expression::{Expression, Parameter, Units};
@@ -41,7 +42,7 @@ use peers::{
     bracket_of, create, depth, line, new_part, plain_rectangle, point, sketch_edit, user, EXTRUDE,
     FILLET, SKETCH,
 };
-use project::{BranchId, ChangeBuilder, FolderPath, ModuleRegistry, Path, ProjectView};
+use project::{BranchId, ChangeBuilder, DataId, FolderPath, ModuleRegistry, Path, ProjectView};
 use serde_json::json;
 use uuid::Uuid;
 use workshop::{built, field, fillet_radius, only, Workshop};
@@ -856,6 +857,124 @@ fn a_part_deleted_on_one_branch_is_missing_from_the_assembly_that_places_it() {
         .items()
         .find(|item| item.name.as_deref() == Some("Shelf"));
     assert_eq!(shelf.map(|item| &item.about), Some(&About::LostAnchor));
+    assert_eq!(review.items().count(), 2, "{review:#?}");
+}
+
+/// What an assembly places.
+#[derive(Clone, Copy, Debug)]
+enum Placed {
+    Part,
+    InlinePart,
+    Assembly,
+}
+
+const AGAIN: Uuid = Uuid::from_u128(0x506);
+
+/// The table with one more placement, of `what`, on both branches, and what that places.
+fn placing(what: Placed) -> (Workshop, DataId) {
+    let mut shop = Workshop::new();
+    let part = shop.peer.part;
+    let source = match what {
+        Placed::Part => part,
+        Placed::InlinePart => {
+            let view = shop.view();
+            let mut cb = ChangeBuilder::from(&*view);
+            let made = new_inline_part(&view, &mut cb, shop.table, Placement::default()).unwrap();
+            shop.peer.project.apply_changes(cb, &shop.reg).unwrap();
+            made
+        }
+        Placed::Assembly => {
+            let frame = new_assembly(&mut shop.peer, &shop.reg, "/Frame");
+            let leg = AssemblyTransaction::AddInstance(instance(LEG, part, "Leg", 0.0));
+            assemble(&mut shop.peer, &shop.reg, frame, [leg]);
+            let first = instance(SHELF, frame, "Shelf", 50.0);
+            shop.assemble(AssemblyTransaction::AddInstance(first));
+            frame
+        }
+    };
+    shop.bring_to_tall();
+    (shop, source)
+}
+
+fn delete_source(shop: &mut Workshop, what: Placed, source: DataId) {
+    let view = shop.view();
+    let mut cb = ChangeBuilder::from(&*view);
+    if matches!(what, Placed::InlinePart) {
+        delete_inline_part(&view, &mut cb, shop.table, source, None).unwrap();
+    } else {
+        let document = view.owner_of(source).unwrap();
+        view.open_document(document).unwrap().delete(&mut cb);
+    }
+    shop.peer.project.apply_changes(cb, &shop.reg).unwrap();
+}
+
+/// Places `what` again on one branch while the other deletes it, and merges Tall into Main.
+fn placed_again_and_deleted(what: Placed, name: &str, placed_on_tall: bool) {
+    let (mut shop, source) = placing(what);
+    let place = |shop: &mut Workshop| {
+        let mut again = instance(AGAIN, source, "", 200.0);
+        again.number = 2;
+        shop.assemble(AssemblyTransaction::AddInstance(again));
+    };
+    let deleted_on = if placed_on_tall {
+        delete_source(&mut shop, what, source);
+        shop.on_tall(place);
+        "Main"
+    } else {
+        place(&mut shop);
+        shop.on_tall(|shop| delete_source(shop, what, source));
+        "Tall"
+    };
+    let mut session = shop.session();
+    let at_once = only(session.review());
+    assert_eq!(at_once.about, About::LostAnchor);
+    assert_eq!(at_once.object, Some(json!({ "instance": AGAIN })));
+    let row = match what {
+        Placed::InlinePart => format!("{name} (2)"),
+        _ => format!("{name} 2"),
+    };
+    assert_eq!(at_once.name, Some(row));
+    let said = format!("{name} was deleted on {deleted_on}, so this placement shows nothing.");
+    assert_eq!(at_once.text, said);
+    let checked = built(&mut session, &shop.reg);
+    assert_eq!(checked.groups[0].name, "/Table");
+    assert_eq!(only(&checked), at_once, "the models tell it no second time");
+    assert_eq!(checked.left(), 0);
+
+    session
+        .accept(&mut shop.peer.project, &shop.reg)
+        .expect("Main did not change");
+    let view = shop.view();
+    let table = view.open_data_by_id::<AssemblyModule>(shop.table).unwrap();
+    assert!(table.persistent.instance(AGAIN).is_some());
+    assert_eq!(view.owner_of(source), None);
+}
+
+#[test]
+fn a_part_placed_again_and_deleted_on_the_other_branch_is_named() {
+    placed_again_and_deleted(Placed::Part, "Bracket", true);
+    placed_again_and_deleted(Placed::Part, "Bracket", false);
+}
+
+#[test]
+fn an_inline_part_placed_again_and_deleted_on_the_other_branch_is_named() {
+    placed_again_and_deleted(Placed::InlinePart, "Part 1", true);
+    placed_again_and_deleted(Placed::InlinePart, "Part 1", false);
+}
+
+#[test]
+fn an_assembly_placed_again_and_deleted_on_the_other_branch_is_named() {
+    placed_again_and_deleted(Placed::Assembly, "Frame", true);
+    placed_again_and_deleted(Placed::Assembly, "Frame", false);
+}
+
+#[test]
+fn a_placement_whose_part_was_gone_on_its_own_branch_is_no_item() {
+    let (mut shop, source) = placing(Placed::Part);
+    delete_source(&mut shop, Placed::Part, source);
+    shop.on_tall(|shop| shop.assemble(AssemblyTransaction::RemoveInstance(TOP)));
+    let review = shop.review();
+    assert_eq!(review.items().count(), 0, "{review:#?}");
 }
 
 fn extent(extent: ExtrudeExtent) -> ModelingTransaction {
