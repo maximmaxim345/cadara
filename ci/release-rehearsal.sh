@@ -280,8 +280,16 @@ add_release v0.1.1 published pre someone
 add_release v0.3.0 draft normal 'github-actions[bot]'
 expect "last finds the newest published release" "$github" last
 holds "and it is v0.1.0" test "$(cat "$scratch/out")" = v0.1.0
+refuse "or the latest one cannot be looked up" "Could not look up the latest" env FAKE_GH_FAIL="GET releases/latest" "$github" last
 holds "the published pre-releases are known apart" test "$("$github" prereleases)" = v0.1.1
 refuse "last fails when the releases cannot be listed" "Could not list the releases" env FAKE_GH_FAIL="GET releases" "$github" last
+
+# GitHub shows the release $1 late: hides it from $2 answers of the list and $3 of the latest one.
+lag() { change "state['lag'] = {'tag': '$1', 'list': $2, 'latest': $3}"; }
+lag v0.1.0 1 0
+holds "last finds a release that the list does not show yet" test "$("$github" last)" = v0.1.0
+lag v0.1.0 0 1
+holds "or that is not the latest one yet" test "$("$github" last)" = v0.1.0
 
 export RELEASE_REQUIRED=$'Build and Test\nRelease Builds'
 add_run "Build and Test" 1 1 failure "$built"
@@ -437,34 +445,48 @@ expect "the site before the first release is the web app alone" "$github" site "
 holds "with nothing added" test "$(ls "$hosted")" = index.html
 holds "it says that it is of no release" test "$(cat "$GITHUB_OUTPUT")" = tag=none
 expect "it may go out while there is no release" "$github" current none
-refuse "a site that does not say its release may not" "an unknown release" "$github" current ""
+refuse "a site that does not say its release may not" "does not say which release" "$github" current ""
 holds "there are no versions before the first release" test "$("$github" previous "$scratch/previous")" = none
 publish dist1 > /dev/null
 expect "the site takes the Flatpak repository of the release" "$github" site "$hosted" 0.2.0
+holds "as the folder flatpak" test "$(cat "$hosted/flatpak/repo/summary")" = summary
+holds "release.json names the version and its page" test "$(jq -r '.version + " " + .date + " " + .page' "$hosted/release.json")" = "0.2.0 2026-12-31 https://github.com/owner/repo/releases/tag/v0.2.0"
+holds "and every package with its size and checksum" test "$(jq -r '.files[] | select(.name | endswith(".dmg")) | "\(.size) \(.sha256) \(.url)"' "$hosted/release.json")" = "$(wc -c < "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg" | tr -d ' ') $(cut -d' ' -f1 "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg.sha256") https://github.com/owner/repo/releases/download/v0.2.0/hinagata-0.2.0-macos-arm64.dmg"
+holds "but not SHA256SUMS" test "$(jq '.files | length' "$hosted/release.json")" = 7
 holds "it says that it is of this release" test "$(tail -n 1 "$GITHUB_OUTPUT")" = tag=v0.2.0
 unset GITHUB_OUTPUT
 expect "it may go out while this is the last release" "$github" current v0.2.0
-refuse "the site from before the first release may not go out any more" "the last release is v0.2.0 by now" "$github" current none
+refuse "the site from before the first release may not go out any more" "v0.2.0 is out by now" "$github" current none
+lag v0.2.0 1 0
+refuse "nor while the list does not show the first release yet" "v0.2.0 is out by now" "$github" current none
+lag v0.2.0 2 2
+expect "a release that GitHub shows late is waited for" "$github" current v0.2.0
+lag v0.2.0 2 2
+fresh
+expect "also by the site" "$github" site "$hosted" 0.2.0
+lag v0.2.0 9 9
+refuse "but not for ever" "Wait a minute, then click Re-run failed jobs" "$github" current v0.2.0
+change "del state['lag']"
 cp "$FAKE_GH_STATE" "$scratch/before.json"
 add_release v0.3.0 published pre someone
 expect "it still may after a pre-release" "$github" current v0.2.0
 add_release v0.2.1 published normal 'github-actions[bot]'
-refuse "a deploy repeated after a newer release is refused" "the last release is v0.2.1 by now" "$github" current v0.2.0
+refuse "a deploy repeated after a newer release is refused" "v0.2.1 is out by now.* Leave it alone" "$github" current v0.2.0
+fresh
+refuse "and so is a site put together again" "v0.2.1 is out by now" "$github" site "$hosted" 0.2.0
+lag v0.2.1 1 0
+refuse "also while the list does not show the newer one yet" "v0.2.1 is out by now" "$github" current v0.2.0
 cp "$scratch/before.json" "$FAKE_GH_STATE"
 refuse "also when the releases cannot be listed" "Could not list" env FAKE_GH_FAIL="GET releases" "$github" current v0.2.0
 change "state['main'] = 'new'"
 expect "a repeated emergency deploy of the tip of main goes out" "$github" current v0.2.0 new
 refuse "one of an older commit does not" "main has moved on" "$github" current v0.2.0 old
-holds "as the folder flatpak" test "$(cat "$hosted/flatpak/repo/summary")" = summary
-holds "release.json names the version and its page" test "$(jq -r '.version + " " + .date + " " + .page' "$hosted/release.json")" = "0.2.0 2026-12-31 https://github.com/owner/repo/releases/tag/v0.2.0"
-holds "and every package with its size and checksum" test "$(jq -r '.files[] | select(.name | endswith(".dmg")) | "\(.size) \(.sha256) \(.url)"' "$hosted/release.json")" = "$(wc -c < "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg" | tr -d ' ') $(cut -d' ' -f1 "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg.sha256") https://github.com/owner/repo/releases/download/v0.2.0/hinagata-0.2.0-macos-arm64.dmg"
-holds "but not SHA256SUMS" test "$(jq '.files | length' "$hosted/release.json")" = 7
 fresh
 expect "what passed before the release passes with the list of downloads too" env DU_MORE=$((939999 - together)) "$github" site "$hosted" 0.2.0
 fresh
 refuse "a site that is too large never goes out" "Pages takes 1000" env DU_MORE=950000 "$github" site "$hosted"
 fresh
-refuse "refuses a site for another version than the last release" "not v0.3.0" "$github" site "$hosted" 0.3.0
+refuse "refuses a site for a version that is not released" "does not show the release v0.3.0" "$github" site "$hosted" 0.3.0
 expect "the next release takes the repository of this one" "$github" previous "$scratch/previous"
 holds "and it is the same file" cmp -s "$(cat "$scratch/out")" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
 refuse "a repository that cannot be downloaded stops the run" "Could not" env FAKE_GH_FAIL="GET releases/assets" "$github" previous "$scratch/previous"

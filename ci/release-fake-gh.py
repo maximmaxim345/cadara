@@ -6,6 +6,8 @@ FAKE_GH_FAIL_UPLOAD names an asset whose upload breaks off and leaves the asset 
 `starter`, as GitHub does. FAKE_GH_CORRUPT_UPLOAD names an asset that is stored with other bytes.
 FAKE_GH_STRAY_ASSET names an asset that appears beside SHA256SUMS when that is uploaded.
 FAKE_GH_FAIL_PUBLISH makes the request that turns a draft public fail.
+The key `lag` of the state hides the release with its `tag` from as many answers as it counts for
+`list` and `latest`, since GitHub may show a new release a moment late.
 FAKE_GH_FAIL makes every request whose method and path start with it fail, as `GET releases`.
 """
 
@@ -105,6 +107,15 @@ def main():
     def asset_view(asset):
         return {key: asset[key] for key in ("id", "name", "state", "digest", "size")}
 
+    def shown(kind):
+        lag = state.get("lag", {})
+        if not lag.get(kind):
+            return releases
+        lag[kind] -= 1
+        with open(path, "w") as file:
+            json.dump(state, file)
+        return [item for item in releases if item["tag_name"] != lag["tag"]]
+
     result = None
     raw = None
     if url.netloc == "uploads.github.com":
@@ -141,7 +152,12 @@ def main():
     elif route == ["commits", "main"]:
         result = {"sha": state["main"]}
     elif route == ["releases"] and method == "GET":
-        result = [public(item) for item in sorted(releases, key=lambda item: -item["id"])]
+        result = [public(item) for item in sorted(shown("list"), key=lambda item: -item["id"])]
+    elif route == ["releases", "latest"]:
+        found = [item for item in shown("latest") if not item["draft"] and not item["prerelease"]]
+        if not found:
+            fail(404, "Not Found")
+        result = public(max(found, key=lambda item: item["id"]))
     elif route == ["releases"] and method == "POST":
         fields = json.loads(body_of(args))
         if any(item["tag_name"] == fields["tag_name"] and not item["draft"] for item in releases):

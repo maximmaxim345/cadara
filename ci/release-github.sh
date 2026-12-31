@@ -54,10 +54,30 @@ write() {
 }
 
 last() {
-    local tags
+    local tags latest
     tags=$(gh api --paginate "repos/$repo/releases" --jq '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name') ||
         fail "Could not list the releases, so the last release is unknown."
-    { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags" || true; } | sort -V | tail -n 1
+    # The list may lag behind a release that was published just now. There is no latest one before the first.
+    if ! latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2> "$work/latest"); then
+        grep -q '(HTTP 404)' "$work/latest" || fail "Could not look up the latest release, so the last release is unknown."
+        latest=
+    fi
+    { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags"$'\n'"$latest" || true; } | sort -V | tail -n 1
+}
+
+# Waits until the last release is $1, a tag or "none". GitHub may show a new one a moment late.
+await_last() {
+    local seen
+    for _ in 1 2 3 4 5 6; do
+        seen=$(last)
+        seen=${seen:-none}
+        [ "$seen" != "$1" ] || return 0
+        # "none" sorts before every tag.
+        [ "$(printf '%s\n' "$1" "$seen" | sort -V | tail -n 1)" = "$1" ] ||
+            fail "$seen is out by now, so this older run stops here. Leave it alone, nothing is missing."
+        sleep "${RELEASE_WAIT:-5}"
+    done
+    fail "GitHub does not show the release $1 yet. Wait a minute, then click Re-run failed jobs."
 }
 
 prereleases() {
@@ -302,14 +322,12 @@ fits() {
 
 site() {
     local dir=$1 version=${2:-} tag archive id
-    tag=$(last)
-    # The list may lag behind the release that was published just now.
-    for _ in 1 2 3 4 5; do
-        if [ -z "$version" ] || [ "$tag" = "v$version" ]; then break; fi
-        sleep "${RELEASE_WAIT:-5}"
+    if [ -n "$version" ]; then
+        tag=v$version
+        await_last "$tag"
+    else
         tag=$(last)
-    done
-    [ -z "$version" ] || [ "$tag" = "v$version" ] || fail "The last release is ${tag:-none}, not v$version."
+    fi
     echo "tag=${tag:-none}" >> "${GITHUB_OUTPUT:-/dev/null}"
     if [ -z "$tag" ]; then
         echo "There is no release yet, so the web app goes out alone."
@@ -331,10 +349,9 @@ site() {
 }
 
 current() {
-    local built=$1 commit=${2:-} tag tip
-    tag=$(last)
-    [ "$built" = "${tag:-none}" ] ||
-        fail "This run holds the site of ${built:-an unknown release} and the last release is ${tag:-none} by now. It deployed nothing, so cad.hinagata.app stays as it is."
+    local commit=${2:-} tip
+    [ -n "$1" ] || fail "This run does not say which release its site is of. Press Run workflow for a new one."
+    await_last "$1"
     [ -n "$commit" ] || return 0
     tip=$(gh api "repos/$repo/commits/main" --jq .sha) || fail "Could not look up the tip of main."
     [ "$tip" = "$commit" ] || fail "main has moved on since this run built the web app. It deployed nothing. Press Run workflow for a new one."
