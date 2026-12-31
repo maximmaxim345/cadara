@@ -2448,9 +2448,22 @@ impl App {
             (Some(error), _) => words::projects_card_error(error),
             (None, n) => words::projects_documents(n),
         };
+        let open_view = self.project_view_of(&p.path);
         let aside = self.card_document(p).map_or_else(
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
-            |d| self.document_preview(&p.path, d.id, 72.0, 48.0),
+            |entry| {
+                let live = open_view.and_then(|view| view.open_document(entry.id));
+                let (primary, kind) = live.map_or((entry.primary, entry.kind), |doc| {
+                    (doc.primary(), doc.kind())
+                });
+                self.preview(
+                    &p.path,
+                    Some(primary),
+                    kind.and_then(crate::workspaces::kind_of),
+                    72.0,
+                    48.0,
+                )
+            },
         );
         // The ones the page is filtered by come first, so the card shows why it is there.
         let mut tags: Vec<&String> = p.tags.iter().collect();
@@ -2490,13 +2503,12 @@ impl App {
                 None,
             )
         } else {
+            let live = open_view.map(|_| self.card_drafts(&p.path));
+            let drafts = live.as_deref().unwrap_or(&p.kept);
             icara::card(
                 described_title(
                     iced::widget::row![]
-                        .push(crate::explorer::kept_mark(
-                            &self.card_drafts(&p.path),
-                            |_| true,
-                        ))
+                        .push(crate::explorer::kept_mark(drafts, |_| true))
                         .push(icara::card_title(p.name.clone()))
                         .spacing(8)
                         .align_y(iced::Alignment::Center),
