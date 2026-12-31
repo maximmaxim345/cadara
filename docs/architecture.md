@@ -746,8 +746,8 @@ the file format.
 - `copying.rs` gives what a copy holds its new ids, for `duplicate.rs` and
   for a copy into another project. That one goes `ProjectView::take_documents`,
   which takes a document with everything it reads,
-  `materials::plan_copied`, which finds or adds the materials,
-  and `Project::plan_documents`, which writes the changes and proves on empty
+  `materials::plan_copied`, which finds or adds the materials and keeps those
+  only a merge brought, and `Project::plan_documents`, which writes the changes and proves on empty
   data that they give what was taken and name no document or data of either
   project. `modules::copy_document` runs the three
   and applies them only when all succeed.
@@ -1070,8 +1070,9 @@ at the id `fixed::fixed_id` derives from the project's root and the purpose
 same library (`docs/specs/materials.md` section 2,
 `docs/specs/saved-format.md` sections 14.6 and 15). It does not exist until
 the first material is used: `materials::plan_use` and `plan_add`
-(`crates/materials/src/write.rs`) write `EnsureData` in the entry of that
-first add, in the library's own undo scope, which no tab undoes. Edits and
+(`crates/materials/src/write.rs`) write `EnsureData` in the entry of
+every add (`push_add` there, also for a copy from another project), in the
+library's own undo scope, which no tab undoes. Edits and
 deletes go in the scope of the tab they were made in. A built in material
 (`crates/materials/src/built_in.rs`) is copied in on use with its built in
 values, so a project never reads the app's list again. Each `Edit` sets one
@@ -1108,7 +1109,9 @@ density of each solid from the workspace of its tab
 
 **The render setup.** `RenderSetup` (`crates/render-setup/src/data.rs`)
 holds the named views of one document in its persistent data, created by
-`EnsureData` in an entry of its own scope on the first saved view, while
+`EnsureData` in an entry of its own scope on the first saved view, and again
+when only a merge made it (`Project::keeps_data`,
+`crates/project/src/kept.rs`, which the comments ask too), while
 each view change is a transaction on it written into the tab's scope, so
 the tab's Undo takes it (`render_setup::plan_save`, `plan_change`). A view
 stores the camera, the free area it was saved in and a `KindView`: JSON the
@@ -2839,8 +2842,9 @@ instances.
   the one open in the folder (`PreviewGuards::open_branch`). Spec:
   `docs/specs/saved-format.md` sections 7 and 12.
 - **Duplicate.** `duplicate.rs` copies a document from its row menu or
-  title menu: the name, `Project::duplicate_document`, the user state
-  and thumbnails of the copy, revealing its row with a widget operation
+  title menu: the name, the materials of its bodies kept in the library
+  (`materials::plan_keep_named`), `Project::duplicate_document`, the user
+  state and thumbnails of the copy, revealing its row with a widget operation
   that scrolls the page, and `kept_copy`, which `undo_redo_project`
   asks before the project's Undo takes back a copy that was changed or
   has a draft (`Project::edited_in`). Spec: `docs/specs/duplicate.md`.

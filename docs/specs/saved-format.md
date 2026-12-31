@@ -1933,7 +1933,9 @@ random ids:
 It creates the data empty and joins its owner once when the data does not
 exist, does nothing when it exists with the same module, owner and
 purpose, and is reported and applies nothing when the data exists as
-other data (`history-semantics.md` section 14).
+other data (`history-semantics.md` section 14). A log can hold several for
+one data, also by one writer, who writes it again when the Undo of a merge
+could take back the first.
 
 ### 14.6 Fixed ids
 

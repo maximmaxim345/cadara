@@ -85,7 +85,9 @@ The copy is one change of the other project. Undo on its page takes all of it
 back, and Redo brings it again. A project made for the copy stays, empty. Once
 one of the copied documents was changed or has a draft open, Undo leaves the
 copy and says so, as with `Duplicate`. Added materials stay, as after any use
-of a material.
+of a material. When only a merge brought the other project a material the copy
+uses, it is added there again with the values it has, so the copy keeps it when
+that merge is undone (`history-semantics.md` section 14).
 
 The project copied from is never written.
 
@@ -145,7 +147,8 @@ transactions that write each state from nothing.
 - `crates/modules/tests/copy_to_project.rs` copies every document of every
   baseline project and compares what is saved, and three Assemblies also by
   the triangles they build. It covers edits on both sides, copying twice and
-  back, a Drawing with its models, files, materials and the refusals.
+  back, a Drawing with its models, files, materials, also one only a
+  merge brought the other project, and the refusals.
 - `crates/project/tests/copying.rs` covers the ids and the number of files for
   a module that says nothing of them.
 - `crates/cadara/tests/copy_to_project.rs` drives the menus, the dialog, Undo

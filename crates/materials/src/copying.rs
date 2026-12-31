@@ -1,12 +1,12 @@
 //! The materials a copy of documents brings into another project
 //! (`docs/specs/copy-to-project.md`).
 
-use crate::write::plan_library;
-use crate::{
-    library, library_in, Library, LibraryChange, Material, MaterialChange, MaterialsModule,
-};
+use crate::write::push_add;
+use crate::{library, library_id, library_in, plan_keep};
+use crate::{Library, LibraryChange, Material, MaterialChange};
 use modeling_module::ModelingModule;
-use project::{Change, ChangeBuilder, DataId, ProjectView, TakenDocuments, MAX_TEXT};
+use module::DataSection;
+use project::{ChangeBuilder, Project, ProjectView, TakenDocuments, MAX_TEXT};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
@@ -22,19 +22,21 @@ pub enum CopyMaterialsError {
     NameTooLong,
 }
 
-/// Points the bodies of `taken`, which came from `source`, at materials of the library `id` of
-/// the project `view` shows, and plans adding those it lacks.
+/// Points the bodies of `taken`, which came from `source`, at materials in the library of
+/// `target`, which `view` shows, and plans adding those it lacks.
 ///
-/// A material is the same when its name, density and look are. One the source lacks stays missing.
+/// A material is the same when its name, density and look are, and one the Undo of a merge could
+/// take out of the library is added again ([`plan_keep`]). One the source lacks stays missing.
 ///
 /// # Errors
 /// Returns [`CopyMaterialsError`] for a material that can't be stored.
 pub fn plan_copied(
     source: &ProjectView,
     taken: &mut TakenDocuments,
+    target: &Project,
     view: &ProjectView,
-    id: DataId,
 ) -> Result<ChangeBuilder, CopyMaterialsError> {
+    let id = library_id(target);
     let mut cb = ChangeBuilder::from(view);
     let from = library_in(source).and_then(|id| library(source, id));
     let mut held = library(view, id).cloned().unwrap_or_default();
@@ -53,17 +55,16 @@ pub fn plan_copied(
             continue;
         };
         if let Some(same) = same_in(&held, material) {
+            if !now.values().any(|kept| *kept == same) {
+                plan_keep(target, view, id, same, &mut cb);
+            }
             now.insert(used, same);
             continue;
         }
         let added = to_add(&held, material)?;
         now.insert(used, added.id);
-        if cb.is_empty() {
-            plan_library(view, id, &mut cb);
-        }
-        let change = LibraryChange::Add(added);
-        module::DataSection::apply(&mut held, change.clone());
-        cb.push(Change::new_transaction::<MaterialsModule>(id, change));
+        held.apply(LibraryChange::Add(added.clone()));
+        push_add(id, added, &mut cb);
     }
     for part in taken.states_mut::<ModelingModule>() {
         part.replace_materials(|material| now.get(&material).copied().unwrap_or(material));
