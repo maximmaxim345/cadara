@@ -1,6 +1,13 @@
 @font-face { font-family: "Fira Sans"; font-weight: 400; font-display: swap; src: url(fonts/fira-sans-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: "Fira Sans"; font-weight: 600; font-display: swap; src: url(fonts/fira-sans-latin-600-normal.woff2) format("woff2"); }
 @font-face { font-family: "Source Serif 4"; font-weight: 400; font-display: swap; src: url(fonts/source-serif-4-latin-400-normal.woff2) format("woff2"); }
+/* Fonts most devices have, set as wide as the ones above, so no line breaks elsewhere once those arrive. */
+@font-face { font-family: "Serif first"; src: local("Georgia"); size-adjust: 107.4%; ascent-override: 96.9%; descent-override: 31.7%; }
+@font-face { font-family: "Serif first too"; src: local("Noto Serif"); size-adjust: 99.5%; ascent-override: 104.5%; descent-override: 34.2%; }
+@font-face { font-family: "Serif first too"; src: local("Times New Roman"); size-adjust: 116.5%; ascent-override: 89.3%; descent-override: 29.2%; }
+@font-face { font-family: "Sans first"; font-weight: 400; src: local("Arial"); size-adjust: 102.3%; ascent-override: 90.9%; descent-override: 25.4%; }
+@font-face { font-family: "Sans first"; font-weight: 600; src: local("Arial Bold"); size-adjust: 95.6%; ascent-override: 97.3%; descent-override: 27.2%; }
+@font-face { font-family: "Sans first too"; src: local("Roboto"); size-adjust: 101.4%; ascent-override: 91.7%; descent-override: 25.6%; }
 @view-transition { navigation: auto; }
 
 :root {
@@ -15,12 +22,21 @@
   --round: 12px;
   --edge: clamp(20px, 5vw, 72px);
   --floor: 88px;
-  --serif: "Source Serif 4", Georgia, serif;
+  /* The free space beside the words, or below them on an upright screen. It holds every picture. */
+  --bar: 68px;
+  --gap: 24px;
+  --column: min(33vw, 558px);
+  --words: 330px;
+  --from: calc(var(--edge) + var(--column) + var(--gap));
+  --to: max(20px, 3vw);
+  --above: calc(var(--bar) + var(--gap) * 0.67);
+  --below: var(--gap);
+  --serif: "Source Serif 4", "Serif first", "Serif first too", Georgia, serif;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
 html { background: var(--wall); scroll-padding-top: 90px; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.5 "Fira Sans", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+body { position: relative; margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.5 "Fira Sans", "Sans first", "Sans first too", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
 h1, h2, h3, p, ul, ol, figure, fieldset { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 h1, h2 { font-family: var(--serif); font-weight: 400; letter-spacing: -0.028em; line-height: 1; text-wrap: balance; }
@@ -47,21 +63,46 @@ header > * { pointer-events: auto; display: flex; align-items: center; border: 2
 .brand { gap: 11px; padding: 0 18px 1px 12px; font: 400 28px/1 var(--serif); letter-spacing: -0.02em; text-decoration: none; }
 header nav { gap: 20px; padding: 0 5px 0 18px; font-size: 17px; }
 
-/* The story: one stage that stays while its chapters scroll over it. */
+/* The story: every chapter is a page with a picture that stays for a moment. Once the lamp is ready, one stage
+   behind all of them takes the place of the pictures (main.js). Both use the same `.big`, `.room` and marks. */
 .story { position: relative; background: var(--wall); }
-.stage { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; user-select: none; background: var(--wall); }
-.stage canvas, .notes { position: absolute; inset: 0; width: 100%; height: 100%; }
-.stage { --box: min(58vw, (100vh - var(--floor) - 84px) * 1.4246); --box: min(58vw, (100svh - var(--floor) - 84px) * 1.4246); }
+.chapter { height: 150vh; visibility: hidden; }
+/* Only what lies in a chapter is seen. Hidden itself, it doesn't count as a jump when the page gets longer around it. */
+.page > * { visibility: visible; }
+/* Skipping to a chapter shows all of its page. The header has its place there. */
+.chapter { scroll-margin-top: -90px; }
+.page { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; }
+/* The page can't scroll on below the last one, so that one also fits while a phone shows its address bar. */
+.chapter:last-of-type, .chapter:where(:last-of-type) .page { height: 100vh; height: 100dvh; }
+.still, .stage { background: var(--wall); user-select: none; }
+.still { position: absolute; inset: 0; }
+.stage { position: absolute; top: 0; left: 0; right: 0; height: 100vh; height: 100lvh; overflow: hidden; opacity: 0; pointer-events: none; }
+.stage[hidden] { display: none; }
+.stage canvas, .stage .notes { position: absolute; inset: 0; width: 100%; height: 100%; }
+.still, .stage { --box: min(58vw, (100vh - var(--floor) - 84px) * 1.4246); --box: min(58vw, (100svh - var(--floor) - 84px) * 1.4246); }
+/* With the lamp a chapter opens where its words have come. */
+.live .chapter { height: 210vh; scroll-margin-top: calc(-90px - 160vh); }
+.live .chapter:where(#offline) { height: 260vh; }
+.live .chapter:last-of-type { height: 266vh; }
+.live .hero { margin-top: -100vh; margin-top: -100lvh; }
+.live .page { position: static; height: auto; }
+.live .stage { position: sticky; opacity: 1; pointer-events: auto; }
+.live .still { display: none; }
+/* While the two change places, the picture of the chapter lies over the stage. */
+.live .now .still { display: block; position: fixed; z-index: 1; inset: 0 0 auto; height: 100vh; height: 100lvh; }
 .big { position: absolute; width: var(--box); height: calc(var(--box) / 1.4246); right: var(--edge); top: calc(100vh - var(--floor) - var(--box) / 1.4246); top: calc(100svh - var(--floor) - var(--box) / 1.4246); }
 .big svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--light); }
 .big img { position: absolute; right: 0; bottom: 0; width: 78%; height: auto; }
-.big .small { right: auto; left: 13.6%; width: 30%; }
-.live .big .small { visibility: hidden; }
+.big .small { right: auto; left: 12.784%; width: 31.633%; }
+.stage .small { visibility: hidden; }
 .floor { position: absolute; inset: calc(100vh - var(--floor)) 0 0; top: calc(100svh - var(--floor)); border-top: var(--line); background: var(--paper); }
+
+.room { position: absolute; container-type: size; left: var(--from); right: var(--to); top: var(--above); height: max(120px, 100vh - var(--above) - var(--below)); height: max(120px, 100svh - var(--above) - var(--below)); }
 
 /* Two devices with the app's own screens. The lamp on them is drawn over the page. */
 .device { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: calc(var(--w) * 0.014); box-shadow: 0 0 0 calc(var(--w) * 0.009) var(--ink); background: #cbcbcb; }
-.device .part { position: absolute; inset: 0; opacity: 0; }
+.device :is(.part, .model) { position: absolute; inset: 0; }
+.device .part { opacity: 0; }
 .device img { width: 100%; height: 100%; border-radius: inherit; }
 .laptop::after { content: ""; position: absolute; left: -7%; right: -7%; top: calc(100% + var(--w) * 0.009); height: calc(var(--w) * 0.03); background: #cfccc3; border: max(1.75px, var(--w) * 0.003) solid var(--ink); border-radius: 2px 2px calc(var(--w) * 0.03) calc(var(--w) * 0.03); }
 .phone { border-radius: calc(var(--w) * 0.12); box-shadow: 0 0 0 max(2.5px, var(--w) * 0.03) var(--ink), 0 0 0 max(8px, var(--w) * 0.075) var(--wall); }
@@ -70,19 +111,44 @@ header nav { gap: 20px; padding: 0 5px 0 18px; font-size: 17px; }
 .shot img { position: absolute; left: 0; top: 0; max-width: none; }
 .shot .screen { width: 100%; height: 100%; }
 
-.notes path { fill: none; stroke: var(--ink); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.notes path, .line :is(path, line) { fill: none; stroke: var(--ink); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .notes .finger { fill: rgb(122 61 199 / 0.18); stroke: #7a3dc7; stroke-width: 2.5; }
 .notes .tap, .notes .select { fill: rgb(31 111 120 / 0.3); stroke: var(--teal); stroke-width: 2.5; }
 .notes .pointer { fill: #fff; stroke-width: 1.5; }
 .notes .rim { stroke: var(--teal); stroke-width: 4; }
 .notes .sketch { stroke: var(--teal); stroke-width: 3; }
 .notes .axis { stroke-width: 1.5; stroke-dasharray: 16 5 3 5; }
-.notes :is(.track, .side) { stroke-width: 2; }
-.notes :is(.marks, .past, .side-marks) { stroke-width: 9; }
-.notes .track, .notes .marks { stroke: #b3b0a6; }
-.notes :is(.side, .side-marks, .handle) { stroke: var(--teal); }
-.notes .handle { stroke-width: 4; }
+:is(.notes, .line) :is(.track, .side) { stroke-width: 2; }
+:is(.notes, .line) :is(.marks, .past, .side-marks) { stroke-width: 9; }
+:is(.notes, .line) :is(.track, .marks) { stroke: #b3b0a6; }
+:is(.notes, .line) :is(.side, .side-marks, .handle) { stroke: var(--teal); }
+:is(.notes, .line) .handle { stroke-width: 4; }
 
+/* The pictures of the chapters, by the same rules as in scenes/collaboration.js, history.js, branches.js and ending.js. */
+.duo {
+  --share: 0.39;
+  --wide: min(100cqw / (1.23 + var(--share)), max(60px, 100cqh - 84px) * 0.462085 / var(--share));
+}
+.duo > * {
+  --hand: calc(var(--wide) * var(--share));
+  --left: calc(50cqw - (var(--wide) * 1.04 + var(--hand) * 1.03) / 2);
+  --top: calc(50cqh + 2px - var(--hand) * 1.082051);
+  --screen: calc(var(--top) - var(--hand) * 0.03 + var(--wide) * 0.009);
+  --distance: calc(var(--wide) * 0.62 + var(--hand) * 0.5);
+}
+.duo .device { width: var(--w); }
+.duo .laptop { --w: var(--wide); height: calc(var(--w) * 0.625); transform: translate(var(--left), var(--screen)); }
+.duo .phone { --w: var(--hand); height: calc(var(--w) * 2.164103); transform: translate(calc(var(--left) + var(--wide) * 1.12), var(--top)); }
+.duo .editors { --joined: 1; transform: translate(calc(var(--left) + var(--wide) / 2 + var(--distance) / 2 - 50%), calc(var(--top) - 18px - 100%)); }
+.duo .editors[data-state="1"] { --joined: 0; }
+.duo .draft { transform: translate(calc(var(--left) + var(--wide) / 2 - 50%), calc(var(--screen) + var(--wide) * 0.665 + 13px)); }
+.duo .finger { position: absolute; left: calc(var(--w) * var(--x)); top: calc(var(--w) * var(--y)); width: 24.5px; height: 24.5px; margin: -12.25px; border: 2.5px solid #7a3dc7; border-radius: 50%; background: rgb(122 61 199 / 0.18); }
+.duo .pointer { position: absolute; left: calc(var(--left) + var(--wide) * var(--x)); top: calc(var(--screen) + var(--wide) * var(--y)); width: 15px; height: 22px; overflow: visible; }
+/* `--s` is a millimetre of the model. A picture lies around the point its camera looks at. */
+.fit { --s: 1px; --cx: 50cqw; --cy: 50cqh; position: absolute; left: calc(var(--cx) + var(--x) * var(--s)); top: calc(var(--cy) + var(--y) * var(--s)); width: calc(var(--n) * var(--s)); max-width: none; height: auto; overflow: visible; }
+.square :is(.fit, .check) { --asked: min(90px, 20cqh); --s: min(100cqw / 400, (100cqh - var(--asked)) / 370); }
+.square .fit { --cy: calc(50cqh - var(--asked) / 2); }
+.square .check { transform: translate(clamp(10px - var(--from), 50cqw + var(--x) * var(--s) - 50%, 100cqw + var(--to) - 10px - 100%), min(50cqh - var(--asked) / 2 + var(--y) * var(--s) + 54px, 100cqh - 100%)); }
 /* Keep the names and connection outside the screens, large enough to read on a phone. */
 .editors, .choice { position: absolute; left: 0; top: 0; display: flex; align-items: center; white-space: nowrap; }
 .editors { width: calc(var(--distance) + 3em); gap: clamp(4px, var(--distance) * 0.03, 12px); font-size: clamp(13px, var(--distance) / 12, 21px); }
@@ -111,45 +177,54 @@ header nav { gap: 20px; padding: 0 5px 0 18px; font-size: 17px; }
 .tag.check { gap: 12px; width: min(400px, 100vw - 24px); padding: 12px 12px 12px 14px; border-radius: var(--round); border-width: 2px; white-space: normal; color: #7d5300; }
 .check svg { flex: none; width: 26px; fill: none; stroke: #b87a00; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .check b { flex: none; padding: 8px 12px 9px; border: var(--thin); border-radius: 9px; background: #fff; color: var(--ink); font-weight: 600; }
+.first .fit path { vector-effect: non-scaling-stroke; }
+.first .fit { --s: min(100cqw / 330, 100cqh / 380); }
+.first .tag { transform: translate(calc(50cqw - 50%), calc(100cqh - 33px - 100%)); }
+.twins .fit { --s: min(100cqw / 1680, (100cqh - 56px) / 710); --cx: calc(50cqw - 490 * var(--s)); --cy: calc(50cqh - 20px); }
+.twins .wall { --cx: calc(50cqw + 393 * var(--s)); }
+@container (max-aspect-ratio: 100/116) {
+  .twins .fit { --s: min(100cqw / 1020, (100cqh - 56px) / 1160); --cx: 50cqw; --cy: calc(50cqh - 20px - 245 * var(--s)); }
+  .twins .wall { --cx: calc(50cqw + 44 * var(--s)); --cy: calc(50cqh - 20px + 320 * var(--s)); }
+}
+/* The timeline. Of its length of 26, every step has a dot. */
+.line { position: absolute; width: min(90cqw, 640px); height: 1px; left: calc(50cqw - min(90cqw, 640px) / 2); top: calc(100cqh - 10px); }
+.twins .line { top: calc(100cqh - 26px); }
+.line, .line svg { overflow: visible; }
+.line :is(.marks, .past, .side-marks) { stroke-dasharray: 0 1; }
+.line .first-step { stroke-dasharray: none; }
+.still .shot { --h: 92cqh; left: calc(50cqw - var(--h) * 0.231043); top: calc(50cqh - var(--h) / 2); width: calc(var(--h) * 0.462085); height: var(--h); border-radius: calc(var(--h) * 0.05545); box-shadow: 0 0 0 max(2px, var(--h) * 0.010166) #141414; }
 
-.chapter { position: relative; height: 210vh; }
-.chapter:where(#offline) { height: 260vh; }
-.story > .hero { margin-top: -100vh; margin-top: -100lvh; }
-.chapter:last-of-type { height: 266vh; }
-.caption { width: min(33vw, 31em); }
+.caption { position: absolute; top: 0; left: var(--edge); width: min(33vw, 31em); height: 100vh; height: 100svh; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
 .caption p { margin-top: 22px; font-size: clamp(18px, 1.4vw, 22px); }
 .caption .actions { margin-top: 28px; }
 .caption .note { font-size: 16px; color: var(--quiet); }
-.hero .caption { width: min(40vw, 40em); }
+.hero .caption { width: min(40vw, 40em); padding-top: 40px; }
 .hero .caption p { max-width: 23em; }
-.live .caption { position: fixed; z-index: 2; top: 0; left: var(--edge); height: 100vh; height: 100svh; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; pointer-events: none; }
-.live .hero .caption { padding-top: 40px; }
+.live .caption { position: fixed; z-index: 2; pointer-events: none; }
 .live .caption:not(.faint) a { pointer-events: auto; }
-/* Without a working 3D view the words follow one another below the lamp. */
-html:not(.live) .chapter { height: auto; padding: 0 var(--edge) 72px; }
-html:not(.live) .chapter:not(.hero) .caption { width: auto; max-width: 40em; }
-html:not(.live) .story { background: var(--paper); }
-html:not(.live) .stage { position: relative; }
-html:not(.live) .hero { min-height: 100vh; display: flex; align-items: center; margin-bottom: 72px; }
 
-footer { position: relative; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 40px; padding: 22px var(--edge) max(26px, env(safe-area-inset-bottom)); border-top: var(--line); font-size: 16px; background: var(--paper); }
+/* The links lie on the floor of the last picture. */
+footer { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; bottom: calc(100dvh - 100svh); height: var(--floor); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 var(--edge) env(safe-area-inset-bottom); font-size: 16px; }
 footer a { display: inline-block; padding-block: 10px; }
 footer[hidden] { display: none; }
-.live footer { position: fixed; inset: auto 0 0; height: var(--floor); padding-block: 0 env(safe-area-inset-bottom); flex-wrap: nowrap; gap: 12px; background: transparent; border: 0; }
+.live footer { position: fixed; bottom: 0; }
 @media (max-width: 660px) {
-  .live footer { gap: 8px; text-align: center; padding-inline: 12px; font-size: 14px; line-height: 1.2; }
-  .live footer a { padding-block: 6px; text-wrap: balance; }
-  .live footer span { display: none; }
+  footer { gap: 8px; text-align: center; padding-inline: 12px; font-size: 14px; line-height: 1.2; }
+  footer a { padding-block: 6px; text-wrap: balance; }
+  footer span { display: none; }
 }
 
 /* On an upright screen the lamp stands below the words. */
 @media (max-aspect-ratio: 1/1) {
-  .stage { --box: min(100vw - 24px, (100vh - var(--floor) - 400px) * 1.4246); --box: min(100vw - 24px, (100svh - var(--floor) - 400px) * 1.4246); }
+  .still, .stage { --box: min(100vw - 24px, (100vh - var(--floor) - 400px) * 1.4246); --box: min(100vw - 24px, (100svh - var(--floor) - 400px) * 1.4246); }
+  :root { --from: 14px; --to: 14px; --above: calc(var(--words) + 12px); --below: 14px; }
+  .duo { --share: 0.48; }
+  .still .shot { --h: 96cqh; }
   .big { right: max(12px, (100vw - var(--box)) / 2); }
   h1 { font-size: clamp(38px, 7.4vw, 80px); }
   h2 { font-size: clamp(32px, 5.8vw, 60px); }
   .caption, .hero .caption { width: auto; max-width: 700px; }
-  .live .caption, .live .hero .caption { right: var(--edge); justify-content: flex-start; padding-top: calc(max(12px, env(safe-area-inset-top)) + 80px); }
+  .caption, .hero .caption { right: var(--edge); justify-content: flex-start; padding-top: calc(max(12px, env(safe-area-inset-top)) + 80px); }
   .caption p, .hero .caption p { max-width: none; margin-top: 14px; font-size: clamp(16.5px, 2.5vw, 22px); line-height: 1.42; }
   .caption .actions { margin-top: 18px; }
   .caption .note { font-size: 15px; margin-top: 12px; }
@@ -158,36 +233,54 @@ footer[hidden] { display: none; }
   :root { --floor: 60px; }
   h1 { font-size: 34px; }
   h2 { font-size: 28px; }
-  .stage { --box: min(100vw - 24px, (100svh - var(--floor) - 380px) * 1.4246); }
-  .live .caption, .live .hero .caption { padding-top: calc(max(12px, env(safe-area-inset-top)) + 66px); }
+  .still, .stage { --box: min(100vw - 24px, (100svh - var(--floor) - 380px) * 1.4246); }
+  .caption, .hero .caption { padding-top: calc(max(12px, env(safe-area-inset-top)) + 66px); }
   .caption p, .hero .caption p { font-size: 15.5px; line-height: 1.36; margin-top: 10px; }
   .button { padding-block: 13px 14px; }
 }
+/* Beside the words, what the app asks keeps to the free space. */
+@media (min-aspect-ratio: 1/1) {
+  .tag.check { width: min(400px, 100vw - var(--from) - var(--to)); }
+}
 /* A phone on its side has no height to spare. */
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) {
-  :root { --floor: 40px; }
+  :root { --floor: 40px; --column: 42vw; }
   h1, h2 { font-size: 28px; }
   .caption, .hero .caption { width: 42vw; }
-  .live .caption, .live .hero .caption { padding-top: 62px; }
+  .caption, .hero .caption { padding-top: 62px; }
   .caption p { font-size: 15px; line-height: 1.34; margin-top: 10px; }
   .caption .note { font-size: 13.5px; }
   .button { padding: 10px 18px 11px; font-size: 17px; }
   .tag { font-size: 13px; }
 }
+@media (min-aspect-ratio: 1/1) and (max-height: 519.98px) {
+  :root { --gap: 8px; }
+}
+/* The smallest phones, and larger ones whose browser keeps its bars. */
+@media (min-aspect-ratio: 1/1) and (max-height: 340px) {
+  h1, h2 { font-size: 24px; }
+  .caption p { font-size: 13.5px; line-height: 1.25; margin-top: 7px; }
+  .caption .note { font-size: 12.5px; }
+  .caption .actions { margin-top: 12px; }
+}
 /* Keep the last caption clear of the footer links in short windows. */
+@media (min-aspect-ratio: 1/1) and (min-height: 520.02px) and (max-height: 640px) {
+  :root { --column: min(40vw, 558px); }
+}
 @media (min-aspect-ratio: 1/1) and (max-height: 640px) {
-  .live #lamp .caption { width: min(40vw, 31em); padding-block: 74px calc(var(--floor) + 6px); }
+  #lamp .caption { width: min(40vw, 31em); padding-block: 74px calc(var(--floor) + 6px); }
   #lamp h2 { font-size: clamp(20px, 6.2vh, 30px); }
   #lamp .caption p { font-size: clamp(13px, 4vh, 16px); line-height: 1.25; margin-top: clamp(6px, 2vh, 12px); }
   #lamp .caption .note { font-size: 13px; }
 }
 @media (min-aspect-ratio: 1/1) and (max-height: 420px) {
+  :root { --bar: 57px; }
   header > * { min-height: 44px; }
-  .live #lamp .caption { width: 42vw; padding-top: 64px; }
+  #lamp .caption { width: 42vw; padding-top: 64px; }
   #lamp .caption p { margin-top: 5px; }
   #open-lamp { padding-block: 7px; }
-  .live footer { font-size: 14px; padding-inline: 16px; }
-  .live footer a { padding-block: 6px; }
+  footer { font-size: 14px; padding-inline: 16px; }
+  footer a { padding-block: 6px; }
 }
 @media (max-width: 480px) {
   header nav { padding-left: 5px; }
@@ -200,7 +293,10 @@ footer[hidden] { display: none; }
   .brand { font-size: 0; gap: 0; padding: 0 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .live .chapter, .live .chapter:last-of-type { height: 130vh; }
   @view-transition { navigation: none; }
   *, ::before, ::after { transition: none !important; }
+}
+/* Without scripts the header can't tell that the page has moved. */
+@media (scripting: none) {
+  header > * { background: var(--paper); border-color: var(--ink); }
 }

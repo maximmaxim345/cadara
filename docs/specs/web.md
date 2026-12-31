@@ -236,11 +236,46 @@ the served app.
   are in `site/media/lamp.bin.gz`, which `site/pack-lamp.mjs` makes from two
   3MF exports. The lampshade is spun on the page itself, from the outline of
   its sketch in `site/lamp.js`.
-- `site/main.js` measures the space around the captions and runs the scroll
-  animation. In `site/scenes/`, `collaboration.js`, `history.js`, `branches.js`
-  and `ending.js` each draw a stretch of the story. They share the camera
-  moves in `motion.js`, lamp poses in `model.js` and labels and marks in
-  `overlay.js`.
+- The page is complete before any of that is loaded. Each chapter is a page of
+  its own with its words and a picture of its scene, which stays for half a
+  screen of scrolling. `site/style.css` places the pictures by the same rules as
+  the scenes, in the free space `.room`. The browser loads what is on
+  the screen first, then the pictures of all chapters, and then the code and
+  the lamp. No picture or font moves anything when it arrives.
+- The live lamp takes the place of the pictures when three things hold:
+  - The device draws busy moments of the story, out of sight, in 13 ms or less
+    each (`trial` in `site/main.js`). One that doesn't keeps the pictures.
+  - The page has held still for 300 ms and nothing is pressed.
+  - The picture of one chapter fills the screen. Between two of them the lamp
+    waits for the next one.
+
+  The page then gets longer and scrolls to the moment of the story the picture
+  shows (`REST` in `site/scenes/story.js`), so the reader sees the same as
+  before. The picture fades out within 350 ms.
+- When more than a third of the last 30 frames in a row took over 45 ms, or the
+  browser takes WebGL away, the pictures come back for the rest of the visit,
+  again once the page holds still. When WebGL goes before the lamp is live, the
+  pictures just stay.
+- A reload, Back, Forward and a turned phone return to the same place, which
+  the browser's history entry remembers as the chapter and how much of it had
+  passed. Where the lamp came or went in between, they return to the same
+  chapter. The address loses its `#` part once the reader has left that
+  chapter, as Safari would go there on a reload. The page stores nothing.
+- The last chapter is as tall as the window, also while a phone shows its
+  address bar, so its heading stays clear of the header.
+- `node site/make-pictures.mjs` draws the pictures from the scenes and
+  prints the numbers `site/index.html` holds for each. Run it after a change to
+  a scene, then again with `--check`. That compares each chapter before and
+  after the lamp takes over on eleven screen sizes and fails when they differ.
+  Windows up to 600 pixels wide or 520 high get smaller pictures, and those from
+  2200 pixels wide larger ones of the two branches.
+  `site/media/hero-small.webp` is `hero.webp` at 720 pixels, from
+  `cwebp -m 6 -q 80 -alpha_q 30 -resize 720 0`.
+- `site/main.js` runs the scroll animation. In `site/scenes/`, `story.js` puts
+  the scenes in a row and reads the free space off the page.
+  `collaboration.js`, `history.js`, `branches.js` and `ending.js` each draw a
+  stretch of the story. They share the camera moves in `motion.js`, lamp poses
+  in `model.js` and labels and marks in `overlay.js`.
 - The page tells one story in nine chapters while the visitor scrolls. The
   scene of each depends on the scroll position alone, so nothing moves by
   itself and scrolling back plays it in reverse:
@@ -282,8 +317,8 @@ the served app.
   `site/scenes/collaboration.js`. For the two ray traced pictures, keep the same viewing
   angle and record the camera and crop in `site/photos.js`. Check the
   outline against the picture halfway through each fade.
-- With `prefers-reduced-motion` each chapter shows a still view. Without
-  WebGL 2 or scripts the words stand below each other under the large lamp.
+- With `prefers-reduced-motion`, and without WebGL 2 or scripts, the page keeps
+  the pictures.
 
 ## When the app stopped
 
