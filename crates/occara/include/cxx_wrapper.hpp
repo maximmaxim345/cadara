@@ -1950,6 +1950,10 @@ inline std::size_t StepModel_skipped(const StepModel& model) {
     return model.skipped;
 }
 
+inline rust::Vec<rust::String> StepModel_unmade(const StepModel& model) {
+    return lossy(model.unmade);
+}
+
 inline rust::Vec<rust::String> StepModel_misplaced(const StepModel& model) {
     return lossy(model.misplaced);
 }

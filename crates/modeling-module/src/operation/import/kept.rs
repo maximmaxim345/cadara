@@ -28,6 +28,7 @@ struct Kept {
     solids: Vec<(Option<String>, Option<Srgb>)>,
     skipped: usize,
     missing_files: Vec<String>,
+    unmade: Vec<String>,
     misplaced: Vec<String>,
     distorts: bool,
 }
@@ -132,6 +133,7 @@ pub(super) fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, Keep
             .collect(),
         skipped: tree.flat.skipped,
         missing_files: tree.missing_files.clone(),
+        unmade: tree.unmade.clone(),
         misplaced: tree.misplaced.clone(),
         distorts: tree.distorts,
     };
@@ -211,6 +213,7 @@ pub(super) fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
             skipped: kept.skipped,
         },
         missing_files: kept.missing_files,
+        unmade: kept.unmade,
         misplaced: kept.misplaced,
         distorts: kept.distorts,
     })

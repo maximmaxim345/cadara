@@ -327,7 +327,8 @@ thumbnail and an export, and also for a file the app wrote itself.
   on (`saved-format.md` section 11). The child looks at every number a solid
   holds: its points, curves and surfaces of every kind, curves on surfaces,
   triangles and placements. A body with such a number is damaged and left out
-  alone, the others of its part come in as usual. The import and the step say
+  alone, the others of its part come in as usual. So is a part the kernel can make
+  no solid of. The import and the step say
   which part lacks how many: "Bodies of the file were left out, as a number in
   them is broken or beyond 100,000 km: Wheel, Gearbox (1 of 3 bodies). Move them
   closer to the origin or export the file again in the program it comes from." A

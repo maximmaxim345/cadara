@@ -66,6 +66,9 @@ pub struct StepTree {
     pub flat: StepModel,
     /// Names of the other files parts of this one lie in, without their folders. Their parts are left out.
     pub missing_files: Vec<String>,
+    /// Names of the parts the kernel could make no solid of, empty for those without one. They hold
+    /// one that [is damaged](TreeSolid::is_damaged), and [`Self::flat`] has none for them.
+    pub unmade: Vec<String>,
     /// Names of the products that lie at the origin of what places them, as a number of their
     /// placement is none or too large. Empty for those without one.
     pub misplaced: Vec<String>,
@@ -290,6 +293,7 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
             skipped: ffi::StepModel_skipped(&model),
         },
         distorts: ffi::StepTree_distorts(&tree),
+        unmade: given_names(ffi::StepModel_unmade(&model)),
         misplaced: given_names(ffi::StepModel_misplaced(&model)),
         missing_files: ffi::StepTree_missing_files(&tree)
             .iter()

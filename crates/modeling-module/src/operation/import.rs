@@ -140,6 +140,7 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
             },
         }],
         missing_files: Vec::new(),
+        unmade: Vec::new(),
         misplaced: Vec::new(),
         distorts: false,
     }
@@ -361,7 +362,7 @@ impl Outline {
             corner: low.map(|least| if least.is_finite() { least } else { 0.0 }),
             skipped: tree.flat.skipped,
             missing_files: tree.missing_files.clone(),
-            damaged: Damage::of(&tree.flat.solids),
+            damaged: Damage::of(&tree.flat.solids, &tree.unmade),
             misplaced: tree.misplaced.clone(),
             format,
             bodies: usable(&tree.flat.solids).count(),
@@ -610,9 +611,10 @@ pub struct Damage {
 }
 
 impl Damage {
-    /// The damage in `solids`, sorted by name.
-    pub(crate) fn of(solids: &Solids) -> Vec<Self> {
-        let mut parts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    /// The damage in `solids` and of the parts `unmade`, which have none among them, sorted by name.
+    pub(crate) fn of(solids: &Solids, unmade: &[String]) -> Vec<Self> {
+        let unmade = unmade.iter().map(|part| (part.as_str(), (1, 1)));
+        let mut parts: BTreeMap<&str, (usize, usize)> = unmade.collect();
         for solid in solids {
             let name = solid.name.as_deref().unwrap_or_default();
             let (missing, bodies) = parts.entry(name).or_default();

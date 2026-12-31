@@ -139,7 +139,9 @@ fn warnings(import: &Import, tree: &StepTree, solids: &import::Solids) -> Vec<St
     }
     // Neither does a part tell where the file places it.
     let misplaced = import.part.is_none().then_some(&tree.misplaced[..]);
-    let damaged = Damage::of(solids);
+    // Nor does it lack another part the kernel made nothing of.
+    let unmade = import.part.is_none().then_some(&tree.unmade[..]);
+    let damaged = Damage::of(solids, unmade.unwrap_or_default());
     messages.extend(import::damages(&damaged, misplaced.unwrap_or_default()));
     messages
 }
