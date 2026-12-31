@@ -740,7 +740,7 @@ fn a_side_view_turns_to_another_side_alike_and_keeps_its_view_from_iso() {
     let made = edited(&mut shell, &["editview:1", "viewside:left", "accept"]);
     made.agrees(json!({"action": "edit_view", "view": made.view(1), "side": "left"}));
 
-    // The dialog says why it does not take it, and the command refuses it too.
+    // The dialog says why it does not take it, and the command says the same.
     let before = drawing(&shell);
     shell.workspace_msg("editview:0");
     let why = Refusal::HasSides.text();
@@ -757,7 +757,10 @@ fn a_side_view_turns_to_another_side_alike_and_keeps_its_view_from_iso() {
     let view = shell.project_view().expect("a tab is on screen");
     let cache = ModelCache::new(modules::kinds());
     let refused = plan(&view, &cache, made.document, &command, Uuid::from_u128(1)).err();
-    assert!(matches!(refused, Some(PlanError::Invalid)), "{refused:?}");
+    let Some(PlanError::Input(reason)) = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(reason, why);
 }
 
 #[test]
