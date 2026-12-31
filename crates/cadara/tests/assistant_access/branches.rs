@@ -746,3 +746,67 @@ fn one_connection_never_takes_the_workers_of_another() {
     workspace_kit::background::finish();
     w.on(first, "documents", json!({})).unwrap();
 }
+
+/// The rows of `render` for the images of the plate on `branch`.
+fn photos(w: &mut Ideas, branch: Uuid) -> Vec<Value> {
+    let args = json!({"document":w.plate.document,"view":"top"});
+    let reply = w.on(branch, "render", args).unwrap();
+    let rows = reply["result"].get("images");
+    rows.map_or_default(|rows| rows.as_array().unwrap().clone())
+}
+
+#[test]
+fn an_image_and_its_place_stay_on_their_branch() {
+    use modeling_module::persistent_user_data::UserChange;
+    let mut w = Ideas::new();
+    let (first, data) = (w.first, w.plate.data);
+    let mut step = Uuid::nil();
+    w.owner(BranchId::from_uuid(first), |f| {
+        let mut cb = ChangeBuilder::from(&f.project);
+        let file = cb.add_attachment(photo());
+        step = reference_image(&mut cb, data, file);
+        f.project.apply_changes(cb, &f.reg).unwrap();
+    });
+    let without = w.create("round base", None);
+    let with = w.create("tall", Some(first));
+    let before = photos(&mut w, first);
+    assert_eq!((before.len(), &before[0]["step"]), (1, &json!(step)));
+    assert_eq!(photos(&mut w, with), before);
+    assert!(photos(&mut w, without).is_empty());
+    let onto = json!({"document":w.plate.document,"view":{"image":step}});
+    is_design(w.on(without, "render", onto), "no reference image");
+
+    let moved = json!([{"op":"part_edit","document":w.plate.document,
+        "edit":{"action":"edit_reference_image","step":step,"x_mm":4}}]);
+    let place = |w: &mut Ideas, on: Uuid| {
+        let args =
+            json!({"operations":moved,"revision":w.revision(on),"request_id":Uuid::new_v4()});
+        w.on(on, "batch", args)
+    };
+    let len = w.f.project.log_len();
+    assert!(place(&mut w, without).is_err());
+    assert_eq!(w.f.project.log_len(), len);
+    place(&mut w, with).unwrap();
+    assert_ne!(photos(&mut w, with)[0]["image_px"], before[0]["image_px"]);
+    assert_eq!(photos(&mut w, first), before);
+    assert!(photos(&mut w, without).is_empty());
+
+    // The eye is looked up on the branch of the call, whichever one the person has open.
+    w.owner(BranchId::from_uuid(with), |f| {
+        let view = f.project.create_view(&f.reg).unwrap();
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        part.apply_persistent_user(UserChange::SetStepVisibility(step, Some(false)), &mut cb);
+        f.project.apply_user_state(cb, &f.reg).unwrap();
+    });
+    for branch in [first, with] {
+        let mut copy = w.f.project.fork_replica(w.f.project.user());
+        copy.switch_branch(BranchId::from_uuid(branch));
+        let view = copy.create_view(&w.f.reg).unwrap();
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        let hidden = part.persistent_user.step_visibility.get(&step) == Some(&false);
+        let row = &photos(&mut w, branch)[0];
+        assert_eq!(row.get("hidden_by_person").is_some(), hidden);
+        assert!(hidden || branch == first, "the person hid it there");
+    }
+}

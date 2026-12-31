@@ -75,6 +75,7 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::Reorder { step, .. }
         | P::JoinFolder { step, .. }
         | P::EditDatum { step, .. }
+        | P::EditReferenceImage { step, .. }
         | P::LeaveFolder { step } => (step.id()?, Kind::Step),
         P::Remove { step } => (step.id()?, Kind::Removed),
         P::Group { .. } => (seed, Kind::Folder),

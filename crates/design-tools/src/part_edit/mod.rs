@@ -9,6 +9,7 @@ pub(crate) mod field;
 mod flat;
 mod forms;
 mod holes;
+mod image;
 mod materials;
 mod names;
 mod outcome;
@@ -23,6 +24,7 @@ mod sheets;
 mod solids;
 mod sweep;
 pub(crate) use combine_changes::missing_cutters;
+pub(crate) use image::written as image_numbers;
 pub use materials::{material_values, plan_library, LibraryPlan, MAX_MATERIALS};
 pub use names::{named, Names};
 pub use outcome::{complaint, without_effect};
@@ -772,6 +774,11 @@ fn plan_with(
         Edit::Datum { .. } | Edit::EditDatum { .. } => {
             let (id, writes, result) =
                 datum::plan(part, &datum::Inputs::without_picks(model), edit, seed)?;
+            report = Some(result);
+            (id, writes)
+        }
+        Edit::EditReferenceImage { .. } => {
+            let (id, writes, result) = image::plan(new, Some(model), edit)?;
             report = Some(result);
             (id, writes)
         }

@@ -369,6 +369,21 @@ pub(super) fn material_change(schema: &mut Schema) {
     let fields = ["name", "color", "metalness", "roughness", "density_kg_m3"];
     any_of(schema, &fields);
 }
+pub(super) fn image_change(schema: &mut Schema) {
+    let numbers = ["x_mm", "y_mm", "width_mm"];
+    let fields = [
+        "rotation_deg",
+        "opacity_percent",
+        "flipped",
+        "plane",
+        "calibrate",
+    ];
+    any_of(schema, &[&numbers[..], &fields].concat());
+    // The two points of a calibration say these.
+    let one = numbers.map(|field| json!({"required":[field]}));
+    let other = json!({"required":["calibrate"],"anyOf":one});
+    schema.insert("not".into(), other);
+}
 pub(super) fn linked_side(schema: &mut Schema) {
     schema.insert(
         "anyOf".into(),

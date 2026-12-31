@@ -54,6 +54,7 @@ fn together(action: &str) -> &'static str {
         "circular_pattern" => untranslated("Give either axis or around."),
         "linear_pattern" => untranslated("All copies together may reach 1000000 mm at most."),
         "mirror" => untranslated("Give either plane or across."),
+        "edit_reference_image" => untranslated("Give at least one field to change. calibrate says position and size, so x_mm, y_mm and width_mm go without it."),
         "move" => untranslated("Shift or turn by more than 0, and name each body once."),
         "combine" => untranslated("Name each body once, and the target not among the tools."),
         "create" | "plane" => untranslated("Give either plane or datum."),

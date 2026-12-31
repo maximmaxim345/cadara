@@ -264,6 +264,17 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             }));
             Some(allowed)
         }
+        Edit::EditReferenceImage { step, .. } => {
+            let formulas = crate::part_edit::image_numbers(edit).into_iter();
+            let step = id(step)?;
+            let edit = |field| Allowed::edit(Item::Step, field, Target::Id(step));
+            let mut allowed = vec![edit(Field::Inputs(StepKind::ReferenceImage))];
+            allowed.extend(formulas.map(|number| {
+                let formula = edit(Field::NumberFormula(number));
+                formula.value(Value::Flag(false)).once()
+            }));
+            Some(allowed)
+        }
         Edit::DeleteFace { name, .. } => create(StepKind::DeleteFace, name),
         Edit::OffsetFace { name, .. } => create(StepKind::OffsetFace, name),
         Edit::MoveFace { name, .. } => create(StepKind::MoveFace, name),

@@ -13,7 +13,12 @@ use model_cache::ModelCache;
 use modeling_module::{
     expression::{Expression, Parameter, ParameterOverrides, Units},
     number::{Input, Number},
-    persistent_data::{ModelingTransaction as Part, PersistentData, Rename},
+    operation::{
+        reference_image::ReferenceImage,
+        sketch::{Plane, SketchPlane},
+        ModelingOperation,
+    },
+    persistent_data::{Create, ModelingTransaction as Part, PersistentData, Rename},
     session_data::{Draft, DraftOrigin, SessionChange},
 };
 use project::{Change, ChangeBuilder, DataId, LogKey, ProjectSource};
@@ -167,6 +172,78 @@ fn commands_model_a_part_inside_like_a_part() {
 
 /// An edit of the Assembly and one of its part are two operations of a batch, and Revert takes
 /// back both.
+/// Its formulas and faces are those of the part, and the formulas also read the Assembly.
+#[test]
+fn an_image_in_a_part_inside_is_placed_like_in_a_part() {
+    const PHOTO: Uuid = Uuid::from_u128(50);
+    let mut p = parameters();
+    let placed = ReferenceImage {
+        image: project::AttachmentId::of(b"photo"),
+        pixels: [400, 200],
+        plane: SketchPlane::World(Plane::XY),
+        center: [0.; 2],
+        rotation_deg: 0.,
+        width: 100.,
+        flipped: false,
+        opacity: 50.,
+    };
+    let create = Part::Create(Create {
+        id: PHOTO,
+        before: None,
+        name: "Photo".into(),
+        operation: ModelingOperation::ReferenceImage(placed),
+        part_number: None,
+        joins_touching: true,
+        folder: None,
+    });
+    // 8 mm wide, by a parameter of the Assembly.
+    let wide = Part::SetExpression {
+        step_id: PHOTO,
+        input: Input::Number(Number::Width),
+        expression: Some(Expression::new("twice", Units::default())),
+        settled: None,
+    };
+    let inside = p.inside;
+    typed_by_hand(&mut p.w, inside, [create, wide]);
+    let image = |part: &PersistentData| {
+        let step = part.steps().iter().find(|s| s.id == PHOTO).unwrap();
+        let ModelingOperation::ReferenceImage(image) = &step.operation else {
+            unreachable!()
+        };
+        image.clone()
+    };
+    let edit = |more: Value| {
+        let mut edit = json!({"action":"edit_reference_image","step":PHOTO});
+        edit.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        ("part_edit", edit)
+    };
+    let made = reverted(&mut p, &[edit(json!({"x_mm":3,"opacity_percent":20}))]);
+    assert_eq!((image(&made).center, image(&made).opacity), ([3., 0.], 20.));
+
+    let two = json!({"first_px":[100,100],"second_px":[300,100],"distance_mm":6});
+    let held = ops(&p, &[edit(json!({"calibrate":two}))]);
+    assert!(refused(&mut p, &held).to_string().contains("formula"));
+    let replaced = edit(json!({"calibrate":two,"replace_expression":true}));
+    let made = image(&reverted(&mut p, &[replaced]));
+    // The first point lay at -2 mm of an image 8 mm wide.
+    assert!((made.width - 12.).abs() < 1e-9 && (made.center[0] - 1.).abs() < 1e-9);
+
+    let face = pick(&mut p, "faces", json!({"inline_part":inside}));
+    let onto = |face: Value| edit(json!({"plane":{"kind":"face","face":face}}));
+    let made = reverted(&mut p, &[onto(face)]);
+    assert!(matches!(image(&made).plane, SketchPlane::Face { .. }));
+
+    // A pick on the Assembly is none on its part, and the Assembly itself has no image.
+    let placed = pick(&mut p, "faces", json!({"path":[LEG]}));
+    let ops_on_placed = ops(&p, &[onto(placed)]);
+    refused(&mut p, &ops_on_placed);
+    let (op, edit) = edit(json!({"x_mm":3}));
+    let on_assembly = json!({"op":op,"document":p.document,"edit":edit});
+    refused(&mut p, &[on_assembly]);
+}
+
 #[test]
 fn one_request_edits_an_assembly_and_a_part_inside() {
     let mut p = parameters();

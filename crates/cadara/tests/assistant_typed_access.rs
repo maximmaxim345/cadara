@@ -31,6 +31,8 @@ mod explosions;
 mod forged;
 #[path = "assistant_typed_access/geometry.rs"]
 mod geometry;
+#[path = "assistant_typed_access/images.rs"]
+mod images;
 #[path = "assistant_typed_access/inline_parts.rs"]
 mod inline_parts;
 #[path = "assistant_typed_access/part_tree.rs"]

@@ -169,6 +169,12 @@ again. The image adds nothing to the shape, the names or the bodies.
 - A file that fails to decode draws only the quad's outline and logs the
   error, the step itself stays valid.
 
+An assistant gets its pictures from the software renderer of thumbnails instead
+(`crates/workspace-kit/src/ui/thumbnail/pictures.rs`), which draws the images of a
+Part by the same rules, except those the person hides. What it can ask for, and how it
+places an image with `edit_reference_image`, is in `mcp.md` (Model images). It
+never adds, replaces or reads out a file.
+
 ## UI (in `cadara`)
 
 Creating:

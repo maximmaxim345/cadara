@@ -37,6 +37,7 @@ fn permitted(change: &Change) -> bool {
             number::Input,
             operation::{
                 extrude::ExtrudeChange,
+                reference_image::ReferenceImageChange,
                 revolve::RevolveChange,
                 sketch::{Sketch, SketchChange as S, SketchPlane},
                 ModelingChange, ModelingOperation,
@@ -62,7 +63,8 @@ fn permitted(change: &Change) -> bool {
             // cannot change the profile input or replace the axis.
             Part::Edit { change, .. } => !matches!(
                 change,
-                ModelingChange::ReferenceImage(_)
+                // Whole places come from old builds only. No change of an image names a file.
+                ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement { .. })
                     | ModelingChange::Extrude(
                         ExtrudeChange::SetSketchId(_)
                             | ExtrudeChange::SetRegions(_)
@@ -264,6 +266,7 @@ fn proven(
             | PartEdit::Scale { .. }
             | PartEdit::Datum { .. }
             | PartEdit::EditDatum { .. }
+            | PartEdit::EditReferenceImage { .. }
             | PartEdit::SetFlatPattern { .. }
             | PartEdit::RenameBody { .. }
             | PartEdit::SetMaterial { .. }

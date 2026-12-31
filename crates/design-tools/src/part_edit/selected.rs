@@ -5,7 +5,7 @@ use super::super::wire::{part_edit::ChamferSecond, Selection};
 use super::{
     bodies, checked, create_feature, datum,
     dialog::{New, Picks},
-    flat, id, input,
+    flat, id, image, input,
     pattern_changes::Inputs,
     plan_with, profiles, step, wire, BuiltModel, Edit, Error, ModelingOperation, PersistentData,
     Sketch, Tx,
@@ -316,6 +316,11 @@ pub fn plan_selected(
         };
         let made = datum::plan(part, &inputs, edit, seed)?;
         return checked((part, new.outer), shown, made);
+    }
+    if let Edit::EditReferenceImage { step, .. } = edit {
+        let earlier = found_by(view, cache, data, id(step)?)?;
+        let made = image::plan(new, earlier.as_ref().map(Inspection::model), edit)?;
+        return checked((part, &inputs.outer), inspection.model(), made);
     }
     match edit {
         Edit::Fillet { .. } | Edit::Chamfer { .. } | Edit::Shell { .. } => {

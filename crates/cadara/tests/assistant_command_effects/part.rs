@@ -17,6 +17,7 @@ use modeling_module::{
     operation::{
         datum::DatumChange,
         extrude::{ExtrudeChange, ExtrudeMode},
+        reference_image::ReferenceImage,
         shell::Shell,
         sketch::{Plane, Point2D, Sketch, SketchChange, SketchPlane, SketchPoint},
         ModelingChange, ModelingOperation,
@@ -700,6 +701,8 @@ pub fn run(inside: bool) -> Bench {
         json!({"action":"edit_datum","step":guide,"kind":"offset_plane","inputs":[{"kind":"plane","plane":"xz"}],"offset_mm":4}),
     );
 
+    photo(b);
+
     let doc = next(b);
     let block = body(b, doc, [20., 20.]);
     super::material::first(b, doc);
@@ -707,6 +710,57 @@ pub fn run(inside: bool) -> Bench {
     timeline(b, doc, block);
     parameters(b, doc);
     bench
+}
+
+/// Places an image with a formula, which only the person brings in.
+fn photo(b: &mut Bench) {
+    let (mut bench, doc, data) = fixture(b.inside.is_some());
+    bench.ran = std::mem::take(&mut b.ran);
+    bench.refused = std::mem::take(&mut b.refused);
+    *b = bench;
+    let step = Uuid::from_u128(910);
+    b.write::<ModelingModule>(
+        data,
+        Tx::Create(Create {
+            id: step,
+            before: None,
+            name: "Photo".into(),
+            operation: ModelingOperation::ReferenceImage(ReferenceImage {
+                image: project::AttachmentId::of(b"photo"),
+                pixels: [400, 200],
+                plane: SketchPlane::World(Plane::XY),
+                center: [0.; 2],
+                rotation_deg: 0.,
+                width: 100.,
+                flipped: false,
+                opacity: 50.,
+            }),
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        }),
+    );
+    b.write::<ModelingModule>(
+        data,
+        Tx::SetExpression {
+            step_id: step,
+            input: Input::Number(Number::Width),
+            expression: Some(Expression::new("2 * 40 mm", Units::default())),
+            settled: None,
+        },
+    );
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"edit_reference_image","step":step,"x_mm":3,"rotation_deg":10,"flipped":true,
+            "opacity_percent":70,"plane":{"kind":"origin","plane":"xz"}}),
+    );
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"edit_reference_image","step":step,"replace_expression":true,
+            "calibrate":{"first_px":[10,20],"second_px":[310,20],"distance_mm":45}}),
+    );
 }
 
 /// The commands that change picked faces, each on a cube of its own.

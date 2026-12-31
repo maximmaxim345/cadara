@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+import zlib
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -201,7 +202,7 @@ async def edit_batch(call, doc):
 
 async def assembly_drawing(call):
     docs = (await call("documents"))["result"]["items"]
-    plate, = [d["document"] for d in docs if d["kind"] == "Part"]
+    plate, = [d["document"] for d in docs if d["kind"] == "Part" and d["name"] != "Traced"]
     workshop, = [d["document"] for d in docs if d["name"] == "Workshop"]
     populated, empty = {}, {}
     for doc in docs:
@@ -2312,6 +2313,101 @@ def check_angle_schemas(editors, tools):
         assert sample.is_valid(motion) == valid
 
 
+# The drawn plate in the photo, 60 x 30 mm at 5 px per mm, with a round hole of 10 mm.
+PLATE_PX, HOLE_PX, PX_PER_MM = (50, 40, 350, 190), (260, 115), 5
+
+
+def photo(tmp):
+    """A made picture of a plate with a hole on a light table, as a PNG file."""
+    def pixel(x, y):
+        left, top, right, bottom = PLATE_PX
+        inside = left <= x < right and top <= y < bottom
+        if inside and math.dist((x + .5, y + .5), HOLE_PX) > 5 * PX_PER_MM:
+            return bytes((70, 110 + x // 8, 150))
+        return bytes((226, 214 - y // 16, 190))
+
+    width, height = 400, 240
+    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(width)) for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    path = tmp / "plate on a table.png"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return path
+
+
+async def photo_workflow(call):
+    """Size the designer's photo, build the plate it shows from pixels of a render and compare."""
+    docs = (await call("documents"))["result"]["items"]
+    doc, = [d["document"] for d in docs if d["name"] == "Traced"]
+
+    async def read():
+        page = await call("inspect", document=doc, section="steps")
+        rows = {row["name"]: row for row in page["result"]["items"]}
+        return page, rows["plate on a table"]
+
+    page, step = await read()
+    assert step["image"]["pixels"] == [400, 240] and not step["image"]["flipped"]
+    onto = dict(document=doc, view={"image": step["step"]}, width_px=1000, height_px=600)
+
+    async def look(**fields):
+        # A tool with a look at the PNG would read these points off it.
+        seen = await call("render", **onto, **fields)
+        row, = seen["result"]["images"]
+        assert row["step"] == step["step"] and row["pixels"] == [400, 240]
+        at, right, down = (row["image_px"][k] for k in ("at_top_left", "per_px_right", "per_px_down"))
+        assert abs(right[1]) < 1e-9 and abs(down[0]) < 1e-9
+
+        def shown(px):
+            return (px[0] - at[0]) / right[0], (px[1] - at[1]) / down[1]
+
+        def sketch(point):
+            at, right, down = (row["sketch_mm"][k] for k in ("at_top_left", "per_px_right", "per_px_down"))
+            return [at[i] + point[0] * right[i] + point[1] * down[i] for i in (0, 1)]
+
+        return lambda px: sketch(shown(px))
+
+    await look()
+    left, top, right, bottom = PLATE_PX
+    result = await apply_edits(call, page, op(
+        "part", doc, "edit_reference_image", step=step["step"], rotation_deg=12, opacity_percent=60,
+        calibrate={"first_px": [left, top], "second_px": [right, top], "distance_mm": 60}))
+    assert math.isclose(result["operations"][0]["width_mm"], 400 / PX_PER_MM)
+    # Turned about its middle and then sized about the corner. Put it straight and the hole at the origin.
+    page, step = await read()
+    at = (await look(images="over"))(HOLE_PX)
+    result = await apply_edits(call, page, op(
+        "part", doc, "edit_reference_image", step=step["step"], rotation_deg=0))
+    page, step = await read()
+    at = (await look())(HOLE_PX)
+    here = result["operations"][0]
+    await apply_edits(call, page, op("part", doc, "edit_reference_image", step=step["step"],
+                                     x_mm=here["x_mm"] - at[0], y_mm=here["y_mm"] - at[1]))
+    page, step = await read()
+    sketch = await look(images="outlines")
+    assert math.dist(sketch(HOLE_PX), (0, 0)) < 1e-6
+    low, high = sketch((left, bottom)), sketch((right, top))
+    assert math.dist(low, (-42, -15)) < 1e-6 and math.dist(high, (18, 15)) < 1e-6
+    made = await apply_edits(
+        call, page,
+        op("sketch", doc, "create", "plate", name="Plate", plane="xy"),
+        op("sketch", doc, "rectangle", sketch={"ref": "plate"}, anchor="corner", xy_mm=low,
+           width_mm=high[0] - low[0], height_mm=high[1] - low[1]),
+        op("sketch", doc, "point", "center", sketch={"ref": "plate"}, xy_mm=[0, 0]),
+        op("sketch", doc, "circle", sketch={"ref": "plate"}, center={"ref": "center"}, radius_mm=5))
+    plate = made["aliases"]["plate"]["id"]
+    regions = await call("geometry", document=doc, query="regions", sketch=plate)
+    around, = [r["selection"] for r in regions["result"]["items"] if r["holes"] == 1]
+    await apply_edits(call, regions, op("part", doc, "extrude", name="Body", sketch=plate, regions=[around],
+                                        mode="new_body", depth_mm=4))
+    await look(images="outlines")
+    solid = (await call("inspect", document=doc, section="geometry"))["result"]["items"][0]
+    assert math.isclose(solid["volume_mm3"], (60 * 30 - math.pi * 25) * 4, rel_tol=1e-6)
+    print("photo_workflow passed. Sized the designer's photo and built the plate it shows.")
+
+
 async def exercise(tmp, app, extra_workflow=None):
     async def command(lines):
         assert app.poll() is None
@@ -2339,6 +2435,9 @@ async def exercise(tmp, app, extra_workflow=None):
                   "msg view:iso\nmsg fit\nwait", "msg add:joint\nwait",
                   "click world 0 -25 8", "click world 100 -5 8", "msg accept\nwait",
                   "msg newpart\nwait", "msg add:gear\nwait", "msg accept\nwait", "msg backtohost\nwait",
+                  # A photo to model from, which only the designer brings in.
+                  "msg newdoc\nwait", "msg docrename\nmsg docname:Traced\nmsg doccommit",
+                  f"msg image:{photo(tmp)}\nwait", "msg plane:xy\nmsg value:opacity=80\nmsg accept\nwait",
                   "msg assistants", "msg assistants:on"]:
         await command(block)
 
@@ -2468,6 +2567,7 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(part_tree_workflow, box)
         await run_case(material_workflow, box)
         await run_case(datum_workflow, box)
+        await run_case(photo_workflow)
         await run_case(step_commands, box)
         await run_case(sketch_workflow, box)
         await run_case(profile_workflow, box)
