@@ -30,8 +30,20 @@ drawing-iso-selected = Select a view that is not Iso first
 # its part from a corner, called Iso, and has no sides.
 drawing-only-iso = Add a base view that is not Iso first
 
-# Hint in the View dialog below the directions, where Iso, the view from a corner, is off.
-drawing-has-sides = Iso is off, since this view has side views.
+# Hint in the View dialog below the directions, where Iso, the view from a corner, is off. A
+# section is a view cut open along a line on this one.
+drawing-has-sides = Iso is off, since this view has side views or sections.
+
+# Error for an assistant that wants to cut a view open which can't be. Iso is the view from a
+# corner, and a section is a view that is cut open already.
+drawing-no-cut = Pick a view that is not Iso and not a section itself.
+
+# Error about the line a section is cut along, when both its ends lie in one place.
+drawing-no-line = The line needs two places apart from each other.
+
+# Error in the Section dialog while Accept is off. The line drawn on a view passes beside the
+# model, or only through parts that are not to be cut.
+drawing-cuts-nothing = The line cuts no part. Draw it across the model.
 
 # Error below the width or the height of a sheet of paper.
 drawing-paper-side = A length from 50 to 5000 mm.
@@ -224,3 +236,134 @@ drawing-all-left-out = Every part of { $name } is left out of this view. Edit th
 
 # State beside a selected dimension, short, whose number is lost because its part is left out of the view.
 drawing-part-left-out = Its part is left out here.
+
+# State beside a selected dimension in a section, a view cut open along a line. Its number is lost
+# because the cut took away the edge or face it measures. Short.
+drawing-cut-away = It is cut away here.
+
+# State beside a selected dimension in a section whose part, such as a pin in its hole, was turned in
+# the assembly after the dimension was added. The number may now be of the other side of the part.
+# Below it is a button "Looks right" to keep the number. Short.
+drawing-part-turned = Its part was turned. Check it.
+
+# State in the dialog of the dimension, the same warning with more room. The buttons "Looks right"
+# and "Pick again" follow it.
+# $number: the number the dimension shows now, for example 5.5.
+drawing-part-turned-check = The part was turned in the assembly, so { $number } may be of its other side now.
+
+# Label of the tool that adds a section to a drawing, a view cut open along a line to show the
+# inside, and title of its dialog. One word.
+drawing-section = Section
+
+# Name of a section in lists and titles, as it stands below it on the sheet.
+# $letter: the letter at both ends of its line, for example "A".
+drawing-section-name = Section { $letter }-{ $letter }
+
+# Label in the Section dialog that says which view it cuts open.
+# $view: the name of that view, for example "Front".
+drawing-section-of = Cuts { $view } open
+
+# Hint in the Section dialog while the line the view is cut along waits for its start.
+drawing-section-start = Click where the cut starts, beside a view.
+    .touch = Tap where the cut starts, beside a view.
+
+# Hint in the Section dialog while the line the view is cut along waits for its end.
+drawing-section-end = Click where the cut ends, on the other side of the view.
+    .touch = Tap where the cut ends, on the other side of the view.
+
+# Button in the Section dialog that turns the arrows of the line around, which shows the other half.
+drawing-section-flip = Look the other way
+
+# Button in the Section dialog that lets the line the view is cut along be drawn anew.
+drawing-section-draw = Draw the line again
+
+# Label of the field in the Section dialog that says which parts of an assembly are cut open, and
+# opens their list. Short.
+drawing-cut-parts = Cut parts
+
+# State in the Cut parts field of a section that leaves some parts whole. Very short.
+# $count (number): how many parts it does not cut, at least 1, for example 2.
+drawing-cut-parts-whole = { $count ->
+    [one] 1 stays whole
+   *[other] { $count } stay whole
+}
+
+# Hint below the list of the parts of a section, each with a checkbox that says whether it is cut.
+drawing-cut-parts-hint = Drawings show bolts, nuts and shafts whole.
+
+# Button below the list of the parts of a section, which cuts all of them again. Short.
+drawing-cut-all-parts = Cut all
+
+# State in the middle of a section on the sheet, in place of its lines, whose line passes beside
+# the model. Short.
+drawing-not-cut-short = The line cuts nothing
+
+# Error for a section on the sheet whose line passes beside the model, since that changed.
+# $name: the name of the part or the assembly, for example Bracket.
+drawing-not-cut = The line of this section passes beside { $name }. Edit it and draw the line again.
+
+# Label of the tool that puts a list of the parts of an assembly on the sheet of a drawing, title of
+# its dialog and name of the list in panels.
+drawing-parts-list = Parts list
+
+# Heading of the column of a parts list on a sheet with the number that names a part, the same as in
+# the circles around the view. Very short.
+drawing-list-number = No.
+
+# Heading of the column of a parts list on a sheet that says how many of a part it takes. Very short.
+drawing-list-quantity = Qty
+
+# Heading of the column of a parts list on a sheet with the names of the parts.
+drawing-list-name = Name
+
+# Heading of the column of a parts list on a sheet with the materials of the parts.
+drawing-list-material = Material
+
+# Name of a part in a parts list that stands for one with other parameters than its document has.
+# $name: name of the part, for example Rod.
+# $settings: the parameters that differ with their values, for example length = 200 mm.
+drawing-list-variant = { $name } ({ $settings })
+
+# Error on the tool Parts list, and for an assistant, when the parts of the view are listed already.
+drawing-has-parts-list = This view has a parts list already.
+
+# Error on the tool Parts list, and for an assistant. An assembly is a document of placed parts.
+drawing-no-parts = Pick a view of an assembly with parts.
+
+# Label of the checkbox in the dialog of a parts list that shows the numbers of the list in circles
+# around the view, each with a line to its part.
+drawing-balloons = Numbers on the view
+
+# Button in the dialog of a parts list that moves the list to its usual place, right above the title
+# block in the corner of the sheet.
+drawing-list-to-block = Move above the title block
+
+# Button in the dialog of a parts list that lets every number find its place around the view again,
+# also those someone dragged.
+drawing-balloons-arrange = Arrange the numbers
+
+# Label in the dialog of a parts list that says whose parts it lists.
+# $view: the name of the view on the sheet, for example Front.
+drawing-list-of = Parts of { $view }
+
+# Hint in the dialog of a parts list. The list and the circles with the numbers move by dragging.
+drawing-list-hint = Drag the list or a number to move it. Parts keep their numbers when others come or go.
+
+# Hint in the dialog of a parts list. Such a part lies behind others or is left out of the view.
+# $count (number): how many parts, at least 1, for example 2.
+drawing-list-unseen = { $count ->
+    [one] 1 part does not show in this view, so it has no number there.
+   *[other] { $count } parts do not show in this view, so they have no number there.
+}
+
+# Error in place of rows and in the dialog of a parts list with more rows than the sheet has room for.
+# $count (number): how many rows are missing, at least 1, for example 12.
+drawing-list-left-over = { $count ->
+    [one] 1 part has no room on the sheet. Choose a larger sheet.
+   *[other] { $count } parts have no room on the sheet. Choose a larger sheet.
+}
+
+# Sentence in the dialog of a parts list that covers a part of a view, below that list on the sheet
+# and in the Export dialog.
+# $view: the name of that view, for example Front.
+drawing-list-on-view = The parts list lies on { $view }. Drag it, or choose a larger sheet.

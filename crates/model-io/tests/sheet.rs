@@ -1,10 +1,11 @@
 //! Sheets as pages, and pages as PDF and DXF files.
 
 use drawing_module::{
-    Drawing, DrawingTransaction, Note, Paper, ProjectionAngle, Scale, Sheet, SheetChange,
-    TitleField,
+    Cut, Drawing, DrawingTransaction, Finite, Note, Paper, ProjectionAngle, Scale, Sheet,
+    SheetChange, TitleField,
 };
 use model_io::page::{pdf, Line, Page, Pen, Text, TextAs};
+use model_io::sheet::CutMark;
 use model_io::{font, sheet};
 use module::DataSection;
 use std::io::Read;
@@ -470,7 +471,7 @@ fn a_text_of_a_million_letters_is_cut_like_any_other() {
 #[test]
 fn only_a_view_with_another_scale_says_it_below() {
     let scale = |paper, model| Scale::new(paper, model).unwrap();
-    let below = |own| sheet::scale_below(own, scale(1, 2), [60.0, 40.0]);
+    let below = |own| sheet::label_below(None, own, scale(1, 2), [60.0, 40.0]);
     assert_eq!(below(scale(1, 2)), None);
     assert_eq!(below(scale(2, 4)), None, "the same in other numbers");
     let text = below(scale(1, 5)).unwrap();
@@ -483,7 +484,8 @@ fn only_a_view_with_another_scale_says_it_below() {
 #[test]
 fn arrows_and_turned_numbers_reach_both_files() {
     let mut page = sheet::blank(&drawing(Paper::A4, &[]).sheets()[0]);
-    page.arrows.push([[50.0, 60.0], [53.0, 60.5], [53.0, 59.5]]);
+    page.arrows
+        .push((Pen::Dimension, [[50.0, 60.0], [53.0, 60.5], [53.0, 59.5]]));
     let number = Text::new([80.0, 70.0], 3.5, "Ø6");
     let turn = std::f64::consts::FRAC_PI_2;
     page.texts.push(number.turned(turn, Pen::Dimension));
@@ -510,7 +512,7 @@ fn arrows_and_turned_numbers_reach_both_files() {
     let text = file.split("\nTEXT\n").last().unwrap();
     assert!(text.contains("\\U+00D86"), "{text}");
     assert!(text.contains("\n 50\n90"), "{text}");
-    page.arrows[0][1][0] = f64::NAN;
+    page.arrows[0].1[1][0] = f64::NAN;
     assert!(pdf(std::slice::from_ref(&page), "Bracket").is_err());
     assert!(page.dxf(TextAs::Text).is_err());
 }
@@ -687,4 +689,63 @@ fn axes_pass_what_is_around_them_and_join_in_line() {
         operators.contains(&"[6 1 1 1] 0 d".to_owned()),
         "{operators:?}"
     );
+}
+
+#[test]
+fn a_section_has_its_letters_below_with_the_scale_when_it_is_another() {
+    let scale = |paper, model| Scale::new(paper, model).unwrap();
+    let below = |own| sheet::label_below(Some("B"), own, scale(1, 2), [60.0, 40.0]).unwrap();
+    assert_eq!(below(scale(1, 2)).words(), "B-B");
+    assert_eq!(below(scale(2, 1)).words(), "B-B (2:1)");
+    assert!(below(scale(1, 2)).at[1] + below(scale(1, 2)).height < -20.0);
+}
+
+#[test]
+fn the_line_of_a_section_passes_its_view_with_arrows_the_way_it_looks() {
+    let at = |x: f64, y: f64| [x, y].map(|at| Finite::try_from(at).unwrap());
+    // Upright through x 30 of the model, whose middle lies at 20, 10, on a view at half scale.
+    let mut cut = Cut::along([at(30.0, 0.0), at(30.0, 5.0)]);
+    let mark = |cut: &Cut| CutMark::of("A", cut, [20.0, 10.0], 0.5, [60.0, 40.0]).unwrap();
+    let left = mark(&cut);
+    let ends = |mark: &CutMark| {
+        let line = mark.lines.iter().find(|line| line.pen == Pen::Cut).unwrap();
+        let points = line.curve.points(0.1);
+        [points[0], *points.last().unwrap()]
+    };
+    // 8 mm of paper past the view on both sides, however short the line is.
+    assert_eq!(ends(&left), [[5.0, -28.0], [5.0, 28.0]]);
+    assert_eq!(left.arrows.len(), 2);
+    assert!(
+        left.arrows.iter().all(|[tip, ..]| tip[0] < 5.0),
+        "to the left"
+    );
+    let letters: Vec<_> = left.letters.iter().map(Text::words).collect();
+    assert_eq!(letters, ["A", "A"]);
+    cut.flipped = true;
+    let right = mark(&cut);
+    assert_eq!(ends(&right), ends(&left));
+    assert!(right.arrows.iter().all(|[tip, ..]| tip[0] > 5.0));
+
+    let nowhere = Cut::along([at(3.0, 3.0); 2]);
+    assert!(CutMark::of("A", &nowhere, [0.0; 2], 1.0, [60.0, 40.0]).is_none());
+}
+
+#[test]
+fn hatching_is_thin_and_on_a_layer_of_its_own_and_not_in_the_file_of_a_view() {
+    let hatch = ViewLine {
+        kind: LineKind::Hatch,
+        ..edge(Curve2::Line([[0.0, 0.0], [10.0, 10.0]]), false)
+    };
+    let around = edge(Curve2::Line([[0.0, 0.0], [10.0, 0.0]]), false);
+    let lines = [hatch, around];
+    let mut page = sheet::blank(&drawing(Paper::A4, &[]).sheets()[0]);
+    page.lines.extend(placed(&lines, 1.0, false));
+    let width = |pen: Pen| pen.width([297.0, 210.0]);
+    assert!(width(Pen::Hatch) < width(Pen::Visible));
+    assert!(page.dxf(TextAs::Text).unwrap().contains("\nHATCH\n"));
+    let file = |lines: &[ViewLine]| {
+        let view = model_io::view::ViewDrawing::of(lines);
+        view.dxf(true).unwrap()
+    };
+    assert_eq!(file(&lines), file(&lines[1..]), "only the outline");
 }

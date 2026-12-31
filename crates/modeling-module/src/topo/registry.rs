@@ -1256,9 +1256,12 @@ impl NameRegistry {
     pub fn alike(&self, name: &TopoName) -> Vec<&LiveSubshape> {
         let by_name = &self.gathered().alike;
         let mut alike: Vec<&LiveSubshape> = Vec::new();
+        let mut seen: HashMap<u64, Vec<&Shape>> = HashMap::new();
         let named = by_name.get(&name.without_order()).into_iter().flatten();
         for live in named.flat_map(|&index| self.entries[index].1.iter()) {
-            if alike.iter().all(|other| !other.shape.is_same(&live.shape)) {
+            let known = seen.entry(live.shape.identity_hash()).or_default();
+            if known.iter().all(|other| !other.is_same(&live.shape)) {
+                known.push(&live.shape);
                 alike.push(live);
             }
         }

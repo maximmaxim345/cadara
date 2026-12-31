@@ -20,7 +20,7 @@ pub(super) fn permitted(tx: &Tx) -> bool {
                 left_out,
                 ..
             } => explosion.is_none() && left_out.is_empty(),
-            Shows::Side { .. } => true,
+            Shows::Side { .. } | Shows::Section { .. } => true,
         },
         Tx::EditView {
             change: ViewChange::SetExplosion(Some(id)),
@@ -36,6 +36,9 @@ pub(super) fn permitted(tx: &Tx) -> bool {
         | Tx::AddNote { .. }
         | Tx::EditNote { .. }
         | Tx::RemoveNote(_)
+        | Tx::AddPartsTable(_)
+        | Tx::EditPartsTable { .. }
+        | Tx::RemovePartsTable(_)
         | Tx::AddDimension(_)
         | Tx::EditDimension { .. }
         | Tx::RemoveDimension(_) => true,
@@ -119,4 +122,23 @@ pub(super) fn matches(
                     .map(Change::transaction::<DrawingModule>)
                     .eq(plan.writes.iter().map(|tx| Some((plan.data, tx))))
         })
+}
+
+/// Beyond the declared list and fields: the parts get the numbers the window
+/// counts for them itself.
+pub(super) fn numbered(
+    view: &ProjectView,
+    cache: &ModelCache,
+    document: DocumentId,
+    group: &[Change],
+) -> bool {
+    let writes = group
+        .iter()
+        .filter_map(Change::transaction::<DrawingModule>);
+    design_tools::drawing_edit::gives_free_numbers(
+        &Arc::new(view.clone()),
+        cache,
+        document.uuid(),
+        writes.map(|(_, write)| write),
+    )
 }

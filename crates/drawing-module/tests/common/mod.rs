@@ -72,6 +72,7 @@ pub fn edge(n: u128) -> ItemRef {
         alike: 1,
         beside: [None; 2],
         holes: Vec::new(),
+        cut: None,
     }
 }
 

@@ -1,6 +1,6 @@
 //! What each view of a sheet looks at, where it lies, and which part of the paper is taken.
 
-use crate::{Direction, Drawing, ProjectionAngle, Sheet, Shows, Side, View};
+use crate::{Cut, Direction, Drawing, Finite, ProjectionAngle, Sheet, Shows, Side, View};
 use project::DataId;
 use uuid::Uuid;
 
@@ -120,6 +120,14 @@ pub enum Seen {
         up: [i8; 3],
     },
     Iso,
+    /// Square to a plane that takes away what lies before it, whose directions `right` and `up`
+    /// point right and up on the sheet.
+    Cut {
+        right: [Finite; 3],
+        up: [Finite; 3],
+        /// How near to the viewer the plane lies, in millimeters from the origin of the model.
+        depth: Finite,
+    },
 }
 
 impl From<Direction> for Seen {
@@ -138,7 +146,8 @@ impl From<Direction> for Seen {
 }
 
 impl Seen {
-    /// The model from `side` of this view, `None` for an Iso view, which has no sides.
+    /// The model from `side` of this view, `None` for an Iso view and a section, which have no
+    /// sides.
     #[must_use]
     pub fn side(self, side: Side) -> Option<Self> {
         let Self::Along { right, up } = self else {
@@ -155,7 +164,43 @@ impl Seen {
         Some(Self::Along { right, up })
     }
 
-    /// The direction this is, `None` for one turned on the sheet.
+    /// This view of the model once `cut` opens it, looked at the way its arrows point. `None` for a
+    /// view that can't be cut, which is Iso or a section itself, and a line without length.
+    ///
+    /// A line closer to level runs right on the section, any other one up.
+    #[must_use]
+    pub fn cut(self, cut: &Cut) -> Option<Self> {
+        let Self::Along { right, up } = self else {
+            return None;
+        };
+        let [along, look] = cut.ways()?;
+        let (right, up) = (right.map(f64::from), up.map(f64::from));
+        let on_model =
+            |way: [f64; 2]| [0, 1, 2].map(|axis| way[0].mul_add(right[axis], way[1] * up[axis]));
+        let viewer = look.map(|side| -side);
+        let is_level = along[0].abs() >= along[1].abs();
+        let leads = if is_level { along[0] } else { along[1] };
+        let along = along.map(|side| if leads < 0.0 { -side } else { side });
+        let line = on_model(along);
+        let toward = on_model(viewer);
+        let (right, up) = if is_level {
+            (line, crossed(toward, line))
+        } else {
+            (crossed(line, toward), line)
+        };
+        let [x, y] = cut.line[0].map(Finite::get);
+        let finite = |way: [f64; 3]| {
+            let [x, y, z] = way.map(|side| Finite::try_from(side).ok());
+            Some([x?, y?, z?])
+        };
+        Some(Self::Cut {
+            right: finite(right)?,
+            up: finite(up)?,
+            depth: Finite::try_from(viewer[0].mul_add(x, viewer[1] * y)).ok()?,
+        })
+    }
+
+    /// The direction this is, `None` for one turned on the sheet and for a section.
     #[must_use]
     pub fn direction(self) -> Option<Direction> {
         [
@@ -177,6 +222,14 @@ const fn cross(a: [i8; 3], b: [i8; 3]) -> [i8; 3] {
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn crossed(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1].mul_add(b[2], -a[2] * b[1]),
+        a[2].mul_add(b[0], -a[0] * b[2]),
+        a[0].mul_add(b[1], -a[1] * b[0]),
     ]
 }
 
@@ -250,26 +303,29 @@ impl Drawing {
     #[must_use]
     pub fn seen(&self, id: Uuid) -> Option<(DataId, Seen)> {
         let (sheet, mut view) = self.view(id)?;
-        let mut sides = Vec::new();
+        let mut on_the_way = Vec::new();
         loop {
-            match view.shows {
-                Shows::Model {
-                    source, direction, ..
-                } => {
-                    let seen =
-                        (sides.into_iter().rev()).try_fold(Seen::from(direction), Seen::side)?;
-                    return Some((source, seen));
-                }
-                Shows::Side { of, side, .. } => {
-                    sides.push(side);
-                    view = sheet.views().iter().find(|view| view.id == of)?;
-                }
+            if let Shows::Model {
+                source, direction, ..
+            } = view.shows
+            {
+                let turned = |seen: Seen, view: &View| match &view.shows {
+                    Shows::Model { .. } => Some(seen),
+                    Shows::Side { side, .. } => seen.side(*side),
+                    Shows::Section { cut, .. } => seen.cut(cut),
+                };
+                let seen =
+                    (on_the_way.into_iter().rev()).try_fold(Seen::from(direction), turned)?;
+                return Some((source, seen));
             }
+            on_the_way.push(view);
+            let of = view.parent()?;
+            view = sheet.views().iter().find(|view| view.id == of)?;
         }
     }
 
     /// What holds `view` of size `size` in line with the view it belongs to, which has the size
-    /// `beside`. `None` for a view of a model.
+    /// `beside`. `None` for a view of a model and a section.
     #[must_use]
     pub fn rail(&self, view: &View, size: [f64; 2], beside: [f64; 2]) -> Option<Rail> {
         let Shows::Side { of, side, gap } = view.shows else {
@@ -301,7 +357,9 @@ impl Drawing {
         for view in sheet.views() {
             let size = size_of(view);
             let at = match view.shows {
-                Shows::Model { at, .. } => on_sheet(at.map(crate::Finite::get), sheet.size()),
+                Shows::Model { at, .. } | Shows::Section { at, .. } => {
+                    on_sheet(at.map(Finite::get), sheet.size())
+                }
                 Shows::Side { of, .. } => {
                     // A view comes before its sides.
                     let Some((_, parent, beside)) = placed.iter().find(|(id, ..)| *id == of) else {

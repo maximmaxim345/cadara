@@ -18,7 +18,9 @@ impl Projection {
         at: Option<[f64; 2]>,
     ) -> Result<(Vec<ItemRef>, f64), Error> {
         let looking = &self.looking;
-        if looking.seen == Seen::Iso || !self.model.errors.is_empty() || !looking.apart.is_empty() {
+        // A cut can take the ends of the model away.
+        let is_square = matches!(looking.seen, Seen::Along { .. });
+        if !is_square || !self.model.errors.is_empty() || !looking.apart.is_empty() {
             return Err(Error::Design(
                 untranslated("Choose a complete, orthographic view of the assembled model.")
                     .to_owned(),

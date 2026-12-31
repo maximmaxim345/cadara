@@ -4,6 +4,7 @@
 //! The rules of a sheet and its views are in [`drawing_module::tool`].
 
 pub mod lines;
+pub mod parts;
 mod size;
 
 pub use drawing_module::tool::place;

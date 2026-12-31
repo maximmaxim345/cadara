@@ -6,8 +6,8 @@ use crate::failure::{Failure, Search};
 use crate::says;
 use crate::sizes::Sizes;
 use assembly_module::explosion::{Explosion, Extent};
-use drawing_module::{Scale, Seen, View};
-use model_cache::{AskedLines, Awaited, Extras, ModelCache, Soon, ViewParts};
+use drawing_module::{Scale, View};
+use model_cache::{AskedLines, Awaited, Extras, ModelCache, Soon};
 use model_io::dimension::Looking;
 use model_io::page::{Line, Pen};
 use model_io::sheet::{axes, centers, seen, view};
@@ -19,35 +19,10 @@ use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use view_lines::{LineKind, Source, ViewLine};
 
-pub use design_tools::layout::lines::frame_of;
+pub use design_tools::layout::lines::{frame_of, Subject};
 
 /// How far, in millimeters of paper, a chord may lie from the curve it stands for.
 const CHORD: f64 = 0.005;
-
-/// What a view shows, and how.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Subject {
-    pub source: DataId,
-    pub seen: Seen,
-    /// With the edges between faces that run into each other smoothly.
-    pub smooth: bool,
-    /// With the axes of what is round and seen from the side.
-    pub axes: bool,
-    /// The exploded view it shows its assembly as.
-    pub explosion: Option<Uuid>,
-    /// The instances of its assembly it leaves out.
-    pub left_out: BTreeSet<Uuid>,
-}
-
-impl Subject {
-    /// What its lines are worked out of.
-    pub(crate) fn parts(&self) -> ViewParts {
-        ViewParts::OnSheet {
-            explosion: self.explosion,
-            left_out: self.left_out.clone(),
-        }
-    }
-}
 
 /// The lines of a view in millimeters of paper around its middle, or those of the border and the
 /// title block from the corner of the sheet, X to the right and Y up.
@@ -80,6 +55,8 @@ pub enum Trouble {
     Empty,
     /// The view leaves out every part of its assembly.
     LeftOut,
+    /// The section crosses nothing it cuts.
+    NotCut,
     /// What it shows does not build.
     Build,
     /// The lines could not be worked out.
@@ -96,6 +73,7 @@ impl Trouble {
             Self::Gone => "What it shows was deleted",
             Self::Empty => "No shape yet",
             Self::LeftOut => says::drawing_all_left_out_short(),
+            Self::NotCut => says::drawing_not_cut_short(),
             Self::Build => "Could not be built",
             Self::Lines => "No lines",
             Self::Part(_) => "A step failed",
@@ -109,6 +87,7 @@ impl Trouble {
             Self::Gone => "What this view showed was deleted. Edit the view to show something else, or delete it.".into(),
             Self::Empty => format!("{name} has no shape yet. Open it and model it."),
             Self::LeftOut => says::drawing_all_left_out(name),
+            Self::NotCut => says::drawing_not_cut(name),
             Self::Build => format!("{name} could not be built. Open it to see why."),
             Self::Lines => format!("The lines of {name} could not be worked out. Close the drawing and open it again to retry."),
             Self::Part(failure) => failure.text(view),
@@ -249,6 +228,12 @@ impl Lines {
         Some(size.map(|side| side * scale.factor()))
     }
 
+    /// What of its model lies in the middle of `subject`, `None` until its lines land.
+    pub(crate) fn middle_of(&self, subject: &Subject) -> Option<[f64; 2]> {
+        let held = self.held.get(subject)?;
+        held.lines.is_some().then_some(held.middle)
+    }
+
     /// The lines of `subject` with what failed in its model, `None` for the lines while newer ones
     /// are worked out.
     ///
@@ -286,6 +271,7 @@ impl Lines {
             middle: held.middle,
             apart: apart.unwrap_or_default(),
             left_out: subject.left_out.clone(),
+            whole: subject.whole(),
         };
         Some((model, looking))
     }
@@ -334,6 +320,7 @@ impl Held {
             axes,
             explosion,
             ref left_out,
+            cut: _,
         } = subject;
         let Models { cache, view, .. } = *models;
         if view.module_of(source).is_none() {
@@ -400,6 +387,7 @@ impl Held {
                 Ok(lines) if lines.is_empty() && leaves_nothing(&model, left_out) => {
                     self.fail(Trouble::LeftOut);
                 }
+                Ok(lines) if subject.cuts_nothing(&lines) => self.fail(Trouble::NotCut),
                 Ok(lines) if lines.is_empty() => self.fail(Trouble::Empty),
                 Ok(lines) => {
                     let area = seen(&lines);
@@ -469,8 +457,9 @@ impl Picture {
         let marks = marks.map(|mark| (None, mark));
         let shown = view(lines, factor, [0.0; 2], hidden);
         let shown = shown.map(|(line, drawn)| {
-            // Nothing can be measured of a trail.
-            let from = (line.kind != LineKind::Trail).then_some(line.from);
+            // Nothing can be measured of a trail or of hatching.
+            let from =
+                (!matches!(line.kind, LineKind::Trail | LineKind::Hatch)).then_some(line.from);
             (from, drawn)
         });
         Self {
@@ -487,6 +476,15 @@ impl Picture {
     #[must_use]
     pub fn around(page: &model_io::page::Page) -> Self {
         Self::around_bounded(page, usize::MAX).expect("the stroke count fits the address space")
+    }
+
+    /// `lines` from the corner of the sheet.
+    pub(crate) fn of_lines(lines: &[Line]) -> Self {
+        Self {
+            strokes: strokes(lines.iter().map(|line| (None, line)), usize::MAX)
+                .expect("the stroke count fits the address space"),
+            size: [0.0; 2],
+        }
     }
 
     /// Like [`Self::around`], refusing a page before its strokes exceed `limit`.

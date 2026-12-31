@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 pub use super::sketch_edit::Target;
 
-/// Most parts a command leaves out of a view.
+/// Most parts a command leaves out of a view, or a section does not cut.
 pub const MAX_LEFT_OUT: usize = 256;
 /// Most sheets in a drawing after adding a sheet, as for PDF export.
 pub const MAX_SHEETS: usize = 32;
@@ -104,6 +104,15 @@ pub enum BasePlace {
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))] [f64; 2],
     ),
     Auto(Auto),
+}
+
+/// Where the circle of a number of a parts list goes on the sheet.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BalloonPlace {
+    pub number: u32,
+    pub at_mm: BasePlace,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -321,6 +330,39 @@ pub enum Edit {
         sheet: Target,
         note: Target,
     },
+    /// Lists the parts of the Assembly a view shows, with their numbers at them on the view.
+    AddPartsList {
+        sheet: Target,
+        view: Target,
+        /// The lower right corner of the list, without it on the title block or, where that would
+        /// cover a view, at a place that covers none.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
+        at_mm: Option<[f64; 2]>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        balloons: Option<bool>,
+    },
+    EditPartsList {
+        sheet: Target,
+        parts_list: Target,
+        /// `auto` puts it back on the title block.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "BasePlace", default))]
+        at_mm: Option<BasePlace>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        balloons: Option<bool>,
+        /// The middle of the circle of one number, `auto` for the place it finds itself.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "BalloonPlace", default))]
+        balloon: Option<BalloonPlace>,
+    },
+    DeletePartsList {
+        sheet: Target,
+        parts_list: Target,
+    },
     #[cfg_attr(feature = "schema", schemars(transform = crate::schema::dimension))]
     AddDimension {
         sheet: Target,
@@ -423,6 +465,30 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(range(min = 0, max = 5000)))]
         gap_mm: Option<f64>,
     },
+    /// Cuts a view open along a straight line drawn on it.
+    AddSection {
+        sheet: Target,
+        parent: Target,
+        /// Two places on the parent, in millimeters of the model along the right and up of its
+        /// frame from the origin of the model, rounded to 0.01. The cut goes on past both.
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::cut_line))]
+        line_mm: [[f64; 2]; 2],
+        /// Looks to the right of the line, going from its first place to the second, and not to
+        /// the left.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        flip: Option<bool>,
+        /// The direct instances of its Assembly that are not cut, such as screws and shafts.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Uuid>", default))]
+        #[cfg_attr(feature = "schema", schemars(length(max = 256)))]
+        whole: Option<Vec<Uuid>>,
+        /// The middle of the section, without it beside the parent or where there is room.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
+        at_mm: Option<[f64; 2]>,
+    },
     /// The source must already be the Assembly shown by this base view.
     SetExplosion {
         sheet: Target,
@@ -459,6 +525,19 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
         #[cfg_attr(feature = "schema", schemars(range(min = 0, max = 5000)))]
         gap_mm: Option<f64>,
+        /// Of a section, as for adding one.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[[f64; 2]; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::cut_line))]
+        line_mm: Option<[[f64; 2]; 2]>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        flip: Option<bool>,
+        /// The instances a section does not cut, in place of those it did not before.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Uuid>", default))]
+        #[cfg_attr(feature = "schema", schemars(length(max = 256)))]
+        whole: Option<Vec<Uuid>>,
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "ViewScale", default))]
         scale: Option<ViewScale>,
@@ -493,6 +572,9 @@ impl Action {
             | Self::AddNote
             | Self::EditNote
             | Self::DeleteNote
+            | Self::AddPartsList
+            | Self::EditPartsList
+            | Self::DeletePartsList
             | Self::AddDimension
             | Self::RepickDimension
             | Self::EditDimension
@@ -502,6 +584,7 @@ impl Action {
             | Self::AddSheet
             | Self::AddBase
             | Self::AddSide
+            | Self::AddSection
             | Self::SetExplosion
             | Self::EditView
             | Self::DeleteView
@@ -511,8 +594,27 @@ impl Action {
     }
 }
 
+impl BasePlace {
+    fn valid(self) -> bool {
+        match self {
+            Self::Point(at) => paper_point(at),
+            Self::Auto(_) => true,
+        }
+    }
+}
+
 fn paper_point(at: [f64; 2]) -> bool {
     at.into_iter().all(|v| (0.0..=5000.0).contains(&v))
+}
+
+/// Two places far enough apart to draw a line through, each no further out than any model.
+fn cut_line([from, to]: [[f64; 2]; 2]) -> bool {
+    let near = |at: &f64| (-100_000.0..=100_000.0).contains(at);
+    from.iter().chain(&to).all(near) && (to[0] - from[0]).hypot(to[1] - from[1]) >= 0.01
+}
+
+fn instances(parts: &[Uuid]) -> bool {
+    parts.len() <= MAX_LEFT_OUT && !parts.iter().any(Uuid::is_nil)
 }
 
 fn note_text(text: &str) -> bool {
@@ -598,6 +700,9 @@ impl Edit {
             | Self::AddNote { sheet, .. }
             | Self::EditNote { sheet, .. }
             | Self::DeleteNote { sheet, .. }
+            | Self::AddPartsList { sheet, .. }
+            | Self::EditPartsList { sheet, .. }
+            | Self::DeletePartsList { sheet, .. }
             | Self::EditDimension { sheet, .. }
             | Self::AddDimension { sheet, .. }
             | Self::RepickDimension { sheet, .. }
@@ -605,6 +710,7 @@ impl Edit {
             | Self::DeleteDimension { sheet, .. }
             | Self::AddBase { sheet, .. }
             | Self::AddSide { sheet, .. }
+            | Self::AddSection { sheet, .. }
             | Self::SetExplosion { sheet, .. }
             | Self::EditView { sheet, .. }
             | Self::DeleteView { sheet, .. } => Some(sheet),
@@ -625,6 +731,18 @@ impl Edit {
                 sheet, note: item, ..
             }
             | Self::DeleteNote { sheet, note: item }
+            | Self::AddPartsList {
+                sheet, view: item, ..
+            }
+            | Self::EditPartsList {
+                sheet,
+                parts_list: item,
+                ..
+            }
+            | Self::DeletePartsList {
+                sheet,
+                parts_list: item,
+            }
             | Self::AddDimension {
                 sheet, view: item, ..
             }
@@ -647,6 +765,11 @@ impl Edit {
                 dimension: item,
             }
             | Self::AddSide {
+                sheet,
+                parent: item,
+                ..
+            }
+            | Self::AddSection {
                 sheet,
                 parent: item,
                 ..
@@ -698,6 +821,20 @@ impl Edit {
                     && at_mm.is_none_or(paper_point)
             }
             Self::DeleteNote { note, .. } => note.valid(),
+            Self::AddPartsList { view, at_mm, .. } => view.valid() && at_mm.is_none_or(paper_point),
+            Self::EditPartsList {
+                parts_list,
+                at_mm,
+                balloons,
+                balloon,
+                ..
+            } => {
+                parts_list.valid()
+                    && (at_mm.is_some() || balloons.is_some() || balloon.is_some())
+                    && at_mm.is_none_or(BasePlace::valid)
+                    && balloon.is_none_or(|balloon| balloon.number > 0 && balloon.at_mm.valid())
+            }
+            Self::DeletePartsList { parts_list, .. } => parts_list.valid(),
             Self::AddDimension { .. }
             | Self::RepickDimension { .. }
             | Self::EditDimension { .. } => self.valid_dimension(),
@@ -718,15 +855,21 @@ impl Edit {
                 source_document,
                 at_mm,
                 ..
-            } => {
-                !source_document.is_nil()
-                    && match at_mm {
-                        BasePlace::Point(at) => paper_point(*at),
-                        BasePlace::Auto(_) => true,
-                    }
-            }
+            } => !source_document.is_nil() && at_mm.valid(),
             Self::AddSide { parent, gap_mm, .. } => {
                 parent.valid() && gap_mm.is_none_or(|v| (0.0..=5000.0).contains(&v))
+            }
+            Self::AddSection {
+                parent,
+                line_mm,
+                whole,
+                at_mm,
+                ..
+            } => {
+                parent.valid()
+                    && cut_line(*line_mm)
+                    && whole.as_deref().is_none_or(instances)
+                    && at_mm.is_none_or(paper_point)
             }
             Self::SetExplosion { .. } | Self::EditView { .. } => self.valid_view(),
             Self::DeleteView { view, .. } => view.valid(),
@@ -800,6 +943,9 @@ impl Edit {
             at_mm,
             side,
             gap_mm,
+            line_mm,
+            flip,
+            whole,
             scale,
             hidden,
             tangent,
@@ -813,13 +959,15 @@ impl Edit {
         let model = source_document.is_some()
             || direction.is_some()
             || explosion.is_some()
-            || left_out.is_some()
-            || at_mm.is_some();
+            || left_out.is_some();
         let child = side.is_some() || gap_mm.is_some();
+        let section = line_mm.is_some() || flip.is_some() || whole.is_some();
+        let kinds = [model, child, section];
         view.valid()
-            && !(model && child)
-            && (model
-                || child
+            && kinds.iter().filter(|kind| **kind).count() <= 1
+            && !(child && at_mm.is_some())
+            && (kinds.contains(&true)
+                || at_mm.is_some()
                 || scale.is_some()
                 || hidden.is_some()
                 || tangent.is_some()
@@ -827,9 +975,9 @@ impl Edit {
                 || center_lines.is_some())
             && !source_document.is_some_and(|id| id.is_nil())
             && !matches!(explosion,Some(Explosion::Id(id)) if id.is_nil())
-            && left_out
-                .as_ref()
-                .is_none_or(|parts| parts.len() <= MAX_LEFT_OUT && !parts.iter().any(Uuid::is_nil))
+            && left_out.as_deref().is_none_or(instances)
+            && whole.as_deref().is_none_or(instances)
+            && line_mm.is_none_or(cut_line)
             && at_mm.is_none_or(paper_point)
             && gap_mm.is_none_or(|v| (0.0..=5000.0).contains(&v))
             && !matches!(scale,Some(ViewScale::Ratio(s)) if !ratio(*s))

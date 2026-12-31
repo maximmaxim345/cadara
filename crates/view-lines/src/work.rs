@@ -9,8 +9,9 @@ use crate::frame::{Frame, Placed, Sheet};
 use crate::grid::{Buckets, Cells};
 use crate::join::Lines;
 use crate::outlines::Outline;
+use crate::section::{behind, contour, hatching, Corners, Section, Sweep, NEAR};
 use crate::solid::{Solid, Surface};
-use crate::vector::{dot, V2, V3};
+use crate::vector::{dot, lerp, V2, V3};
 use crate::{Item, LineKind, Options, Source, ViewLine};
 
 /// How many [`Work::looks`] fit between two looks at the clock.
@@ -18,13 +19,20 @@ const CHUNK: usize = 2048;
 
 /// A gap or a dash shorter than this, in millimeters on the model, comes from the triangles.
 const DUST: f64 = 0.05;
+/// What a section leaves of a line has to be longer than this.
+const SPECK: f64 = 1e-3;
 /// A line in more pieces than this was cut up by the triangles of one it lies on.
 const CRUMBS: u32 = 8;
+
+/// [`Work::reach`] of nothing yet.
+const NO_REACH: [f64; 2] = [f64::INFINITY, f64::NEG_INFINITY];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Project,
     Occluders,
+    /// Works out what the plane of a section cuts.
+    Section,
     /// Counts the triangles of each cell of the grid, before the next step places them.
     Count,
     Room,
@@ -43,7 +51,8 @@ impl Step {
     const fn next(self) -> Self {
         match self {
             Self::Project => Self::Occluders,
-            Self::Occluders => Self::Count,
+            Self::Occluders => Self::Section,
+            Self::Section => Self::Count,
             Self::Count => Self::Room,
             Self::Room => Self::Place,
             Self::Place => Self::Edges,
@@ -84,6 +93,17 @@ impl At {
     }
 }
 
+/// The cut through the solid at hand.
+#[derive(Debug, Default)]
+struct CutFaces {
+    /// Per vertex how far it lies before the plane.
+    before: Vec<f64>,
+    corners: Corners,
+    /// Its outline as the triangles have it.
+    sides: Vec<[V2; 2]>,
+    sweep: Sweep,
+}
+
 /// The lines of one view in the making.
 #[derive(Debug)]
 pub struct Work<'a> {
@@ -99,6 +119,12 @@ pub struct Work<'a> {
     starts: Vec<usize>,
     /// Per vertex how far its normal turns to the viewer.
     facing: Vec<f64>,
+    section: Option<Section>,
+    /// Per solid whether the plane of the section takes something of it away.
+    open: Vec<bool>,
+    /// How far from the viewer and how near to them the solid being projected reaches.
+    reach: [f64; 2],
+    cut_faces: CutFaces,
     low: V2,
     high: V2,
     occluders: Vec<Occluder>,
@@ -145,6 +171,10 @@ impl<'a> Work<'a> {
             points: Vec::with_capacity(count),
             starts,
             facing: Vec::with_capacity(count),
+            section: None,
+            open: Vec::new(),
+            reach: NO_REACH,
+            cut_faces: CutFaces::default(),
             low: [f64::INFINITY; 2],
             high: [f64::NEG_INFINITY; 2],
             // Growing it would copy all of it in one step.
@@ -173,6 +203,7 @@ impl<'a> Work<'a> {
                     points: leg.to_vec(),
                     on_mesh: Vec::new(),
                     outward: Vec::new(),
+                    own: 0.0,
                     exact: Exact::Line,
                     kind: LineKind::Trail,
                     from: Source {
@@ -188,6 +219,19 @@ impl<'a> Work<'a> {
             }
         }
         self
+    }
+
+    /// Cuts the solids open along the plane of `section`.
+    #[must_use]
+    pub fn cut_open(mut self, section: Section) -> Self {
+        self.section = Some(section);
+        self
+    }
+
+    /// Where the plane lies that takes something of the solid `number` away.
+    fn cut_at(&self, number: usize) -> Option<f64> {
+        let section = self.section.as_ref()?;
+        self.open[number].then_some(section.depth)
     }
 
     /// How many vertices, triangles, cells of the grid and segments of lines the work went over so
@@ -206,6 +250,7 @@ impl<'a> Work<'a> {
             let over = match self.step {
                 Step::Project => self.project(),
                 Step::Occluders => self.collect(),
+                Step::Section => self.cut_faces(),
                 Step::Count => self.count(),
                 Step::Room => self.buckets.make_room(),
                 Step::Place => self.place(),
@@ -246,19 +291,26 @@ impl<'a> Work<'a> {
                 self.low[axis] = self.low[axis].min(point[axis]);
                 self.high[axis] = self.high[axis].max(point[axis]);
             }
+            self.reach = [self.reach[0].min(point[2]), self.reach[1].max(point[2])];
             self.points.push(point);
             self.facing.push(dot(solid.normal(i as u32), sheet.viewer));
         }
         self.at.part = end;
         if end == solid.vertices.len() {
+            let [far, near] = std::mem::replace(&mut self.reach, NO_REACH);
+            self.open.push(self.section.as_ref().is_some_and(|section| {
+                let is_cut = matches!(section.hatches.get(self.at.solid), Some(Some(_)));
+                // One that stands whole goes all the same when all of it lies before the plane.
+                let goes = is_cut || far >= section.depth - NEAR;
+                goes && near > section.depth + NEAR
+            }));
             self.at = self.at.next_solid();
         }
         false
     }
 
     fn collect(&mut self) -> bool {
-        let Some((solid, _)) = self.solids.get(self.at.solid) else {
-            self.buckets = Buckets::new(self.cells(self.occluders.len()));
+        let Some(&(solid, _)) = self.solids.get(self.at.solid) else {
             return true;
         };
         let Some(face) = solid.faces.get(self.at.item) else {
@@ -269,6 +321,7 @@ impl<'a> Work<'a> {
         let end = (first + CHUNK).min(face.triangles.end);
         self.looks += end - first;
         let base = self.starts[self.at.solid] as u32;
+        let depth = self.cut_at(self.at.solid);
         for corners in &solid.triangles[first..end] {
             let corners = corners.map(|i| i + base);
             if solid.closed {
@@ -278,16 +331,133 @@ impl<'a> Work<'a> {
                     continue;
                 }
             }
-            self.occluders.extend(Occluder::new(
-                corners,
-                &self.points,
-                self.at.solid as u32,
-                face.off as f32,
-            ));
+            let whole = [Some(corners), None];
+            let parts = depth.map_or(whole, |depth| self.clipped(corners, depth));
+            for corners in parts.into_iter().flatten() {
+                self.occluders.extend(Occluder::new(
+                    corners,
+                    &self.points,
+                    self.at.solid as u32,
+                    face.off as f32,
+                ));
+            }
         }
         self.at.part += CHUNK;
         if end == face.triangles.end {
             self.at = self.at.next_item();
+        }
+        false
+    }
+
+    /// What of a triangle lies behind the plane at `depth`, with corners among the points.
+    fn clipped(&mut self, corners: [u32; 3], depth: f64) -> [Option<[u32; 3]>; 2] {
+        let near = corners.map(|i| self.points[i as usize][2]);
+        let stays = near.map(|near| near < depth - NEAR);
+        let count = stays.iter().filter(|stays| **stays).count();
+        if count == 3 {
+            return [Some(corners), None];
+        }
+        // The corner on its own side of the plane.
+        let Some(lone) = (0..3)
+            .find(|&i| stays[i] == (count == 1))
+            .filter(|_| count > 0)
+        else {
+            return [None, None];
+        };
+        let turned = [0, 1, 2].map(|i| (lone + i) % 3);
+        let [a, b, c] = turned.map(|i| corners[i]);
+        let [from, ..] = turned;
+        let mut crossing = |to: usize| {
+            let [p, q] = [corners[from], corners[to]].map(|i| self.points[i as usize]);
+            let along = (depth - near[from]) / (near[to] - near[from]);
+            self.points.push(lerp(p, q, along.clamp(0.0, 1.0)));
+            self.points.len() as u32 - 1
+        };
+        let (ab, ac) = (crossing(turned[1]), crossing(turned[2]));
+        if count == 1 {
+            [Some([a, ab, ac]), None]
+        } else {
+            [Some([ab, b, c]), Some([ab, c, ac])]
+        }
+    }
+
+    /// Adds the outlines of the cuts, what fills them and their hatching.
+    fn cut_faces(&mut self) -> bool {
+        let number = self.at.solid;
+        let Some((solid, sheet)) = self.solids.get(number) else {
+            self.buckets = Buckets::new(self.cells(self.occluders.len()));
+            return true;
+        };
+        let Some(depth) = self.cut_at(number) else {
+            self.at = self.at.next_solid();
+            return false;
+        };
+        let start = self.starts[number];
+        let cut = &mut self.cut_faces;
+        if self.at.item == 0 && self.at.part == 0 {
+            let points = &self.points[start..start + solid.vertices.len()];
+            cut.before = points.iter().map(|point| point[2] - depth).collect();
+            cut.sides.clear();
+            cut.corners = Corners::of(solid, sheet, depth);
+            self.looks += points.len();
+        }
+        if let Some(face) = solid.faces.get(self.at.item) {
+            let first = face.triangles.start + self.at.part;
+            let end = (first + CHUNK).min(face.triangles.end);
+            self.outline.feed(solid, &cut.before, first..end);
+            self.looks += end - first;
+            if end < face.triangles.end {
+                self.at.part += CHUNK;
+                return false;
+            }
+            let from = Source {
+                solid: number as u32,
+                item: Item::Cut(self.at.item as u32),
+            };
+            let outline = std::mem::take(&mut self.outline);
+            self.looks += outline.crossings();
+            let (sides, out) = (&mut cut.sides, &mut self.candidates);
+            contour(
+                &outline,
+                face,
+                from,
+                (sheet, depth),
+                &cut.corners,
+                sides,
+                out,
+            );
+            self.at = self.at.next_item();
+            return false;
+        }
+        // An open body has nothing within.
+        if !solid.closed || cut.sides.is_empty() {
+            self.at = self.at.next_solid();
+            return false;
+        }
+        if self.at.part == 0 {
+            cut.sweep = Sweep::over(&cut.sides);
+            self.at.part = 1;
+        }
+        let enough = self.looks + CHUNK;
+        while self.looks < enough {
+            let Some(looks) = cut.sweep.advance() else {
+                for piece in std::mem::take(&mut cut.sweep).pieces {
+                    let base = self.points.len() as u32;
+                    self.points.extend(piece.map(|[x, y]| [x, y, depth]));
+                    self.occluders
+                        .extend([[0, 1, 2], [0, 2, 3]].iter().filter_map(|corners| {
+                            let corners = corners.map(|i| base + i);
+                            Occluder::new(corners, &self.points, number as u32, 0.0)
+                        }));
+                }
+                let hatch = (self.section.as_ref())
+                    .and_then(|section| *section.hatches.get(number)?)
+                    .map(|hatch| hatching(&cut.sides, hatch, depth, number as u32));
+                self.candidates.extend(hatch.into_iter().flatten());
+                self.at = self.at.next_solid();
+                return false;
+            };
+            self.looks += looks;
         }
         false
     }
@@ -389,14 +559,6 @@ impl<'a> Work<'a> {
         let Some(candidate) = self.candidates.get(self.at.item) else {
             return true;
         };
-        let solid = || self.solids[candidate.from.solid as usize].0;
-        let own = match candidate.from.item {
-            Item::Face(face) => solid().faces[face as usize].off,
-            Item::Edge(edge) if !candidate.outward.is_empty() => {
-                solid().edges[edge as usize].beside
-            }
-            Item::Edge(_) | Item::Trail(_) => 0.0,
-        };
         let cover = Cover {
             triangles: &self.occluders,
             points: &self.points,
@@ -405,7 +567,7 @@ impl<'a> Work<'a> {
         let enough = self.looks + CHUNK;
         let mut spans = Vec::new();
         while self.at.part < candidate.segments() && self.looks < enough {
-            self.looks += 1 + cover.hides(candidate, self.at.part, own, &mut self.seen, &mut spans);
+            self.looks += 1 + cover.hides(candidate, self.at.part, &mut self.seen, &mut spans);
             union(&mut spans);
             let index = self.at.part as f64;
             self.hidden
@@ -418,17 +580,32 @@ impl<'a> Work<'a> {
         }
         union(&mut self.hidden);
         let (number, dashed) = (self.at.item as u32, self.options.hidden);
-        self.pieces.extend(
-            runs(candidate, &self.hidden, DUST)
-                .into_iter()
-                .filter(|&(_, _, hidden)| dashed || !hidden)
-                .map(|(from, to, hidden)| Piece {
-                    candidate: number,
-                    from,
-                    to,
-                    hidden,
-                }),
-        );
+        let pieces = (runs(candidate, &self.hidden, DUST).into_iter())
+            .filter(|&(_, _, hidden)| dashed || !hidden)
+            .map(|(from, to, hidden)| Piece {
+                candidate: number,
+                from,
+                to,
+                hidden,
+            });
+        let plane = (self.section.as_ref())
+            .filter(|_| match candidate.from.item {
+                Item::Cut(_) | Item::Hatch => false,
+                Item::Trail(_) => true,
+                Item::Edge(_) | Item::Face(_) => self.open[candidate.from.solid as usize],
+            })
+            .map(|section| section.depth);
+        if let Some(depth) = plane {
+            let kept = behind(candidate, depth);
+            self.pieces.extend(pieces.flat_map(|piece| {
+                kept.iter().filter_map(move |&(from, to)| {
+                    let (from, to) = (piece.from.max(from), piece.to.min(to));
+                    (candidate.length(from, to) > SPECK).then_some(Piece { from, to, ..piece })
+                })
+            }));
+        } else {
+            self.pieces.extend(pieces);
+        }
         self.hidden.clear();
         self.at = self.at.next_item();
         false
@@ -488,7 +665,8 @@ impl<'a> Work<'a> {
             return true;
         };
         let number = self.at.solid as u32;
-        self.axes.extend(axes(solid, number, sheet));
+        let depth = self.cut_at(self.at.solid);
+        self.axes.extend(axes(solid, number, sheet, depth));
         self.looks += solid.triangles.len();
         self.at = self.at.next_solid();
         false

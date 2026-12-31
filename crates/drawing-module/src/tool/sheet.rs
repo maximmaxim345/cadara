@@ -4,8 +4,8 @@
 use super::place::fine;
 use super::{written, DrawingTool, Refusal, Writes};
 use crate::{
-    Drawing, DrawingTransaction, Finite, LengthUnit, NoteChange, Paper, ProjectionAngle, Scale,
-    Sheet, SheetChange, Shows, TitleBlock, TitleField, View, ViewChange,
+    Drawing, DrawingTransaction, Finite, LengthUnit, NoteChange, Paper, PartsTableChange,
+    ProjectionAngle, Scale, Sheet, SheetChange, Shows, TitleBlock, TitleField, View, ViewChange,
 };
 use uuid::Uuid;
 
@@ -143,7 +143,7 @@ impl SheetChoice {
     }
 }
 
-/// The views and notes of `sheet` in the same place of the room on the paper of `choice`.
+/// The views, notes and parts lists of `sheet` in the same place of the room on the paper of `choice`.
 fn moved(sheet: &Sheet, choice: &SheetChoice) -> Vec<DrawingTransaction> {
     let (from, to) = (sheet.room(), choice.sheet().room());
     let place = |at: [Finite; 2]| {
@@ -161,13 +161,23 @@ fn moved(sheet: &Sheet, choice: &SheetChoice) -> Vec<DrawingTransaction> {
         });
     (sheet.views().iter())
         .filter_map(|view| match view.shows {
-            Shows::Model { at, .. } => Some(DrawingTransaction::EditView {
-                id: view.id,
-                change: ViewChange::SetPlace(place(at)),
-            }),
+            Shows::Model { at, .. } | Shows::Section { at, .. } => {
+                Some(DrawingTransaction::EditView {
+                    id: view.id,
+                    change: ViewChange::SetPlace(place(at)),
+                })
+            }
             Shows::Side { .. } => None,
         })
         .chain(notes)
+        .chain(sheet.parts_tables().iter().filter_map(|table| {
+            let at = Some(place(table.at?));
+            let change = PartsTableChange::SetPlace(at);
+            Some(DrawingTransaction::EditPartsTable {
+                id: table.id,
+                change,
+            })
+        }))
         .collect()
 }
 
@@ -229,7 +239,7 @@ impl DrawingTool<'_> {
     /// Adds a sheet of [`Self::new_sheet`] with its first view.
     ///
     /// # Errors
-    /// Refuses ids in use, a side view, which has nothing to belong to there, and a name, paper or
+    /// Refuses ids in use, a side view or a section, which has nothing to belong to there, and a name, paper or
     /// scale no sheet takes.
     pub fn add_sheet(&self, mut sheet: Sheet, first: View) -> Result<Writes, Refusal> {
         self.check_unused(sheet.id)?;
@@ -237,7 +247,7 @@ impl DrawingTool<'_> {
         if first.id == sheet.id {
             return Err(Refusal::Taken);
         }
-        if first.side_of().is_some() {
+        if first.parent().is_some() {
             return Err(Refusal::OtherKind);
         }
         sheet.name = self.sheet_name(Some(&sheet.name))?;

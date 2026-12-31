@@ -1,17 +1,18 @@
 //! Recompute the mark from its saved references. Offsets in the drawing
 //! count from a projected midpoint or corner, never from the page origin.
 use super::{input, point, refused, Edit, Editor, Error, Sheet, Writes};
-use crate::layout::lines::frame_of;
+use crate::layout::lines::{frame_of, Subject};
 use assembly_module::{explosion::Extent, AssemblyModule};
-use drawing_module::tool::{place::fine, DimensionEdit};
-use drawing_module::{Area, Dimension, DimensionText, ItemRef, Measures, Seen, Tolerance, View};
+use drawing_module::tool::{place::fine, DimensionEdit, Refusal};
+use drawing_module::{Area, Dimension, DimensionText, ItemRef, Measures, Tolerance, View};
 use model_cache::{LinesError, ModelCache, ProjectionBudget, ViewParts};
 use model_io::dimension::{self, Kind, Looking, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
-use project::{DataId, ProjectView};
-use std::collections::{BTreeMap, BTreeSet};
+use project::ProjectView;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
+use view_lines::Item;
 
 pub const fn kind(value: input::Kind) -> Kind {
     match value {
@@ -73,47 +74,40 @@ pub fn own_text(value: &input::DimensionText) -> Option<DimensionText> {
     }
 }
 
-/// Paper position, scale and hidden lines do not change the projected outline.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(super) struct ProjectionSource {
-    pub source: DataId,
-    pub explosion: Option<Uuid>,
-    pub left_out: BTreeSet<Uuid>,
-    pub seen: Seen,
-    pub smooth: bool,
+/// The lines of `subject` and the box around those that show.
+pub(super) fn projected(
+    subject: &Subject,
+    cache: &ModelCache,
+    view: &Arc<ProjectView>,
+    budget: &mut ProjectionBudget,
+    remaining: &mut usize,
+) -> Result<(crate::layout::SheetLines, Area), Error> {
+    let lines = cache
+        .drawing_projection_bounded(
+            view,
+            subject.source,
+            &subject.parts(),
+            frame_of(subject.seen),
+            subject.smooth,
+            budget,
+        )
+        .map_err(|error| match error {
+            LinesError::CutOff => Error::TooLarge,
+            _ => Error::Failed,
+        })?;
+    if subject.cuts_nothing(&lines) {
+        return Err(refused(Refusal::CutsNothing));
+    }
+    if lines.is_empty() {
+        return Err(Error::Stale);
+    }
+    let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or(Error::TooLarge)?;
+    Ok((lines, area))
 }
 
-impl ProjectionSource {
-    pub(super) fn project(
-        self,
-        cache: &ModelCache,
-        view: &Arc<ProjectView>,
-        budget: &mut ProjectionBudget,
-        remaining: &mut usize,
-    ) -> Result<(crate::layout::SheetLines, Area), Error> {
-        let lines = cache
-            .drawing_projection_bounded(
-                view,
-                self.source,
-                &ViewParts::OnSheet {
-                    explosion: self.explosion,
-                    left_out: self.left_out,
-                },
-                frame_of(self.seen),
-                self.smooth,
-                budget,
-            )
-            .map_err(|error| match error {
-                LinesError::CutOff => Error::TooLarge,
-                _ => Error::Failed,
-            })?;
-        if lines.is_empty() {
-            return Err(Error::Stale);
-        }
-        let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or(Error::TooLarge)?;
-        Ok((lines, area))
-    }
-}
+/// The most edges and faces of one view, and the most places and sides where a section cuts them.
+const MOST_ITEMS: usize = 4096;
+const MOST_OF_CUT: usize = 4 * MOST_ITEMS;
 
 pub struct Projection {
     pub lines: crate::layout::SheetLines,
@@ -123,32 +117,58 @@ pub struct Projection {
 }
 
 impl Projection {
-    /// Each source once, however many stretches of it are drawn.
+    /// Each source once, however many stretches of it are drawn. What a section cuts comes with the
+    /// sides of its round faces and the ends of each line of a face the cut falls into several of.
     pub(super) fn references(&self, hidden: bool) -> Result<Vec<ItemRef>, Error> {
         let mut items = Vec::new();
+        let (mut wholes, mut of_cuts) = (0, 0);
         let mut used = std::collections::HashSet::new();
+        let mut known = std::collections::HashSet::new();
         let parts = ViewParts::OnSheet {
             explosion: None,
             left_out: self.looking.left_out.clone(),
+            cut: None,
         };
+        let mut picker = dimension::Picker::new(&self.model, &self.looking);
         for line in self
             .lines
             .iter()
             .filter(|line| model_io::sheet::pen(line, hidden).is_some())
         {
-            if !used.insert(line.from) {
+            // A cut and the outline of the same face measure the same.
+            let item = match line.from.item {
+                Item::Cut(face) => Item::Face(face),
+                item => item,
+            };
+            let is_new = used.insert((line.from.solid, item));
+            if !is_new && !matches!(line.from.item, Item::Cut(_)) {
                 continue;
             }
             let Some((instance, body)) = parts.body(&self.model, line.from.solid) else {
                 continue;
             };
-            if let Some(reference) =
-                dimension::reference(&self.model, instance, &body, line.from.item)
-            {
-                if reference.path.len() > 64 || items.len() >= 4096 {
+            let on = (instance, &body);
+            let Some(pick) = picker.picked(on, line) else {
+                continue;
+            };
+            let all = pick.alone.into_iter().chain([pick.beside]);
+            let of_cut = all.filter(|item| item.cut.is_some());
+            let of_cut: Vec<_> = of_cut.filter(|item| known.insert(item.clone())).collect();
+            let whole = is_new.then(|| picker.reference(on, line.from.item));
+            // A row of holes splits a face into pieces, each with ends of its own.
+            let whole = whole.flatten().map(|item| (item, MOST_ITEMS));
+            let of_cut = of_cut.into_iter().map(|item| (item, MOST_OF_CUT));
+            for (item, most) in whole.into_iter().chain(of_cut) {
+                let count = if item.cut.is_some() {
+                    &mut of_cuts
+                } else {
+                    &mut wholes
+                };
+                *count += 1;
+                if item.path.len() > 64 || *count > most {
                     return Err(Error::TooLarge);
                 }
-                items.push(reference);
+                items.push(item);
             }
         }
         Ok(items)
@@ -168,18 +188,16 @@ impl Editor<'_> {
         budget: &mut ProjectionBudget,
         remaining: &mut usize,
     ) -> Result<Projection, Error> {
-        let (source, seen) = self.drawing.seen(view.id).ok_or(Error::Stale)?;
+        let subject = Subject::of(self.drawing, view).ok_or(Error::Stale)?;
         let factor = self.drawing.scale_of(view.id).ok_or(Error::Stale)?.factor();
         let model = self
             .cache
-            .built(self.view, source)
+            .built(self.view, subject.source)
             .map_err(|_| Error::Stale)?;
-        let frame = frame_of(seen);
-        let explosion = self.drawing.explosion(view.id);
-        let apart = if let Some(id) = explosion {
+        let apart = if let Some(id) = subject.explosion {
             let steps = self
                 .view
-                .open_data_by_id::<AssemblyModule>(source)
+                .open_data_by_id::<AssemblyModule>(subject.source)
                 .and_then(|a| a.persistent.explosion(id))
                 .ok_or(Error::Stale)?;
             let places = model
@@ -193,22 +211,15 @@ impl Editor<'_> {
         } else {
             BTreeMap::new()
         };
-        let left_out = self.drawing.left_out(view.id).clone();
-        let (lines, area) = ProjectionSource {
-            source,
-            explosion,
-            left_out: left_out.clone(),
-            seen,
-            smooth: view.smooth,
-        }
-        .project(self.cache, self.view, budget, remaining)?;
+        let (lines, area) = projected(&subject, self.cache, self.view, budget, remaining)?;
         let looking = Looking {
-            frame,
-            seen,
+            frame: frame_of(subject.seen),
+            seen: subject.seen,
             factor,
             middle: area.middle(),
             apart,
-            left_out,
+            whole: subject.whole(),
+            left_out: subject.left_out,
         };
         Ok(Projection {
             lines,
@@ -262,10 +273,11 @@ impl Editor<'_> {
         let read = looking.measure(model, &d.measures, writing);
         let rays = dimension::rays_of(&d.measures);
         if matches!(edit, Edit::ConfirmDimension { .. }) {
-            if read.trust != Trust::Repaired {
+            if !read.trust.is_doubted() {
                 return Err(Error::Invalid);
             }
-            let updated = dimension::confirmed_measures(model, &d.measures).ok_or(Error::Stale)?;
+            let updated =
+                dimension::confirmed_measures(model, looking, &d.measures).ok_or(Error::Stale)?;
             if looking.measure(model, &updated, writing).trust != Trust::Sure {
                 return Err(Error::Stale);
             }

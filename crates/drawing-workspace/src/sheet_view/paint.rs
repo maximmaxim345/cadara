@@ -7,6 +7,7 @@ use super::{Place, SheetState, Tool};
 use crate::lines::Picture;
 use iced::wgpu::{self, util::DeviceExt};
 use iced::widget::shader;
+use model_io::dimension::Trust;
 use model_io::page::{Pen, CHAIN, DASHES};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -14,6 +15,8 @@ use viewport::ErasedPrimitive;
 
 /// Pixels between a view and its frame.
 const FRAME_GAP: f32 = 6.0;
+/// Pixels between a parts list and its frame.
+const LIST_GAP: f32 = 3.0;
 /// Pixels of the lines pointed out for a dimension.
 const MARKED: f32 = 3.0;
 /// How far, in millimeters of paper, a chord may lie from the curve it stands for.
@@ -108,7 +111,8 @@ pub const LAYER_SIZE: usize = size_of::<Layer>();
 /// The strokes of one layer.
 #[derive(Debug)]
 enum Strokes {
-    /// The empty paper, the frames around views and the dimensions, made for one frame.
+    /// The empty paper, the frames around views, the lines of sections and the dimensions, made for
+    /// one frame.
     Made(Vec<Stroke>),
     /// The lines of a view, or the border and the title block, kept on the graphics card while
     /// they show.
@@ -185,9 +189,29 @@ impl SheetPrimitive {
                 layers.push((origin, Strokes::Made(marked)));
             }
         }
-        let dimensions = dimensions(state);
-        if !dimensions.is_empty() {
-            layers.push((state.on_screen([0.0; 2]), Strokes::Made(dimensions)));
+        for (list, by) in state.lists() {
+            let origin = state.on_screen(by);
+            if let Some(picture) = &list.picture.0 {
+                layers.push((origin, Strokes::Kept(Arc::clone(picture))));
+            }
+            let ink = if state.selected == Some(list.id) {
+                Some((-2.0, icara::theme::ACCENT))
+            } else {
+                (state.hovered == Some(list.id)).then_some((-1.0, icara::theme::DISABLED_INK))
+            };
+            if let Some((width, ink)) = ink {
+                let areas = list.table.areas.iter().flat_map(|area| {
+                    let [low, high] = [(area.low, -LIST_GAP), (area.high, LIST_GAP)]
+                        .map(|(at, gap)| single(at).map(|at| at + gap / zoom));
+                    Stroke::outline(low, high, width, color(ink))
+                });
+                layers.push((origin, Strokes::Made(areas.collect())));
+            }
+        }
+        for over in [cuts(state), dimensions(state), balloons(state)] {
+            if !over.is_empty() {
+                layers.push((state.on_screen([0.0; 2]), Strokes::Made(over)));
+            }
         }
         Self {
             layers,
@@ -216,6 +240,49 @@ fn marked(state: &SheetState, id: Uuid) -> Vec<Stroke> {
         strokes.extend(hovered.map(|stroke| line(stroke.ends)));
     }
     strokes
+}
+
+/// The lines sections cut the views along, whose letters and arrows [`crate::words`] draws.
+fn cuts(state: &SheetState) -> Vec<Stroke> {
+    let strokes = state.cuts().flat_map(|(section, mark)| {
+        let ink = color(state.ink(section, Trust::Sure));
+        mark.lines.into_iter().flat_map(move |line| {
+            let [width, _] = single([line.pen.width(state.sheet.size), 0.0]);
+            let points = line.curve.points(CHORD);
+            let strokes = points.windows(2).map(|ends| {
+                let stroke = Stroke::line([ends[0], ends[1]].map(single), width, ink);
+                if line.pen.dashes().is_some() {
+                    Stroke {
+                        run: 0.0,
+                        chain: 1.0,
+                        ..stroke
+                    }
+                } else {
+                    stroke
+                }
+            });
+            strokes.collect::<Vec<_>>()
+        })
+    });
+    strokes.collect()
+}
+
+/// The circles around the numbers of the parts lists with their lines, whose arrows and numbers
+/// [`crate::words`] draws.
+fn balloons(state: &SheetState) -> Vec<Stroke> {
+    let [width, _] = single([Pen::Dimension.width(state.sheet.size), 0.0]);
+    let strokes = state.balloons().flat_map(|(placed, middle)| {
+        let ink = color(state.ink(placed.id, Trust::Sure));
+        let (lines, ..) = placed.balloon.drawn(middle);
+        let lines = lines.into_iter().flat_map(move |line| {
+            let points = line.points(CHORD);
+            let ends = points.windows(2).map(|ends| [ends[0], ends[1]].map(single));
+            ends.map(|ends| Stroke::line(ends, width, ink))
+                .collect::<Vec<_>>()
+        });
+        lines.collect::<Vec<_>>()
+    });
+    strokes.collect()
 }
 
 /// The lines of the dimensions, whose numbers and arrows [`crate::words`] draws.

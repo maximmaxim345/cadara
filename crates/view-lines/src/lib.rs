@@ -43,6 +43,7 @@ mod grid;
 mod join;
 mod math;
 mod outlines;
+mod section;
 mod sides;
 mod solid;
 mod vector;
@@ -52,6 +53,7 @@ pub use curve::Curve2;
 pub use frame::{Direction, Frame, Placed};
 #[doc(hidden)]
 pub use join::joined;
+pub use section::{Hatch, Section};
 pub use solid::Solid;
 pub use work::Work;
 
@@ -73,6 +75,8 @@ pub enum LineKind {
     Trail,
     /// The axis of a hole or a round body seen from the side, as long as its faces. Nothing hides it.
     Axis,
+    /// Fills a face of a cut.
+    Hatch,
 }
 
 /// What a line shows.
@@ -85,6 +89,10 @@ pub enum Item {
     Edge(u32),
     Face(u32),
     Trail(u32),
+    /// The outline of a cut along a face, by the place of the face as in [`Self::Face`].
+    Cut(u32),
+    /// The hatching of a cut.
+    Hatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -131,7 +139,21 @@ impl Default for Options {
 /// All lines of `solids` seen in `frame` where they were read, worked out in one go.
 #[must_use]
 pub fn view_lines(solids: &[Solid], frame: Frame) -> Vec<ViewLine> {
-    let mut work = Work::new(solids.iter().map(Placed::from), frame, Options::default());
+    lines_of(Work::new(
+        solids.iter().map(Placed::from),
+        frame,
+        Options::default(),
+    ))
+}
+
+/// The lines of [`view_lines`] once `section` cut the solids open.
+#[must_use]
+pub fn section_lines(solids: &[Solid], frame: Frame, section: Section) -> Vec<ViewLine> {
+    let work = Work::new(solids.iter().map(Placed::from), frame, Options::default());
+    lines_of(work.cut_open(section))
+}
+
+fn lines_of(mut work: Work<'_>) -> Vec<ViewLine> {
     loop {
         if let Some(lines) = work.advance(|| false) {
             return lines;

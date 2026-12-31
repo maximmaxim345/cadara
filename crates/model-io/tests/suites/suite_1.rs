@@ -17,6 +17,8 @@ mod interlock;
 mod measure;
 #[path = "../mesh_export.rs"]
 mod mesh_export;
+#[path = "../parts_table.rs"]
+mod parts_table;
 #[path = "../print.rs"]
 mod print;
 #[path = "../sheet.rs"]

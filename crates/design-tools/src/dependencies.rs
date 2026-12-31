@@ -8,7 +8,7 @@ use crate::drawing_edit::LayoutWarnings;
 use crate::{
     assembly_edit::{self, Failures},
     inspection::build,
-    layout::lines::frame_of,
+    layout::lines::{frame_of, Subject},
     PlanError,
 };
 use assembly_module::{build::BuiltAssembly, AssemblyModule};
@@ -159,12 +159,13 @@ fn drawing_issues(
             .as_mut()
             .map(|(checks, owner)| checks.sheet(*owner, drawing, sheet));
         for item in sheet.views() {
-            let Some((source, seen)) = drawing.seen(item.id) else {
+            let Some(subject) = Subject::of(drawing, item) else {
                 issues.push(Issue::visible(
                     json!({"severity":"error","kind":"missing_view","view":item.id}),
                 ));
                 continue;
             };
+            let (source, seen) = (subject.source, subject.seen);
             let Ok(model) = build(cache, view, source) else {
                 issues.push(Issue::visible(
                     json!({"severity":"error","kind":"missing_source","view":item.id}),
@@ -189,9 +190,10 @@ fn drawing_issues(
                 factor: drawing.scale_of(item.id).unwrap_or(sheet.scale).factor(),
                 middle: [0.; 2],
                 apart: BTreeMap::new(),
-                left_out: drawing.left_out(item.id).clone(),
+                left_out: subject.left_out.clone(),
+                whole: subject.whole(),
             };
-            let exploded = drawing.explosion(item.id);
+            let exploded = subject.explosion;
             let saved = exploded.and_then(|id| {
                 view.open_data_by_id::<AssemblyModule>(source)?
                     .persistent
@@ -218,7 +220,7 @@ fn drawing_issues(
                 .as_mut()
                 .filter(|_| exploded.is_none() || saved.is_some())
             {
-                page.project(item, source, exploded, &looking);
+                page.project(item, &subject, looking.factor);
             }
             for dimension in sheet.dimensions().iter().filter(|d| d.view == item.id) {
                 let measured = looking.read(&model, dimension, drawing.length());
@@ -228,7 +230,7 @@ fn drawing_issues(
                 }
                 let trust = match measured.trust {
                     Trust::Sure => continue,
-                    Trust::Repaired => "repaired",
+                    Trust::Repaired | Trust::PartTurned => "repaired",
                     Trust::Lost(_) => "lost",
                 };
                 issues.push(Issue::visible(json!({

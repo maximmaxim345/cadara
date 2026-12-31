@@ -16,6 +16,13 @@ pub const SIDE_VIEW: ToolHelp = ToolHelp {
            the side.",
 };
 
+/// What Section does.
+pub const SECTION: ToolHelp = ToolHelp {
+    frames: &[d::SECTION_VIEW_1, d::SECTION_VIEW_2],
+    text: "Cuts a view open to show its inside. Draw a line across the view, and what the arrows \
+           point at shows beside it.",
+};
+
 /// What Sheet does.
 pub const SHEET: ToolHelp = ToolHelp {
     frames: &[d::SHEET],
@@ -34,6 +41,13 @@ pub const DIMENSION: ToolHelp = ToolHelp {
     frames: &[d::DIMENSION_2],
     text: "Writes a size on the sheet. Pick a line, or two for the distance between them, then \
            where the number goes.",
+};
+
+/// What Parts list does.
+pub const PARTS_LIST: ToolHelp = ToolHelp {
+    frames: &[d::PARTS_LIST],
+    text: "Lists the parts of an assembly on the sheet, how many of each and what they are made \
+           of, and numbers them on the view.",
 };
 
 /// What Note does.

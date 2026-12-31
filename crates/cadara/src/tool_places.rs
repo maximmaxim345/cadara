@@ -125,8 +125,10 @@ pub const TOOL_PLACES: &[(Caption, &[Text])] = &[
         &[
             || "Base view",
             || "Side view",
+            || "Section",
             || "Dimension",
             || "Note",
+            || "Parts list",
             || "Sheet",
             || "Title block",
         ],

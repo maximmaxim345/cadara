@@ -2050,7 +2050,43 @@ async def exploded_workflow(call, assembly, drawing):
     assert refused["code"] == "design" and refused["operation_index"] == 0
     image = await call("render_sheet", document=drawing, sheet=sheet)
     assert image["revision"] == page["revision"] and image["result"]["sheet"] == sheet
-    print("exploded_workflow passed. Checked the exploded model, both lid views and the original sheet.")
+
+    # List both parts, then cut the case and the lifted lid through the middle.
+    async def on_sheet(kind):
+        rows = (await read_drawing())["result"]["items"]
+        return [r for r in rows if r["sheet"] == sheet and r["type"] == kind]
+
+    added = await apply_edits(call, page, draw("add_parts_list", "parts", sheet=sheet, view=base))
+    parts = added["operations"][0]["id"]
+    listed, = await on_sheet("parts_list")
+    assert listed["parts_list"] == parts and listed["view"] == base and listed["status"] == "listed"
+    assert [(r["number"], r["quantity"]) for r in listed["parts"]] == [(1, 1), (2, 1)]
+    assert {r["name"] for r in listed["parts"]} == {"Case", "Lid"} and not listed["left_over"]
+    assert [r["number"] for r in listed["balloon_places"]] == [1, 2]
+    low, high = listed["bounds_mm"]
+    for view in await on_sheet("view"):
+        a, b = view["bounds_mm"]
+        assert any(high[i] <= a[i] or low[i] >= b[i] for i in (0, 1))
+    await apply_edits(call, await read_drawing(),
+                      draw("edit_parts_list", sheet=sheet, parts_list=parts, balloons=False))
+    plain, = await on_sheet("parts_list")
+    assert plain["parts"] == listed["parts"] and not plain["balloon_places"]
+    cut = await apply_edits(call, await read_drawing(), draw(
+        "add_section", "cut", sheet=sheet, parent=base, line_mm=[[40, -30], [40, 30]]))
+    assert cut["operations"][0]["letter"] == "A"
+    section, = [r for r in await on_sheet("view") if r["view"] == cut["operations"][0]["id"]]
+    assert section["parent"] == base and section["status"] == "projected"
+    assert section["line_mm"] == [[40, -30], [40, 30]] and section["collision"] is None
+    n, d = section["effective_scale"]
+    extent = [(b - a) * d / n for a, b in zip(*section["bounds_mm"], strict=True)]
+    assert math.dist(extent, [50, 42]) < .001, extent
+    await apply_edits(call, await read_drawing(),
+                      draw("delete_parts_list", sheet=sheet, parts_list=parts),
+                      draw("delete_view", sheet=sheet, view=section["view"]))
+    assert not await on_sheet("parts_list")
+    await check("Lid off", False, 0)
+    print("exploded_workflow passed. Checked the exploded model, both lid views, a parts list, "
+          "a section and the original sheet.")
 
 
 def enclosure_mesh(path):

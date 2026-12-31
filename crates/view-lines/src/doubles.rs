@@ -55,6 +55,11 @@ impl Doubles {
     /// Adds to `out` what of `piece` no kept piece covers, and keeps it.
     pub fn add(&mut self, piece: Piece, candidates: &[Candidate], out: &mut Vec<Piece>) {
         let candidate = &candidates[piece.candidate as usize];
+        // Hatching lies on nothing, and nothing lies on it.
+        if candidate.kind == LineKind::Hatch {
+            out.push(piece);
+            return;
+        }
         let full = candidate.length(piece.from, piece.to);
         for rest in self.uncovered(piece, candidate) {
             let left = candidate.length(rest.from, rest.to);

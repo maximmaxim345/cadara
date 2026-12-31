@@ -8,9 +8,9 @@ use super::{
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
 use desktop_mcp::policy::drawing_edit::{base_view_id, Edit};
 use drawing_module::{
-    DimensionChange, DimensionText, Drawing, DrawingModule, DrawingTransaction as Tx, Finite,
-    GivenTolerance, LengthUnit, Note, NoteChange, Paper, ProjectionAngle, Quantity, Scale, Sheet,
-    SheetChange, TitleField, Tolerance, ViewChange,
+    Cut, DimensionChange, DimensionText, Drawing, DrawingModule, DrawingTransaction as Tx, Finite,
+    GivenTolerance, LengthUnit, Note, NoteChange, Paper, PartsTable, PartsTableChange,
+    ProjectionAngle, Quantity, Scale, Sheet, SheetChange, Shows, TitleField, Tolerance, ViewChange,
 };
 
 const EXPLODED: Uuid = Uuid::from_u128(30);
@@ -36,6 +36,12 @@ pub const SMUGGLED: &[&str] = &[
     "another deleted note",
     "another written note",
     "another moved note",
+    "another new parts list",
+    "another deleted parts list",
+    "another moved parts list",
+    "another parts list with a new number",
+    "the other numbers of a view",
+    "another moved number",
     "another new dimension",
     "another deleted dimension",
     "another precision",
@@ -43,6 +49,9 @@ pub const SMUGGLED: &[&str] = &[
     "another own text",
     "another left out part",
     "other center lines",
+    "another section moved",
+    "another section turned",
+    "another part of a section whole",
     "another moved sheet",
     "another projection",
     "another unit",
@@ -61,7 +70,28 @@ pub const SMUGGLED: &[&str] = &[
     "a new dimension with another tolerance",
     "a new dimension with another text",
     "the opposite exploded view",
+    "another line of a cut",
+    "the other way of a cut",
+    "another part whole",
+    "the opposite of a whole part",
+    "a new section along another line",
+    "a new section turned around",
+    "a new section with another part whole",
+    "a new section of another view",
+    "a new section with another letter",
+    "a new parts list of another view",
+    "a new parts list with other numbers on its view",
+    "a new parts list with a moved number",
+    "the opposite numbers of a view",
+    "another number of a parts list",
+    "a number not put where it was asked",
 ];
+
+/// A line of a section no command asks for.
+fn other_line() -> [[Finite; 2]; 2] {
+    let ten = Finite::try_from(10.0).unwrap();
+    [[Finite::ZERO; 2], [ten; 2]]
+}
 
 fn drawing(view: &ProjectView, data: DataId) -> &Drawing {
     view.open_data_by_id::<DrawingModule>(data)
@@ -138,6 +168,10 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
                         view: copy,
                     },
                 ),
+                (
+                    "another new parts list",
+                    Tx::AddPartsTable(Box::new(PartsTable::new(new, view.id))),
+                ),
                 ("another deleted view", Tx::RemoveView(view.id)),
                 ("another hidden view", own(ViewChange::SetHidden(true))),
                 ("another shown model", own(ViewChange::SetSource(data))),
@@ -154,6 +188,52 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
                     }),
                 ),
                 ("other center lines", own(ViewChange::SetAxes(true))),
+                (
+                    "another section moved",
+                    own(ViewChange::SetCutLine(other_line())),
+                ),
+                ("another section turned", own(ViewChange::SetFlipped(true))),
+                (
+                    "another part of a section whole",
+                    own(ViewChange::SetPartWhole {
+                        part: new,
+                        whole: true,
+                    }),
+                ),
+            ]);
+        }
+        for list in sheet.parts_tables() {
+            let own = |change| Tx::EditPartsTable {
+                id: list.id,
+                change,
+            };
+            let mut given = list.numbers.clone();
+            for given in &mut given {
+                given.number += 7;
+                given.part.overrides.clear();
+                given.part.source = data;
+            }
+            extras.extend([
+                ("another deleted parts list", Tx::RemovePartsTable(list.id)),
+                (
+                    "another moved parts list",
+                    own(PartsTableChange::SetPlace(Some(at))),
+                ),
+                (
+                    "another parts list with a new number",
+                    own(PartsTableChange::GiveNumbers(given)),
+                ),
+                (
+                    "the other numbers of a view",
+                    own(PartsTableChange::SetBalloons(!list.balloons)),
+                ),
+                (
+                    "another moved number",
+                    own(PartsTableChange::PlaceBalloon {
+                        number: 1,
+                        at: Some(at),
+                    }),
+                ),
             ]);
         }
         for note in sheet.notes() {
@@ -222,7 +302,82 @@ pub fn tampered(edit: &Edit, group: &[Change]) -> Vec<(&'static str, usize, Chan
                 let mut other = view.clone();
                 other.id = new;
                 add("another ID", Tx::AddView { sheet, view: other });
+                if let Shows::Section { of, cut, .. } = &view.shows {
+                    let mut lettered = view.clone();
+                    if let Shows::Section { letter, .. } = &mut lettered.shows {
+                        letter.push('Z');
+                    }
+                    let what = "a new section with another letter";
+                    add(
+                        what,
+                        Tx::AddView {
+                            sheet,
+                            view: lettered,
+                        },
+                    );
+                    let mut other = |what, on: Uuid, by: Cut| {
+                        let mut view = view.clone();
+                        if let Shows::Section { of, cut, .. } = &mut view.shows {
+                            (*of, *cut) = (on, by);
+                        }
+                        add(what, Tx::AddView { sheet, view });
+                    };
+                    let line = Cut {
+                        line: other_line(),
+                        ..cut.clone()
+                    };
+                    let turned = Cut {
+                        flipped: !cut.flipped,
+                        ..cut.clone()
+                    };
+                    let mut whole = cut.clone();
+                    whole.whole.insert(new);
+                    other("a new section along another line", *of, line);
+                    other("a new section turned around", *of, turned);
+                    other("a new section with another part whole", *of, whole);
+                    other("a new section of another view", new, cut.clone());
+                }
                 add("another sheet", Tx::AddView { sheet: new, view });
+            }
+            Tx::AddPartsTable(list) => {
+                let mut other = |what, change: &dyn Fn(&mut PartsTable)| {
+                    let mut list = list.clone();
+                    change(&mut list);
+                    add(what, Tx::AddPartsTable(list));
+                };
+                other("another ID", &|list| list.id = new);
+                other("a new parts list of another view", &|list| list.view = new);
+                other("a new parts list with other numbers on its view", &|list| {
+                    list.balloons = !list.balloons;
+                });
+                other("a new parts list with a moved number", &|list| {
+                    list.placed.insert(1, [Finite::ZERO; 2]);
+                });
+            }
+            Tx::EditPartsTable {
+                id,
+                change: PartsTableChange::SetBalloons(on),
+            } => {
+                let change = PartsTableChange::SetBalloons(!on);
+                add(
+                    "the opposite numbers of a view",
+                    Tx::EditPartsTable { id, change },
+                );
+            }
+            Tx::EditPartsTable {
+                id,
+                change: PartsTableChange::PlaceBalloon { number, at },
+            } => {
+                let number_of = |number, at| Tx::EditPartsTable {
+                    id,
+                    change: PartsTableChange::PlaceBalloon { number, at },
+                };
+                add("another number of a parts list", number_of(number + 1, at));
+                let other = at.is_none().then_some([Finite::ZERO; 2]);
+                add(
+                    "a number not put where it was asked",
+                    number_of(number, other),
+                );
             }
             Tx::AddNote { sheet, mut note } => {
                 let mut other = note.clone();
@@ -312,6 +467,30 @@ pub fn tampered(edit: &Edit, group: &[Change]) -> Vec<(&'static str, usize, Chan
                 let change = ViewChange::SetPartShown { part, shown };
                 add("the opposite of a part", Tx::EditView { id, change });
             }
+            Tx::EditView {
+                id,
+                change: ViewChange::SetCutLine(_),
+            } => {
+                let change = ViewChange::SetCutLine(other_line());
+                add("another line of a cut", Tx::EditView { id, change });
+            }
+            Tx::EditView {
+                id,
+                change: ViewChange::SetFlipped(flipped),
+            } => {
+                let change = ViewChange::SetFlipped(!flipped);
+                add("the other way of a cut", Tx::EditView { id, change });
+            }
+            Tx::EditView {
+                id,
+                change: ViewChange::SetPartWhole { part, whole },
+            } => {
+                let change = ViewChange::SetPartWhole { part: new, whole };
+                add("another part whole", Tx::EditView { id, change });
+                let whole = !whole;
+                let change = ViewChange::SetPartWhole { part, whole };
+                add("the opposite of a whole part", Tx::EditView { id, change });
+            }
             Tx::EditNote {
                 id,
                 change: NoteChange::SetText(text),
@@ -354,6 +533,10 @@ pub fn run() -> Bench {
     // Everything on this sheet stands guard for the other one.
     let guard = run(json!({"action":"add_sheet","source_document":part,"direction":"top"}));
     run(json!({"action":"add_note","sheet":guard,"text":"Guard"}));
+    let held = run(
+        json!({"action":"add_base","sheet":guard,"source_document":placed,"direction":"front","at_mm":"auto"}),
+    );
+    run(json!({"action":"add_parts_list","sheet":guard,"view":held}));
     run(
         json!({"action":"add_dimension","sheet":guard,"view":base_view_id(guard),"picks":{"overall":"width"}}),
     );
@@ -401,6 +584,32 @@ pub fn run() -> Bench {
     for left_out in [json!([two]), json!([one]), json!([])] {
         run(json!({"action":"edit_view","sheet":sheet,"view":whole,"left_out":left_out}));
     }
+    let list = run(json!({"action":"add_parts_list","sheet":sheet,"view":whole,"balloons":false}));
+    for edit in [
+        json!({"balloons":true,"at_mm":[200,100]}),
+        json!({"balloon":{"number":1,"at_mm":[60,150]}}),
+        json!({"at_mm":"auto","balloon":{"number":1,"at_mm":"auto"}}),
+        json!({"at_mm":[200,100]}),
+    ] {
+        let mut whole_edit = json!({"action":"edit_parts_list","sheet":sheet,"parts_list":list});
+        let fields = whole_edit.as_object_mut().unwrap();
+        fields.extend(edit.as_object().unwrap().clone());
+        run(whole_edit);
+    }
+    // The list moves along with the paper.
+    run(json!({"action":"set_sheet","sheet":sheet,"paper":"a3"}));
+    run(json!({"action":"set_sheet","sheet":sheet,"paper":"a4"}));
+    run(json!({"action":"delete_parts_list","sheet":sheet,"parts_list":list}));
+    let cut = run(
+        json!({"action":"add_section","sheet":sheet,"parent":whole,"line_mm":[[-1.0,0.25],[7.0,0.25]],
+        "flip":true,"whole":[one]}),
+    );
+    run(json!({"action":"edit_view","sheet":sheet,"view":cut,"line_mm":[[5.25,-1.0],[5.25,2.0]]}));
+    run(json!({"action":"edit_view","sheet":sheet,"view":cut,"flip":false}));
+    run(
+        json!({"action":"edit_view","sheet":sheet,"view":cut,"line_mm":[[-1.0,0.3],[7.0,0.3]],"whole":[two]}),
+    );
+    run(json!({"action":"delete_view","sheet":sheet,"view":cut}));
     run(json!({"action":"rename_sheet","sheet":sheet,"name":" Housing "}));
     run(json!({"action":"move_sheet","sheet":sheet,"position":2}));
     run(json!({"action":"move_sheet","sheet":sheet,"position":1}));

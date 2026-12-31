@@ -13,8 +13,8 @@ use assembly_module::{
     AssemblyModule,
 };
 use drawing_module::{
-    DimensionChange, Drawing, DrawingModule, DrawingTransaction, NoteChange, SheetChange, Shows,
-    ViewChange,
+    DimensionChange, Drawing, DrawingModule, DrawingTransaction, NoteChange, PartsTableChange,
+    SheetChange, Shows, ViewChange,
 };
 use modeling_module::{
     expression::Parameter,
@@ -165,6 +165,7 @@ impl State {
                     Item::View => drawing.view(id).map(|(sheet, _)| sheet.id),
                     Item::Note => note_page(drawing, id),
                     Item::Dimension => dimension_page(drawing, id),
+                    Item::PartsList => list_page(drawing, id),
                     _ => None,
                 };
                 page.is_some() && page == write.within
@@ -258,6 +259,12 @@ fn in_sketch(sketch: &Sketch, item: Item, id: Uuid) -> bool {
 fn note_page(drawing: &Drawing, id: Uuid) -> Option<Uuid> {
     let mut sheets = drawing.sheets().iter();
     let sheet = sheets.find(|s| s.notes().iter().any(|n| n.id == id))?;
+    Some(sheet.id)
+}
+
+fn list_page(drawing: &Drawing, id: Uuid) -> Option<Uuid> {
+    let mut sheets = drawing.sheets().iter();
+    let sheet = sheets.find(|s| s.parts_tables().iter().any(|list| list.id == id))?;
     Some(sheet.id)
 }
 
@@ -610,9 +617,13 @@ const fn view_field(change: &ViewChange) -> Field {
         ViewChange::SetAxes(_) => Field::CenterLines,
         ViewChange::SetExplosion(_) => Field::Explosion,
         ViewChange::SetPartShown { .. } => Field::HiddenParts,
+        ViewChange::SetCutLine(_) => Field::CutLine,
+        ViewChange::SetFlipped(_) => Field::Flip,
+        ViewChange::SetPartWhole { .. } => Field::Whole,
     }
 }
 
+#[allow(clippy::too_many_lines, reason = "one arm per change")]
 fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
     use DrawingTransaction as Tx;
     let view_page = |id| drawing.view(id).map(|(sheet, _)| sheet.id);
@@ -623,7 +634,8 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
         Tx::AddSheet(sheet)
             if sheet.views().is_empty()
                 && sheet.notes().is_empty()
-                && sheet.dimensions().is_empty() =>
+                && sheet.dimensions().is_empty()
+                && sheet.parts_tables().is_empty() =>
         {
             write(Action::Create, Item::Sheet, sheet.id)
         }
@@ -647,9 +659,16 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
         }
         Tx::AddView { sheet, view } => write(Action::Create, Item::View, view.id)
             .within(Some(*sheet))
-            .value(match view.shows {
-                Shows::Model { source, .. } => Value::Source(source),
-                Shows::Side { of, .. } => Value::Beside(of),
+            .value(match &view.shows {
+                Shows::Model { source, .. } => Value::Source(*source),
+                Shows::Side { of, .. } => Value::Beside(*of),
+                Shows::Section {
+                    of, cut, letter, ..
+                } => Value::Section {
+                    of: *of,
+                    cut: cut.clone(),
+                    letter: letter.clone(),
+                },
             }),
         Tx::EditView { id, change } => {
             let mut write = edit(Item::View, view_field(change), *id).within(view_page(*id));
@@ -659,6 +678,12 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
                     part: *part,
                     shown: *shown,
                 }),
+                ViewChange::SetPartWhole { part, whole } => Some(Value::PartWhole {
+                    part: *part,
+                    whole: *whole,
+                }),
+                ViewChange::SetCutLine(line) => Some(Value::CutLine(*line)),
+                ViewChange::SetFlipped(flipped) => Some(flag(*flipped)),
                 _ => None,
             };
             write
@@ -705,7 +730,35 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
         Tx::RemoveNote(id) => {
             write(Action::Remove, Item::Note, *id).within(note_page(drawing, *id))
         }
+        // A new one has only the numbers of its parts, and those circles find their own place.
+        Tx::AddPartsTable(list) if list.placed.is_empty() => {
+            write(Action::Create, Item::PartsList, list.id)
+                .within(view_page(list.view))
+                .value(Value::PartsList {
+                    view: list.view,
+                    balloons: list.balloons,
+                })
+        }
+        Tx::EditPartsTable { id, change } => {
+            let edit = |field| edit(Item::PartsList, field, *id).within(list_page(drawing, *id));
+            match change {
+                PartsTableChange::SetPlace(_) => edit(Field::Place),
+                PartsTableChange::GiveNumbers(_) => edit(Field::Numbers),
+                PartsTableChange::SetBalloons(on) => edit(Field::Balloons).value(flag(*on)),
+                PartsTableChange::PlaceBalloon { number, at } => {
+                    edit(Field::BalloonPlace).value(Value::Balloon {
+                        number: *number,
+                        free: at.is_none(),
+                    })
+                }
+            }
+        }
+        Tx::RemovePartsTable(id) => {
+            write(Action::Remove, Item::PartsList, *id).within(list_page(drawing, *id))
+        }
         // No command deletes a sheet or adds one that is not empty.
-        Tx::AddSheet(_) | Tx::RemoveSheet(_) | Tx::AddDimension(_) => return None,
+        Tx::AddSheet(_) | Tx::RemoveSheet(_) | Tx::AddDimension(_) | Tx::AddPartsTable(_) => {
+            return None
+        }
     })
 }

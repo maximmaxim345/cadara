@@ -21,7 +21,7 @@ use assembly_module::AssemblyModule;
 use design_commands::{sketch_edit::Target as Named, Operation};
 #[cfg(not(target_arch = "wasm32"))]
 use drawing_module::DrawingModule;
-use drawing_module::{DimensionText, GivenTolerance, TitleField, Tolerance};
+use drawing_module::{Cut, DimensionText, Finite, GivenTolerance, TitleField, Tolerance};
 use modeling_module::{
     expression::Units,
     flat_pattern::KFactor,
@@ -128,6 +128,7 @@ pub enum Item {
     View,
     Note,
     Dimension,
+    PartsList,
 }
 
 /// The group of fields an edit writes.
@@ -220,10 +221,16 @@ pub enum Field {
     Explosion,
     /// The parts of an Assembly a view leaves out.
     HiddenParts,
+    CutLine,
+    Whole,
     Text,
     Measures,
     Decimals,
     Tolerance,
+    /// The numbers its parts have.
+    Numbers,
+    Balloons,
+    BalloonPlace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,6 +283,29 @@ pub enum Value {
     PartShown {
         part: Uuid,
         shown: bool,
+    },
+    /// Whether a section keeps one of the placed parts whole.
+    PartWhole {
+        part: Uuid,
+        whole: bool,
+    },
+    /// The view a new parts list is of, and whether that shows the numbers.
+    PartsList {
+        view: Uuid,
+        balloons: bool,
+    },
+    /// The number of a parts list whose circle moves, and whether it finds its place itself.
+    Balloon {
+        number: u32,
+        free: bool,
+    },
+    /// Where a section goes across a view.
+    CutLine([[Finite; 2]; 2]),
+    /// The view a new section cuts, how, and the letter it gets.
+    Section {
+        of: Uuid,
+        cut: Cut,
+        letter: String,
     },
     /// The exact tolerance of a dimension with what it is of, `None` for none.
     Tolerance(Option<GivenTolerance>),

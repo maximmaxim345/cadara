@@ -114,7 +114,7 @@ fn labels(page: &Page, [width, height]: [u32; 2], zoom: f64) -> Result<Mask, Err
         single((-w).mul_add(zoom, f64::from(width)) / 2.0),
         single(h.mul_add(zoom, f64::from(height)) / 2.0),
     );
-    for arrow in &page.arrows {
+    for (_, arrow) in &page.arrows {
         let mut path = PathBuilder::new();
         polygon(&mut path, arrow);
         let path = path.finish().ok_or(Error::Failed)?;

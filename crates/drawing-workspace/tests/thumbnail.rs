@@ -43,6 +43,8 @@ fn sheet(hidden: bool) -> Sheet {
             picture: Shown(Some(Arc::new(picture))),
             label: None,
             dimensions: Vec::new(),
+            cuts: Vec::new(),
+            balloons: Vec::new(),
             misfit: None,
             gone: false,
             failed: false,

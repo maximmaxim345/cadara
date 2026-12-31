@@ -1,7 +1,7 @@
 //! What the commands on a Drawing may write. No command writes the model a
 //! view shows.
 use super::{id, primary, Action, Allowed, Field, Item, Target, Value};
-use crate::drawing_edit::{dimensions as asked, title_field};
+use crate::drawing_edit::{cut, dimensions as asked, title_field};
 use design_commands::drawing_edit::{self as input, base_view_id, Edit};
 use drawing_module::tool::{self, DrawingTool, Refusal};
 use drawing_module::{DimensionText, Drawing, GivenTolerance, Tolerance};
@@ -49,8 +49,51 @@ fn set_sheet(edit: &Edit) -> Option<Vec<Allowed>> {
         .filter_map(|(given, write)| given.then(|| write.once()))
         .collect();
     if resized {
-        allowed.extend([moved(Item::Note), moved(Item::View)]);
+        allowed.extend([moved(Item::Note), moved(Item::View), moved(Item::PartsList)]);
     }
+    Some(allowed)
+}
+
+/// The view a new parts list is of. A side and a section have the list of the view they belong to.
+fn add_parts_list(drawing: &Drawing, edit: &Edit, page: Uuid, seed: Uuid) -> Option<Vec<Allowed>> {
+    let Edit::AddPartsList { view, balloons, .. } = edit else {
+        return None;
+    };
+    let view = DrawingTool::new(drawing).listed_view(id(view)?).ok()?;
+    let stated = Value::PartsList {
+        view,
+        balloons: balloons.unwrap_or(true),
+    };
+    let new = Allowed::create(Item::PartsList, Target::Id(seed)).within(page);
+    Some(vec![new.value(stated).once()])
+}
+
+/// The fields a parts list edit gives. Parts that came since get their numbers with it.
+fn edit_parts_list(edit: &Edit, page: Uuid) -> Option<Vec<Allowed>> {
+    let Edit::EditPartsList {
+        sheet: _,
+        parts_list,
+        at_mm,
+        balloons,
+        balloon,
+    } = edit
+    else {
+        return None;
+    };
+    let list = id(parts_list)?;
+    let own = |field| {
+        let own = Allowed::edit(Item::PartsList, field, Target::Id(list));
+        own.within(page).once()
+    };
+    let mut allowed = vec![own(Field::Numbers)];
+    allowed.extend(at_mm.map(|_| own(Field::Place)));
+    allowed.extend(balloons.map(|on| own(Field::Balloons).value(Value::Flag(on))));
+    allowed.extend(balloon.map(|balloon| {
+        own(Field::BalloonPlace).value(Value::Balloon {
+            number: balloon.number,
+            free: matches!(balloon.at_mm, input::BasePlace::Auto(_)),
+        })
+    }));
     Some(allowed)
 }
 
@@ -162,6 +205,9 @@ fn edit_view(project: &ProjectView, drawing: &Drawing, edit: &Edit) -> Option<Ve
         centers,
         left_out,
         center_lines,
+        line_mm,
+        flip,
+        whole,
     } = edit
     else {
         return None;
@@ -196,7 +242,61 @@ fn edit_view(project: &ProjectView, drawing: &Drawing, edit: &Edit) -> Option<Ve
             own(Field::HiddenParts).value(shown).once()
         }));
     }
+    if let Some(line) = line_mm {
+        let line = Value::CutLine(cut(*line, None, None).line);
+        allowed.push(own(Field::CutLine).value(line).once());
+    }
+    if let Some(flip) = flip {
+        allowed.push(own(Field::Flip).value(Value::Flag(*flip)).once());
+    }
+    if let Some(parts) = whole {
+        let parts = parts.iter().copied().collect();
+        let differ = DrawingTool::new(drawing).keeping_whole(view, &parts);
+        allowed.extend(differ.into_iter().map(|(part, whole)| {
+            let whole = Value::PartWhole { part, whole };
+            own(Field::Whole).value(whole).once()
+        }));
+    }
     Some(allowed)
+}
+
+/// The section a new one is: of the view, along the line and with the parts whole it asks for, and
+/// with the next free letter.
+fn add_section(drawing: &Drawing, edit: &Edit, page: Uuid, new: Target) -> Option<Vec<Allowed>> {
+    let Edit::AddSection {
+        parent,
+        line_mm,
+        flip,
+        whole,
+        ..
+    } = edit
+    else {
+        return None;
+    };
+    let cut = Value::Section {
+        of: id(parent)?,
+        cut: cut(*line_mm, *flip, whole.as_ref()),
+        letter: drawing.next_letter(),
+    };
+    let new = Allowed::create(Item::View, new).within(page);
+    Some(vec![new.value(cut).once()])
+}
+
+fn edit_note(edit: &Edit, page: Uuid) -> Option<Vec<Allowed>> {
+    let Edit::EditNote {
+        note, text, at_mm, ..
+    } = edit
+    else {
+        return None;
+    };
+    let note = id(note)?;
+    let on_page = |field| Allowed::edit(Item::Note, field, Target::Id(note)).within(page);
+    let text = text.as_ref().map(|text| {
+        let written = text.trim_end_matches('\n').to_owned();
+        on_page(Field::Text).value(Value::Text(written)).once()
+    });
+    let place = at_mm.map(|_| on_page(Field::Place).once());
+    Some(text.into_iter().chain(place).collect())
 }
 
 pub(super) fn effects(
@@ -251,23 +351,11 @@ pub(super) fn effects(
             .within(page)
             .value(text(written))
             .once()]),
-        Edit::EditNote {
-            note,
-            text: written,
-            at_mm,
-            ..
-        } => {
-            let mut allowed = Vec::new();
-            if let Some(written) = written {
-                let write = on_page(Item::Note, Field::Text, note)?;
-                allowed.push(write.value(text(written)).once());
-            }
-            if at_mm.is_some() {
-                allowed.push(on_page(Item::Note, Field::Place, note)?.once());
-            }
-            Some(allowed)
-        }
+        Edit::EditNote { .. } => edit_note(edit, page),
         Edit::DeleteNote { note, .. } => delete(Item::Note, note),
+        Edit::AddPartsList { .. } => add_parts_list(drawing, edit, page, seed),
+        Edit::EditPartsList { .. } => edit_parts_list(edit, page),
+        Edit::DeletePartsList { parts_list, .. } => delete(Item::PartsList, parts_list),
         Edit::AddDimension { .. } => add_dimension(edit, page, new),
         Edit::RepickDimension { dimension, .. } => Some(vec![
             on_page(Item::Dimension, Field::Measures, dimension)?.once(),
@@ -297,6 +385,7 @@ pub(super) fn effects(
             .within(page)
             .value(Value::Beside(id(parent)?))
             .once()]),
+        Edit::AddSection { .. } => add_section(drawing, edit, page, new),
         Edit::SetExplosion {
             view: on,
             explosion,

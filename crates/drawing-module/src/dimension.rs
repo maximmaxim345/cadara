@@ -125,6 +125,25 @@ pub struct ItemRef {
     /// Where the holes its name counts stood when it was picked, in the order the name lists them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<HoleSpot>,
+    /// Of an item a section cuts, that it is measured where the plane of the cut runs. `None`
+    /// measures the item as a whole, a round one from its middle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<CutSide>,
+}
+
+/// Where a section measures what it cuts: along one side of a round face, or in a place on an edge.
+///
+/// It is the way there from the middle of a round one, at length 1, and zero on an edge that does
+/// not bend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CutSide {
+    /// As the part of the item has it.
+    pub in_part: [Finite; 3],
+    /// As the model the view shows had it when it was picked, for a distance to another part. Once
+    /// the two lead to different sides, one of the parts was turned, and neither side is surely the
+    /// one that was meant. `None` within one part, which turns as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_model: Option<[Finite; 3]>,
 }
 
 fn is_alone(beside: &[Option<[Finite; 3]>; 2]) -> bool {

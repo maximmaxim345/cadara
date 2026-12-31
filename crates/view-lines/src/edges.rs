@@ -46,6 +46,7 @@ pub fn edge(
             kind: kinds[0],
             from,
             sheet,
+            beside: edge.beside,
             brink: edge
                 .sides
                 .get(segments.clone())
@@ -105,6 +106,8 @@ struct Line<'a> {
     kind: LineKind,
     from: Source,
     sheet: &'a Sheet,
+    /// [`ModelEdge::beside`].
+    beside: f64,
     /// Per point of the edge the way out of the faces beside it, or empty.
     brink: Vec<V2>,
 }
@@ -119,10 +122,12 @@ impl Line<'_> {
         off: f64,
         out: &mut Vec<Candidate>,
     ) {
+        let brink = !outward.is_empty();
         let candidate = Candidate {
             points,
             on_mesh,
             outward,
+            own: if brink { self.beside } else { 0.0 },
             exact,
             kind: self.kind,
             from: self.from,

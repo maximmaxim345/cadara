@@ -3,8 +3,7 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, Dialog, List};
-use crate::layout::subject;
-use crate::lines::leaves_nothing;
+use crate::lines::{leaves_nothing, Subject};
 use crate::panels::note;
 use crate::sheet_view::{Place, Sheet};
 use crate::view_dialog::{Showing, ViewDialog, ViewMessage};
@@ -23,7 +22,7 @@ use view_lines::Source;
 use workspace_kit::documents::occurrence_name;
 
 impl DrawingWorkspace {
-    fn built(&self, cx: &ViewCx<'_>, source: DataId) -> Option<Arc<BuiltModel>> {
+    pub(crate) fn built(&self, cx: &ViewCx<'_>, source: DataId) -> Option<Arc<BuiltModel>> {
         cx.view.module_of(source)?;
         match self.cache.built_now(cx.view, source) {
             Soon::Built(Ok(model)) => Some(model),
@@ -115,16 +114,16 @@ impl DrawingWorkspace {
     }
 
     /// The parts by the number their lines have in the view `id` of `drawing`, `None` while its
-    /// lines are worked out and for a view that is neither the one of the dialog nor a side of it.
+    /// lines are worked out and for a view that is neither the one of the dialog nor belongs to it.
     fn owners(&self, drawing: &Drawing, id: Uuid) -> Option<Vec<Option<Uuid>>> {
         let edited = self.dialog.as_ref()?.view_id()?;
         let mut base = id;
         while base != edited {
-            base = drawing.view(base)?.1.side_of()?;
+            base = drawing.view(base)?.1.parent()?;
         }
         let (model, _) = self.shown_in(drawing, id)?;
         let view: &View = drawing.view(id)?.1;
-        Some(subject(drawing, view)?.parts().owners(&model))
+        Some(Subject::of(drawing, view)?.parts().owners(&model))
     }
 
     /// Leaves out the part whose `line` was clicked.

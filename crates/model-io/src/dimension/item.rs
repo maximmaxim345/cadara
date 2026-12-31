@@ -1,29 +1,30 @@
 //! The edges and faces dimensions measure, found again in the model and laid onto the view.
 
+use super::cut::{cut_at, goes_away};
 use super::{across, add, dot, length, sub, times, unit, Looking, P};
-use drawing_module::{Finite, HoleSpot, ItemRef};
+use drawing_module::{Finite, HoleSpot, ItemRef, Seen};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::{GeometryKey, NameTag, RefSelector, TopoName, TopoRef};
-use modeling_module::topo::registry::NameRegistry;
+use modeling_module::topo::registry::{NameRegistry, Neighbors};
 use nalgebra::{Isometry3, Point3, Translation3, Vector3};
 use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Shape};
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 use view_lines::Item;
 
 /// How many points stand for an arc.
-const SAMPLES: usize = 181;
+pub(super) const SAMPLES: usize = 181;
 /// Directions closer than this are the same.
-const SAME: f64 = 1e-7;
+pub(super) const SAME: f64 = 1e-7;
 /// Axes of holes closer than this, in millimeters, are the same.
-const SAME_AXIS: f64 = 1e-6;
+pub(super) const SAME_AXIS: f64 = 1e-6;
 
 /// What can be measured of an edge or face, in the frame of the model shown.
 #[derive(Debug, Clone, PartialEq)]
-enum Solid {
+pub(super) enum Solid {
     Line([Point3<f64>; 2]),
     Circle {
         center: Point3<f64>,
@@ -47,8 +48,12 @@ pub(super) enum By {
     Name,
     /// By a name that may be of another one now, its neighbors or its place.
     Likeness,
+    /// By its name, on a part that was turned, so that a section may cut it on another side.
+    Turned,
     /// It is gone, and this is where it was when it was picked.
     Memory,
+    /// A section took it away, or no longer cuts it where it was measured.
+    CutAway,
 }
 
 /// An item as the view shows it, in millimeters of paper from the middle of the view.
@@ -63,6 +68,8 @@ pub struct Flat {
     /// How far an exploded view moved its part.
     pub(super) moved: Vector3<f64>,
     pub(super) round: Option<Round>,
+    /// It is only where a section cuts a round face or an edge.
+    pub(super) cut: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,10 +98,24 @@ pub(super) enum RoundShows {
 }
 
 impl Flat {
+    /// Where a section cuts a round face or an edge.
+    pub(super) const fn cut(place: Place, length: f64, along: Option<Vector3<f64>>) -> Self {
+        Self {
+            place,
+            length,
+            along,
+            moved: Vector3::new(0.0, 0.0, 0.0),
+            round: None,
+            cut: true,
+        }
+    }
+
     /// What it is called.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match (&self.round, self.place) {
+            (None, Place::Point(_)) if self.cut => "Cut edge",
+            (None, Place::Line(_)) if self.cut => "Cut face",
             (None, _) => "Straight edge",
             (Some(_), Place::Line(_)) => "Round face",
             (Some(Round { whole: true, .. }), _) => "Circle",
@@ -153,7 +174,7 @@ impl Solid {
         })
     }
 
-    fn of_face(face: &Face) -> Option<Self> {
+    pub(super) fn of_face(face: &Face) -> Option<Self> {
         let (span, radius) = (face.cylinder_span()?, face.cylinder_radius()?);
         let ends = [span.start.into(), span.end.into()];
         let around = face.area()? / (nalgebra::distance(&ends[0], &ends[1]) * radius);
@@ -217,7 +238,7 @@ impl Solid {
         }
     }
 
-    fn moved(self, by: &Isometry3<f64>) -> Self {
+    pub(super) fn moved(self, by: &Isometry3<f64>) -> Self {
         match self {
             Self::Line(ends) => Self::Line(ends.map(|end| by * end)),
             Self::Circle {
@@ -260,6 +281,7 @@ impl Solid {
                 along: None,
                 moved: Vector3::zeros(),
                 round: None,
+                cut: false,
             },
             Self::Circle {
                 center,
@@ -294,6 +316,7 @@ impl Solid {
                         whole: *whole,
                         shows,
                     }),
+                    cut: false,
                 }
             }
             Self::Cylinder {
@@ -333,9 +356,118 @@ impl Solid {
                         whole: *whole,
                         shows,
                     }),
+                    cut: false,
                 }
             }
         }
+    }
+}
+
+/// The line the plane of a section draws across `face`, a flat one of a part that stands at `place`.
+/// `None` for another face, where the plane does not cross it and in a view that is no section.
+fn crossed_by(face: &Face, place: &Isometry3<f64>, looking: &Looking) -> Option<Flat> {
+    let Seen::Cut { depth, .. } = looking.seen else {
+        return None;
+    };
+    let normal = place * outward(face)?;
+    // With the part to the left of it, so its direction stays when the part changes.
+    let way = Vector3::from(looking.frame.toward_viewer()).cross(&normal);
+    let way = way.try_normalize(SAME)?;
+    let mut ends: Option<[(f64, Point3<f64>); 2]> = None;
+    for edge in face.edges() {
+        for at in crossings(&edge, place, looking, depth.get()) {
+            let far = at.coords.dot(&way);
+            let [low, high] = ends.get_or_insert([(far, at); 2]);
+            if far < low.0 {
+                *low = (far, at);
+            }
+            if far > high.0 {
+                *high = (far, at);
+            }
+        }
+    }
+    let ends = ends?.map(|(_, at)| at);
+    let length = nalgebra::distance(&ends[0], &ends[1]);
+    (length > SAME).then(|| Flat {
+        place: Place::Line(ends.map(|end| looking.place(end))),
+        length,
+        along: Some(place.inverse() * way),
+        moved: Vector3::zeros(),
+        round: None,
+        cut: false,
+    })
+}
+
+/// Which way a flat `face` looks out of its part, `None` for any other face.
+fn outward(face: &Face) -> Option<Vector3<f64>> {
+    let normal = direction(&face.surface().as_plane()?.surface_normal());
+    Some(if face.is_reversed() { -normal } else { normal })
+}
+
+/// Where `edge` of a part that stands at `place` passes the plane of a section at `depth`.
+pub(super) fn crossings(
+    edge: &Edge,
+    place: &Isometry3<f64>,
+    looking: &Looking,
+    depth: f64,
+) -> Vec<Point3<f64>> {
+    /// How many points stand for a curve that is no circle.
+    const FINE: usize = 1001;
+    let viewer = Vector3::from(looking.frame.toward_viewer());
+    let ahead = |at: &Point3<f64>| viewer.dot(&at.coords) - depth;
+    let circle = edge.circle_axis().zip(edge.circle_radius());
+    let points: Option<Vec<_>> = if edge.is_line() {
+        edge.ends().map(|(from, to)| vec![from.into(), to.into()])
+    } else {
+        let count = if circle.is_some() { SAMPLES } else { FINE };
+        let points = edge.sample(count);
+        points.map(|points| points.iter().map(point).collect())
+    };
+    let points: Vec<Point3<f64>> = points.unwrap_or_default();
+    let points: Vec<_> = points.iter().map(|at| place * at).collect();
+    let mut found = Vec::new();
+    for ends in points.windows(2) {
+        let [a, b] = [ahead(&ends[0]), ahead(&ends[1])];
+        if a.abs() < SAME_AXIS || b.abs() < SAME_AXIS {
+            let on = [(a, ends[0]), (b, ends[1])].into_iter();
+            found.extend(on.filter(|(off, _)| off.abs() < SAME_AXIS).map(|on| on.1));
+        } else if (a < 0.0) != (b < 0.0) {
+            let mut at = ends[0] + (ends[1] - ends[0]) * (a / (a - b));
+            if let Some((axis, radius)) = &circle {
+                let center = place * point(&axis.location());
+                let axis = place * direction(&axis.direction());
+                at = onto_circle(at, center, axis, *radius, &viewer, depth);
+            }
+            found.push(at);
+        }
+    }
+    found
+}
+
+/// Where the circle around `center` passes the plane at `depth` toward the `viewer`, next to `at`.
+fn onto_circle(
+    at: Point3<f64>,
+    center: Point3<f64>,
+    axis: Vector3<f64>,
+    radius: f64,
+    viewer: &Vector3<f64>,
+    depth: f64,
+) -> Point3<f64> {
+    // The middle of the chord the plane cuts off, and half of that chord.
+    let across = axis.cross(viewer);
+    let steep = across.norm_squared();
+    let off = depth - viewer.dot(&center.coords);
+    let middle = center + (viewer - axis * axis.dot(viewer)) * (off / steep);
+    let half = radius
+        .mul_add(radius, -(middle - center).norm_squared())
+        .max(0.0);
+    let half = across * (half / steep).sqrt();
+    let ends = [middle - half, middle + half];
+    let far = ends.map(|end| nalgebra::distance_squared(&end, &at));
+    if far[0] < far[1] {
+        ends[0]
+    } else {
+        ends[1]
     }
 }
 
@@ -358,7 +490,7 @@ fn part_of<'a>(model: &'a BuiltModel, item: &ItemRef) -> Option<(&'a BuiltModel,
 /// such a position to another one. A hole is known by its axis. Of the others it stands for the
 /// same one while as many share the name but for it and those beside it lie the same way, else
 /// only one that is exactly where it was is surely the same.
-fn located<'a>(names: &'a NameRegistry, item: &ItemRef) -> Option<(&'a Shape, By)> {
+pub(super) fn located<'a>(names: &'a NameRegistry, item: &ItemRef) -> Option<(&'a Shape, By)> {
     let (on, same_holes) = with_its_holes(names, item);
     let own = names.resolve_or_twins(&on.name);
     let alike = names.alike(&on.name);
@@ -469,38 +601,85 @@ fn resized_together(was: &HoleSpot, center: u32, now: &BTreeMap<u32, [f64; 3]>) 
     })
 }
 
-/// `item` of `model` as `looking` shows it, and how it was found. `None` when it is gone and
-/// nothing tells where it was.
-pub(super) fn find(model: &BuiltModel, looking: &Looking, item: &ItemRef) -> Option<(Flat, By)> {
-    // Nothing says where a part that is gone stood.
-    let (part, place) = part_of(model, item)?;
-    let found = located(&part.names, item).and_then(|(shape, by)| Some((Solid::of(shape)?, by)));
-    let (solid, by) = found.or_else(|| Some((Solid::remembered(&item.on)?, By::Memory)))?;
-    let along = solid.along();
-    let moved = (item.path.first()).and_then(|instance| looking.apart.get(instance));
+/// `item` of `model` as `looking` shows it, `None` where nothing tells, and how it was found.
+pub(super) fn find(model: &BuiltModel, looking: &Looking, item: &ItemRef) -> (Option<Flat>, By) {
+    let Some((part, place)) = placed(model, looking, item) else {
+        // Nothing says where a part that is gone stood.
+        return (None, By::Memory);
+    };
+    let instance = item.path.first();
+    let moved = instance.and_then(|instance| looking.apart.get(instance));
     let moved = moved.copied().unwrap_or_default();
-    let place = Translation3::from(moved) * place;
+    let located = located(&part.names, item);
+    let is_whole = instance.is_some_and(|instance| looking.whole.contains(instance));
+    let takes_away = if let Some((shape, by)) = located {
+        let face = shape.as_face();
+        if let Some(cut) = &item.cut {
+            let side = (!is_whole).then(|| cut_at(shape, &place, looking, cut));
+            return match side.flatten() {
+                Some(side) => {
+                    let turned = side.turned && by == By::Name;
+                    let flat = Flat { moved, ..side.flat };
+                    (Some(flat), if turned { By::Turned } else { by })
+                }
+                None => (None, By::CutAway),
+            };
+        }
+        let crossed = face.as_ref().filter(|_| !is_whole);
+        if let Some(flat) = crossed.and_then(|face| crossed_by(face, &place, looking)) {
+            return (Some(Flat { moved, ..flat }), by);
+        }
+        if face.is_some_and(|face| outward(&face).is_some()) {
+            // Only a cut shows a flat face as a line.
+            return (None, By::CutAway);
+        }
+        goes_away(part, shape, &place, looking, is_whole)
+    } else {
+        false
+    };
+    let found = located.and_then(|(shape, by)| Some((Solid::of(shape)?, by)));
+    let remembered = || Some((Solid::remembered(&item.on)?, By::Memory));
+    let Some((solid, by)) = found.or_else(remembered) else {
+        return (None, By::Memory);
+    };
+    let along = solid.along();
     let flat = solid.moved(&place).seen(looking);
+    let flat = Flat {
+        along,
+        moved,
+        ..flat
+    };
+    (Some(flat), if takes_away { By::CutAway } else { by })
+}
+
+/// The part `item` names something of, with where the view shows it.
+pub(super) fn placed<'a>(
+    model: &'a BuiltModel,
+    looking: &Looking,
+    item: &ItemRef,
+) -> Option<(&'a BuiltModel, Isometry3<f64>)> {
+    let (part, place) = part_of(model, item)?;
+    let moved = (item.path.first()).and_then(|instance| looking.apart.get(instance));
     Some((
-        Flat {
-            along,
-            moved,
-            ..flat
-        },
-        by,
+        part,
+        Translation3::from(moved.copied().unwrap_or_default()) * place,
     ))
 }
 
-/// `item` named anew after what it was found to be in `model`, `None` when it is gone.
+/// `item` saved anew after what `looking` shows for it in `model`, `None` when it is gone.
 #[must_use]
-pub fn confirmed(model: &BuiltModel, item: &ItemRef) -> Option<ItemRef> {
-    let (part, _) = part_of(model, item)?;
+pub fn confirmed(model: &BuiltModel, looking: &Looking, item: &ItemRef) -> Option<ItemRef> {
+    let (part, place) = placed(model, looking, item)?;
     let (found, _) = located(&part.names, item)?;
     let on = part.names.reference(found, &part.shape)?;
-    Some(item_ref(&part.names, item.path.clone(), on))
+    let anew = |cut| cut_at(found, &place, looking, cut)?.saved(&place, item);
+    Some(ItemRef {
+        cut: item.cut.as_ref().map(|cut| anew(cut).unwrap_or(*cut)),
+        ..item_ref(&part.names, item.path.clone(), on)
+    })
 }
 
-fn item_ref(names: &NameRegistry, path: Vec<Uuid>, on: TopoRef) -> ItemRef {
+pub(super) fn item_ref(names: &NameRegistry, path: Vec<Uuid>, on: TopoRef) -> ItemRef {
     let alike = u32::try_from(names.alike(&on.name).len()).unwrap_or(u32::MAX);
     let spot = |(step, center): (Uuid, u32)| {
         let holes = names.holes(step);
@@ -524,6 +703,7 @@ fn item_ref(names: &NameRegistry, path: Vec<Uuid>, on: TopoRef) -> ItemRef {
         alike,
         beside,
         holes,
+        cut: None,
     }
 }
 
@@ -536,44 +716,78 @@ pub fn reference(
     solid: &Shape,
     item: Item,
 ) -> Option<ItemRef> {
-    let index = |at: u32| usize::try_from(at).ok();
-    let shape = match item {
-        Item::Edge(at) => Shape::from_edge(&solid.edges().nth(index(at)?)?),
-        Item::Face(at) => Shape::from_face(&solid.faces().nth(index(at)?)?),
-        Item::Trail(_) => return None,
-    };
-    Solid::of(&shape)?;
-    let mut path = Vec::new();
-    let mut part = model;
-    if let Some(instance) = instance {
-        let occurrence = part.occurrences.iter().find(|o| o.id == instance)?;
-        path.push(instance);
-        part = &occurrence.source;
-    }
-    let mut on = part.names.reference(&shape, &part.shape)?;
-    // An assembly names what its instances bring after the names in their own parts.
-    while on.name.tag == NameTag::Inserted {
-        let instance = on.name.step;
-        let occurrence = part.occurrences.iter().find(|o| o.id == instance)?;
-        let own = |name: &TopoName| name.parents.first().cloned();
-        on = TopoRef {
-            name: own(&on.name)?,
-            selector: RefSelector::Single,
-            fingerprint: on.fingerprint.transformed(&occurrence.placement.inverse()),
-            adjacency: on.adjacency.iter().filter_map(own).collect(),
-        };
-        path.push(instance);
-        part = &occurrence.source;
-    }
-    Some(item_ref(&part.names, path, on))
+    Surroundings::default().reference(model, instance, solid, item)
 }
 
-fn point(at: &Point) -> Point3<f64> {
+/// What lies around the subshapes of each part, by the instances leading to it, worked out once
+/// for the many items of one view.
+#[derive(Default)]
+pub(super) struct Surroundings<'a>(HashMap<Vec<Uuid>, Neighbors<'a>>);
+
+impl<'a> Surroundings<'a> {
+    /// The name of `shape` in the `part` that `path` leads to.
+    pub(super) fn name(
+        &mut self,
+        part: &'a BuiltModel,
+        path: &[Uuid],
+        shape: &Shape,
+    ) -> Option<TopoRef> {
+        let new = || part.names.neighbors(&part.shape);
+        let around = self.0.entry(path.to_vec()).or_insert_with(new);
+        around.reference(shape)
+    }
+
+    /// See [`reference()`].
+    pub(super) fn reference(
+        &mut self,
+        model: &'a BuiltModel,
+        instance: Option<Uuid>,
+        solid: &Shape,
+        item: Item,
+    ) -> Option<ItemRef> {
+        let index = |at: u32| usize::try_from(at).ok();
+        let shape = match item {
+            Item::Edge(at) => Shape::from_edge(&solid.edges().nth(index(at)?)?),
+            Item::Face(at) | Item::Cut(at) => Shape::from_face(&solid.faces().nth(index(at)?)?),
+            Item::Trail(_) | Item::Hatch => return None,
+        };
+        // A flat face is measured where a section cuts it.
+        let is_flat = || shape.as_face().is_some_and(|face| outward(&face).is_some());
+        if !(matches!(item, Item::Cut(_)) && is_flat()) {
+            Solid::of(&shape)?;
+        }
+        let mut path = Vec::new();
+        let mut part = model;
+        if let Some(instance) = instance {
+            let occurrence = part.occurrences.iter().find(|o| o.id == instance)?;
+            path.push(instance);
+            part = &occurrence.source;
+        }
+        let mut on = self.name(part, &path, &shape)?;
+        // An assembly names what its instances bring after the names in their own parts.
+        while on.name.tag == NameTag::Inserted {
+            let instance = on.name.step;
+            let occurrence = part.occurrences.iter().find(|o| o.id == instance)?;
+            let own = |name: &TopoName| name.parents.first().cloned();
+            on = TopoRef {
+                name: own(&on.name)?,
+                selector: RefSelector::Single,
+                fingerprint: on.fingerprint.transformed(&occurrence.placement.inverse()),
+                adjacency: on.adjacency.iter().filter_map(own).collect(),
+            };
+            path.push(instance);
+            part = &occurrence.source;
+        }
+        Some(item_ref(&part.names, path, on))
+    }
+}
+
+pub(super) fn point(at: &Point) -> Point3<f64> {
     let (x, y, z) = at.get_coordinates();
     Point3::new(x, y, z)
 }
 
-fn direction(along: &Direction) -> Vector3<f64> {
+pub(super) fn direction(along: &Direction) -> Vector3<f64> {
     let (x, y, z) = along.get_components();
     Vector3::new(x, y, z)
 }

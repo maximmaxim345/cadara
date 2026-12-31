@@ -21,11 +21,14 @@ mod export;
 mod failure;
 mod layout;
 pub mod lines;
+mod list_dialog;
+mod lists;
 mod measured;
 mod note_dialog;
 mod panels;
 mod parts;
 pub mod place;
+mod section;
 mod sheet_dialog;
 pub mod sheet_view;
 mod sizes;
@@ -44,6 +47,7 @@ pub use dialog::List;
 pub use dimension_dialog::DimensionMessage;
 pub use drawing_module::tool::Refusal;
 pub use export::{page_of, ExportMessage, Written};
+pub use list_dialog::ListMessage;
 pub use sheet_dialog::SheetMessage;
 pub use start::start;
 pub use view_dialog::ViewMessage;
@@ -64,6 +68,7 @@ pub struct DrawingWorkspace {
     cache: Arc<model_cache::ModelCache>,
     lines: lines::Lines,
     dimensions: measured::Dimensions,
+    lists: lists::Lists,
     /// The border and the title block of the sheet on screen.
     frame: layout::Framed,
     /// What is wrong with the views of the sheet on screen, `None` for those that are fine.
@@ -93,6 +98,7 @@ impl DrawingWorkspace {
     pub fn new(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self {
         Self {
             data,
+            lists: lists::Lists::new(Arc::clone(&cache)),
             cache,
             lines: lines::Lines::default(),
             dimensions: measured::Dimensions::default(),

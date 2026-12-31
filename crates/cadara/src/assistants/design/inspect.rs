@@ -136,7 +136,8 @@ fn drawing_items(view: &ProjectView, drawing: &drawing_module::Drawing, offset: 
         let summary = json!({
             "sheet": sheet.id, "name": text(&sheet.name), "paper_mm": sheet.size(),
             "scale": [sheet.scale.paper, sheet.scale.model],
-            "dimensions": sheet.dimensions().len(), "notes": sheet.notes().len()
+            "dimensions": sheet.dimensions().len(), "notes": sheet.notes().len(),
+            "parts_lists": sheet.parts_tables().len()
         });
         let views = sheet.views().iter().map(|item| match &item.shows {
             Shows::Model {
@@ -147,6 +148,9 @@ fn drawing_items(view: &ProjectView, drawing: &drawing_module::Drawing, offset: 
             }),
             Shows::Side { of, side, .. } => json!({
                 "sheet": sheet.id, "view": item.id, "side": side, "of": of
+            }),
+            Shows::Section { of, letter, .. } => json!({
+                "sheet": sheet.id, "view": item.id, "section": text(letter), "of": of
             }),
         });
         std::iter::once(summary).chain(views)

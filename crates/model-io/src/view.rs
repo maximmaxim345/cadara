@@ -23,23 +23,29 @@ pub struct ViewDrawing {
     size: [f64; 2],
 }
 
+const fn is_help(line: &ViewLine) -> bool {
+    matches!(
+        line.kind,
+        LineKind::Trail | LineKind::Hatch | LineKind::Axis
+    )
+}
+
 impl ViewDrawing {
-    /// `lines` as they come, without center lines, which a machine would cut along. A drawing shows
+    /// `lines` as they come, without center lines and hatching, which a machine would cut along. A drawing shows
     /// no [`view_lines::LineKind::Smooth`] either, which is left out by not asking for it.
     #[must_use]
     pub fn of(lines: &[ViewLine]) -> Self {
-        let paths = |hidden, trail| {
+        let paths = |wanted: fn(&ViewLine) -> bool| {
             lines
                 .iter()
-                .filter(|line| line.kind != LineKind::Axis)
-                .filter(|line| (line.hidden, line.kind == LineKind::Trail) == (hidden, trail))
+                .filter(|line| wanted(line))
                 .map(|line| Path2 {
                     curves: vec![curve(&line.curve)],
                 })
                 .collect()
         };
-        let mut visible: Vec<Path2> = paths(false, false);
-        let mut trails = paths(false, true);
+        let mut visible: Vec<Path2> = paths(|line| !line.hidden && !is_help(line));
+        let mut trails = paths(|line| !line.hidden && line.kind == LineKind::Trail);
         let edges = visible.len();
         visible.append(&mut trails);
         let [low, high] = path2::bounds(&visible).unwrap_or_default();
@@ -47,7 +53,7 @@ impl ViewDrawing {
         Self {
             size: [high[0] - low[0], high[1] - low[1]],
             visible,
-            hidden: paths(true, false),
+            hidden: paths(|line| line.hidden && !is_help(line)),
             trails,
         }
     }

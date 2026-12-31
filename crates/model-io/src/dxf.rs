@@ -101,8 +101,8 @@ pub struct Paper<'a> {
     /// The pen width of each layer in hundredths of a millimeter, one of those the format knows.
     pub pens: &'a [u16],
     pub texts: &'a [Text<'a>],
-    /// Triangles filled in, on the layer named.
-    pub filled: (&'a str, &'a [[[f64; 2]; 3]]),
+    /// Triangles filled in, each on the layer named.
+    pub filled: &'a [(&'a str, [[f64; 2]; 3])],
 }
 
 /// A line of text on a layer.
@@ -475,8 +475,7 @@ fn entities(file: &mut Writer, paper: Paper<'_>, layers: &[Layer<'_>]) {
             }
         }
     }
-    let (layer, triangles) = paper.filled;
-    for [a, b, c] in triangles {
+    for (layer, [a, b, c]) in paper.filled {
         file.entity("SOLID", layer, "AcDbTrace");
         // A triangle names its last corner twice.
         for (code, corner) in (10..).zip([a, b, c, c]) {

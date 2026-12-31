@@ -3,8 +3,8 @@
 
 use drawing_module::{
     Along, Dimension, DimensionChange, DimensionText, Direction, Drawing, DrawingTransaction,
-    GivenTolerance, LengthUnit, Measures, NoteChange, Paper, ProjectionAngle, Quantity, Ray,
-    SheetChange, Shows, Side, TitleField, Tolerance, View, ViewChange,
+    GivenTolerance, LengthUnit, Measures, NoteChange, Paper, PartsTableChange, ProjectionAngle,
+    Quantity, Ray, SheetChange, Shows, Side, TitleField, Tolerance, View, ViewChange,
 };
 use module::DataSection;
 use serde_json::Value;
@@ -14,7 +14,7 @@ const CHANGES: &str = include_str!("data/changes.jsonl");
 const DRAWING: &str = include_str!("data/drawing.json");
 
 /// Every variant [`variants`] names. A new one goes here and into a line of the file.
-const ALL: [&str; 84] = [
+const ALL: [&str; 94] = [
     "A0",
     "A1",
     "A2",
@@ -23,6 +23,7 @@ const ALL: [&str; 84] = [
     "Above",
     "AddDimension",
     "AddNote",
+    "AddPartsTable",
     "AddSheet",
     "AddView",
     "Aligned",
@@ -49,6 +50,7 @@ const ALL: [&str; 84] = [
     "First",
     "Fit",
     "Front",
+    "GiveNumbers",
     "Horizontal",
     "Inches",
     "Instead",
@@ -56,6 +58,7 @@ const ALL: [&str; 84] = [
     "Left",
     "Left side",
     "Limits",
+    "List place",
     "Material",
     "Measures",
     "Millimeters",
@@ -67,23 +70,30 @@ const ALL: [&str; 84] = [
     "Of a radius",
     "Of a size",
     "Of an angle",
+    "PlaceBalloon",
     "Radius",
     "RemoveDimension",
     "RemoveNote",
+    "RemovePartsTable",
     "RemoveSheet",
     "RemoveView",
     "Rename",
     "Right",
     "Right side",
+    "Section",
     "SetAxes",
+    "SetBalloons",
     "SetCenters",
+    "SetCutLine",
     "SetDirection",
     "SetExplosion",
+    "SetFlipped",
     "SetGap",
     "SetHidden",
     "SetLandscape",
     "SetPaper",
     "SetPartShown",
+    "SetPartWhole",
     "SetPlace",
     "SetScale",
     "SetSide",
@@ -139,9 +149,10 @@ const fn side(side: Side) -> &'static str {
 }
 
 const fn shows(view: &View) -> [&'static str; 2] {
-    match view.shows {
-        Shows::Model { direction: d, .. } => ["Model", direction(d)],
-        Shows::Side { side: s, .. } => ["Side", side(s)],
+    match &view.shows {
+        Shows::Model { direction: d, .. } => ["Model", direction(*d)],
+        Shows::Side { side: s, .. } => ["Side", side(*s)],
+        Shows::Section { .. } => ["Section", "Section"],
     }
 }
 
@@ -241,6 +252,9 @@ fn variants(change: &DrawingTransaction) -> Vec<&'static str> {
             ViewChange::SetSmooth(_) => vec!["SetSmooth"],
             ViewChange::SetExplosion(_) => vec!["SetExplosion"],
             ViewChange::SetPartShown { .. } => vec!["SetPartShown"],
+            ViewChange::SetCutLine(_) => vec!["SetCutLine"],
+            ViewChange::SetFlipped(_) => vec!["SetFlipped"],
+            ViewChange::SetPartWhole { .. } => vec!["SetPartWhole"],
             ViewChange::SetAxes(_) => vec!["SetAxes"],
             ViewChange::SetCenters(_) => vec!["SetCenters"],
         },
@@ -270,6 +284,14 @@ fn variants(change: &DrawingTransaction) -> Vec<&'static str> {
             NoteChange::SetPlace(_) => vec!["Note place"],
         },
         DrawingTransaction::RemoveNote(_) => vec!["RemoveNote"],
+        DrawingTransaction::AddPartsTable(_) => vec!["AddPartsTable"],
+        DrawingTransaction::EditPartsTable { change, .. } => match change {
+            PartsTableChange::SetPlace(_) => vec!["List place"],
+            PartsTableChange::GiveNumbers(_) => vec!["GiveNumbers"],
+            PartsTableChange::SetBalloons(_) => vec!["SetBalloons"],
+            PartsTableChange::PlaceBalloon { .. } => vec!["PlaceBalloon"],
+        },
+        DrawingTransaction::RemovePartsTable(_) => vec!["RemovePartsTable"],
         DrawingTransaction::MoveSheet { .. } => vec!["MoveSheet"],
     }
 }

@@ -10,7 +10,7 @@ use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::joint::{JointChange, Snap};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
 use assembly_module::view_state::AssemblyViewState;
-use drawing_module::{Dimension, DimensionChange, NoteChange, Shows, ViewChange};
+use drawing_module::{Dimension, DimensionChange, NoteChange, PartsTableChange, Shows, ViewChange};
 use modeling_module::body::BodyId;
 use modeling_module::expression::{Parameter, ParameterOverrides, Values};
 use modeling_module::operation::{
@@ -796,7 +796,7 @@ pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
 pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
     let same_sheet_presence = |id| old.sheet(id).is_some() == written.sheet(id).is_some();
     let same_view = |id| old.view(id).map(|(_, v)| v) == written.view(id).map(|(_, v)| v);
-    // A side stores only its parent. Follow the chain to the model and pose
+    // A side or a section stores only its parent. Follow the chain to the model and pose
     // that a dimension's picks actually refer to, including for Redo.
     let same_projection = |id| {
         same_view(id)
@@ -829,10 +829,26 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
             }
         }
         D::RemoveNote(id) => old.note(*id) == written.note(*id),
+        D::AddPartsTable(list) => {
+            same_view(list.view) && old.parts_table(list.id) == written.parts_table(list.id)
+        }
+        D::EditPartsTable { id, change } => {
+            let a = old.parts_table(*id);
+            let b = written.parts_table(*id);
+            match change {
+                PartsTableChange::SetPlace(_) => a.map(|l| l.at) == b.map(|l| l.at),
+                PartsTableChange::GiveNumbers(_) => a.map(|l| &l.numbers) == b.map(|l| &l.numbers),
+                PartsTableChange::SetBalloons(_) => a.map(|l| l.balloons) == b.map(|l| l.balloons),
+                PartsTableChange::PlaceBalloon { number, .. } => {
+                    a.map(|l| l.placed.get(number)) == b.map(|l| l.placed.get(number))
+                }
+            }
+        }
+        D::RemovePartsTable(id) => old.parts_table(*id) == written.parts_table(*id),
         D::AddView { sheet, view } => {
             same_sheet_presence(*sheet)
                 && same_view(view.id)
-                && view.side_of().is_none_or(same_projection)
+                && view.parent().is_none_or(same_projection)
         }
         D::EditView { id, change } => {
             let (Some((_, a)), Some((_, b))) = (old.view(*id), written.view(*id)) else {

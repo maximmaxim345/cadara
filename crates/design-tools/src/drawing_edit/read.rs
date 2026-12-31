@@ -6,13 +6,16 @@ use super::{
         SheetText, MAX_ANNOTATIONS, MAX_CHARACTERS, MAX_SEGMENTS, MAX_TEXT_CHECKS,
         PROJECTION_BUDGET,
     },
+    parts::Listed,
     Drawing, DrawingModule, Editor, Error, Finite, LengthUnit, ModelCache, ProjectView,
     ProjectionAngle, Sheet,
 };
 use crate::layout::place::{over, Over};
 use assembly_module::AssemblyModule;
 use design_commands::{text, PAGE_SIZE};
-use drawing_module::{Area, Dimension, DimensionText, Note, Scale, Seen, Shows, Tolerance, View};
+use drawing_module::{
+    Area, Dimension, DimensionText, Note, PartsTable, Scale, Seen, Shows, Tolerance, View,
+};
 use model_io::dimension::{self, Kind, Measured, Trust, Unmeasured};
 use project::DocumentId;
 use serde_json::{json, Value};
@@ -26,6 +29,7 @@ enum Row<'a> {
     View(&'a View),
     Note(&'a Note),
     Dimension(&'a Dimension),
+    List(&'a PartsTable),
 }
 
 fn rows(sheet: &Sheet) -> impl Iterator<Item = Row<'_>> {
@@ -33,6 +37,7 @@ fn rows(sheet: &Sheet) -> impl Iterator<Item = Row<'_>> {
         .chain(sheet.views().iter().map(Row::View))
         .chain(sheet.dimensions().iter().map(Row::Dimension))
         .chain(sheet.notes().iter().map(Row::Note))
+        .chain(sheet.parts_tables().iter().map(Row::List))
 }
 
 pub(super) const fn unit(length: LengthUnit) -> &'static str {
@@ -85,15 +90,17 @@ fn bounds(row: &mut Value, sheet: &Sheet, area_mm: Area) {
     row["collision"] = json!(over(sheet, &area_mm).map(collision));
 }
 
-/// Keep the view and its scale separate. The empty space beside the label
+/// Keep the view and its label separate. The empty space beside the label
 /// can lie over the title block even when both fit.
-pub(super) fn scale_label_area(
+pub(super) fn label_area(
+    view: &View,
     scale: Option<Scale>,
     sheet: &Sheet,
     center: [f64; 2],
     size: [f64; 2],
 ) -> Option<Area> {
-    let label = model_io::sheet::scale_below(scale?, sheet.scale, size)?;
+    let letter = view.section().map(|(letter, _)| letter);
+    let label = model_io::sheet::label_below(letter, scale?, sheet.scale, size)?;
     Area::of(label.moved(center).corners())
 }
 
@@ -110,6 +117,43 @@ fn note_row(sheet: &Sheet, note: &Note, area: Option<Area>) -> Value {
         "missing_glyphs":missing.into_iter().take(32).collect::<String>()});
     if let Some(area) = area {
         bounds(&mut row, sheet, area);
+    }
+    row
+}
+
+/// How many rows of a parts list one row of the inspection holds.
+const MAX_LISTED: usize = 64;
+
+/// What a parts list shows, in the order of its numbers.
+pub(super) fn list_fields(row: &mut Value, listed: &Listed) {
+    let parts = listed.rows.iter().take(MAX_LISTED).map(|part| {
+        json!({"number":part.number,"quantity":part.quantity,"name":text(&part.name),
+            "material":text(&part.material)})
+    });
+    row["view"] = json!(listed.view);
+    row["parts"] = json!(parts.collect::<Vec<_>>());
+    row["part_count"] = json!(listed.rows.len());
+    // Those the sheet has no room for.
+    row["left_over"] = json!(listed.table.left_over);
+    row["bounds_mm"] = json!(listed.table.area().map(area));
+    let balloons = listed.balloons.iter().take(MAX_LISTED).map(|balloon| {
+        let at = [0, 1].map(|axis| balloon.at[axis] + listed.at[axis]);
+        json!({"number":balloon.number,"at_mm":at})
+    });
+    row["balloon_places"] = json!(balloons.collect::<Vec<_>>());
+}
+
+fn list_row(editor: &Editor<'_>, sheet: &Sheet, list: &PartsTable) -> Value {
+    let mut row = json!({"type":"parts_list","parts_list":list.id,"view":list.view,
+        "at_mm":list.at.map_or_else(||json!("auto"),|at|json!(at.map(Finite::get))),
+        "balloons":list.balloons,"status":"unavailable"});
+    match editor.listed(sheet, list) {
+        Ok(listed) => {
+            row["status"] = json!("listed");
+            list_fields(&mut row, &listed);
+        }
+        Err(Error::Design(why)) => row["reason"] = json!(text(&why)),
+        Err(_) => {}
     }
     row
 }
@@ -188,11 +232,16 @@ fn dimension_row(
     let (trust, export) = match measured.trust {
         Trust::Sure => ("sure", "included"),
         Trust::Repaired => ("repaired", "warning"),
+        Trust::PartTurned => {
+            row["reason"] = json!("part_turned");
+            ("repaired", "warning")
+        }
         Trust::Lost(why) => {
             row["reason"] = json!(match why {
                 Unmeasured::Gone => "gone",
                 Unmeasured::Turned => "turned",
                 Unmeasured::LeftOut => "left_out",
+                Unmeasured::CutAway => "cut_away",
                 Unmeasured::Apart => "apart",
                 Unmeasured::Shortened => "shortened",
             });
@@ -253,7 +302,7 @@ fn view_row(
             row["explosion_trails"] = json!(saved.trails);
         }
     }
-    match view.shows {
+    match &view.shows {
         Shows::Model {
             direction,
             at,
@@ -269,6 +318,21 @@ fn view_row(
             row["side"] = json!(format!("{side:?}").to_lowercase());
             row["gap_mm"] = json!(gap.get());
         }
+        Shows::Section {
+            of,
+            letter,
+            cut,
+            at,
+        } => {
+            row["parent"] = json!(of);
+            row["letter"] = json!(text(letter));
+            row["line_mm"] = json!(cut.line.map(|end| end.map(Finite::get)));
+            row["flip"] = json!(cut.flipped);
+            if !cut.whole.is_empty() {
+                row["whole"] = json!(cut.whole);
+            }
+            row["saved_at_mm"] = json!(at.map(Finite::get));
+        }
     }
     let Some((projection, center)) = placed else {
         return row;
@@ -283,7 +347,7 @@ fn view_row(
     row["frame"] =
         json!({"right":frame.right(),"up":frame.up(),"toward_viewer":frame.toward_viewer()});
     bounds(&mut row, sheet, Area::around(center, projection.size));
-    if let Some(label) = scale_label_area(scale, sheet, center, projection.size) {
+    if let Some(label) = label_area(view, scale, sheet, center, projection.size) {
         let why = over(sheet, &label).map(collision);
         row["scale_label_bounds_mm"] = json!(area(label));
         row["scale_label_collision"] = json!(why);
@@ -484,6 +548,7 @@ pub fn read(
                         placed(&editor, sheet, d.view, &mut known, project),
                     )
                 }
+                Row::List(list) => list_row(&editor, sheet, list),
                 Row::View(v) => view_row(
                     &editor,
                     sheet,

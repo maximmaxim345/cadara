@@ -38,7 +38,7 @@ fn views(shell: &ShellHarness) -> Vec<(DataId, Direction, [f64; 2])> {
                 at,
                 ..
             } => (source, direction, at.map(drawing_module::Finite::get)),
-            Shows::Side { .. } => panic!("the drawing has no side view"),
+            _ => panic!("the drawing has only base views"),
         })
         .collect()
 }
@@ -1033,7 +1033,7 @@ fn sides_move_along_with_their_view_and_alone_only_toward_it() {
     drag(&mut shell, "Right", [400.0, 0.0]);
     let gap = match drawing(&shell).sheets()[0].views()[1].shows {
         Shows::Side { gap, .. } => gap.get(),
-        Shows::Model { .. } => panic!("the second view is a side view"),
+        _ => panic!("the second view is a side view"),
     };
     assert!(gap.abs() < 1e-9, "{gap}");
     assert_eq!(asks(&shell), asked, "no drag asks for lines");
@@ -1154,7 +1154,7 @@ fn an_iso_view_has_no_sides_and_a_view_with_sides_never_turns_iso() {
     assert!(!shell.shows_text("Side of"));
     add_side(&mut shell, 0, "left");
     shell.workspace_msg("editview:0");
-    assert!(shell.shows_text("Iso is off, since this view has side views."));
+    assert!(shell.shows_text("Iso is off, since this view has side views or sections."));
     let sides = drawing(&shell).sheets()[0].views().to_vec();
     assert!(matches!(
         sides[3].shows,
@@ -1180,7 +1180,7 @@ fn new_side_views_go_around_their_view_clear_of_the_others() {
     let sides: Vec<_> = (drawing(&shell).sheets()[0].views()[1..].iter())
         .map(|view| match view.shows {
             Shows::Side { side, .. } => side,
-            Shows::Model { .. } => panic!("only side views were added"),
+            _ => panic!("only side views were added"),
         })
         .collect();
     assert_eq!(sides, [Side::Right, Side::Above, Side::Left, Side::Below]);
@@ -1213,6 +1213,7 @@ fn a_short_sheet_offers_the_side_and_the_direction_of_a_view() {
             .map(|view| match view.shows {
                 Shows::Side { side, .. } => format!("{side:?}"),
                 Shows::Model { direction, .. } => format!("{direction:?}"),
+                Shows::Section { .. } => panic!("no section was added"),
             })
             .collect();
         assert_eq!(shown, ["Above", "Bottom"], "{width} x {height}");
@@ -1261,7 +1262,7 @@ fn sides(shell: &ShellHarness) -> Vec<Option<(uuid::Uuid, Side)>> {
     (drawing(shell).sheets()[0].views().iter())
         .map(|view| match view.shows {
             Shows::Side { of, side, .. } => Some((of, side)),
-            Shows::Model { .. } => None,
+            _ => None,
         })
         .collect()
 }
@@ -1540,7 +1541,7 @@ fn dragging_a_view_to_the_edge_keeps_its_side_view_on_the_sheet() {
     let zoom = number(&shell.dump()[0], "zoom=");
     let gap = |shell: &ShellHarness| match drawing(shell).sheets()[0].views()[1].shows {
         Shows::Side { gap, .. } => gap.get(),
-        Shows::Model { .. } => panic!("the second view is a side view"),
+        _ => panic!("the second view is a side view"),
     };
     let drag = |shell: &mut ShellHarness, name: &str, by: f64| {
         let from = on_screen(shell, name);

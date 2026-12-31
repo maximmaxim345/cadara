@@ -9,22 +9,27 @@ use drawing_module::{
     Area, Dimension, DimensionText, Finite, ItemRef, LengthUnit, Measures, Ray, Seen, Tolerance,
 };
 use model_io::dimension::{
-    self, confirmed, reference, Flat, Kind, Looking, Mark, Refused, Trust, Unmeasured, Writing,
-    NO_RAYS,
+    self, confirmed, reference, Flat, Kind, Looking, Mark, Pick, Picker, Refused, Trust,
+    Unmeasured, Writing, NO_RAYS,
 };
 use model_io::font;
+use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, SketchPoints};
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use module::DataSection;
+use nalgebra::{Isometry3, Vector3};
+use project::DataId;
 use std::collections::{BTreeMap, BTreeSet};
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, PI};
+use std::sync::Arc;
 use uuid::Uuid;
-use view_lines::{Curve2, Frame, Item};
+use view_lines::{Curve2, Frame, Item, LineKind, Source, ViewLine};
 
 const TOP: Seen = Seen::Along {
     right: [1, 0, 0],
@@ -153,6 +158,7 @@ fn looking(seen: Seen, factor: f64) -> Looking {
     let frame = match seen {
         Seen::Along { right, up } => Frame::new(right.map(f64::from), up.map(f64::from)),
         Seen::Iso => Frame::new([1.0, 1.0, 0.0], [-1.0, 1.0, 2.0]),
+        Seen::Cut { right, up, .. } => Frame::new(right.map(Finite::get), up.map(Finite::get)),
     };
     Looking {
         frame: frame.unwrap(),
@@ -161,6 +167,7 @@ fn looking(seen: Seen, factor: f64) -> Looking {
         middle: [0.0; 2],
         apart: BTreeMap::new(),
         left_out: BTreeSet::new(),
+        whole: BTreeSet::new(),
     }
 }
 
@@ -534,9 +541,13 @@ fn a_hole_drilled_anew_is_likely_the_same_until_confirmed() {
     let doubted = looking.measure(&anew, &measures, MM);
     assert_eq!(doubted.trust, Trust::Repaired);
     assert_eq!(doubted.words(), "Ø6");
-    let right = measures.with_items(|item| confirmed(&anew, item).unwrap());
+    let right = measures.with_items(|item| confirmed(&anew, &looking, item).unwrap());
     assert_eq!(looking.measure(&anew, &right, MM).trust, Trust::Sure);
-    assert_eq!(confirmed(&plate(None), &item), None, "nothing to confirm");
+    assert_eq!(
+        confirmed(&plate(None), &looking, &item),
+        None,
+        "nothing to confirm"
+    );
 }
 
 #[test]
@@ -780,7 +791,7 @@ fn a_shifted_row_can_hide_a_replacement_even_with_as_many_holes() {
             from_left(&three, 20.0, after),
             (Trust::Repaired, "31".into())
         );
-        let accepted = confirmed(after, &rim(&three, 20.0)).unwrap();
+        let accepted = confirmed(after, &looking(TOP, 1.0), &rim(&three, 20.0)).unwrap();
         assert_eq!(accepted, rim(after, 31.0));
     }
 }
@@ -811,7 +822,7 @@ fn a_row_can_grow_until_a_hole_takes_its_neighbors_place() {
 fn an_accepted_dimension_follows_its_hole_from_there_on() {
     let three = row(60.0, &[10.0, 20.0, 30.0]);
     let redrawn = row(60.0, &[20.0, 30.0, 45.0]);
-    let item = confirmed(&redrawn, &rim(&three, 20.0)).unwrap();
+    let item = confirmed(&redrawn, &looking(TOP, 1.0), &rim(&three, 20.0)).unwrap();
     assert_eq!(item, rim(&redrawn, 20.0));
     let left = edge(&redrawn, [0.0, 0.0], [0.0, 30.0]);
     let measures = measures(Kind::Aligned, &[left, item]).unwrap();
@@ -1235,4 +1246,398 @@ fn no_text_beside_a_number_makes_another_number_of_it() {
     let of = (Kind::Angle, &sides[..]);
     let (words, _) = read(&model, of, LengthUnit::Millimeters, None, Some(text));
     assert_eq!(words, "135° 5");
+}
+
+/// Seen from the front, with all before `y` cut away.
+fn cut_open(y: f64) -> Looking {
+    let seen = Seen::Cut {
+        right: [1.0, 0.0, 0.0].map(finite),
+        up: [0.0, 0.0, 1.0].map(finite),
+        depth: finite(-y),
+    };
+    looking(seen, 1.0)
+}
+
+/// What a click on the line between two places where `looking` cuts a face of `model` picks.
+fn click(model: &BuiltModel, looking: &Looking, ends: [[f64; 2]; 2]) -> Pick {
+    let line = |face| ViewLine {
+        curve: Curve2::Line(ends),
+        kind: LineKind::Edge,
+        hidden: false,
+        from: Source {
+            solid: 0,
+            item: Item::Cut(face),
+        },
+    };
+    let is_on = |pick: &Pick| {
+        let flat = looking.items(model, std::slice::from_ref(&pick.beside));
+        let flat = flat.and_then(|flat| flat.into_iter().next());
+        flat.is_some_and(|flat| {
+            // On the line of the face, which can be longer than what was clicked.
+            let outline = &flat.outline()[0];
+            let [from, to] = [outline[0], outline[outline.len() - 1]];
+            ends.iter().all(|at| {
+                let whole = (to[0] - from[0]).hypot(to[1] - from[1]);
+                let parts = [from, to].map(|end| (at[0] - end[0]).hypot(at[1] - end[1]));
+                (parts[0] + parts[1] - whole).abs() < 1e-6
+            })
+        })
+    };
+    let faces = u32::try_from(model.shape.faces().count()).unwrap();
+    let mut picker = Picker::new(model, looking);
+    let mut picks = (0..faces).filter_map(|face| picker.picked((None, &model.shape), &line(face)));
+    picks.find(is_on).expect("the cut has the line")
+}
+
+/// The number and its trust that `items` read in `model`, the first kind they can have.
+fn reads(model: &BuiltModel, looking: &Looking, items: &[ItemRef]) -> (Trust, String) {
+    let flat = looking.items(model, items).unwrap();
+    let kind = looking.kinds(&flat, None)[0];
+    let measures = dimension::measures(kind, items, NO_RAYS).unwrap();
+    let read = looking.measure(model, &measures, MM);
+    (read.trust, read.words().to_owned())
+}
+
+/// The block of 40 x 30 x 8 mm with a hole of 6 mm at `x` that goes through it upright.
+fn holed(x: f64) -> BuiltModel {
+    drilled(&rectangle([-20.0, -15.0], [20.0, 15.0]), &[[x, 0.0]])
+}
+
+#[test]
+fn two_clicks_on_the_lines_of_a_wall_beside_a_hole_read_its_thickness() {
+    let model = holed(-10.0);
+    let cut = cut_open(0.0);
+    let click = |x: f64| click(&model, &cut, [[x, 0.0], [x, 8.0]]);
+    let [end, near, far, other] = [-20.0, -13.0, -7.0, 20.0].map(click);
+    let sure = |number: &str| (Trust::Sure, number.to_owned());
+    let between = |a: &Pick, b: &Pick| {
+        let items = [a, b].map(|pick| pick.beside.clone());
+        [&model, &holed(-9.0)].map(|model| reads(model, &cut, &items))
+    };
+    assert_eq!(between(&end, &near), [sure("7"), sure("8")]);
+    assert_eq!(between(&far, &other), [sure("27"), sure("26")]);
+    assert_eq!(between(&near, &far), [sure("6"), sure("6")]);
+    // Off the axis the hole is narrower, and the wall as thick as it is there.
+    let wall = [&end, &near].map(|pick| pick.beside.clone());
+    let read = cut_open(1.8);
+    assert_eq!(reads(&model, &read, &wall), sure("7.6"));
+
+    // One click on the wall of the hole still reads the hole.
+    let flat = cut.items(&model, &near.alone).unwrap();
+    assert_eq!(near.alone, far.alone);
+    assert_eq!(flat[0].name(), "Round face");
+    assert_eq!(reads(&model, &cut, &near.alone), sure("Ø6"));
+}
+
+#[test]
+fn a_click_on_one_piece_of_a_face_a_hole_splits_reads_that_piece() {
+    let model = holed(-10.0);
+    let cut = cut_open(0.0);
+    let wall = click(&model, &cut, [[-20.0, 0.0], [-13.0, 0.0]]);
+    let rest = click(&model, &cut, [[-7.0, 0.0], [20.0, 0.0]]);
+    assert_eq!(
+        reads(&model, &cut, &wall.alone),
+        (Trust::Sure, "7".to_owned())
+    );
+    assert_eq!(
+        reads(&holed(-9.0), &cut, &wall.alone),
+        (Trust::Sure, "8".to_owned())
+    );
+    assert_eq!(
+        reads(&model, &cut, &rest.alone),
+        (Trust::Sure, "27".to_owned())
+    );
+    // Where nothing splits it, it is one line and reads as before.
+    let whole = click(&model, &cut_open(5.0), [[-20.0, 0.0], [20.0, 0.0]]);
+    assert_eq!(whole.alone, std::slice::from_ref(&whole.beside));
+    assert!(whole.beside.cut.is_none());
+}
+
+/// A rod of 20 mm upright on the origin, drilled 6 mm wide along its axis moved by `off`.
+fn tube(off: f64) -> BuiltModel {
+    let [center, circle] = [101, 201].map(Uuid::from_u128);
+    let mut part = PersistentData::default();
+    let pos = Point2D::new(0.0, 0.0);
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(center, SketchPoint { pos, fixed: false })],
+        entities: vec![(
+            circle,
+            SketchEntity::Circle {
+                center,
+                radius: 10.0,
+            },
+        )],
+        ..Sketch::default()
+    };
+    add(&mut part, 1, ModelingOperation::Sketch(sketch));
+    extrude(&mut part, 2, 1, 8.0, ExtrudeMode::Add);
+    drill(&mut part, 3, &[[off, 0.0]]);
+    built(&part)
+}
+
+#[test]
+fn both_walls_of_a_tube_read_their_thickness_and_go_with_its_hole() {
+    let model = tube(0.0);
+    let cut = cut_open(0.0);
+    let click = |x: f64| click(&model, &cut, [[x, 0.0], [x, 8.0]]).beside;
+    let [left, right] = [[-10.0, -3.0], [3.0, 10.0]].map(|wall| wall.map(click));
+    let sure = |number: &str| (Trust::Sure, number.to_owned());
+    for wall in [&left, &right] {
+        assert_eq!(reads(&model, &cut, wall), sure("7"));
+    }
+    let moved = tube(2.0);
+    assert_eq!(reads(&moved, &cut, &left), sure("9"));
+    assert_eq!(reads(&moved, &cut, &right), sure("5"));
+    // Past the hole nothing is left of its side, and the number does not pass for a sure one.
+    let measures = dimension::measures(Kind::Aligned, &left, NO_RAYS).unwrap();
+    let past = cut_open(4.0).measure(&model, &measures, MM);
+    assert_eq!(past.trust, Trust::Lost(Unmeasured::CutAway));
+}
+
+/// The plate with a hole of 6 mm at -10, whatever is taken out of it next to that, cut through its
+/// middle.
+fn beside_the_hole(others: impl Fn(&mut PersistentData)) -> BuiltModel {
+    let mut part = PersistentData::default();
+    let block = rectangle([-20.0, -15.0], [20.0, 15.0]);
+    outline(&mut part, 1, 0.0, &[&block]);
+    extrude(&mut part, 2, 1, 8.0, ExtrudeMode::Add);
+    drill(&mut part, 3, &[[-10.0, 0.0]]);
+    others(&mut part);
+    built(&part)
+}
+
+/// A slot 4 mm wide along the cut, from one `x` to the other.
+fn slot(from: f64, to: f64) -> impl Fn(&mut PersistentData) {
+    move |part| {
+        outline(part, 4, 1.0, &[&rectangle([from, -2.0], [to, 2.0])]);
+        extrude(part, 5, 4, 10.0, ExtrudeMode::Subtract);
+    }
+}
+
+#[test]
+fn a_wall_never_jumps_to_the_other_side_of_its_hole() {
+    let cut = cut_open(0.0);
+    let trust = |model: &BuiltModel, items: &[ItemRef]| {
+        let measures = dimension::measures(Kind::Aligned, items, NO_RAYS).unwrap();
+        cut.measure(model, &measures, MM).trust
+    };
+    let gone = Trust::Lost(Unmeasured::CutAway);
+    let one_hole = beside_the_hole(|_| ());
+    let left = click(&one_hole, &cut, [[-20.0, 0.0], [-13.0, 0.0]]).alone;
+    let right = click(&one_hole, &cut, [[-7.0, 0.0], [20.0, 0.0]]).alone;
+    let sure = |number: &str| (Trust::Sure, number.to_owned());
+
+    let second = |x: f64| beside_the_hole(move |part| drill(part, 4, &[[x, 0.0]]));
+    let slotted = |from, to| beside_the_hole(slot(from, to));
+    for (what, model, taken, other, number) in [
+        ("a hole to the left", second(-14.0), &left, &right, "27"),
+        (
+            "a slot to the left",
+            slotted(-16.0, -10.0),
+            &left,
+            &right,
+            "27",
+        ),
+        ("a hole to the right", second(-6.0), &right, &left, "7"),
+        (
+            "a slot to the right",
+            slotted(-10.0, 5.0),
+            &right,
+            &left,
+            "7",
+        ),
+    ] {
+        assert_eq!(trust(&model, taken), gone, "{what}");
+        assert_eq!(reads(&model, &cut, other), sure(number), "{what}");
+    }
+
+    // Picked where a slot had already opened the hole, and the slot changes sides.
+    let to_the_right = slotted(-10.0, 5.0);
+    let left = click(&to_the_right, &cut, [[-20.0, 0.0], [-13.0, 0.0]]).alone;
+    assert_eq!(reads(&to_the_right, &cut, &left), sure("7"));
+    assert_eq!(trust(&slotted(-16.0, -10.0), &left), gone);
+    assert_eq!(reads(&one_hole, &cut, &left), sure("7"));
+}
+
+#[test]
+fn the_walls_beside_the_copies_of_a_hole_stay_theirs() {
+    let cut = cut_open(0.0);
+    let source = || PatternSource::Features(vec![Uuid::from_u128(3)]);
+    let row = |spacing: f64| Pattern::Linear {
+        source: source(),
+        direction: Axis::picked(AxisRef::World(WorldAxis::X)),
+        count: 3,
+        spacing,
+        second: None,
+    };
+    let around = || Pattern::Circular {
+        source: source(),
+        axis: Axis::picked(AxisRef::World(WorldAxis::Z)),
+        count: 2,
+        angle: 2.0 * PI,
+    };
+    let mirror = || Pattern::Mirror {
+        source: source(),
+        plane: SketchPlane::World(Plane::YZ),
+    };
+    let copied = |pattern: Pattern, slot: Option<[f64; 2]>| {
+        beside_the_hole(|part| {
+            add(part, 6, ModelingOperation::Pattern(pattern.clone()));
+            if let Some([from, to]) = slot {
+                self::slot(from, to)(part);
+            }
+        })
+    };
+    let sure = |number: &str| (Trust::Sure, number.to_owned());
+    let gone = |model: &BuiltModel, items: &[ItemRef]| {
+        let measures = dimension::measures(Kind::Aligned, items, NO_RAYS).unwrap();
+        cut.measure(model, &measures, MM).trust == Trust::Lost(Unmeasured::CutAway)
+    };
+    // The holes stand at -10, 0 and 10, and each copy brings its own sides along.
+    let model = copied(row(10.0), None);
+    let between = click(&model, &cut, [[3.0, 0.0], [7.0, 0.0]]).alone;
+    let last = click(&model, &cut, [[13.0, 0.0], [20.0, 0.0]]).alone;
+    assert_eq!(reads(&model, &cut, &between), sure("4"));
+    assert_eq!(reads(&model, &cut, &last), sure("7"));
+    let closer = copied(row(9.0), None);
+    assert_eq!(reads(&closer, &cut, &between), sure("3"));
+    assert_eq!(reads(&closer, &cut, &last), sure("9"));
+    // They run into each other, so nothing is left between them.
+    let merged = dimension::measures(Kind::Aligned, &between, NO_RAYS).unwrap();
+    let merged = cut.measure(&copied(row(5.0), None), &merged, MM);
+    assert!(matches!(merged.trust, Trust::Lost(_)));
+
+    for pattern in [mirror(), around()] {
+        let model = copied(pattern.clone(), None);
+        let wall = click(&model, &cut, [[13.0, 0.0], [20.0, 0.0]]).alone;
+        let between = click(&model, &cut, [[-7.0, 0.0], [7.0, 0.0]]).alone;
+        assert_eq!(reads(&model, &cut, &wall), sure("7"));
+        assert_eq!(reads(&model, &cut, &between), sure("14"));
+        let slotted = copied(pattern.clone(), Some([10.0, 16.0]));
+        assert!(gone(&slotted, &wall), "{pattern:?}");
+        assert_eq!(reads(&slotted, &cut, &between), sure("14"));
+        let slotted = copied(pattern.clone(), Some([4.0, 10.0]));
+        assert!(gone(&slotted, &between), "{pattern:?}");
+        assert_eq!(reads(&slotted, &cut, &wall), sure("7"));
+    }
+}
+
+/// A rod of 5 mm, 8 mm long, upright on the origin.
+fn pin() -> BuiltModel {
+    let [center, circle] = [101, 201].map(Uuid::from_u128);
+    let mut part = PersistentData::default();
+    let pos = Point2D::new(0.0, 0.0);
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(center, SketchPoint { pos, fixed: false })],
+        entities: vec![(
+            circle,
+            SketchEntity::Circle {
+                center,
+                radius: 2.5,
+            },
+        )],
+        ..Sketch::default()
+    };
+    add(&mut part, 1, ModelingOperation::Sketch(sketch));
+    extrude(&mut part, 2, 1, 8.0, ExtrudeMode::Add);
+    built(&part)
+}
+
+/// `source` placed as the instance `id`, turned by `degrees` around the hole of the plate, which
+/// stands at (-10, 0).
+fn set_turned(id: u128, source: &Arc<BuiltModel>, middle: f64, degrees: f64) -> Occurrence {
+    let hole = Isometry3::translation(-10.0, 0.0, 0.0);
+    let turn = Isometry3::rotation(Vector3::z() * degrees.to_radians());
+    Occurrence {
+        id: Uuid::from_u128(id),
+        data: DataId::from_uuid(Uuid::from_u128(id)),
+        source: Arc::clone(source),
+        drawn: None,
+        placement: hole * turn * Isometry3::translation(-middle, 0.0, 0.0),
+        grounded: false,
+        shown: true,
+        file_color: None,
+        copy: None,
+        document: None,
+    }
+}
+
+#[test]
+fn a_part_that_turned_leaves_the_gap_beside_it_unsure() {
+    let (housing, pin) = (Arc::new(holed(-10.0)), Arc::new(pin()));
+    let assembly = |housing_turned: f64, pin_turned: f64| BuiltModel {
+        occurrences: vec![
+            set_turned(1, &housing, -10.0, housing_turned),
+            set_turned(2, &pin, 0.0, pin_turned),
+        ],
+        ..BuiltModel::clone(&housing)
+    };
+    let (model, cut) = (assembly(0.0, 0.0), cut_open(0.0));
+    // The side of a round face at `x`.
+    let side = |id: u128, body: &BuiltModel, x: f64| {
+        let line = |face| ViewLine {
+            curve: Curve2::Line([[x, 0.0], [x, 8.0]]),
+            kind: LineKind::Edge,
+            hidden: false,
+            from: Source {
+                solid: 0,
+                item: Item::Cut(face),
+            },
+        };
+        let faces = u32::try_from(body.shape.faces().count()).unwrap();
+        let on = (Some(Uuid::from_u128(id)), &body.shape);
+        let mut picker = Picker::new(&model, &cut);
+        let mut picks = (0..faces).filter_map(|face| picker.picked(on, &line(face)));
+        let is_there = |pick: &Pick| {
+            let flat = cut.items(&model, std::slice::from_ref(&pick.beside));
+            let flat = flat.and_then(|flat| flat.into_iter().next());
+            flat.is_some_and(|flat| flat.outline()[0].iter().all(|at| (at[0] - x).abs() < 1e-6))
+        };
+        picks.find(is_there).expect("the cut has the line").beside
+    };
+    let gap = [side(1, &housing, -7.0), side(2, &pin, -7.5)];
+    let unsure = |number: &str| (Trust::PartTurned, number.to_owned());
+    for (degrees, reads_as) in [
+        (0.0, (Trust::Sure, "0.5".to_owned())),
+        (59.0, (Trust::Sure, "0.5".to_owned())),
+        (61.0, unsure("0.5")),
+        (90.0, unsure("0.5")),
+        (180.0, unsure("0.5")),
+        (360.0, (Trust::Sure, "0.5".to_owned())),
+    ] {
+        let now = assembly(0.0, degrees);
+        assert_eq!(reads(&now, &cut, &gap), reads_as, "pin at {degrees}");
+        // `Looks right` counts from how it stands now.
+        let measures = dimension::measures(Kind::Aligned, &gap, NO_RAYS).unwrap();
+        let kept = dimension::confirmed_measures(&now, &cut, &measures).unwrap();
+        for (turned_on, trust) in [
+            (0.0, Trust::Sure),
+            (59.0, Trust::Sure),
+            (61.0, Trust::PartTurned),
+        ] {
+            let read = cut.measure(&assembly(0.0, degrees + turned_on), &kept, MM);
+            assert_eq!((read.trust, read.words()), (trust, "0.5"));
+        }
+    }
+    assert_eq!(reads(&assembly(180.0, 0.0), &cut, &gap), unsure("0.5"));
+    assert_eq!(reads(&assembly(180.0, 180.0), &cut, &gap), unsure("0.5"));
+
+    // A wall within the housing turns with it and stays the same one.
+    let wall = [side(1, &housing, -7.0), side(1, &housing, -13.0)];
+    assert_eq!(
+        reads(&assembly(180.0, 0.0), &cut, &wall),
+        (Trust::Sure, "6".to_owned())
+    );
+}
+
+#[test]
+fn a_dimension_on_what_a_section_takes_away_says_so() {
+    let model = holed(-10.0);
+    let front = edge(&model, [-20.0, -15.0], [20.0, -15.0]);
+    let measures = measures(Kind::Aligned, &[front]).unwrap();
+    let trust = |looking: &Looking| looking.measure(&model, &measures, MM).trust;
+    assert_eq!(trust(&cut_open(0.0)), Trust::Lost(Unmeasured::CutAway));
+    assert_eq!(trust(&cut_open(-16.0)), Trust::Sure, "it lies behind");
 }

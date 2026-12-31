@@ -33,12 +33,14 @@
 //! ```
 
 mod annotate;
+mod parts;
 pub mod place;
 mod sheet;
 mod tolerance;
 mod view;
 
 pub use annotate::{DimensionEdit, NoteEdit, NOTE_LINES};
+pub use parts::PartsTableEdit;
 pub use sheet::{
     middle, paper_side, scale, SheetChoice, LARGEST_SCALE, PAPER_SIDES, SCALES, TITLE_LETTERS,
 };
@@ -109,8 +111,15 @@ pub enum Refusal {
     OnlyIso,
     /// A view with side views can't turn to Iso.
     HasSides,
-    /// A side view has no place, direction or model of its own, and a view of a model no side.
+    /// A side view has no place, only a view of a model a direction and a model of its own, only a
+    /// side view a side, and only a section a line it cuts along.
     OtherKind,
+    /// An Iso view or a section, which can't be cut.
+    NoCut,
+    /// A line of a section without length.
+    NoLine,
+    /// A section that would cut no part.
+    CutsNothing,
     /// A side of the paper outside of [`PAPER_SIDES`].
     PaperSide,
     /// A number of a scale that is zero or over [`LARGEST_SCALE`].
@@ -121,6 +130,10 @@ pub enum Refusal {
     NoText,
     /// A view that would leave out every part of its assembly.
     NothingLeft,
+    /// A view whose parts are listed already.
+    HasPartsTable,
+    /// A view of a part, or of an assembly without parts, which has nothing to list.
+    NoParts,
     /// A size that may be off by nothing or by more than [`LARGEST_DEVIATION`].
     Deviation,
     /// A size that may be off by a number no drawing writes in full.
@@ -160,9 +173,10 @@ impl Refusal {
             Self::Iso => words::drawing_iso_selected(),
             Self::OnlyIso => words::drawing_only_iso(),
             Self::HasSides => words::drawing_has_sides(),
-            Self::OtherKind => {
-                texts::untranslated("Only a side view has a side, and only another view a place.")
-            }
+            Self::OtherKind => texts::untranslated("This kind of view has no such field."),
+            Self::NoCut => words::drawing_no_cut(),
+            Self::NoLine => words::drawing_no_line(),
+            Self::CutsNothing => words::drawing_cuts_nothing(),
             Self::PaperSide => words::drawing_paper_side(),
             Self::Scale => words::drawing_scale(),
             Self::LongTitle => {
@@ -170,6 +184,8 @@ impl Refusal {
             }
             Self::NoText => words::drawing_note_empty(),
             Self::NothingLeft => words::drawing_nothing_left(),
+            Self::HasPartsTable => words::drawing_has_parts_list(),
+            Self::NoParts => words::drawing_no_parts(),
             Self::Deviation => words::drawing_deviation(),
             Self::DeviationDigits => words::drawing_deviation_digits(),
             Self::Limits => words::drawing_limits_order(),
@@ -233,13 +249,14 @@ impl<'a> DrawingTool<'a> {
         drawing
     }
 
-    /// Removes the dimension, the note, the view or the sheet `id`.
+    /// Removes the dimension, the note, the parts list, the view or the sheet `id`.
     ///
     /// # Errors
     /// Returns [`Refusal::Gone`] when the drawing holds none.
     pub fn remove(&self, id: Uuid) -> Result<Writes, Refusal> {
         self.remove_dimension(id)
             .or_else(|_| self.remove_note(id))
+            .or_else(|_| self.remove_parts_table(id))
             .or_else(|_| self.remove_view(id))
             .or_else(|_| self.remove_sheet(id))
     }
@@ -247,13 +264,14 @@ impl<'a> DrawingTool<'a> {
     /// Whether `id` is free for something new. A drawing ignores a second one of an id.
     ///
     /// # Errors
-    /// Returns [`Refusal::Taken`] when a sheet, view, dimension or note has it.
+    /// Returns [`Refusal::Taken`] when a sheet, view, dimension, note or parts list has it.
     pub fn check_unused(&self, id: Uuid) -> Result<(), Refusal> {
         let drawing = self.drawing;
         let taken = drawing.sheet(id).is_some()
             || drawing.view(id).is_some()
             || drawing.dimension(id).is_some()
-            || drawing.note(id).is_some();
+            || drawing.note(id).is_some()
+            || drawing.parts_table(id).is_some();
         if taken {
             Err(Refusal::Taken)
         } else {

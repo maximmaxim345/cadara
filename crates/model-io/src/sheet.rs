@@ -3,9 +3,9 @@
 
 use crate::dimension::{Mark, HEIGHT};
 use crate::font;
-use crate::page::{plain, Line, Page, Pen, Text};
+use crate::page::{plain, Arrow, Line, Page, Pen, Text};
 use drawing_module::{
-    Area, Dimension, Drawing, Finite, LengthUnit, Note, Paper, ProjectionAngle, Scale, Sheet,
+    Area, Cut, Dimension, Drawing, Finite, LengthUnit, Note, Paper, ProjectionAngle, Scale, Sheet,
     TITLE_BLOCK,
 };
 use uuid::Uuid;
@@ -20,8 +20,10 @@ const INSET: f64 = 1.5;
 const CAPTION: f64 = 1.8;
 const VALUE: f64 = 2.5;
 const TITLES: [f64; 2] = [5.0, 3.5];
-/// Millimeters between a view and its scale below it.
+/// Millimeters between a view and the label below it.
 const SCALE_GAP: f64 = 2.5;
+/// Millimeters between two hatch lines.
+const HATCHING: f64 = 2.5;
 /// Millimeters between the lines of a title in two.
 const LEADING: f64 = 5.5;
 /// Circles whose middles and radii are closer than this, in millimeters, are the same.
@@ -58,10 +60,11 @@ pub const fn paper_name(paper: Paper) -> Option<&'static str> {
 pub const fn pen(line: &ViewLine, hidden: bool) -> Option<Pen> {
     match (line.hidden, line.kind) {
         // [`axes`] draws an axis past what it is around, and dashed smooth edges and trails would
-        // only clutter the view.
-        (_, LineKind::Axis) | (true, LineKind::Smooth | LineKind::Trail) => None,
+        // only clutter the view. Hatching ends where its cut does.
+        (_, LineKind::Axis) | (true, LineKind::Smooth | LineKind::Trail | LineKind::Hatch) => None,
         (false, LineKind::Smooth) => Some(Pen::Smooth),
         (false, LineKind::Trail) => Some(Pen::Trail),
+        (false, LineKind::Hatch) => Some(Pen::Hatch),
         (false, _) => Some(Pen::Visible),
         (true, _) if hidden => Some(Pen::Hidden),
         (true, _) => None,
@@ -89,7 +92,11 @@ pub fn seen_bounded(lines: &[ViewLine], remaining: &mut usize) -> Option<Area> {
     let mut low = [f64::INFINITY; 2];
     let mut high = [f64::NEG_INFINITY; 2];
     for line in lines {
-        if line.hidden || matches!(line.kind, LineKind::Smooth | LineKind::Axis) {
+        let left_out = matches!(
+            line.kind,
+            LineKind::Smooth | LineKind::Axis | LineKind::Hatch
+        );
+        if line.hidden || left_out {
             let count = match &line.curve {
                 Curve2::Polyline(points) => points.len().saturating_sub(1).max(1),
                 _ => 1,
@@ -172,10 +179,10 @@ pub fn view(
     })
 }
 
-/// Marks in the middles of the circles `lines` show face on, placed like [`view`] does. Of circles
-/// around one middle the largest gets the mark.
+/// The middles and radii of the whole circles that `lines` draw face on, the largest first. Those
+/// behind material count when they are to be `hidden`, drawn dashed.
 #[must_use]
-pub fn centers(lines: &[ViewLine], factor: f64, at: [f64; 2], hidden: bool) -> Vec<Line> {
+pub fn circles(lines: &[ViewLine], hidden: bool) -> Vec<([f64; 2], f64)> {
     /// A circle, how much of it there is and whether any of that is drawn.
     type Seen = ([f64; 2], f64, f64, bool);
     let mut circles: Vec<Seen> = Vec::new();
@@ -204,10 +211,19 @@ pub fn centers(lines: &[ViewLine], factor: f64, at: [f64; 2], hidden: bool) -> V
     }
     circles.retain(|(_, _, sweep, drawn)| *drawn && *sweep > std::f64::consts::TAU - 1e-3);
     circles.sort_by(|a, b| b.1.total_cmp(&a.1));
+    (circles.into_iter())
+        .map(|(center, radius, ..)| (center, radius))
+        .collect()
+}
+
+/// Marks in the middles of the [`circles`] of `lines`, placed like [`view`] does. Of circles
+/// around one middle the largest gets the mark.
+#[must_use]
+pub fn centers(lines: &[ViewLine], factor: f64, at: [f64; 2], hidden: bool) -> Vec<Line> {
     let mut marked: Vec<[f64; 2]> = Vec::new();
     let middle = seen(lines).middle();
     let mut marks = Vec::new();
-    for (center, radius, ..) in circles {
+    for (center, radius) in circles(lines, hidden) {
         let near =
             |other: &[f64; 2]| (other[0] - center[0]).hypot(other[1] - center[1]) < SAME_CIRCLE;
         if marked.iter().any(near) {
@@ -325,32 +341,182 @@ pub fn note(note: &Note, at: [f64; 2]) -> Vec<Text> {
         .collect()
 }
 
-/// The scale `own` of a view of `size` whose middle is the origin, written below it as ISO 5455 has
-/// it. `None` for the scale in the title block of its `sheet`.
+/// What stands below a view of `size` whose middle is the origin.
+///
+/// It is the `letter` of a section, as in "A-A", and the scale `own` as ISO 5455 has it where the
+/// title block of the `sheet` names another one. `None` with neither.
 #[must_use]
-pub fn scale_below(own: Scale, sheet: Scale, size: [f64; 2]) -> Option<Text> {
+pub fn label_below(letter: Option<&str>, own: Scale, sheet: Scale, size: [f64; 2]) -> Option<Text> {
     let across =
         |paper: Scale, model: Scale| u64::from(paper.paper.get()) * u64::from(model.model.get());
-    if across(own, sheet) == across(sheet, own) {
-        return None;
-    }
-    let name = scale_name(own);
+    let scale = (across(own, sheet) != across(sheet, own)).then(|| scale_name(own));
+    let name = letter.map(|letter| format!("{letter}-{letter}"));
+    let height = if name.is_some() { HEIGHT } else { VALUE };
+    let words = match (name, scale) {
+        (Some(name), Some(scale)) => format!("{name} ({scale})"),
+        (name, scale) => name.or(scale)?,
+    };
     let at = [
-        font::width(&name, VALUE) / -2.0,
-        -size[1] / 2.0 - SCALE_GAP - VALUE,
+        font::width(&words, height) / -2.0,
+        -size[1] / 2.0 - SCALE_GAP - height,
     ];
-    Some(Text::new(at, VALUE, &name))
+    Some(Text::new(at, height, &words))
 }
 
-/// What the notes, the dimensions and the scales below the views of `sheet` take of it.
+/// Millimeters of the model between two hatch lines of a section at `scale`.
+#[must_use]
+pub fn hatch_spacing(scale: Scale) -> f64 {
+    HATCHING / scale.factor()
+}
+
+/// What shows on a view where a section cuts it: a line across, an arrow at each end that points
+/// the way the section looks, and its letter beside each. From the middle of the view.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CutMark {
+    pub lines: Vec<Line>,
+    pub arrows: Vec<Arrow>,
+    pub letters: Vec<Text>,
+}
+
+impl CutMark {
+    /// That of the section with this `letter` on the view it cuts, which has `size` on paper and
+    /// shows `middle` of the model in its middle, `factor` millimeters of paper for one of the
+    /// model. `None` for a line without length.
+    #[must_use]
+    pub fn of(
+        letter: &str,
+        cut: &Cut,
+        middle: [f64; 2],
+        factor: f64,
+        size: [f64; 2],
+    ) -> Option<Self> {
+        /// Past the view, and of that the thick end.
+        const OVER: f64 = 8.0;
+        const THICK: f64 = 6.0;
+        /// The length of an arrow with its head, the length of the head and half of its width.
+        const SHAFT: f64 = 7.0;
+        const HEAD: [f64; 2] = [3.5, 0.9];
+        /// From the end of the line to the middle of the letter, and its height.
+        const BESIDE: f64 = 4.0;
+        const LETTER: f64 = 5.0;
+        let [along, look] = cut.ways()?;
+        let drawn = cut
+            .line
+            .map(|end| [0, 1].map(|axis| (end[axis].get() - middle[axis]) * factor));
+        let from = drawn[0];
+        let on = |far: f64, ahead: f64| {
+            [0, 1].map(|axis| {
+                let at = along[axis].mul_add(far, from[axis]);
+                look[axis].mul_add(ahead, at)
+            })
+        };
+        let [low, high] =
+            crossed(from, along, size).unwrap_or_else(|| [0.0, cut.length() * factor]);
+        let mut mark = Self::default();
+        let mut line = |pen, ends| {
+            let curve = Curve2::Line(ends);
+            mark.lines.push(Line { pen, curve });
+        };
+        line(Pen::Cut, [on(low - OVER, 0.0), on(high + OVER, 0.0)]);
+        for (end, out) in [(low, -1.0_f64), (high, 1.0)] {
+            let end = out.mul_add(OVER, end);
+            let [length, half] = HEAD;
+            line(
+                Pen::CutEnd,
+                [on(end, 0.0), on(out.mul_add(-THICK, end), 0.0)],
+            );
+            line(Pen::CutEnd, [on(end, 0.0), on(end, SHAFT - length)]);
+            mark.arrows.push([
+                on(end, SHAFT),
+                on(end + half, SHAFT - length),
+                on(end - half, SHAFT - length),
+            ]);
+            let [x, y] = on(out.mul_add(BESIDE, end), SHAFT / 2.0);
+            let at = [x - font::width(letter, LETTER) / 2.0, y - LETTER / 2.0];
+            mark.letters.push(Text::new(at, LETTER, letter));
+        }
+        Some(mark)
+    }
+
+    /// Those of the sections of the view `of` on `sheet`, as in [`Self::of`], each with the id of
+    /// its section.
+    pub fn on(
+        sheet: &Sheet,
+        of: Uuid,
+        middle: [f64; 2],
+        factor: f64,
+        size: [f64; 2],
+    ) -> impl Iterator<Item = (Uuid, Self)> + '_ {
+        let sections = (sheet.views().iter()).filter(move |view| view.parent() == Some(of));
+        sections.filter_map(move |view| {
+            let (letter, cut) = view.section()?;
+            Some((view.id, Self::of(letter, cut, middle, factor, size)?))
+        })
+    }
+
+    /// It moved by `by`.
+    #[must_use]
+    pub fn moved(mut self, by: [f64; 2]) -> Self {
+        let moved = |at: [f64; 2]| [0, 1].map(|axis| at[axis] + by[axis]);
+        for line in &mut self.lines {
+            if let Curve2::Line(ends) = &mut line.curve {
+                *ends = ends.map(moved);
+            }
+        }
+        for arrow in &mut self.arrows {
+            *arrow = arrow.map(moved);
+        }
+        self.letters = self
+            .letters
+            .into_iter()
+            .map(|text| text.moved(by))
+            .collect();
+        self
+    }
+
+    /// The areas its two ends take, with their arrows and letters.
+    #[must_use]
+    pub fn ends(&self) -> Vec<Area> {
+        let ends = self.arrows.iter().zip(&self.letters);
+        let area = |(arrow, letter): (&Arrow, &Text)| {
+            Area::of(arrow.iter().copied().chain(letter.corners()))
+        };
+        ends.filter_map(area).collect()
+    }
+}
+
+/// From where to where the line through `from` along `way` runs within a box of `size` around the
+/// origin. `None` when it passes the box.
+fn crossed(from: [f64; 2], way: [f64; 2], size: [f64; 2]) -> Option<[f64; 2]> {
+    let mut within = [f64::NEG_INFINITY, f64::INFINITY];
+    for axis in 0..2 {
+        let half = size[axis] / 2.0;
+        if way[axis].abs() < 1e-9 {
+            if from[axis].abs() > half {
+                return None;
+            }
+            continue;
+        }
+        let ends = [-half, half].map(|side| (side - from[axis]) / way[axis]);
+        within = [
+            within[0].max(ends[0].min(ends[1])),
+            within[1].min(ends[0].max(ends[1])),
+        ];
+    }
+    (within[0] < within[1]).then_some(within)
+}
+
+/// What the notes, the dimensions, the lines of sections and the labels below the views of `sheet`
+/// take of it.
 ///
 /// New views and numbers keep clear of them. The views take `areas`, and `mark` draws a dimension
-/// from the middle of its view.
+/// from the middle of its view. `middle` gives what of its model lies in the middle of a view.
 #[must_use]
 pub fn marks(
     drawing: &Drawing,
     sheet: &Sheet,
     areas: &[(Uuid, Area)],
+    middle: impl Fn(Uuid) -> Option<[f64; 2]>,
     mut mark: impl FnMut(&Dimension) -> Option<Mark>,
 ) -> Vec<Area> {
     let notes = sheet.notes().iter().filter_map(|on| {
@@ -359,9 +525,16 @@ pub fn marks(
     });
     let mut marks: Vec<_> = notes.collect();
     for (id, area) in areas {
-        let label = (drawing.scale_of(*id))
-            .and_then(|scale| scale_below(scale, sheet.scale, area.size()))
+        let letter = (drawing.view(*id)).and_then(|(_, view)| view.section().map(|(name, _)| name));
+        let scale = drawing.scale_of(*id);
+        let label = scale
+            .and_then(|scale| label_below(letter, scale, sheet.scale, area.size()))
             .map(|label| label.moved(area.middle()));
+        if let Some((middle, scale)) = middle(*id).zip(scale) {
+            for (_, cut) in CutMark::on(sheet, *id, middle, scale.factor(), area.size()) {
+                marks.extend(cut.moved(area.middle()).ends());
+            }
+        }
         marks.extend(label.and_then(|label| Area::of(label.corners())));
         let own = sheet.dimensions().iter().filter(|on| on.view == *id);
         marks.extend(own.filter_map(|on| Area::of(mark(on)?.moved(area.middle()).points())));
@@ -622,7 +795,7 @@ const ROW: f64 = TITLE_BLOCK[1] / 2.0;
 
 /// `words` with the height at which they take at most `width`: the first of `heights` that does,
 /// else a smaller one, else as many of them as fit.
-fn fitting(words: &str, width: f64, heights: &[f64]) -> (String, f64) {
+pub(crate) fn fitting(words: &str, width: f64, heights: &[f64]) -> (String, f64) {
     if let Some(height) = heights.iter().find(|height| fits(words, width, **height)) {
         return (words.to_owned(), *height);
     }

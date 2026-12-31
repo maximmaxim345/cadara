@@ -2,6 +2,7 @@
 
 use crate::layout::{wanted, Framed};
 use crate::lines::{Lines, Trouble};
+use crate::lists::Lists;
 use crate::measured::Dimensions;
 use crate::sheet_view::whole_sheet;
 use drawing_module::DrawingModule;
@@ -16,19 +17,21 @@ use workspace_kit::ui::thumbnail::{Rendered, HEIGHT, WIDTH};
 /// when what they show was dropped before, as after a delete.
 pub async fn render(cache: Arc<ModelCache>, view: Arc<ProjectView>, data: DataId) -> Rendered {
     let mut lines = Lines::of_one_view();
+    let mut lists = Lists::new(Arc::clone(&cache));
     loop {
         // Listened for before looking, so nothing lands unnoticed in between.
         let landed = background::landed();
-        if let Some(rendered) = rendered(&mut lines, &cache, &view, data) {
+        if let Some(rendered) = rendered(&mut lines, &mut lists, &cache, &view, data) {
             return rendered;
         }
         landed.await;
     }
 }
 
-/// The thumbnail, `None` while `lines` waits for a model or its lines.
+/// The thumbnail, `None` while `lines` waits for a model or its lines, or `lists` for the parts.
 fn rendered(
     lines: &mut Lines,
+    lists: &mut Lists,
     cache: &Arc<ModelCache>,
     view: &Arc<ProjectView>,
     data: DataId,
@@ -46,7 +49,11 @@ fn rendered(
     }
     let document = workspace_kit::documents::source_name(view, data);
     let made_of = Frame::of(drawing, sheet, &document);
-    let (mut sheet, troubles) = lines.lay_out(&mut Dimensions::default(), view, drawing, sheet);
+    let (mut sheet, troubles) =
+        lines.lay_out((&mut Dimensions::default(), lists), view, drawing, sheet);
+    if lists.waits() {
+        return None;
+    }
     let failed = troubles.iter().any(|(_, trouble)| {
         matches!(
             trouble,

@@ -4,8 +4,8 @@ mod common;
 
 use common::{data_id, finite, front, sheet, side};
 use drawing_module::{
-    Direction, Drawing, DrawingTransaction, Finite, Paper, ProjectionAngle, Scale, Seen, Sheet,
-    Side, ViewChange,
+    Cut, Direction, Drawing, DrawingTransaction, Finite, Paper, ProjectionAngle, Scale, Seen,
+    Sheet, Side, ViewChange,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -250,4 +250,71 @@ fn the_title_block_lies_in_the_lower_right_corner_of_every_paper() {
     let border = sheet.border();
     assert_eq!((border.low, border.high), ([20.0, 10.0], [287.0, 200.0]));
     assert_eq!(sheet.title_block().size(), [180.0, 22.0]);
+}
+
+/// Along a line from one place to another of the view `of`.
+fn section(id: u128, of: u128, line: [[f64; 2]; 2], flipped: bool) -> drawing_module::View {
+    let line = line.map(|end| end.map(finite));
+    let cut = Cut {
+        flipped,
+        ..Cut::along(line)
+    };
+    let mut view = drawing_module::View::new(drawing_module::Shows::Section {
+        of: Uuid::from_u128(of),
+        letter: "A".into(),
+        cut,
+        at: [150.0, 100.0].map(finite),
+    });
+    view.id = Uuid::from_u128(id);
+    view
+}
+
+/// The way right and up on the sheet and the depth of the plane of the section `line` of the front.
+fn cut_open(line: [[f64; 2]; 2], flipped: bool) -> ([[f64; 3]; 2], f64) {
+    let mut drawing = drawing();
+    let view = section(16, 10, line, flipped);
+    drawing.apply(DrawingTransaction::AddView { sheet: SHEET, view });
+    let (source, seen) = drawing.seen(Uuid::from_u128(16)).expect("it is there");
+    assert_eq!((source, seen.direction()), (data_id(7), None));
+    let Seen::Cut { right, up, depth } = seen else {
+        panic!("a section cuts: {seen:?}")
+    };
+    let ways = [right, up].map(|way| way.map(Finite::get).map(|side| side + 0.0));
+    (ways, depth.get())
+}
+
+#[test]
+fn a_section_looks_where_its_arrows_point() {
+    // Up the front view at X 10: the arrows point left, so it looks at the model from its right.
+    let up = [[10.0, 0.0], [10.0, 50.0]];
+    let [right, left] = [false, true].map(|flipped| cut_open(up, flipped));
+    assert_eq!(right, ([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 10.0));
+    assert_eq!(left, ([[0.0, -1.0, 0.0], [0.0, 0.0, 1.0]], -10.0));
+    // The way the line was drawn turns the arrows and not the sheet.
+    let down = cut_open([up[1], up[0]], true);
+    assert_eq!(down, right);
+    // To the right at Z 20: up, so from below, with the line level.
+    let level = [[0.0, 20.0], [30.0, 20.0]];
+    let [below, above] = [false, true].map(|flipped| cut_open(level, flipped));
+    assert_eq!(below, ([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0]], -20.0));
+    assert_eq!(above, ([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], 20.0));
+}
+
+#[test]
+fn a_section_of_a_side_view_cuts_what_that_shows() {
+    let mut drawing = drawing();
+    // From the right, X on the sheet is Y of the model.
+    let view = section(16, 12, [[4.0, 0.0], [4.0, 9.0]], false);
+    drawing.apply(DrawingTransaction::AddView { sheet: SHEET, view });
+    let (_, seen) = drawing.seen(Uuid::from_u128(16)).expect("it is there");
+    let Seen::Cut { right, up, depth } = seen else {
+        panic!("a section cuts: {seen:?}")
+    };
+    assert_eq!(
+        right.map(Finite::get).map(|side| side + 0.0),
+        [-1.0, 0.0, 0.0]
+    );
+    assert_eq!(up.map(Finite::get).map(|side| side + 0.0), [0.0, 0.0, 1.0]);
+    assert!((depth.get() - 4.0).abs() < 1e-9);
+    assert!(seen.side(Side::Left).is_none(), "it has no sides");
 }

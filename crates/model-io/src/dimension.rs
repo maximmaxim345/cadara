@@ -1,8 +1,10 @@
 //! Dimensions as they stand on a sheet: the number read from the model and the lines, arrows and
 //! text around it, in millimeters of paper from the middle of their view.
 
+mod cut;
 mod item;
 
+pub use cut::{Pick, Picker};
 pub use item::{confirmed, reference, Flat};
 
 use crate::font;
@@ -60,6 +62,8 @@ pub struct Looking {
     pub apart: BTreeMap<Uuid, Vector3<f64>>,
     /// The instances of an assembly the view leaves out.
     pub left_out: BTreeSet<Uuid>,
+    /// Those a section does not cut.
+    pub whole: BTreeSet<Uuid>,
 }
 
 /// The kinds of dimension.
@@ -103,6 +107,9 @@ pub enum Unmeasured {
     Turned,
     #[error("The part it measures is left out of the view.")]
     LeftOut,
+    /// The plane lies past it, or no longer cuts it where it was measured.
+    #[error("The section no longer shows what it measures.")]
+    CutAway,
     #[error("The parts it measures between stand apart in an exploded view.")]
     Apart,
     #[error("An Iso view shortens lengths, so only a radius, a diameter or one straight edge can be measured there.")]
@@ -130,7 +137,18 @@ pub enum Trust {
     Sure,
     /// An edge or face may be another one than was picked.
     Repaired,
+    /// A part was turned since a side of it that a section cuts was picked, so the number may be of
+    /// its other side.
+    PartTurned,
     Lost(Unmeasured),
+}
+
+impl Trust {
+    /// Whether it has a number that a person has to look at and can keep.
+    #[must_use]
+    pub const fn is_doubted(self) -> bool {
+        matches!(self, Self::Repaired | Self::PartTurned)
+    }
 }
 
 /// A dimension measured, which draws itself wherever its number lies.
@@ -239,15 +257,16 @@ impl Looking {
         (item.path.first()).is_some_and(|instance| self.left_out.contains(instance))
     }
 
-    /// `items` of `model` as the view shows them, `None` when one of them is gone or left out.
+    /// `items` of `model` as the view shows them, `None` when one of them is gone, left out or cut
+    /// away.
     #[must_use]
     pub fn items(&self, model: &BuiltModel, items: &[ItemRef]) -> Option<Vec<Flat>> {
         if items.iter().any(|item| self.leaves_out(item)) {
             return None;
         }
-        let found = items.iter().map(|item| match find(model, self, item)? {
-            (_, By::Memory) => None,
-            (flat, _) => Some(flat),
+        let found = items.iter().map(|item| match find(model, self, item) {
+            (_, By::Memory | By::CutAway) => None,
+            (flat, By::Name | By::Likeness | By::Turned) => flat,
         });
         found.collect()
     }
@@ -283,18 +302,19 @@ impl Looking {
         let found: Vec<_> = (measures.items())
             .map(|item| find(model, self, item))
             .collect();
-        let gone = (found.iter()).any(|found| matches!(found, None | Some((_, By::Memory))));
-        let repaired = |found: &Option<(Flat, By)>| matches!(found, Some((_, By::Likeness)));
+        let any = |wanted: By| found.iter().any(|(_, by)| *by == wanted);
         let out = measures.items().any(|item| self.leaves_out(item));
-        let lost =
-            (gone.then_some(Unmeasured::Gone)).or_else(|| out.then_some(Unmeasured::LeftOut));
+        let lost = (any(By::Memory).then_some(Unmeasured::Gone))
+            .or_else(|| out.then_some(Unmeasured::LeftOut))
+            .or_else(|| any(By::CutAway).then_some(Unmeasured::CutAway));
         let trust = match lost {
             Some(why) => Trust::Lost(why),
-            None if found.iter().any(repaired) => Trust::Repaired,
+            None if any(By::Likeness) => Trust::Repaired,
+            None if any(By::Turned) => Trust::PartTurned,
             None => Trust::Sure,
         };
-        let whole = found.iter().all(Option::is_some);
-        let items: Vec<Flat> = found.into_iter().flatten().map(|(flat, _)| flat).collect();
+        let whole = found.iter().all(|(flat, _)| flat.is_some());
+        let items: Vec<Flat> = found.into_iter().filter_map(|(flat, _)| flat).collect();
         let kind = kind_of(measures);
         let anchor = anchor(kind, &items);
         let shape = if whole {
@@ -759,6 +779,14 @@ pub const fn rays_of(measures: &Measures) -> [Ray; 2] {
 /// does not take.
 #[must_use]
 pub fn measures(kind: Kind, items: &[ItemRef], rays: [Ray; 2]) -> Option<Measures> {
+    let mut items = items.to_vec();
+    if items.iter().all(|item| item.path == items[0].path) {
+        // A part turns as a whole, so what lies in it stays the same.
+        for cut in items.iter_mut().filter_map(|item| item.cut.as_mut()) {
+            cut.in_model = None;
+        }
+    }
+    let items = items.as_slice();
     let distance = |along| match items {
         [from] => Some(Measures::Distance {
             from: from.clone(),
@@ -787,11 +815,16 @@ pub fn measures(kind: Kind, items: &[ItemRef], rays: [Ray; 2]) -> Option<Measure
     }
 }
 
-/// `saved` with its items named anew after what they were found to be in `model`, `None` when
+/// `saved` with its items saved anew after what `looking` shows for them in `model`, `None` when
 /// one is gone.
 #[must_use]
-pub fn confirmed_measures(model: &BuiltModel, saved: &Measures) -> Option<Measures> {
-    let items: Option<Vec<_>> = saved.items().map(|item| confirmed(model, item)).collect();
+pub fn confirmed_measures(
+    model: &BuiltModel,
+    looking: &Looking,
+    saved: &Measures,
+) -> Option<Measures> {
+    let items = saved.items().map(|item| confirmed(model, looking, item));
+    let items: Option<Vec<_>> = items.collect();
     measures(kind_of(saved), &items?, rays_of(saved))
 }
 

@@ -79,6 +79,19 @@ impl ModelCache {
             Soon::Built(Err(_)) | Soon::Failed => None,
         }
         .ok_or(PartsListError::Unavailable)?;
+        self.count_parts(view, data, &built)
+    }
+
+    /// As [`Self::parts_list`], of `built`, the committed build of `data`.
+    ///
+    /// # Errors
+    /// Those of [`Self::parts_list`] but [`PartsListError::Building`].
+    pub fn count_parts(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        built: &BuiltAssembly,
+    ) -> Result<Vec<PartQuantity>, PartsListError> {
         // A shared subtree can expand exponentially. Bound it before allocating any rows or
         // indices, without making the paths and placements of BuiltModel::leaves.
         check_size(&built.model, MAX_PLACEMENTS, MAX_DEPTH)?;
@@ -89,7 +102,7 @@ impl ModelCache {
             indices: HashMap::new(),
             rows: Vec::new(),
         };
-        count.assembly(data, &built)?;
+        count.assembly(data, built)?;
         Ok(count.rows)
     }
 

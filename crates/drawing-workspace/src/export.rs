@@ -2,19 +2,21 @@
 
 use crate::dialog::{drop_down, lines, segments};
 use crate::explosion::gone_text;
-use crate::layout::subject;
-use crate::lines::Trouble;
-use crate::panels::{misfit_text, paper_name, view_name};
+use crate::lines::{Subject, Trouble};
+use crate::panels::{misfit_text, name_of, paper_name, view_icon, view_name};
 use crate::title_dialog::missing_letters;
 use crate::view_dialog::misplaced_on;
-use crate::{says, Cx, DrawingWorkspace, Message, SheetLines, ViewCx};
-use drawing_module::{Dimension, DimensionText, Drawing, Finite, Scale, Sheet, Shows, View};
+use crate::{says, sheet_view, Cx, DrawingWorkspace, Message, SheetLines, ViewCx};
+use drawing_module::{Dimension, DimensionText, Drawing, Finite, Scale, Sheet, View};
 use iced::widget::column;
+use model_io::balloons::Balloon;
 use model_io::dimension::{Mark, Trust};
 use model_io::dxf::NotFinite;
 use model_io::page::{self, Line, Pen, TextAs};
-use model_io::sheet::{scale_below, Frame};
+use model_io::parts_table::Table;
+use model_io::sheet::{label_below, seen, CutMark, Frame};
 use model_io::view::ViewDrawing;
+use std::borrow::Cow;
 use uuid::Uuid;
 use view_lines::LineKind;
 use workspace::Read;
@@ -94,7 +96,13 @@ enum ExportError {
     Working,
     /// A view that shows nothing, with what is wrong with it.
     #[error("{view} shows no lines. {why}")]
-    View { view: &'static str, why: String },
+    View {
+        view: Cow<'static, str>,
+        why: String,
+    },
+    /// A parts list without rows, with what is wrong with it.
+    #[error("{0}")]
+    List(String),
     /// What is wrong on one of several sheets.
     #[error("{}", says::drawing_sheet_warning(sheet, error.to_string()))]
     OnSheet { sheet: String, error: Box<Self> },
@@ -110,6 +118,9 @@ pub struct Written {
     /// By view, from its middle.
     pub marks: Vec<(Uuid, Mark)>,
     pub notes: Vec<page::Text>,
+    pub tables: Vec<Table>,
+    /// By view, from its middle.
+    pub balloons: Vec<(Uuid, Balloon)>,
 }
 
 /// What a file is made of.
@@ -237,6 +248,19 @@ impl DrawingWorkspace {
         });
         match written {
             Ok(Some(name)) => {
+                // What is printed has to stay true, whatever becomes of the assembly.
+                if dialog.alone().is_none() {
+                    let sheets: Vec<_> = if dialog.holds_all() {
+                        let sheets = Self::drawing(cx.view, self.data).sheets();
+                        sheets.iter().map(|sheet| sheet.id).collect()
+                    } else {
+                        self.sheet(&read)
+                            .map(|sheet| sheet.id)
+                            .into_iter()
+                            .collect()
+                    };
+                    self.save_numbers(cx, &sheets);
+                }
                 let verb = if cfg!(target_arch = "wasm32") {
                     "Downloading"
                 } else {
@@ -272,10 +296,12 @@ impl DrawingWorkspace {
             let mut said = Vec::new();
             let page = self.contained(cx, dialog, sheet, &mut said, &mut words);
             pages.push(page.map_err(|error| match error {
-                ExportError::View { .. } if several => ExportError::OnSheet {
-                    sheet: sheet.name.clone(),
-                    error: Box::new(error),
-                },
+                ExportError::View { .. } | ExportError::List(_) if several => {
+                    ExportError::OnSheet {
+                        sheet: sheet.name.clone(),
+                        error: Box::new(error),
+                    }
+                }
                 error => error,
             })?);
             said.dedup();
@@ -314,7 +340,7 @@ impl DrawingWorkspace {
                 continue;
             }
             let name = view_name(drawing, view);
-            let Some(subject) = subject(drawing, view) else {
+            let Some(subject) = Subject::of(drawing, view) else {
                 continue;
             };
             let why = |trouble: Trouble| {
@@ -326,8 +352,8 @@ impl DrawingWorkspace {
                     view: name,
                     why: why(trouble),
                 })?;
-            // A side view on the sheet leaves it to the view it belongs to.
-            let says = alone.is_some() || view.side_of().is_none();
+            // Another view on the sheet leaves it to the one it belongs to.
+            let says = alone.is_some() || view.parent().is_none();
             if says && Self::misses_explosion(cx.view, drawing, view.id) {
                 warnings.push(gone_text(drawing, view.id));
             }
@@ -385,13 +411,45 @@ impl DrawingWorkspace {
             .then(|| misplaced_on(drawing, sheet, &laid.views, None))
             .flatten();
         warnings.extend(misfits.into_iter().chain(misplaced));
+        self.write_lists(drawing, laid, warnings, &mut written)?;
         let texts = laid.texts.iter().chain(&written.notes);
+        let texts = texts.chain(written.tables.iter().flat_map(|table| &table.texts));
         words.extend(texts.map(page::Text::words));
         Ok(Contained {
             sheet,
             views,
             written,
         })
+    }
+
+    /// Adds the parts lists of `laid` with their numbers to `written`.
+    fn write_lists(
+        &self,
+        drawing: &Drawing,
+        laid: &sheet_view::Sheet,
+        warnings: &mut Vec<String>,
+        written: &mut Written,
+    ) -> Result<(), ExportError> {
+        if self.lists.waits() && !laid.lists.is_empty() {
+            return Err(ExportError::Working);
+        }
+        for list in &laid.lists {
+            if let Some(why) = &list.why {
+                return Err(ExportError::List(why.clone()));
+            }
+            let left_over = list.table.left_over;
+            warnings.extend((left_over > 0).then(|| says::drawing_list_left_over(left_over)));
+            warnings.extend(laid.covered(list.id).map(|view| {
+                let view = name_of(drawing, view);
+                says::drawing_list_on_view(view)
+            }));
+            written.tables.push(list.table.clone());
+        }
+        for view in &laid.views {
+            let numbers = view.balloons.iter().map(|placed| (view.id, placed.balloon));
+            written.balloons.extend(numbers);
+        }
+        Ok(())
     }
 
     fn file(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
@@ -533,7 +591,7 @@ impl DrawingWorkspace {
             format!("{width} x {height} mm")
         };
         if let (Some(_), [(view, _)]) = (dialog.alone(), page.views.as_slice()) {
-            let subject = subject(Self::drawing(cx.view, self.data), view);
+            let subject = Subject::of(Self::drawing(cx.view, self.data), view);
             let size = subject.and_then(|subject| self.lines.size_of(&subject, Scale::FULL));
             return format!("{} at full size", across(size.unwrap_or_default()));
         }
@@ -561,13 +619,7 @@ impl DrawingWorkspace {
         };
         let rows = || {
             let views = self.sheet(cx).into_iter().flat_map(Sheet::views);
-            let views = views.map(|view| {
-                let icon = match view.shows {
-                    Shows::Model { .. } => icara::Icon::BaseView,
-                    Shows::Side { .. } => icara::Icon::SideView,
-                };
-                row(icon, name(view), Some(view.id))
-            });
+            let views = views.map(|view| row(view_icon(view), name(view), Some(view.id)));
             std::iter::once(row(icara::Icon::Drawing, "Sheet".into(), None))
                 .chain(views)
                 .collect()
@@ -604,8 +656,16 @@ pub fn page_of(
         let factor = scale.factor();
         let drawn = model_io::sheet::view(lines, factor, at, view.hidden);
         page.lines.extend(drawn.map(|(_, line)| line));
-        let below = scale_below(scale, sheet.scale, size_of(view));
+        let size = size_of(view);
+        let letter = view.section().map(|(letter, _)| letter);
+        let below = label_below(letter, scale, sheet.scale, size);
         page.texts.extend(below.map(|text| text.moved(at)));
+        for (_, cut) in CutMark::on(sheet, id, seen(lines).middle(), factor, size) {
+            let cut = cut.moved(at);
+            page.lines.extend(cut.lines);
+            (page.arrows).extend(cut.arrows.into_iter().map(|arrow| (Pen::CutEnd, arrow)));
+            page.texts.extend(cut.letters);
+        }
         (page.lines).extend(model_io::sheet::axes(lines, factor, at));
         if view.centers {
             (page.lines).extend(model_io::sheet::centers(lines, factor, at, view.hidden));
@@ -616,9 +676,22 @@ pub fn page_of(
             let pen = Pen::Dimension;
             page.lines
                 .extend(mark.lines.into_iter().map(|curve| Line { pen, curve }));
-            page.arrows.extend(mark.arrows);
+            (page.arrows).extend(mark.arrows.into_iter().map(|arrow| (pen, arrow)));
             page.texts.push(mark.text);
         }
+        let own = written.balloons.iter().filter(|(of, _)| *of == id);
+        for (_, balloon) in own {
+            let (lines, arrow, number) = balloon.drawn(at);
+            let pen = Pen::Dimension;
+            page.lines
+                .extend(lines.into_iter().map(|curve| Line { pen, curve }));
+            page.arrows.extend(arrow.map(|arrow| (pen, arrow)));
+            page.texts.push(number);
+        }
+    }
+    for table in written.tables {
+        page.lines.extend(table.lines);
+        page.texts.extend(table.texts);
     }
     page.texts.extend(written.notes);
     page

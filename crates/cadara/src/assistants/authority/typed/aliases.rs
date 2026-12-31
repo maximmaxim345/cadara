@@ -28,6 +28,7 @@ enum Kind {
     Sheet,
     View(Uuid),
     Note(Uuid),
+    PartsList(Uuid),
     Dimension(Uuid),
     Removed,
 }
@@ -279,8 +280,11 @@ fn sketch(edit: &S, seed: Uuid) -> Option<(Uuid, Kind)> {
 fn drawing(edit: &D, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
         D::StartSheet { .. } | D::AddSheet { .. } => (seed, Kind::Sheet),
-        D::AddBase { sheet, .. } | D::AddSide { sheet, .. } => (seed, Kind::View(sheet.id()?)),
+        D::AddBase { sheet, .. } | D::AddSide { sheet, .. } | D::AddSection { sheet, .. } => {
+            (seed, Kind::View(sheet.id()?))
+        }
         D::AddNote { sheet, .. } => (seed, Kind::Note(sheet.id()?)),
+        D::AddPartsList { sheet, .. } => (seed, Kind::PartsList(sheet.id()?)),
         D::AddDimension { sheet, .. } => (seed, Kind::Dimension(sheet.id()?)),
         D::SetSheet { sheet, .. }
         | D::SetTitle { sheet, .. }
@@ -292,6 +296,10 @@ fn drawing(edit: &D, seed: Uuid) -> Option<(Uuid, Kind)> {
         D::DeleteView { view, .. } => (view.id()?, Kind::Removed),
         D::EditNote { sheet, note, .. } => (note.id()?, Kind::Note(sheet.id()?)),
         D::DeleteNote { note, .. } => (note.id()?, Kind::Removed),
+        D::EditPartsList {
+            sheet, parts_list, ..
+        } => (parts_list.id()?, Kind::PartsList(sheet.id()?)),
+        D::DeletePartsList { parts_list, .. } => (parts_list.id()?, Kind::Removed),
         D::RepickDimension {
             sheet, dimension, ..
         }
@@ -521,8 +529,13 @@ impl Aliases {
             D::EditNote { note, .. } | D::DeleteNote { note, .. } => {
                 self.id(note, Kind::Note(id)).is_some()
             }
+            D::EditPartsList { parts_list, .. } | D::DeletePartsList { parts_list, .. } => {
+                self.id(parts_list, Kind::PartsList(id)).is_some()
+            }
             D::AddDimension { view, .. }
+            | D::AddPartsList { view, .. }
             | D::AddSide { parent: view, .. }
+            | D::AddSection { parent: view, .. }
             | D::SetExplosion { view, .. }
             | D::EditView { view, .. }
             | D::DeleteView { view, .. } => self.id(view, Kind::View(id)).is_some(),

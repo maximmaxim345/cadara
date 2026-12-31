@@ -2,7 +2,7 @@
 
 use crate::lines::{Lines, Subject};
 use drawing_module::{Dimension, LengthUnit, Scale};
-use model_io::dimension::{Measured, Trust};
+use model_io::dimension::{Looking, Measured, Trust};
 use modeling_module::persistent_data::BuiltModel;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -57,6 +57,7 @@ struct Kept {
     lines: Arc<Vec<ViewLine>>,
     of: (Subject, Scale, LengthUnit, Dimension),
     model: Weak<BuiltModel>,
+    looking: Looking,
     measured: Arc<Measured>,
 }
 
@@ -86,15 +87,16 @@ impl Dimensions {
         let new = shown.and_then(|shown| {
             let (model, looking) = lines.looking(subject, scale)?;
             let measured = looking.read(&model, dimension, unit);
-            Some((shown, Arc::downgrade(&model), Arc::new(measured)))
+            Some((shown, (Arc::downgrade(&model), looking), Arc::new(measured)))
         });
-        let Some((shown, model, measured)) = new else {
+        let Some((shown, (model, looking), measured)) = new else {
             return kept.map(|kept| Arc::clone(&kept.measured));
         };
         let kept = Kept {
             lines: shown,
             of: (subject.clone(), scale, unit, dimension.clone()),
             model,
+            looking,
             measured: Arc::clone(&measured),
         };
         self.0.insert(dimension.id, kept);
@@ -112,7 +114,7 @@ impl Dimensions {
         for measured in dimensions.filter_map(|dimension| self.last(dimension.id)) {
             match measured.trust {
                 Trust::Sure => {}
-                Trust::Repaired => doubts.repaired += 1,
+                Trust::Repaired | Trust::PartTurned => doubts.repaired += 1,
                 Trust::Lost(_) => doubts.lost += 1,
             }
         }
@@ -124,9 +126,10 @@ impl Dimensions {
         Some(self.last(id)?.words())
     }
 
-    /// The model the dimension `id` was measured on last.
-    pub fn model(&self, id: Uuid) -> Option<Arc<BuiltModel>> {
-        self.0.get(&id)?.model.upgrade()
+    /// The model the dimension `id` was measured on last, and how its view showed it.
+    pub fn model(&self, id: Uuid) -> Option<(Arc<BuiltModel>, &Looking)> {
+        let kept = self.0.get(&id)?;
+        Some((kept.model.upgrade()?, &kept.looking))
     }
 
     /// Forgets every dimension but those `shown`.

@@ -23,8 +23,8 @@ pub struct Page {
     /// Width and height.
     pub size: [f64; 2],
     pub lines: Vec<Line>,
-    /// Filled in, the heads of the arrows of dimensions.
-    pub arrows: Vec<Arrow>,
+    /// Filled in, the heads of the arrows of what each pen draws.
+    pub arrows: Vec<(Pen, Arrow)>,
     pub texts: Vec<Text>,
 }
 
@@ -40,6 +40,8 @@ pub type Arrow = [[f64; 2]; 3];
 /// What a line is drawn with, first what lies below the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Pen {
+    /// Fills what a section cuts.
+    Hatch,
     /// Behind material, dashed.
     Hidden,
     /// Between faces that run into each other smoothly.
@@ -51,6 +53,10 @@ pub enum Pen {
     /// The way a part took in an exploded view, a chain line.
     Trail,
     Visible,
+    /// Where a section cuts the view it belongs to, a chain line.
+    Cut,
+    /// The ends of that line with its arrows.
+    CutEnd,
     /// Dimensions and what is written.
     Dimension,
     /// Inside the title block.
@@ -79,18 +85,21 @@ impl Pen {
     pub const fn dashes(self) -> Option<&'static [f64]> {
         match self {
             Self::Hidden => Some(&DASHES),
-            Self::Axis | Self::Trail => Some(&CHAIN),
+            Self::Axis | Self::Trail | Self::Cut => Some(&CHAIN),
             _ => None,
         }
     }
 
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 12] = [
+        Self::Hatch,
         Self::Hidden,
         Self::Smooth,
         Self::Center,
         Self::Axis,
         Self::Trail,
         Self::Visible,
+        Self::Cut,
+        Self::CutEnd,
         Self::Dimension,
         Self::Block,
         Self::Border,
@@ -101,8 +110,8 @@ impl Pen {
     pub const fn width(self, size: [f64; 2]) -> f64 {
         let large = size[0].max(size[1]) > LARGE_ABOVE;
         match (self, large) {
-            (Self::Visible | Self::Border, false) => 0.5,
-            (Self::Visible | Self::Border, true) => 0.7,
+            (Self::Visible | Self::CutEnd | Self::Border, false) => 0.5,
+            (Self::Visible | Self::CutEnd | Self::Border, true) => 0.7,
             (_, false) => 0.25,
             (_, true) => 0.35,
         }

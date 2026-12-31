@@ -4,11 +4,14 @@ pub(crate) mod dimensions;
 mod layout;
 pub(crate) use layout::LayoutWarnings;
 mod overall;
+mod parts;
 pub use dimensions::Projection;
+pub use parts::{gives_free_numbers, parts_lists, Listed};
 mod picks;
 pub use picks::{candidates, overall_source, validate_picks};
 mod read;
 mod views;
+pub(crate) use views::cut;
 
 pub use read::read;
 
@@ -97,7 +100,9 @@ fn refused(why: Refusal) -> Error {
         | Refusal::NoText
         | Refusal::LongOwnText => Error::Invalid,
         // What no schema tells.
-        Refusal::Deviation
+        Refusal::HasPartsTable
+        | Refusal::NoParts
+        | Refusal::Deviation
         | Refusal::DeviationDigits
         | Refusal::Limits
         | Refusal::Fit
@@ -105,6 +110,9 @@ fn refused(why: Refusal) -> Error {
         | Refusal::ToleranceOfText
         | Refusal::NoOwnText
         | Refusal::HiddenLetters
+        | Refusal::NoCut
+        | Refusal::NoLine
+        | Refusal::CutsNothing
         | Refusal::NothingLeft => Error::Design(why.text().to_owned()),
     }
 }
@@ -249,6 +257,9 @@ impl<'a> Editor<'a> {
                 };
                 Ok((id, writes.map_err(refused)?))
             }
+            Edit::AddPartsList { .. }
+            | Edit::EditPartsList { .. }
+            | Edit::DeletePartsList { .. } => self.parts_list_changes(sheet, edit, new_id),
             Edit::AddDimension { .. } | Edit::RepickDimension { .. } => {
                 if let Some(source) = overall_source(self.view, self.document, edit)? {
                     crate::inspection::complete(self.cache, self.view, source)?;
@@ -273,6 +284,7 @@ impl<'a> Editor<'a> {
             }
             Edit::AddBase { .. }
             | Edit::AddSide { .. }
+            | Edit::AddSection { .. }
             | Edit::SetExplosion { .. }
             | Edit::EditView { .. }
             | Edit::DeleteView { .. } => self.view_changes(sheet, edit, new_id),
@@ -299,7 +311,9 @@ fn apply_changes(
             continue;
         }
         let touched = match &change {
-            Tx::EditNote { id, .. } | Tx::EditView { id, .. } => *id,
+            Tx::EditNote { id, .. } | Tx::EditView { id, .. } | Tx::EditPartsTable { id, .. } => {
+                *id
+            }
             Tx::AddView { view, .. } => view.id,
             Tx::AddSheet(sheet) => sheet.id,
             _ => target,
@@ -319,12 +333,14 @@ fn apply_changes(
     Ok((after, writes, changed_ids))
 }
 
-/// The views and dimensions of `old` that `after` lacks.
+/// The views, dimensions and parts lists of `old` that `after` lacks.
 fn removed(old: &Sheet, after: &Drawing) -> Vec<Uuid> {
     let views = old.views().iter().map(|view| view.id);
     let dimensions = old.dimensions().iter().map(|dimension| dimension.id);
+    let lists = old.parts_tables().iter().map(|list| list.id);
     (views.filter(|id| after.view(*id).is_none()))
         .chain(dimensions.filter(|id| after.dimension(*id).is_none()))
+        .chain(lists.filter(|id| after.parts_table(*id).is_none()))
         .collect()
 }
 
@@ -368,6 +384,28 @@ pub fn plan(
         drawing: &after,
         ..editor
     };
+    if let Some(removed) = receipt(&current, drawing, updated, target, edit, &mut result)? {
+        changed_ids = removed;
+    }
+    Ok(Plan {
+        data,
+        id: target,
+        writes,
+        changed_ids,
+        result,
+    })
+}
+
+/// Adds what the command names of the sheet after it, and returns what a deleted view took along.
+fn receipt(
+    current: &Editor<'_>,
+    before: &Drawing,
+    updated: &Sheet,
+    target: Uuid,
+    edit: &Edit,
+    result: &mut Value,
+) -> Result<Option<Vec<Uuid>>, Error> {
+    let after = current.drawing;
     match edit {
         Edit::SetSheet { .. } => {
             result["paper_mm"] = json!(updated.size());
@@ -377,6 +415,10 @@ pub fn plan(
         }
         Edit::EditNote { .. } | Edit::AddNote { .. } => {
             result["at_mm"] = json!(after.note(target).ok_or(Error::Failed)?.at.map(Finite::get));
+        }
+        Edit::AddPartsList { .. } | Edit::EditPartsList { .. } => {
+            let list = after.parts_table(target).ok_or(Error::Failed)?;
+            read::list_fields(result, &current.listed(updated, list)?);
         }
         Edit::StartSheet { .. } => {
             result["view"] = json!(updated.views().first().ok_or(Error::Failed)?.id);
@@ -400,6 +442,22 @@ pub fn plan(
             result["source_document"] = json!(source_document);
             result["explosion"] = json!(after.explosion(target));
         }
+        Edit::AddSection { .. } => {
+            let (_, view) = after.view(target).ok_or(Error::Failed)?;
+            result["letter"] = json!(view.section().map(|(letter, _)| letter));
+            if let drawing_module::Shows::Section { at, .. } = view.shows {
+                result["at_mm"] = json!(at.map(Finite::get));
+            }
+        }
+        Edit::EditView {
+            line_mm,
+            flip,
+            whole,
+            ..
+        } if line_mm.is_some() || flip.is_some() || whole.is_some() => {
+            // Refused when it crosses nothing.
+            current.project(after.view(target).ok_or(Error::Failed)?.1)?;
+        }
         Edit::EditView {
             explosion,
             left_out,
@@ -420,21 +478,16 @@ pub fn plan(
             }
         }
         Edit::DeleteView { .. } => {
-            changed_ids = removed(drawing.sheet(sheet).ok_or(Error::Failed)?, &after);
-            if changed_ids.len() > design_commands::MAX_OPERATIONS {
+            let gone = removed(before.sheet(updated.id).ok_or(Error::Failed)?, after);
+            if gone.len() > design_commands::MAX_OPERATIONS {
                 return Err(Error::TooLarge);
             }
-            result["removed_ids"] = json!(changed_ids);
+            result["removed_ids"] = json!(gone);
+            return Ok(Some(gone));
         }
         _ => {}
     }
-    Ok(Plan {
-        data,
-        id: target,
-        writes,
-        changed_ids,
-        result,
-    })
+    Ok(None)
 }
 
 /// Project a saved view using the sheet scale, orientation and explosion.

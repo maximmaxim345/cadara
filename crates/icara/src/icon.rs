@@ -54,6 +54,8 @@ pub enum Icon {
     SideView,
     /// A wide box in cells, for the title block of a drawing.
     TitleBlock,
+    /// Rows with a number before each, for the list of the parts on a drawing.
+    PartsList,
     /// A letter, for a text on a drawing.
     Note,
     /// A pencil, for a draft kept for later.
@@ -248,6 +250,7 @@ impl Icon {
             Self::BaseView => outlines::BASE_VIEW,
             Self::SideView => outlines::SIDE_VIEW,
             Self::TitleBlock => outlines::TITLE_BLOCK,
+            Self::PartsList => outlines::PARTS_LIST,
             Self::Note => outlines::NOTE,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,

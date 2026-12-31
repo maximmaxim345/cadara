@@ -6,13 +6,14 @@ use crate::dimension_dialog::{DimensionMessage, DECIMALS, KINDS};
 use crate::dimension_text::{Off, Part, WrittenMessage};
 use crate::explosion::{explosion_of, explosions_of};
 use crate::export::{ExportMessage, Format};
+use crate::list_dialog::ListMessage;
 use crate::panels::{misfit_text, view_name};
 use crate::sheet_dialog::{SheetMessage, PAPERS};
-use crate::sheet_view::{PlacedNote, SheetState};
+use crate::sheet_view::{Place, PlacedBalloon, PlacedList, PlacedNote, SheetState};
 use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{LengthUnit, ProjectionAngle, Scale, TitleField};
+use drawing_module::{Area, Drawing, Finite, LengthUnit, ProjectionAngle, Scale, TitleField};
 use model_io::page::{Pen, Text, TextAs};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
@@ -37,6 +38,56 @@ fn note_lines(state: &SheetState) -> Vec<String> {
         )
     };
     state.notes().map(line).collect()
+}
+
+/// A line per parts list of the sheet on screen, and one per number on a view.
+fn list_lines(state: &SheetState) -> Vec<String> {
+    let mark = |id| {
+        if state.selected == Some(id) {
+            " selected"
+        } else {
+            ""
+        }
+    };
+    let list = |(list, by): (&PlacedList, Place)| {
+        let words: Vec<_> = list.table.texts.iter().map(Text::words).collect();
+        let area = list.table.area().unwrap_or(Area {
+            low: [0.0; 2],
+            high: [0.0; 2],
+        });
+        let at = state.on_screen([0, 1].map(|axis| area.middle()[axis] + by[axis]));
+        format!(
+            "parts list {words:?} columns={} left over={} from=({:.2}, {:.2}) to=({:.2}, {:.2}) screen=({:.1}, {:.1}){}",
+            list.table.areas.len(),
+            list.table.left_over,
+            area.low[0] + by[0],
+            area.low[1] + by[1],
+            area.high[0] + by[0],
+            area.high[1] + by[1],
+            at.x,
+            at.y,
+            mark(list.id),
+        )
+    };
+    let balloon = |(placed, middle): (PlacedBalloon, Place)| {
+        let on = |at: Place| [0, 1].map(|axis| at[axis] + middle[axis]);
+        let (at, tip) = (on(placed.balloon.at), on(placed.balloon.tip));
+        let screen = state.on_screen(at);
+        format!(
+            "balloon {} at=({:.2}, {:.2}) to=({:.2}, {:.2}) screen=({:.1}, {:.1}){}",
+            placed.balloon.number,
+            at[0],
+            at[1],
+            tip[0],
+            tip[1],
+            screen.x,
+            screen.y,
+            mark(placed.id),
+        )
+    };
+    (state.lists().map(list))
+        .chain(state.balloons().map(balloon))
+        .collect()
 }
 
 impl DrawingWorkspace {
@@ -78,6 +129,21 @@ impl DrawingWorkspace {
                 view(ViewMessage::Show(listed.data))
             }
             "viewexploded" => view(ViewMessage::Explode(self.debug_explosion(cx, arg)?)),
+            "section" => Message::AddSection,
+            "sectionline" => {
+                let mut words = arg.split_whitespace();
+                let sheets = Self::drawing(cx.view, self.data).sheets().iter();
+                let mut views = sheets.flat_map(drawing_module::Sheet::views);
+                let of = views.nth(words.next()?.parse().ok()?)?.id;
+                let along = |along: &str| Finite::try_from(along.parse::<f64>().ok()?).ok();
+                let mut place = || {
+                    let (x, y) = words.next()?.split_once(',')?;
+                    Some([along(x)?, along(y)?])
+                };
+                view(ViewMessage::Line(of, [place()?, place()?]))
+            }
+            "sectionflip" => view(ViewMessage::Flip),
+            "sectiondraw" => view(ViewMessage::Draw),
             "viewpart" if arg == "all" => view(ViewMessage::AllParts),
             "viewpart" => view(ViewMessage::Part(self.debug_part(cx, arg)?)),
             "viewfrom" => {
@@ -190,6 +256,11 @@ impl DrawingWorkspace {
             let mut all = sheets().flat_map(drawing_module::Sheet::notes);
             Some(all.nth(index()?)?.id)
         };
+        let list = || {
+            let mut all = sheets().flat_map(drawing_module::Sheet::parts_tables);
+            Some(all.nth(index()?)?.id)
+        };
+        let listed = |message| Message::Dialog(DialogMessage::PartsList(message));
         let measure = |message| Message::Dialog(DialogMessage::Dimension(message));
         let named = |name: &str| name.eq_ignore_ascii_case(arg);
         Some(match name {
@@ -249,6 +320,17 @@ impl DrawingWorkspace {
                 let line = line.parse::<usize>().ok()?.checked_sub(1)?;
                 Message::Dialog(DialogMessage::Note(line, text.into()))
             }
+            "partslist" => Message::AddPartsList,
+            "selectpartslist" => Message::Select(list()?),
+            "editpartslist" => Message::EditPartsList(list()?),
+            "deletepartslist" => Message::Delete(list()?),
+            "balloons" => listed(ListMessage::Balloons(match arg {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            })),
+            "listtoblock" => listed(ListMessage::ToBlock),
+            "arrangeballoons" => listed(ListMessage::Arrange),
             "selectnote" => Message::Select(note()?),
             "editnote" => Message::EditNote(note()?),
             "deletenote" => Message::Delete(note()?),
@@ -272,6 +354,19 @@ impl DrawingWorkspace {
         let (source, _) = self.preview(cx).seen(self.dialog.as_ref()?.item()?)?;
         let parts = self.parts_of(cx, source);
         Some(parts.get(arg.parse::<usize>().ok()?)?.0)
+    }
+
+    /// Where the view `id` cuts the one it is a section of.
+    fn cut_line(drawing: &Drawing, id: Uuid) -> Option<String> {
+        let (_, view) = drawing.view(id)?;
+        let (_, cut) = view.section()?;
+        let of = view_name(drawing, drawing.view(view.parent()?)?.1);
+        let [[x1, y1], [x2, y2]] = cut.line.map(|end| end.map(Finite::get));
+        let flipped = if cut.flipped { " flipped" } else { "" };
+        let whole = cut.whole.len();
+        Some(format!(
+            " cuts {of} along=({x1:.2}, {y1:.2}) to ({x2:.2}, {y2:.2}){flipped} whole={whole}"
+        ))
     }
 
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>) -> Vec<String> {
@@ -310,8 +405,8 @@ impl DrawingWorkspace {
                 explosion_of(cx.view, source, id).map_or("gone", |shown| &shown.name)
             });
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}{}",
-                (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}{}{}",
+                (saved.view(view.id)).map_or_else(|| "draft".into(), |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
                 view.at[1],
@@ -324,6 +419,7 @@ impl DrawingWorkspace {
                     .map_or_else(String::new, |label| format!(" label={}", label.words())),
                 of.map_or_else(String::new, |of| format!(" side of {of}")),
                 apart.map_or_else(String::new, |name| format!(" exploded={name:?} trails={trails}")),
+                Self::cut_line(&drawing, view.id).unwrap_or_default(),
                 match drawing.left_out(view.id).len() {
                     0 => String::new(),
                     count => format!(" left out={count}"),
@@ -345,7 +441,7 @@ impl DrawingWorkspace {
             out.push(format!(
                 "dimension {:?} of {} kind={} trust={:?} at=({:.2}, {:.2}) screen=({:.1}, {:.1}){}",
                 mark.text.words(),
-                view.unwrap_or("no view"),
+                view.unwrap_or_else(|| "no view".into()),
                 kind.map_or_else(String::new, |kind| format!("{kind:?}")),
                 dimension.measured.trust,
                 middle[0],
@@ -360,6 +456,7 @@ impl DrawingWorkspace {
             ));
         }
         out.extend(note_lines(&state));
+        out.extend(list_lines(&state));
         out
     }
 }

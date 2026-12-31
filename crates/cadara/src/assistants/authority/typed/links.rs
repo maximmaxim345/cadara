@@ -14,6 +14,9 @@ fn drawing_cost(tx: &D) -> usize {
         D::AddNote { .. }
         | D::EditNote { .. }
         | D::RemoveNote(_)
+        | D::AddPartsTable(_)
+        | D::EditPartsTable { .. }
+        | D::RemovePartsTable(_)
         | D::EditSheet { .. }
         | D::MoveSheet { .. }
         | D::SetAngle(_)
@@ -280,7 +283,7 @@ impl<'a> Links<'a> {
 
     // A view switched to a copy on an independent stack can also hide
     // the original source while keeping the same step names. A side view
-    // inherits the source of the model view above it.
+    // or a section inherits the source of the model view above it.
     fn scoped_pick(
         &self,
         id: DataId,
@@ -307,7 +310,7 @@ impl<'a> Links<'a> {
             let Some((_, v)) = drawing.view(view) else {
                 return false;
             };
-            let Some(parent) = v.side_of() else {
+            let Some(parent) = v.parent() else {
                 return true;
             };
             view = parent;

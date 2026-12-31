@@ -22,14 +22,14 @@ pub fn explosion_of(view: &ProjectView, source: DataId, id: Uuid) -> Option<&Exp
 pub const GONE: &str = "The exploded view it showed is gone, so its parts stand together. Choose another one or Assembled.";
 
 /// Why the view `id` of `drawing` shows its parts together, and what helps. A side view shows what
-/// the view it is a side of does, so that one is to be edited.
+/// the view it belongs to does, so that one is to be edited.
 pub fn gone_text(drawing: &Drawing, id: Uuid) -> String {
     let mut base = id;
-    while let Some(of) = drawing.view(base).and_then(|(_, view)| view.side_of()) {
+    while let Some(of) = drawing.view(base).and_then(|(_, view)| view.parent()) {
         base = of;
     }
     let edit = if base == id {
-        "it"
+        "it".into()
     } else {
         name_of(drawing, base)
     };

@@ -111,7 +111,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
 - A material for each body, built in or your own, which colors it in the view and in STEP and 3MF files and gives its mass in Measure
-- [Drawings](docs/specs/drawings.md) that lay out views of parts and assemblies on a sheet, with side views in first or third angle, dimensions, notes and a title block, follow their changes and export as PDF and DXF
+- [Drawings](docs/specs/drawings.md) that lay out views of parts and assemblies on a sheet, with side views in first or third angle, sections, dimensions, parts lists, notes and a title block, follow their changes and export as PDF and DXF
 - A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
 - [Flat patterns](docs/specs/flat-pattern.md) of parts bent from sheet, with their size and bend lines, as DXF for a laser cutter
 - [3D print](docs/specs/print.md), which lays parts flat on a 3D printer's plate and opens them in a slicer

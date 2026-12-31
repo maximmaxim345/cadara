@@ -54,7 +54,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
 | `annotations` | A document's comments: threads pinned to a face, an edge, a placed part or the document, and the look-up of a pin in the finished model |
-| `drawing-module` | Drawing data: sheets with their views, dimensions and notes, and the tool with every edit of them (section 3.8) |
+| `drawing-module` | Drawing data: sheets with their views, dimensions, notes and parts lists, and the tool with every edit of them (section 3.8) |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds, assembly part quantities |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the documents a STEP or STL file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -2334,10 +2334,32 @@ out lines, arrows and number for any place of the number, so a drag measures
 nothing. `Dimensions` (`measured.rs`) keeps what each dimension read from the
 model whose lines are on the sheet, and the old number while new lines are
 worked out. `Item` and `Source` of `view-lines` say which edge or face a line on
-the sheet is of, which is how a click finds what to measure.
+the sheet is of, which is how a click finds what to measure. In a section
+`dimension/cut.rs` turns the clicked line into the side of a round face or the
+ends of one piece of a flat one (`ItemRef::cut`), and tells what the cut took
+away. Between two parts it saves the side as each part and as the Assembly has
+it (`CutSide`), so a part that was turned gives `Trust::PartTurned`. The dialog
+and the command both ask it.
+
+`Drawing::apply` replays entries of other people, so it checks the numbers and
+the letter of a section and the numbers of a parts list itself. `DrawingTool`
+refuses the same earlier, with a reason.
+
+A parts list takes three steps, none of which stores what it counts. `ModelCache::parts_list`
+counts the placements the build of an Assembly made, the same count its Parts list shows, and
+`count_parts` does so for a model at hand. `design_tools::layout::parts` turns that into rows with the
+numbers `PartsTable::numbers_of` (`drawing-module`) gives, and says which number each solid in the
+lines of a view has. `model-io` lays them out, `parts_table.rs` as lines and texts within the
+border and `balloons.rs` as circles around the view that keep clear of what is there and whose
+arrows don't cross. `Lists` (`lists.rs`) keeps each step in the workspace until what it is
+made of changes. `Table::free_place` says where a new list covers no view. An export of the
+sheet writes the numbers it shows and no change saved yet, so a printed number stays with its
+part. `design-tools` runs the same functions for a command, a PDF of an assistant
+and the free place of a new view.
 
 `Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
-of what a view shows, kept by data, exploded view and how it is turned, and again
+of what a view shows, kept by its `Subject` (`design-tools`, `layout/lines.rs`: the data,
+exploded view, parts left out, how it is turned and where a section cuts), and again
 only once the cache holds another model of it or the exploded view changed. So moving a view asks for nothing, two views
 alike share their lines, and a view shows its last lines until new ones land.
 Of the pictures it makes of them, one per scale and with hidden lines or
@@ -3318,6 +3340,14 @@ shows. `Work::with_trails` adds lines through points in space, the trails of an
 exploded view, which the solids hide and which hide nothing. The DXF export of a
 view and the views of a drawing use it. `Options::axes` adds the axes of what is round and
 seen from the side (`src/axes.rs`), which nothing hides.
+
+`Work::cut_open` makes a section of it (`src/section.rs`): a plane square to the view takes away
+what lies before it of every solid that has a `Hatch`. It works on the triangles like the rest,
+so the kernel cuts nothing and a section costs about as much as a view. The triangles
+the plane crosses give the outline of each cut face, whose lines name the face of the model they run
+along, and the hatching fills the outline by the even odd rule. The cut faces hide what lies
+behind them, solids without a `Hatch` stay whole, and `SheetCut` of `model-cache` picks how each
+part is hatched.
 
 `ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
 lines of bodies, of placed instances, of all of a built model or of an

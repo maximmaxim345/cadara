@@ -912,6 +912,29 @@ goes as a whole, at least one placement has to stay, and an unknown ID is refuse
 its parts. Rows of views give `left_out` when there is one. A dimension on a part left
 out has the trust `lost` with the reason `left_out` until the part is back.
 
+Use `add_section` to cut a view open and show its inside. `parent` is a base or
+side view that is not Iso. `line_mm` holds two places on it in millimeters of the
+model, counted right and up from the origin of the model as that view shows it. The
+line cuts along its whole direction. The section looks to the left of it, so up for a
+line from left to right, and `"flip":true` turns it around. `whole` lists placements of
+the Assembly to leave uncut, such as bolts and shafts. Without `at_mm` the section goes
+beside its parent or to the nearest free place. The receipt and the rows of views
+give its `letter`, with `line_mm`, `flip` and `whole` in the rows. `edit_view` takes the
+same three on a section, and `whole` there replaces the list before. A line
+that cuts nothing is refused.
+
+Use `add_parts_list` with a view of an Assembly for the list of its parts, their
+quantities and materials. A side view or a section stands for the view it belongs to, and
+each view has one list at most. The list stands above the title block unless `at_mm` gives its
+lower right corner, and it numbers the parts on the view unless `balloons` is false. The receipt
+and the row `parts_list` give `parts` with their `number`, `quantity`, `name` and `material`, up to 64
+of them, `part_count` for all, `bounds_mm`, `balloon_places` and `left_over`, the rows
+without room on the sheet. Numbers stay with their parts when the Assembly changes. `edit_parts_list`
+takes `at_mm`, `balloons` and `balloon` with a `number` and `at_mm` for the middle of its
+circle. `"auto"` puts either back where it finds its own place. `delete_parts_list`
+removes the list with its numbers. The image of a sheet and PDF export refuse a
+list with rows left over.
+
 #### Picks and examples
 
 For features that depend on existing geometry, read the current selections

@@ -3,7 +3,7 @@
 Scope: Drawing documents, sheets of paper with views of the parts and
 assemblies of a project (#224). Built are the data
 (`crates/drawing-module`), a workspace that shows a sheet, lays out base
-views and side views, adds dimensions and notes and fills in the title block
+views, side views and sections, adds dimensions, notes and parts lists and fills in the title block
 (`crates/drawing-workspace`), and PDF and DXF files of the sheet. "Not built
 yet" lists the rest.
 
@@ -67,6 +67,12 @@ yet" lists the rest.
 - Dimensions and notes are 3.5 mm high, after ISO 3098, with thin lines and
   filled arrows of 3 mm. A center mark is a thin cross in the middle of a circle
   with a line past the circle by 2 mm on each side.
+- The line a section is cut along is a thin chain line that ends 8 mm past the view in two
+  thick strokes, with an arrow and the letter of the section at each, 5 mm high
+  ("Sections"). Cut faces are hatched with thin lines 2.5 mm apart.
+- A parts list is as wide as the title block, in rows of 7 mm with texts 3.5 mm high. Its
+  numbers on the view stand in circles of 9 mm, each with a thin line and an arrow to its part
+  ("Parts list").
 - A center line is a thin chain line along the axis of a hole or a round part seen from
   the side, drawn like a trail and 2 mm past it at both ends. It runs over what lies
   before it, so a hole shows its middle also without hidden lines. All round faces of one
@@ -138,14 +144,14 @@ yet" lists the rest.
 | Drag with one finger on a view that isn't selected | Pans |
 | Wheel, pinch | Zooms at the pointer |
 | Swipe with two fingers on a touchpad | Pans |
-| Double click a view, a number or a note | Opens its dialog |
+| Double click a view, a number, a note or a parts list | Opens its dialog |
 | Click a number or a note, or a line of a dimension | Selects it |
-| Drag a number or a note | Moves it, a finger only the selected one |
+| Drag a number, a note, a parts list or one of its numbers | Moves it, a finger only the selected one |
 | Double click the title block | Opens its dialog |
 | Double click paper, F | Fits the sheet |
 | B, D, N | Base view, Dimension, Note |
 | S, Space | The tool search, as in every document |
-| Delete, Backspace | Deletes the selected view, dimension or note |
+| Delete, Backspace | Deletes the selected view, dimension, note or parts list |
 | Esc | Drops a drag, closes the menu or the dialog, clears the selection |
 | Tap with two fingers | Undo, with a notice naming what it undid or "Nothing to undo" |
 
@@ -172,13 +178,13 @@ yet" lists the rest.
   the suggestion bar, clear of the views. While a view is dragged and while a
   dialog is open, which says it itself, the sheet doesn't.
 - The Sheets panel lists the sheets with paper and scale and under each its
-  views with what they show, a side view under the one it belongs to. A click on
+  views with what they show, a side view or section under the one it belongs to. A click on
   a sheet or on something of it shows that sheet, which the panel then marks when
   there are several. A double click on a sheet opens its dialog. A right press on
   a view opens `Edit`, `Open what it shows` and `Delete`, one on a sheet `Edit`
   and `Delete` ("Several sheets"). The suggestion bar offers `Edit`,
   `Side view`, `Open` and `Delete` for the selected view, `Edit` and `Delete` for a
-  dimension or a note, and `Base view` and `Dimension` when nothing is selected.
+  dimension, a note or a parts list, and `Base view` and `Dimension` when nothing is selected.
 - Deleting a Part or Assembly that a drawing shows, directly or in an
   assembly, asks first and names the drawing. The view stays and can show
   something else. So does deleting a part modeled inside an assembly that a
@@ -245,7 +251,7 @@ yet" lists the rest.
 - `Hidden lines` and `Tangent edges` are checkboxes and start off.
   Tangent edges are those between faces that run into each other smoothly, drawn
   thin and never behind material.
-- `Iso` is off for a view that has side views.
+- `Iso` is off for a view that has side views or sections.
 - The view is previewed on the sheet and can be dragged while the dialog is
   open. The other views stay where they are, unless a new side view needs room
   ("Side views").
@@ -306,7 +312,68 @@ yet" lists the rest.
 - It is called after the direction it shows, "Right" or "Top". A side of a side
   view can show the model turned in a way no direction does, and is then called
   "Right side" or "From above".
-- Deleting a view deletes its side views, and one undo brings them all back.
+- Deleting a view deletes its side views and sections, and one undo brings them all back.
+
+### Sections
+
+A section shows the inside: what a view shows, cut open along a straight line drawn on that
+view, with what lies behind the cut drawn as usual.
+
+- `Section` in the toolbar opens the dialog and waits for the line. The first click takes
+  the view under the pointer, or the nearest one within 20 mm, and the second one ends the
+  line. A line within 5 degrees of level or upright becomes that. Each end snaps to the middle
+  of a circle the view draws and to that of the view, and a start also to the height or the
+  side of one, so a level line through a hole takes two clicks beside the view. An Iso view and
+  a section can't be cut, and the tool is greyed with that reason in a drawing without another
+  view.
+- The line cuts all of the model along its whole direction, however short it was drawn. It
+  belongs to the model, not to the paper: it moves with its view, takes its scale and stays
+  where it is in the part when that grows. A view turned to another direction keeps the line where it
+  was on it, so it cuts the model elsewhere.
+- The arrows point the way the section looks, to the left of the line as it was drawn, so up
+  for one drawn to the right. What lies behind the arrows is taken away. `Look the other way`
+  turns them around and shows the other half. A section that is on the sheet stays where it lies then,
+  and a drag puts it on the other side.
+- `Draw the line again` waits for two new clicks on the same view. The section on the sheet
+  keeps the old line until the second one. Esc drops the line begun and the wait, then acts as
+  in every dialog.
+- The first section of a drawing is A, the next one takes the first free letter, without I, O
+  and Q as ISO 128 has it, and after Z come AA and AB. Deleting another section changes no
+  letter. No two sections have the same one: when two people add one at once, or an undo brings
+  back one whose letter is taken, the later one gets the next free letter. Below the section
+  stands "A-A", with its scale when the title block names another one ("A-A (2:1)").
+- A new section takes the tangent edges, center marks and center lines of the view it cuts, but
+  no hidden lines, since a section is there to do without them. In third angle it goes beside
+  its view on the side the arrows come from, in first angle on the side they point to, and
+  to the nearest free place when there is no room. It can be dragged anywhere and doesn't move
+  with its view.
+- Each cut face is hatched. In an Assembly the parts take turns at 45, 135, 30, 120, 60 and 150
+  degrees and then with narrower and wider lines, so parts that touch look apart.
+- `Cut parts` is there for an Assembly and says `All` or how many it leaves whole ("2 stay whole").
+  Opened, it lists the parts and sub-assemblies the view shows, each with a checkbox, and a
+  click on a line of a part in the section works too. A part that stays whole is drawn as
+  drawings show bolts, nuts and shafts, and hides what lies behind it, unless all of it lies in the half
+  that is cut away. `Cut all` cuts all of them again. A new section cuts everything.
+- Which parts an Assembly shows and its exploded view come from the view that is cut, and are
+  changed there.
+- `Accept` is greyed while a line is drawn and while the line cuts nothing ("The line cuts no part.
+  Draw it across the model."). When the model changes later so that the line passes beside
+  it, the sheet says "The line cuts nothing" in place of the section, its row in the Sheets panel
+  has a mark with the reason, and an export waits, as for any view without lines. The line stays
+  on its view, and it can be drawn again.
+- Dimensions work on a section as on any view and stay on their edges and faces when the model
+  changes. Hatching can't be picked. The outline of a cut face belongs to the faces the cut runs through:
+  - Two clicks on the two lines of a wall read its thickness, also where one is the wall of a hole or
+    both are round, as in a tube. The side of the hole that was clicked counts, not its axis.
+  - One click on the line of a flat face reads that line. Where a hole or a slot splits the face, it
+    reads the piece that was clicked, so the top of the wall beside a hole gives its thickness too.
+    The number is the distance of the two ends, also when something is taken out between them later.
+    When another hole or a slot takes one of the ends away, the dimension is lost.
+  - One click on the line of a round face reads its diameter or radius, as everywhere.
+- A dimension on what the section takes away, as after `Look the other way` or a new line, is red with
+  its number struck through and says "It is cut away here." It is black again
+  once that shows. An edge the cut goes through is measured as long as it is in the part.
+- A section has no side views and no section of its own.
 
 ## Dimensions
 
@@ -422,6 +489,11 @@ follows the part, and moving the part in its assembly changes nothing.
   check. The dimension has no record of which sketch point the hole followed.
 - A wall turned by more than a right angle in one edit can also hand a dimension from
   one of its edges to another in black.
+- A section can cut a part on two sides, such as a pin in its hole. When one of the parts a
+  dimension measures between was turned in the Assembly by more than about 60 degrees since,
+  nothing says which side is meant. The dimension then is amber with the side that lies where the
+  picked one lay, and says "Its part was turned. Check it." A dimension within one part turns with
+  it and stays black.
 - The row of the view in the Sheets panel shows a warning with how many of its
   dimensions are amber and red as its tip.
 - The suggestion bar says why for the selected one. `Looks right` keeps the edge
@@ -449,6 +521,55 @@ follows the part, and moving the part in its assembly changes nothing.
   drawings lacks.
 - On other paper a note keeps its share of the room above the title block, like
   the views.
+
+## Parts list
+
+A parts list names the parts of the Assembly a view shows, how many of each it takes and what
+they are made of, with a number for each that stands at the part in the view too.
+
+- `Parts list` in the toolbar opens the dialog. It is of the view the selected one belongs to, else
+  of the first view of an Assembly on the sheet. Without one the tool is greyed with "Pick a
+  view of an assembly with parts.", and with "This view has a parts list already." when each of
+  them has one. A drawing can have one list for each view of a model, on the sheet of that view.
+- The columns are `No.`, `Qty`, `Name` and `Material`. The rows are the ones the Parts list of the
+  Assembly counts (`assembly.md`): every placed part, also in the assemblies it places, one row for all
+  that are alike, and a row of its own for a part placed with other parameters ("Post (length =
+  60 mm)").
+  A part of several materials names each once. Hidden parts count, and so do those the view
+  leaves out, since the list is about the Assembly.
+- The list stands on the title block with its heads at the bottom and grows up, as ISO 7573 has it.
+  Where a new one would cover a view there, it goes to the highest place that covers none, the one
+  farthest left, clear of dimensions and notes where it can be. Without such a place it stays on the
+  title block and says so. A list that is on the sheet never moves by itself.
+  When it reaches the border it goes on in a column to its left. A drag puts it anywhere within
+  the border, and `Move above the title block` puts it back. On other paper a moved list keeps its
+  share of the room, like a note.
+- Rows without room are left out. The dialog and the sheet say how many ("2 parts have no room on the
+  sheet. Choose a larger sheet."), and an export warns. The same three say so when the list lies on
+  a view ("The parts list lies on Front. Drag it, or choose a larger sheet."), both when both are so.
+- A part keeps its number when others come or go, and no other part ever gets it, so the number on
+  a printed sheet stays right. For that an export of the sheet saves the numbers it shows, only when
+  one isn't saved yet. That is no step of Undo, since the print keeps them, and leaves Redo as it is.
+  Someone who can't edit the project exports without saving them, and so does an assistant. When two
+  people each export with another new part before their changes meet, both prints show the same number
+  for it. The later part then gets the next free one, and its print is wrong. A part whose parameters
+  changed keeps the number too. Another model for the view starts the numbers over.
+- `Numbers on the view`, on for a new list, puts each number in a circle beside the view with an
+  arrow to its part. The circles stand in one row around the view, in several only where one has no
+  room for all, clear of views, lists, dimensions, notes and the title block where there is room, and
+  no two arrows cross. A drag puts one elsewhere, and
+  `Arrange the numbers` lets all of them find their places again. Both buttons are there only
+  once something was moved.
+- A part with no visible line in the view has no number there, and the dialog says how many.
+  Every part has its row all the same.
+- A click selects the list or one of its circles, and a double click on either opens the dialog.
+  Deleting the list takes its circles along, and one circle can't be deleted alone. Moving either
+  is one undo entry.
+- While the Assembly is built after a change, the list keeps its rows. When it can't be counted,
+  because a step failed or a part is missing, the list says so in place of its rows, and an export
+  waits, as for a view without lines. Deleting the view deletes its list.
+- The texts are in the PDF and the DXF as on the sheet. In the DXF the list lies on the layers of the
+  border and the title block and the circles on that of the dimensions.
 
 ## The Sheet dialog
 
@@ -499,15 +620,16 @@ follows the part, and moving the part in its assembly changes nothing.
   document, also in its title.
 - `DXF` has `Contents`: the sheet on screen in millimeters of paper, or one of its views at
   full size, whatever its scale, for a laser cutter or another CAD tool.
-- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `CENTER`, `AXIS`, `TRAIL`,
+- A sheet has the layers `VISIBLE`, `HATCH`, `SECTION`, `SECTION_ENDS`, `HIDDEN`, `TANGENT`,
+  `CENTER`, `AXIS`, `TRAIL`,
   `DIMENSIONS`, `BORDER`, `TITLE` and `TEXT` with their pen widths, each only when
   something lies on it. Dimensions and notes are lines, filled arrows and text, no DXF
   dimensions. `Text` is written `As text`, which the program
   opening the file draws in a font of its own, or `As lines`, the outlines of its
   letters.
 - A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
-  the trails of an exploded view. Tangent edges, center marks, center lines and dimensions are left
-  out, since a cutter would follow them.
+  the trails of an exploded view. Tangent edges, center marks, center lines, hatching, the lines of
+  sections and dimensions are left out, since a cutter would follow them.
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.", for
   several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
   size when they differ) and
@@ -530,14 +652,14 @@ follows the part, and moving the part in its assembly changes nothing.
 ## The data
 
 - A Drawing is a document whose primary data is of the Drawing module
-  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 4 (`saved-format.md`). It holds sheets,
+  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 5 (`saved-format.md`). It holds sheets,
   the projection angle and the unit its lengths are written in, all shared
   by everyone and undone like any change. It has no user, session or shared
   data.
 - It stores what each view shows and where it lies, never a line of it, so
   a view always follows its part.
 - A sheet has a name, a paper, a scale, the texts of its title block, its
-  views, its dimensions and its notes. The paper is A4 to A0, ANSI A to E, or a width and a height.
+  views, its dimensions, its notes and its parts lists. The paper is A4 to A0, ANSI A to E, or a width and a height.
   A named paper lies upright or landscape, a typed one as its sizes say.
 - Places on a sheet are millimeters of paper from its lower left corner, X
   to the right and Y up, also when lengths are written in inches.
@@ -567,8 +689,15 @@ follows the part, and moving the part in its assembly changes nothing.
   view sees, whatever that view shows. It stores the gap between the two in
   millimeters of paper, and no place. The sheet can show a smaller gap than the
   stored one ("Side views").
-- An Iso view has no side views. Adding one to it does nothing, nor does
-  turning a view that has sides to Iso.
+- Or it is a section of another view of its sheet. It stores its place, its letter and
+  as `cut` the line it is cut along, two points in millimeters of the model, right and up from its
+  origin as that view shows it. Beside the line stand whether it looks to the right of it
+  (`flipped`) and the instances that stay whole (`whole`), a sorted list, both left out when off
+  or empty. Each part gets a change of its own (`SetPartWhole`), as for parts left out.
+  A letter another section has, an empty one and one of more than 8 letters becomes the next free one
+  when the section is added.
+- An Iso view has no side views and no sections, and a section has none either. Adding one to
+  them does nothing, nor does turning a view that has some to Iso.
 - The projection angle says where a side view lies. In third angle the right
   side lies on the right and the one above lies above, in first angle each
   lies across. The angle is one setting of the drawing, so changing it
@@ -604,6 +733,13 @@ follows the part, and moving the part in its assembly changes nothing.
   the axes of it and the holes before and after it (`holes`, left out when there are
   none).
   `Looks right` stores all of it anew.
+- An item picked where a section cuts it stores as `cut` on which side that is: the side of a round
+  face, or the end of a line on an edge. `in_part` is the way there from the middle of the circle, at
+  length 1 in the part, for another curve from the middle of the two places the plane cuts or
+  from the line between its ends, and zero for an edge that does not bend. Between two parts
+  `in_model` is the same way in the Assembly, and when the two lead to different sides one of the
+  parts was turned. `cut` is left out for all of an edge or a face, as in every drawing before
+  version 5.
 - An angle stores which way it leaves the corner along each edge (`rays`): toward the
   middle of the edge, away from it, or along an edge that lies on both sides of the
   corner, each with its direction in the part. The middle counts while the edge lies on
@@ -613,26 +749,52 @@ follows the part, and moving the part in its assembly changes nothing.
 - A note stores its text, with a line break between two lines, and where its first
   line starts on the sheet.
 
+### Parts lists
+
+- A parts list stores its view, a view of a model, its lower right corner as `at`, left out while
+  it stands on the title block, whether the view shows the numbers (`balloons`), the middle of
+  each circle someone moved (`placed`, by number, in millimeters of paper from the middle of the
+  view) and the number each part got (`numbers`). Quantities, names and materials come from
+  the Assembly.
+- A part is the data a placement shows with the parameters that placement sets (`overrides`), as
+  far as they change the part. Two placements with the same ones are one part.
+- `numbers` holds a part the Assembly lost too, so it gets its number back when it returns. A new
+  part has the next number after the highest one ever given, as soon as it shows. The number is
+  saved with the next change of the list, and until then it depends only on the order of the parts in the
+  Assembly. An export of the sheet saves it as well. When the overrides of a part changed, it takes the
+  number of its old self. Once the highest number there can be is taken, a new part has the lowest free one.
+- Of two people who give one number to two parts, the later part gets the next free one.
+- When two people number two variants of one part at once, the same part with other parameters, the
+  later one keeps the number and the first gets the next free one.
+
 ### Changes
 
 `DrawingTransaction` sets the angle or the unit, and adds, edits and removes
-sheets, views, dimensions and notes. An edit sets one field, so two people who edit different
+sheets, views, dimensions, notes and parts lists. An edit sets one field, so two people who edit different
 fields of one view both keep what they set, and of two edits of one field the
 later one counts.
 
-- Removing a view removes its sides and theirs, each with its dimensions.
+- Removing a view removes its sides, its sections and theirs, each with its dimensions
+  and its parts list.
   Removing a sheet removes everything on it.
 - A new sheet lies last. `MoveSheet` puts one right before another one, or last,
   and does nothing when either is gone. So the order comes out the same for
   everyone, whatever else happened to the sheets meanwhile.
 - A dimension is added to the sheet of its view, and does nothing without that
   view.
-- Adding a sheet, view, dimension or note under an id the drawing holds does nothing, nor
-  does adding a side of a view its sheet does not hold. So a side added while
+- A parts list is added to the sheet of its view, and does nothing without that view or when the view
+  has one already. `GiveNumbers` gives numbers only to parts without one.
+- Adding a sheet, view, dimension, note or parts list under an id the drawing holds does nothing, nor
+  does adding a side or a section of a view its sheet does not hold. So a side added while
   someone else deleted its view goes with it.
-- A change to a missing sheet, view, dimension or note does nothing, nor does a place for a
+- A change to a missing sheet, view, dimension, note or parts list does nothing, nor does a place for a
   side view, an exploded view or parts to leave out for one, a gap for a view of a model or a paper without a size.
 - No number is written unless it is finite, which `Finite` makes sure of.
+- Applying a change checks what no dialog or command writes. A section whose line has no length or goes
+  farther than 1e9 mm from the origin of the model, or that lies farther than 1e6 mm from the corner of
+  the paper, is not added, and a change to such a line or place does nothing. The same bound of the
+  paper holds for a parts list and its circles. A list that brings one number twice or one part twice is
+  read as if its numbers were given one after the other.
 
 A drawing names the models of its views as its references
 (`project::DataReferences`), so deleting a part can name the drawings that
@@ -642,6 +804,8 @@ show it.
     {"EditSheet":{"id":"S1","change":{"SetTitle":{"field":"Number","text":"BR-01"}}}}
     {"AddView":{"sheet":"S1","view":{"id":"V1","shows":{"Model":{"source":"E1","direction":"Front","at":[70.5,180.0]}},"scale":null,"hidden":false,"smooth":false,"centers":true}}}
     {"AddView":{"sheet":"S1","view":{"id":"V2","shows":{"Side":{"of":"V1","side":"Right","gap":20.0}},"scale":null,"hidden":false,"smooth":false,"centers":true}}}
+    {"AddView":{"sheet":"S1","view":{"id":"V3","shows":{"Section":{"of":"V1","letter":"A","cut":{"line":[[10.0,-5.0],[10.0,25.0]]},"at":[120.0,180.0]}},"scale":null,"hidden":false,"smooth":false,"centers":true}}}
+    {"EditView":{"id":"V3","change":{"SetPartWhole":{"part":"I2","whole":true}}}}
     {"EditView":{"id":"V1","change":{"SetPlace":[90.25,140.0]}}}
     {"EditView":{"id":"V1","change":{"SetExplosion":"X1"}}}
     {"EditView":{"id":"V1","change":{"SetPartShown":{"part":"I2","shown":false}}}}
@@ -650,6 +814,10 @@ show it.
     {"EditDimension":{"id":"D1","change":{"SetTolerance":{"on":"Size","off":{"Limits":{"upper":0.2,"lower":-0.1}}}}}}
     {"EditDimension":{"id":"D1","change":{"SetText":{"Around":{"before":"4x ","after":""}}}}}
     {"AddNote":{"sheet":"S1","note":{"id":"N1","at":[25.0,60.0],"text":"Deburr all edges"}}}
+    {"AddPartsTable":{"id":"P1","view":"V1","numbers":[{"part":{"source":"E2"},"number":1},{"part":{"source":"E3"},"number":2}],"balloons":true}}
+    {"EditPartsTable":{"id":"P1","change":{"SetPlace":[200.0,120.25]}}}
+    {"EditPartsTable":{"id":"P1","change":{"PlaceBalloon":{"number":2,"at":[-42.5,30.0]}}}}
+    {"EditPartsTable":{"id":"P1","change":{"GiveNumbers":[{"part":{"source":"E4"},"number":3}]}}}
     {"MoveSheet":{"id":"S2","before":"S1"}}
     {"RemoveView":"V1"}
 
@@ -661,6 +829,9 @@ project with a drawing, and opens every other one.
 ## Not built yet
 
 - Geometric tolerances, and the limits a fit stands for.
+- Sections along a line with steps, half sections and details, and a section line that follows
+  the hole it goes through.
+- Other columns of a parts list, like a part number, and own texts in it.
 
 Some of the approved form of the data waits for what uses it, each added
 later without a migration:

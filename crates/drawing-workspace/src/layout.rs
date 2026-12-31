@@ -1,13 +1,14 @@
 //! A sheet of a drawing laid out with the lines there are, the same on screen and in a thumbnail.
 
 use crate::lines::{Lines, Picture, Subject, Trouble};
+use crate::lists::Lists;
 use crate::measured::Dimensions;
 use crate::place::misfit;
 use crate::sheet_view::{PlacedDimension, PlacedNote, PlacedView, Sheet, Shown, UNKNOWN};
 use crate::DrawingWorkspace;
 use drawing_module::{Drawing, Finite, View};
 use model_io::page::Page;
-use model_io::sheet::{scale_below, Frame};
+use model_io::sheet::{label_below, CutMark, Frame};
 use project::ProjectView;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -15,23 +16,10 @@ use uuid::Uuid;
 /// What is wrong with each view of a sheet, `None` for those that are fine.
 pub type Troubles = Vec<(Uuid, Option<Trouble>)>;
 
-/// What the lines of `view` of `drawing` are of.
-pub fn subject(drawing: &Drawing, view: &View) -> Option<Subject> {
-    let (source, seen) = drawing.seen(view.id)?;
-    Some(Subject {
-        source,
-        seen,
-        smooth: view.smooth,
-        axes: view.axes,
-        explosion: drawing.explosion(view.id),
-        left_out: drawing.left_out(view.id).clone(),
-    })
-}
-
 /// What the views of `sheet` of `drawing` need lines of.
 pub fn wanted(drawing: &Drawing, sheet: &drawing_module::Sheet) -> Vec<(Uuid, Subject)> {
     (sheet.views().iter())
-        .filter_map(|view| Some((view.id, subject(drawing, view)?)))
+        .filter_map(|view| Some((view.id, Subject::of(drawing, view)?)))
         .collect()
 }
 
@@ -80,17 +68,18 @@ impl Framed {
 impl Lines {
     /// Width and height on paper of `view` of `drawing`, [`UNKNOWN`] until its model is built.
     pub(crate) fn size_on_paper(&self, drawing: &Drawing, view: &View) -> [f64; 2] {
-        (subject(drawing, view).zip(drawing.scale_of(view.id)))
+        (Subject::of(drawing, view).zip(drawing.scale_of(view.id)))
             .and_then(|(subject, scale)| self.size_of(&subject, scale))
             .unwrap_or(UNKNOWN)
     }
 
-    /// `sheet` of `drawing` with the newest lines there are and what its dimensions read by them.
+    /// `sheet` of `drawing` with the newest lines there are, and what its dimensions read and its
+    /// parts lists number by them.
     /// The border and the title block come from [`Framed`].
     pub(crate) fn lay_out(
         &mut self,
-        dimensions: &mut Dimensions,
-        project: &ProjectView,
+        (dimensions, lists): (&mut Dimensions, &mut Lists),
+        project: &Arc<ProjectView>,
         drawing: &Drawing,
         sheet: &drawing_module::Sheet,
     ) -> (Sheet, Troubles) {
@@ -99,7 +88,7 @@ impl Lines {
         let mut troubles = Troubles::new();
         for (view, (_, at)) in sheet.views().iter().zip(places) {
             let scale = drawing.scale_of(view.id).unwrap_or(sheet.scale);
-            let Some(subject) = subject(drawing, view) else {
+            let Some(subject) = Subject::of(drawing, view) else {
                 continue;
             };
             let size = self.size_on_paper(drawing, view);
@@ -118,18 +107,25 @@ impl Lines {
                 })
             });
             let read = read.collect();
+            let letter = view.section().map(|(letter, _)| letter);
+            let cuts = self
+                .middle_of(&subject)
+                .map(|middle| CutMark::on(sheet, view.id, middle, scale.factor(), size).collect());
             troubles.push((view.id, drawn.trouble));
             views.push(PlacedView {
                 id: view.id,
                 at,
                 size,
                 rail,
-                label: (drawn.picture.as_ref()).and_then(|_| scale_below(scale, sheet.scale, size)),
+                label: (drawn.picture.as_ref())
+                    .and_then(|_| label_below(letter, scale, sheet.scale, size)),
+                cuts: cuts.unwrap_or_default(),
                 picture: Shown(drawn.picture),
                 dimensions: read,
+                balloons: Vec::new(),
                 failed: drawn.trouble.is_some(),
                 misfit: None,
-                gone: view.side_of().is_none()
+                gone: view.parent().is_none()
                     && DrawingWorkspace::misses_explosion(project, drawing, view.id),
             });
         }
@@ -139,6 +135,7 @@ impl Lines {
         for (view, misfit) in views.iter_mut().zip(misfits) {
             view.misfit = misfit;
         }
+        let lists = lists.lay(project, drawing, sheet, self, &mut views);
         let notes = sheet.notes().iter().map(|note| PlacedNote {
             id: note.id,
             at: note.at.map(Finite::get),
@@ -150,6 +147,7 @@ impl Lines {
             title: Some(sheet.title_block()),
             views,
             notes: notes.collect(),
+            lists,
             ..Sheet::default()
         };
         (sheet, troubles)
