@@ -305,3 +305,17 @@ fn an_open_step_asks_for_the_lamp_alone_while_no_placement_has_values_of_its_own
         assert_eq!(lamp.shell.builds_held(), 1, "{message}");
     }
 }
+
+#[test]
+fn a_click_on_the_riser_names_it_and_not_the_part_of_it_that_was_hit() {
+    let _serial = serial();
+    let mut lamp = Lamp::new();
+    lamp.enter();
+    lamp.shell.settle_drawn();
+    let on_the_riser = Point3::new(-20.0, 0.0, 75.0);
+    let at = lamp.stored().inverse() * on_the_riser;
+    let at = lamp.shell.on_screen(at.into());
+    lamp.shell.click_view(at);
+    let notice = lamp.shell.notice().expect("it says what was clicked");
+    assert!(notice.starts_with("Riser is only shown."), "{notice}");
+}

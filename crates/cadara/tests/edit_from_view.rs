@@ -706,6 +706,25 @@ fn the_menu_of_a_part_of_the_lamp_s_pedestal_edits_it_in_place() {
 }
 
 #[test]
+fn who_may_only_view_edits_no_part_of_the_lamp_s_pedestal() {
+    let _serial = serial();
+    let mut shell = example(WIDE, LAMP);
+    shell.set_access(project::Access::View);
+    let lamp = shell.tab_data();
+    let at = find(&mut shell, in_pedestal);
+    let says = double_click_says(&mut shell, at);
+    let why = "You have view only access to this project.";
+    assert_eq!(says.as_deref(), Some(why));
+    assert_eq!((shell.tab_data(), edited(&shell)), (lamp, None));
+    right_click(&mut shell, at);
+    let entries = menu(&shell).expect("the menu opens");
+    assert!(
+        entries.contains(r#""Edit in place (greyed)", "Open", "Open Pedestal", "#),
+        "{entries}"
+    );
+}
+
+#[test]
 fn a_part_of_the_lamp_s_pedestal_selected_by_its_row_offers_to_edit_it() {
     let _serial = serial();
     let mut shell = example(WIDE, LAMP);
