@@ -3305,7 +3305,9 @@ These descriptions never read a project or identify a connection. Only
 5. The window uses `Project::receive` to preserve the host's session and Undo.
    It refreshes outdated views and lets autosave pick up the new log entries,
    without switching the user's branch or replacing drafts. A stopped
-   connection loses its pending results. Its worker still counts toward
+   connection loses its pending results. Dropping the `Worker` of a call, also
+   of a cancelled or expired job, ends the builds of its cache before their
+   next step (`ModelCache::stop_builds`). Its thread still counts toward
    the concurrency limit and safe kernel shutdown until it finishes.
 
 6. `authority/scope.rs` retains issued selection tuples and evidence per

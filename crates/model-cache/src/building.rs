@@ -5,7 +5,7 @@ use crate::Build;
 use project::{DataId, ProjectView};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 thread_local! {
@@ -227,6 +227,8 @@ pub struct Building {
     state: Mutex<State>,
     done: Condvar,
     claims: AtomicU64,
+    /// Whether nobody takes what this cache builds anymore.
+    ended: AtomicBool,
 }
 
 impl Building {
@@ -362,12 +364,24 @@ impl Building {
         builds
     }
 
-    /// Whether a stop let go of the build this thread builds for.
+    /// Whether a stop let go of the build this thread builds for, or of all.
     pub fn stopped(&self) -> bool {
-        CLAIMING
-            .get()
-            .or_else(|| STARTED_BY.get())
-            .is_some_and(|number| self.lock().stopped(number))
+        self.ended()
+            || CLAIMING
+                .get()
+                .or_else(|| STARTED_BY.get())
+                .is_some_and(|number| self.lock().stopped(number))
+    }
+
+    /// Lets go of every build, those that start later too.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn end(&self) {
+        self.ended.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::end`] was called.
+    pub fn ended(&self) -> bool {
+        self.ended.load(Ordering::Relaxed)
     }
 
     /// Whether the claim numbered `number` is still held, not dropped or let go of.

@@ -933,11 +933,14 @@ in total. Keep one job per grant. Repeat a chunk only with identical
 contents. Finalizing starts a background check and commits on success
 unless this was a trial. Read status until the job finishes, then get
 the result. The job expires five minutes after the first chunk. Stopping
-access discards pending work. A lost reply can also mean the change
-already committed. Retry the last write verbatim on the same connection
-or use `snapshot` with `lookup` after reconnecting. A committed receipt
-carries the past `request_id` and `committed_revision`. After another
-edit only the acknowledgement remains. Read again before writing.
+access discards pending work. Cancelling, expiry and stopping access also
+end the build before its next step. One step that is being built, such as a
+large cut, still runs to its end and counts as a running request until then.
+A lost reply can also mean the change already committed. Retry the last
+write verbatim on the same connection or use `snapshot` with `lookup` after
+reconnecting. A committed receipt carries the past `request_id` and
+`committed_revision`. After another edit only the acknowledgement remains.
+Read again before writing.
 
 ### Inspection sections
 

@@ -421,7 +421,7 @@ fn delayed_workers_cannot_replace_the_first_page_or_outlive_an_edit() {
             )
             .unwrap()
     };
-    let finish = |w: &mut Window, receiver: std::sync::mpsc::Receiver<authority::Completion>| {
+    let finish = |w: &mut Window, receiver: authority::Worker| {
         let done = receiver
             .recv_timeout(std::time::Duration::from_secs(10))
             .unwrap();

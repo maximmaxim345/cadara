@@ -249,7 +249,8 @@ impl ProjectInputs for Inputs<'_> {
     }
 
     fn halted(&self, step: WalkedStep) -> Option<Halt> {
-        if self.ends_early && self.cache.building.stopped() {
+        let building = &self.cache.building;
+        if building.ended() || (self.ends_early && building.stopped()) {
             return Some(Halt::Stopped);
         }
         let step = PartStep {

@@ -294,3 +294,46 @@ fn a_new_cache_inherits_a_snapshot_of_stops_and_keeps_its_own_crash_notes() {
     assert_eq!(host.halt_snapshot(), before);
     assert!(errors(&host.built(&view, other).unwrap()).is_empty());
 }
+
+/// Stops the builds of its cache at the first step it hears of.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Default)]
+struct Stops {
+    cache: std::sync::OnceLock<std::sync::Weak<ModelCache>>,
+    heard: Mutex<Vec<PartStep>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Notes for Stops {
+    fn building(&self, steps: &[(PartStep, web_time::Instant)]) {
+        let steps = steps.iter().map(|(step, _)| *step);
+        self.heard.lock().unwrap().extend(steps);
+        let cache = self.cache.get().and_then(std::sync::Weak::upgrade);
+        cache.expect("a build runs in its cache").stop_builds();
+    }
+
+    fn build_again(&self, _: DataId, _: Uuid) {}
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_cache_nobody_waits_for_ends_its_build_before_the_next_step() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 1.0, 3);
+    let view = f.view();
+    let stops = Arc::new(Stops::default());
+    let cache = ModelCache::new(modules::kinds()).with_notes(Arc::clone(&stops) as _, []);
+    let cache = Arc::new(cache);
+    stops.cache.set(Arc::downgrade(&cache)).unwrap();
+
+    let ended = cache.built(&view, part).unwrap();
+    let heard = stops.heard.lock().unwrap().clone();
+    assert_eq!(heard.len(), 1, "it built one step");
+    let halted = errors(&ended);
+    assert_eq!(halted.len(), 3);
+    let stopped = WalkError::Halted(Halt::Stopped);
+    assert!(halted.iter().all(|error| *error == stopped));
+    let other = f.part(4.0).1;
+    assert!(cache.built(&f.view(), other).is_err(), "it starts no other");
+}
