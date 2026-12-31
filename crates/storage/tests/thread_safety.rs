@@ -6,6 +6,7 @@ const fn shared<T: Send + Sync + ?Sized>() {}
 fn stores_are_send_and_sync() {
     shared::<dyn storage::fs::Store>();
     shared::<storage::fs::MemoryStore>();
+    shared::<storage::fs::FolderId>();
     #[cfg(not(target_arch = "wasm32"))]
     shared::<storage::fs::DiskStore>();
     #[cfg(not(target_arch = "wasm32"))]

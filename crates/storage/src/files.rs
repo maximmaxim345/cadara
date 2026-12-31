@@ -110,6 +110,13 @@ pub fn create_project_folder(
         // It is not known yet, which later must not look as if there never was one.
         files.push((crate::layout::GIVEN_UNREAD, &[]));
     }
+    // A collection being checked for deletion must not gain a project between
+    // the check and the move to Trash. Standalone folders have no library.
+    let root = crate::layout::projects_root();
+    let _folders = path
+        .starts_with(&root)
+        .then(|| crate::fs::lock_folders(&root))
+        .transpose()?;
     let folder = crate::fs::store().create_folder(path, &files)?;
     if let Err(e) = beside.write(&folder) {
         let _ = crate::fs::store().remove_dir_all(&folder);

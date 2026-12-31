@@ -2,6 +2,8 @@
 //! collection pages, and project pages, per
 //! `docs/mockups/projects.png`, `collection.png` and `project.png`.
 
+mod delete;
+
 use crate::copy_to_project::{self, CopyMessage};
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
@@ -315,9 +317,9 @@ pub struct HomeState {
     /// Item waiting for its delete confirmation.
     pub confirm_delete: Option<Item>,
     /// Project waiting for its delete confirmation.
-    pub confirm_delete_project: Option<PathBuf>,
+    pub confirm_delete_project: Option<delete::Project>,
     /// Collection waiting for its delete confirmation.
-    pub confirm_delete_collection: Option<String>,
+    pub confirm_delete_collection: Option<delete::Collection>,
     pub selected: Option<Item>,
     /// Expanded folders per project.
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
@@ -811,12 +813,16 @@ impl App {
             }
             HomeMessage::AskDeleteProject(path) => {
                 self.home.menu = None;
-                self.home.confirm_delete_project = Some(path);
+                self.wait_for_saves();
+                self.home.confirm_delete_project = self.project_question(&path);
+                if self.home.confirm_delete_project.is_none() {
+                    self.delete_expired();
+                }
             }
             HomeMessage::CancelDeleteProject => self.home.confirm_delete_project = None,
             HomeMessage::DeleteProject => {
-                if let Some(path) = self.home.confirm_delete_project.take() {
-                    self.delete_project(&path);
+                if let Some(question) = self.home.confirm_delete_project.take() {
+                    self.delete_project(&question);
                 }
             }
             HomeMessage::StartRenameCollection(from) => {
@@ -863,12 +869,16 @@ impl App {
             }
             HomeMessage::AskDeleteCollection(name) => {
                 self.home.menu = None;
-                self.home.confirm_delete_collection = Some(name);
+                self.wait_for_saves();
+                self.home.confirm_delete_collection = self.collection_question(&name);
+                if self.home.confirm_delete_collection.is_none() {
+                    self.delete_expired();
+                }
             }
             HomeMessage::CancelDeleteCollection => self.home.confirm_delete_collection = None,
             HomeMessage::DeleteCollection => {
-                if let Some(name) = self.home.confirm_delete_collection.take() {
-                    self.delete_collection(&name);
+                if let Some(question) = self.home.confirm_delete_collection.take() {
+                    self.delete_collection(&question);
                 }
             }
             HomeMessage::Explorer(message) => {
@@ -1274,6 +1284,13 @@ impl App {
         if to == from {
             return Rename::Unchanged;
         }
+        if self.flush_autosave().is_err() {
+            return Rename::Refused;
+        }
+        let Ok(_folders) = storage::fs::lock_folders(&storage::layout::projects_root()) else {
+            self.report_file_error(words::projects_folder_busy().to_string());
+            return Rename::Refused;
+        };
         // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
         let case_only =
             to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
@@ -1282,9 +1299,6 @@ impl App {
             .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
         if storage::fs::store().exists(&to) && (!case_only || spelled_exactly) {
             self.report_file_error(words::projects_name_taken(name));
-            return Rename::Refused;
-        }
-        if self.flush_autosave().is_err() {
             return Rename::Refused;
         }
         if let Err(e) = storage::fs::store().rename(from, &to) {
@@ -1306,12 +1320,18 @@ impl App {
     }
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
-    fn delete_project(&mut self, path: &Path) {
+    fn delete_project(&mut self, question: &delete::Project) {
         self.wait_for_saves();
+        let Some(locks) = self.check_project(question) else {
+            self.delete_expired();
+            return;
+        };
+        let path = &question.path;
         if let Err(e) = storage::fs::store().discard_dir(path) {
             self.report_file_error(words::projects_delete_failed(e));
             return;
         }
+        drop(locks);
         self.forget_project(path);
     }
 
@@ -1374,12 +1394,9 @@ impl App {
 
     /// The Delete confirm of a project, naming how many documents go with it.
     fn delete_project_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let path = self.home.confirm_delete_project.as_ref()?;
-        let name = project_name(path);
-        let documents = self
-            .home_listing
-            .project(path)
-            .map_or(0, |p| p.documents.len());
+        let pending = self.home.confirm_delete_project.as_ref()?;
+        let name = project_name(&pending.path);
+        let documents = pending.documents;
         let question = if cfg!(target_arch = "wasm32") {
             words::projects_delete_project_for_good(name, documents)
         } else {
@@ -1444,13 +1461,19 @@ impl App {
     }
 
     /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
-    fn delete_collection(&mut self, name: &str) {
-        let projects = self.collection_projects(name);
+    fn delete_collection(&mut self, question: &delete::Collection) {
         self.wait_for_saves();
+        let Some(folders) = self.check_collection(question) else {
+            self.delete_expired();
+            return;
+        };
+        let name = question.name.as_str();
+        let projects = self.collection_projects(name);
         if let Err(e) = library::delete_collection(&storage::layout::projects_root(), name) {
             self.report_file_error(words::projects_delete_collection_failed(e));
             return;
         }
+        drop(folders);
         for path in &projects {
             self.drop_deleted_project(path);
         }
@@ -1466,8 +1489,9 @@ impl App {
 
     /// The Delete confirm of a collection, naming how many projects go with it.
     fn delete_collection_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let name = self.home.confirm_delete_collection.as_ref()?;
-        let projects = self.collection_projects(name).len();
+        let pending = self.home.confirm_delete_collection.as_ref()?;
+        let name = &pending.name;
+        let projects = pending.projects.len();
         let question = if cfg!(target_arch = "wasm32") {
             words::projects_delete_collection_for_good(name, projects)
         } else {

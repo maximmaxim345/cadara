@@ -585,6 +585,29 @@ impl super::Store for DiskStore {
         hold(path)
     }
 
+    fn folder_id(&self, path: &Path) -> io::Result<super::FolderId> {
+        let metadata = std::fs::symlink_metadata(path)?;
+        if !metadata.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Ok(super::FolderId::Unix(
+                metadata.dev(),
+                metadata.ino(),
+                metadata.created().ok(),
+            ))
+        }
+        #[cfg(not(unix))]
+        Ok(super::FolderId::Created(metadata.created()?))
+    }
+
+    fn lock_exclusive(&self, file: &Path) -> io::Result<Hold> {
+        let lock = lock_beside(file)?.ok_or(io::ErrorKind::Unsupported)?;
+        Ok(Hold { _lock: Some(lock) })
+    }
+
     fn exists(&self, path: &Path) -> bool {
         exists(path)
     }

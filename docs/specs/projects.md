@@ -98,7 +98,9 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   and how many documents it holds, moves its folder to the Trash (on the
   web it removes it, and the confirm says it can't be undone), closes its
   tabs and drops it from the recents and the page history. A project that
-  can't be opened deletes the same way.
+  can't be opened deletes the same way if its log can still be read. On
+  desktop, if the folder or its log changed while the question was open
+  or either cannot be checked, Delete stops and asks to check the list again.
 - Collections: one card per collection with a line icon, a person on
   Personal and a stack of cards on the others. Click opens the collection page. The last card is a
   `+ New collection` card: click turns its title into a text field, Enter
@@ -108,7 +110,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   asks first, naming the collection and how many projects it holds, and
   moves its folder with the projects to the Trash (on the web it removes it,
   and the confirm says it can't be undone), closing their tabs and dropping
-  them from the recents. Personal is the projects folder itself, so its
+  them from the recents. On desktop the question expires if the collection
+  folder or the set of project folders in it changes. Personal is the projects folder itself, so its
   `Rename` and `Delete` are greyed and say so.
 - Learning Center: one card per guided lesson (`lessons.md` section 5), the
   last section, and the first one while a new user is offered a lesson.

@@ -847,6 +847,7 @@ pub fn describe_collection(root: &Path, name: &str, text: &str) -> Result<(), Sa
 /// Returns [`CreateCollectionError`] for taken or invalid names and
 /// failed writes.
 pub fn create_collection(root: &Path, name: &str) -> Result<String, CreateCollectionError> {
+    let _folders = storage::fs::lock_folders(root)?;
     let name = name.trim();
     if !valid_name(name) {
         return Err(CreateCollectionError::InvalidName);
@@ -876,6 +877,7 @@ pub fn move_project(
     from: &Path,
     collection: &str,
 ) -> Result<PathBuf, MoveProjectError> {
+    let _folders = storage::fs::lock_folders(root)?;
     let name = from
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -900,6 +902,7 @@ pub fn move_project(
 /// Returns [`RenameCollectionError`] for Personal, taken or invalid names
 /// and failed writes.
 pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), RenameCollectionError> {
+    let _folders = storage::fs::lock_folders(root)?;
     let to = to.trim();
     if from == PERSONAL {
         return Err(RenameCollectionError::Personal);

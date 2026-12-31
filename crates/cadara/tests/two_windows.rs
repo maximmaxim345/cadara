@@ -1145,3 +1145,68 @@ fn export_refuses_a_newer_log_with_another_windows_attachment() {
     assert_eq!(archive.attachments.len(), 1);
     assert_eq!(&archive.attachments[0].1[..], b"STEP file");
 }
+
+#[test]
+fn delete_expires_when_an_identical_project_takes_the_name() {
+    let mut listing = ShellHarness::new();
+    let archive = include_bytes!("data/baselines/holes.cadara");
+    listing.add_project("Lamp", archive);
+    let mut other = listing.another_window();
+    listing.msg(&format!("delproject:{}", listing.project_index("Lamp")));
+    other.msg(&format!("renameproject:{}", other.project_index("Lamp")));
+    other.msg("draft:Shelf");
+    other.msg("submitdraft");
+    other.add_project("Lamp", archive);
+
+    listing.msg("confirmdelproject");
+    for name in ["Lamp", "Shelf"] {
+        assert!(storage::layout::log_path(&listing.projects_dir().join(name)).is_file());
+    }
+    assert!(listing
+        .file_banner()
+        .unwrap()
+        .contains("choose Delete again"));
+}
+
+#[test]
+fn delete_expires_when_a_collection_gains_a_project_or_is_replaced() {
+    let mut listing = ShellHarness::new();
+    listing.msg("newproject:Work");
+    let mut other = listing.another_window();
+    listing.msg("delcollection:Work");
+    other.msg("newproject:Work");
+    listing.msg("confirmdelcollection");
+    let root = listing.projects_dir().to_owned();
+    assert!(root.join("Work/New project (2)").is_dir());
+
+    listing.msg("delcollection:Work");
+    other.msg("renamecollection:Work");
+    other.msg("draft:Archive");
+    other.msg("submitdraft");
+    other.msg("newproject:Work");
+    other.msg("newproject:Work");
+    listing.msg("confirmdelcollection");
+    for collection in ["Work", "Archive"] {
+        assert!(root.join(collection).join("New project (2)").is_dir());
+    }
+}
+
+#[test]
+fn delete_expires_when_another_window_adds_a_document() {
+    let mut writer = ShellHarness::new();
+    writer.msg("newproject:Personal");
+    let mut listing = writer.another_window();
+    listing.msg(&format!(
+        "delproject:{}",
+        listing.project_index("New project")
+    ));
+    writer.msg("newdoc");
+    writer.msg("save");
+    listing.msg("confirmdelproject");
+    let path = writer.projects_dir().join("New project");
+    assert!(stored_body(&path).contains("Untitled 1"));
+    assert!(listing
+        .file_banner()
+        .unwrap()
+        .contains("choose Delete again"));
+}

@@ -331,6 +331,12 @@ projects-copy-failed = Couldn't save a copy of the project. { $reason }
 # $reason: what went wrong, for example "The file could not be read."
 projects-export-failed = Export failed. { $reason }
 
+# Error on the Projects page when the folder in a Delete question could not be verified.
+projects-delete-changed = Couldn't verify the folder. Check the list and choose { common-delete } again.
+
+# Error when renaming a project on desktop could not lock the project folders.
+projects-folder-busy = Couldn't lock the project folders. Try again.
+
 # Error when another window saved the project during export. No archive was written.
 projects-export-changed = The project changed elsewhere. Reopen it before exporting.
 
