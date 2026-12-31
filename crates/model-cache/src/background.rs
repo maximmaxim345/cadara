@@ -7,12 +7,18 @@ use crate::PartStep;
 use crate::{Build, Built, Found, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
 use assembly_module::flexible::PlacedWith;
+use assembly_module::session::DraftItem;
+use assembly_module::AssemblyModule;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
 use modeling_module::transfer::Held;
 use modeling_module::ModelingModule;
-use project::{CacheValidator, DataId, ProjectSource, ProjectView, TrackedProjectView};
+use project::{
+    AccessRecorder, CacheValidator, DataId, ProjectSource, ProjectView, TrackedProjectView,
+    WritesState,
+};
+use std::collections::HashSet;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use web_time::{Duration, Instant};
@@ -64,17 +70,56 @@ pub struct Failed {
 }
 
 impl Failed {
-    pub(crate) fn new(view: &Arc<ProjectView>, validator: CacheValidator) -> Self {
+    pub(crate) fn record(
+        kinds: &Kinds,
+        key: (DataId, Build),
+        tracked: &TrackedProjectView,
+        recorder: &AccessRecorder,
+    ) -> Self {
+        if !key.1.is_others() {
+            Self::read_sources(kinds, key, tracked);
+        }
         Self {
-            view: Arc::clone(view),
-            validator,
+            view: Arc::clone(tracked.untracked()),
+            validator: recorder.freeze(),
             noticed: false,
         }
     }
 
-    /// A failure of `key` on `view` that holds until the data, or for a shown build its session,
-    /// changes. That of a draft somebody else has open holds until that draft changes, so edits of
-    /// the data don't build it over and over.
+    /// A failed assembly has no completed source entries to check. Keep its reachable inputs
+    /// instead, even when it stopped before reading them all.
+    fn read_sources(kinds: &Kinds, key: (DataId, Build), tracked: &TrackedProjectView) {
+        let view = tracked.untracked();
+        let Some(assembly) = view.open_data_by_id::<AssemblyModule>(key.0) else {
+            return;
+        };
+        let mut pending = view.references(key.0);
+        if key.1.shown() {
+            if let Some(DraftItem::Instance(instance)) = assembly.session_data.shown().draft {
+                pending.push(instance.source);
+            }
+        }
+        if let Some(edited) = key.1.showing() {
+            Read::Session(edited).repeat(tracked, kinds);
+        }
+        let mut seen = HashSet::from([key.0]);
+        while let Some(source) = pending.pop() {
+            if !seen.insert(source) {
+                continue;
+            }
+            Read::Data(source).repeat(tracked, kinds);
+            Read::Outer(source).repeat(tracked, kinds);
+            if let Some(part) = view.open_data_by_id::<ModelingModule>(source) {
+                for file in ModelingModule::files(part.persistent) {
+                    Read::Attachment(file).repeat(tracked, kinds);
+                }
+            }
+            pending.extend(view.references(source));
+        }
+    }
+
+    /// Keep a failure until the data, a source or the shown session changes. A draft somebody
+    /// else has open waits for that draft to change, so edits don't build it over and over.
     pub(crate) fn on(kinds: &Kinds, view: &Arc<ProjectView>, key: (DataId, Build)) -> Self {
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         // The overrides of the instance a part is edited in come from its assembly.
@@ -87,7 +132,7 @@ impl Failed {
         if key.1.reads_session() {
             Read::Session(key.0).repeat(&tracked, kinds);
         }
-        Self::new(view, recorder.freeze())
+        Self::record(kinds, key, &tracked, &recorder)
     }
 
     /// Whether it happened while looking at a read only copy.
