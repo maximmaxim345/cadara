@@ -265,7 +265,7 @@ impl App {
                 .spacing(12),
             Message::BranchDialog(DialogMessage::Cancel),
         );
-        let content = icara::Dialog::new(title, body).actions(
+        let content = icara::Dialog::new(title, body).limit_title().actions(
             (common_cancel(), press(DialogMessage::Cancel)),
             (action, press(DialogMessage::Accept)),
         );

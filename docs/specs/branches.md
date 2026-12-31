@@ -171,7 +171,7 @@ keeps the source frozen while the review is open (section 5).
 - `Rename` opens a dialog like that of `Create branch from here` with the name
   selected for typing and follows its rule for names (section 4): not
   empty, and none another branch has, ignoring case. It is no step of
-  Undo.
+  Undo. The heading takes at most two lines. The field holds the whole name.
 - `Delete` asks first: "Delete the branch Tall?", "Deleting this branch also
   deletes its drafts. Changes already merged into other branches stay there.",
   `Cancel` and `Delete`. The drafts kept on the branch end with it, and its name is
@@ -409,7 +409,8 @@ keeps the source frozen while the review is open (section 5).
 
 - The review is a dialog of the tab, placed like every dialog
   (`ux-core.md` section 5). Its title names the direction, "Merge Tall
-  into Main", for as long as it is open. It takes the place of the
+  into Main", for as long as it is open. It takes at most two lines, with
+  the full title at the end of the list for long names. It takes the place of the
   timeline, whose arrows and `Return to latest` would move a point the view
   doesn't show. A press on `Review merge into Main…` closes the workspace's open tool.
   A tool opened from the toolbar, such as Section or Measure, works on the
