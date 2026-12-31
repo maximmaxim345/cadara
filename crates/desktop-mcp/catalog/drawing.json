@@ -67,7 +67,7 @@
     {"id": "drawing.export_pdf", "label": "Export drawing PDF", "state": "partial", "tool": "export_file", "requires": "export", "inspection": "documents", "test": "export_workflow", "limit": "All sheets together with resolved views and confirmed dimensions. No overwrite."},
     {"id": "drawing.export_sheet_dxf", "label": "Export sheet DXF", "state": "unsupported"},
     {"id": "drawing.export_view_dxf", "label": "Export view DXF", "state": "unsupported"},
-    {"id": "drawing.add_section", "label": "Cut a view open", "state": "partial", "toolbar": "Section", "commands": ["add_section"], "inspection": "inspect.drawing", "test": "drawing_workflow", "limit": "Whole sections along one straight line across a base or side view. No stepped, half or partial sections and no sections of sections or Iso views."},
+    {"id": "drawing.add_section", "label": "Cut a view open", "state": "partial", "toolbar": "Section", "commands": ["add_section"], "inspection": "inspect.drawing", "test": "exploded_workflow", "limit": "Whole sections along one straight line across a base or side view. No stepped, half or partial sections and no sections of sections or Iso views."},
     {"id": "drawing.edit_section", "label": "Edit section", "state": "supported", "commands": ["edit_view"], "inspection": "inspect.drawing", "test": "drawing_workflow"},
     {"id": "drawing.delete_section", "label": "Delete section", "state": "supported", "commands": ["delete_view"], "inspection": "inspect.drawing", "test": "drawing_workflow"},
     {"id": "drawing.inspect_section", "label": "Inspect section", "state": "supported", "tool": "inspect", "requires": "read", "inspection": "inspect.drawing", "test": "drawing_workflow"},
@@ -81,10 +81,10 @@
     {"id": "drawing.side_centerlines", "label": "Show or hide center lines", "state": "supported", "commands": ["edit_view"], "inspection": "inspect.drawing", "test": "drawing_workflow"},
     {"id": "drawing.tolerances", "label": "Tolerances", "state": "partial", "commands": ["add_dimension", "edit_dimension"], "inspection": "inspect.drawing", "test": "drawing_workflow", "limit": "Symmetric, upper and lower limits, or an ISO 286 fit code for a length or a diameter. The limits of a fit are not worked out. No geometric tolerances."},
     {"id": "drawing.custom_dimension_text", "label": "Custom dimension text", "state": "supported", "commands": ["add_dimension", "edit_dimension"], "inspection": "inspect.drawing", "test": "drawing_workflow"},
-    {"id": "drawing.add_parts_list", "label": "Add a parts list, also called bill of materials", "state": "partial", "toolbar": "Parts list", "commands": ["add_parts_list"], "inspection": "inspect.drawing", "test": "drawing_workflow", "limit": "One list for each view of an Assembly, with number, quantity, name and material. No other columns."},
-    {"id": "drawing.edit_parts_list", "label": "Edit parts list", "state": "supported", "commands": ["edit_parts_list"], "inspection": "inspect.drawing", "test": "drawing_workflow"},
-    {"id": "drawing.delete_parts_list", "label": "Delete parts list", "state": "supported", "commands": ["delete_parts_list"], "inspection": "inspect.drawing", "test": "drawing_workflow"},
-    {"id": "drawing.inspect_parts_list", "label": "Inspect parts list", "state": "partial", "tool": "inspect", "requires": "read", "inspection": "inspect.drawing", "test": "drawing_workflow", "limit": "Up to 64 parts per row."},
+    {"id": "drawing.add_parts_list", "label": "Add a parts list, also called bill of materials", "state": "partial", "toolbar": "Parts list", "commands": ["add_parts_list"], "inspection": "inspect.drawing", "test": "exploded_workflow", "limit": "One list for each view of an Assembly, with number, quantity, name and material. No other columns."},
+    {"id": "drawing.edit_parts_list", "label": "Edit parts list", "state": "supported", "commands": ["edit_parts_list"], "inspection": "inspect.drawing", "test": "exploded_workflow"},
+    {"id": "drawing.delete_parts_list", "label": "Delete parts list", "state": "supported", "commands": ["delete_parts_list"], "inspection": "inspect.drawing", "test": "exploded_workflow"},
+    {"id": "drawing.inspect_parts_list", "label": "Inspect parts list", "state": "partial", "tool": "inspect", "requires": "read", "inspection": "inspect.drawing", "test": "exploded_workflow", "limit": "Up to 64 parts per row."},
     {"id": "drawing.start_sheet", "label": "Start the first sheet", "state": "partial", "commands": ["start_sheet"], "inspection": "inspect.drawing", "test": "nested_workflow", "limit": "Existing empty Drawing only. Adds its first sheet and base view."}
   ]
 }
