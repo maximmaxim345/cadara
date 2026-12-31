@@ -453,3 +453,20 @@ fn a_renamed_collection_keeps_the_description_written_for_it() {
     assert_eq!(listing.collections[1].description, "Client parts");
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_move_stops_when_the_destination_disappears_or_becomes_a_project() {
+    let reg = registry();
+    let root = fresh_root();
+    let lamp = root.join("Lamp");
+    write_part(&reg, &lamp, "/Shade");
+    create_collection(&root, "Work").unwrap();
+    rename_collection(&root, "Work", "Archive").unwrap();
+    assert!(move_project(&root, &lamp, "Work").is_err());
+    let work = root.join("Work");
+    write_part(&reg, &work, "/Desk");
+    assert!(move_project(&root, &lamp, "Work").is_err());
+    assert!(log_path(&lamp).is_file());
+    assert!(!work.join("Lamp").exists());
+    std::fs::remove_dir_all(&root).unwrap();
+}

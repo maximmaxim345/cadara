@@ -882,6 +882,7 @@ pub fn move_project(
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let dir = collection_dir(root, collection);
+    storage::layout::check_collection(root, &dir)?;
     let to = loop {
         let to = free_project_path(&dir, unnumbered(&name));
         match storage::fs::store().rename(from, &to) {

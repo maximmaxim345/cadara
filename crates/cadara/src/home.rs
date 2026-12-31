@@ -700,7 +700,24 @@ impl App {
                     name: NEW_PROJECT.into(),
                 });
             }
-            HomeMessage::CreateProject(collection) => self.new_project(&collection, NEW_PROJECT),
+            HomeMessage::CreateProject(collection) => {
+                // The debug driver can name a collection it has not created yet.
+                let root = storage::layout::projects_root();
+                if collection != storage::layout::PERSONAL
+                    && !self
+                        .home_listing
+                        .collections
+                        .iter()
+                        .any(|c| c.name == collection)
+                    && !storage::fs::store().exists(&root.join(&collection))
+                {
+                    if let Err(e) = library::create_collection(&root, &collection) {
+                        self.report_file_error(words::projects_create_collection_failed(e));
+                        return iced::Task::none();
+                    }
+                }
+                self.new_project(&collection, NEW_PROJECT);
+            }
             HomeMessage::DraftInput(text) => {
                 if let Some(draft) = &mut self.home.draft {
                     draft.set_text(text);
@@ -1257,15 +1274,15 @@ impl App {
     pub(crate) fn create_project(&mut self, collection: &str, name: &str) -> Option<PathBuf> {
         let root = storage::layout::projects_root();
         let dir = storage::layout::collection_dir(&root, collection);
-        match storage::files::create_project_folder(
-            &dir.join(name),
-            &project::Project::new(),
-            &self.reg,
-        ) {
+        match storage::files::new_project_in_collection(&dir.join(name), &self.reg) {
             Ok(path) => Some(path),
             Err(e) => {
                 log::error!("saving new project failed: {e}");
-                self.report_file_error(words::projects_create_failed(e));
+                if storage::layout::check_collection(&root, &dir).is_err() {
+                    self.collection_gone(collection);
+                } else {
+                    self.report_file_error(words::projects_create_failed(e));
+                }
                 None
             }
         }
@@ -1524,10 +1541,23 @@ impl App {
         if self.flush_autosave().is_err() {
             return;
         }
-        match library::move_project(&storage::layout::projects_root(), from, collection) {
+        let root = storage::layout::projects_root();
+        let dir = storage::layout::collection_dir(&root, collection);
+        match library::move_project(&root, from, collection) {
             Ok(to) => self.follow_project_move(from, &to),
+            Err(_) if storage::layout::check_collection(&root, &dir).is_err() => {
+                self.collection_gone(collection);
+            }
             Err(e) => self.report_file_error(words::projects_move_failed(e)),
         }
+    }
+
+    fn collection_gone(&mut self, collection: &str) {
+        self.rescan();
+        if matches!(&self.home_view, HomeView::Collection(name) if name == collection) {
+            self.navigate(HomeView::Overview);
+        }
+        self.report_file_error(words::projects_collection_gone(collection));
     }
 
     /// Moves open tabs, autosaves and pages of the project at `from` along to `to`.

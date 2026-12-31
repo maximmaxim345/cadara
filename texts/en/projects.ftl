@@ -334,6 +334,10 @@ projects-export-failed = Export failed. { $reason }
 # Error on the Projects page when the folder in a Delete question could not be verified.
 projects-delete-changed = Couldn't verify the folder. Check the list and choose { common-delete } again.
 
+# Error on the Projects page when a move or a new project lost its collection.
+# $collection: the collection name, for example "Work".
+projects-collection-gone = Can't use “{ $collection }” as a collection. Choose another collection.
+
 # Error when renaming a project on desktop could not lock the project folders.
 projects-folder-busy = Couldn't lock the project folders. Try again.
 

@@ -407,6 +407,26 @@ pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
     }
 }
 
+/// Checks a destination while the caller holds [`fs::lock_folders`].
+///
+/// # Errors
+/// Returns an error if the folder is missing, unreadable or now a project.
+pub fn check_collection(root: &Path, dir: &Path) -> std::io::Result<()> {
+    if dir == root {
+        return Ok(());
+    }
+    let log = log_path(dir);
+    if dir.parent() != Some(root)
+        || fs::store()
+            .list_whole(dir)?
+            .iter()
+            .any(|entry| entry.path == log)
+    {
+        return Err(std::io::ErrorKind::NotADirectory.into());
+    }
+    Ok(())
+}
+
 /// `<dir>/<name>`, with a numeric suffix when taken.
 #[must_use]
 pub fn free_project_path(dir: &Path, name: &str) -> PathBuf {
