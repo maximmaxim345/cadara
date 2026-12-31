@@ -615,6 +615,9 @@ Rules:
 - A row opened and left with its text unchanged saves nothing.
 - The names sit in a column as wide as the widest of them, at most 90 px,
   past which a name ends in an ellipsis and its tip shows it whole.
+- When a row changes its name and formula together, the old name in that
+  formula follows the rename too. A formula that would then read itself
+  shows the error before the row can be saved.
 - A rename that would make the expressions reading the parameter too long
   (`saved-format.md` section 11) says so under the row and can't be saved:
   "Too many values use “d” for a name this long. Enter a shorter one."

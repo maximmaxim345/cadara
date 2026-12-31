@@ -207,6 +207,32 @@ fn a_name_that_is_gone_tells_so_and_stays_while_other_names_change() {
 }
 
 #[test]
+fn renaming_a_local_parameter_cannot_turn_its_new_value_into_a_cycle() {
+    use modeling_module::tool::parameters::{value_refusal, TypedRow, ValueRefusal};
+
+    let mut pd = PersistentData::default();
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "gap", "4 mm",
+    )));
+    let outer = [Parameter::new("gap", "10 mm")];
+    let reads = pd.parameter_reads(&outer, None);
+    let refusal = |expression| {
+        let row = TypedRow {
+            original: Some("gap"),
+            name: "depth",
+            expression,
+            units: Units::default(),
+        };
+        value_refusal(pd.parameters(), &outer, row, &reads)
+    };
+    assert_eq!(
+        refusal("gap * 2"),
+        Some(ValueRefusal::Fails(ExpressionError::Cycle("depth".into())))
+    );
+    assert_eq!(refusal("8 mm"), None);
+}
+
+#[test]
 fn a_parameter_cycle_fails_the_step_using_it() {
     let mut pd = PersistentData::default();
     cube(&mut pd, 0.0, 1);
