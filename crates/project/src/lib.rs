@@ -538,8 +538,8 @@ pub struct Project {
     copy_of: Option<uuid::Uuid>,
     /// What this session can undo and redo.
     history: std::sync::Mutex<Option<SessionHistory>>,
-    /// The replay of the last view of the whole log, without session and shared data.
-    replay: std::sync::Mutex<Option<replay::Replay>>,
+    /// The replays of the last views of the whole log, without session and shared data.
+    replays: std::sync::Mutex<replay::Replays>,
     /// Replay snapshots, which views at any position start from (`snapshots.rs`).
     snapshots: std::sync::Mutex<snapshots::Snapshots>,
     /// Views that went over the whole log.
@@ -633,7 +633,7 @@ impl Default for Project {
             uuid: uuid::Uuid::new_v4(),
             copy_of: None,
             history: std::sync::Mutex::default(),
-            replay: std::sync::Mutex::default(),
+            replays: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
             whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -716,9 +716,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
-    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries,
-    /// and for an Undo or a Redo in a session of the branch those from the change it reaches on.
-    /// Otherwise it replays from the newest snapshot,
+    /// With `as_of` `u64::MAX` it keeps its replay of the log per branch and replays only appended
+    /// entries, and for an Undo or a Redo in a session of the branch those from the change it
+    /// reaches on. Otherwise it replays from the newest snapshot,
     /// kept in memory from earlier views of the branch, that holds exactly what a replay from the
     /// start would have applied up to it, so the view always equals a replay from the start.
     ///
@@ -753,10 +753,10 @@ impl Project {
     ) -> Result<replay::Replay, ProjectViewError> {
         let latest = as_of == u64::MAX;
         let cached = if latest {
-            self.replay
+            self.replays
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
+                .take(branch)
                 .and_then(|mut replay| replay.follow(&self.log, branch, reg).then_some(replay))
         } else {
             None
@@ -786,12 +786,12 @@ impl Project {
         Ok(replay)
     }
 
-    /// Keeps `replay` of the whole log for the next view to go on from.
+    /// Keeps `replay` of the whole log for the next view of its branch to go on from.
     fn keep_replay(&self, replay: replay::Replay) {
-        *self
-            .replay
+        self.replays
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(replay);
     }
 
     /// How many views of this project went over its whole log, for tests of what does not.
@@ -941,7 +941,7 @@ impl Project {
             uuid: self.uuid,
             copy_of: None,
             history: std::sync::Mutex::default(),
-            replay: std::sync::Mutex::default(),
+            replays: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
             whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -1783,11 +1783,8 @@ impl Project {
     /// goes to the new user ([`Project::hold_user_state`]).
     pub fn set_user(&mut self, user: UserId, name: Option<String>) {
         if user != self.user {
-            // The kept replay applied the user state of the user before.
-            *self
-                .replay
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            // The kept replays applied the user state of the user before.
+            self.replays = std::sync::Mutex::default();
             self.reset_session();
             self.take_private_of(user);
         }

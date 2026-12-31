@@ -243,7 +243,7 @@ impl Project {
         let taken = self.heads();
         let mut source = self.read_only_at(reg, None, UserStateAt::Present)?;
         source.branch = from;
-        source.replay = std::sync::Mutex::default();
+        source.replays = std::sync::Mutex::default();
         let (before, merged) = self.merge_apart(reg, from, &taken)?;
         let chosen = merged.with(reg, Vec::new(), None)?;
         Ok(MergeProposal {

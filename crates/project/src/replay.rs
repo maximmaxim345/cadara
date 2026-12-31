@@ -17,7 +17,7 @@ use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::places::{self, FolderEvent, Way};
 use crate::repairs::{Repaired, Repairs, Taken, TakenBy};
 use crate::rules::{self, History, Rules};
-use crate::snapshots::{Key, Line, Trail};
+use crate::snapshots::{Key, Line, Trail, LINES};
 use crate::user::{SessionId, UserId};
 use crate::{folder, resolve, DataId, DocumentId, Path, ProjectViewError};
 use log::error;
@@ -278,6 +278,41 @@ pub struct Replay {
     /// Whether an entry names one with no lower key, as no writer does, so a later entry can
     /// join a history taken before it.
     names_ahead: bool,
+}
+
+/// The replays of the whole log the next views go on from, one per branch, the least recently used
+/// first and dropped past [`LINES`].
+///
+/// The log only grows while they are kept, so [`Replay::follow`] takes one of a branch left a while
+/// ago over what was written on the others since.
+#[derive(Debug, Default)]
+pub struct Replays(Vec<Replay>);
+
+impl Replays {
+    /// Takes out the replay of `branch`.
+    pub fn take(&mut self, branch: BranchId) -> Option<Replay> {
+        let at = self.0.iter().position(|replay| replay.branch == branch)?;
+        Some(self.0.remove(at))
+    }
+
+    /// Keeps `replay` as the most recently used, in place of the one of its branch.
+    pub fn put(&mut self, replay: Replay) {
+        self.0.retain(|kept| kept.branch != replay.branch);
+        self.0.push(replay);
+        if self.0.len() > LINES {
+            self.0.remove(0);
+        }
+    }
+}
+
+impl FromIterator<Replay> for Replays {
+    fn from_iter<I: IntoIterator<Item = Replay>>(replays: I) -> Self {
+        let mut kept = Self::default();
+        for replay in replays {
+            kept.put(replay);
+        }
+        kept
+    }
 }
 
 /// What tells whether `Plan::knew` still holds for an entry an Undo took, by places in the plan.
