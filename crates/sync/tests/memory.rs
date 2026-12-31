@@ -4,10 +4,10 @@
 
 mod common;
 
-use common::messages::{frames, STATUS};
+use common::messages::{frames, message, packed, piece, split, ENTRIES, HAVE, LACKS, STATUS};
 use common::peers::depth;
 use common::World;
-use project::{Access, Denial};
+use project::{Access, AttachmentId, Denial, LogEntry};
 use serde_json::{json, Map, Value};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -125,4 +125,110 @@ fn a_guest_keeps_the_reasons_of_its_host_for_its_own_entries_alone() {
     world.pump(cable, 1);
     let grown = HELD.load(Ordering::Relaxed).saturating_sub(before);
     assert!(grown < 4 * MIB, "the guest grew by {} MiB", grown / MIB);
+}
+
+/// Has a viewer who reads nothing send `entry` over and over, and gives by how much the host grew
+/// after the first round.
+fn repeats(world: &mut World, entry: &LogEntry) -> usize {
+    world.cables[0].wire.borrow_mut().room = Some(0);
+    let json = serde_json::to_string(entry).unwrap();
+    let times = MIB / (json.len() + 1);
+    let body = format!("[{}]", vec![json; times].join(","));
+    let sent = split(&packed(ENTRIES, body.as_bytes())[1..]);
+    drop(body);
+    let mut round = || {
+        world.put(0, 0, sent.clone());
+        while !world.cables[0].wire.borrow().to[0].is_empty() {
+            world.pump(0, 0);
+        }
+        assert!(world.cables[0].errors[0].is_none());
+        // Only the test keeps them.
+        world.devices[0].events = Vec::new();
+    };
+    round();
+    let before = HELD.load(Ordering::Relaxed);
+    for _ in 0..5 {
+        round();
+    }
+    HELD.load(Ordering::Relaxed).saturating_sub(before)
+}
+
+#[test]
+fn a_guest_who_reads_no_answer_can_not_fill_the_host_by_repeating_itself() {
+    let _turn = TURN.lock();
+    // One the host refuses, and one it has.
+    for refused in [true, false] {
+        let mut world = hosted(Access::View);
+        let entry = if refused {
+            world.naming(1, &[])[0].clone()
+        } else {
+            world.devices[0].project().log()[0].clone()
+        };
+        let grown = repeats(&mut world, &entry);
+        assert!(grown < 64 << 10, "the host grew by {grown} bytes");
+    }
+}
+
+/// Ever new entries take memory for each, so there is an end to them.
+#[test]
+fn a_guest_who_reads_no_answer_is_let_go() {
+    let _turn = TURN.lock();
+    let mut world = hosted(Access::View);
+    world.cables[0].wire.borrow_mut().room = Some(0);
+    let before = HELD.load(Ordering::Relaxed);
+    for round in 0..40_u64 {
+        let [start, _] = world.naming(1, &[]);
+        let start = serde_json::to_value(start).unwrap();
+        let entries = (0..10_000_u64).map(|n| {
+            let mut entry = start.clone();
+            entry["lamport"] = (1_000_000 + round * 10_000 + n).into();
+            entry
+        });
+        let entries: Vec<Value> = entries.collect();
+        world.put(0, 0, frames(ENTRIES, &json!(entries)));
+        while world.cables[0].errors[0].is_none() && !world.cables[0].wire.borrow().to[0].is_empty()
+        {
+            world.pump(0, 0);
+        }
+        if world.cables[0].errors[0].is_some() {
+            break;
+        }
+    }
+    let error = world.cables[0].errors[0].as_ref().map(ToString::to_string);
+    assert!(error.is_some_and(|error| error.contains("reads no answers")));
+    let grown = HELD.load(Ordering::Relaxed).saturating_sub(before);
+    assert!(grown < 64 * MIB, "the host grew by {} MiB", grown / MIB);
+}
+
+/// A guest that says in turn that it lacks a file and has it is asked anew each time, and one that
+/// guesses the number of the next request has more of its files put off.
+#[test]
+fn requests_a_guest_does_not_read_take_no_memory_of_the_host() {
+    let _turn = TURN.lock();
+    for guesses in [false, true] {
+        let mut world = hosted(Access::Edit);
+        world.devices[0].peer.take_files_up_to(100_000);
+        let file = AttachmentId::of(b"a file");
+        world.put(0, 0, frames(ENTRIES, &json!(world.naming(1, &[file]))));
+        world.pump(0, 0);
+        world.pump(0, 0);
+        let (_, first, _) = world.wants(0, 0)[0];
+        world.cables[0].wire.borrow_mut().room = Some(0);
+        let mut before = 0;
+        for n in 0..3_000 {
+            if n == 100 {
+                before = HELD.load(Ordering::Relaxed);
+            }
+            if guesses {
+                world.put(0, 0, vec![piece(file, first + n, 0, 90_000, b"a")]);
+                world.pump(0, 0);
+            }
+            world.put(0, 0, vec![message(LACKS, &json!(file))]);
+            world.put(0, 0, vec![message(HAVE, &json!(file))]);
+            world.pump(0, 0);
+        }
+        assert!(world.cables[0].errors[0].is_none());
+        let grown = HELD.load(Ordering::Relaxed).saturating_sub(before);
+        assert!(grown < 32 << 10, "the host grew by {grown} bytes");
+    }
 }

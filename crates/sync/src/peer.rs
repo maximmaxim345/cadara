@@ -37,10 +37,6 @@ const LOOK: usize = 4096;
 /// is refused, and a project that lost more of its files can't be joined.
 const MAX_WITHHELD: usize = 4096;
 
-/// The most entries of a guest a host refuses on one connection. A guest who may write nothing any
-/// more sends all they did offline, which is far less.
-const MAX_REFUSED: usize = 1 << 18;
-
 /// Milliseconds after which files no entry waits for are looked for again.
 const TIDY: u64 = 1000;
 
@@ -388,6 +384,11 @@ impl Peer {
         if let Some(local) = local.as_deref_mut() {
             self.advance(id, link, local, events)?;
         }
+        if link.is_overrun() {
+            return Err(LinkError::Broken(
+                "it sends too much that is refused or reads no answers",
+            ));
+        }
         if lost {
             return Err(Disconnected.into());
         }
@@ -648,10 +649,12 @@ impl Peer {
                     self.ask(piece.id, id, link);
                 }
                 Taken::Wrong => return Err(LinkError::Broken("a file does not match its hash")),
-                Taken::NoRoom => link.enough.push(piece.id),
+                Taken::NoRoom => link.call_off(piece.id),
             },
             Message::Lacks(file) => {
                 if self.files.lacks(file, id, self.now) {
+                    // It may not even have got the request.
+                    link.want.retain(|want| want.id != file);
                     link.lacks.insert(file);
                 }
             }
@@ -723,12 +726,11 @@ impl Peer {
             name: theirs.peer,
         };
         match self.files.ask(file, source, self.now) {
-            Ask::Send(want) => link.want.push_back(want),
+            Ask::Send(want) => link.ask_for(want),
             Ask::Instead(want, late) => {
-                link.want.push_back(want);
+                link.ask_for(want);
                 if let Some(late) = self.links.get_mut(&late) {
-                    late.want.retain(|want| want.id != file);
-                    late.enough.push(file);
+                    late.call_off(file);
                 }
             }
             Ask::Waits => {}
@@ -754,9 +756,9 @@ impl Peer {
 
     /// Judges the entry at the front of the queue of `link` by who sent it, and takes it out when
     /// the project does not get it. Returns whether it stays.
-    fn is_admitted(&self, link: &mut Link, local: &mut Local) -> Result<bool, LinkError> {
+    fn is_admitted(&self, link: &mut Link, local: &mut Local) -> bool {
         let Some((entry, share)) = link.queue.front() else {
-            return Ok(false);
+            return false;
         };
         let key = entry.key();
         let (project, reg) = (&mut *local.project, local.reg);
@@ -769,21 +771,15 @@ impl Peer {
         };
         let share = *share;
         match verdict {
-            Verdict::Take => return Ok(true),
-            Verdict::Refuse(denial) => {
-                refuse(link, key, denial)?;
-            }
+            Verdict::Take => return true,
+            Verdict::Refuse(denial) => refuse(link, key, denial),
             Verdict::Unknown => {
-                link.status.gone.push(key);
-                // It reads no answer meanwhile, which would have taken them along.
-                if link.status.gone.len() > MAX_REFUSED {
-                    return Err(LinkError::Broken("it does not wait for an answer"));
-                }
+                link.status.gone.insert(key);
             }
         }
         link.queue.pop_front();
         link.queue_bytes -= share;
-        Ok(false)
+        false
     }
 
     /// The entries at the front of the queue the project may have and whose files are here. The
@@ -801,7 +797,7 @@ impl Peer {
             if link.judged.is_pending(&entry.key()) {
                 break;
             }
-            if !self.is_admitted(link, local)? {
+            if !self.is_admitted(link, local) {
                 continue;
             }
             let Some((entry, _)) = link.queue.front() else {
@@ -853,11 +849,10 @@ impl Peer {
             if link.is_guest() && self.files.is_too_much(&new, id) {
                 for file in new {
                     if self.files.stop(file, id) {
-                        link.want.retain(|want| want.id != file);
-                        link.enough.push(file);
+                        link.call_off(file);
                     }
                 }
-                refuse_front(link, key)?;
+                refuse_front(link, key);
                 continue;
             }
             if waits {
@@ -875,7 +870,7 @@ impl Peer {
                         "it names too many files it does not have",
                     ));
                 }
-                refuse_front(link, key)?;
+                refuse_front(link, key);
                 continue;
             }
             self.files.withheld.extend(new);
@@ -996,7 +991,7 @@ impl Peer {
             } else if self.index.contains_key(&key) {
                 link.status.held.insert(key);
             } else {
-                link.status.gone.push(key);
+                link.status.gone.insert(key);
             }
         }
         let at = (self.beside, self.index.len());
@@ -1012,7 +1007,7 @@ impl Peer {
                 return true;
             }
             if told(key) && !self.index.contains_key(key) && !self.refused.contains(key) {
-                status.gone.push(*key);
+                status.gone.insert(*key);
             }
             false
         });
@@ -1116,7 +1111,7 @@ impl Peer {
             };
             return Ok(Some((channel, message)));
         }
-        if let Some(file) = link.enough.pop() {
+        if let Some(file) = link.enough.pop_first() {
             return reliable(message::enough(file));
         }
         if let Some(want) = link.want.pop_front() {
@@ -1581,27 +1576,21 @@ impl Peer {
 }
 
 /// Tells the guest on `link` that the project does not get its entry at `key`.
-fn refuse(link: &mut Link, key: LogKey, denial: Denial) -> Result<(), LinkError> {
+fn refuse(link: &mut Link, key: LogKey, denial: Denial) {
     link.status.refused.insert(key);
-    link.status.denied.push((key, denial));
+    link.status.denied.insert(key, denial);
     link.told_refused.insert(key);
     // The project may get another entry at this key, from whom it belongs to.
     link.theirs.stored.remove(&key);
-    if link.judged.refused().len() > MAX_REFUSED {
-        return Err(LinkError::Broken(
-            "it goes on sending what it may not write",
-        ));
-    }
-    Ok(())
 }
 
 /// Refuses the entry at `key`, the first in the queue of the guest on `link`, for the files it adds.
-fn refuse_front(link: &mut Link, key: LogKey) -> Result<(), LinkError> {
+fn refuse_front(link: &mut Link, key: LogKey) {
     link.judged.refuse(key);
     if let Some((_, share)) = link.queue.pop_front() {
         link.queue_bytes -= share;
     }
-    refuse(link, key, Denial::Invalid)
+    refuse(link, key, Denial::Invalid);
 }
 
 /// Tells the other peer that this one can't give `file`. Past the bound it won't hear of the

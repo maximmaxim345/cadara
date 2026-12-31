@@ -241,9 +241,10 @@ impl Judged {
         self.refused.insert(key);
     }
 
+    /// How many entries and sessions it holds, of which a guest can make any number.
     #[must_use]
-    pub const fn refused(&self) -> &HashSet<LogKey> {
-        &self.refused
+    pub fn remembered(&self) -> usize {
+        self.refused.len() + self.sessions.len()
     }
 }
 

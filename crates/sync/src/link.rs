@@ -12,6 +12,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 /// The most bytes of entries, as JSON, on their way to a peer that has not said it has them.
 pub const WINDOW: usize = 4 << 20;
 
+/// The most entries and sessions of a guest a host remembers of one connection, and the most
+/// entries whose fate waits until the other peer reads. A guest who may write nothing any more
+/// sends all they did offline, which is far less.
+const MAX_REMEMBERED: usize = 1 << 18;
+
 /// One connection of a [`Peer`](crate::Peer).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkId(pub(crate) u64);
@@ -137,7 +142,7 @@ pub struct Link {
     pub queue: VecDeque<(LogEntry, usize)>,
     pub queue_bytes: usize,
     /// Entries handed to the project the other peer has not been told of.
-    pub fresh: Vec<LogKey>,
+    pub fresh: BTreeSet<LogKey>,
     /// Entries waiting for their history the other peer was told of.
     pub told_aside: BTreeSet<LogKey>,
     pub told_refused: Keys,
@@ -145,9 +150,10 @@ pub struct Link {
     pub told_at: Option<(Option<(u64, usize)>, usize)>,
     pub status: Status,
 
+    /// What to ask the other peer for, each file once ([`Link::ask_for`]).
     pub want: VecDeque<Want>,
-    /// Files asked of the other peer that are fetched elsewhere now.
-    pub enough: Vec<AttachmentId>,
+    /// Files asked of the other peer that are not wanted from it now ([`Link::call_off`]).
+    pub enough: BTreeSet<AttachmentId>,
     /// Files the other peer said it can't give.
     pub lacks: BTreeSet<AttachmentId>,
     /// Files the other peer asked for, with how far they are sent.
@@ -198,6 +204,31 @@ impl Link {
             && self.cursor >= stored
             && self.to_send.is_empty()
             && self.flying.is_empty()
+    }
+
+    /// Asks for a file, in place of what was to be asked of it before.
+    pub fn ask_for(&mut self, want: Want) {
+        self.want.retain(|before| before.id != want.id);
+        self.want.push_back(want);
+    }
+
+    /// Takes back the last request for `file`, which the other peer may not have got yet.
+    pub fn call_off(&mut self, file: AttachmentId) {
+        let asked = self.want.len();
+        self.want.retain(|want| want.id != file);
+        if self.want.len() == asked {
+            self.enough.insert(file);
+        }
+    }
+
+    /// Whether this peer keeps more for the other one than any app makes it keep: entries refused
+    /// and sessions met on this connection, or word of entries the other peer does not read.
+    ///
+    /// Everything else kept for a connection is bounded where it grows. A list that repeating a
+    /// message makes longer is a set, so sending something again costs this peer nothing.
+    pub fn is_overrun(&self) -> bool {
+        let unread = self.fresh.len() + self.status.denied.len() + self.status.gone.len();
+        self.judged.remembered().max(unread) > MAX_REMEMBERED
     }
 
     /// Follows the log, from which entries left: `before` is the key at each position before,

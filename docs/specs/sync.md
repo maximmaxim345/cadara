@@ -231,7 +231,7 @@ others may send:
 | Runs of clocks in what one peer says it stored, holds and refused, together | 1,048,576 |
 | Entries it may say it let go | those this device's log holds |
 | Reasons for refusals kept | those of the host, for this device's own entries |
-| Entries told as gone before it reads an answer | 262,144 |
+| Entries whose fate a peer has not read yet, and entries refused with sessions met on one connection | 262,144 each |
 | One file | 1 GiB |
 | Files asked for at once | 64 |
 | Files asked for in vain that a peer is told of once they are here | 16,384, for more it asks again when it connects |
@@ -241,8 +241,12 @@ others may send:
 | Files named by others that nobody gave | 4,096 |
 | Files it is known of who was asked for them in vain, of all peers together | 4,096 |
 | Unsaved values | 1,024 and 16 MiB of JSON, of a guest at its host 64 and 4 MiB |
-| Entries of a guest its host refuses | 262,144 |
 | Entries waiting aside | 16 MiB (`saved-format.md` section 14.16) |
+
+What a peer is to be told is kept as sets: which entries were stored, held,
+refused or let go, which files it is asked for or is to stop sending. So a peer
+that reads nothing, or sends one thing over and over, makes none of them
+longer. Only ever new entries do, up to the bounds above.
 
 The total for the files of guests counts those the people let in added to the
 project, also before a restart of the host, and all that came since. The files
@@ -502,3 +506,6 @@ With several peers in memory, natively and on the web
     it holds no more on its disk and in the project, also after a restart
     and when the files come long after the entries that name them. The
     connections go on, and so does the work without files.
+17. A viewer who reads nothing sends one entry over and over, refused or known,
+    or makes the host ask for a file again and again (`memory.rs`): the host
+    grows by nothing. One who sends ever new entries is let go.
