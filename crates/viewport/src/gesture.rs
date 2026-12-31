@@ -199,6 +199,9 @@ pub struct Recognizer {
     touchpad_seen: bool,
     /// Physical pixels per logical pixel, which pixel scrolls arrive in.
     scale_factor: Option<f32>,
+    /// How many times larger than the system asks for the page is drawn, which pixel scrolls
+    /// arrive divided by, `None` for as large.
+    interface_scale: Option<f32>,
     last_swipe_orbit: Option<Instant>,
 }
 
@@ -273,6 +276,22 @@ impl Recognizer {
 
     pub const fn set_scale_factor(&mut self, scale_factor: f32) {
         self.scale_factor = Some(scale_factor);
+    }
+
+    /// Tells how many times larger than the system asks for the page is drawn, so a pinch and a
+    /// wheel zoom as far as in a page of the usual size.
+    ///
+    /// The pointer rests where it was on the screen, which is another point of the page now.
+    pub fn set_interface_scale(&mut self, scale: f32) {
+        let old = self.interface_scale.replace(scale).unwrap_or(scale);
+        let by = old / scale;
+        if (by - 1.0).abs() > f32::EPSILON {
+            let on_page = |at: Point| Point::new(at.x * by, at.y * by);
+            self.cursor = on_page(self.cursor);
+            if let Some(press) = &mut self.press {
+                press.from = on_page(press.from);
+            }
+        }
     }
 
     /// Whether a plain pixel scroll moved along both axes in this view.
@@ -431,16 +450,18 @@ impl Recognizer {
             factor: (-exponent).exp(),
         };
         let scale = self.scale_factor.unwrap_or(1.0);
+        let interface = self.interface_scale.unwrap_or(1.0);
         let kind = match delta {
             mouse::ScrollDelta::Lines { y, .. } => zoom(y * LINE_ZOOM),
             mouse::ScrollDelta::Pixels { y, .. } if self.modifiers.control() => {
-                zoom(y / scale * PIXEL_ZOOM)
+                zoom(y * interface / scale * PIXEL_ZOOM)
             }
             mouse::ScrollDelta::Pixels { x, y } => {
                 let (x, y) = (x / scale, y / scale);
                 // A shifted or tilted wheel scrolls sideways too, only a touchpad moves both ways at once.
                 self.touchpad_seen |= self.modifiers.is_empty() && x != 0.0 && y != 0.0;
                 if !self.reads_touchpad() {
+                    let y = y * interface;
                     // A browser sends a wheel notch, or several merged, as one large pixel scroll.
                     let exponent = y * PIXEL_ZOOM;
                     if exponent.abs() <= LINE_ZOOM {

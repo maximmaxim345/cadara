@@ -365,6 +365,68 @@ fn pixel_scrolls_move_by_logical_pixels() {
 }
 
 #[test]
+fn a_larger_page_pans_with_the_fingers_and_zooms_as_far_as_the_usual_one() {
+    let now = Instant::now();
+    let kinds = |interface: f32, input, ctrl: bool| {
+        let mut r = Recognizer::default();
+        r.set_scroll_input(input, false);
+        r.set_scale_factor(2.0);
+        r.set_interface_scale(interface);
+        if ctrl {
+            let held = iced::keyboard::Modifiers::CTRL;
+            let event = iced::keyboard::Event::ModifiersChanged(held);
+            feed(&mut r, now, &[iced::Event::Keyboard(event)]);
+        }
+        // The page hands the scroll on in its own pixels.
+        feed(&mut r, now, &[scroll(8.0 / interface, 40.0 / interface)])
+    };
+    let pan = |x, y| {
+        [GestureKind::Pan {
+            delta: Vector::new(x, y),
+        }]
+    };
+    assert_eq!(kinds(1.0, ScrollInput::Touchpad, false), pan(4.0, 20.0));
+    assert_eq!(kinds(2.0, ScrollInput::Touchpad, false), pan(2.0, 10.0));
+    for (input, ctrl) in [
+        (ScrollInput::Touchpad, true),
+        (ScrollInput::MouseWheel, false),
+    ] {
+        assert_eq!(
+            kinds(2.0, input, ctrl),
+            kinds(1.0, input, ctrl),
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
+fn the_pointer_rests_where_it_was_on_the_screen_when_the_page_grows() {
+    let now = Instant::now();
+    let mut r = Recognizer::default();
+    r.set_interface_scale(1.0);
+    feed(&mut r, now, &[moved(200.0, 100.0)]);
+    r.set_interface_scale(2.0);
+    let wheel = iced::Event::Mouse(mouse::Event::WheelScrolled {
+        delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+    });
+    let zoomed = r.feed(&wheel, mouse::Cursor::Unavailable, now);
+    assert_eq!(zoomed[0].position, Point::new(100.0, 50.0));
+
+    feed(
+        &mut r,
+        now,
+        &[pressed(mouse::Button::Middle), moved(120.0, 50.0)],
+    );
+    r.set_interface_scale(1.0);
+    assert_eq!(
+        feed(&mut r, now, &[moved(250.0, 100.0)]),
+        [GestureKind::Pan {
+            delta: Vector::new(10.0, 0.0)
+        }]
+    );
+}
+
+#[test]
 fn a_second_finger_cancels_a_one_finger_drag_and_takes_over() {
     let mut r = Recognizer::default();
     let kinds = feed(
