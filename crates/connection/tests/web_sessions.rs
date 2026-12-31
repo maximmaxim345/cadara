@@ -262,7 +262,7 @@ async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
     let mut guest = visit(Way::Pass(pass.clone()));
     let event = guest_says(&bell, &mut host, &mut guest).await;
     let robin = name("Robin");
-    assert_eq!(event, GuestEvent::Welcome { host: robin });
+    assert!(matches!(&event, GuestEvent::Welcome { host, .. } if *host == robin));
     host.change(Host::end);
     let event = guest_says(&bell, &mut host, &mut guest).await;
     let ended = GuestEvent::Ended(NotJoined::Refused(Refusal::Ended));

@@ -5,7 +5,10 @@ use crate::control::{
     self, Control, Description, Inquiry, Name, Person, Receipt, Reply, Request, ToGuest, ToHost,
     MAX_CONTROL, MAX_RECEIPTS,
 };
-use crate::proof::{Certificates, Channel, GuestProof, RequestCheck, RequestCode, Unproven};
+use crate::proof::{
+    Binding, Certificates, Channel, GuestProof, HostId, HostIdentity, RequestCheck, RequestCode,
+    Unproven,
+};
 use signaling::{FromService, LinkId, Room, Sealed, ToService, MAX_SEALED, PROTOCOL};
 
 /// Hosts one typed code may be offered to at most, such as those on the local network. Each can
@@ -86,10 +89,14 @@ pub enum GuestStep {
     /// Shows the code of the request and waits for the host's user, who is called `host`.
     ShowRequest { code: RequestCode, host: Name },
     /// The host's user let the guest in. The caller stores the pass and then receives the `project`
-    /// of this name.
-    Admitted { pass: Pass, project: Name },
+    /// of this name. `id` tells who the host is, and is missing for one of an earlier build.
+    Admitted {
+        pass: Pass,
+        project: Name,
+        id: Option<HostId>,
+    },
     /// The host knows the guest, who goes on receiving the project.
-    Welcome { host: Name },
+    Welcome { host: Name, id: Option<HostId> },
     /// Final answer to a receipt inquiry, with no direct connection.
     Receipts(Vec<Receipt>),
     /// It is over. The caller closes the connections.
@@ -107,8 +114,8 @@ enum Stage {
     CheckingReceipts(usize),
     Offering,
     Answering(Description),
-    Connecting,
-    Connected,
+    Connecting(Binding),
+    Connected(Binding),
     In,
     Over,
 }
@@ -311,8 +318,8 @@ impl Guest {
                 if Certificates::of(&offer.0, &answer.0).is_err() {
                     return self.refuse(Refusal::Broken);
                 }
+                self.stage = Stage::Connecting(channel.binding());
                 self.link = None;
-                self.stage = Stage::Connecting;
                 return vec![GuestStep::Connect(answer)];
             }
             (_, Reply::Ended) => return self.refuse(Refusal::Ended),
@@ -339,10 +346,10 @@ impl Guest {
 
     /// The connection is open.
     pub fn connected(&mut self) -> Vec<GuestStep> {
-        if !matches!(self.stage, Stage::Connecting) {
+        let Stage::Connecting(binding) = &self.stage else {
             return Vec::new();
-        }
-        self.stage = Stage::Connected;
+        };
+        self.stage = Stage::Connected(binding.clone());
         vec![GuestStep::Control(control::say(&ToHost::Connected))]
     }
 
@@ -354,6 +361,21 @@ impl Guest {
         self.refuse(self.broken())
     }
 
+    /// The host let this guest in and says who it is. One that says so and can't prove it is false.
+    fn enter(
+        &mut self,
+        identity: Option<HostIdentity>,
+        binding: &Binding,
+        step: impl FnOnce(Option<HostId>) -> GuestStep,
+    ) -> Vec<GuestStep> {
+        let id = identity.map(|identity| identity.check(binding)).transpose();
+        let Ok(id) = id else {
+            return self.refuse(Refusal::Broken);
+        };
+        self.stage = Stage::In;
+        vec![step(id)]
+    }
+
     /// Takes a message of the control channel. One that does not belong there ends it.
     pub fn control(&mut self, message: &[u8]) -> Vec<GuestStep> {
         if self.link.is_some() {
@@ -363,17 +385,20 @@ impl Guest {
         let broken = self.broken();
         match (std::mem::replace(&mut self.stage, Stage::Over), message) {
             (Stage::Over, _) => Vec::new(),
-            (Stage::Connected, Some(ToGuest::Admitted { pass, project }))
-                if matches!(self.way, Way::Code(_)) =>
-            {
-                self.stage = Stage::In;
-                vec![GuestStep::Admitted { pass, project }]
-            }
-            (Stage::Connected, Some(ToGuest::Welcome { host }))
+            (
+                Stage::Connected(binding),
+                Some(ToGuest::Admitted {
+                    pass,
+                    project,
+                    identity,
+                }),
+            ) if matches!(self.way, Way::Code(_)) => self.enter(identity, &binding, |id| {
+                GuestStep::Admitted { pass, project, id }
+            }),
+            (Stage::Connected(binding), Some(ToGuest::Welcome { host, identity }))
                 if matches!(self.way, Way::Pass(_)) =>
             {
-                self.stage = Stage::In;
-                vec![GuestStep::Welcome { host }]
+                self.enter(identity, &binding, |id| GuestStep::Welcome { host, id })
             }
             (_, Some(ToGuest::Removed)) => self.refuse(Refusal::Removed),
             (_, Some(ToGuest::Ended)) => self.refuse(Refusal::Ended),

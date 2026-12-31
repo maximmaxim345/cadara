@@ -29,8 +29,12 @@ fn a_guest_joins_comes_back_and_hears_of_the_end() {
     });
     assert!(table.host.connection(ALEX).is_none());
     let mut guest = table.visit(&service, way.clone(), "Alex");
-    let host = name("Robin");
-    assert_eq!(table.guest_says(&mut guest), GuestEvent::Welcome { host });
+    let event = table.guest_says(&mut guest);
+    let GuestEvent::Welcome { host, id } = event else {
+        panic!("{event:?}");
+    };
+    assert_eq!(host, name("Robin"));
+    assert!(id.is_some());
     table.talk(&mut guest, ALEX);
 
     // The host's app ends, and starts again with what it stored.
@@ -50,7 +54,9 @@ fn a_guest_joins_comes_back_and_hears_of_the_end() {
     });
     let mut guest = table.visit(&service, way.clone(), "Alex");
     let host = name("Robin");
-    assert_eq!(table.guest_says(&mut guest), GuestEvent::Welcome { host });
+    // It is known as the same host after its restart.
+    let event = GuestEvent::Welcome { host, id };
+    assert_eq!(table.guest_says(&mut guest), event);
     table.host.change(Host::end);
     assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
     let mut guest = table.visit(&service, way, "Alex");

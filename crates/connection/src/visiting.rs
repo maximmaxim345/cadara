@@ -5,7 +5,7 @@ use crate::{
     AT_ONCE,
 };
 use joining::proof::RequestCode;
-use joining::{Guest, GuestStep, Name, Pass, Person, Receipt, Refusal, Way, MOST_HOSTS};
+use joining::{Guest, GuestStep, HostId, Name, Pass, Person, Receipt, Refusal, Way, MOST_HOSTS};
 use signaling::FromService;
 use std::collections::VecDeque;
 use sync::Disconnected;
@@ -57,9 +57,14 @@ pub enum GuestEvent {
     /// The request is with the host's user, who sees `code` beside it.
     Waiting { code: RequestCode, host: Name },
     /// The host let the guest in. The caller stores the pass and comes back with it from now on.
-    Admitted { pass: Pass, project: Name },
+    /// `id` tells who the host is, and is missing for one of an earlier build.
+    Admitted {
+        pass: Pass,
+        project: Name,
+        id: Option<HostId>,
+    },
     /// The guest is back in the session.
-    Welcome { host: Name },
+    Welcome { host: Name, id: Option<HostId> },
     /// The answer to an inquiry after removal. Nothing comes after this.
     Receipts(Vec<Receipt>),
     /// It is over. Nothing comes after this.
@@ -443,13 +448,13 @@ impl Call {
                 self.stage = Stage::Waiting;
                 GuestEvent::Waiting { code, host }
             }
-            GuestStep::Admitted { pass, project } => {
+            GuestStep::Admitted { pass, project, id } => {
                 self.stage = Stage::In;
-                GuestEvent::Admitted { pass, project }
+                GuestEvent::Admitted { pass, project, id }
             }
-            GuestStep::Welcome { host } => {
+            GuestStep::Welcome { host, id } => {
                 self.stage = Stage::In;
-                GuestEvent::Welcome { host }
+                GuestEvent::Welcome { host, id }
             }
             GuestStep::Receipts(receipts) => {
                 self.socket = None;

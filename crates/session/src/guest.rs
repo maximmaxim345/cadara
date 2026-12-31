@@ -2,7 +2,7 @@
 
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{BadAddress, GuestEvent, NotJoined, ServiceAddress, Visiting};
-use joining::{Code, Inquiry, Name, Pass, Person, Receipt, Refusal, Way, MAX_RECEIPTS};
+use joining::{Code, HostId, Inquiry, Name, Pass, Person, Receipt, Refusal, Way, MAX_RECEIPTS};
 use project::{Access, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,14 @@ struct File {
     service: Option<String>,
     pass: Pass,
     host: Name,
+    /// Who the host is, so nobody else who hosts this project gets the copy. Missing until a host
+    /// proved it, which those of earlier builds don't.
+    #[serde(
+        default,
+        deserialize_with = "if_it_reads",
+        skip_serializing_if = "Option::is_none"
+    )]
+    host_id: Option<HostId>,
     /// The code of its request.
     code: Option<RequestCode>,
     /// Why it doesn't come back any more.
@@ -114,8 +122,8 @@ pub enum Stage {
 #[derive(Debug)]
 pub enum GuestNews {
     /// The project comes now. The caller makes it with [`project::Project::for_guest`] in a folder
-    /// of its own, or opens the one this device has of the same session, and tells
-    /// [`GuestSession::keep_in`].
+    /// of its own, or opens the one this device has of the same host
+    /// ([`GuestSession::has_copy_in`]), and tells [`GuestSession::keep_in`].
     Shared { project: Uuid, root: Uuid },
     /// The project received entries, so it may have changed.
     Received,
@@ -172,6 +180,7 @@ pub struct GuestSession {
     /// The name of the project at the host, only known to one who was just let in.
     title: Option<Name>,
     host: Option<Name>,
+    host_id: Option<HostId>,
     code: Option<RequestCode>,
     /// Where the project is, once it is there.
     folder: Option<PathBuf>,
@@ -251,6 +260,7 @@ impl GuestSession {
             kept: (peer.said(), None),
             peer,
             host: Some(file.host),
+            host_id: file.host_id,
             code: file.code,
             folder: Some(folder.to_path_buf()),
             project: Some(file.project),
@@ -268,6 +278,7 @@ impl GuestSession {
             me,
             title: None,
             host: None,
+            host_id: None,
             code: None,
             folder: None,
             project: None,
@@ -291,6 +302,18 @@ impl GuestSession {
     #[must_use]
     pub fn project_in(folder: &Path) -> Option<Uuid> {
         read(folder).ok().flatten().map(|file| file.project)
+    }
+
+    /// Whether the folder `folder` has the copy of `project` from an earlier session of the host
+    /// this guest is with. Everybody who was in a session of a project knows its id, so another
+    /// host, or one that does not prove who it is, gets nothing of that copy.
+    #[must_use]
+    pub fn has_copy_in(&self, folder: &Path, project: Uuid) -> bool {
+        let file = read(folder).ok().flatten();
+        let id = file
+            .filter(|file| file.project == project)
+            .and_then(|file| file.host_id);
+        id.is_some() && id == self.host_id
     }
 
     #[must_use]
@@ -414,6 +437,7 @@ impl GuestSession {
             service: self.service.as_ref().map(|to| to.as_str().to_owned()),
             pass: pass.clone(),
             host: host.clone(),
+            host_id: self.host_id.clone(),
             code: self.code.clone(),
             over: match self.stage {
                 Stage::Over(over) => Some(over),
@@ -560,16 +584,20 @@ impl GuestSession {
                 self.host = Some(host.clone());
                 self.stage = Stage::Waiting { code, host };
             }
-            GuestEvent::Admitted { pass, project } => {
+            GuestEvent::Admitted { pass, project, id } => {
                 self.way = Way::Pass(pass);
+                self.host_id = id;
                 self.title = Some(project);
                 self.enter();
             }
-            GuestEvent::Welcome { host } => {
-                let renamed = self.host.as_ref() != Some(&host);
+            GuestEvent::Welcome { host, id } => {
+                // Only the host has the secret of the pass, so it may say so later than at first.
+                let id = id.or_else(|| self.host_id.clone());
+                let is_new = self.host.as_ref() != Some(&host) || self.host_id != id;
                 self.host = Some(host);
+                self.host_id = id;
                 self.enter();
-                if renamed {
+                if is_new {
                     self.store();
                 }
             }

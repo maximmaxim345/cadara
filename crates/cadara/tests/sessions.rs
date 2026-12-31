@@ -4,13 +4,15 @@
 mod session_shells;
 
 use cadara_lib::harness::ShellHarness;
-use project::{Access, BranchId, ProjectSource};
-use session::{Code, GuestSession, NotJoined, Over, Refusal, Stage};
+use project::{Access, BranchId, Project, ProjectSource};
+use session::{Code, GuestSession, HostSession, NotJoined, Over, Refusal, Stage};
 use session_shells::common::{App, Here, QUIET};
 use session_shells::{
     documents, dumped, is_all_stored, is_reached, rename_project, until, use_service, Hosted,
     Joining,
 };
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -563,6 +565,124 @@ fn joining_again_goes_on_in_the_same_folder() {
     assert!(!both.folder("Workshop (2)").exists());
 }
 
+/// Everything in the folder of a project, by path.
+fn all_files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(all_files(&path));
+        } else {
+            found.insert(path.clone(), std::fs::read(&path).unwrap());
+        }
+    }
+    found
+}
+
+fn end_session(both: &mut Joining) {
+    let host = &mut both.host;
+    both.robin.lend(|_, local| host.end(local.unwrap()));
+    both.until("the end", |shell, _, _| dumped(shell, "Over(Ended)") == 1);
+}
+
+/// Robin starts the next session after one that ended, and the shell asks with its code.
+fn next_session(both: &mut Joining) {
+    both.robin.pump_host(&mut both.host);
+    both.host = HostSession::start(
+        &mut both.robin.device,
+        &both.robin.folder,
+        both.robin.me.clone(),
+        both.robin.project.as_ref().unwrap(),
+    )
+    .unwrap();
+    both.robin.until_found(&mut both.host);
+    let code = both.host.code().unwrap().text();
+    both.ask(&format!("join:{code}:Alex"));
+    let host = &mut both.host;
+    let caller = host.requests()[0].caller;
+    let again = both
+        .robin
+        .lend(|_, local| host.admit(caller, Access::Edit, true, "Workshop", local.unwrap()));
+    again.unwrap();
+    both.until("the project", |shell, _, _| {
+        dumped(shell, "stage=In") == 1 && dumped(shell, "arrived=true") == 1
+    });
+}
+
+#[test]
+fn the_next_session_of_a_host_goes_on_in_the_same_folder() {
+    let mut both = Joining::joined("shell-next-session", "Workshop", Access::Edit);
+    end_session(&mut both);
+    next_session(&mut both);
+    assert!(!both.folder("Workshop (2)").exists());
+}
+
+/// One from before hosts proved who they are, whose session ended since. It can't tell whether the
+/// next host is the same.
+#[test]
+fn a_copy_that_does_not_know_its_host_stays_as_it_is() {
+    let mut both = Joining::joined("shell-old-copy", "Workshop", Access::Edit);
+    end_session(&mut both);
+    both.shell.quit();
+    let way = storage::layout::join_state_path(&both.folder("Workshop"));
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&way).unwrap()).unwrap();
+    assert!(file.as_object_mut().unwrap().remove("host_id").is_some());
+    std::fs::write(&way, serde_json::to_vec(&file).unwrap()).unwrap();
+    both.shell.restart();
+    use_service(&mut both.shell, &both.service);
+    let before = std::fs::read(&way).unwrap();
+    next_session(&mut both);
+    assert!(both.folder("Workshop (2)").exists());
+    assert_eq!(std::fs::read(&way).unwrap(), before);
+    // From now on it goes on in the new one.
+    end_session(&mut both);
+    next_session(&mut both);
+    assert!(!both.folder("Workshop (3)").exists());
+}
+
+/// Mallory was in the session once, so they know the id of the project and its root. They host
+/// under that id with nothing of the project, and the shell joins with a code they gave out.
+#[test]
+fn a_session_of_another_host_does_not_get_the_copy_of_the_first() {
+    let mut both = Joining::joined("shell-other-host", "Workshop", Access::Edit);
+    // What only this device has.
+    both.shell.msg("newdoc");
+    both.shell.msg("save");
+    both.until("the part", |_, robin, _| robin.parts().len() == 2);
+    let folder = both.folder("Workshop");
+    let (uuid, root) = (both.robin.project().uuid(), both.robin.project().root());
+    end_session(&mut both);
+    let before = all_files(&folder);
+
+    let mut mallory = App::new("shell-other-host", "Mallory", Some(&both.service));
+    let mut empty = Project::for_guest(uuid, root, mallory.user());
+    empty.set_access(Access::Edit);
+    mallory.keep(empty);
+    let (place, me) = (mallory.folder.clone(), mallory.me.clone());
+    let project = mallory.project.as_ref().unwrap();
+    let host = HostSession::start(&mut mallory.device, &place, me, project).unwrap();
+    both.robin = mallory;
+    both.host = host;
+    both.robin.until_found(&mut both.host);
+    let code = both.host.code().unwrap().text();
+    both.ask(&format!("join:{code}:Alex"));
+    both.admit("Chair", Access::Edit);
+    both.until("the project", |shell, _, host| {
+        dumped(shell, "stage=In") == 1
+            && dumped(shell, "arrived=true") == 1
+            && host.participants()[0].is_connected
+    });
+    for _ in 0..QUIET {
+        both.shell.poll();
+        both.robin.pump_host(&mut both.host);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(both.folder("Chair").exists());
+    assert!(all_files(&folder) == before, "the first copy was touched");
+    assert!(both.robin.parts().is_empty(), "Mallory got parts of it");
+}
+
 #[test]
 fn a_guest_opens_the_project_on_the_branch_they_may_edit() {
     let mut both = Joining::new("shell-own");
@@ -640,7 +760,7 @@ fn a_project_this_device_hosts_is_not_joined_as_well() {
     both.shell.dismiss_file_banner();
 
     both.robin.pump_host(&mut both.host);
-    both.host = session::HostSession::start(
+    both.host = HostSession::start(
         &mut both.robin.device,
         &both.robin.folder,
         both.robin.me.clone(),

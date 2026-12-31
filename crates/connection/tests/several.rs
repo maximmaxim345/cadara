@@ -147,9 +147,9 @@ fn the_right_host_is_found_among_others() {
     };
     drop(guest);
     let mut guest = visit(Way::Pass(pass));
-    let host = name("Robin");
+    let robin = name("Robin");
     let event = says(&bell, &mut hosts, &mut guest);
-    assert_eq!(event, GuestEvent::Welcome { host });
+    assert!(matches!(&event, GuestEvent::Welcome { host, .. } if *host == robin));
 }
 
 #[test]

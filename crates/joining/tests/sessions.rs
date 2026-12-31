@@ -3,7 +3,9 @@
 mod common;
 
 use common::{description, name, person, wrong_ending, World, NET};
-use joining::{Guest, GuestStep, Host, HostStep, NotAdmitted, Refusal, Via, Way, MOST_WRONG};
+use joining::{
+    Guest, GuestStep, Host, HostState, HostStep, NotAdmitted, Refusal, Via, Way, MOST_WRONG,
+};
 use signaling::{FromService, ToService, PROTOCOL};
 use uuid::Uuid;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -101,6 +103,7 @@ fn a_guest_that_leaves_takes_its_request_along() {
 #[wasm_bindgen_test]
 fn an_admitted_guest_comes_back_without_asking() {
     let (mut world, way) = with_alex();
+    let id = world.guests[0].host_id().unwrap();
     world.hang_up(0);
     let mut alex = person("Alex");
     alex.name = name("Alexandra");
@@ -109,8 +112,8 @@ fn an_admitted_guest_comes_back_without_asking() {
             world.restart_host();
         }
         let i = world.visit_as(way.clone(), alex.clone());
-        let host = name("Robin");
-        assert_eq!(world.guests[i].steps, [GuestStep::Welcome { host }]);
+        let (host, id) = (name("Robin"), Some(id.clone()));
+        assert_eq!(world.guests[i].steps, [GuestStep::Welcome { host, id }]);
         let Some(HostStep::Returned {
             participant, name, ..
         }) = world.steps.last()
@@ -683,4 +686,50 @@ fn a_replaced_pass_only_learns_of_removal_even_for_an_inquiry() {
     world.wait(30 * 24 * 3600);
     let i = world.visit(way, "Alex");
     assert_eq!(world.guests[i].refusal(), Some(Refusal::Absent));
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_host_keeps_its_key_from_one_session_to_the_next() {
+    let (mut world, _) = with_alex();
+    let id = world.guests[0].host_id().unwrap();
+    world.host(Host::end);
+    // What it stored outlasts the end, and the user starts the next session.
+    let key = world.stored.key().unwrap().clone();
+    let mut world = World::of(Host::known_by(key, name("Robin"), world.now));
+    let i = world.visit(world.code(), "Alex");
+    world.admit_last(7);
+    assert_eq!(world.guests[i].host_id(), Some(id.clone()));
+
+    // Somebody else with the same name is another one.
+    let mut other = World::new();
+    let i = other.visit(other.code(), "Alex");
+    other.admit_last(7);
+    assert_ne!(other.guests[i].host_id(), Some(id));
+}
+
+/// A host of an earlier build keeps a state without a key, and says nothing of one.
+#[test]
+#[wasm_bindgen_test]
+fn a_state_without_a_key_gets_one_and_an_older_host_lets_guests_in() {
+    let (world, way) = with_alex();
+    let mut state = serde_json::to_value(&world.stored).unwrap();
+    state.as_object_mut().unwrap().remove("key").unwrap();
+    let state: HostState = serde_json::from_value(state).unwrap();
+    assert!(state.key().is_none());
+    let mut world = World::of(Host::with(state, name("Robin"), world.now));
+    let i = world.visit(way, "Alex");
+    let key = world.host.state().key().unwrap();
+    assert_eq!(world.guests[i].host_id(), Some(key.id()));
+
+    let mut world = World::new();
+    world.is_older = true;
+    let i = world.visit(world.code(), "Alex");
+    world.admit_last(1);
+    assert_eq!(world.guests[i].host_id(), None);
+    let way = world.guests[i].way_back();
+    world.hang_up(i);
+    let i = world.visit(way, "Alex");
+    assert!(world.guests[i].inside().is_some());
+    assert_eq!(world.guests[i].host_id(), None);
 }

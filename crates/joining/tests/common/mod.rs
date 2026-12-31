@@ -2,8 +2,8 @@
 #![allow(dead_code)]
 
 use joining::{
-    Caller, Code, Description, Guest, GuestStep, Host, HostState, HostStep, Name, Pass, Person,
-    Refusal, Via, Way,
+    Caller, Code, Description, Guest, GuestStep, Host, HostId, HostState, HostStep, Name, Pass,
+    Person, Refusal, Via, Way,
 };
 use signaling::{Action, Conn, FromService, Limits, Rooms, Sealed, ToService};
 use std::collections::VecDeque;
@@ -102,6 +102,14 @@ impl Visitor {
         })
     }
 
+    /// Who the host proved to be when it let the guest in last.
+    pub fn host_id(&self) -> Option<HostId> {
+        self.steps.iter().rev().find_map(|step| match step {
+            GuestStep::Admitted { id, .. } | GuestStep::Welcome { id, .. } => id.clone(),
+            _ => None,
+        })
+    }
+
     /// With what it comes back.
     pub fn way_back(&self) -> Way {
         Way::Pass(self.pass().expect("it was admitted"))
@@ -152,6 +160,8 @@ pub struct World {
     queue: VecDeque<Message>,
     /// What the service makes of the `n`th message it passes on.
     pub meddler: Option<Meddler>,
+    /// Whether the host says nothing of who it is, like one of an earlier build.
+    pub is_older: bool,
     passed: usize,
 }
 
@@ -173,6 +183,7 @@ impl World {
             log: String::new(),
             queue: VecDeque::new(),
             meddler: None,
+            is_older: false,
             passed: 0,
         };
         world.go_online();
@@ -431,7 +442,13 @@ impl World {
                     self.host_does(steps);
                 }
                 HostStep::Control(caller, message) => {
-                    let message = message.as_bytes().to_vec();
+                    let mut message = message.as_bytes().to_vec();
+                    if self.is_older {
+                        let mut json: serde_json::Value = serde_json::from_slice(&message).unwrap();
+                        let told = json.as_object_mut().unwrap().values_mut().next().unwrap();
+                        assert!(told.as_object_mut().unwrap().remove("identity").is_some());
+                        message = serde_json::to_vec(&json).unwrap();
+                    }
                     self.queue.push_back(Message::ToGuest(caller, message));
                 }
                 HostStep::Close(caller) => self.queue.push_back(Message::Closed(caller)),

@@ -6,7 +6,7 @@ mod common;
 use common::{person, App, Table, UNDER_LOAD};
 use connection::NotJoined;
 use joining::{Code, Refusal};
-use project::{Access, AdmitError, BranchId, ProjectSource};
+use project::{Access, AdmitError, BranchId, Project, ProjectSource};
 use session::{
     GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Relay, Stage,
     Waited,
@@ -1569,4 +1569,99 @@ fn a_way_back_over_an_unencrypted_service_on_the_internet_is_not_taken() {
     assert!(matches!(over.stage(), Stage::Over(Over::Ended)));
     let kept = resume("ws://192.168.1.7:8900/", None).unwrap().unwrap();
     assert_eq!(kept.service().unwrap().as_str(), "ws://192.168.1.7:8900/");
+}
+
+/// Ends the session, starts the next one from the same folder and has Alex ask there.
+fn next_session(table: &mut Table) {
+    let host = &mut table.host;
+    table.robin.lend(|_, local| host.end(local.unwrap()));
+    table.until("the end", |table| {
+        matches!(table.guest.stage(), Stage::Over(Over::Ended)) && !table.host.is_needed()
+    });
+    // The window of the host closes too.
+    table.close_host();
+    let folder = table.robin.folder.clone();
+    let robin = &mut table.robin;
+    let project = robin.project.as_ref().unwrap();
+    let host = HostSession::start(&mut robin.device, &folder, robin.me.clone(), project);
+    table.host = host.unwrap();
+    table.robin.until_found(&mut table.host);
+    ask_again(table);
+}
+
+fn ask_again(table: &mut Table) {
+    let code = table.code();
+    table.guest = table.alex.join(code);
+    table.until("the request", |table| !table.host.requests().is_empty());
+}
+
+#[test]
+fn a_copy_belongs_to_its_host_through_restarts_and_sessions() {
+    let mut table = Table::joined("host-id", Access::Edit);
+    let (folder, project) = (table.alex.folder.clone(), table.alex.project().uuid());
+    assert!(table.guest.has_copy_in(&folder, project));
+    assert!(!table.guest.has_copy_in(&folder, uuid::Uuid::new_v4()));
+
+    // The host's app starts again, and the guest asks with the code once more.
+    table.close_host();
+    table.host = table.robin.host_again();
+    ask_again(&mut table);
+    table.admit(Access::Edit, true).unwrap();
+    table.until("the project", |table| table.guest.has_arrived());
+    assert!(table.guest.has_copy_in(&folder, project));
+
+    next_session(&mut table);
+    let other = GuestSession::resume(&folder, table.alex.me.clone(), &table.alex.reg);
+    table.admit(Access::Edit, true).unwrap();
+    let before = other.unwrap().unwrap();
+    assert!(before.has_copy_in(&folder, project), "it is on disk");
+    table.until("the project", |table| table.guest.has_arrived());
+    assert!(table.guest.has_copy_in(&folder, project));
+}
+
+/// Another host of the same project, such as somebody who was in the session once.
+#[test]
+fn a_copy_is_not_the_one_of_another_host() {
+    let mut table = Table::joined("other-host-id", Access::Edit);
+    let (folder, project) = (table.alex.folder.clone(), table.alex.project().uuid());
+    let copy = std::fs::read(storage::layout::log_path(&table.robin.folder)).unwrap();
+    table.close_host();
+    // Even with the folder of the first host, but not as its user.
+    table.robin.me = person("Mallory");
+    let mallory = &mut table.robin;
+    let (theirs, me) = (mallory.folder.clone(), mallory.me.clone());
+    let opened = Project::from_bytes(&copy, &mallory.reg).unwrap();
+    let host = HostSession::start(&mut mallory.device, &theirs, me, &opened).unwrap();
+    table.host = host;
+    table.robin.until_found(&mut table.host);
+    ask_again(&mut table);
+    table.alex.project = None;
+    table.alex.folder = folder.with_file_name("Workshop (2)");
+    table.admit(Access::Edit, false).unwrap();
+    table.until("the project", |table| table.guest.has_arrived());
+    assert_eq!(table.alex.project().uuid(), project);
+    assert!(!table.guest.has_copy_in(&folder, project));
+    assert!(table.guest.has_copy_in(&table.alex.folder, project));
+}
+
+/// A copy from before hosts proved who they are.
+#[test]
+fn an_older_copy_learns_its_host_when_it_comes_back_with_its_pass() {
+    let mut table = Table::joined("old-host-id", Access::Edit);
+    let (folder, project) = (table.alex.folder.clone(), table.alex.project().uuid());
+    table.guest.disconnect();
+    let path = storage::layout::join_state_path(&folder);
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(file.as_object_mut().unwrap().remove("host_id").is_some());
+    std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+    // Until then nobody gets it, and neither does somebody who says nothing of who they are.
+    assert!(!table.guest.has_copy_in(&folder, project));
+    let resumed = GuestSession::resume(&folder, table.alex.me.clone(), &table.alex.reg);
+    table.guest = resumed.unwrap().unwrap();
+    assert!(!table.guest.has_copy_in(&folder, project));
+    table.until("the guest to come back", |table| {
+        matches!(table.guest.stage(), Stage::In)
+    });
+    assert!(table.guest.has_copy_in(&folder, project));
 }

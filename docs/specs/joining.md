@@ -240,6 +240,16 @@ stands in place of "the host".
 - The app connects again on its own while the project is open: after 1 s,
   then after twice as long each time, at most every minute. `Try again now` in
   the box that `Session…` in the project's menu opens tries at once.
+- A host has a key pair for each project it hosts, made with the first session
+  and kept for the later ones. It proves with every admission and every
+  return that it has the key, and the guest's app keeps the public half with
+  its copy. Which project a host names proves nothing, since everybody who was
+  ever in it knows its id. So a guest who joins with a code goes on in the
+  copy they have only when the host proves the key of that copy. Otherwise the
+  project arrives in a new folder, the copy stays as it is, and nothing of it
+  is sent (`sessions.md` section 2). A copy of an older build learns the key
+  when its pass brings it back. A host with an older app proves none, so
+  joining it with a code always makes a new folder.
 - The secret belongs to the install. On another device, in another browser
   or after the browser's data was cleared, the guest asks again with the
   code. When the host already has a person of the same install, `Admit Alex`
@@ -307,6 +317,9 @@ stands in place of "the host".
    after restarting. A guest who was away keeps their local work offline.
 10. A `.cadara` export, a saved copy and a duplicate of a hosted and of a
     joined project hold no code and no secret.
+11. Somebody who has the project hosts it with a code of their own, and a
+    guest of the first host joins there: it arrives in a new folder, and
+    nothing the guest wrote in the first copy reaches the second host.
 
 ## 8. Debug driver
 

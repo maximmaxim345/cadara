@@ -39,6 +39,7 @@ pub use control::{
 };
 pub use guest::{Guest, GuestStep, Refusal, Way, MOST_HOSTS};
 pub use host::{Caller, Host, HostState, HostStep, NotAdmitted, Return, Via, MOST_WRONG};
+pub use proof::{HostId, HostKey};
 pub use signaling::CODE_SIGNS;
 
 /// Random bytes of the system, for a secret.

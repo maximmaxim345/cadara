@@ -46,6 +46,16 @@
 //! `WebRTC` checks against the actual certificates. [`Certificates::of`] requires exactly one
 //! SHA-256 fingerprint on each side. The pass and project name wait for the direct channel.
 //!
+//! # Which host it is
+//!
+//! A code says nothing of whose it is, and the id of a project is known to everybody who was ever
+//! in a session of it. So each host has a key pair for its project (Ed25519, `ed25519-dalek`) and
+//! signs the binding of the exchange with it ([`HostKey::prove`]). The guest keeps the public key
+//! beside the project and lets only the host with that key have what it kept
+//! ([`HostIdentity::check`]). The binding is a fresh key of two sides who know the password, so a
+//! signature proves nothing in another exchange, also to a guest of a host that is itself a guest
+//! elsewhere. A host without a key, of an earlier build, counts as an unknown one.
+//!
 //! # The room of a guest that comes back
 //!
 //! On a local network a guest tells its room to everybody who announces a host there. Anybody who
@@ -59,9 +69,12 @@
 //! It hides neither who talks to the service, nor when or how much. It doesn't help on a device
 //! someone else controls, and the code only helps people who compare it.
 
+use crate::code::Secret;
 use blake3::derive_key;
 use chacha20poly1305::aead::Aead;
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Nonce};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use serde::{Deserialize, Serialize};
 use signaling::{Room, CODE_SIGNS};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
@@ -74,6 +87,7 @@ const TO_GUEST: &str = "cadara joining 2 host to guest";
 const BINDING: &str = "cadara joining 2 request binding";
 const COMMITMENT: &str = "cadara joining 2 request commitment";
 const REQUEST_CODE: &str = "cadara joining 2 request code";
+const HOST: &str = "cadara joining 2 host identity";
 const ROOM: &str = "cadara joining 1 room on a local network";
 
 /// Why an exchange ended. Tells nothing of what was received.
@@ -160,6 +174,11 @@ impl Channel {
         })
     }
 
+    #[must_use]
+    pub const fn binding(&self) -> Binding {
+        Binding(self.binding)
+    }
+
     /// Seals the next message in this direction.
     ///
     /// # Panics
@@ -190,7 +209,11 @@ pub struct ToHost(Channel);
 /// A host that answered a guest and waits for its confirmation.
 pub struct FromGuest(Channel);
 
-hidden!(GuestProof, ToHost, FromGuest, Channel);
+/// What both sides of one exchange know and nobody else.
+#[derive(Clone)]
+pub struct Binding([u8; 32]);
+
+hidden!(GuestProof, ToHost, FromGuest, Channel, Binding);
 
 impl GuestProof {
     /// Starts an exchange with the host in `room`, returning the first message.
@@ -250,6 +273,67 @@ impl FromGuest {
     /// The caller counts it.
     pub fn open(mut self, sealed: &[u8]) -> Result<(Vec<u8>, Channel), Unproven> {
         Ok((self.0.open(sealed)?, self.0))
+    }
+}
+
+/// The key by which a host proves that it is the same as before. It never leaves the device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HostKey(Secret);
+
+/// The public half of a [`HostKey`], by which a guest knows a host again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HostId(Secret);
+
+/// A host's proof that it has the key of an id, in one exchange.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostIdentity {
+    id: HostId,
+    /// The two halves of the signature.
+    proof: [Secret; 2],
+}
+
+/// What a host signs.
+fn signed(binding: &Binding) -> [u8; 32] {
+    derive_key(HOST, &binding.0)
+}
+
+impl HostKey {
+    #[must_use]
+    pub fn random() -> Self {
+        Self(Secret::random())
+    }
+
+    #[must_use]
+    pub fn id(&self) -> HostId {
+        let key = SigningKey::from_bytes(self.0.as_bytes());
+        HostId(key.verifying_key().to_bytes().into())
+    }
+
+    /// Proves to the other side of the exchange with `binding` who this is.
+    #[must_use]
+    pub fn prove(&self, binding: &Binding) -> HostIdentity {
+        let key = SigningKey::from_bytes(self.0.as_bytes());
+        let signature = key.sign(&signed(binding));
+        HostIdentity {
+            id: self.id(),
+            proof: [*signature.r_bytes(), *signature.s_bytes()].map(Secret::from),
+        }
+    }
+}
+
+impl HostIdentity {
+    /// Who the host is, when it proved that in the exchange with `binding`.
+    ///
+    /// # Errors
+    /// Returns [`Unproven::Wrong`] for a proof of another key or exchange.
+    pub fn check(self, binding: &Binding) -> Result<HostId, Unproven> {
+        let key = VerifyingKey::from_bytes(self.id.0.as_bytes()).map_err(|_| Unproven::Wrong)?;
+        let [r, s] = self.proof.each_ref().map(Secret::as_bytes);
+        key.verify_strict(&signed(binding), &Signature::from_components(*r, *s))
+            .map_err(|_| Unproven::Wrong)?;
+        Ok(self.id)
     }
 }
 

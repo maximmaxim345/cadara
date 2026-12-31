@@ -266,6 +266,14 @@ word.
 - An interrupted transfer resumes where it stopped the next time the guest
   connects, also after a restart. A change that arrives twice is stored
   once.
+- A guest who was in the project before and joins again with a code goes on in
+  the copy they have when it came from this host, also in a later session and
+  after the host's restart. From any other host, the project arrives in a
+  folder of its own ("Workshop (2)"), nothing is asked, and the first copy
+  stays as it is, with its edits. This is so when two people host the same
+  project in turn, each with a copy of the guest, when the host goes on from
+  an export on another device, and once for a copy that ended before the app
+  kept whose it is (`joining.md` section 5).
 - On arrival a notice says what the guest can do: "You can view Workshop.
   Robin decides who can edit.", "You can edit the branch Alex. Main
   changes only when someone who can edit it merges your work." or "You can edit

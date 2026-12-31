@@ -4,8 +4,8 @@ mod common;
 
 use common::sdp;
 use joining::proof::{
-    Certificates, Channel, FromGuest, GuestProof, HostProof, RequestCheck, RequestProof, Unproven,
-    VERSION,
+    Certificates, Channel, FromGuest, GuestProof, HostIdentity, HostKey, HostProof, RequestCheck,
+    RequestProof, Unproven, VERSION,
 };
 use signaling::Room;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -274,4 +274,51 @@ fn nothing_secret_shows_in_debug_outputs() {
     );
     let (code, _) = request.reveal(&nonce, &channels().0);
     assert_eq!(format!("{code:?}"), "RequestCode");
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_host_is_known_again_by_its_key() {
+    let key = HostKey::random();
+    for _ in 0..2 {
+        let (guest, host) = channels();
+        let identity = key.prove(&host.binding());
+        assert_eq!(identity.check(&guest.binding()), Ok(key.id()));
+    }
+    // As it is stored.
+    let stored = serde_json::to_string(&key).unwrap();
+    let again: HostKey = serde_json::from_str(&stored).unwrap();
+    assert_eq!(again.id(), key.id());
+    assert_ne!(HostKey::random().id(), key.id());
+}
+
+/// Somebody who was a guest of a host has its proof, and may host the same project.
+#[test]
+#[wasm_bindgen_test]
+fn a_host_can_not_pass_for_another_one() {
+    let (robin, mallory) = (HostKey::random(), HostKey::random());
+    let (_, to_mallory) = channels();
+    let (alex, from_mallory) = channels();
+    let heard = robin.prove(&to_mallory.binding());
+    assert!(heard.clone().check(&alex.binding()).is_err());
+
+    // The id of one with the proof of the other, and a changed proof.
+    let own = mallory.prove(&from_mallory.binding());
+    let json = |identity: &HostIdentity| serde_json::to_value(identity).unwrap();
+    let mut mixed = json(&own);
+    mixed["id"] = json(&heard)["id"].clone();
+    let mixed: HostIdentity = serde_json::from_value(mixed).unwrap();
+    assert!(mixed.check(&alex.binding()).is_err());
+    let mut turned = json(&own);
+    turned["proof"].as_array_mut().unwrap().reverse();
+    let turned: HostIdentity = serde_json::from_value(turned).unwrap();
+    assert!(turned.check(&alex.binding()).is_err());
+    // Keys of small order, for which one signature fits many messages.
+    for id in [[0; 32], std::array::from_fn(|i| u8::from(i == 0))] {
+        let mut weak = json(&own);
+        weak["id"] = serde_json::to_value(joining::Secret::from(id)).unwrap();
+        let weak: HostIdentity = serde_json::from_value(weak).unwrap();
+        assert!(weak.check(&alex.binding()).is_err());
+    }
+    assert_eq!(own.check(&alex.binding()), Ok(mallory.id()));
 }

@@ -1056,7 +1056,7 @@ impl App {
         let guest = self.sessions.joining.take();
         let mut guest = guest.expect("it was just pumped");
         let title = guest.title().map_or("", Name::as_str).to_owned();
-        match self.folder_for(project, root, &title) {
+        match self.folder_for(&guest, project, root, &title) {
             Ok(path) => {
                 guest.keep_in(path.clone());
                 self.sessions.guests.insert(path.clone(), guest);
@@ -1073,16 +1073,17 @@ impl App {
         }
     }
 
-    /// The open project of a session just joined: the one this device has from that session, else
-    /// a new one called `title`.
+    /// The open project of a session just joined: the one this device has from that host, else a
+    /// new one called `title`. A copy from another host stays as it is and is told nothing.
     fn folder_for(
         &mut self,
+        guest: &GuestSession,
         project: uuid::Uuid,
         root: uuid::Uuid,
         title: &str,
     ) -> Result<PathBuf, String> {
         let mut listed = self.home_listing.projects.iter();
-        let same = listed.find(|listed| GuestSession::project_in(&listed.path) == Some(project));
+        let same = listed.find(|listed| guest.has_copy_in(&listed.path, project));
         if let Some(path) = same.map(|same| same.path.clone()) {
             let host = self.sessions.hosts.get(&path);
             if host.is_some_and(HostSession::runs) {

@@ -2383,7 +2383,7 @@ folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
     host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
-    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
@@ -2400,6 +2400,10 @@ nothing of them reaches the log:
   `user` is the user of the install that hosts, and no other one goes on
   with it. `folder` tells the project from a copy of its folder. `written`
   moves with every write.
+  The session's `key` is the secret half of the key pair by which guests know
+  this host again (`joining.md` section 5). It stays in the inactive record,
+  so the next session of the same install in this folder has it too. A file
+  without one, of an older build, gets one when it is read.
 - `generation` is the value of `.library/hosting/<project>.end.bin` when
   hosting starts, absent or null before the first end. End replaces this
   value with a fresh random UUID (16 bytes), even during a project save.
@@ -2435,7 +2439,10 @@ nothing of them reaches the log:
   End and project saves do not wait for room in `localStorage`.
 - `join.state` lies with a guest: the service the session was joined over
   (`null` on the local network), the pass that brings it back and, once it
-  doesn't come back any more, why. `told` is what the host said to have
+  doesn't come back any more, why. `host_id` is the public key of the host the
+  copy came from, by which a guest who joins with a code finds the copy to go
+  on in. It may be missing, as in files of older builds, until a host with one
+  takes the pass. `told` is what the host said to have
   stored, to hold aside and to have refused, per session as runs of clocks,
   and whether it spoke of the guest's own entries only. From it the guest
   knows after a restart which changes still wait. It holds no secret. It is
