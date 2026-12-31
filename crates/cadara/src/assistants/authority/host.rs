@@ -283,7 +283,11 @@ impl App {
         let (host, cache) = self
             .local_assistant_project(&grant.target.path)
             .ok_or(Error::Denied)?;
-        match auth.begin(channel, host, cache, &self.reg, call)? {
+        let revision = call.edit().map(|(revision, _)| revision);
+        let dispatch = auth
+            .begin(channel, host, cache, &self.reg, call)
+            .map_err(|e| auth.explain(channel, revision, e, host, &self.reg))?;
+        match dispatch {
             Dispatch::Retry(reply) => Ok(Some(reply)),
             Dispatch::Run(work) => {
                 // Give this replica its own cache with the window's crash
@@ -316,9 +320,11 @@ impl App {
     ) -> Result<Value, Error> {
         let path = auth.get(channel).ok_or(Error::Denied)?.target.path.clone();
         self.with_assistant_project(&path, |host, cache, reg| {
+            let revision = done.revision();
             auth.finish(channel, host, cache, reg, done, || {
                 locally_owned(&path) && listener.is_live(channel)
             })
+            .map_err(|e| auth.explain(channel, revision, e, host, reg))
         })
     }
 }

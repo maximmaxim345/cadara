@@ -3337,8 +3337,11 @@ These descriptions never read a project or identify a connection. Only
    trial. For a write, `authority/changes.rs` checks the resulting entries
    against the operation and tries the complete delivery on a replica.
    On the app thread the live grant and the effective branch revision must
-   still match before returning data or accepting work. A retry of the latest
-   successful write can return its result without adding entries.
+   still match before returning data or accepting work. A write hands out the
+   revision of the state it left when the host holds exactly its entries, so
+   the next edit builds on it without a read. `authority/expiry.rs` keeps what
+   ended a revision and words the refusal. A retry of the latest successful
+   write can return its result without adding entries.
 5. The window uses `Project::receive` to preserve the host's session and Undo.
    It refreshes outdated views and lets autosave pick up the new log entries,
    without switching the user's branch or replacing drafts. A stopped

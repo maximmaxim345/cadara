@@ -94,7 +94,7 @@ fn project_tools() -> Vec<Tool> {
         ),
         tool(
             "documents",
-            untranslated("List document IDs, names and kinds on the approved branch. For any list pass next_offset as offset. For each write use the revision from the read or preview you reviewed and a fresh request_id UUID. Reuse that ID only for an identical retry. Read again after writing."),
+            untranslated("List document IDs, names and kinds on the approved branch. For any list pass next_offset as offset. For each write use the revision of the last answer, from a read, a preview or your own write, and a fresh request_id UUID. Reuse that ID only for an identical retry."),
             &["offset"],
             false,
         ),

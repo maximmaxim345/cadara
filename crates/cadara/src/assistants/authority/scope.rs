@@ -406,6 +406,13 @@ pub(super) fn page(
     )
 }
 
+/// A kept answer must not offer a revision that later changes used up.
+pub(super) fn forget_revision(answer: &mut Value) {
+    if let Some(fields) = answer.as_object_mut() {
+        fields.remove("revision");
+    }
+}
+
 impl Grant {
     pub(super) fn invalidate(&mut self) {
         self.read = None;
@@ -415,6 +422,7 @@ impl Grant {
         self.scope = Scope::default();
         self.job = None;
         if let Some(Receipt { call, value, .. }) = &mut self.last {
+            forget_revision(value);
             if matches!(call.tool(), Tool::Batch { .. } | Tool::FinalizeBatch { .. }) {
                 value["result"] = json!({"committed":true});
                 if let Some(fields) = value.as_object_mut() {

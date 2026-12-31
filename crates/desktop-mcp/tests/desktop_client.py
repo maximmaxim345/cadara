@@ -181,13 +181,21 @@ async def edit_batch(call, doc):
         while (await call("job_status", job=job))["result"]["state"] == "running":
             await asyncio.sleep(.05)
     result = await call("job_result", job=job)
-    assert result["request_id"] == request and "revision" not in result
+    assert result["request_id"] == request and result["revision"] != rev
     assert result["result"]["operations"][1]["distance_mm"] == 11
     fresh = await call("snapshot", document=doc, lookup=request)
     assert fresh["result"]["committed"] and fresh["snapshot"] != page["snapshot"]
     restored = await call("batch", revision=fresh["revision"],
                           operations=[dict(first, step=pick["step"], distance_mm=9)])
-    assert restored["committed_revision"] != result["committed_revision"]
+    assert restored["revision"] != result["revision"]
+    # The answer to a write is enough for the next one.
+    again = await call("batch", revision=restored["revision"],
+                       operations=[dict(first, step=pick["step"], distance_mm=9.5)])
+    late = await call("batch", expect_error=True, revision=restored["revision"],
+                      operations=[dict(first, step=pick["step"], distance_mm=9)])
+    assert late["code"] == "stale" and "Your own last write" in late["error"], late
+    await call("batch", revision=again["revision"],
+               operations=[dict(first, step=pick["step"], distance_mm=9)])
     print("edit_batch passed. Trial, cancellation, staged commit and direct edit.")
 
 

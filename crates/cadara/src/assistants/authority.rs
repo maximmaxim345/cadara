@@ -2,6 +2,8 @@
 //! nor a tab selection can identify a channel or confer access.
 #[path = "authority/changes.rs"]
 mod changes;
+#[path = "authority/expiry.rs"]
+mod expiry;
 #[path = "authority/export.rs"]
 mod export;
 #[path = "authority/jobs.rs"]
@@ -104,7 +106,10 @@ pub struct Grant {
     version: usize,
     applied: BTreeSet<LogKey>,
     halts: HashMap<PartStep, Halt>,
+    // The state an edit may build on. A read hands it out, and so does the
+    // write that led to it.
     read: Option<Uuid>,
+    expired: Option<expiry::Expired>,
     files: BTreeSet<project::AttachmentId>,
     available: BTreeSet<project::AttachmentId>,
     scope: scope::Scope,
@@ -363,6 +368,7 @@ impl Authority {
             observed: host.log_len(),
             version: host.log_len(),
             read: None,
+            expired: None,
             last: None,
         });
         Ok(())
@@ -385,12 +391,12 @@ impl Authority {
             let halts = cache.halt_snapshot();
             if grant.halts != halts {
                 grant.halts = halts;
-                grant.invalidate();
+                grant.expire(expiry::Cause::Build);
             }
             let available = scope::available(host, &grant.files);
             if grant.available != available {
                 grant.available = available;
-                grant.invalidate();
+                grant.expire(expiry::Cause::File);
             }
             if !host.changes_since(grant.checked) {
                 grant.checked = host.log_len();
@@ -402,7 +408,9 @@ impl Authority {
                     || name != grant.target.branch_name
                     || scope::history_changed(host, grant.checked, grant.target.branch)
                 {
-                    grant.invalidate();
+                    grant.expire(expiry::Cause::Edit {
+                        since: grant.checked,
+                    });
                     let view = host
                         .create_view_at(reg, grant.target.branch, u64::MAX)
                         .map_err(|_| Error::Failed)?;
@@ -588,18 +596,19 @@ impl Authority {
             if grant.role == Role::View || grant.read != Some(read) {
                 return Err(Error::Stale);
             }
+            let revision = Uuid::new_v4();
             let mut response = json!({"grant":grant.id,"branch":grant.target.branch.uuid(),
-                "branch_name":text(&grant.target.branch_name),"result":result});
+                "branch_name":text(&grant.target.branch_name),"revision":revision,"result":result});
             if matches!(
                 done.call.tool(),
                 Tool::Batch { .. } | Tool::FinalizeBatch { .. }
             ) {
                 response["request_id"] = json!(done.call.edit().map(|e| e.1));
-                response["committed_revision"] = json!(Uuid::new_v4());
             }
             preflight(&response)?;
             // Check the resulting branch on the delivery replica before the
             // live write. A batch can remove file references, never grant new ones.
+            let before = host.log_len();
             let (applied, files) = changes::receive_checked(
                 host,
                 &entries,
@@ -620,7 +629,11 @@ impl Authority {
                 grant.batches.insert(entries[1].key());
             }
             let active = job.and_then(|_| grant.job.take());
-            grant.invalidate();
+            grant.expire(expiry::Cause::Own);
+            // The project is borrowed since the check above, and equal logs
+            // apply equally. The next check compares what applies again.
+            let exact = host.log_len() == before + entries.len() && host.waiting().next().is_none();
+            grant.hand_out(revision, exact, &mut response);
             grant.applied = applied;
             grant.files = files;
             grant.available = scope::available(host, &grant.files);
@@ -729,6 +742,10 @@ pub struct Completion {
 impl Completion {
     const fn job(&self) -> Option<Uuid> {
         job_id(&self.call)
+    }
+    /// The revision an edit built on.
+    pub fn revision(&self) -> Option<Uuid> {
+        self.call.edit().map(|(revision, _)| revision)
     }
 }
 const fn job_id(call: &Call) -> Option<Uuid> {
