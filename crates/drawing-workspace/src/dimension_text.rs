@@ -4,7 +4,7 @@ use crate::boundary::DialogMessage;
 use crate::dialog::{segments, Dialog};
 use crate::dimension_dialog::{DimensionDialog, DimensionMessage};
 use crate::{says, DrawingWorkspace, Message, ViewCx};
-use drawing_module::tool::{Refusal, OWN_LETTERS};
+use drawing_module::tool::{DimensionEdit, Refusal, OWN_LETTERS};
 use drawing_module::{Dimension, DimensionText, Finite, LengthUnit, Quantity, Tolerance};
 use iced::widget::{column, text};
 use iced::Element;
@@ -40,6 +40,8 @@ pub struct Written {
     of: Option<Quantity>,
     /// The saved tolerance until someone changes it. The fields may show it rounded.
     kept: Option<Tolerance>,
+    /// Stays with the digits in the dialog and its undo steps.
+    pub unit: LengthUnit,
     symmetric: String,
     upper: String,
     lower: String,
@@ -90,6 +92,7 @@ impl Written {
             written.trim_end_matches('°').to_owned()
         };
         let mut written = Self {
+            unit,
             of: given.map(|given| given.on),
             kept: given.map(|given| given.off.clone()),
             ..Self::default()
@@ -143,7 +146,10 @@ impl Written {
     /// Chooses how the tolerance is given, starting from a usual one for sizes in `unit`.
     fn choose(&mut self, off: Off, unit: LengthUnit, of: Quantity) {
         (self.off, self.of, self.kept) = (off, Some(of), None);
-        let usual = match unit {
+        if self.symmetric.is_empty() && self.upper.is_empty() && self.lower.is_empty() {
+            self.unit = unit;
+        }
+        let usual = match self.unit {
             _ if of == Quantity::Angle => "0.5",
             LengthUnit::Millimeters => "0.1",
             LengthUnit::Inches => "0.005",
@@ -171,8 +177,9 @@ impl Written {
         *self.part(part) = typed.chars().take(OWN_LETTERS).collect();
     }
 
-    fn tolerance(&self, unit: LengthUnit, angle: bool) -> Result<Option<Tolerance>, Refusal> {
-        let read = |typed: &str, refusal| read_limit(typed, factor(unit, angle)).ok_or(refusal);
+    fn tolerance(&self, angle: bool) -> Result<Option<Tolerance>, Refusal> {
+        let read =
+            |typed: &str, refusal| read_limit(typed, factor(self.unit, angle)).ok_or(refusal);
         // No number is left it could belong to.
         if self.own {
             return Ok(None);
@@ -202,20 +209,50 @@ impl Written {
         (!before.is_empty() || !after.is_empty()).then_some(DimensionText::Around { before, after })
     }
 
-    /// Puts its tolerance and text onto `dimension`. A preview leaves out what can't be read yet.
-    pub fn put_on(
+    /// A preview leaves out what can't be read yet.
+    fn read(&self, of: Quantity, preview: bool) -> Result<Option<Tolerance>, Refusal> {
+        let value = self.tolerance(of == Quantity::Angle);
+        if preview {
+            Ok(value.unwrap_or_default())
+        } else {
+            value
+        }
+    }
+
+    /// Puts its tolerance and text onto a new dimension.
+    pub fn put_on(&self, dimension: &mut Dimension, preview: bool) -> Result<(), Refusal> {
+        dimension.give(self.read(dimension.measures.quantity(), preview)?);
+        dimension.text = self.text();
+        Ok(())
+    }
+
+    /// Text and tolerance are separate edits. Leave an untouched field to the current drawing.
+    pub fn edit_since(
         &self,
-        dimension: &mut Dimension,
-        unit: LengthUnit,
+        opened: &Self,
+        saved: &Dimension,
+        edit: &mut DimensionEdit,
         preview: bool,
     ) -> Result<(), Refusal> {
-        let tolerance = self.tolerance(unit, dimension.measures.is_angle());
-        dimension.give(if preview {
-            tolerance.unwrap_or_default()
-        } else {
-            tolerance?
-        });
-        dimension.text = self.text();
+        let text = self.text();
+        if text != opened.text() && text != saved.text {
+            edit.text = Some(text);
+        }
+        let of = edit.measures.as_ref().unwrap_or(&saved.measures).quantity();
+        // The tool removes an incompatible tolerance with the measure or replacement text.
+        if self.own || self.drops(of) {
+            return Ok(());
+        }
+        let tolerance = self.read(of, preview)?;
+        let original = opened.kept.as_ref().filter(|_| opened.of == Some(of));
+        let current = saved
+            .tolerance
+            .as_ref()
+            .filter(|given| given.on == of)
+            .map(|given| &given.off);
+        if tolerance.as_ref() != original && tolerance.as_ref() != current {
+            edit.tolerance = Some(tolerance);
+        }
         Ok(())
     }
 
@@ -237,10 +274,6 @@ impl Written {
         let changed = texts.into_iter().filter(|(now, before)| now != before);
         let changed: Vec<_> = changed.map(|(now, _)| now.as_str()).collect();
         changed.join("\n").trim().to_owned()
-    }
-
-    pub const fn is_own(&self) -> bool {
-        self.own
     }
 
     /// Whether its tolerance was given for another quantity than `now`.
@@ -339,10 +372,13 @@ impl DrawingWorkspace {
         let Some(Dialog::Dimension(dialog)) = &self.dialog else {
             return None;
         };
+        if !dialog.new {
+            return self.dimension_changes(cx, self.tool(cx), dialog).err();
+        }
         let mut now = self.measured_now(cx, dialog)?;
-        let tool = self.tool(cx);
         let (_, written) = self.written_now(cx, dialog);
-        let put = written.put_on(&mut now, tool.drawing().length(), false);
+        let tool = self.tool(cx).reading_tolerance_in(written.unit);
+        let put = written.put_on(&mut now, false);
         put.and_then(|()| tool.settled(now)).err()
     }
 
@@ -371,7 +407,7 @@ impl DrawingWorkspace {
         let type_in = move |part| {
             move |typed| send(DimensionMessage::Written(WrittenMessage::Type(part, typed)))
         };
-        let unit = match Self::drawing(cx.view, self.data).length() {
+        let unit = match now.unit {
             _ if of == Quantity::Angle => "°",
             LengthUnit::Millimeters => "mm",
             LengthUnit::Inches => "in",

@@ -513,15 +513,16 @@ impl DrawingWorkspace {
         };
         let Steps { now, opened, .. } = &dialog.choices;
         let shown = || self.shown(cx, &state.sheet.views, dialog);
-        let unit = tool.drawing().length();
+        let tool = tool.reading_tolerance_in(now.written.unit);
         if dialog.new {
+            let unit = tool.drawing().length();
             let Some(shown) = shown() else {
                 return Ok(Writes::new());
             };
             let Some(mut new) = Self::new_dimension(dialog, &shown) else {
                 return Ok(Writes::new());
             };
-            now.written.put_on(&mut new, unit, tool.is_preview())?;
+            now.written.put_on(&mut new, tool.is_preview())?;
             let mut new = tool.settled(new)?;
             let read = shown.looking.read(&shown.model, &new, unit);
             let beside = || self.beside(cx, &state.sheet.views, shown.view, &read);
@@ -530,29 +531,14 @@ impl DrawingWorkspace {
         }
         let saved = tool.drawing().dimension(dialog.id).ok_or(Refusal::Gone)?;
         let again = (!dialog.keeps_measures()).then(shown).flatten();
-        let edit = DimensionEdit {
+        let mut edit = DimensionEdit {
             measures: again.and_then(|shown| Self::measures(dialog, &shown)),
             at: now.at.filter(|_| now.at != opened.at),
             decimals: (now.decimals != opened.decimals).then_some(now.decimals),
             ..DimensionEdit::default()
         };
-        if now.written == opened.written {
-            // What no longer goes with what it measures leaves with it.
-            return tool.edit_dimension(dialog.id, edit);
-        }
-        let mut new = saved.clone();
-        if let Some(measures) = &edit.measures {
-            new.measures = measures.clone();
-        }
-        let written = now.written.clone().beside(new.measures.quantity());
-        written.put_on(&mut new, unit, tool.is_preview())?;
-        let own = written.is_own();
-        let edit = DimensionEdit {
-            tolerance: (!own && new.tolerance != saved.tolerance)
-                .then(|| new.tolerance.map(|given| given.off)),
-            text: (new.text != saved.text).then_some(new.text),
-            ..edit
-        };
+        now.written
+            .edit_since(&opened.written, saved, &mut edit, tool.is_preview())?;
         tool.edit_dimension(dialog.id, edit)
     }
 

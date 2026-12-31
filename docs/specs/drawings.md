@@ -420,10 +420,14 @@ view, with what lies behind the cut drawn as usual.
   than that the dialog says "Rounded further than its tolerance allows. The model
   gives 12.345 mm. Choose Auto or more decimals."
 - `Tolerance and text` below that folds out what most dimensions do without. The rows
-  stay while something is set in them, and for the next dimension.
+  stay while something is set in them, and for the next dimension. Editing the
+  text leaves a tolerance someone else changed while the dialog was open, and
+  editing the tolerance leaves their text around the number.
   - `Tolerance` is `None`, `±` for as much above as below, `Limits` for an upper and a
     lower one, or `Fit` for a code of ISO 286 such as H7, g6 or H7/g6. The limits are in
-    the unit of the number, degrees for an angle. The sheet writes them behind the
+    the unit of the number, degrees for an angle. When someone changes the drawing's
+    unit, the open fields keep their digits and unit, also through Undo and Redo.
+    The sheet writes them in the drawing's current unit behind the
     number on the same line: `20 ±0.1`, `20 +0.2/-0.1`, `20 H7`, each with as many digits
     as it was typed with, up to 4 or in inches up to 6, in inches at least as many as
     the number. More digits are refused. Limits as far above as below read `±` as well.
