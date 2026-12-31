@@ -228,6 +228,8 @@ pub struct HistoryMode {
     /// before a change can differ what it did.
     found: HashMap<(LogKey, usize), Words>,
     last_view: LastView,
+    /// The branch to go to once the first list is read.
+    wanted: Option<BranchId>,
     /// The mark the pointer rested on last.
     hovered: Option<usize>,
     selected: usize,
@@ -1340,19 +1342,26 @@ impl App {
                     history.scale = scale;
                 }
             }
-            HistoryMessage::Branch(picked) => {
-                if let Some(row) =
-                    history.and_then(|h| h.rows.iter().find(|row| row.branch == picked))
-                {
-                    // The user may have scrolled even the selected branch out of view.
-                    self.shown_row = None;
-                    self.pick_mark(index, present_of(row), false);
-                }
-            }
+            HistoryMessage::Branch(picked) => self.go_to_branch(index, picked),
             HistoryMessage::Tools => {
                 self.gallery = Some(crate::layout::Gallery::Toolbar);
                 self.tool_search = self.gallery_tool_search();
             }
+        }
+    }
+
+    /// Goes to the newest point of `branch`, once the list with it is there.
+    fn go_to_branch(&mut self, index: usize, branch: BranchId) {
+        let Some(history) = self.tabs[index].history.as_deref_mut() else {
+            return;
+        };
+        if let Some(row) = history.rows.iter().find(|row| row.branch == branch) {
+            let present = present_of(row);
+            // The user may have scrolled even the selected branch out of view.
+            self.shown_row = None;
+            self.pick_mark(index, present, false);
+        } else {
+            history.wanted = history.waits().then_some(branch);
         }
     }
 
@@ -1464,6 +1473,7 @@ impl App {
             points: vec![present],
             found: HashMap::new(),
             last_view: LastView::default(),
+            wanted: None,
             hovered: None,
             selected: 0,
             follow: Follow::new(0),
@@ -1887,6 +1897,10 @@ impl App {
                 reading.of,
                 reading.at_present,
             );
+            let history = self.tabs[index].history.as_deref_mut();
+            if let Some(branch) = history.and_then(|history| history.wanted.take()) {
+                self.go_to_branch(index, branch);
+            }
         } else {
             self.leave_unreadable(index);
             return;
