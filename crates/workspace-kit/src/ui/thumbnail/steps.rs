@@ -71,8 +71,14 @@ impl Visible {
                 || (i >= width && step(i - width))
                 || (i + width < visible.len() && step(i + width))
             {
+                // Black on a nearly black body would not show.
+                let dark = samples[i][..3].iter().all(|channel| *channel < 60.0);
                 for channel in &mut samples[i][..3] {
-                    *channel *= 0.48;
+                    *channel = if dark {
+                        *channel + 75.0
+                    } else {
+                        *channel * 0.48
+                    };
                 }
             }
         }

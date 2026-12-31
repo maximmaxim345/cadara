@@ -461,6 +461,10 @@ same grant and document. Compare revisions before comparing images.
 Both tools show only committed geometry on a transparent background.
 They never capture the desktop, move the user's camera, change visibility
 in the app, save sections or write files.
+Each body has the color of its material, or of the file it came from, by the
+same rule as in the view (`materials.md`) and as the granted branch has it.
+Other bodies are blue grey. Metalness and roughness don't show. While `render`
+highlights something, only that has a color.
 If a subassembly is missing copies because a pattern failed, neither
 tool returns an image. Inspect `issues` to find the affected placement
 and check the pattern in its source Assembly. Clearance checks also
@@ -524,7 +528,8 @@ plate that runs from Z = 0 mm to Z = 8 mm.
   repeat. A shared face uses the first owner. An empty view gives an error.
 
 A fine line marks the step between visible parallel surfaces, such as a
-raised hub seen from above. Hidden surfaces and cut caps add no such line.
+raised hub seen from above. On a nearly black body the line is lighter than
+the body. Hidden surfaces and cut caps add no such line.
 A cap shows the cut through the display mesh. It has no face ID.
 Use exact measurements to check geometry. An image cannot prove
 clearance or detect interference between overlapping solids.
@@ -642,7 +647,7 @@ document in which a body has or had the material. A part left without a document
 which a merge can leave behind, loses a deleted material without being named.
 With View only these commands are refused as a preview too. Nothing is transparent yet, so
 glass stays opaque, and there is no grain. The guide tells the assistant to say
-so. `render` draws every body in one color and does not show materials.
+so. `render` and the `image` of `inspect` show the colors (see Model images).
 
 Revert puts back changed and deleted materials with the bodies that had them.
 What somebody changed on the same material or body since is kept, and Revert

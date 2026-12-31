@@ -45,7 +45,17 @@ struct Mesh {
     selected: Vec<bool>,
     // Empty for ordinary images and single-body Parts.
     hatches: Vec<Hatch>,
+    // The color of each triangle, empty when nothing has one.
+    colors: Vec<[f32; 3]>,
     mapped_faces: usize,
+}
+
+/// How the bodies of a part draw.
+struct Paint<'a> {
+    /// The number of its first body, where a cut hatches them.
+    first_body: Option<usize>,
+    /// The color of each, `None` when nothing in the image has one.
+    colors: Option<&'a [[f32; 3]]>,
 }
 
 impl Mesh {
@@ -56,7 +66,7 @@ impl Mesh {
         path: &[Uuid],
         focus: Option<&Focus>,
         project: DMat3,
-        first_body: Option<usize>,
+        Paint { first_body, colors }: Paint<'_>,
     ) -> Result<(), Error> {
         let placed = focus.is_some_and(|f| path.starts_with(&f.path));
         let isolate = focus.is_some_and(|f| f.mode == Mode::Isolate);
@@ -94,19 +104,26 @@ impl Mesh {
             let world = placement * Point3::from(v);
             (project * DVec3::new(world.x, world.y, world.z)).to_array()
         }));
-        let mut add = |indices: &[usize], selected, hatch: Option<Hatch>| {
-            if selected || !isolate {
-                self.indices.extend(indices.iter().map(|i| base + i));
-                self.selected
-                    .extend(std::iter::repeat_n(selected, indices.len() / 3));
-                if let Some(hatch) = hatch {
-                    self.hatches
-                        .extend(std::iter::repeat_n(hatch, indices.len() / 3));
+        let mut add =
+            |indices: &[usize], selected, hatch: Option<Hatch>, color: Option<[f32; 3]>| {
+                if selected || !isolate {
+                    self.indices.extend(indices.iter().map(|i| base + i));
+                    self.selected
+                        .extend(std::iter::repeat_n(selected, indices.len() / 3));
+                    if let Some(hatch) = hatch {
+                        self.hatches
+                            .extend(std::iter::repeat_n(hatch, indices.len() / 3));
+                    }
+                    if let Some(color) = color {
+                        self.colors
+                            .extend(std::iter::repeat_n(color, indices.len() / 3));
+                    }
                 }
-            }
-        };
+            };
         let placement_hatch = first_body.map(Hatch::for_body);
-        let by_body = first_body.is_some() && part.shape_bodies().len() > 1;
+        // A face no body owns has no material, as in the viewport.
+        let color_of = |body| colors.map(|c| c.get(body).copied().unwrap_or(thumbnail::BASE));
+        let by_body = (first_body.is_some() || colors.is_some()) && part.shape_bodies().len() > 1;
         if body.is_some() || by_body {
             // Like the viewport mesh, use face ownership, not the order
             // of solids, which can change when a body splits.
@@ -123,24 +140,28 @@ impl Mesh {
                         return Err(Error::TooLarge);
                     }
                     let key = Shape::from_face(&face).identity_hash();
-                    // A shared face keeps its first owner's hatch even
-                    // when the other owner is selected.
-                    let (_, selected) = faces.entry(key).or_insert((hatch, false));
+                    // A shared face keeps its first owner's hatch and color
+                    // even when the other owner is selected.
+                    let color = color_of(index);
+                    let (_, _, selected) = faces.entry(key).or_insert((hatch, color, false));
                     *selected |= body == Some(index);
                 }
             }
             for (span, face) in mesh.face_spans().iter().zip(part.shape.faces()) {
                 let key = Shape::from_face(&face).identity_hash();
-                let (hatch, selected) =
-                    faces.get(&key).copied().unwrap_or((placement_hatch, false));
+                let (hatch, color, selected) = faces.get(&key).copied().unwrap_or_else(|| {
+                    let loose = if by_body { usize::MAX } else { 0 };
+                    (placement_hatch, color_of(loose), false)
+                });
                 add(
                     &mesh.indices()[span.start..span.start + span.count],
                     whole || selected,
                     hatch,
+                    color,
                 );
             }
         } else {
-            add(mesh.indices(), whole, placement_hatch);
+            add(mesh.indices(), whole, placement_hatch, color_of(0));
         }
         Ok(())
     }
@@ -151,7 +172,12 @@ impl Mesh {
         focus: Option<&Focus>,
         project: DMat3,
         hatch: bool,
+        colors: &[[f32; 3]],
     ) -> Result<Self, Error> {
+        // Nothing has a color beside a highlight, which would get lost next to brass.
+        let plain = focus.is_some_and(|f| f.mode != Mode::Isolate)
+            || colors.iter().all(|color| *color == thumbnail::BASE);
+        let colors = (!plain).then_some(colors);
         let mut mesh = Self::default();
         if placements.is_empty() {
             mesh.add(
@@ -160,13 +186,19 @@ impl Mesh {
                 &[],
                 focus,
                 project,
-                (hatch && model.shape_bodies().len() > 1).then_some(0),
+                Paint {
+                    first_body: (hatch && model.shape_bodies().len() > 1).then_some(0),
+                    colors,
+                },
             )?;
         } else {
             // Count each occurrence separately, even when it places the
             // same Part. Filtering or cropping must never renumber bodies.
             let mut first = 0;
+            let mut next = 0;
             for leaf in placements.iter().flat_map(Occurrence::leaves) {
+                let bodies = next..next + leaf.occurrence().source.shape_bodies().len();
+                next = bodies.end;
                 if leaf.shown {
                     mesh.add(
                         leaf.occurrence().shown_source(),
@@ -174,7 +206,10 @@ impl Mesh {
                         &leaf.ids(),
                         focus,
                         project,
-                        hatch.then_some(first),
+                        Paint {
+                            first_body: hatch.then_some(first),
+                            colors: colors.map(|c| c.get(bodies).unwrap_or(&[])),
+                        },
                     )?;
                 }
                 if hatch {
@@ -209,19 +244,37 @@ impl Mesh {
     }
 }
 
-pub(super) fn image(model: &BuiltModel, placements: &[Occurrence], request: &Render) -> Answer {
-    let axes = axes(request.view);
-    let project = axes.transpose();
-    let cut = request.section.map(|c| {
+/// The plane to cut along in camera coordinates.
+fn cut(request: &Render, project: DMat3) -> Option<thumbnail::Cut> {
+    request.section.map(|c| {
         let sign = if c.flip { -1.0 } else { 1.0 };
         thumbnail::Cut {
             normal: (project * DVec3::from(c.normal).normalize() * sign).to_array(),
             distance: c.offset_mm * sign,
             hatch: c.hatch,
         }
-    });
+    })
+}
+
+/// `colors` has the color of each body, in the order the viewport numbers them.
+pub(super) fn image(
+    model: &BuiltModel,
+    placements: &[Occurrence],
+    colors: &[[f32; 3]],
+    request: &Render,
+) -> Answer {
+    let axes = axes(request.view);
+    let project = axes.transpose();
+    let cut = cut(request, project);
     let hatch = cut.is_some_and(|plane| plane.hatch && plane.normal[2] > 0.0);
-    let mesh = Mesh::of(model, placements, request.focus.as_ref(), project, hatch)?;
+    let mesh = Mesh::of(
+        model,
+        placements,
+        request.focus.as_ref(),
+        project,
+        hatch,
+        colors,
+    )?;
     let (width, height) = (request.width_px, request.height_px);
     let tile = request.tile.unwrap_or(Tile {
         full_width_px: width,
@@ -262,7 +315,7 @@ pub(super) fn image(model: &BuiltModel, placements: &[Occurrence], request: &Ren
         if highlight && mesh.selected[i] {
             [255., 122., 40.]
         } else {
-            thumbnail::BASE
+            mesh.colors.get(i).copied().unwrap_or(thumbnail::BASE)
         }
     };
     let region = [tile.x_px..tile.x_px + width, tile.y_px..tile.y_px + height];

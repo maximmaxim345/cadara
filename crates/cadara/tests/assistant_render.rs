@@ -1,5 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "assistant_render/colors.rs"]
+mod colors;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
 #[path = "../src/assistants/design/mod.rs"]
@@ -32,15 +34,27 @@ fn render_size(
     width: u32,
     height: u32,
 ) -> Result<(Value, RgbaImage), Error> {
-    let mut args = json!({"grant":Uuid::new_v4(),"document":document,"width_px":width,"height_px":height,"view":"top"});
+    let mut args = json!({"document":document,"width_px":width,"height_px":height,"view":"top"});
     args.as_object_mut()
         .unwrap()
         .extend(options.as_object().unwrap().clone());
-    let call = Call::parse("render", args)?;
     let mut project = f.project().fork_replica(f.project().user());
+    let (result, image) = render_of(&mut project, "render", args)?;
+    assert_eq!(image.dimensions(), (width, height));
+    Ok((result, image))
+}
+
+/// The picture `tool` answers with on the branch `project` is on.
+fn render_of(
+    project: &mut project::Project,
+    tool: &str,
+    mut args: Value,
+) -> Result<(Value, RgbaImage), Error> {
+    args["grant"] = json!(Uuid::new_v4());
+    let call = Call::parse(tool, args)?;
     let history = project.log_len();
     let result = design::execute(
-        &mut project,
+        project,
         call.tool(),
         &ModelCache::new(modules::kinds()),
         Default::default(),
@@ -53,7 +67,6 @@ fn render_size(
     let image = image::load_from_memory(&png).unwrap().to_rgba8();
     assert_eq!(result["width_px"], image.width());
     assert_eq!(result["height_px"], image.height());
-    assert_eq!(image.dimensions(), (width, height));
     Ok((result, image))
 }
 

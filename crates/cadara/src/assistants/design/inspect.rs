@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
+use workspace_kit::ui::thumbnail;
 
 pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> Answer {
     let (id, section, offset, render) = match tool {
@@ -258,7 +259,8 @@ fn model_image(
         other => other.into(),
     })?;
     let Some(request) = request else {
-        return image_of(&model);
+        let solids = thumbnail::bases(materials::of_solids(&**view, data, &model));
+        return image_of(&model, &solids);
     };
     // Apply the saved view once at the root. Paths and visibility
     // inside each moved subassembly still come from the same model.
@@ -276,7 +278,8 @@ fn model_image(
     } else {
         &model.occurrences
     };
-    super::render::image(&model, placements, request)
+    let colors = thumbnail::bases(materials::of_bodies(&**view, data, &model));
+    super::render::image(&model, placements, &colors, request)
 }
 
 pub(super) fn build(
@@ -289,8 +292,7 @@ pub(super) fn build(
 
 /// Draw only the committed geometry in this replica. A window screenshot would also
 /// include unrelated tabs, drafts and private UI.
-fn image_of(model: &BuiltModel) -> Answer {
-    use workspace_kit::ui::thumbnail;
+fn image_of(model: &BuiltModel, solids: &[[f32; 3]]) -> Answer {
     const WIDTH: u32 = 384;
     const HEIGHT: u32 = 288;
     let empty = || {
@@ -308,10 +310,11 @@ fn image_of(model: &BuiltModel) -> Answer {
     if mesh.indices().is_empty() {
         return Err(empty());
     }
+    let bases = thumbnail::triangle_bases(&model.shape, &mesh, solids);
     let rgba = thumbnail::render(
         mesh.vertices(),
         mesh.indices(),
-        |_| thumbnail::BASE,
+        |triangle| bases.get(triangle).copied().unwrap_or(thumbnail::BASE),
         WIDTH,
         HEIGHT,
     );

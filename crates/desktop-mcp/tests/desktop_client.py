@@ -797,6 +797,8 @@ async def material_workflow(call, doc):
     assert result["operations"][0]["documents"] == [doc]
     body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
     assert body["material"] == {"id": brushed, "name": "Brushed brass", "inherited": False}
+    # The Rust tests compare its colors.
+    await call("render", document=doc)
     page, _ = await read()
     result = await apply_edits(
         call, page, part("delete_material", material=brushed),
