@@ -55,6 +55,7 @@ use modeling_module::tool::{
     move_body::{self, MoveInput},
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
+    rib,
     scale::{self, ScaleInput},
     split::{self, SplitInput},
     sweep::{self, SweepInput},
@@ -184,6 +185,7 @@ impl PickField {
             StepInput::Move(MoveInput::To) => Self::AlignTo,
             StepInput::Scale(ScaleInput::Vertex) => Self::Vertex,
             StepInput::Split(SplitInput::Splitter) => Self::Splitter,
+            StepInput::Rib => Self::Curve,
         }
     }
 
@@ -796,7 +798,6 @@ impl PickField {
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
-            Self::Curve => "Pick a sketch curve for the rib.",
             Self::Rim => "Pick the flat rim around an opening.",
             Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
             _ => "",
@@ -857,7 +858,7 @@ impl PickField {
             ModelingOperation::MoveFace(_) => vec![Self::Faces, Self::Axis],
             ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
-            ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
+            ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
             _ => vec![],
         }
@@ -1079,7 +1080,6 @@ impl PickField {
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
-            (Self::Curve, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
@@ -4937,11 +4937,7 @@ impl PartWorkspace {
             ModelingOperation::Thread(thread) => {
                 fit_thread(model, thread, ByHand::default(), last);
             }
-            ModelingOperation::Rib(rib) => {
-                if let Some(chain) = model.open_chain(&rib.curve) {
-                    rib.thickness = rounding.nice(chain.length() / 10.0);
-                }
-            }
+            ModelingOperation::Rib(rib) => rib::size_to_curve(rib, model, rounding),
             ModelingOperation::ContourFlange(flange) => {
                 if let Some(chain) = Self::model_in_view(cx).open_chain(&flange.curve) {
                     contour_flange::size_to_curve(flange, &chain, Self::last_sheet(cx), rounding);
@@ -4989,16 +4985,6 @@ impl PartWorkspace {
         }
     }
 
-    /// Grows a rib that took another curve than `before` held to the side the body lies nearer on.
-    fn grow_to_body(cx: &ViewCx<'_>, before: Option<&ModelingOperation>, rib: &mut Rib) {
-        if matches!(before, Some(ModelingOperation::Rib(b)) if b.curve == rib.curve) {
-            return;
-        }
-        if let Some(right) = Self::model_in_view(cx).rib_grows_right(&rib.curve) {
-            rib.flipped = right;
-        }
-    }
-
     /// Settles the side of a rib or contour flange that took another curve than `before` held.
     pub(crate) fn settle_curve(
         cx: &ViewCx<'_>,
@@ -5006,7 +4992,11 @@ impl PartWorkspace {
         operation: &mut ModelingOperation,
     ) {
         if let ModelingOperation::Rib(rib) = operation {
-            Self::grow_to_body(cx, before, rib);
+            let before = match before {
+                Some(ModelingOperation::Rib(before)) => Some(before),
+                _ => None,
+            };
+            rib::take_curve(rib, before, &Self::model_in_view(cx));
             return;
         }
         let ModelingOperation::ContourFlange(flange) = operation else {

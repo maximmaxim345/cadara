@@ -46,6 +46,7 @@ pub enum StepInput {
     Scale(ScaleInput),
     Split(SplitInput),
     Draft(DraftInput),
+    Rib,
     Datum(DatumInput),
 }
 
@@ -75,6 +76,7 @@ impl StepInput {
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
+            ModelingOperation::Rib(_) => vec![Self::Rib],
             _ => vec![],
         }
     }
@@ -98,6 +100,7 @@ impl StepInput {
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
+            (Self::Rib, _) => words::inputs_rib_curve(),
             (Self::Fillet(_) | Self::Loft(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -150,6 +153,7 @@ impl StepInput {
                 chamfer::take_edges(c, Vec::new());
             }
             (Self::Shell, ModelingOperation::Shell(s)) => s.faces.clear(),
+            (Self::Rib, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
             _ => {}
         }
     }
@@ -276,6 +280,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),
+        ModelingOperation::Rib(r) => r.curve.is_empty().then_some(StepInput::Rib),
         _ => None,
     }
 }
