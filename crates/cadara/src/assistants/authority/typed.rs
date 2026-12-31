@@ -210,9 +210,10 @@ fn reverse(
     for id in &ids {
         let doc = before.owner_of(*id).ok_or(Error::Denied)?;
         for v in [before, after, &current] {
-            if v.owner_of(*id) != Some(doc)
-                || v.open_document(doc).is_none_or(|d| d.primary() != *id)
-            {
+            let primary = v.open_document(doc).ok_or(Error::Stale)?.primary();
+            // A part modeled in an Assembly only goes with the parameters of it.
+            let inline = ids.contains(&primary) && permissions::is_inline(v, primary, *id);
+            if v.owner_of(*id) != Some(doc) || (primary != *id && !inline) {
                 return Err(Error::Stale);
             }
         }

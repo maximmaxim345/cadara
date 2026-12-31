@@ -7,6 +7,8 @@ use assembly_module::joint::JointChange;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::commands::assembly_edit::Edit;
+use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
 use module::DataSection as _;
 use project::{DataId, LogPayload, Project};
@@ -87,26 +89,35 @@ fn try_plan(
 /// What the workspace writes for `messages` as one undo step: the changes of the Assembly and how
 /// many other changes of data go with them.
 fn made(h: &mut WorkspaceHarness, messages: &[&str]) -> (Vec<AssemblyTransaction>, usize) {
+    let (changes, others) = written(h, messages);
+    (changes, others.len())
+}
+
+/// What the workspace writes for `messages`: the changes of the Assembly and those of parts.
+fn written(
+    h: &mut WorkspaceHarness,
+    messages: &[&str],
+) -> (Vec<AssemblyTransaction>, Vec<(DataId, ModelingTransaction)>) {
     let before = h.project().log_len();
     for message in messages {
         h.msg(message);
     }
     let mut changes = Vec::new();
-    let mut others = 0;
+    let mut others = Vec::new();
     let mut steps = 0;
     for entry in &h.project().log()[before..] {
         let LogPayload::Changes(entry) = entry.payload() else {
             continue;
         };
-        let found = (changes.len(), others);
+        let found = changes.len() + others.len();
         for change in entry {
             if let Some((_, change)) = change.transaction::<AssemblyModule>() {
                 changes.push(change.clone());
-            } else if change.transaction::<ModelingModule>().is_some() {
-                others += 1;
+            } else if let Some((part, change)) = change.transaction::<ModelingModule>() {
+                others.push((part, change.clone()));
             }
         }
-        steps += usize::from((changes.len(), others) != found);
+        steps += usize::from(changes.len() + others.len() != found);
     }
     assert!(steps <= 1, "{messages:?} leaves {steps} undo steps");
     (changes, others)
@@ -494,8 +505,6 @@ fn parameter_overrides() {
 
 #[test]
 fn a_parameter_follows_its_part_by_one_rule() {
-    use modeling_module::expression::{Expression, Parameter, Units};
-    use modeling_module::persistent_data::ModelingTransaction;
     let mut h = knob();
     let (id, height) = (instance(&h, 0), knob_height(&h));
     let source = assembly(&h).instances()[0].source;
@@ -558,6 +567,161 @@ fn a_parameter_follows_its_part_by_one_rule() {
     assert!(refused(&h, set(gone, "4 mm")));
     apply(&mut h, reset(gone));
     assert!(assembly(&h).instances()[0].overrides.is_empty());
+}
+
+/// Fails unless `messages` and `edit` write the same into the Assembly of `h` and into the parts
+/// made in it, `parts` of the latter.
+fn same_with_parts(h: &mut WorkspaceHarness, messages: &[&str], edit: Value, parts: usize) {
+    let known = assembly(h);
+    let shown = edit.to_string();
+    let plan = try_plan(h, edit).unwrap_or_else(|e| panic!("{shown}: {e:?}"));
+    let (by_hand, others) = written(h, messages);
+    assert!(!by_hand.is_empty(), "{messages:?} writes nothing");
+    assert_eq!(
+        comparable(&by_hand, &known),
+        comparable(&plan.writes, &known),
+        "{messages:?}"
+    );
+    assert_eq!(others, plan.parts, "{messages:?}");
+    assert_eq!(others.len(), parts, "{messages:?}");
+}
+
+#[test]
+fn parameters_of_the_assembly_and_what_reads_them() {
+    let mut h = knob();
+    let (id, height) = (instance(&h, 0), knob_height(&h));
+    let source = assembly(&h).instances()[0].source;
+    same_with_parts(
+        &mut h,
+        &["addparam:tall=14 mm"],
+        json!({"action":"add_parameter","name":"tall","expression":"14 mm"}),
+        0,
+    );
+    let stored = assembly(&h);
+    let tall = stored.parameters().iter().find(|p| p.name == "tall");
+    let tall = tall.expect("it was added").id;
+    // Another parameter, the part, an override and a number of the placement read it.
+    apply(
+        &mut h,
+        json!({"action":"add_parameter","name":"twice","expression":"tall * 2"}),
+    );
+    let lid = Parameter::new("lid_h", "tall / 2");
+    h.change_elsewhere::<ModelingModule>(source, [ModelingTransaction::SetParameter(lid)]);
+    let lid = |h: &WorkspaceHarness| {
+        let view = h.view();
+        let part = view.open_data_by_id::<ModelingModule>(source).unwrap();
+        let mut parameters = part.persistent.parameters().iter();
+        let lid = parameters.find(|p| p.name == "lid_h").unwrap();
+        lid.expression.text.clone()
+    };
+    apply(
+        &mut h,
+        json!({"action":"set_override","instance":id,"parameter":height,"expression":"tall + 1 mm"}),
+    );
+    if assembly(&h).instances()[0].grounded {
+        apply(
+            &mut h,
+            json!({"action":"ground","instance":id,"grounded":false}),
+        );
+    }
+    same(
+        &mut h,
+        &["move:0", "value:x=tall", "accept"],
+        json!({"action":"set_expression","item":id,"field":"x_mm","expression":"tall"}),
+    );
+    same_with_parts(
+        &mut h,
+        &["editparamvalue:tall", "paramexpr:20 mm", "paramcommit"],
+        json!({"action":"edit_parameter","parameter":tall,"expression":"20 mm"}),
+        0,
+    );
+    let placed = assembly(&h).instances()[0].placement;
+    assert!((placed.translation[0] - 20.0).abs() < 1e-9);
+    same_with_parts(
+        &mut h,
+        &["editparam:tall", "paramname:height", "paramcommit"],
+        json!({"action":"rename_parameter","parameter":tall,"name":"height"}),
+        1,
+    );
+    assert_eq!(
+        assembly(&h).instances()[0].overrides[&height].text,
+        "height + 1 mm"
+    );
+    assert_eq!(lid(&h), "height / 2");
+    same_with_parts(
+        &mut h,
+        &["delparam:height", "confirmdelparam"],
+        json!({"action":"remove_parameter","parameter":tall}),
+        1,
+    );
+    assert!(assembly(&h).parameters().iter().all(|p| p.id != tall));
+    assert!(!lid(&h).contains("height"), "{}", lid(&h));
+    let stored = assembly(&h);
+    let mut parameters = stored.parameters().iter();
+    let twice = parameters.find(|p| p.name == "twice").unwrap();
+    assert_eq!(twice.expression.text, "(20 mm) * 2");
+}
+
+#[test]
+fn a_parameter_keeps_its_readers_or_stays_as_it_is() {
+    let mut h = knob();
+    let source = assembly(&h).instances()[0].source;
+    apply(
+        &mut h,
+        json!({"action":"add_parameter","name":"tall","expression":"14 mm"}),
+    );
+    let stored = assembly(&h);
+    let tall = stored.parameters().iter().find(|p| p.name == "tall");
+    let tall = tall.expect("it was added").id;
+    let lid = Parameter::new("lid_h", "tall / 2");
+    h.change_elsewhere::<ModelingModule>(source, [ModelingTransaction::SetParameter(lid)]);
+    for edit in [
+        // The part has one of this name itself, which it would read then.
+        json!({"action":"rename_parameter","parameter":tall,"name":"lid_h"}),
+        json!({"action":"rename_parameter","parameter":tall,"name":"2 tall"}),
+        json!({"action":"add_parameter","name":"tall","expression":"3 mm"}),
+        json!({"action":"edit_parameter","parameter":tall,"expression":"tall + 1 mm"}),
+        json!({"action":"edit_parameter","parameter":tall,"expression":"14 deg"}),
+        json!({"action":"edit_parameter","parameter":tall,"expression":"missing"}),
+        json!({"action":"edit_parameter","parameter":Uuid::new_v4(),"expression":"3 mm"}),
+        // A number takes a formula that reads a parameter and fits its unit.
+        json!({"action":"set_expression","item":source,"field":"x_mm","expression":"tall"}),
+        json!({"action":"set_expression","item":instance(&h, 0),"field":"x_mm","expression":"5 mm"}),
+        json!({"action":"set_expression","item":instance(&h, 0),"field":"angle_deg","expression":"tall"}),
+        json!({"action":"clear_expression","item":instance(&h, 0),"field":"x_mm"}),
+    ] {
+        let shown = edit.to_string();
+        assert!(refused(&h, edit), "{shown}");
+    }
+}
+
+#[test]
+fn the_formula_of_a_joint() {
+    let mut h = hinge();
+    let id = joint(&h);
+    apply(
+        &mut h,
+        json!({"action":"add_parameter","name":"open","expression":"30 deg"}),
+    );
+    same(
+        &mut h,
+        &["editjoint:0", "value:Angle=open", "accept"],
+        json!({"action":"set_expression","item":id,"field":"angle_deg","expression":"open"}),
+    );
+    let typed = |text: &str| json!({"action":"set_expression","item":id,"field":"angle_deg","expression":text});
+    // The hinge opens to 90 degrees and has no offset to set.
+    assert!(refused(&h, typed("open * 4")));
+    assert!(refused(
+        &h,
+        json!({"action":"set_expression","item":id,"field":"tilt_deg","expression":"open"})
+    ));
+    apply(
+        &mut h,
+        json!({"action":"clear_expression","item":id,"field":"angle_deg"}),
+    );
+    let hinge = assembly(&h).joints()[0].clone();
+    assert!(hinge.expressions.is_empty());
+    assert!((hinge.angle_deg - 30.0).abs() < 1e-9);
 }
 
 #[test]

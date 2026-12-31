@@ -4,6 +4,7 @@ mod diagnostics;
 mod explosions;
 mod joints;
 mod overrides;
+mod parameters;
 mod picks;
 mod report;
 
@@ -23,12 +24,13 @@ use assembly_module::{
 pub use diagnostics::Failures;
 pub use explosions::validate_explosion;
 use model_cache::ModelCache;
-use modeling_module::placement::Placement;
+use modeling_module::{persistent_data::ModelingTransaction, placement::Placement, ModelingModule};
 use module::{
     tool::{Batches, Write},
     DataSection,
 };
 pub use overrides::override_unit_conflict;
+pub use parameters::{check_inline_budget, inline_part, number_of};
 use project::{ChangeBuilder, DataId, DataView, DocumentId, ModuleRegistry, Project, ProjectView};
 use serde_json::Value;
 use std::{
@@ -41,6 +43,8 @@ use uuid::Uuid;
 pub struct Plan {
     pub data: DataId,
     pub writes: Vec<Tx>,
+    /// What goes with them into the parts modeled in the assembly, each in its own data.
+    pub parts: Vec<(DataId, ModelingTransaction)>,
     pub id: Uuid,
     pub changed_ids: BTreeSet<Uuid>,
     pub result: Value,
@@ -140,6 +144,9 @@ pub fn plan_selected(
     prepared.checked(reg, cache, document, edit)
 }
 
+/// The writes of one edit to the assembly itself and to the parts modeled in it.
+pub type Split = (Vec<Tx>, Vec<(DataId, ModelingTransaction)>);
+
 /// What [`plan_selected`] writes for the same input, with the data of the assembly, without
 /// looking at the model it makes.
 ///
@@ -153,9 +160,9 @@ pub fn writes(
     edit: &Edit,
     new_id: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
-) -> Result<(DataId, Vec<Tx>), Error> {
+) -> Result<(DataId, Split), Error> {
     let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
-    Ok((prepared.data, prepared.writes))
+    Ok((prepared.data, (prepared.writes, prepared.parts)))
 }
 
 /// An edit with everything it writes, on the replica it was made on.
@@ -167,6 +174,7 @@ struct Prepared {
     previous: Failures,
     id: Uuid,
     writes: Vec<Tx>,
+    parts: Vec<(DataId, ModelingTransaction)>,
 }
 
 fn prepare(
@@ -195,6 +203,7 @@ fn prepare(
         built: &before,
         failures: &previous,
         snaps: picks::resolve(&view, cache, document, &before, edit, keys)?,
+        parts: Vec::new(),
     };
     if let Edit::DriveJoint {
         check_pair: Some(pair),
@@ -206,6 +215,7 @@ fn prepare(
         }
     }
     let (id, mut writes) = dialog.prepare(edit, new_id, &view, data)?;
+    let parts = std::mem::take(&mut dialog.parts);
     if let Some(draft) = dialog.session.draft.take() {
         writes.extend(accepted(&mut scratch, reg, cache, &owner, draft)?);
     }
@@ -217,6 +227,7 @@ fn prepare(
         previous,
         id,
         writes,
+        parts,
     })
 }
 
@@ -229,7 +240,8 @@ impl Prepared {
         document: Uuid,
         edit: &Edit,
     ) -> Result<Plan, Error> {
-        let (view, data, id, writes) = (self.view, self.data, self.id, self.writes);
+        let (view, data, id) = (self.view, self.data, self.id);
+        let (writes, parts) = (self.writes, self.parts);
         let owner = view
             .open_data_by_id::<AssemblyModule>(data)
             .ok_or(Error::Failed)?;
@@ -238,6 +250,11 @@ impl Prepared {
         owner.apply_session(SessionChange::CloseDraft, &mut cb);
         for tx in &writes {
             owner.apply_persistent(tx.clone(), &mut cb);
+        }
+        for (part, tx) in &parts {
+            view.open_data_by_id::<ModelingModule>(*part)
+                .ok_or(Error::Stale)?
+                .apply_persistent(tx.clone(), &mut cb);
         }
         self.scratch
             .apply_changes(cb, reg)
@@ -251,13 +268,17 @@ impl Prepared {
         let failures = Failures::collect(cache, &updated, assembly, &after)?;
         failures.check(&self.previous)?;
         validate(&self.before, &after)?;
-        let changed_ids = report::changes(owner.persistent, assembly, &self.before, &after);
+        let mut changed_ids = report::changes(owner.persistent, assembly, &self.before, &after);
+        // Where a changed part of the assembly itself is placed.
+        let placed = assembly.instances().iter();
+        let placed = placed.filter(|i| parts.iter().any(|(part, _)| *part == i.source));
+        changed_ids.extend(placed.map(|i| i.id));
         if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
             return Err(problem(untranslated(
                 "The requested edit would leave the assembly unchanged.",
             )));
         }
-        let result = report::result(
+        let mut result = report::result(
             document,
             id,
             assembly,
@@ -266,9 +287,14 @@ impl Prepared {
             edit,
             &changed_ids,
         )?;
+        if let Some((key, inputs)) = report::inputs(&updated, owner.persistent, assembly, edit, id)
+        {
+            result[key] = inputs;
+        }
         Ok(Plan {
             data,
             writes,
+            parts,
             id,
             changed_ids,
             result,
@@ -407,6 +433,7 @@ struct Dialog<'a> {
     failures: &'a Failures,
     session: AssemblySession,
     snaps: Vec<Snap>,
+    parts: Vec<(DataId, ModelingTransaction)>,
 }
 
 impl Dialog<'_> {
@@ -591,6 +618,20 @@ impl Dialog<'_> {
                 instance,
                 parameter,
             } => self.change_override(view, instance, *parameter, None)?,
+            Edit::AddParameter { .. }
+            | Edit::EditParameter { .. }
+            | Edit::RenameParameter { .. }
+            | Edit::RemoveParameter { .. } => {
+                return self.change_parameter(view, data, edit, new_id)
+            }
+            Edit::SetExpression {
+                item,
+                field,
+                expression,
+            } => return self.change_expression(item, *field, Some(expression)),
+            Edit::ClearExpression { item, field } => {
+                return self.change_expression(item, *field, None)
+            }
             Edit::RenameInstance { instance, name } => {
                 let id = self.instance(instance)?.id;
                 // The source keeps its name, also where this placement alone shows it.
@@ -675,7 +716,7 @@ pub fn sample(
     Ok(serde_json::json!({"document":document,"samples":samples,"continuous":false}))
 }
 
-/// Page through direct placements, joints, links, overrides and exploded views.
+/// Page through direct placements, joints, links, overrides, exploded views and parameters.
 ///
 /// # Errors
 /// Rejects a missing document, a non-assembly or a failed build.

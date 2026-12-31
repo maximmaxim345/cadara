@@ -3326,7 +3326,11 @@ These descriptions never read a project or identify a connection. Only
    discovery already leave out. `typed/permissions/effects.rs` then compares
    each planned transaction with what `design_tools::effects::of` declares
    for the command: the document, data, item, field and, where the command
-   states it, the value. The planner has no part in that comparison and a
+   states it, the value. A command on a parameter of an Assembly also
+   declares the parts modeled in it that read the parameter, each with its
+   own allowed writes. Only a part that lives in the document of the grant
+   counts. When a formula to rewrite is in a part another document owns, the
+   command is refused. The planner has no part in that comparison and a
    transaction nobody declared is refused. The checks after it take only
    the `Declared` group it hands out. They plan sketch commands, most solid
    steps, parameters, new sheets and edited views again and compare every
@@ -3335,10 +3339,10 @@ These descriptions never read a project or identify a connection. Only
    have to be the same in the same order, with solved positions and joint
    values. Without the planner they compare the size and the count of picks
    of a fillet, chamfer or shell, rebuild overrides and exploded steps, and
-   look up the picks of joints. Two things stay the planner's word: the
-   plane and size of `through_hole`, and the places, numbers and measures
-   in a drawing outside new sheets and edited views. For those the window
-   only proves which items and fields are written.
+   look up formulas and the picks of joints. Two things stay the planner's
+   word: the plane and size of `through_hole`, and the places, numbers and
+   measures in a drawing outside new sheets and edited views. For those the
+   window only proves which items and fields are written.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
    and IDs. It checks a sketch pattern by its own fields and by what the
@@ -4318,8 +4322,10 @@ Construct an edit from `design_tools::commands`,
 check its inputs and resolve references against earlier results in the same
 document. Give the planner fresh IDs and the build for that project view.
 Apply its transactions to a private copy and rebuild before planning the
-next edit. `design_tools::effects::of` says at most what the edit may write,
-and `effects::State` reads what a transaction does write, for a front end
+next edit. The plan of an Assembly also lists writes to the parts modeled in
+it (`Plan::parts`), which are applied together with its own.
+`design_tools::effects::of` says at most what the edit may write, for each
+data it reaches, and `effects::State` reads what a transaction does write, for a front end
 that does not trust its planner alone. The front end owns access, stale view
 checks, validation of the
 finished model and recording the accepted changes in the project.

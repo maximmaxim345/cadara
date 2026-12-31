@@ -10,7 +10,7 @@ use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::view_state::AssemblyViewState;
 use drawing_module::{Dimension, DimensionChange, NoteChange, Shows, ViewChange};
 use modeling_module::body::BodyId;
-use modeling_module::expression::{ParameterOverrides, Values};
+use modeling_module::expression::{Parameter, ParameterOverrides, Values};
 use modeling_module::operation::{
     extrude::{ExtrudeChange, ExtrudeExtent, RegionSelection},
     pattern::AxisRef,
@@ -645,6 +645,7 @@ pub(super) fn part<'a>(
     }
 }
 
+#[allow(clippy::too_many_lines, reason = "one arm per change of an Assembly")]
 pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
     let unchanged = |steps: &[ExplodeStep]| {
         steps.iter().all(|step| {
@@ -722,10 +723,15 @@ pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
                     .flatten()
                     .all(|s| old.joint(s.joint) == written.joint(s.joint))
         }
-        A::SetLengthUnit(_)
-        | A::SetAngleUnit(_)
-        | A::SetParameter(_)
-        | A::RenameInlinePart { .. } => true,
+        A::SetParameter(parameter) => {
+            let lookup = |assembly: &Assembly| {
+                let mut parameters = assembly.parameters().iter();
+                let same = |p: &&Parameter| p.name == parameter.name || p.id == parameter.id;
+                parameters.find(same).cloned()
+            };
+            lookup(old) == lookup(written)
+        }
+        A::SetLengthUnit(_) | A::SetAngleUnit(_) | A::RenameInlinePart { .. } => true,
         _ => false,
     }
 }

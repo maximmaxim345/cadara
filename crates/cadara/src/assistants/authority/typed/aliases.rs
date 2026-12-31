@@ -2,7 +2,7 @@
 //! Keep the originating object alongside each alias for scoped operations.
 use super::{batch, Error, Operation, Uuid};
 use desktop_mcp::policy::{
-    assembly_edit::Edit as A,
+    assembly_edit::{Edit as A, NumberField},
     datum::DatumInput,
     drawing_edit::Edit as D,
     part_edit::{Edit as P, SweepProfile},
@@ -77,6 +77,24 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
     })
 }
 
+/// What a number belongs to.
+const fn numbered(field: NumberField) -> Kind {
+    match field {
+        NumberField::XMm
+        | NumberField::YMm
+        | NumberField::ZMm
+        | NumberField::RotateXDeg
+        | NumberField::RotateYDeg
+        | NumberField::RotateZDeg => Kind::Instance,
+        NumberField::AngleDeg
+        | NumberField::OffsetMm
+        | NumberField::FirstAcrossMm
+        | NumberField::SecondAcrossMm
+        | NumberField::TiltDeg
+        | NumberField::DirectionDeg => Kind::Joint,
+    }
+}
+
 fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
         A::Insert { .. } => (seed, Kind::Instance),
@@ -96,6 +114,14 @@ fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
         | A::RenameInstance { instance, .. }
         | A::SetOverride { instance, .. }
         | A::ResetOverride { instance, .. } => (instance.id()?, Kind::Instance),
+        A::AddParameter { .. } => (seed, Kind::Parameter),
+        A::EditParameter { parameter, .. } | A::RenameParameter { parameter, .. } => {
+            (parameter.id()?, Kind::Parameter)
+        }
+        A::RemoveParameter { parameter } => (parameter.id()?, Kind::Removed),
+        A::SetExpression { item, field, .. } | A::ClearExpression { item, field } => {
+            (item.id()?, numbered(*field))
+        }
         A::RemoveInstance { instance } => (instance.id()?, Kind::Removed),
         A::RepickSnap { joint, .. }
         | A::RenameJoint { joint, .. }
@@ -362,6 +388,13 @@ impl Aliases {
             | A::ResetOverride { instance, .. }
             | A::Ground { instance, .. }
             | A::RemoveInstance { instance } => placement(instance),
+            A::AddParameter { .. } => true,
+            A::EditParameter { parameter, .. }
+            | A::RenameParameter { parameter, .. }
+            | A::RemoveParameter { parameter } => self.id(parameter, Kind::Parameter).is_some(),
+            A::SetExpression { item, field, .. } | A::ClearExpression { item, field } => {
+                self.id(item, numbered(*field)).is_some()
+            }
             A::CreateJoint { first, second, .. } => placement(first) && placement(second),
             A::DriveJoint {
                 joint: owner,

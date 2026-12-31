@@ -7,7 +7,7 @@ use modeling_module::persistent_data::{Fitted, TypedNote};
 use modeling_module::tool::parameters::ParameterTool;
 use module::DataSection;
 
-fn quantity(values: &Values<'_>, p: &Parameter) -> Result<(Unit, f64), Error> {
+pub fn quantity(values: &Values<'_>, p: &Parameter) -> Result<(Unit, f64), Error> {
     [Unit::Factor, Unit::Millimeter, Unit::Degree]
         .into_iter()
         .find_map(|unit| {
@@ -51,6 +51,39 @@ fn reported(given: &Parameter, fitted: Fitted, result: &mut Value) {
         }
     };
     result["note"] = json!(note);
+}
+
+/// Check that the parameters `after` an edit of the one called `id` keep the kinds of values they
+/// had `before`, in sizes parts can have.
+///
+/// `typed` are those after the edit as they were given: a plain number stored with the unit older
+/// steps read it in still is one.
+pub fn check_values(
+    before: &[Parameter],
+    after: &[Parameter],
+    typed: &[Parameter],
+    id: Uuid,
+) -> Result<(), Error> {
+    let old_values = Values::new(before);
+    let new_values = Values::new(after);
+    let typed_values = Values::new(typed);
+    for p in after {
+        let old = before.iter().find(|old| old.id == p.id);
+        let was = old.and_then(|old| quantity(&old_values, old).ok());
+        // One that was broken before can stay so.
+        if was.is_none() && p.id != id {
+            continue;
+        }
+        let (unit, value) = quantity(&new_values, p)?;
+        let as_typed = typed.iter().find(|typed| typed.id == p.id);
+        let as_typed = as_typed.and_then(|p| Some(quantity(&typed_values, p).ok()?.0));
+        if was.is_some_and(|(old, _)| old != unit && Some(old) != as_typed)
+            || (was != Some((unit, value)) && unit.size_refusal(value).is_some())
+        {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn edit(
@@ -120,30 +153,12 @@ pub(super) fn edit(
     for tx in &writes {
         next.apply(tx.clone());
     }
-    // A plain number stored with the unit older steps read it in still is one.
     let mut typed = next.parameters().clone();
     let mut result = json!({"object": id});
     if let Some(given) = given {
         reported(&given, tool.fitted(&given), &mut result);
         typed.set(given);
     }
-    let old_values = Values::new(params);
-    let new_values = Values::new(next.parameters());
-    let typed_values = Values::new(&typed);
-    for p in next.parameters().iter() {
-        let old = params.iter().find(|old| old.id == p.id);
-        let before = old.and_then(|old| quantity(&old_values, old).ok());
-        if before.is_none() && p.id != id {
-            continue;
-        }
-        let (unit, value) = quantity(&new_values, p)?;
-        let as_typed = typed.iter().find(|typed| typed.id == p.id);
-        let as_typed = as_typed.and_then(|p| Some(quantity(&typed_values, p).ok()?.0));
-        if before.is_some_and(|(old, _)| old != unit && Some(old) != as_typed)
-            || (before != Some((unit, value)) && unit.size_refusal(value).is_some())
-        {
-            return Err(Error::Invalid);
-        }
-    }
+    check_values(params, next.parameters(), &typed, id)?;
     Ok((id, writes, result))
 }

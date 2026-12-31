@@ -217,12 +217,11 @@ impl Trial<'_> {
                         self.keys,
                     )?
                 };
+                let own = |tx| Change::new_transaction::<AssemblyModule>(plan.data, tx);
+                let inside = |(part, tx)| Change::new_transaction::<ModelingModule>(part, tx);
+                let parts = plan.parts.into_iter().map(inside);
                 Step {
-                    writes: plan
-                        .writes
-                        .into_iter()
-                        .map(|tx| Change::new_transaction::<AssemblyModule>(plan.data, tx))
-                        .collect(),
+                    writes: plan.writes.into_iter().map(own).chain(parts).collect(),
                     id: plan.id,
                     changed: plan.changed_ids,
                     result: plan.result,

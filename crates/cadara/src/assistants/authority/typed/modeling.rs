@@ -5,7 +5,10 @@ use super::{
     AssemblyModule, Change, Error, GeometryKey, ModelCache, ModelingModule, Operation, Part,
     PartEdit, ProjectView, Uuid,
 };
-use design_tools::part_edit::{needs_check, needs_placement_check};
+use design_tools::{
+    assembly_edit::{check_inline_budget, inline_part},
+    part_edit::{needs_check, needs_placement_check},
+};
 use desktop_mcp::policy::{
     part_edit::{Mode, SweepProfile, MAX_PATTERN_COUNT, MAX_PICKS, MAX_SOLID_INPUTS},
     sketch_edit::{Target, MAX_TEXT_BYTES},
@@ -163,6 +166,15 @@ pub(in super::super) fn check_restored_budget(
                 )?;
             }
         } else if let Some(assembly) = restored.open_data_by_id::<AssemblyModule>(data) {
+            let live = current.open_data_by_id::<AssemblyModule>(data);
+            let live = live.ok_or(Error::Stale)?.persistent;
+            if live.parameters() != assembly.persistent.parameters() {
+                check_inline_budget(live, assembly.persistent, |part| {
+                    let [old, _] = inline_part(current, part, &[])?;
+                    let [new, _] = inline_part(restored, part, &[])?;
+                    Some([old, new])
+                })?;
+            }
             for item in assembly.persistent.instances() {
                 let placed = PlacedSource {
                     assembly: data,

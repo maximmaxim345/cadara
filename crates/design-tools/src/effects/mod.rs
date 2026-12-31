@@ -25,25 +25,43 @@ use drawing_module::TitleField;
 use modeling_module::{
     expression::Units,
     flat_pattern::KFactor,
-    number::Number,
+    number::{Input, Number},
     operation::{
         sketch::SketchEntity,
         sketch_text::{SketchFont, TextAlign, TextPlace},
     },
     ModelingModule,
 };
+use module::Module;
 use project::{DataId, DocumentId, ModuleId, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-/// Everything one command may write: in this data of this document only.
+/// Everything one command may write: in the data listed here, all of this document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Effects {
     pub document: Uuid,
-    /// The primary data of the document.
+    /// The primary data of the document first, then the parts modeled in an Assembly that the
+    /// command reaches, those that live in this same document. Any other data stays as it is.
+    pub data: Vec<DataEffects>,
+}
+
+/// What one command may write in one data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataEffects {
     pub data: DataId,
     pub module: ModuleId,
     pub allowed: Vec<Allowed>,
+}
+
+impl DataEffects {
+    fn new<M: Module>(data: DataId, allowed: Vec<Allowed>) -> Self {
+        Self {
+            data,
+            module: ModuleId::from_module::<M>(),
+            allowed,
+        }
+    }
 }
 
 /// One kind of write a command may make.
@@ -81,13 +99,14 @@ pub enum Action {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
+    /// A parameter of a Part or an Assembly.
+    Parameter,
     // A Part. The first is the settings of the Part itself.
     Part,
     /// A body goes by the step that made it.
     Body,
     Step,
     Folder,
-    Parameter,
     // A sketch step of a Part.
     Point,
     Curve,
@@ -122,6 +141,8 @@ pub enum Field {
     /// The definition of a feature, which its number inputs belong to.
     Inputs(StepKind),
     NumberFormula(Number),
+    /// The formula of an input of a sketch that is no dimension, which no command types.
+    InputFormula(Input),
     PieceMarks,
     ParameterValue,
     /// How far a datum plane or the plane of a sketch lies from its base.
@@ -330,56 +351,52 @@ fn primary(view: &ProjectView, document: Uuid) -> Option<DataId> {
 /// a batch. Nothing may be written then.
 #[must_use]
 pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
-    let effects = |document: Uuid, data, module, allowed| Effects {
-        document,
-        data,
-        module,
-        allowed,
-    };
-    match operation {
+    let (document, data) = match operation {
         Operation::PartEdit { document, edit, .. } => {
             let data = primary(view, *document)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
-            Some(effects(
+            let allowed = part::effects(part, edit, seed)?;
+            (
                 *document,
-                data,
-                ModuleId::from_module::<ModelingModule>(),
-                part::effects(part, edit, seed)?,
-            ))
+                vec![DataEffects::new::<ModelingModule>(data, allowed)],
+            )
         }
         Operation::SketchEdit { document, edit, .. } => {
             let data = primary(view, *document)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
-            Some(effects(
+            let allowed = sketch::effects(part, edit, seed)?;
+            (
                 *document,
-                data,
-                ModuleId::from_module::<ModelingModule>(),
-                sketch::effects(part, edit, seed)?,
-            ))
+                vec![DataEffects::new::<ModelingModule>(data, allowed)],
+            )
         }
         Operation::AssemblyEdit { document, edit, .. } => {
             let data = primary(view, *document)?;
             let assembly = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
-            Some(effects(
-                *document,
-                data,
-                ModuleId::from_module::<AssemblyModule>(),
-                assembly::effects(view, assembly, edit, seed)?,
-            ))
+            let allowed = assembly::effects(view, assembly, edit, seed)?;
+            let mut all = vec![DataEffects::new::<AssemblyModule>(data, allowed)];
+            // A grant covers a document, so a part that lives in another one is left out.
+            let own = assembly::in_parts(view, assembly, edit)
+                .into_iter()
+                .filter(|(part, _)| view.owner_of(*part) == view.owner_of(data));
+            all.extend(
+                own.map(|(part, allowed)| DataEffects::new::<ModelingModule>(part, allowed)),
+            );
+            (*document, all)
         }
         #[cfg(not(target_arch = "wasm32"))]
         Operation::DrawingEdit { document, edit, .. } => {
             let data = primary(view, *document)?;
             let drawing = view.open_data_by_id::<DrawingModule>(data)?.persistent;
-            Some(effects(
+            let allowed = drawing::effects(view, drawing, edit, seed)?;
+            (
                 *document,
-                data,
-                ModuleId::from_module::<DrawingModule>(),
-                drawing::effects(view, drawing, edit, seed)?,
-            ))
+                vec![DataEffects::new::<DrawingModule>(data, allowed)],
+            )
         }
         #[cfg(target_arch = "wasm32")]
-        Operation::DrawingEdit { .. } => None,
-        Operation::ChangeExtrude { .. } => None,
-    }
+        Operation::DrawingEdit { .. } => return None,
+        Operation::ChangeExtrude { .. } => return None,
+    };
+    Some(Effects { document, data })
 }

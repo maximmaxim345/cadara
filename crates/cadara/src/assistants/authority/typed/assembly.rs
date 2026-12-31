@@ -4,15 +4,16 @@ use super::{Assembly as Tx, AssemblyModule, Before, Change, ProjectView, Uuid};
 use assembly_module::{
     assembly::{InstanceChange as I, InstanceTarget},
     joint::{JointChange as J, Snap},
+    number::Number,
 };
-use design_tools::assembly_edit::writes;
+use design_tools::assembly_edit::{number_of, writes};
 use desktop_mcp::policy::{
     assembly_edit::{Edit, Target},
     Selection, SelectionKind,
 };
 use modeling_module::{
     expression::{Expression, ExpressionError, Parameter, ParameterOverrides, Units},
-    persistent_data::{PersistentData, TypedNote},
+    persistent_data::{ModelingTransaction, PersistentData, TypedNote},
     snap::SnapGeometry,
     ModelingModule,
 };
@@ -157,16 +158,46 @@ fn overrides_match(
         && override_effect(part, &before, &outer, source, next)
 }
 
+#[derive(PartialEq)]
+enum Written<'a> {
+    Assembly(&'a Tx),
+    Part(&'a ModelingTransaction),
+}
+
+/// A formula is the one the command states, for the number it names. Other commands only clear
+/// the formulas of what they move.
+fn formula_matches(edit: &Edit, number: Number, formula: Option<&Expression>) -> bool {
+    match edit {
+        Edit::SetExpression {
+            field, expression, ..
+        } => {
+            number_of(*field) == number
+                && formula == Some(&Expression::new(expression.trim(), Units::default()))
+        }
+        Edit::ClearExpression { field, .. } => number_of(*field) == number && formula.is_none(),
+        _ => formula.is_none(),
+    }
+}
+
 /// What the planner writes for the command on the same state, in the same order and nothing else.
 /// This compares the solved positions and the numbers, which nothing but the planner states.
 fn planned(before: &Before<'_>, document: Uuid, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
     let reg = modules::registry();
     let (project, cache, keys) = (before.project, before.cache, before.keys);
-    let Ok((primary, own)) = writes(project, &reg, cache, document, edit, seed, keys) else {
+    let Ok((primary, (own, parts))) = writes(project, &reg, cache, document, edit, seed, keys)
+    else {
         return false;
     };
-    let written = group.iter().map(Change::transaction::<AssemblyModule>);
-    own.iter().map(|tx| Some((primary, tx))).eq(written)
+    let own = own.iter().map(|tx| (primary, Written::Assembly(tx)));
+    let parts = parts.iter().map(|(part, tx)| (*part, Written::Part(tx)));
+    let written = group.iter().map(|change| {
+        let assembly = change.transaction::<AssemblyModule>();
+        let part = || change.transaction::<ModelingModule>();
+        assembly
+            .map(|(data, tx)| (data, Written::Assembly(tx)))
+            .or_else(|| part().map(|(data, tx)| (data, Written::Part(tx))))
+    });
+    own.chain(parts).map(Some).eq(written)
 }
 
 /// Whether `group` is the plan of the command. What the command itself states is compared once
@@ -186,12 +217,18 @@ pub(super) fn matches(
             | Edit::RemoveStep { .. }
             | Edit::RenameExplosion { .. }
             | Edit::SetTrails { .. } => super::explosions::matches(before.view, edit, seed, group),
+            // These also write what the command does not name: formulas and overrides that read a
+            // parameter.
+            Edit::AddParameter { .. }
+            | Edit::EditParameter { .. }
+            | Edit::RenameParameter { .. }
+            | Edit::RemoveParameter { .. } => true,
             _ => stated(before.view, edit, group),
         }
 }
 
-/// A snap sits on the kind of geometry the command picks, an override is the typed one and fits
-/// the part, and an added part comes whole and without inputs of its own.
+/// A snap sits on the kind of geometry the command picks, a formula and an override are the typed
+/// ones, the override fits the part, and an added part comes whole and without inputs of its own.
 fn stated(view: &ProjectView, edit: &Edit, group: &[Change]) -> bool {
     let mut own = group
         .iter()
@@ -207,6 +244,14 @@ fn stated(view: &ProjectView, edit: &Edit, group: &[Change]) -> bool {
             id,
             change: I::SetOverrides(next),
         } => overrides_match(view, data, edit, *id, next),
+        Tx::EditInstance {
+            change: I::SetExpression(number, formula),
+            ..
+        }
+        | Tx::EditJoint {
+            change: J::SetExpression(number, formula),
+            ..
+        } => formula_matches(edit, *number, formula.as_ref()),
         Tx::AddJoint(j) => matches!(edit, Edit::CreateJoint {first, second, picks, ..}
             if j.first.as_ref().is_some_and(|s| snap_matches(s, first, picks))
                 && j.second.as_ref().is_some_and(|s| snap_matches(s, second, picks))),

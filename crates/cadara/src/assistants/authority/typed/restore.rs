@@ -5,8 +5,10 @@ use super::{
     Assembly as A, AssemblyModule, Change, DataId, DrawingModule, Error, ModelingModule, Part as P,
     ProjectView,
 };
-use assembly_module::assembly::Assembly;
+use assembly_module::assembly::{Assembly, InstanceChange};
 use assembly_module::explosion::ExplosionChange;
+use assembly_module::joint::JointChange;
+use assembly_module::pattern::InstancePatternChange;
 use drawing_module::{Drawing, DrawingTransaction as D};
 use modeling_module::{
     body::BodyId,
@@ -166,8 +168,18 @@ fn skip_part_field(old: &PersistentData, new: &PersistentData, edit: &P) -> bool
     }) || later::part(old, new, edit, std::iter::empty())
 }
 
-const fn undo_assembly(edit: &A) -> Option<A> {
+fn undo_assembly(old: &Assembly, edit: &A) -> Option<A> {
     match edit {
+        A::SetParameter(p) if old.parameters().iter().all(|o| o.id != p.id) => {
+            Some(A::DeleteParameter {
+                name: p.name.clone(),
+                value: None,
+            })
+        }
+        A::RenameParameter { from, to } => Some(A::RenameParameter {
+            from: to.clone(),
+            to: from.clone(),
+        }),
         A::AddInstance(i) => Some(A::RemoveInstance(i.id)),
         A::AddJoint(j) => Some(A::RemoveJoint(j.id)),
         A::AddMotionLink(l) => Some(A::RemoveMotionLink(l.id)),
@@ -240,13 +252,19 @@ pub(super) fn append(
         );
     } else if let Ok(old) = data::<AssemblyModule>(before, id) {
         let new = data::<AssemblyModule>(after, id)?;
-        let writes = if let Some(writes) =
-            fields::<AssemblyModule>(id, edits, old, new, undo_assembly, |a, b, tx| {
+        let writes = if let Some(writes) = fields::<AssemblyModule>(
+            id,
+            edits,
+            old,
+            new,
+            |tx| undo_assembly(old, tx),
+            |a, b, tx| {
                 // Removing a newly created view also undoes every step added
                 // to it in this batch. There is no prior field to recover.
                 matches!(tx, A::EditExplosion { id, .. } if a.explosion(*id).is_none())
                     || later::assembly(a, b, tx)
-            }) {
+            },
+        ) {
             writes
         } else {
             let writes = assembly(old, new);
@@ -260,6 +278,7 @@ pub(super) fn append(
                             | A::RemoveJoint(_)
                             | A::RemoveMotionLink(_)
                             | A::RemoveExplosion(_)
+                            | A::DeleteParameter { .. }
                     )
                 }),
                 later::assembly,
@@ -304,8 +323,73 @@ fn common<T: PartialEq>(old: &[T], new: &[T]) -> usize {
     old.iter().zip(new).take_while(|(a, b)| a == b).count()
 }
 
-fn assembly(old: &Assembly, new: &Assembly) -> Vec<A> {
+/// Puts the parameters back in order, then the formulas and overrides that a renamed or deleted
+/// one changed on what is still there.
+fn formulas(old: &Assembly, new: &Assembly) -> Vec<A> {
     let mut writes = Vec::new();
+    let parameters = common(old.parameters(), new.parameters());
+    let gone = new.parameters()[parameters..].iter();
+    writes.extend(gone.map(|p| A::DeleteParameter {
+        name: p.name.clone(),
+        value: None,
+    }));
+    let back = old.parameters()[parameters..].iter();
+    writes.extend(back.cloned().map(A::SetParameter));
+    for item in old.instances() {
+        let Some(now) = new.instance(item.id).filter(|i| i.source == item.source) else {
+            continue;
+        };
+        let id = item.id;
+        let mut edit = |change| writes.push(A::EditInstance { id, change });
+        for (number, formula) in item.expressions.iter() {
+            if now.expressions.get(*number) != Some(formula) {
+                edit(InstanceChange::SetExpression(
+                    *number,
+                    Some(formula.clone()),
+                ));
+            }
+        }
+        if now.overrides != item.overrides {
+            edit(InstanceChange::SetOverrides(item.overrides.clone()));
+        }
+    }
+    for item in old.joints() {
+        let Some(now) = new.joint(item.id) else {
+            continue;
+        };
+        for (number, formula) in item.expressions.iter() {
+            if now.expressions.get(*number) != Some(formula) {
+                writes.push(A::EditJoint {
+                    id: item.id,
+                    change: JointChange::SetExpression(*number, Some(formula.clone())),
+                });
+            }
+        }
+    }
+    for item in old.patterns() {
+        let Some(now) = new.pattern(item.id) else {
+            continue;
+        };
+        for (number, formula) in item.expressions.iter() {
+            if now.expressions.get(*number) != Some(formula) {
+                writes.push(A::EditPattern {
+                    id: item.id,
+                    change: InstancePatternChange::SetExpression(*number, Some(formula.clone())),
+                });
+            }
+        }
+    }
+    writes
+}
+
+fn assembly(old: &Assembly, new: &Assembly) -> Vec<A> {
+    let mut writes = formulas(old, new);
+    let mut now = new.clone();
+    for write in &writes {
+        now.apply(write.clone());
+    }
+    let new = &now;
+    let done = writes.len();
     let instances = common(old.instances(), new.instances());
     let mut joints = common(old.joints(), new.joints());
     let mut links = common(old.motion_links(), new.motion_links());
@@ -360,6 +444,17 @@ fn assembly(old: &Assembly, new: &Assembly) -> Vec<A> {
             .cloned()
             .map(A::AddMotionLink),
     );
+    // A placement that went took itself out of the patterns copying it. Take
+    // them back from the last one on, since a pattern can copy earlier ones.
+    let mut now = new.clone();
+    for write in &writes[done..] {
+        now.apply(write.clone());
+    }
+    let patterns = common(old.patterns(), now.patterns());
+    let gone = now.patterns()[patterns..].iter().rev();
+    writes.extend(gone.map(|p| A::RemovePattern(p.id)));
+    let back = old.patterns()[patterns..].iter();
+    writes.extend(back.cloned().map(A::AddPattern));
     // A structural edit in the same batch can force this fallback. The
     // exploded views themselves still need only their changed fields.
     for view in new.explosions() {

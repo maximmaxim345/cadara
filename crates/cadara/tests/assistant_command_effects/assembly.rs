@@ -6,7 +6,7 @@ use super::{
     Bench, Change, DataId, ProjectView, SubshapeKind, Uuid, Value,
 };
 use assembly_module::{
-    assembly::{Assembly, AssemblyTransaction as Tx, InstanceChange, InstanceTarget},
+    assembly::{Assembly, AssemblyTransaction as Tx, InlinePart, InstanceChange, InstanceTarget},
     explosion::ExplosionChange,
     joint::{JointChange, JointKind},
     motion_link::MotionLinkChange,
@@ -17,6 +17,7 @@ use assembly_module::{
 use desktop_mcp::policy::assembly_edit::Edit;
 use modeling_module::{
     expression::{AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units},
+    number::{Input, Number as PartNumber},
     persistent_data::ModelingTransaction,
     ModelingModule,
 };
@@ -26,6 +27,10 @@ const ARM: Uuid = Uuid::from_u128(11);
 /// Two parts far away with a joint of their own, which no command names.
 const POST: Uuid = Uuid::from_u128(900);
 const FLAG: Uuid = Uuid::from_u128(901);
+/// Places the part modeled in the Assembly.
+const INSIDE: Uuid = Uuid::from_u128(12);
+/// A parameter no command names.
+const GUARD: &str = "guard";
 
 pub const SMUGGLED: &[&str] = &[
     "a write to another document",
@@ -61,7 +66,13 @@ pub const SMUGGLED: &[&str] = &[
     "another renamed exploded view",
     "steps of another exploded view",
     "a pattern",
-    "a parameter",
+    "another new parameter",
+    "another edited parameter",
+    "another renamed parameter",
+    "another deleted parameter",
+    "a write to a part inside",
+    "a write to a part inside of another document",
+    "a formula in place of a number",
     "other units",
     // What the command says itself.
     "another ID",
@@ -133,7 +144,7 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
             }),
         ),
         (
-            "a parameter",
+            "another new parameter",
             Tx::SetParameter(Parameter::new("smuggled", "1 mm")),
         ),
         ("other units", Tx::SetLengthUnit(LengthUnit::Inch)),
@@ -219,16 +230,118 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
             ),
         ]);
     }
+    if let Some(guard) = assembly.parameters().iter().find(|p| p.name == GUARD) {
+        let mut edited = guard.clone();
+        edited.expression = Expression::new("9 mm", Units::default());
+        extras.extend([
+            ("another edited parameter", Tx::SetParameter(edited)),
+            (
+                "another renamed parameter",
+                Tx::RenameParameter {
+                    from: GUARD.into(),
+                    to: "smuggled".into(),
+                },
+            ),
+            (
+                "another deleted parameter",
+                Tx::DeleteParameter {
+                    name: GUARD.into(),
+                    value: None,
+                },
+            ),
+        ]);
+    }
     let extras = extras.into_iter();
     extras
         .map(|(what, tx)| (what, Change::new_transaction::<AssemblyModule>(data, tx)))
+        .chain(inside(view, data))
         .collect()
+}
+
+/// Writes to the parts modeled in the Assembly, and to one listed there that lives elsewhere.
+fn inside(view: &ProjectView, data: DataId) -> Vec<Extra> {
+    let mut extras = Vec::new();
+    for inline in assembly(view, data).parts() {
+        let what = if view.owner_of(inline.data) == view.owner_of(data) {
+            "a write to a part inside"
+        } else {
+            "a write to a part inside of another document"
+        };
+        let part = view.open_data_by_id::<ModelingModule>(inline.data).unwrap();
+        let step = part.persistent.steps()[0].id;
+        let (name, from, to) = (GUARD.into(), GUARD.into(), "smuggled".into());
+        let writes = [
+            ModelingTransaction::Suppress {
+                step_id: step,
+                suppressed: true,
+            },
+            ModelingTransaction::SetParameter(Parameter::new("smuggled", "1 mm")),
+            ModelingTransaction::SetExpression {
+                step_id: step,
+                input: Input::Number(PartNumber::Depth),
+                expression: Some(Expression::new("4", Units::default())),
+                settled: None,
+            },
+            ModelingTransaction::RenameParameter { from, to },
+            ModelingTransaction::DeleteParameter {
+                name,
+                value: Some("1 mm".into()),
+                settled: None,
+            },
+        ];
+        let writes = writes.map(|tx| Change::new_transaction::<ModelingModule>(inline.data, tx));
+        extras.extend(writes.map(|change| (what, change)));
+    }
+    extras
+}
+
+/// The texts a parameter writes into a part reading it, with something else in their place.
+fn tampered_inside(tx: &ModelingTransaction) -> Vec<(&'static str, ModelingTransaction)> {
+    let new = Uuid::new_v4();
+    match tx.clone() {
+        ModelingTransaction::SetParameter(p) => {
+            let mut other = p.clone();
+            other.id = new;
+            let mut named = p;
+            named.name.push('2');
+            vec![
+                ("another ID", ModelingTransaction::SetParameter(other)),
+                ("another name", ModelingTransaction::SetParameter(named)),
+            ]
+        }
+        ModelingTransaction::SetExpression {
+            step_id,
+            input,
+            expression,
+            settled,
+        } => {
+            let set = |step_id, expression| ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression,
+                settled: settled.clone(),
+            };
+            let cleared = set(step_id, flipped(expression.clone()));
+            vec![
+                ("another ID", set(new, expression)),
+                ("a formula in place of a number", cleared),
+            ]
+        }
+        _ => Vec::new(),
+    }
 }
 
 pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
     let mut tampered = Vec::new();
     for (index, change) in group.iter().enumerate() {
-        let (data, tx) = change.transaction::<AssemblyModule>().unwrap();
+        let Some((data, tx)) = change.transaction::<AssemblyModule>() else {
+            let (part, tx) = change.transaction::<ModelingModule>().unwrap();
+            tampered.extend(tampered_inside(tx).into_iter().map(|(what, tx)| {
+                let change = Change::new_transaction::<ModelingModule>(part, tx);
+                (what, index, change)
+            }));
+            continue;
+        };
         let mut add = |what, tx| {
             let change = Change::new_transaction::<AssemblyModule>(data, tx);
             tampered.push((what, index, change));
@@ -269,6 +382,10 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                     InstanceChange::SetGrounded(set) => {
                         edit("the opposite switch", InstanceChange::SetGrounded(!set));
                     }
+                    InstanceChange::SetExpression(number, set) => edit(
+                        "a formula in place of a number",
+                        InstanceChange::SetExpression(number, flipped(set)),
+                    ),
                     _ => {}
                 }
             }
@@ -280,6 +397,33 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                 Tx::EditJoint {
                     id,
                     change: JointChange::SetTogether(!set),
+                },
+            ),
+            Tx::EditJoint {
+                id,
+                change: JointChange::SetExpression(number, set),
+            } => add(
+                "a formula in place of a number",
+                Tx::EditJoint {
+                    id,
+                    change: JointChange::SetExpression(number, flipped(set)),
+                },
+            ),
+            Tx::SetParameter(mut p) => {
+                let mut other = p.clone();
+                other.id = new;
+                add("another ID", Tx::SetParameter(other));
+                p.name.push('2');
+                add("another name", Tx::SetParameter(p));
+            }
+            Tx::RenameParameter { from, to } => {
+                add("another name", Tx::RenameParameter { from, to: to + "2" })
+            }
+            Tx::DeleteParameter { value, .. } => add(
+                "another deleted parameter",
+                Tx::DeleteParameter {
+                    name: GUARD.into(),
+                    value,
                 },
             ),
             Tx::EditMotionLink {
@@ -310,6 +454,13 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
     tampered
 }
 
+fn flipped(formula: Option<Expression>) -> Option<Expression> {
+    match formula {
+        Some(_) => None,
+        None => Some(Expression::new("4", Units::default())),
+    }
+}
+
 pub fn run() -> Bench {
     let mut f = Fixture::new();
     let (source, part) = f.part(0.);
@@ -327,6 +478,33 @@ pub fn run() -> Bench {
         placed.grounded = grounded;
         f.change(data, Tx::AddInstance(placed));
     }
+    // One part in the Assembly reads its parameter, the other one is listed there but lives in
+    // the first document, as a merge can leave it.
+    let inside = f.inline_part(doc);
+    let elsewhere = f.inline_part(source);
+    for (data_inside, name) in [(inside, "Inside"), (elsewhere, "Elsewhere")] {
+        f.change(
+            data,
+            Tx::AddInlinePart(InlinePart {
+                data: data_inside,
+                name: name.into(),
+            }),
+        );
+    }
+    f.modeling(
+        inside,
+        ModelingTransaction::SetParameter(Parameter::new("wall", "size / 2")),
+    );
+    let mut placed = common::instance(INSIDE.as_u128(), inside, 100.);
+    placed.grounded = false;
+    f.change(data, Tx::AddInstance(placed));
+    f.change(data, Tx::SetParameter(Parameter::new(GUARD, "3 mm")));
+    let wall = {
+        let view = f.view();
+        let part = view.open_data_by_id::<ModelingModule>(inside).unwrap();
+        let wall = part.persistent.parameters().iter().next().unwrap().id;
+        wall
+    };
     let mut bench = Bench::new(f.project());
     let b = &mut bench;
     let mut run = |edit: Value| b.run("assembly_edit", doc, edit);
@@ -358,6 +536,21 @@ pub fn run() -> Bench {
         run(edit);
     }
 
+    let size = run(json!({"action":"add_parameter","name":"size","expression":"4 mm"}));
+    for edit in [
+        json!({"action":"add_parameter","name":"double","expression":"size * 2"}),
+        json!({"action":"set_expression","item":loose,"field":"y_mm","expression":"size * 2"}),
+        json!({"action":"set_override","instance":INSIDE,"parameter":wall,"expression":"size * 3"}),
+        json!({"action":"edit_parameter","parameter":size,"expression":"5 mm"}),
+        json!({"action":"rename_parameter","parameter":size,"name":"length"}),
+        json!({"action":"clear_expression","item":loose,"field":"y_mm"}),
+        json!({"action":"set_expression","item":loose,"field":"y_mm","expression":"length"}),
+        json!({"action":"remove_parameter","parameter":size}),
+    ] {
+        run(edit);
+    }
+    let turn = run(json!({"action":"add_parameter","name":"turn","expression":"5 deg"}));
+
     let exploded = run(
         json!({"action":"create_explosion","name":" Apart ","instances":[ARM],"translation_mm":[0,0,5]}),
     );
@@ -386,6 +579,9 @@ pub fn run() -> Bench {
         json!({"action":"drive_joint","joint":joint,"field":"angle_deg","value":20}),
         json!({"action":"clear_limit","joint":joint,"field":"angle_deg","bound":"max"}),
         json!({"action":"change_joint_kind","joint":joint,"kind":"revolute"}),
+        json!({"action":"set_expression","item":joint,"field":"angle_deg","expression":"turn"}),
+        json!({"action":"edit_parameter","parameter":turn,"expression":"7 deg"}),
+        json!({"action":"clear_expression","item":joint,"field":"angle_deg"}),
         json!({"action":"set_axis","joint":joint,"axis":"x"}),
         json!({"action":"flip_joint","joint":joint}),
     ] {

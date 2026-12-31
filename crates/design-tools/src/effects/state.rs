@@ -16,6 +16,7 @@ use drawing_module::{
     ViewChange,
 };
 use modeling_module::{
+    expression::Parameter,
     flat_pattern::BendAllowance,
     number::Input,
     operation::{
@@ -78,7 +79,7 @@ impl State {
                 }
                 Some(write)
             }
-            Self::Assembly(_) => assembly_write(change.transaction::<AssemblyModule>()?.1),
+            Self::Assembly(a) => assembly_write(a, change.transaction::<AssemblyModule>()?.1),
             Self::Drawing(d) => drawing_write(d, change.transaction::<DrawingModule>()?.1),
         }
     }
@@ -125,7 +126,10 @@ impl State {
         let id = write.id;
         match self {
             Self::Part { data: part, .. } => match (write.within, write.item) {
-                (Some(step), item) => sketch(part, step).is_some_and(|s| in_sketch(s, item, id)),
+                (Some(step), item) => {
+                    sketch(part, step).is_some_and(|s| in_sketch(s, item, id))
+                        || keeps_formula(part, step, write)
+                }
                 (None, Item::Part) => id.is_nil(),
                 (None, Item::Body) => {
                     part.steps().iter().any(|s| s.id == id)
@@ -138,6 +142,8 @@ impl State {
                 }
                 (None, Item::Step) => part.steps().iter().any(|s| s.id == id),
                 (None, Item::Folder) => part.folder(id).is_some(),
+                // The parameters around the part belong to its Assembly.
+                (None, Item::Parameter) if id.is_nil() => true,
                 (None, Item::Parameter) => part.parameters().iter().any(|p| p.id == id),
                 (None, _) => false,
             },
@@ -146,6 +152,7 @@ impl State {
                 Item::Joint => assembly.joint(id).is_some(),
                 Item::MotionLink => assembly.motion_link(id).is_some(),
                 Item::ExplodedView => assembly.explosion(id).is_some(),
+                Item::Parameter => assembly.parameters().iter().any(|p| p.id == id),
                 _ => false,
             },
             Self::Drawing(drawing) => {
@@ -198,6 +205,7 @@ impl State {
                     || assembly.explosion(id).is_some()
                     || exploded.any(|step| step.id == id)
                     || assembly.patterns().iter().any(|p| copied(p.id))
+                    || assembly.parameters().iter().any(|p| p.id == id)
             }
             Self::Drawing(drawing) => {
                 drawing.sheet(id).is_some()
@@ -215,6 +223,13 @@ fn sketch(part: &PersistentData, step: Uuid) -> Option<&Sketch> {
         ModelingOperation::Sketch(sketch) => Some(sketch),
         _ => None,
     }
+}
+
+/// Whether `write` changes the formula the sketch `step` keeps of a dimension deleted since.
+fn keeps_formula(part: &PersistentData, step: Uuid, write: &Write) -> bool {
+    let formula = write.item == Item::Constraint && write.action == Action::Edit(Field::Formula);
+    let step = part.steps().iter().find(|s| s.id == step);
+    formula && step.is_some_and(|s| s.formula(&Input::Dimension(write.id)).is_some())
 }
 
 fn in_sketch(sketch: &Sketch, item: Item, id: Uuid) -> bool {
@@ -324,16 +339,11 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
                     .within(Some(*step_id))
                     .value(set),
                 Input::SketchOffset | Input::SketchPattern { .. } | Input::TextHeight(_) => {
-                    return None
+                    edit(Item::Step, Field::InputFormula(*input), *step_id).value(set)
                 }
             }
         }
-        Tx::SetParameter(p) => match parameter(&p.name) {
-            Some(old) if old.id == p.id => edit(Item::Parameter, Field::ParameterValue, p.id),
-            // It would replace another parameter of that name.
-            Some(_) => return None,
-            None => write(Action::Create, Item::Parameter, p.id).value(Value::Text(p.name.clone())),
-        },
+        Tx::SetParameter(p) => parameter_write(part.parameters(), p)?,
         Tx::RenameParameter { from, to } => {
             edit(Item::Parameter, Field::Name, parameter(from)?.id).value(Value::Text(to.clone()))
         }
@@ -458,10 +468,27 @@ fn sketch_write(part: &PersistentData, step: Uuid, change: &SketchChange) -> Opt
     Some(item.within(Some(step)))
 }
 
-fn assembly_write(tx: &AssemblyTransaction) -> Option<Write> {
+/// What setting `new` writes among `parameters`, `None` when it would replace another one of its
+/// name.
+fn parameter_write(parameters: &[Parameter], new: &Parameter) -> Option<Write> {
+    match parameters.iter().find(|p| p.name == new.name) {
+        Some(old) if old.id == new.id => Some(edit(Item::Parameter, Field::ParameterValue, new.id)),
+        Some(_) => None,
+        None => {
+            let created = write(Action::Create, Item::Parameter, new.id);
+            Some(created.value(Value::Text(new.name.clone())))
+        }
+    }
+}
+
+fn assembly_write(assembly: &Assembly, tx: &AssemblyTransaction) -> Option<Write> {
     use AssemblyTransaction as Tx;
     use InstanceChange as I;
     use JointChange as J;
+    let parameter = |name: &str| {
+        let mut parameters = assembly.parameters().iter();
+        parameters.find(|p| p.name == name).map(|p| p.id)
+    };
     Some(match tx {
         Tx::AddInstance(i) => {
             write(Action::Create, Item::Instance, i.id).value(Value::Source(i.source))
@@ -516,14 +543,18 @@ fn assembly_write(tx: &AssemblyTransaction) -> Option<Write> {
                 ExplosionChange::SetTrails(set) => edit(Field::Trails).value(flag(*set)),
             }
         }
-        // Parts modeled inside the Assembly, its parameters, units, patterns
-        // and files have no command, nor does deleting an exploded view.
+        Tx::SetParameter(p) => parameter_write(assembly.parameters(), p)?,
+        Tx::RenameParameter { from, to } => {
+            edit(Item::Parameter, Field::Name, parameter(from)?).value(Value::Text(to.clone()))
+        }
+        Tx::DeleteParameter { name, .. } => {
+            write(Action::Remove, Item::Parameter, parameter(name)?)
+        }
+        // Parts modeled inside the Assembly, its units, patterns and files
+        // have no command, nor does deleting an exploded view.
         Tx::AddInlinePart(_)
         | Tx::RenameInlinePart { .. }
         | Tx::RemoveInlinePart(_)
-        | Tx::SetParameter(_)
-        | Tx::RenameParameter { .. }
-        | Tx::DeleteParameter { .. }
         | Tx::SetLengthUnit(_)
         | Tx::SetAngleUnit(_)
         | Tx::AddPattern(_)

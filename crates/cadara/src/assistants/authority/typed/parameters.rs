@@ -24,6 +24,12 @@ pub(super) fn sources(
             continue;
         };
         let written = after.open_data_by_id::<AssemblyModule>(id);
+        // The parts modeled in it read its parameters.
+        if (written.as_ref())
+            .is_none_or(|a| a.persistent.parameters() != old.persistent.parameters())
+        {
+            affected.extend(old.persistent.parts().iter().map(|part| part.data));
+        }
         for item in old.persistent.instances() {
             let placed = written
                 .as_ref()

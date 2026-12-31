@@ -1,15 +1,26 @@
 //! Evidence from the accepted assembly, rebuilt without the tool draft.
 use super::{
-    joints::number, problem, target, Assembly, BTreeSet, BuiltAssembly, Edit, Error, Failures,
-    Target, Uuid, Value,
+    joints::number,
+    parameters::{field_of, number_of},
+    problem, target, Assembly, BTreeSet, BuiltAssembly, Edit, Error, Failures, Target, Uuid, Value,
 };
+use crate::part_edit::quantity;
 use assembly_module::{
     explosion::{ExplodeStep, Places},
     interference::{compare, Overlap, Piece, CONTACT_TOLERANCE},
     joint::JointAxis,
+    number::{Expressions, Number, Numbered},
+    tool::parameters::ParameterTool,
 };
-use design_commands::assembly_edit::{first_explosion_step, MAX_STEP_INSTANCES};
-use modeling_module::occurrence::placement;
+use design_commands::{
+    assembly_edit::{first_explosion_step, MAX_STEP_INSTANCES},
+    text,
+};
+use modeling_module::{
+    expression::{is_literal, parameter_literal, Parameter, Values},
+    number::Unit,
+    occurrence::placement,
+};
 use serde_json::json;
 use std::{cell::LazyCell, collections::BTreeMap};
 
@@ -42,6 +53,7 @@ pub(super) fn changes(
 ) -> BTreeSet<Uuid> {
     let mut ids = BTreeSet::new();
     differences(&mut ids, a.instances(), b.instances(), |i| i.id);
+    differences(&mut ids, a.parameters(), b.parameters(), |p| p.id);
     differences(&mut ids, a.joints(), b.joints(), |j| j.id);
     differences(&mut ids, a.patterns(), b.patterns(), |p| p.id);
     differences(&mut ids, a.motion_links(), b.motion_links(), |l| l.id);
@@ -190,6 +202,90 @@ pub(super) fn result(
     Ok(result)
 }
 
+/// The placements, joints and patterns listed for one parameter at most.
+const MAX_USES: usize = 64;
+
+const fn unit_name(unit: Unit) -> &'static str {
+    match unit {
+        Unit::Millimeter => "mm",
+        Unit::Degree => "deg",
+        _ => "scalar",
+    }
+}
+
+/// A parameter with its value and the placements, joints and patterns that read it, also through
+/// another parameter or a part modeled in the assembly.
+fn parameter_state(tool: &ParameterTool<'_>, assembly: &Assembly, p: &Parameter) -> Value {
+    let measured = quantity(&Values::new(assembly.parameters()), p).ok();
+    let mut uses = tool.uses(&p.name);
+    let inside = tool.reading_parts(&p.name);
+    let placed = assembly.instances().iter();
+    let placed = placed.filter(|i| inside.contains(&i.source) && !uses.contains(&i.id));
+    let placed = placed.map(|i| i.id).collect::<Vec<_>>();
+    uses.extend(placed);
+    let count = uses.len();
+    uses.truncate(MAX_USES);
+    json!({"parameter":p.id,"name":text(&p.name),"expression":text(&p.expression.text),
+        "length_unit":p.expression.units.length.suffix(),"angle_unit":p.expression.units.angle.suffix(),
+        "unit":measured.map(|(unit,_)|unit_name(unit)),"value":measured.map(|(_,value)|value),
+        "literal":is_literal(&p.expression.text),"used_by":uses,"use_count":count})
+}
+
+/// What a command on a parameter or a formula leaves, `None` for other commands. `before` is the
+/// assembly it ran on.
+pub(super) fn inputs(
+    view: &project::ProjectView,
+    before: &Assembly,
+    assembly: &Assembly,
+    edit: &Edit,
+    id: Uuid,
+) -> Option<(&'static str, Value)> {
+    Some(match edit {
+        Edit::AddParameter { .. } | Edit::EditParameter { .. } | Edit::RenameParameter { .. } => {
+            let parameter = assembly.parameters().iter().find(|p| p.id == id)?;
+            let tool = ParameterTool::new(view, assembly, None);
+            ("parameter", parameter_state(&tool, assembly, parameter))
+        }
+        Edit::RemoveParameter { .. } => {
+            let parameter = before.parameters().iter().find(|p| p.id == id)?;
+            let value = parameter_literal(&parameter.name, before.parameters());
+            (
+                "removed_parameter",
+                json!({"parameter":id,"name":text(&parameter.name),"replaced_by":value}),
+            )
+        }
+        Edit::SetExpression { field, .. } | Edit::ClearExpression { field, .. } => {
+            let number = number_of(*field);
+            let (value, formula) = match (assembly.instance(id), assembly.joint(id)) {
+                (Some(i), _) => (i.value(number), i.expressions.get(number)),
+                (None, Some(j)) => (j.value(number), j.expressions.get(number)),
+                (None, None) => return None,
+            };
+            let formula = formula.map(|e| text(&e.text));
+            (
+                "formula",
+                json!({"field":field,"expression":formula,"value":value}),
+            )
+        }
+        _ => return None,
+    })
+}
+
+/// Lists the formulas of a placement or a joint in its row, which has none of this without them.
+fn with_formulas(mut row: Value, expressions: &Expressions) -> Value {
+    let formulas = expressions.iter().filter_map(|(number, formula)| {
+        Some(
+            json!({"field":field_of(*number)?,"expression":text(&formula.text),
+            "length_unit":formula.units.length.suffix(),"angle_unit":formula.units.angle.suffix()}),
+        )
+    });
+    let formulas = formulas.collect::<Vec<_>>();
+    if !formulas.is_empty() {
+        row["formulas"] = json!(formulas);
+    }
+    row
+}
+
 fn pose(at: nalgebra::Isometry3<f64>) -> Value {
     let place = placement(&at);
     json!({"translation_mm":place.translation,"rotation_deg":place.rotation_deg})
@@ -197,7 +293,6 @@ fn pose(at: nalgebra::Isometry3<f64>) -> Value {
 
 fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> Value {
     use assembly_module::tool::joint::kind_label;
-    use design_commands::text;
     let id = joint.id;
     let moves = built
         .joint_moves
@@ -222,7 +317,7 @@ fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> 
         .filter(|(j, _)| *j == id)
         .map(|(_, n)| *n)
         .collect::<Vec<_>>();
-    json!({"joint":id,"name":text(&joint.name),"kind":kind_label(joint.kind).to_ascii_lowercase(),
+    let row = json!({"joint":id,"name":text(&joint.name),"kind":kind_label(joint.kind).to_ascii_lowercase(),
         "first":joint.first.as_deref().map(snap),"second":joint.second.as_deref().map(snap),
         "moving_instance":moves,"axis":axis(joint.axis),"flip":joint.flip,"across_axes":joint.axis.across().map(axis),
         "motion_frame":built.joint_axis(id).map(pose),"ball":built.joint_ball(id).map(|b|json!({"frame":pose(b.frame),"reversed":b.reversed})),
@@ -230,7 +325,8 @@ fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> 
         "angle_deg":at.map(|v|v.angle_deg),"offset_mm":at.map(|v|v.offset),"across_mm":at.map(|v|v.across),
         "tilt_deg":at.map(|v|v.swing.tilt_deg),"direction_deg":at.map(|v|v.swing.direction_deg),
         "limits":{"angle_deg":limits.angle,"offset_mm":limits.offset,"across_mm":limits.across,"max_tilt_deg":limits.tilt},
-        "error":failure,"snaps_found_by_position":by_position})
+        "error":failure,"snaps_found_by_position":by_position});
+    with_formulas(row, &joint.expressions)
 }
 
 fn step_state(view: Uuid, step: &ExplodeStep, places: &Places) -> Value {
@@ -263,8 +359,8 @@ pub(super) fn page(
     failures: &Failures,
     offset: usize,
 ) -> Value {
-    use assembly_module::{freedom::Freedom, names::instance_name, number::Number};
-    use design_commands::{text, PAGE_SIZE};
+    use assembly_module::{freedom::Freedom, names::instance_name};
+    use design_commands::PAGE_SIZE;
     let instances=assembly.instances().iter().map(|item| {
         let source = view.owner_of(item.source).filter(|owner|view.open_document(*owner).is_some_and(|doc|doc.primary()==item.source));
         let freedom = match built.freedom(item.id) {
@@ -273,11 +369,12 @@ pub(super) fn page(
             Freedom::Joint{joint,..} => json!({"kind":"joint","joint":joint}),
             Freedom::Linkage{joint,..} => json!({"kind":"linkage","joint":joint}),
         };
-        json!({"instance":item.id,"name":text(&instance_name(view,assembly.instances(),item.id)),
+        let row = json!({"instance":item.id,"name":text(&instance_name(view,assembly.instances(),item.id)),
             "override_count":item.overrides.len(),"grounded":item.grounded,"freedom":freedom,"source_document":source,
             "stored":{"translation_mm":item.placement.translation,"rotation_deg":item.placement.rotation_deg},
             "solved":built.placement(item.id).map(pose),
-            "failed":failed_placement(built, failures, item.id)})
+            "failed":failed_placement(built, failures, item.id)});
+        with_formulas(row, &item.expressions)
     });
     let joints = assembly
         .joints()
@@ -300,6 +397,9 @@ pub(super) fn page(
                 "length_unit":value.units.length.suffix(),"angle_unit":value.units.angle.suffix()})
         })
     });
+    let tool = ParameterTool::new(view, assembly, None);
+    let parameters = assembly.parameters().iter();
+    let parameters = parameters.map(|p| parameter_state(&tool, assembly, p));
     let places = LazyCell::new(|| built.places());
     let explosions = assembly.explosions().iter().flat_map(|view| {
         let header = json!({"explosion":view.id, "name":text(&view.name),
@@ -315,6 +415,7 @@ pub(super) fn page(
         .chain(links)
         .chain(overrides)
         .chain(explosions)
+        .chain(parameters)
         .skip(offset)
         .take(PAGE_SIZE + 1)
         .collect::<Vec<_>>();

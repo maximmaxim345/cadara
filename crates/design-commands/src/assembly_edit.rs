@@ -72,6 +72,25 @@ pub enum Field {
     DirectionDeg,
 }
 
+/// A number a formula can give: of a placement or of a joint.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NumberField {
+    XMm,
+    YMm,
+    ZMm,
+    RotateXDeg,
+    RotateYDeg,
+    RotateZDeg,
+    AngleDeg,
+    OffsetMm,
+    FirstAcrossMm,
+    SecondAcrossMm,
+    TiltDeg,
+    DirectionDeg,
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -281,6 +300,35 @@ pub enum Edit {
         explosion: Target,
         trails: bool,
     },
+    AddParameter {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        expression: String,
+    },
+    EditParameter {
+        parameter: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        expression: String,
+    },
+    RenameParameter {
+        parameter: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
+    RemoveParameter {
+        parameter: Target,
+    },
+    SetExpression {
+        item: Target,
+        field: NumberField,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        expression: String,
+    },
+    ClearExpression {
+        item: Target,
+        field: NumberField,
+    },
 }
 }
 
@@ -316,7 +364,13 @@ impl Action {
             | Self::EditStep
             | Self::RemoveStep
             | Self::RenameExplosion
-            | Self::SetTrails => Exposure::Open,
+            | Self::SetTrails
+            | Self::AddParameter
+            | Self::EditParameter
+            | Self::RenameParameter
+            | Self::RemoveParameter
+            | Self::SetExpression
+            | Self::ClearExpression => Exposure::Open,
         }
     }
 }
@@ -362,6 +416,11 @@ impl Edit {
             Self::RenameExplosion { explosion, .. } | Self::SetTrails { explosion, .. } => {
                 visit(explosion)
             }
+            Self::AddParameter { .. } => true,
+            Self::EditParameter { parameter, .. }
+            | Self::RenameParameter { parameter, .. }
+            | Self::RemoveParameter { parameter } => visit(parameter),
+            Self::SetExpression { item, .. } | Self::ClearExpression { item, .. } => visit(item),
             Self::CreateLink { sides, .. } => sides.iter_mut().all(|side| visit(&mut side.joint)),
             Self::RenameLink { link, .. }
             | Self::ReverseLink { link }
@@ -441,7 +500,12 @@ impl Edit {
             Self::RenameInstance { name, .. }
             | Self::RenameJoint { name, .. }
             | Self::RenameExplosion { name, .. }
+            | Self::RenameParameter { name, .. }
             | Self::RenameLink { name, .. } => text(name),
+            Self::AddParameter { name, expression } => text(name) && text(expression),
+            Self::EditParameter { expression, .. } | Self::SetExpression { expression, .. } => {
+                text(expression)
+            }
             Self::SetOverride {
                 parameter,
                 expression,

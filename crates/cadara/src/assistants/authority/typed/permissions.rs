@@ -13,6 +13,7 @@ pub(super) use explosions::check_final;
 #[path = "modeling.rs"]
 mod modeling;
 pub(super) use modeling::{check_restored_budget, needs_budget};
+pub(super) use receipts::is_inline;
 #[path = "permissions/profiles.rs"]
 mod profiles;
 #[path = "permissions/receipts.rs"]
@@ -78,6 +79,8 @@ fn permitted(change: &Change) -> bool {
                             | S::BreakPolygon { .. }
                     )
             ),
+            // The declaration tells the parameters of the Part from those of
+            // the Assembly a part is modeled in.
             Part::Delete(_)
             | Part::Rename(_)
             | Part::Reorder(_)
@@ -114,6 +117,9 @@ fn permitted(change: &Change) -> bool {
                     | Assembly::AddMotionLink(_)
                     | Assembly::EditMotionLink { .. }
                     | Assembly::RemoveMotionLink(_)
+                    | Assembly::SetParameter(_)
+                    | Assembly::RenameParameter { .. }
+                    | Assembly::DeleteParameter { .. }
             );
     }
     change

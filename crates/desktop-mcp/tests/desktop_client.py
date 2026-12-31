@@ -399,6 +399,29 @@ async def assembly_workflow(call, doc, assembly, box):
     assert not any(r.get("override_of") == block for r in reset)
     assert math.isclose(await volume(), 12000)
 
+    # A parameter of the Assembly places the block and keeps doing so under another name.
+    lift = {"ref": "lift"}
+    added = await batch(
+        await read(),
+        op("add_parameter", "lift", name="lift", expression="30 mm"),
+        op("set_expression", item=block, field="z_mm", expression="lift + 5 mm"),
+        op("edit_parameter", parameter=lift, expression="40 mm"),
+        op("rename_parameter", parameter=lift, name="height"),
+    )
+    lifted = added[0]["id"]
+    assert added[3]["parameter"]["used_by"] == [block]
+    raised = await read()
+    rows = raised["result"]["items"]
+    parameter, = [r for r in rows if r.get("parameter") == lifted]
+    assert parameter["name"] == "height" and parameter["value"] == 40
+    placed, = [r for r in rows if r.get("instance") == block]
+    assert math.isclose(placed["stored"]["translation_mm"][2], 45)
+    assert placed["formulas"][0]["expression"] == "height + 5 mm"
+    await batch(raised, op("clear_expression", item=block, field="z_mm"),
+                op("remove_parameter", parameter=lifted))
+    rows = (await read())["result"]["items"]
+    assert not any(r.get("parameter") == lifted or "formulas" in r for r in rows)
+
     # Join the block to a circular rim on the plate, then move that snap to a face.
     fixed = base["instance"]
     faces = await call("geometry", document=assembly, query="faces", path=[block])
@@ -441,7 +464,7 @@ async def assembly_workflow(call, doc, assembly, box):
     await batch(repicked, op("remove_link", link=link_id), op("remove_joint", joint=screw_id),
                 op("remove_instance", instance=block))
     assert (await read())["result"] == final["result"]
-    print("assembly_workflow passed. Checked hinge poses, linked motion, overrides and snaps.")
+    print("assembly_workflow passed. Checked hinge poses, linked motion, overrides, parameters and snaps.")
 
 
 async def drawing_workflow(call, doc, part):

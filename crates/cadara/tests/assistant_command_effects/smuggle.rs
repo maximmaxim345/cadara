@@ -9,6 +9,7 @@ use modeling_module::{
     persistent_data::ModelingTransaction,
     ModelingModule,
 };
+use std::collections::BTreeMap;
 
 pub type Extra = (&'static str, Change);
 
@@ -37,7 +38,7 @@ pub fn judge(
     let data = group[0].transaction_target();
     let named = Named(format!("{op:?}"));
     let mut extras = elsewhere(view, data, group);
-    extras.extend(repeated(view, op, seed, data, group));
+    extras.extend(repeated(view, op, seed, group));
     let tampered = match op {
         Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
             extras.extend(part::extras(view, data, op, &named, seed));
@@ -147,23 +148,24 @@ fn elsewhere(view: &ProjectView, data: DataId, group: &[Change]) -> Vec<Extra> {
 }
 
 /// What the command declares once, a second time.
-fn repeated(
-    view: &ProjectView,
-    op: &Operation,
-    seed: Uuid,
-    data: DataId,
-    group: &[Change],
-) -> Vec<Extra> {
+fn repeated(view: &ProjectView, op: &Operation, seed: Uuid, group: &[Change]) -> Vec<Extra> {
     let effects = effects::of(view, op, seed).unwrap();
-    let mut state = State::open(view, data).unwrap();
+    let mut states = BTreeMap::new();
     let mut extras = Vec::new();
     for change in group {
+        let Change::Transaction { id, .. } = change else {
+            continue;
+        };
+        let own = effects.data.iter().find(|own| own.data == *id).unwrap();
+        let state = states
+            .entry(*id)
+            .or_insert_with(|| State::open(view, *id).unwrap());
         let write = state.read(change).unwrap();
         state.apply(change);
         let about = |a: &&Allowed| {
             a.action == write.action && a.item == write.item && a.within == write.within
         };
-        let covering: Vec<_> = effects.allowed.iter().filter(about).collect();
+        let covering: Vec<_> = own.allowed.iter().filter(about).collect();
         // A second create is refused for its taken ID alone.
         let once = matches!(covering[..], [only] if only.most == Some(1));
         if once && write.action != Action::Create {
