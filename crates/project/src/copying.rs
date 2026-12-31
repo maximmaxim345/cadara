@@ -123,6 +123,11 @@ impl TakenDocuments {
         self.documents.len()
     }
 
+    /// The files they name, each once with its bytes.
+    pub fn files(&self) -> impl Iterator<Item = (AttachmentId, usize)> + '_ {
+        self.files.iter().map(|(id, file)| (*id, file.len()))
+    }
+
     /// The data of module `M`, to read or to change before the copy is planned.
     pub fn states_mut<M: Module>(&mut self) -> impl Iterator<Item = &mut M::PersistentData> {
         let data = self
@@ -331,6 +336,9 @@ impl Project {
             }
         }
 
+        if !crate::files_fit_an_entry(taken.files().map(|(_, size)| size as u64)) {
+            return Err(PlanDocumentsError::TooLarge);
+        }
         for file in taken.files.values() {
             cb.add_shared_attachment(Arc::clone(file));
         }

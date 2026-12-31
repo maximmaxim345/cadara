@@ -14,8 +14,8 @@ pub const MAX_FILE: u64 = 1 << 30;
 
 /// The most bytes and files held of one peer that are not in the project yet, and also of all
 /// peers that left.
-pub const MAX_HELD: u64 = 1 << 30;
-pub const MAX_FILES: usize = 4096;
+pub const MAX_HELD: u64 = project::MAX_ENTRY_FILE_BYTES;
+pub const MAX_FILES: usize = project::MAX_ENTRY_FILES;
 
 /// The most files asked of one peer at once.
 pub const MAX_ASKED: usize = 64;

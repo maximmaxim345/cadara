@@ -230,7 +230,7 @@ pub use admission::{
 };
 pub use attachment::{Attachment, AttachmentId, KeptRead, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
-pub use bounds::MAX_TEXT;
+pub use bounds::{files_fit_an_entry, MAX_ENTRY_FILES, MAX_ENTRY_FILE_BYTES, MAX_TEXT};
 pub use branch::BranchId;
 pub use branches::{
     Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,

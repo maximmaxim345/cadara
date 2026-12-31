@@ -2,8 +2,8 @@
 
 use module::{DataSection, Module};
 use project::{
-    AttachmentId, ChangeBuilder, DataId, DocumentId, ModuleRegistry, PlanDocumentsError, Project,
-    WritesState,
+    files_fit_an_entry, AttachmentId, ChangeBuilder, DataId, DocumentId, ModuleRegistry,
+    PlanDocumentsError, Project, WritesState,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -136,4 +136,28 @@ fn a_copy_that_would_name_data_of_either_project_is_refused() {
     data.apply_persistent(Name::Data(own), &mut cb);
     source.apply_changes(cb, &reg).unwrap();
     assert_eq!(copied(&reg, (&source, document), &other), refused);
+}
+
+/// Judged by sizes alone, since files of 1 GiB take that much memory.
+#[test]
+fn files_of_more_than_a_gibibyte_together_do_not_fit_an_entry() {
+    assert!(files_fit_an_entry([]));
+    assert!(files_fit_an_entry([1 << 29, 1 << 29]));
+    assert!(!files_fit_an_entry([1 << 29, 1 << 29, 1]));
+    assert!(!files_fit_an_entry([u64::MAX, 1]));
+}
+
+/// A live session ends at an entry with more files.
+#[test]
+fn a_copy_with_more_files_than_a_peer_takes_is_refused() {
+    let reg = registry();
+    let files = |count: u32| (0..count).map(|n| n.to_le_bytes().to_vec());
+    let target = Project::new();
+    let (most, document, _) = project(&reg, &[], files(4096));
+    assert_eq!(copied(&reg, (&most, document), &target), Ok(()));
+    let (more, document, _) = project(&reg, &[], files(4097));
+    assert_eq!(
+        copied(&reg, (&more, document), &target),
+        Err(PlanDocumentsError::TooLarge)
+    );
 }
