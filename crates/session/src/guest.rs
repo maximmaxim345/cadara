@@ -1,6 +1,5 @@
 //! Taking part in the session of somebody else.
 
-use crate::withheld::KeptWithheld;
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{BadAddress, GuestEvent, NotJoined, ServiceAddress, Visiting};
 use joining::{Code, HostId, Inquiry, Name, Pass, Person, Receipt, Refusal, Way, MAX_RECEIPTS};
@@ -204,8 +203,6 @@ pub struct GuestSession {
     peer: Peer,
     /// What the host had said when the file was written last, and when that was.
     kept: (Said, Option<Instant>),
-    /// The files the host named and did not give.
-    withheld: KeptWithheld,
     link: Option<LinkId>,
     /// Whether everything the host had arrived once.
     arrived: bool,
@@ -267,11 +264,8 @@ impl GuestSession {
         for user in file.users {
             peer.count_as_own(user);
         }
-        let withheld = KeptWithheld::read(folder, file.project)?;
-        peer.withhold(withheld.stored().clone());
         Ok(Some(Self {
             kept: (peer.said(), None),
-            withheld,
             peer,
             host: Some(file.host),
             host_id: file.host_id,
@@ -304,7 +298,6 @@ impl GuestSession {
             checking: None,
             peer: Peer::new(reg),
             kept: (Said::default(), None),
-            withheld: KeptWithheld::default(),
             link: None,
             arrived: false,
             other_version: None,
@@ -439,19 +432,10 @@ impl GuestSession {
         !matches!(self.stage, Stage::Over(_) | Stage::NotJoined(_)) || self.store_again.is_some()
     }
 
-    /// Has the project in the folder `folder` from now on, whose file it writes. Files nobody gave
-    /// to the project there in an earlier session stay withheld.
-    ///
-    /// # Errors
-    /// Returns [`ReadStateError`] when it can't tell which these are.
-    pub fn keep_in(&mut self, folder: PathBuf) -> Result<(), ReadStateError> {
-        if let Some(project) = self.project {
-            self.withheld = KeptWithheld::read(&folder, project)?;
-            self.peer.withhold(self.withheld.stored().clone());
-        }
+    /// Has the project in the folder `folder` from now on, whose file it writes.
+    pub fn keep_in(&mut self, folder: PathBuf) {
         self.folder = Some(folder);
         self.store();
-        Ok(())
     }
 
     /// Follows the project folder to `folder`, where it moved with everything in it.
@@ -529,9 +513,6 @@ impl GuestSession {
         let said = self.peer.said();
         let (kept, at) = self.kept;
         let is_due = last || at.is_none_or(|at| at.elapsed() >= TOLD_AGAIN);
-        if let (Some(folder), Some(project)) = (&self.folder, self.project) {
-            self.withheld.store(folder, project, self.peer.withheld());
-        }
         if said.own != kept.own || (said != kept && is_due) {
             self.store();
         }

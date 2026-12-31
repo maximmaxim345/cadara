@@ -87,6 +87,7 @@ fn a_change_past_the_total_moves_into_the_copy_of_its_writer() {
     let link = world.cables[0].links[1];
     let work = world.devices[1].store_copy(link, &reg).unwrap();
     assert!(work.refused().values().any(|why| *why == Denial::Invalid));
+    assert!(files.iter().all(|file| work.copy().is_given(*file)));
     assert!(world.devices[1].let_go(link, &work, &reg));
     world.run();
     world.assert_alike();

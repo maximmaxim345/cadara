@@ -7,7 +7,7 @@ use common::messages::{frames, message, read, ENTRIES, HAVE, LACKS, PIECE, WANT}
 use common::{Rng, World};
 use project::{Access, Admission, AttachmentId, LogKey};
 use serde_json::json;
-use sync::{Channel, LinkError, Withheld};
+use sync::Channel;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 /// A host and two guests who may edit, all connected.
@@ -140,14 +140,14 @@ fn a_file_the_guest_gives_is_passed_on() {
     world.devices[1].add_file(bytes.clone(), &reg);
     world.run();
     world.assert_alike();
-    assert!(world.devices[0].peer.withheld().is_empty());
+    assert!(world.devices[0].project().is_given(file));
     let last = world.devices[2].project().attachment(file).unwrap();
     assert_eq!(last.to_vec(), bytes);
 }
 
 /// The guest lost the file and finds it later, or somebody else with it imports it.
 #[wasm_bindgen_test(unsupported = test)]
-fn a_withheld_file_comes_back_from_whoever_has_it() {
+fn a_file_nobody_gave_comes_from_whoever_has_it() {
     let reg = modules::registry();
     let bytes = Rng(9).bytes(5000);
     let file = AttachmentId::of(&bytes);
@@ -165,7 +165,7 @@ fn a_withheld_file_comes_back_from_whoever_has_it() {
                 .keys()
                 .contains(world.devices[1].keys().last().unwrap()));
         }
-        assert!(world.devices[0].peer.withheld().contains(&file));
+        assert!(!world.devices[0].project().is_given(file));
         assert!(world.devices[2].project().attachment(file).is_none());
 
         assert_eq!(world.devices[finder].add_file(bytes.clone(), &reg), file);
@@ -175,17 +175,18 @@ fn a_withheld_file_comes_back_from_whoever_has_it() {
                 device.project().attachment(file).is_some(),
                 "found by {finder}"
             );
-            assert!(device.peer.withheld().is_empty(), "found by {finder}");
+            assert!(device.project().is_given(file), "found by {finder}");
         }
     }
 }
 
-/// Files nobody gives are remembered, so a guest may name only so many.
+/// Nothing is kept of a file nobody gives but its name in the log, so naming many is no way to fill
+/// the list of a project or to keep somebody from working.
 #[wasm_bindgen_test(unsupported = test)]
-fn a_guest_names_a_bounded_number_of_files_it_does_not_have() {
+fn a_guest_that_names_many_files_adds_nothing_to_the_list() {
     let mut world = hosted();
+    let before = world.devices[0].project().given().clone();
     let file = |n: usize| AttachmentId::of(&n.to_le_bytes());
-    let mut refused = Vec::new();
     for round in 0..5 {
         let files: Vec<_> = (0..1000).map(|n| file(round * 1000 + n)).collect();
         let entries = world.naming(1, &files);
@@ -195,14 +196,10 @@ fn a_guest_names_a_bounded_number_of_files_it_does_not_have() {
             let lacks = files.iter().map(|file| message(LACKS, &json!(file)));
             answers(&mut world, 0, lacks.collect());
         }
-        if !world.devices[0].keys().contains(&entries[1].key()) {
-            refused.push(round);
-        }
+        assert!(world.devices[0].keys().contains(&entries[1].key()));
     }
-    assert_eq!(refused, [4]);
-    assert_eq!(world.devices[0].peer.withheld().len(), 4000);
-    let goes_on: Option<&LinkError> = world.cables[0].errors[0].as_ref();
-    assert!(goes_on.is_none(), "{goes_on:?}");
+    assert_eq!(world.devices[0].project().given(), &before);
+    assert!(world.cables[0].errors[0].is_none());
 }
 
 /// The bytes of a file the first guest has for a project of their own.
@@ -248,7 +245,7 @@ fn a_host_can_not_write_as_its_guest_to_get_a_file() {
             wire.borrow_mut().to[0].retain(|(_, frame)| frame[1] != ENTRIES);
         }
         assert!(!world.devices[0].keys().contains(&key));
-        assert!(world.devices[1].peer.withheld().contains(&file));
+        assert!(!world.devices[1].project().is_given(file));
         world.devices[1].save(&modules::registry());
     }
     world.cables[cable].wire.borrow_mut().to[0].clear();
@@ -287,7 +284,7 @@ fn a_file_a_host_planted_stays_when_the_guest_hosts() {
     });
     world.run();
     assert!(world.devices[2].keys().contains(&key));
-    assert!(world.devices[1].peer.withheld().contains(&file));
+    assert!(!world.devices[1].project().is_given(file));
     assert!(world.devices[2].project().attachment(file).is_none());
 }
 
@@ -297,34 +294,29 @@ fn a_file_added_without_a_session_is_given_out_in_the_next() {
     let reg = modules::registry();
     let mut world = hosted();
     let (file, _) = planted(&mut world);
-    let withheld = world.devices[1].peer.withheld().clone();
     world.cut(0);
     world.restart(1);
-    assert!(withheld.now(world.devices[1].project()).contains(&file));
+    assert!(!world.devices[1].project().is_given(file));
     world.devices[1].add_file(secret(), &reg);
     world.devices[1].save(&reg);
-    world.devices[1].disk.withheld = withheld.clone();
-    assert!(withheld.now(world.devices[1].project()).is_empty());
     world.restart(1);
     world.connect_guest(1);
     world.run();
-    assert!(world.devices[1].peer.withheld().is_empty());
     for device in &world.devices {
         let there = device.project().attachment(file).unwrap();
         assert_eq!(there.to_vec(), secret());
     }
 }
 
-/// What came to a project came to its copy too, whatever the copy counts as.
+/// A copy has what its project was given and nothing more, whatever it counts as.
 #[wasm_bindgen_test(unsupported = test)]
-fn a_copy_withholds_what_its_project_does() {
+fn a_copy_is_given_what_its_project_was() {
+    let reg = modules::registry();
     let mut world = hosted();
     let (file, _) = planted(&mut world);
-    let project = world.devices[1].project();
-    let copy = project.editable_copy();
-    let of_copy = world.devices[1].peer.withheld().of_copy(project, &copy);
-    // Read back from its file.
-    let bytes = serde_json::to_vec(&of_copy).unwrap();
-    let of_copy: Withheld = serde_json::from_slice(&bytes).unwrap();
-    assert!(of_copy.now(&copy).contains(&file));
+    let own = world.devices[1].add_file(b"a picture".to_vec(), &reg);
+    let copy = world.devices[1].project().editable_copy();
+    assert!(copy.attachment_ids().contains(&file));
+    assert!(!copy.is_given(file));
+    assert!(copy.is_given(own));
 }

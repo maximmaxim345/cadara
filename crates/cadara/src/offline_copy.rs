@@ -7,7 +7,6 @@
 
 use crate::branch_switch::parts;
 use crate::home::ActiveTab;
-use crate::project_io::create_copy;
 use crate::App;
 use iced::time::{Duration, Instant};
 use project::{AttachmentId, Denial, Project, RefusedWork};
@@ -366,18 +365,10 @@ impl App {
                 storage::files::store_attachments(work.copy(), &mut keeping.attachments)?;
             }
         }
-        let (project, _) = self
-            .project_of(path)
-            .expect("its work was just read from it");
         let log = if is_there.get() {
-            // The app may have ended right after it wrote the log of the copy.
-            if !store.exists(&storage::layout::withheld_path(&path_of_copy)) {
-                session::keep_withheld_of_copy(path, project, &path_of_copy, work.copy())
-                    .map_err(std::io::Error::other)?;
-            }
             None
         } else {
-            create_copy(path, project, &path_of_copy, work.copy(), &self.reg)?;
+            storage::files::create_project_folder(&path_of_copy, work.copy(), &self.reg)?;
             let written = store.read(&storage::layout::log_path(&path_of_copy));
             written.ok().map(|written| Revision::of(&written))
         };

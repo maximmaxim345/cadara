@@ -131,27 +131,26 @@ Entries that only wait for their replay are not listed.
   the entry joins the log. Once that is stored too, a restart asks for it no
   more.
 - The device keeps the files of all projects in one place, and what lies there
-  of other projects is nobody's business. So for an entry of a guest, or of a
-  host, only the files of this project count as here. Any other is asked for,
-  also when the device has one of the same hash, and it takes the time any
-  file takes. Whoever sends an entry without having its file is answered as
-  if nobody had it: the entry joins, the file is not looked for on this
-  device, and it is neither passed on nor told as here. The file is withheld.
-- **What releases a withheld file.** Only two things do: a peer sends its
-  bytes, or the user adds it to the project on this device. An entry that
-  came over a connection never does, whoever it says wrote it, since a host
-  can write one in the name of its guest. So the device keeps, beside the list of
-  withheld files, which entries that name them came over a connection. An entry of
-  the device's own user that is not among them was written here, also while no
-  session ran.
-- The list belongs to the project folder and not to a session
-  (`withheld.state`, `saved-format.md` section 14.16). It holds after a
-  restart, for whoever joins the same host again with a code, and for whoever
-  hosts the project next. A copy of the project (`Save a copy`, an offline
-  copy, one kept because saving failed) gets a list of its own, and a
-  `.cadara` export leaves the files out and says how many. An entry of a
-  guest that would make it more than 4,096 withheld files is refused, and a host
-  with more of them can't be joined.
+  of other projects is nobody's business. So a project remembers which files
+  it was given, and gives out, tells of and exports only those. For any other
+  file an entry names, the peer that sent the entry is asked, also when the device has one
+  of the same hash, and it takes the time any file takes. Whoever sends an
+  entry without having its file is answered as if nobody had it: the entry
+  joins, and the file is not looked for on this device. The user still sees it
+  when it is here for another project.
+- **What gives a project a file.** Three things do: the user adds it on this
+  device, a peer sends its bytes, or the archive or project it was made from
+  held it. An entry that came over a connection never does, whoever it says
+  wrote it, since a host can write one in the name of its guest. So nobody
+  can make the list longer without sending files, and a list that is lost,
+  old or not written yet keeps files here that could be given out, never the other way
+  around. They count again once a peer sends them or the user adds
+  them.
+- The list only grows and belongs to the project folder, not to a session
+  (`given.state`, `saved-format.md` section 14.16). A copy of the project
+  (`Save a copy`, an offline copy, one kept because saving failed) takes it
+  along. A `.cadara` export leaves the other files out and says how many, and
+  its import is given what the archive holds.
 - The hash says nothing about a part of a file, so the bytes of a file on
   its way are always those of one peer. A lost connection carries on in the
   middle with the peer of the same name. With any other peer, and after a
@@ -254,7 +253,6 @@ others may send:
 | Files held that are not in the project yet, with those on their way at the length told | 4,096 and 1 GiB |
 | Files and bytes of all lost peers together that are not in the project yet | 4,096 and 1 GiB |
 | Files a host takes from all its guests together, each counted as 4 KiB at least | 2 GiB, in a browser 1 GiB |
-| Files named by others that nobody gave | 4,096 |
 | Files it is known of who was asked for them in vain, of all peers together | 4,096 |
 | Unsaved values | 1,024 and 16 MiB of JSON, of a guest at its host 64 and 4 MiB |
 | Entries waiting aside | 16 MiB (`saved-format.md` section 14.16) |
@@ -537,4 +535,8 @@ With several peers in memory, natively and on the web
     whose small changes would wait behind a file that never comes.
 18. A host writes in the name of its guest and names a file of theirs, leaves
     that entry out of its summary, or waits until the guest hosts the project
-    or a copy of it: nobody gets the file (`other_projects.rs`).
+    or a copy of it: nobody gets the file (`other_projects.rs`). Nor does
+    anybody when the list of given files is damaged, can't be written or was
+    last written by another window (`crates/session/tests/sessions.rs`), or
+    through an export, its import or a copy (`crates/cadara/tests/sessions.rs`),
+    and none of that keeps the user from working.

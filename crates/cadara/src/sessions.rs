@@ -1095,10 +1095,7 @@ impl App {
         let title = guest.title().map_or("", Name::as_str).to_owned();
         match self.folder_for(&guest, project, root, &title) {
             Ok(path) => {
-                if let Err(e) = guest.keep_in(path.clone()) {
-                    self.say_session_unreadable(&path, &e.to_string());
-                    return;
-                }
+                guest.keep_in(path.clone());
                 self.sessions.guests.insert(path.clone(), guest);
                 self.write_as_admitted(&path);
                 self.sessions.arriving = Some(path);

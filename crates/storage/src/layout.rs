@@ -33,9 +33,12 @@ pub const END_MARKER: &str = "end.bin";
 /// project is from. It is in no export and no copy of the project.
 pub const JOIN_STATE: &str = "join.state";
 
-/// Name of the file inside a project folder naming the attachments of this device that no session
-/// gives out, since others only named them. A copy of the project has one too, an export none.
-pub const WITHHELD: &str = "withheld.state";
+/// Name of the file inside a project folder naming the attachments of this device the project was
+/// given ([`project::GivenFiles`]). Only those leave the device with it.
+pub const GIVEN: &str = "given.state";
+
+/// Name of the file inside a project folder keeping a [`GIVEN`] this build could not read.
+pub const GIVEN_UNREAD: &str = "given.unread.state";
 
 /// Name of the file in the hidden folder of the projects root holding how sessions connect, with
 /// the password of a relay only on the desktop.
@@ -45,9 +48,16 @@ pub const CONNECTION: &str = "connection.json";
 #[must_use]
 pub fn is_secret(path: &Path) -> bool {
     let name = path.file_name();
-    [HOST_STATE, JOIN_STATE, VIEWER, WITHHELD, CONNECTION]
-        .iter()
-        .any(|secret| name == Some(secret.as_ref()))
+    [
+        HOST_STATE,
+        JOIN_STATE,
+        VIEWER,
+        GIVEN,
+        GIVEN_UNREAD,
+        CONNECTION,
+    ]
+    .iter()
+    .any(|secret| name == Some(secret.as_ref()))
 }
 
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
@@ -320,8 +330,8 @@ pub fn join_state_path(project: &Path) -> PathBuf {
 }
 
 #[must_use]
-pub fn withheld_path(project: &Path) -> PathBuf {
-    project.join(WITHHELD)
+pub fn given_path(project: &Path) -> PathBuf {
+    project.join(GIVEN)
 }
 
 #[must_use]

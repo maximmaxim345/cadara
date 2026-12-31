@@ -183,6 +183,7 @@ pub mod fixed;
 mod folder;
 mod follower;
 pub mod format;
+mod given;
 mod graph;
 mod growing;
 mod history;
@@ -249,6 +250,7 @@ pub use document::PlannedDocument;
 pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use follower::{CatchUpError, CaughtUp, Follower, News, NotCaughtUp};
+pub use given::GivenFiles;
 pub use growing::GrowingLog;
 pub use history::{
     entry_label, ChangeDescription, EntryDescription, EntryKind, Fork, History, HistoryError,
@@ -528,8 +530,10 @@ pub struct Project {
     parked_data: HashMap<BranchId, HashMap<DataId, ErasedSessionData>>,
     /// Bytes of the attachments this replica holds, read back from storage by the caller.
     attachments: AttachmentStore,
-    /// The held attachments no entry of the log adds.
+    /// The held attachments a change that starts to use them has to add.
     unlogged: BTreeSet<AttachmentId>,
+    /// The files this project may give out.
+    given: given::Given,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
     /// The id of the project a copy was made of by [`Project::read_only_at`], else `None`.
@@ -627,6 +631,7 @@ impl Default for Project {
             parked_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             unlogged: BTreeSet::new(),
+            given: given::Given::none(),
             uuid: uuid::Uuid::new_v4(),
             copy_of: None,
             history: std::sync::Mutex::default(),
@@ -934,6 +939,7 @@ impl Project {
             parked_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             unlogged: self.unlogged.clone(),
+            given: self.given.clone(),
             uuid: self.uuid,
             copy_of: None,
             history: std::sync::Mutex::default(),
@@ -1036,16 +1042,18 @@ impl Project {
     /// Nothing is logged, so they are neither saved nor shared until [`ChangeBuilder::add_attachment`] adds them.
     pub fn hold_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
         let id = AttachmentId::of(&bytes);
+        // One that others only named is added again too, since the user gives it now.
+        if !self.is_given(id) || !self.attachment_ids().contains(&id) {
+            self.unlogged.insert(id);
+        }
         if !self.attachments.contains_key(&id) {
-            if !self.attachment_ids().contains(&id) {
-                self.unlogged.insert(id);
-            }
             Arc::make_mut(&mut self.attachments).insert(id, Arc::new(Attachment::new(bytes)));
         }
         id
     }
 
-    /// Whether `id` is only held, so a change that starts to use it has to add it.
+    /// Whether [`Project::hold_attachment`] holds `id` and no change added it here yet, so one that
+    /// starts to use it has to, also when others named it.
     #[must_use]
     pub fn is_unlogged(&self, id: AttachmentId) -> bool {
         self.unlogged.contains(&id)
@@ -1057,7 +1065,9 @@ impl Project {
         self.attachments.get(&id)
     }
 
-    /// Stores the bytes of an attachment the log adds without logging anything.
+    /// Stores the bytes of an attachment the log adds without logging anything. They may come from
+    /// the files all projects of the device share, so it does not count as given
+    /// ([`Project::note_given`]).
     ///
     /// # Errors
     /// Returns [`InsertAttachmentError`] when `bytes` do not hash to `id` or the
@@ -1288,6 +1298,8 @@ impl Project {
                     Arc::make_mut(&mut self.attachments)
                         .entry(id)
                         .or_insert(attachment);
+                    // The user picked it here, whoever named it before.
+                    self.given.add(id);
                     grouped.push(Change::AddAttachment(id));
                 }
                 PendingChange::SessionTransaction { id, args } => {
@@ -1686,8 +1698,11 @@ impl Project {
         self.lamport_clock = self.lamport_clock.max(entry.lamport.saturating_add(1));
         if let LogPayload::Changes(changes) = &entry.payload {
             for change in changes {
+                // One that others name is still to be added by the user who has it open.
                 if let Change::AddAttachment(id) = change {
-                    self.unlogged.remove(id);
+                    if self.given.has(*id) {
+                        self.unlogged.remove(id);
+                    }
                 }
             }
         }

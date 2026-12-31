@@ -11,8 +11,8 @@ pub mod messages;
 
 use peers::Peer as Part;
 use project::{
-    Access, Admission, AttachmentId, BranchId, Change, ChangeBuilder, LogEntry, LogKey, LogPayload,
-    ModuleRegistry, ParticipantId, Project, ProjectSource, RefusedWork, UserId,
+    Access, Admission, AttachmentId, BranchId, Change, ChangeBuilder, GivenFiles, LogEntry, LogKey,
+    LogPayload, ModuleRegistry, ParticipantId, Project, ProjectSource, RefusedWork, UserId,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -92,8 +92,8 @@ pub struct Disk {
     pub viewer: Option<Vec<u8>>,
     /// Whom a host admitted.
     pub admission: Option<Vec<u8>>,
-    /// The files others named and nobody gave ([`sync::Peer::withheld`]).
-    pub withheld: sync::Withheld,
+    /// The files the project was given ([`Project::given_files`]).
+    pub given: Option<GivenFiles>,
     /// The projects of refused work, by their id.
     pub copies: BTreeMap<uuid::Uuid, Vec<u8>>,
     pub files: BTreeMap<AttachmentId, Vec<u8>>,
@@ -173,7 +173,7 @@ impl Device {
         self.disk.viewer = project.viewer_to_bytes(reg).unwrap();
         let admission = self.peer.admission();
         self.disk.admission = admission.map(|admission| admission.to_bytes().unwrap());
-        self.disk.withheld = self.peer.withheld().clone();
+        self.disk.given = project.given_files();
         self.dropped = project.times_dropped();
         self.stored = project.log_len();
     }
@@ -182,6 +182,10 @@ impl Device {
     pub fn restart(&mut self, reg: &ModuleRegistry) {
         let mut project = Project::from_bytes(&self.disk.log, reg).unwrap();
         project.set_user(self.user, None);
+        match &self.disk.given {
+            Some(given) => project.read_given(given).unwrap(),
+            None => project.find_given(),
+        }
         if let Some(waiting) = &self.disk.waiting {
             project.read_waiting(waiting, reg).unwrap();
         }
@@ -196,7 +200,6 @@ impl Device {
         self.stored = Project::from_bytes(&self.disk.log, reg).unwrap().log_len();
         self.dropped = 0;
         self.peer = sync::Peer::new(reg);
-        self.peer.withhold(self.disk.withheld.clone());
         if let Some(admission) = &self.disk.admission {
             let admission = Admission::from_bytes(admission, &project, reg).unwrap();
             self.peer.host(admission);

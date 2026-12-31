@@ -1,6 +1,5 @@
 //! The session of a project of this device.
 
-use crate::withheld::KeptWithheld;
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{HostEvent, Hosting, ServiceState, Store, Stored};
 use joining::{
@@ -383,8 +382,6 @@ pub struct HostSession {
     kept: Arc<Mutex<Kept>>,
     /// There while the project is lent.
     peer: Option<Peer>,
-    /// The files guests named and did not give, also those of earlier sessions.
-    withheld: KeptWithheld,
     /// Who is connected, with the exchange once the project is there.
     connected: BTreeMap<Uuid, Option<LinkId>>,
     requests: Vec<Request>,
@@ -582,7 +579,6 @@ impl HostSession {
             hosting: Hosting::new(host, network, relay, store),
             kept,
             peer: None,
-            withheld: KeptWithheld::default(),
             connected: BTreeMap::new(),
             requests: Vec::new(),
             services: BTreeMap::new(),
@@ -820,8 +816,6 @@ impl HostSession {
             )?;
             let mut peer = Peer::new(local.reg);
             peer.host(admission);
-            self.withheld = KeptWithheld::read(&lock(&self.kept).folder, local.project.uuid())?;
-            peer.withhold(self.withheld.stored().clone());
             self.peer = Some(peer);
         }
         Ok(())
@@ -1034,10 +1028,6 @@ impl HostSession {
                 });
             }
         }
-        // Before the project is stored with the entries that name them.
-        let folder = lock(&self.kept).folder.clone();
-        self.withheld
-            .store(&folder, local.project.uuid(), peer.withheld());
         for participant in over {
             self.hosting.disconnect(participant);
             self.leave(participant);

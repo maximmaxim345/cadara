@@ -102,6 +102,13 @@ pub fn create_project_folder(
         let _ = crate::fs::store().remove_dir_all(&folder);
         return Err(e);
     }
+    // Without the list the log says which files the project was given, and its first save tries
+    // again.
+    if let Some(given) = project.given_files() {
+        if let Err(e) = crate::beside::write_given(&folder, given) {
+            log::error!("listing the files of {} failed: {e}", folder.display());
+        }
+    }
     Ok(folder)
 }
 
@@ -323,6 +330,16 @@ pub struct Autosave {
     /// [`project::Project::beside_mark`] of what the files beside the log hold.
     saved_beside: (u64, u64),
     seen_beside: (u64, u64),
+    /// How many files of [`project::Project::given`] the list beside the log names at least,
+    /// `None` before the first write of it. The list only grows.
+    saved_given: Option<usize>,
+    seen_given: usize,
+    /// How many the project knew of when this began.
+    opened_given: usize,
+    /// The list lacks files, or is not there with a log that was written.
+    given_due: bool,
+    /// The list was written, and may name files other windows added.
+    given_grew: bool,
     /// The view whose drafts `drafts` holds.
     kept_view: std::sync::Weak<project::ProjectView>,
     /// The open drafts of every branch: a view shows only those of the open one.
@@ -423,6 +440,11 @@ impl Autosave {
             safe: 0,
             saved_beside: project.beside_mark(),
             seen_beside: project.beside_mark(),
+            saved_given: None,
+            seen_given: project.given().len(),
+            opened_given: project.given().len(),
+            given_due: false,
+            given_grew: false,
             kept_view: std::sync::Weak::new(),
             drafts: Vec::new(),
             seen_view: std::sync::Weak::new(),
@@ -476,6 +498,7 @@ impl Autosave {
         self.retry = None;
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
+        self.saved_given = None;
     }
 
     /// Sets the log aside when it may go away with the window before it is stored, for the next
@@ -547,6 +570,17 @@ impl Autosave {
             self.landed_len = usize::MAX;
             self.saved_len = usize::MAX;
             self.seen_len = usize::MAX;
+            self.saved_given = None;
+        }
+    }
+
+    /// Joins the files other windows noted as given to the project since the list was last
+    /// written, which found them.
+    pub fn take_given(&mut self, project: &mut project::Project) {
+        let list = crate::layout::given_path(&self.path);
+        if self.given_grew && !crate::fs::store().unsettled(&list) {
+            self.given_grew = false;
+            crate::beside::join_given(&self.path, project);
         }
     }
 
@@ -800,6 +834,7 @@ impl Autosave {
         if project.log_len() != self.seen_len
             || project.times_dropped() != self.seen_dropped
             || project.beside_mark() != self.seen_beside
+            || project.given().len() != self.seen_given
             || view_changed
         {
             self.note_seen(project, view);
@@ -846,7 +881,7 @@ impl Autosave {
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
         self.failed = saved.is_err();
-        if self.failed || self.held {
+        if self.failed || self.held || self.given_due {
             self.try_later(now);
         } else {
             self.retry = None;
@@ -908,7 +943,7 @@ impl Autosave {
         self.failed = saved.is_err();
         saved?;
         self.note_seen(project, view);
-        if self.held {
+        if self.held || self.given_due {
             self.try_later(web_time::Instant::now());
         } else {
             self.changed = None;
@@ -924,7 +959,7 @@ impl Autosave {
         self.replaced.extend(landed.changed);
         let saved = self.settle(landed.saved);
         self.failed = saved.is_err();
-        if self.failed || self.held {
+        if self.failed || self.held || self.given_due {
             let now = web_time::Instant::now();
             self.changed.get_or_insert((now, now));
         }
@@ -939,6 +974,7 @@ impl Autosave {
         self.seen_len = project.log_len();
         self.seen_dropped = project.times_dropped();
         self.seen_beside = project.beside_mark();
+        self.seen_given = project.given().len();
         self.seen_view = std::sync::Arc::downgrade(view);
     }
 
@@ -959,15 +995,30 @@ impl Autosave {
             .then(|| crate::beside::Files::of(project, registry))
             .transpose()
             .map(|files| files.map(|files| SaveBeside { mark, files }));
+        let given = self.due_given(project, log.is_some());
         Ok(Save {
             root: crate::layout::projects_root(),
             folder: self.path.clone(),
+            given,
             log,
             drafts: self.due_drafts(project, view, registry),
             beside,
             held: self.held,
             patience: web_time::Duration::ZERO,
         })
+    }
+
+    /// The list of the files `project` was given, `None` when none is due. Opening a project alone
+    /// writes none, but the first save of its `log` does, before entries of others are in it.
+    fn due_given(&mut self, project: &project::Project, log: bool) -> Option<project::GivenFiles> {
+        let count = project.given().len();
+        self.given_due |= match self.saved_given {
+            Some(saved) => count != saved,
+            None => log || count != self.opened_given,
+        };
+        let given = project.given_files().filter(|_| self.given_due);
+        self.given_due = given.is_some();
+        given
     }
 
     /// The log for its file with the attachments not stored yet, `None` when no write is due.
@@ -1031,6 +1082,16 @@ impl Autosave {
     fn settle(&mut self, saved: Saved) -> Result<bool, SaveError> {
         let any = saved.any();
         self.stored.extend(saved.attachments);
+        match saved.given {
+            Some(Ok(count)) => {
+                self.saved_given = Some(count);
+                self.given_due = false;
+                self.given_grew = true;
+            }
+            // The files are not given out until the list is written, which no other file waits for.
+            Some(Err(e)) => log::error!("listing the files of {} failed: {e}", self.path.display()),
+            None => {}
+        }
         if let Some((len, dropped, log)) = saved.log {
             self.held = matches!(log, SavedLog::Held);
             if let SavedLog::Written { revision, backup } = log {

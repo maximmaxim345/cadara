@@ -11,7 +11,6 @@ use crate::report::{Progress, Said, Told, Waited};
 use crate::transport::{Channel, Disconnected, FileRead, Files, Transport};
 use crate::unsaved::{Origin, Share, SlotKey, Slots, Unsaved, UnsavedTooLarge, Update};
 use crate::versions::{VersionMismatch, Versions};
-use crate::withheld::Withheld;
 use project::{
     Access, Admission, AttachmentId, Delivery, Denial, InsertAttachmentError, Invalid, LogEntry,
     LogKey, LogPayload, ModuleRegistry, OutdatedCopy, Participant, ParticipantId, Project,
@@ -33,10 +32,6 @@ const MAX_DENIED: usize = 1 << 14;
 
 /// The most files the project lacks that one pump looks at. The next one goes on after them.
 const LOOK: usize = 4096;
-
-/// The most files named by other peers that nobody gave this one. A guest's entry that would pass it
-/// is refused, and a project that lost more of its files can't be joined.
-const MAX_WITHHELD: usize = 4096;
 
 /// Milliseconds after which files no entry waits for are looked for again.
 const TIDY: u64 = 1000;
@@ -189,19 +184,6 @@ impl Peer {
             said: Said::default(),
             files_full: (false, false),
         }
-    }
-
-    /// Files other peers named and nobody gave this one, which are not given out. The caller stores
-    /// them whenever they changed, before the project, and says so again after a restart
-    /// ([`Peer::withhold`]).
-    #[must_use]
-    pub const fn withheld(&self) -> &Withheld {
-        &self.files.withheld
-    }
-
-    /// Goes on withholding `files`, before the first pump.
-    pub fn withhold(&mut self, files: Withheld) {
-        self.files.withheld.join(files);
     }
 
     /// Starts on a new connection. The peers only tell their versions until [`Peer::share`].
@@ -492,12 +474,7 @@ impl Peer {
                     self.of_guests.insert(session);
                 }
             }
-            let writer = self.writers.get(&session);
-            let is_own = writer.is_some_and(|user| self.users.contains(user));
             for id in entry.attachments() {
-                if is_own {
-                    self.files.withheld.wrote(&entry.key(), id);
-                }
                 if self.files.named.insert(id) {
                     self.files.missing.insert(id, false);
                     if self.of_guests.contains(&session) {
@@ -694,18 +671,21 @@ impl Peer {
             let (access, removed) = (grant.access, grant.removed);
             events.push(Event::Granted { access, removed });
         }
-        let mut taken = 0;
+        let (mut taken, mut given) = (0, Vec::new());
         for (file, bytes, stored) in self.files.unstored() {
             match local.files.write(file, bytes) {
                 Ok(()) => {
                     *stored = true;
                     taken += bytes.len() as u64;
+                    given.push(file);
                 }
                 Err(error) => events.push(Event::FileNotStored(file, error)),
             }
         }
         // Also those of entries the project never gets, which stay on some devices.
         self.files.taken += taken;
+        // Known before their entries join, so a restart in between asks for none again.
+        local.project.note_given(given);
         loop {
             link.judged.received();
             let ready = self.ready_entries(id, link, local)?;
@@ -811,17 +791,18 @@ impl Peer {
     ) -> bool {
         let mut waits = false;
         for &file in files {
-            // Only the peer that names a foreign one is asked for it.
-            let foreign = link.other != Other::Equal && self.files.is_foreign(file);
-            let here = if foreign {
-                self.files.is_given(file)
-            } else {
+            // One the project was not given may be here for another project. Only the peer that
+            // names it is asked for it then.
+            let given = local.project.is_given(file);
+            let here = if given {
                 local.project.attachment(file).is_some() || self.files.is_stored(file)
+            } else {
+                self.files.has_come(file)
             };
             if here || link.lacks.contains(&file) {
                 continue;
             }
-            if !foreign && !self.files.is_arriving(file) && !self.files.is_here(file) {
+            if given && !self.files.is_arriving(file) && !self.files.is_here(file) {
                 match local.files.read(file) {
                     FileRead::Bytes(bytes) if AttachmentId::of(&bytes) == file => {
                         self.files.found.insert(file);
@@ -870,12 +851,9 @@ impl Peer {
             }
             let waits = self.waits_for(&files, id, link, local);
             // Those whose bytes did not come.
-            let ungiven = |file: &AttachmentId| {
-                link.other != Other::Equal
-                    && self.files.is_foreign(*file)
-                    && !self.files.is_given(*file)
-            };
-            let new: Vec<AttachmentId> = files.iter().copied().filter(ungiven).collect();
+            let new = files.iter().copied();
+            let new = new.filter(|file| !local.project.is_given(*file));
+            let new: Vec<_> = new.filter(|file| !self.files.has_come(*file)).collect();
             if link.is_guest() && self.files.is_too_much(&new, id, self.now) {
                 self.files_full.0 |= self.files.is_full();
                 for file in new {
@@ -891,22 +869,6 @@ impl Peer {
                     return Err(LinkError::Broken("the files of a change are too large"));
                 }
                 break;
-            }
-            // None of them comes any more.
-            let withheld = &self.files.withheld;
-            let more = new.iter().filter(|file| !withheld.contains(file));
-            if withheld.len() + more.count() > MAX_WITHHELD {
-                if !link.is_guest() {
-                    return Err(LinkError::Broken(
-                        "it names too many files it does not have",
-                    ));
-                }
-                refuse_front(link, key);
-                continue;
-            }
-            // One the project has already is no news of its writer.
-            if !new.is_empty() && !self.index.contains_key(&key) {
-                self.files.withheld.add(key, new);
             }
             if let Some((entry, share)) = link.queue.pop_front() {
                 link.queue_bytes -= share;
@@ -940,16 +902,16 @@ impl Peer {
             let Some(&looked) = self.files.missing.get(&file) else {
                 continue;
             };
-            let withheld = self.files.withheld.contains(&file);
-            if let Some(here) = local.project.attachment(file).filter(|_| !withheld) {
+            let given = local.project.is_given(file);
+            if let Some(here) = local.project.attachment(file).filter(|_| given) {
                 self.files.missing.remove(&file);
                 self.count_taken(file, here.len());
                 continue;
             }
-            let looked = withheld || looked && !self.files.found.contains(&file);
-            let given = self.files.give(file);
-            let came = given.is_some();
-            let read = match given {
+            let looked = !given || looked && !self.files.found.contains(&file);
+            let sent = self.files.give(file);
+            let came = sent.is_some();
+            let read = match sent {
                 Some(bytes) => FileRead::Bytes(bytes),
                 None if looked => FileRead::Missing,
                 None => local.files.read(file),
@@ -961,7 +923,9 @@ impl Peer {
                         Ok(()) => {
                             self.files.missing.remove(&file);
                             // What came was counted as it was stored.
-                            if !came {
+                            if came {
+                                local.project.note_given([file]);
+                            } else {
                                 self.count_taken(file, length);
                             }
                             continue;
@@ -1250,7 +1214,7 @@ impl Peer {
         let here = |file: &&AttachmentId| {
             let attachment = project.attachment(**file);
             self.files.named.contains(file)
-                && !self.files.withheld.contains(file)
+                && project.is_given(**file)
                 && attachment.is_some_and(|bytes| bytes.len() as u64 <= MAX_FILE)
         };
         let Some(file) = link.denied.iter().find(here).copied() else {
@@ -1268,7 +1232,7 @@ impl Peer {
             let file = want.id;
             // The files of this device may be those of other projects.
             let named = self.files.named.contains(&file)
-                && !self.files.withheld.contains(&file)
+                && local.project.is_given(file)
                 && !link.is_removed();
             let attachment = local
                 .project

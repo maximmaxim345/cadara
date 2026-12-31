@@ -79,40 +79,8 @@ struct ExportContents {
     project_file: Vec<u8>,
     loaded: Vec<(project::AttachmentId, Arc<project::Attachment>)>,
     missing: std::collections::BTreeSet<project::AttachmentId>,
-    /// How many are left out, since others only named files of this device
-    /// ([`session::withheld_in`]).
-    withheld: usize,
-}
-
-/// Makes a folder for `copy`, a copy of `project` in the folder `path`, at `to` or with the next
-/// free number. What no session gives out of the one none gives out of the other.
-pub fn create_copy(
-    path: &std::path::Path,
-    project: &project::Project,
-    to: &std::path::Path,
-    copy: &project::Project,
-    reg: &project::ModuleRegistry,
-) -> Result<std::path::PathBuf, storage::files::SaveError> {
-    let folder = storage::files::create_project_folder(to, copy, reg)?;
-    if let Err(e) = session::keep_withheld_of_copy(path, project, &folder, copy) {
-        let _ = storage::fs::store().remove_dir_all(&folder);
-        return Err(std::io::Error::other(e).into());
-    }
-    Ok(folder)
-}
-
-/// Like [`create_copy`] for `project` itself, whose changes have no other place, so they are kept
-/// in any case.
-fn rescue(
-    path: &std::path::Path,
-    project: &project::Project,
-    reg: &project::ModuleRegistry,
-) -> Result<std::path::PathBuf, storage::files::SaveError> {
-    let folder = storage::files::create_project_folder(&copy_beside(path), project, reg)?;
-    if let Err(e) = session::keep_withheld_of_copy(path, project, &folder, project) {
-        log::error!("keeping which files stay on this device failed: {e}");
-    }
-    Ok(folder)
+    /// How many are left out, since the project was not given them ([`project::Project::is_given`]).
+    not_given: usize,
 }
 
 /// A project loaded besides the one the App fields edit: shown on the
@@ -404,12 +372,14 @@ impl App {
         let mut results: Vec<Result<(), storage::files::SaveError>> = Vec::new();
         if let Some(autosave) = &mut self.autosave {
             results.extend(autosave.poll(&self.project, &self.project_view, &self.reg, now));
+            autosave.take_given(&mut self.project);
         }
         for open in &mut self.open_projects {
             results.extend(
                 open.autosave
                     .poll(&open.project, &open.view, &self.reg, now),
             );
+            open.autosave.take_given(&mut open.project);
         }
         self.keep_cards();
         self.receive_attachments();
@@ -520,6 +490,7 @@ impl App {
             a.check_drafts();
             let flushed = a.flush_within(patience, &self.project, &self.project_view, &self.reg);
             a.compare_stored();
+            a.take_given(&mut self.project);
             flushed
         });
         for open in &mut self.open_projects {
@@ -528,6 +499,7 @@ impl App {
                 open.autosave
                     .flush_within(patience, &open.project, &open.view, &self.reg);
             open.autosave.compare_stored();
+            open.autosave.take_given(&mut open.project);
             if result.is_ok() {
                 result = flushed;
             }
@@ -752,6 +724,8 @@ impl App {
             }
         };
         autosave.rebase(stored, upgraded);
+        // The other window listed what the user gave the project there before it saved the log.
+        storage::beside::join_given(path, project);
         self.show_joined(path, &gone);
         Ok(None)
     }
@@ -868,7 +842,7 @@ impl App {
             let Some((project, view)) = self.project_of(&path) else {
                 continue;
             };
-            match rescue(&path, project, &self.reg) {
+            match storage::files::create_project_folder(&copy_beside(&path), project, &self.reg) {
                 Ok(target) => {
                     log::warn!(
                         "kept the changes autosave could not store in {} as {}",
@@ -914,7 +888,7 @@ impl App {
         let Some((project, _)) = self.project_of(path) else {
             return Ok(None);
         };
-        let target = rescue(path, project, &self.reg)
+        let target = storage::files::create_project_folder(&copy_beside(path), project, &self.reg)
             .map_err(|e| format!("Another window saved this project in a way this Hinagata can't join, and keeping your changes as a copy failed. {e}"))?;
         if let Some((_, _, autosave)) = self.open_project_mut(path) {
             autosave.drop_aside();
@@ -1430,7 +1404,7 @@ impl App {
             iced::Task::perform(
                 async move {
                     let mut read = Vec::new();
-                    let mut missing = contents.withheld;
+                    let mut missing = contents.not_given;
                     for id in contents.missing {
                         let blob = storage::layout::read_attachment(&root, id).await;
                         match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
@@ -1465,7 +1439,7 @@ impl App {
             &contents.project_file,
             contents.loaded.iter().map(|(id, a)| (*id, &a[..])),
         );
-        let missing = contents.missing.len() + contents.withheld;
+        let missing = contents.missing.len() + contents.not_given;
         let Some(bytes) = self.finish_export(archived.map_err(|e| e.to_string()), missing) else {
             return;
         };
@@ -1490,7 +1464,9 @@ impl App {
         // Autosave may not have stored an attachment added just before.
         let written =
             storage::files::store_attachments(&copy, &mut std::collections::BTreeSet::new())
-                .and_then(|()| create_copy(path, project, &copy_beside(path), &copy, &self.reg));
+                .and_then(|()| {
+                    storage::files::create_project_folder(&copy_beside(path), &copy, &self.reg)
+                });
         let target = match written {
             Ok(target) => target,
             Err(e) => {
@@ -1526,20 +1502,17 @@ impl App {
             }
         };
         let (project, _) = self.project_of(path)?;
-        let withheld = match session::withheld_in(path, project) {
-            Ok(withheld) => withheld,
-            Err(e) => {
-                self.report_file_error(words::projects_export_failed(e));
-                return None;
-            }
-        };
-        let loaded = project.attachments();
-        let loaded = loaded.filter(|(id, _)| !withheld.contains(id));
+        let (given, others): (std::collections::BTreeSet<_>, std::collections::BTreeSet<_>) =
+            project
+                .attachment_ids()
+                .into_iter()
+                .partition(|id| project.is_given(*id));
+        let loaded = project.attachments().filter(|(id, _)| given.contains(id));
         Some(ExportContents {
             project_file,
             loaded: loaded.map(|(id, a)| (id, a.clone())).collect(),
-            missing: &project.missing_attachments() - &withheld,
-            withheld: withheld.len(),
+            missing: &project.missing_attachments() & &given,
+            not_given: others.len(),
         })
     }
 

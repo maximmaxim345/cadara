@@ -18,6 +18,8 @@ pub struct Save {
     pub root: PathBuf,
     /// The project folder.
     pub folder: PathBuf,
+    /// The files the project was given, `None` when the list beside the log names them.
+    pub given: Option<project::GivenFiles>,
     /// The entries themselves are in the [`GrowingLog`] the save runs with.
     pub log: Option<SaveLog>,
     /// `None` when the recovery file holds the drafts of the view.
@@ -85,6 +87,9 @@ pub struct SaveBeside {
 #[derive(Debug, Default)]
 pub struct Saved {
     pub attachments: Vec<AttachmentId>,
+    /// How many files the list of those given to the project has now at least, `None` when it was
+    /// not due.
+    pub given: Option<std::io::Result<usize>>,
     /// The entries of the log it went over, how often that dropped some and what came of it.
     pub log: Option<(usize, u64, SavedLog)>,
     /// The view it took the drafts of, those of every branch and what came of them.
@@ -117,7 +122,10 @@ impl Saved {
 impl Save {
     /// Whether there is nothing to write.
     pub const fn is_empty(&self) -> bool {
-        self.log.is_none() && self.drafts.is_none() && matches!(self.beside, Ok(None))
+        self.log.is_none()
+            && self.given.is_none()
+            && self.drafts.is_none()
+            && matches!(self.beside, Ok(None))
     }
 
     /// Writes the files one after the other, ending at the first that fails.
@@ -129,6 +137,13 @@ impl Save {
 
     fn write(self, growing: &mut GrowingLog, saved: &mut Saved) -> Result<(), SaveError> {
         let mut held = self.held;
+        // Before the log, since a log without a list says itself which files the project was given,
+        // and by then it may hold entries of others.
+        if let Some(given) = self.given {
+            let count = given.files().len();
+            let wrote = crate::beside::write_given(&self.folder, given);
+            saved.given = Some(wrote.map(|()| count));
+        }
         if let Some(log) = self.log {
             // The log names its attachments, so they are stored first.
             for (id, attachment) in log.attachments {

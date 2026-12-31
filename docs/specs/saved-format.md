@@ -1251,7 +1251,7 @@ and its step warns. No known project comes near.
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
 is reported and dropped, the project still opens), `waiting.entries`,
-`viewer.state`, `host.state`, `join.state`, `withheld.state` and
+`viewer.state`, `host.state`, `join.state`, `given.state` and
 `.library/connection.json` (section 14.16),
 `.library/state.json`
 (section 9) and session and shared data, which are never saved.
@@ -2469,7 +2469,7 @@ nothing of them reaches the log:
   know this host. So whoever gets the whole project folder can pass as the
   host towards them. To give a project away, use `Export project…`, which holds
   none of these files.
-- On Unix the app writes `host.state`, `join.state`, `withheld.state`,
+- On Unix the app writes `host.state`, `join.state`, `given.state`,
   `viewer.state` and `.library/connection.json` with mode 0600, including the temporary file
   used to replace each one. On reading an older file it tries to remove
   group and other access without adding owner rights. It leaves links and
@@ -2480,21 +2480,28 @@ nothing of them reaches the log:
   doesn't read is reported and kept as it is. The project opens without
   its session, as `Edit` or as whatever `viewer.state` says.
 
-The attachments of this device that others named in the project and nobody
-gave (`sync.md` section 4) are in a file of their own, whoever hosts:
+The attachments of this device the project was given (`sync.md` section 4) are
+in a file of their own, whoever hosts:
 
-    withheld.state  {"version":1,"project":"P","files":["<file>"],"came":{"<session>":[[8,8]]}}
+    given.state  {"version":1,"project":"P","files":["<file>"]}
 
-- `came` are the entries naming one of `files` that came over a connection,
-  as runs of clocks per session. It is missing without any.
-- The app reads the files from the attachments of all projects like any other
-  and shows them, but sends and exports none of them.
-- It is missing until there is one, and written before the log with the
-  entries that name them. A copy of the project gets one too, with all entries
-  that name the files in `came`.
-- With a file that doesn't read, or one of a newer `version`, the project opens,
-  but no session and no export of it starts, which would give the files out. One
-  of another project counts as missing.
+- The project shows every attachment its log names that is on the device, and
+  sends and exports only those in `files`.
+- Nothing takes a file off the list. Each write joins what is on disk with
+  what the window has, so an older window or browser tab removes nothing.
+- It is written before the log with the entries that add the files. A write
+  that fails holds up nothing else and is tried again. A new project and a
+  copy have one from the start.
+- Without one, as in a project of an older app or an offline copy it made, the
+  app makes the list from the log when it opens the project: all files when
+  only the user of this install ever wrote to it, else those the user's own
+  entries add. It is written with the first save. Others count again once a peer
+  sends them or the user adds them.
+- One that doesn't read, of a newer `version` or of another project counts as
+  missing. It is kept as `given.unread.state` before a new one takes its place.
+  It never stops the project from opening, being exported, copied or shared.
+- An older app doesn't know the file and gives out every attachment. A folder
+  synced with an old list only lacks files on it.
 
 How sessions connect is a setting of the install, in
 `.library/connection.json` of the projects folder:

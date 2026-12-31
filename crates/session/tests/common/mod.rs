@@ -245,7 +245,7 @@ impl App {
                 } else {
                     self.keep(Project::for_guest(*project, *root, self.user()));
                 }
-                session.keep_in(self.folder.clone()).unwrap();
+                session.keep_in(self.folder.clone());
             }
         }
         news

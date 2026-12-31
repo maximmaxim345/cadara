@@ -11,7 +11,7 @@ use session_shells::{
     documents, dumped, is_all_stored, is_reached, rename_project, until, use_service, Hosted,
     Joining,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -501,6 +501,8 @@ fn no_copy_and_no_export_holds_the_files_of_a_session() {
         }
     }
     states.retain(|path| !path.starts_with(both.shell.projects_dir().join(".library")));
+    // Which files a project was given is no secret of a session.
+    states.retain(|path| !path.ends_with(storage::layout::GIVEN));
     let hosted = both.shell.projects_dir().join("Workshop/host.state");
     assert_eq!(states, [hosted]);
 }
@@ -628,46 +630,143 @@ fn a_guest_goes_on_under_the_name_they_joined_with() {
     assert_eq!(names(&project), ["Alexandra"]);
 }
 
-/// The host's app names a file the guest has for another project. Whoever gets a copy of the shared
-/// project from the guest, or hosts one, does not get it either.
-#[test]
-fn a_file_of_another_project_stays_out_of_an_export_and_withheld_of_a_copy() {
-    let mut both = Joining::joined("shell-foreign", "Workshop", Access::Edit);
-    let root = both.shell.projects_dir().to_path_buf();
+/// The project of `folder` on disk.
+fn stored(folder: &Path) -> Project {
+    let log = std::fs::read(storage::layout::log_path(folder)).unwrap();
+    Project::from_bytes(&log, &modules::registry()).unwrap()
+}
+
+/// The files the project of `folder` was given, as an app that opens it knows them.
+fn given(folder: &Path) -> BTreeSet<AttachmentId> {
+    let mut project = stored(folder);
+    storage::beside::read(folder, &mut project, &modules::registry());
+    project.given().clone()
+}
+
+/// The folders of all projects of `shell`.
+fn projects(shell: &ShellHarness) -> BTreeSet<PathBuf> {
+    let entries = std::fs::read_dir(shell.projects_dir()).unwrap();
+    let paths = entries.map(|entry| entry.unwrap().path());
+    paths
+        .filter(|path| storage::layout::log_path(path).exists())
+        .collect()
+}
+
+/// A guest whose host names a file of another project of theirs. The guest's app started again
+/// since and has the project open.
+fn planted(test: &str) -> (Joining, AttachmentId, PathBuf) {
+    let mut both = Joining::joined(test, "Workshop", Access::Edit);
     let secret = b"of another project".to_vec();
     let file = AttachmentId::of(&secret);
-    storage::layout::store_attachment(&root, file, &secret).unwrap();
+    storage::layout::store_attachment(both.shell.projects_dir(), file, &secret).unwrap();
     both.robin.name_file(file);
     let folder = both.folder("Workshop");
-    let stored = |folder: &Path| {
-        let log = std::fs::read(storage::layout::log_path(folder)).unwrap();
-        Project::from_bytes(&log, &modules::registry()).unwrap()
-    };
     both.until("the change", |_, _, _| {
         stored(&folder).attachment_ids().contains(&file)
     });
     both.shell.quit();
     both.shell.restart();
     both.shell.msg("openproject:0");
-    let target = root.join("export.cadara");
-    both.shell
-        .msg(&format!("exportproject:0:{}", target.display()));
+    (both, file, folder)
+}
+
+/// Exports the project `number` of the list, and gives the files the archive holds and what the
+/// app says.
+fn exported(shell: &mut ShellHarness, number: usize) -> (PathBuf, Vec<AttachmentId>, String) {
+    let target = shell.projects_dir().join(format!("export{number}.cadara"));
+    let _ = std::fs::remove_file(&target);
+    shell.msg(&format!("exportproject:{number}:{}", target.display()));
     let archive = std::fs::read(&target).unwrap();
     let archive = storage::files::unarchive_project(&archive).unwrap();
-    assert!(archive.attachments.is_empty());
-    let log = Project::from_bytes(&archive.project_file, &modules::registry()).unwrap();
-    assert!(log.attachment_ids().contains(&file));
-    let notice = both.shell.file_banner().unwrap_or_default();
+    let files = archive.attachments.iter().map(|(id, _)| *id).collect();
+    let notice = shell.file_banner().unwrap_or_default().to_string();
+    shell.close_banner();
+    (target, files, notice)
+}
+
+/// The host's app names a file the guest has for another project. Whoever gets a copy of the shared
+/// project from the guest does not get it either, and neither does an import of that.
+#[test]
+fn a_file_of_another_project_stays_out_of_exports_and_copies() {
+    let (mut both, file, folder) = planted("shell-foreign");
+    let (target, files, notice) = exported(&mut both.shell, 0);
+    assert!(files.is_empty());
     assert!(notice.contains("without 1 missing"), "{notice}");
 
     both.shell.msg("copyproject:0");
-    let folders = std::fs::read_dir(&root).unwrap();
-    let mut folders = folders.map(|entry| entry.unwrap().path());
-    let copy = folders
-        .find(|path| *path != folder && storage::layout::log_path(path).exists())
-        .unwrap();
-    let withheld = session::withheld_in(&copy, &stored(&copy)).unwrap();
-    assert!(withheld.contains(&file));
+    let before = projects(&both.shell);
+    let copy = before.iter().find(|path| **path != folder).unwrap();
+    assert!(stored(copy).attachment_ids().contains(&file));
+    assert!(!given(copy).contains(&file));
+
+    both.shell.import_archive(&target);
+    let imported = |shell: &ShellHarness| projects(shell).difference(&before).next().cloned();
+    both.until("the import", |shell, _, _| imported(shell).is_some());
+    let new = imported(&both.shell).unwrap();
+    assert!(stored(&new).attachment_ids().contains(&file));
+    assert!(!given(&new).contains(&file));
+    both.shell.quit();
+    both.shell.restart();
+    for number in 0..3 {
+        let (_, files, _) = exported(&mut both.shell, number);
+        assert!(files.is_empty(), "{number}");
+    }
+}
+
+/// Nothing the user can do waits for the list of the files their project was given.
+#[test]
+fn a_damaged_list_of_files_blocks_nothing_and_gives_nothing_away() {
+    let (mut both, file, folder) = planted("shell-damaged-list");
+    let list = storage::layout::given_path(&folder);
+    both.shell.quit();
+    for text in [
+        "{\"version\":1,\"pro",
+        "",
+        "{\"version\":2,\"project\":\"x\"}",
+    ] {
+        std::fs::write(&list, text).unwrap();
+        both.shell.restart();
+        use_service(&mut both.shell, &both.service);
+        both.shell.msg("openproject:0");
+        let before = stored(&folder).log_len();
+        both.shell.msg("newdoc");
+        both.shell.msg("save");
+        assert!(stored(&folder).log_len() > before, "{text}");
+        assert_eq!(both.shell.file_banner(), None, "{text}");
+        let (_, files, _) = exported(&mut both.shell, 0);
+        assert!(!files.contains(&file), "{text}");
+        both.until("the way back", |shell, _, _| dumped(shell, "stage=In") == 1);
+        assert!(!given(&folder).contains(&file), "{text}");
+        both.shell.msg("copyproject:0");
+        let mut copies = projects(&both.shell);
+        assert!(copies.remove(&folder) && copies.len() == 1, "{text}");
+        both.shell.quit();
+        // The next round opens the first project of the list.
+        std::fs::remove_dir_all(copies.first().unwrap()).unwrap();
+    }
+    assert!(both.robin.project().attachment(file).is_none());
+}
+
+/// The guest lost their way back and joins once more with a code, and their list is damaged.
+#[test]
+fn a_guest_with_a_damaged_list_joins_again() {
+    let (mut both, file, folder) = planted("shell-damaged-join");
+    std::fs::write(storage::layout::given_path(&folder), "").unwrap();
+    use_service(&mut both.shell, &both.service);
+    let code = both.host.code().unwrap().text();
+    both.ask(&format!("join:{code}:Alex_B"));
+    let host = &mut both.host;
+    let caller = host.requests()[0].caller;
+    let again = both
+        .robin
+        .lend(|_, local| host.admit(caller, Access::Edit, true, "Workshop", local.unwrap()));
+    again.unwrap();
+    both.until("the project", |shell, _, _| {
+        dumped(shell, "stage=In") == 1 && dumped(shell, "arrived=true") == 1
+    });
+    assert_eq!(projects(&both.shell), [folder.clone()].into());
+    assert!(!given(&folder).contains(&file));
+    assert!(both.robin.project().attachment(file).is_none());
 }
 
 /// Everything in the folder of a project, by path.

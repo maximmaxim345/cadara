@@ -1176,7 +1176,7 @@ fn only_this_account_reads_what_a_session_keeps() {
 fn a_guest_whose_way_back_is_not_stored_hears_so_once_and_tries_again() {
     let mut table = Table::joined("way-back", Access::Edit);
     let missing = table.alex.folder.join("not-there");
-    table.guest.keep_in(missing.clone()).unwrap();
+    table.guest.keep_in(missing.clone());
     for _ in 0..20 {
         table.pump();
     }
@@ -1672,8 +1672,7 @@ fn an_older_copy_learns_its_host_when_it_comes_back_with_its_pass() {
     assert!(table.guest.has_copy_in(&folder, project));
 }
 
-/// Alex names a file they do not have, which Robin has for another project. Robin's app reads it
-/// for the project after a restart, and still nobody gets it, in this session and the next.
+/// Pumps until nobody has more to say.
 fn until_quiet(table: &mut Table) {
     for _ in 0..QUIET {
         table.pump();
@@ -1681,6 +1680,8 @@ fn until_quiet(table: &mut Table) {
     }
 }
 
+/// Alex names a file they do not have, which Robin has for another project. Robin's app reads it
+/// for the project after a restart, and still nobody gets it, in this session and the next.
 #[test]
 fn a_file_of_another_project_stays_with_its_device() {
     let mut table = Table::joined("foreign-file", Access::Edit);
@@ -1691,8 +1692,7 @@ fn a_file_of_another_project_stays_with_its_device() {
     table.until("the change", |table| {
         table.robin.project().attachment_ids().contains(&file)
     });
-    let withholds = |host: &HostSession| host.peer().unwrap().withheld().contains(&file);
-    assert!(withholds(&table.host));
+    assert!(!table.robin.project().is_given(file));
     assert!(table.robin.project().attachment(file).is_none());
 
     let open = |table: &mut Table| {
@@ -1705,7 +1705,7 @@ fn a_file_of_another_project_stays_with_its_device() {
                 && table.guest.has_arrived()
         });
         until_quiet(table);
-        assert!(withholds(&table.host));
+        assert!(!table.robin.project().is_given(file));
         assert!(table.alex.project().attachment(file).is_none());
         let path = storage::layout::attachment_path(&table.alex.root, file);
         assert!(!path.exists());
@@ -1754,7 +1754,7 @@ fn a_file_of_a_guest_stays_with_them_when_they_join_again() {
         table.admit(Access::Edit, true).unwrap();
         table.until("the project", |table| table.guest.has_arrived());
         until_quiet(&mut table);
-        assert!(table.guest.peer().0.withheld().contains(&file), "{next}");
+        assert!(!table.alex.project().is_given(file), "{next}");
         assert!(table.robin.project().attachment(file).is_none(), "{next}");
     }
 }
@@ -1773,13 +1773,9 @@ fn a_file_of_the_host_stays_with_them_in_a_copy() {
     });
     let robin = &mut table.robin;
     let from = robin.folder.clone();
-    let withheld = session::withheld_in(&from, robin.project()).unwrap();
-    assert!(withheld.contains(&file), "an export leaves it out");
     let copy = robin.project().editable_copy();
     robin.folder = from.with_file_name("Copy");
-    let project = robin.project.take().unwrap();
     robin.keep(copy);
-    session::keep_withheld_of_copy(&from, &project, &robin.folder, robin.project()).unwrap();
     robin.restart();
     let opened = robin.project.as_mut().unwrap();
     opened.insert_attachment(file, secret).unwrap();
@@ -1798,6 +1794,86 @@ fn a_file_of_the_host_stays_with_them_in_a_copy() {
     until_quiet(&mut table);
     assert!(table.alex.project().attachment_ids().contains(&file));
     assert!(table.alex.project().attachment(file).is_none());
+}
+
+/// Alex has the copy open in two windows. The host names a file while the newer one is in, and Alex
+/// goes back to the older one, which never saw that.
+#[test]
+fn a_file_named_in_another_window_stays_with_its_device() {
+    let mut table = Table::joined("two-windows", Access::Edit);
+    let secret = b"of another project of Alex".to_vec();
+    let file = AttachmentId::of(&secret);
+    storage::layout::store_attachment(&table.alex.root, file, &secret).unwrap();
+    let (me, folder) = (table.alex.me.clone(), table.alex.folder.clone());
+    let newer = GuestSession::resume(&folder, me, &table.alex.reg);
+    let mut older = std::mem::replace(&mut table.guest, newer.unwrap().unwrap());
+    table.until("the newer one", |table| {
+        matches!(table.guest.stage(), Stage::In)
+    });
+    for _ in 0..QUIET {
+        table.pump();
+        table.alex.pump_guest(&mut older);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    table.robin.name_file(file);
+    table.until("the change", |table| {
+        table.alex.project().attachment_ids().contains(&file)
+    });
+    table.guest.disconnect();
+    // The app of the older window took the log of the newer one in and reads its files.
+    let alex = table.alex.project.as_mut().unwrap();
+    alex.insert_attachment(file, secret).unwrap();
+    table.guest = older;
+    table.guest.connect();
+    table.until("the older one", |table| {
+        matches!(table.guest.stage(), Stage::In)
+    });
+    until_quiet(&mut table);
+    assert!(!table.alex.project().is_given(file));
+    assert!(table.robin.project().attachment(file).is_none());
+}
+
+/// The list of what the project was given can't be written, or is damaged. Everybody goes on, and
+/// Robin's file stays with them after their app starts again.
+#[test]
+fn a_list_that_does_not_read_or_write_gives_no_file_away() {
+    for how in ["written", "read"] {
+        let mut table = Table::joined(&format!("list-{how}"), Access::Edit);
+        let secret = b"of another project of Robin".to_vec();
+        let file = AttachmentId::of(&secret);
+        storage::layout::store_attachment(&table.robin.root, file, &secret).unwrap();
+        let folder = table.robin.folder.clone();
+        let list = storage::layout::given_path(&folder);
+        if how == "written" {
+            // Stands for a full disk: a file can't take the place of a folder.
+            std::fs::remove_file(&list).unwrap();
+            std::fs::create_dir_all(list.join("in the way")).unwrap();
+            let unread = folder.join(storage::layout::GIVEN_UNREAD);
+            std::fs::create_dir_all(unread.join("in the way")).unwrap();
+        }
+        table.alex.name_file(file);
+        table.until("the change", |table| {
+            table.robin.project().attachment_ids().contains(&file)
+        });
+        table.guest.disconnect();
+        table.close_host();
+        if how == "read" {
+            std::fs::write(&list, "{\"version\":1,\"pro").unwrap();
+        }
+        table.robin.restart();
+        let project = table.robin.project.as_mut().unwrap();
+        project.insert_attachment(file, secret).unwrap();
+        table.host = table.robin.host_again();
+        table.guest.connect();
+        table.until("the way back", |table| {
+            matches!(table.guest.stage(), Stage::In)
+        });
+        table.robin.draw("/Gear");
+        table.until_alike();
+        until_quiet(&mut table);
+        assert!(!table.robin.project().is_given(file), "{how}");
+        assert!(table.alex.project().attachment(file).is_none(), "{how}");
+    }
 }
 
 /// A guest whose file says another name than the one they were let in under, or none, hears the
