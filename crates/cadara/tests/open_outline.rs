@@ -210,3 +210,27 @@ fn a_path_a_step_follows_says_nothing_when_edited() {
     assert!(!shows(&mut part, IN_SKETCH));
     assert_eq!(ringed(&part), 0);
 }
+
+#[test]
+fn extrude_says_that_the_sketch_is_empty_and_opens_it() {
+    const EMPTY: &str = "Sketch 1 is empty. Draw a closed shape in it.";
+    for step in ["extrude", "revolve"] {
+        let mut part = sketching();
+        part.msg("finish");
+        part.msg(&format!("add:{step}"));
+
+        assert!(shows(&mut part, EMPTY), "{step}");
+        assert!(!shows(&mut part, PICK), "there is nothing to pick");
+        let edit = part.ui_text("Edit Sketch 1").expect("the button shows");
+        part.ui_click(edit.center());
+
+        assert!(!part.dump().iter().any(|line| line.contains(EMPTY)));
+        chain(
+            &mut part,
+            &[(0.0, 0.0), (40.0, 0.0), (40.0, 25.0), (0.0, 0.0)],
+        );
+        part.msg("finish");
+        part.msg(&format!("add:{step}"));
+        assert!(!shows(&mut part, EMPTY), "{step} has a shape to pick");
+    }
+}
