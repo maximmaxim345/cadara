@@ -438,7 +438,8 @@ is for, written on its page and shown on its card.
   Writing it is undone and redone with Ctrl/Cmd+Z on the project page. While
   a description is being written, Undo leaves the project alone.
 - A `.cadara` export holds the whole history, so a description that was
-  changed or removed leaves with it too.
+  changed or removed leaves with it too. Exporting from the card includes
+  the edits recovered from a closed tab even before the project is opened.
 - A collection is a folder on this device, so its description stays on
   this device (`saved-format.md` section 9) and has no Undo. It goes along
   when the collection is renamed. Personal starts with "Your private

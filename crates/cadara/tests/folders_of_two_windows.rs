@@ -250,3 +250,30 @@ fn the_edit_of_a_page_that_went_away_is_found_after_its_project_was_renamed() {
     assert_eq!(documents(&listing), ["Bracket"]);
     assert_eq!(stored(&listing), one("Lamp", "Bracket"));
 }
+
+#[test]
+fn the_first_export_from_a_card_includes_a_closed_tabs_edits() {
+    let (mut listing, mut editing) = two_windows("Personal");
+    rename_document(&mut editing, "Arm");
+    editing.msg("save");
+    STORE.stop_landing(true);
+    editing.msg("newdoc");
+    rename_document(&mut editing, "Bracket");
+    editing.page_hidden();
+    drop(editing);
+    STORE.stop_landing(false);
+    assert_eq!(stored(&listing), one("New project", "Arm"));
+
+    // Dropping the other harness also removes the temporary download folder.
+    std::fs::create_dir_all(listing.projects_dir()).unwrap();
+    let target = listing.projects_dir().join("first.cadara");
+    listing.msg(&format!("exportproject:0:{}", target.display()));
+    let bytes = std::fs::read(target).unwrap();
+    let archive = storage::files::unarchive_project(&bytes).unwrap();
+    let registry = modules::registry();
+    let project = storage::files::deserialize_project(&archive.project_file, &registry).unwrap();
+    let view = project.create_view(&registry).unwrap();
+    let mut names: Vec<_> = view.documents().map(|d| d.name().into_owned()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Arm", "Bracket"]);
+}

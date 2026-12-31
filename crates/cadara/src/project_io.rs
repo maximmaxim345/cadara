@@ -1583,10 +1583,11 @@ impl App {
         path: &std::path::Path,
         folder: Option<storage::fs::FolderId>,
     ) -> Option<ExportContents> {
-        self.flush_autosave().ok()?;
+        // Opening from the card can join edits a closed tab left beside the log.
         if !self.ensure_open(path) {
             return None;
         }
+        self.flush_autosave().ok()?;
         let project_file = match storage::fs::store().read(&storage::layout::log_path(path)) {
             Ok(bytes) => bytes,
             Err(e) => {
