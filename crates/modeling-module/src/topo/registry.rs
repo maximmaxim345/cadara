@@ -112,6 +112,39 @@ impl Counted {
     }
 }
 
+/// The names after a step without their lookups, which take more room than what two steps don't
+/// share and are quickly made again.
+#[derive(Debug, Clone)]
+pub(crate) struct StoredNames(NameRegistry);
+
+impl StoredNames {
+    pub(crate) fn of(names: &NameRegistry) -> Self {
+        Self(NameRegistry {
+            entries: Arc::clone(&names.entries),
+            repairable: names.repairable.clone(),
+            lofts: names.lofts.clone(),
+            split_pieces: names.split_pieces.clone(),
+            by_name: Arc::default(),
+            by_shape: Arc::default(),
+            counted: Arc::default(),
+            gathered: OnceLock::default(),
+            repairs: Repairs::default(),
+        })
+    }
+
+    pub(crate) fn names(&self) -> NameRegistry {
+        let mut names = self.0.clone();
+        names.reindex();
+        names
+    }
+
+    /// The names without their lookups, for [`NameRegistry::apply_history`], which makes them. No
+    /// name resolves before that.
+    pub(crate) fn names_to_apply(&self) -> NameRegistry {
+        self.0.clone()
+    }
+}
+
 /// One live B-Rep subshape a semantic name currently resolves to.
 #[derive(Debug, Clone)]
 pub struct LiveSubshape {

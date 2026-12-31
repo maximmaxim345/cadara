@@ -8,7 +8,7 @@ use crate::inputs::{ProjectInputs, WalkedStep};
 use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
 use crate::step_error::InputError;
 use crate::topo::name::TopoRef;
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{NameRegistry, StoredNames};
 use occara::shape::{Compound, Shape};
 use project::{Attachment, AttachmentId};
 use std::borrow::Cow;
@@ -126,7 +126,7 @@ pub(super) struct Link {
 #[derive(Clone)]
 pub(super) struct Saved {
     body: Shape,
-    names: NameRegistry,
+    names: StoredNames,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
@@ -369,7 +369,7 @@ impl Walking<'_> {
         });
         if let Some(last) = links.last() {
             let fresh = state.clone();
-            state.restore(&last.after);
+            state.restore(&last.after, copy);
             state.overlaps = overlaps;
             if !copy {
                 *self.sharing.borrow_mut() = Some(self.cache.write());
@@ -395,7 +395,7 @@ impl Walking<'_> {
         if let Some(handed) = self.handed(known, state, planned, recorder) {
             let steps = handed.links.len();
             if walked_alike(&handed.links, true, true, planned, recorder) == steps {
-                state.restore(&handed.after);
+                state.restore(&handed.after, false);
                 state.overlaps = handed.overlaps;
                 return steps;
             }
@@ -406,7 +406,7 @@ impl Walking<'_> {
             return 0;
         };
         let fresh = state.clone();
-        state.restore(&last.after);
+        state.restore(&last.after, true);
         state.overlaps = chain.overlaps.clone();
         // The next chain may only replace this one once its shapes are copied.
         let copied = state.copy_shapes();
@@ -486,7 +486,7 @@ impl Walking<'_> {
             let links = &links[..wanted.steps];
             let mut copy = state.clone();
             if let Some(last) = links.last() {
-                copy.restore(&last.after);
+                copy.restore(&last.after, true);
             }
             if copy.copy_shapes() {
                 let _ = wanted.news.send(News::Handed(Box::new(Handed {
@@ -574,7 +574,7 @@ impl WalkState<'_> {
     fn save(&self) -> Saved {
         Saved {
             body: self.body.clone(),
-            names: self.names.clone(),
+            names: StoredNames::of(&self.names),
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
             notes: self.notes.clone(),
@@ -672,10 +672,15 @@ impl WalkState<'_> {
         }
     }
 
-    /// Continues from `saved`, keeping the part numbers of this walk's steps.
-    fn restore(&mut self, saved: &Saved) {
+    /// Continues from `saved`, keeping the part numbers of this walk's steps. Where it `copies` the
+    /// shapes next, [`Self::copy_shapes`] makes the lookups of the names.
+    fn restore(&mut self, saved: &Saved, copies: bool) {
         self.body = saved.body.clone();
-        self.names.clone_from(&saved.names);
+        self.names = if copies {
+            saved.names.names_to_apply()
+        } else {
+            saved.names.names()
+        };
         self.errors.clone_from(&saved.errors);
         self.warnings.clone_from(&saved.warnings);
         self.notes.clone_from(&saved.notes);
