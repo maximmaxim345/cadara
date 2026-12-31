@@ -423,6 +423,15 @@ impl ChangeBuilder {
         self.changes.push(PendingChange::Change(change));
     }
 
+    /// The planned changes the log records as they are, in their order. Attachments and what
+    /// lives only as long as a session are not among them.
+    pub fn changes(&self) -> impl Iterator<Item = &Change> {
+        self.changes.iter().filter_map(|change| match change {
+            PendingChange::Change(change) => Some(change),
+            _ => None,
+        })
+    }
+
     /// Whether no change is planned.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
