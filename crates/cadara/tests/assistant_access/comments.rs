@@ -194,3 +194,173 @@ fn an_answer_on_an_own_branch_is_found_from_main_and_a_later_comment_stays_there
     auth.check(own, &f.project, &f.cache, &f.reg).unwrap();
     assert!(auth.status(own).unwrap()["unread_comments"].is_null());
 }
+
+#[test]
+fn an_own_branch_learns_only_how_many_comments_people_add_where_it_started() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let main = f.project.current_branch();
+    let thread = f.asks("Make it wider.");
+    let own = f.admit(&mut auth, "Codex", Role::Own);
+    let other = f.admit(&mut auth, "Studio", Role::Main);
+    let count = |auth: &mut Authority, f: &Fixture, channel| {
+        auth.check(channel, &f.project, &f.cache, &f.reg).unwrap();
+        auth.status(channel).unwrap()["comments_on_start_branch"].clone()
+    };
+    let say = |f: &mut Fixture, document, thread, at, text: &str| {
+        let comment = Comment::new(f.project.user(), at, text.into());
+        let id = comment.id;
+        let change = AnnotationsChange::Answer { thread, comment };
+        write_change(&mut f.project, &f.reg, document, change).unwrap();
+        id
+    };
+    let now = project::now_wall_clock() + 1000;
+    let document = f.document;
+    assert!(count(&mut auth, &f, own).is_null());
+
+    // The comment of an assistant, one dated before the start and one on another branch.
+    let reply = json!({"document":document.uuid(),"thread":thread,"text":"Done."});
+    f.write(&mut auth, other, "reply", reply).unwrap();
+    say(&mut f, document, thread, 1, "Written before");
+    let second = project::BranchId::new();
+    f.project.create_branch(second, "Second", &f.reg).unwrap();
+    say(&mut f, document, thread, now, "On the second branch");
+    f.project.switch_branch(main);
+    assert!(count(&mut auth, &f, own).is_null());
+
+    // A document that the own branch does not hold.
+    let view = f.project.create_view(&f.reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let path = "/Later".try_into().unwrap();
+    let later = view.create_document::<ModelingModule>(&mut cb, path);
+    let (later, data) = (later.id, later.primary);
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    let change = AnnotationsChange::AddThread {
+        thread: Uuid::new_v4(),
+        pin: Pin {
+            data,
+            on: annotations::Target::Whole,
+        },
+        comment: Comment::new(f.project.user(), now, "On the later part".into()),
+    };
+    write_change(&mut f.project, &f.reg, later, change).unwrap();
+    assert!(count(&mut auth, &f, own).is_null());
+
+    // Two of a person count, and only the assistant on the own branch is told.
+    let taller = say(&mut f, document, thread, now, "And taller.");
+    say(&mut f, document, thread, now, "In oak.");
+    assert_eq!(count(&mut auth, &f, own), 2);
+    assert!(count(&mut auth, &f, other).is_null());
+    let status = auth.status(own).unwrap();
+    assert!(status["unread_comments"]["threads"] == 1, "{status}");
+    let ids = [main.uuid(), second.uuid(), later.uuid()].map(|id| id.to_string());
+    let texts = ["taller", "oak", "Second", "Later"].map(str::to_owned);
+    for secret in ids.iter().chain(&texts) {
+        assert!(!status.to_string().contains(secret), "{status}");
+    }
+    // It is told with the answer to a write too, and an edit there expires no revision.
+    let read = f.invoke(&mut auth, own, "documents", json!({})).unwrap();
+    say(&mut f, document, thread, now, "Or in ash.");
+    let mut batch = f.widen("30 mm", &json!([]));
+    batch["revision"] = read["revision"].clone();
+    batch["request_id"] = json!(Uuid::new_v4());
+    let written = f.invoke(&mut auth, own, "batch", batch).unwrap();
+    assert_eq!(written["comments_on_start_branch"], 3);
+
+    let delete = AnnotationsChange::DeleteComment {
+        thread,
+        comment: taller,
+    };
+    write_change(&mut f.project, &f.reg, document, delete).unwrap();
+    assert_eq!(count(&mut auth, &f, own), 2);
+    // A merge brings them to the own branch, where it reads them.
+    let branch = auth.get(own).unwrap().target.branch;
+    f.project.merge_branch(main, branch);
+    assert!(count(&mut auth, &f, own).is_null());
+    let read = f.comments(&mut auth, own).to_string();
+    assert!(read.contains("In oak."), "{read}");
+}
+
+#[test]
+fn comments_on_a_part_the_assistant_made_count_once_it_is_merged() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let main = f.project.current_branch();
+    let own = f.admit(&mut auth, "Codex", Role::Own);
+    let read = f.invoke(&mut auth, own, "documents", json!({})).unwrap();
+    let create = json!({"revision":read["revision"],"request_id":Uuid::new_v4(),
+        "name":"Lid","kind":"part"});
+    f.invoke(&mut auth, own, "create_document", create).unwrap();
+    let branch = auth.get(own).unwrap().target.branch;
+    f.project.merge_branch(branch, main);
+
+    let view = f.project.create_view(&f.reg).unwrap();
+    let made = view
+        .documents()
+        .find(|d| d.name() == "Lid")
+        .expect("it is merged");
+    let (document, data) = (made.id, made.primary());
+    let mut comments = Vec::new();
+    for text in ["Make it thicker.", "Is it steel?"] {
+        let at = project::now_wall_clock() + 1000;
+        let comment = Comment::new(f.project.user(), at, text.into());
+        let thread = Uuid::new_v4();
+        comments.push((thread, comment.id));
+        let on = annotations::Target::Whole;
+        let pin = Pin { data, on };
+        let change = AnnotationsChange::AddThread {
+            thread,
+            pin,
+            comment,
+        };
+        write_change(&mut f.project, &f.reg, document, change).unwrap();
+    }
+    let count = |auth: &mut Authority, f: &Fixture| {
+        auth.check(own, &f.project, &f.cache, &f.reg).unwrap();
+        auth.status(own).unwrap()["comments_on_start_branch"].clone()
+    };
+    assert_eq!(count(&mut auth, &f), 2);
+
+    // One that a merge brought to the own branch stays known there when it is deleted.
+    f.project.merge_branch(main, branch);
+    assert!(count(&mut auth, &f).is_null());
+    f.project.switch_branch(branch);
+    let (thread, comment) = comments[0];
+    let delete = AnnotationsChange::DeleteComment { thread, comment };
+    write_change(&mut f.project, &f.reg, document, delete).unwrap();
+    f.project.switch_branch(main);
+    assert!(count(&mut auth, &f).is_null());
+}
+
+#[test]
+fn nothing_is_counted_on_a_resolved_thread_or_a_deleted_branch() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let main = f.project.current_branch();
+    let start = project::BranchId::new();
+    f.project.create_branch(start, "Start", &f.reg).unwrap();
+    let thread = f.asks("Make it wider.");
+    let own = f.admit(&mut auth, "Codex", Role::Own);
+    let count = |auth: &mut Authority, f: &Fixture| {
+        auth.check(own, &f.project, &f.cache, &f.reg).unwrap();
+        auth.status(own).unwrap()["comments_on_start_branch"].clone()
+    };
+    let answer = |f: &mut Fixture| {
+        let at = project::now_wall_clock() + 1000;
+        let comment = Comment::new(f.project.user(), at, "And taller.".into());
+        let change = AnnotationsChange::Answer { thread, comment };
+        write_change(&mut f.project, &f.reg, f.document, change).unwrap();
+    };
+    answer(&mut f);
+    assert_eq!(count(&mut auth, &f), 1);
+    let view = f.project.create_view(&f.reg).unwrap();
+    let comments = annotations::annotations(&view, f.document).unwrap();
+    let resolve = comments.thread(thread).unwrap().resolve();
+    write_change(&mut f.project, &f.reg, f.document, resolve).unwrap();
+    assert!(count(&mut auth, &f).is_null());
+    answer(&mut f);
+    assert_eq!(count(&mut auth, &f), 2);
+    f.project.switch_branch(main);
+    f.project.delete_branch(start, &f.reg).unwrap();
+    assert!(count(&mut auth, &f).is_null());
+}

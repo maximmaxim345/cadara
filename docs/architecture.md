@@ -3346,7 +3346,9 @@ These descriptions never read a project or identify a connection. Only
    write can return its result without adding entries. The replies of a batch
    follow it in a session of the assistant itself (`authority/replies.rs`),
    part of the same delivery. `authority/unread.rs` counts the open threads
-   with something the assistant has not read.
+   with something the assistant has not read. `authority/start.rs` counts the
+   comments people add to the branch an own branch started from, the only
+   thing a grant tells of a branch it does not cover.
 5. The window uses `Project::receive` to preserve the host's session and Undo.
    It refreshes outdated views and lets autosave pick up the new log entries,
    without switching the user's branch or replacing drafts. A stopped

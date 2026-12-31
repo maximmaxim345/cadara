@@ -70,6 +70,10 @@ A grant covers the committed design on that branch, including its documents,
 relevant history and comments.
 The client cannot list the library, inspect other branches, read drafts or
 capture the window. An image shows only the model.
+With Own branch there is one exception: the assistant learns how many comments
+people added to the branch it started from since then. It gets this number
+only, not the text, the author, the time or the document. The box says so
+before you choose.
 
 Switching tabs or branches leaves access pinned to the approved branch. Your
 camera, drafts, open tabs and Undo remain yours. On wide windows the **MCP**
@@ -1156,8 +1160,19 @@ asked for that in the chat, or pointed to the comment there.
 - With Own branch, a reply lies on the branch of the assistant until it is
   merged. On any other branch the thread shows it too, to read only, and opens
   the branch it is on (`comments.md` section 5.8). A comment written on the
-  original branch later does not reach the assistant, and nothing tells it of
-  one, since its access covers its branch only.
+  original branch later does not reach the assistant.
+- `status` and the answer to a write carry `comments_on_start_branch` while
+  people have written comments on the branch the own branch started from since
+  it did. The assistant is told the number and nothing else, not whose they
+  are, on which document or when they came. One that asks often sees when the
+  number changes. It counts comments on open threads of documents the own
+  branch holds too, also of those it made that were merged since. Comments of
+  assistants, comments on any other branch, deleted comments and those merged
+  into the own branch don't count, nor does anything once that branch is
+  deleted. Every author named `Assistant ...` counts as an assistant, and a
+  comment dated before the start does not count, even when it arrives later.
+  The assistant asks the person what the comments say or for access to that
+  branch, and never guesses.
 
 ### Inspection sections
 

@@ -14,6 +14,8 @@ mod replies;
 pub mod revert;
 #[path = "authority/scope.rs"]
 mod scope;
+#[path = "authority/start.rs"]
+mod start;
 #[path = "authority/typed.rs"]
 mod typed;
 #[path = "authority/unread.rs"]
@@ -115,6 +117,8 @@ pub struct Grant {
     read: Option<Uuid>,
     expired: Option<expiry::Expired>,
     unread: unread::Unread,
+    /// Set with Own branch only.
+    start: Option<start::Start>,
     files: BTreeSet<project::AttachmentId>,
     available: BTreeSet<project::AttachmentId>,
     scope: scope::Scope,
@@ -339,6 +343,7 @@ impl Authority {
             return Err(Error::Denied);
         }
         let author = UserId::new();
+        let from = (role == Role::Own).then_some(target.branch);
         if role == Role::Own {
             let mut replica = replica(host, author, &connection.label, target.branch);
             target.branch = BranchId::new();
@@ -363,6 +368,7 @@ impl Authority {
             .map_err(|_| Error::Failed)?;
         unread.refresh(&view, author);
         connection.grant = Some(Grant {
+            start: from.map(|branch| start::Start::new(branch, target.branch)),
             unread,
             available: scope::available(host, &files),
             files,
@@ -432,6 +438,9 @@ impl Authority {
                     grant.available = scope::available(host, &grant.files);
                     grant.applied = applied;
                     grant.target.branch_name = name;
+                }
+                if let Some(start) = &mut grant.start {
+                    start.refresh(host, reg, grant.checked);
                 }
                 grant.checked = host.log_len();
                 return Ok(());
@@ -679,6 +688,11 @@ fn author_name(label: &str) -> String {
     format!("{} {label}", texts::untranslated("Assistant"))
 }
 
+/// Whether `name` is one [`author_name`] gives. A person of that name counts as an assistant.
+fn is_assistant(name: &str) -> bool {
+    name.starts_with(&author_name(""))
+}
+
 fn replica(host: &Project, author: UserId, label: &str, branch: BranchId) -> Project {
     let mut project = host.fork_replica(author);
     project.set_user(author, Some(author_name(label)));
@@ -754,6 +768,9 @@ impl Grant {
     fn tell_unread(&self, answer: &mut Value) {
         if let Some(unread) = self.unread.summary() {
             answer["unread_comments"] = unread;
+        }
+        if let Some(count) = self.start.as_ref().and_then(start::Start::told) {
+            answer["comments_on_start_branch"] = json!(count);
         }
     }
 }

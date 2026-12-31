@@ -322,7 +322,10 @@ impl App {
                         text(words::assistants_project(name, &choice.project.branch_name))
                             .size(TEXT_ROW),
                     )
-                    .push(hint(words::assistants_levels(&choice.project.main_name)));
+                    .push(hint(words::assistants_levels(&choice.project.main_name)))
+                    .push(hint(words::assistants_start_count(
+                        &choice.project.branch_name,
+                    )));
                 if !choice.project.has_documents {
                     body = body.push(hint(words::assistants_first_document()));
                 }
