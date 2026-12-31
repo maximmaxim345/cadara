@@ -1,3 +1,4 @@
+use drawing_module::tool::{DrawingTool, Refusal, ViewEdit, Writes};
 use drawing_module::{Dimension, Drawing, DrawingModule, DrawingTransaction, Note, Seen};
 
 const fn assert_send_sync<T: Send + Sync>() {}
@@ -10,4 +11,8 @@ fn drawing_types_are_send_and_sync() {
     assert_send_sync::<Seen>();
     assert_send_sync::<Dimension>();
     assert_send_sync::<Note>();
+    assert_send_sync::<DrawingTool<'_>>();
+    assert_send_sync::<Writes>();
+    assert_send_sync::<ViewEdit>();
+    assert_send_sync::<Refusal>();
 }

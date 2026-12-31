@@ -479,7 +479,7 @@ enum NewDrawingError {
     #[error(transparent)]
     Path(#[from] project::PathCreationError),
     #[error(transparent)]
-    Shape(#[from] drawing_workspace::NoShape),
+    Shape(#[from] drawing_workspace::Refusal),
 }
 
 /// The document title box: plain wrapping text in a translucent panel,

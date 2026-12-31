@@ -12,10 +12,8 @@ use crate::sheet_view::{Place, Sheet, SheetPlugin, SheetRequest, SheetState, Too
 use crate::tool_help;
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
-use drawing_module::{
-    DimensionChange, Drawing, DrawingModule, DrawingTransaction, NoteChange, Scale, TitleField,
-    ViewChange,
-};
+use drawing_module::tool::{self, DimensionEdit, DrawingTool, NoteEdit, Refusal, Writes};
+use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale, TitleField};
 use iced::keyboard::{key::Named, Key, Modifiers};
 use model_io::sheet::Frame;
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -29,8 +27,6 @@ use workspace_kit::history::{change_name, draft_notice, reached_notice};
 use workspace_kit::kinds::Drawn;
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, dialog_cover, MARGIN};
 use workspace_kit::views::open_dialog_tip;
-
-const NO_SHEET_TIP: &str = "Add a view first, which brings the sheet";
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -206,15 +202,10 @@ impl DrawingWorkspace {
         if self.busy() {
             return;
         }
-        let drawing = Self::drawing(cx.view, self.data);
-        let change = if drawing.dimension(id).is_some() {
-            DrawingTransaction::RemoveDimension(id)
-        } else if drawing.note(id).is_some() {
-            DrawingTransaction::RemoveNote(id)
-        } else {
-            DrawingTransaction::RemoveView(id)
-        };
-        self.commit(cx, change);
+        // One that someone else removed is gone already.
+        if let Ok(writes) = self.tool(&cx.read()).remove(id) {
+            self.commit(cx, writes);
+        }
     }
 
     fn edit(&mut self, cx: &mut Cx<'_>, id: Uuid) {
@@ -228,59 +219,57 @@ impl DrawingWorkspace {
         }
     }
 
-    pub(crate) fn commit(&self, cx: &mut Cx<'_>, change: DrawingTransaction) {
+    /// The edits of the drawing as it is saved.
+    pub(crate) fn tool<'a>(&self, cx: &ViewCx<'a>) -> DrawingTool<'a> {
+        DrawingTool::new(Self::drawing(cx.view, self.data))
+    }
+
+    pub(crate) fn commit(&self, cx: &mut Cx<'_>, writes: Writes) {
         let mut cb = ChangeBuilder::from(&**cx.view);
-        cx.view
-            .open_data_by_id::<DrawingModule>(self.data)
-            .expect("the tab closes with its data")
-            .apply_persistent(change, &mut cb);
+        let data = (cx.view.open_data_by_id::<DrawingModule>(self.data))
+            .expect("the tab closes with its data");
+        tool::record(writes, &data, &mut cb);
         cx.commit(cb);
     }
 
     /// Puts the view, dimension or note `id` where a drag dropped it.
     fn place(&mut self, cx: &mut Cx<'_>, id: Uuid, at: Place) {
-        match &mut self.dialog {
-            Some(Dialog::Dimension(dialog)) if dialog.id == id => {
-                return dialog.place(at.map(fine));
-            }
-            Some(Dialog::Note(dialog)) if dialog.id == id => return dialog.place(at),
-            _ => {}
-        }
-        let drawing = Self::drawing(cx.view, self.data);
-        let moved = if drawing.dimension(id).is_some() {
-            let change = DimensionChange::SetPlace(at.map(fine));
-            Some(DrawingTransaction::EditDimension { id, change })
-        } else if drawing.note(id).is_some() {
-            let change = NoteChange::SetPlace(at.map(fine));
-            Some(DrawingTransaction::EditNote { id, change })
-        } else {
-            None
-        };
-        if let Some(moved) = moved {
-            if self.dialog.is_none() {
-                self.commit(cx, moved);
-            }
-            return;
-        }
         let gap = Self::state(&cx.read()).and_then(|state| {
             let views = &state.sheet.views;
             let rail = views.iter().find(|view| view.id == id)?.rail?;
             let parent = views.iter().find(|view| view.id == rail.of)?;
-            Some(rail.gap_at(parent.at, at))
+            Some(fine(rail.gap_at(parent.at, at)))
         });
-        let change = gap.map_or_else(
-            || ViewChange::SetPlace(at.map(fine)),
-            |gap| ViewChange::SetGap(fine(gap)),
-        );
-        if let Some(dialog) = &mut self.dialog {
-            if let Dialog::View(dialog) = dialog {
-                if dialog.id == id {
-                    dialog.place(&change);
+        let at = at.map(fine);
+        match &mut self.dialog {
+            Some(Dialog::Dimension(dialog)) if dialog.id == id => dialog.place(at),
+            Some(Dialog::Note(dialog)) if dialog.id == id => dialog.place(at),
+            Some(Dialog::View(dialog)) if dialog.id == id => dialog.place(at, gap),
+            Some(_) => {}
+            None => {
+                let tool = self.tool(&cx.read());
+                let drawing = tool.drawing();
+                let writes = if drawing.dimension(id).is_some() {
+                    let edit = DimensionEdit {
+                        at: Some(at),
+                        ..DimensionEdit::default()
+                    };
+                    tool.edit_dimension(id, edit)
+                } else if drawing.note(id).is_some() {
+                    let edit = NoteEdit {
+                        at: Some(at),
+                        ..NoteEdit::default()
+                    };
+                    tool.edit_note(id, edit)
+                } else {
+                    gap.map_or_else(|| tool.move_view(id, at), |gap| tool.set_gap(id, gap))
+                };
+                // One that someone else removed during the drag is gone.
+                if let Ok(writes) = writes {
+                    self.commit(cx, writes);
                 }
             }
-            return;
         }
-        self.commit(cx, DrawingTransaction::EditView { id, change });
     }
 
     /// The sheet of `drawing` on screen.
@@ -330,7 +319,7 @@ impl DrawingWorkspace {
                 }
                 SheetRequest::Clicked { line, at } => {
                     if let Some(Dialog::Note(dialog)) = &mut self.dialog {
-                        dialog.place(at);
+                        dialog.place(at.map(fine));
                     } else {
                         self.pick(cx, line, at);
                     }
@@ -521,7 +510,7 @@ impl Workspace for DrawingWorkspace {
             dialog.is_some_and(|dialog| dialog.is_new_view() && dialog.title() == title)
         };
         let busy = (!free).then_some(open_dialog_tip());
-        let no_parent = self.no_parent_tip(cx);
+        let no_parent = self.side_parent(cx).err().map(Refusal::text);
         let sheet = self.sheet(cx).map(|sheet| Message::EditSheet(sheet.id));
         let base = icara::Tool::new(
             icara::Icon::BaseView,
@@ -566,7 +555,7 @@ impl Workspace for DrawingWorkspace {
             (free && sheet.is_some()).then_some(Message::AddNote),
         )
         .help(Some(tool_help::NOTE));
-        let no_sheet = busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP));
+        let no_sheet = busy.or_else(|| sheet.is_none().then(|| Refusal::NoSheet.text()));
         vec![
             icara::ToolGroup::new(
                 "Views",
@@ -721,15 +710,11 @@ impl Workspace for DrawingWorkspace {
         changes: &[project::Change],
     ) -> Option<ChangeName> {
         use module::DataSection;
-        let transactions = || {
-            (changes.iter())
-                .filter_map(|change| change.transaction::<DrawingModule>())
-                .filter(|(data, _)| *data == cx.data)
-        };
-        // The first view of a drawing brings its sheet along.
-        let (_, named) = transactions()
-            .find(|(_, change)| matches!(change, DrawingTransaction::AddView { .. }))
-            .or_else(|| transactions().next())?;
+        let changes = (changes.iter())
+            .filter_map(|change| change.transaction::<DrawingModule>())
+            .filter(|(data, _)| *data == cx.data)
+            .map(|(_, change)| change);
+        let named = DrawingTransaction::naming(changes)?;
         Some(change_name(&Drawing::undo_history_name(named)).into())
     }
 

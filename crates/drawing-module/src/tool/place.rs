@@ -1,6 +1,6 @@
 //! Where to put a view or note on a sheet of paper.
 
-use drawing_module::{Area, Finite, Sheet};
+use crate::{Area, Finite, Sheet};
 
 /// Millimeters of paper, X to the right and Y up.
 pub type Place = [f64; 2];
@@ -152,4 +152,23 @@ pub fn note_place(sheet: &Sheet) -> [Finite; 2] {
         y += NOTE_INSET;
     }
     [x, y].map(fine)
+}
+
+/// Whether the number of a new dimension takes the place across its view, not the `usual` one.
+///
+/// It does when the dimension covers the title block at the usual one, and at the `other` lies
+/// inside the border, clear of the block and of `taken`.
+#[must_use]
+pub fn number_goes_across(
+    sheet: &Sheet,
+    [usual, other]: [Option<Area>; 2],
+    taken: &[Area],
+) -> bool {
+    let on_title = |area: &Area| sheet.title_block().overlaps(area);
+    let free = |area: &Area| {
+        !on_title(area)
+            && sheet.border().holds(area)
+            && !taken.iter().any(|mark| mark.overlaps(area))
+    };
+    usual.is_some_and(|area| on_title(&area)) && other.is_some_and(|area| free(&area))
 }

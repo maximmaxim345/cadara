@@ -7,13 +7,14 @@ use crate::explosion::{explosion_of, explosions_of, GONE};
 use crate::layout::subject;
 use crate::lines::{Subject, Trouble};
 use crate::panels::{misfit_text, name_of, note, view_name};
-use crate::place::{clear_place, fine, over, way_clear, Over};
+use crate::place::{clear_place, fine, over, Over};
 use crate::sheet_view::UNKNOWN;
-use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
+use crate::{Cx, DrawingWorkspace, Message, ViewCx};
 use assembly_module::AssemblyModule;
+use design_tools::layout::extent;
+use drawing_module::tool::{middle, DrawingTool, Moved, Refusal, Writes, SIDE_GAP};
 use drawing_module::{
-    Area, Direction, Drawing, DrawingModule, DrawingTransaction, Finite, Scale, Sheet, Shows, Side,
-    View, ViewChange,
+    Area, Direction, Drawing, DrawingModule, Finite, Scale, Sheet, Shows, Side, View,
 };
 use iced::widget::{column, container, text};
 use iced::Element;
@@ -33,7 +34,6 @@ pub const DIRECTIONS: [(&str, Direction); 7] = [
     ("Iso", Direction::Iso),
 ];
 
-/// In the order a new side view tries them.
 pub const SIDES: [(&str, Side); 4] = [
     ("Right", Side::Right),
     ("Above", Side::Above),
@@ -41,8 +41,6 @@ pub const SIDES: [(&str, Side); 4] = [
     ("Below", Side::Below),
 ];
 
-/// Millimeters of paper between a view and a new side view of it, which leave room for dimensions.
-const GAP: f64 = 20.0;
 /// What the options of the dialog do, for the words a label can't explain.
 const HELP: &[icara::OptionHelp] = &[
     icara::OptionHelp::new(
@@ -92,22 +90,6 @@ pub enum Showing {
     },
 }
 
-/// The place a view moves to, with its sides, so that a new side view finds room.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Moved {
-    view: Uuid,
-    at: [Finite; 2],
-}
-
-/// Whether a new side view finds room on the sheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fit {
-    AsIs,
-    /// Once the views it belongs to moved.
-    Moved(Moved),
-    Not,
-}
-
 /// The inputs of the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Choice {
@@ -135,6 +117,60 @@ impl Choice {
             centers: true,
             lines_set: [false; 3],
         }
+    }
+
+    /// What `view` is on the sheet.
+    const fn of(view: &View) -> Self {
+        let showing = match view.shows {
+            Shows::Model {
+                source,
+                direction,
+                at,
+                explosion,
+            } => Showing::Model {
+                source: Some(source),
+                direction,
+                at: Some(at),
+                explosion,
+            },
+            Shows::Side { of, side, gap } => Showing::Side { of, side, gap },
+        };
+        Self {
+            showing,
+            moved: None,
+            scale: view.scale,
+            hidden: view.hidden,
+            smooth: view.smooth,
+            centers: view.centers,
+            lines_set: [false; 3],
+        }
+    }
+
+    /// The view `id` of these inputs, in the `free` place unless it has one. `None` while it shows
+    /// nothing.
+    fn view(&self, id: Uuid, free: impl FnOnce() -> [Finite; 2]) -> Option<View> {
+        let shows = match self.showing {
+            Showing::Model {
+                source,
+                direction,
+                at,
+                explosion,
+            } => Shows::Model {
+                source: source?,
+                direction,
+                at: at.unwrap_or_else(free),
+                explosion,
+            },
+            Showing::Side { of, side, gap } => Shows::Side { of, side, gap },
+        };
+        Some(View {
+            id,
+            shows,
+            scale: self.scale,
+            hidden: self.hidden,
+            smooth: self.smooth,
+            centers: self.centers,
+        })
     }
 
     /// With the hidden and smooth lines and center marks of `parent` where the dialog set none.
@@ -204,7 +240,7 @@ impl ViewDialog {
     pub fn applies_to(&self, drawing: &Drawing) -> bool {
         match self.choices.now.showing {
             _ if !self.new => drawing.view(self.id).is_some(),
-            Showing::Side { of, .. } => has_sides(drawing, of),
+            Showing::Side { of, .. } => DrawingTool::new(drawing).takes_sides(of),
             Showing::Model { .. } => true,
         }
     }
@@ -241,68 +277,25 @@ impl ViewDialog {
         self.choices.set(choice);
     }
 
-    /// Takes the place or the gap a drag gave the view.
-    pub fn place(&mut self, change: &ViewChange) {
+    /// Takes the place a drag gave a view of a model, or the `gap` it gave a side view.
+    pub fn place(&mut self, at: [Finite; 2], gap: Option<Finite>) {
         let mut choice = self.choices.now;
-        match (change, &mut choice.showing) {
-            (ViewChange::SetPlace(new), Showing::Model { at, .. }) => *at = Some(*new),
-            (ViewChange::SetGap(new), Showing::Side { gap, .. }) => *gap = *new,
+        match (&mut choice.showing, gap) {
+            (Showing::Model { at: old, .. }, None) => *old = Some(at),
+            (Showing::Side { gap: old, .. }, Some(gap)) => *old = gap,
             _ => {}
         }
         self.choices.set(choice);
     }
 
     /// The changes from what the view on the sheet was when the dialog opened.
-    fn edits(&self) -> Vec<DrawingTransaction> {
+    fn edits(&self, tool: DrawingTool<'_>) -> Result<Writes, Refusal> {
         let Steps { now, opened, .. } = &self.choices;
-        let mut changes = Vec::new();
-        match (now.showing, opened.showing) {
-            (
-                Showing::Model {
-                    source,
-                    direction,
-                    at,
-                    explosion,
-                },
-                Showing::Model {
-                    source: old_source,
-                    direction: old_direction,
-                    at: old_at,
-                    explosion: old_explosion,
-                },
-            ) => {
-                let source = source.filter(|_| source != old_source);
-                changes.extend(source.map(ViewChange::SetSource));
-                changes.extend(
-                    (explosion != old_explosion).then_some(ViewChange::SetExplosion(explosion)),
-                );
-                changes.extend(
-                    (direction != old_direction).then_some(ViewChange::SetDirection(direction)),
-                );
-                changes.extend(at.filter(|_| at != old_at).map(ViewChange::SetPlace));
-            }
-            (
-                Showing::Side { side, gap, .. },
-                Showing::Side {
-                    side: old_side,
-                    gap: old_gap,
-                    ..
-                },
-            ) => {
-                changes.extend((side != old_side).then_some(ViewChange::SetSide(side)));
-                changes.extend((gap != old_gap).then_some(ViewChange::SetGap(gap)));
-            }
-            _ => {}
-        }
-        changes.extend((now.scale != opened.scale).then_some(ViewChange::SetScale(now.scale)));
-        changes.extend((now.hidden != opened.hidden).then_some(ViewChange::SetHidden(now.hidden)));
-        changes.extend((now.smooth != opened.smooth).then_some(ViewChange::SetSmooth(now.smooth)));
-        changes
-            .extend((now.centers != opened.centers).then_some(ViewChange::SetCenters(now.centers)));
-        let id = self.id;
-        (changes.into_iter())
-            .map(|change| DrawingTransaction::EditView { id, change })
-            .collect()
+        let view = |choice: &Choice| choice.view(self.id, <[Finite; 2]>::default);
+        let (Some(opened), Some(now)) = (view(opened), view(now)) else {
+            return Ok(Writes::new());
+        };
+        tool.change_view(&opened, &now)
     }
 }
 
@@ -337,29 +330,8 @@ impl DrawingWorkspace {
     }
 
     /// The view a new side view belongs to: the selected one, else the first that has sides.
-    pub(crate) fn side_parent(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
-        let drawing = Self::drawing(cx.view, self.data);
-        if let Some(selected) = Self::selected(cx) {
-            return Some(selected).filter(|id| has_sides(drawing, *id));
-        }
-        let mut views = self.sheet(cx)?.views().iter().map(|view| view.id);
-        views.find(|id| has_sides(drawing, *id))
-    }
-
-    /// Why no side view can be added, `None` when one can.
-    pub(crate) fn no_parent_tip(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
-        if self.side_parent(cx).is_some() {
-            return None;
-        }
-        let drawing = Self::drawing(cx.view, self.data);
-        let views = self.sheet(cx).map_or(&[][..], Sheet::views);
-        Some(if views.is_empty() {
-            "Add a base view first"
-        } else if views.iter().any(|view| has_sides(drawing, view.id)) {
-            "Select a view that is not Iso first"
-        } else {
-            "Add a base view that is not Iso first"
-        })
+    pub(crate) fn side_parent(&self, cx: &ViewCx<'_>) -> Result<Uuid, Refusal> {
+        (self.tool(cx)).side_parent(self.sheet(cx), Self::selected(cx))
     }
 
     /// Opens the dialog for a new side view.
@@ -368,29 +340,28 @@ impl DrawingWorkspace {
             return;
         }
         let read = cx.read();
-        let Some(of) = self.side_parent(&read) else {
+        let tool = self.tool(&read);
+        let Ok(of) = self.side_parent(&read) else {
             return;
         };
-        let Some((_, parent)) = Self::drawing(read.view, self.data).view(of) else {
+        let gap = Finite::try_from(SIDE_GAP).unwrap_or_default();
+        let size_of = |drawing: &Drawing, view: &View| self.estimate(&read, drawing, view);
+        let (side, moved) = tool.free_side(of, gap, None, &size_of);
+        let Ok(view) = tool.side_view(Uuid::new_v4(), of, side, gap) else {
             return;
         };
-        let gap = Finite::try_from(GAP).unwrap_or_default();
-        let (side, moved) = self.free_side(&read, of, gap, None);
         let choice = Choice {
             moved,
-            ..Choice::new(Showing::Side { of, side, gap }).taking_after(parent)
+            ..Choice::of(&view)
         };
-        let dialog = ViewDialog::new(Uuid::new_v4(), true, "Side view".into(), choice);
+        let dialog = ViewDialog::new(view.id, true, "Side view".into(), choice);
         self.open_dialog(cx, dialog);
     }
 
     /// Makes the new side view of the open dialog one of the view `of`, on the side it would take
     /// there.
     pub(crate) fn change_parent(&mut self, cx: &ViewCx<'_>, of: Uuid) {
-        let drawing = Self::drawing(cx.view, self.data);
-        let Some((_, parent)) = drawing.view(of).filter(|_| has_sides(drawing, of)) else {
-            return;
-        };
+        let tool = self.tool(cx);
         let Some(Dialog::View(dialog)) = &self.dialog else {
             return;
         };
@@ -399,130 +370,21 @@ impl DrawingWorkspace {
             return;
         };
         if dialog.new && of != old {
-            let side;
-            (side, choice.moved) = self.free_side(cx, of, gap, choice.scale);
-            choice.showing = Showing::Side { of, side, gap };
-            choice = choice.taking_after(parent);
+            let size_of = |drawing: &Drawing, view: &View| self.estimate(cx, drawing, view);
+            let (side, moved) = tool.free_side(of, gap, choice.scale, &size_of);
+            let Ok(view) = tool.side_view(dialog.id, of, side, gap) else {
+                return;
+            };
+            choice = Choice {
+                showing: Showing::Side { of, side, gap },
+                moved,
+                ..choice.taking_after(&view)
+            };
         }
         if let Some(Dialog::View(dialog)) = &mut self.dialog {
             dialog.dropped.list = None;
             dialog.choices.set(choice);
         }
-    }
-
-    /// The side of the view `of` a new one at `scale`, `gap` away, takes, and where the views it
-    /// belongs to move for it.
-    ///
-    /// It is the first side without a view where the new one lies inside the border, clear of the
-    /// title block and the others, else the first where it does once they moved, else the first
-    /// without a view.
-    fn free_side(
-        &self,
-        cx: &ViewCx<'_>,
-        of: Uuid,
-        gap: Finite,
-        scale: Option<Scale>,
-    ) -> (Side, Option<Moved>) {
-        let drawing = Self::drawing(cx.view, self.data);
-        let Some((sheet, _)) = drawing.view(of) else {
-            return (Side::Right, None);
-        };
-        let taken = |side: Side| {
-            (sheet.views().iter()).any(
-                |view| matches!(view.shows, Shows::Side { of: o, side: s, .. } if o == of && s == side),
-            )
-        };
-        let free: Vec<_> = (SIDES.iter())
-            .map(|(_, side)| *side)
-            .filter(|side| !taken(*side))
-            .map(|side| (side, self.fit_side(cx, of, side, gap, scale)))
-            .collect();
-        let moved = |fit: Fit| match fit {
-            Fit::Moved(moved) => Some(moved),
-            Fit::AsIs | Fit::Not => None,
-        };
-        (free.iter().find(|(_, fit)| *fit == Fit::AsIs))
-            .or_else(|| free.iter().find(|(_, fit)| *fit != Fit::Not))
-            .or_else(|| free.first())
-            .map_or((Side::Right, None), |(side, fit)| (*side, moved(*fit)))
-    }
-
-    /// Whether a new view of the `side` of `of` finds room on the sheet, `gap` away from it.
-    fn fit_side(
-        &self,
-        cx: &ViewCx<'_>,
-        of: Uuid,
-        side: Side,
-        gap: Finite,
-        scale: Option<Scale>,
-    ) -> Fit {
-        /// Each move may give the gap back what the edge of the paper took from it, so the next
-        /// one goes a little further.
-        const TRIES: usize = 4;
-        let drawing = Self::drawing(cx.view, self.data);
-        let Some((sheet, _)) = drawing.view(of) else {
-            return Fit::Not;
-        };
-        let view = View {
-            scale,
-            ..View::new(Shows::Side { of, side, gap })
-        };
-        let new = view.id;
-        let mut tried = drawing.clone();
-        module::DataSection::apply(
-            &mut tried,
-            DrawingTransaction::AddView {
-                sheet: sheet.id,
-                view,
-            },
-        );
-        let Some(root) = root_of(&tried, new) else {
-            return Fit::Not;
-        };
-        let mut moved = None;
-        for _ in 0..TRIES {
-            let on_paper = |view: &View| self.estimate(cx, &tried, view);
-            let areas: Vec<_> = (tried.places(sheet.id, on_paper).into_iter())
-                .map(|(id, at)| {
-                    let known = tried.view(id).map(|(_, view)| on_paper(view));
-                    (id, Area::around(at, known.unwrap_or(UNKNOWN)))
-                })
-                .collect();
-            let clear = |(id, area): &(Uuid, Area)| {
-                over(sheet, area).is_none()
-                    && !(areas.iter()).any(|(other, beside)| other != id && beside.overlaps(area))
-            };
-            let (along, others): (Vec<_>, Vec<_>) =
-                (areas.iter().copied()).partition(|(id, _)| root_of(&tried, *id) == Some(root));
-            // What was in the way before is not for the new view to clear.
-            let fits = match moved {
-                None => along.iter().filter(|(id, _)| *id == new).all(clear),
-                Some(_) => along.iter().all(clear),
-            };
-            if fits {
-                return moved.map_or(Fit::AsIs, Fit::Moved);
-            }
-            let only = |views: &[(Uuid, Area)]| -> Vec<Area> {
-                views.iter().map(|(_, area)| *area).collect()
-            };
-            let Some(way) = way_clear(sheet, &only(&along), &only(&others)) else {
-                return Fit::Not;
-            };
-            let Some((_, area)) = along.iter().find(|(id, _)| *id == root) else {
-                return Fit::Not;
-            };
-            let middle = area.middle();
-            let at = [0, 1].map(|axis| fine(middle[axis] + way[axis]));
-            moved = Some(Moved { view: root, at });
-            module::DataSection::apply(
-                &mut tried,
-                DrawingTransaction::EditView {
-                    id: root,
-                    change: ViewChange::SetPlace(at),
-                },
-            );
-        }
-        Fit::Not
     }
 
     /// What decides where the new side view of the open dialog lies until it is dragged.
@@ -550,12 +412,10 @@ impl DrawingWorkspace {
         let Showing::Side { of, side, gap } = showing else {
             return;
         };
-        let moved = match self.fit_side(cx, of, side, gap, scale) {
-            Fit::Moved(moved) => Some(moved),
-            Fit::AsIs | Fit::Not => None,
-        };
+        let size_of = |drawing: &Drawing, view: &View| self.estimate(cx, drawing, view);
+        let fit = (self.tool(cx)).fit_side(of, side, gap, scale, &size_of);
         if let Some(Dialog::View(dialog)) = &mut self.dialog {
-            dialog.choices.now.moved = moved;
+            dialog.choices.now.moved = fit.moved();
         }
     }
 
@@ -568,31 +428,8 @@ impl DrawingWorkspace {
         let Some((_, view)) = drawing.view(id) else {
             return;
         };
-        let showing = match view.shows {
-            Shows::Model {
-                source,
-                direction,
-                at,
-                explosion,
-            } => Showing::Model {
-                source: Some(source),
-                direction,
-                at: Some(at),
-                explosion,
-            },
-            Shows::Side { of, side, gap } => Showing::Side { of, side, gap },
-        };
-        let choice = Choice {
-            showing,
-            moved: None,
-            scale: view.scale,
-            hidden: view.hidden,
-            smooth: view.smooth,
-            centers: view.centers,
-            lines_set: [false; 3],
-        };
         let title = format!("{} view", view_name(drawing, view));
-        self.open_dialog(cx, ViewDialog::new(id, false, title, choice));
+        self.open_dialog(cx, ViewDialog::new(id, false, title, Choice::of(view)));
     }
 
     /// Why Accept is off.
@@ -606,88 +443,56 @@ impl DrawingWorkspace {
         else {
             return None;
         };
-        let Some(source) = source else {
-            return Some("Pick what the view shows.");
-        };
-        if cx.view.module_of(source).is_none() {
-            return Some("What this view showed was deleted. Pick something else.");
-        }
-        // The scale of the first sheet comes from what its view shows.
-        (self.sheet(cx).is_none() && self.first_sheet(cx, source, direction).is_none())
-            .then_some("It has no shape to draw yet, or is still being built.")
+        let known = source.map(|source| cx.view.module_of(source).is_some());
+        let extent = || self.extent(cx, source?, direction);
+        let blocker = self.tool(cx).source_blocker(known, extent);
+        blocker.map(Refusal::text)
     }
 
-    /// The sheet a drawing without sheets starts with.
-    fn first_sheet(&self, cx: &ViewCx<'_>, source: DataId, direction: Direction) -> Option<Sheet> {
+    /// Width, height and depth of `source` as a view from that `direction` sees it, `None` until
+    /// it is built.
+    fn extent(&self, cx: &ViewCx<'_>, source: DataId, direction: Direction) -> Option<[f64; 3]> {
         let Soon::Built(Ok(model)) = self.cache.built_now(cx.view, source) else {
             return None;
         };
-        Some(
-            start::first_sheet(source, direction, self.lines.sizes.of(&model))
-                .ok()?
-                .0,
-        )
+        Some(extent(self.lines.sizes.of(&model)?, direction.into()))
     }
 
-    /// What Accept of `dialog` writes.
+    /// What Accept of `dialog` writes with `tool`, nothing while the view shows nothing.
     pub(crate) fn view_changes(
         &self,
         cx: &ViewCx<'_>,
+        tool: DrawingTool<'_>,
         dialog: &ViewDialog,
-    ) -> Vec<DrawingTransaction> {
+    ) -> Result<Writes, Refusal> {
         if !dialog.new {
-            return dialog.edits();
+            return dialog.edits(tool);
         }
         let choice = dialog.choices.now;
-        let mut changes = Vec::new();
-        let (sheet, shows) = match choice.showing {
-            Showing::Model { source: None, .. } => return changes,
+        let none = || Ok(Writes::new());
+        match choice.showing {
+            Showing::Model { source: None, .. } => none(),
             Showing::Model {
                 source: Some(source),
                 direction,
-                at,
-                explosion,
+                ..
             } => {
-                let (sheet, free) = if let Some(sheet) = self.sheet(cx) {
+                if let Some(sheet) = self.sheet(cx) {
                     let free = || self.default_place(cx, sheet, source, choice);
-                    (sheet.id, at.unwrap_or_else(free))
-                } else if let Some(mut sheet) = self.first_sheet(cx, source, direction) {
-                    sheet.id = dialog.sheet;
-                    let place = (dialog.sheet, at.unwrap_or_else(|| start::middle(&sheet)));
-                    changes.push(DrawingTransaction::AddSheet(sheet));
-                    place
-                } else {
-                    return changes;
-                };
-                let shows = Shows::Model {
-                    source,
-                    direction,
-                    at: free,
-                    explosion,
-                };
-                (sheet, shows)
+                    let view = choice.view(dialog.id, free);
+                    return view.map_or_else(none, |view| tool.add_view(sheet.id, view, None));
+                }
+                let seen = self.extent(cx, source, direction);
+                let sheet = tool.new_sheet(dialog.sheet, None, seen)?;
+                let view = choice.view(dialog.id, || middle(&sheet));
+                view.map_or_else(none, |view| tool.add_sheet(sheet, view))
             }
-            Showing::Side { of, side, gap } => {
-                let Some((sheet, _)) = Self::drawing(cx.view, self.data).view(of) else {
-                    return changes;
-                };
-                changes.extend(choice.moved.map(|moved| DrawingTransaction::EditView {
-                    id: moved.view,
-                    change: ViewChange::SetPlace(moved.at),
-                }));
-                (sheet.id, Shows::Side { of, side, gap })
+            Showing::Side { of, .. } => {
+                let (sheet, _) = tool.drawing().view(of).ok_or(Refusal::Gone)?;
+                let view = choice.view(dialog.id, <[Finite; 2]>::default);
+                view.map_or_else(none, |view| tool.add_view(sheet.id, view, choice.moved))
             }
-        };
-        let view = View {
-            id: dialog.id,
-            shows,
-            scale: choice.scale,
-            hidden: choice.hidden,
-            smooth: choice.smooth,
-            centers: choice.centers,
-        };
-        changes.push(DrawingTransaction::AddView { sheet, view });
-        changes
+        }
     }
 
     /// [`Lines::size_on_paper`](crate::lines::Lines::size_on_paper) for a view whose lines nobody asked for yet.
@@ -700,7 +505,7 @@ impl DrawingWorkspace {
             let Soon::Built(Ok(model)) = self.cache.built_now(cx.view, subject.source) else {
                 return None;
             };
-            let [width, height, _] = start::extent(self.lines.sizes.of(&model)?, subject.seen);
+            let [width, height, _] = extent(self.lines.sizes.of(&model)?, subject.seen);
             Some([width, height].map(|side| side * scale.factor()))
         };
         known().unwrap_or(UNKNOWN)
@@ -721,7 +526,7 @@ impl DrawingWorkspace {
             ..
         } = choice.showing
         else {
-            return start::middle(sheet);
+            return middle(sheet);
         };
         let subject = Subject {
             source,
@@ -731,35 +536,30 @@ impl DrawingWorkspace {
         };
         let scale = choice.scale.unwrap_or(sheet.scale);
         let size = self.lines.size_of(subject, scale).unwrap_or(UNKNOWN);
-        let size_of = |view: &View| self.lines.size_on_paper(drawing, view);
-        let taken: Vec<_> = (drawing.places(sheet.id, size_of).into_iter())
-            .filter_map(|(id, at)| Some(Area::around(at, size_of(drawing.view(id)?.1))))
-            .collect();
-        let mut marks = self.marks(drawing, sheet);
+        let size_of = |drawing: &Drawing, view: &View| self.lines.size_on_paper(drawing, view);
+        let areas = self.tool(cx).areas(sheet.id, &size_of);
+        let taken: Vec<_> = areas.iter().map(|(_, area)| *area).collect();
+        let mut marks = self.marks(drawing, sheet, &areas);
         // The scale written below the view keeps clear of them too.
         if let Some(label) = scale_below(scale, sheet.scale, size) {
             for mark in &mut marks {
                 mark.high[1] -= label.at[1] + size[1] / 2.0;
             }
         }
-        clear_place(sheet, &taken, &marks, size).map(|at| Finite::try_from(at).unwrap_or_default())
+        clear_place(sheet, &taken, &marks, size).map(fine)
     }
 
-    /// What the notes and the dimensions of `sheet` take of it.
-    pub(crate) fn marks(&self, drawing: &Drawing, sheet: &Sheet) -> Vec<Area> {
-        let notes = (sheet.notes().iter()).flat_map(|note| {
-            model_io::sheet::note(note, note.at.map(Finite::get))
-                .into_iter()
-                .filter_map(|line| Area::of(line.corners()))
-        });
-        let places = drawing.places(sheet.id, |view| self.lines.size_on_paper(drawing, view));
-        let dimensions = (sheet.dimensions().iter()).filter_map(|dimension| {
-            let (_, middle) = *places.iter().find(|(id, _)| *id == dimension.view)?;
+    /// What the notes, the dimensions and the scales below the views of `sheet` take of it.
+    pub(crate) fn marks(
+        &self,
+        drawing: &Drawing,
+        sheet: &Sheet,
+        areas: &[(Uuid, Area)],
+    ) -> Vec<Area> {
+        model_io::sheet::marks(drawing, sheet, areas, |dimension| {
             let measured = self.dimensions.last(dimension.id)?;
-            let mark = measured.mark(dimension.at.map(Finite::get)).moved(middle);
-            Area::of(mark.points())
-        });
-        notes.chain(dimensions).collect()
+            Some(measured.mark(dimension.at.map(Finite::get)))
+        })
     }
 
     /// The parts and assemblies of the project by name, which a view can show, each assembly
@@ -864,7 +664,8 @@ impl DrawingWorkspace {
     ) -> Element<'a, Message> {
         let rows = || {
             let views = self.sheet(cx).into_iter().flat_map(Sheet::views);
-            let have_sides = views.filter(|view| has_sides(drawing, view.id));
+            let tool = DrawingTool::new(drawing);
+            let have_sides = views.filter(|view| tool.takes_sides(view.id));
             let row = |view: &View| {
                 let icon = match view.shows {
                     Shows::Model { .. } => icara::Icon::BaseView,
@@ -956,8 +757,7 @@ impl DrawingWorkspace {
                 .collect()
         };
         let shows = drop_list(field, List::Sources, dialog.dropped.list, rows, None);
-        let views = Self::drawing(cx.view, self.data).sheets().iter();
-        let has_sides = (views.flat_map(Sheet::views)).any(|v| v.side_of() == Some(dialog.id));
+        let has_sides = self.tool(cx).has_sides(dialog.id);
         let directions = segments("Direction", direction, DIRECTIONS, |direction| {
             (direction != Direction::Iso || !has_sides)
                 .then_some(DialogMessage::View(ViewMessage::From(direction)))
@@ -968,7 +768,7 @@ impl DrawingWorkspace {
         column![shows]
             .push(explosions)
             .push(icara::short_end(directions))
-            .push(has_sides.then(|| note("Iso is off, since this view has side views.")))
+            .push(has_sides.then(|| note(Refusal::HasSides.text())))
             .spacing(8)
             .into()
     }
@@ -1062,21 +862,6 @@ impl DrawingWorkspace {
 fn assembly_around(view: &project::ProjectView, source: DataId) -> Option<String> {
     let (assembly, _) = workspace_kit::documents::inline_host(view, source)?;
     Some(workspace_kit::documents::source_name(view, assembly))
-}
-
-/// The view of a model that the view `id` moves with, itself unless it is a side view.
-fn root_of(drawing: &Drawing, id: Uuid) -> Option<Uuid> {
-    let (sheet, mut view) = drawing.view(id)?;
-    while let Some(of) = view.side_of() {
-        view = sheet.views().iter().find(|view| view.id == of)?;
-    }
-    Some(view.id)
-}
-
-/// Whether the view `id` can have side views, which no Iso view has.
-fn has_sides(drawing: &Drawing, id: Uuid) -> bool {
-    let seen = drawing.seen(id);
-    seen.is_some_and(|(_, seen)| seen.side(Side::Left).is_some())
 }
 
 /// Puts `name` before the scale a view takes from it.

@@ -74,6 +74,16 @@ pub enum TitleField {
     Material,
 }
 
+impl TitleField {
+    pub const ALL: [Self; 5] = [
+        Self::Title,
+        Self::Number,
+        Self::Author,
+        Self::Date,
+        Self::Material,
+    ];
+}
+
 impl Sheet {
     /// An empty sheet lying upright, under a new id.
     #[must_use]

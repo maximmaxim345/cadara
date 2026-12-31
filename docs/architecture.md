@@ -38,7 +38,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
 | `design-commands` | Typed edits, references, input checks and optional JSON schemas for four editing guides |
-| `design-tools` | Plan changes to sketches, Parts, Assemblies and Drawings, query geometry and lay out sheets without a window (section 7.6) |
+| `design-tools` | Plan changes to sketches, Parts, Assemblies and Drawings, query geometry and measure models for a sheet without a window (section 7.6) |
 | `desktop-mcp` | Local desktop transport and typed tool requests, and the separate `cadara-mcp` stdio executable (section 3.15) |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
@@ -54,7 +54,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
 | `annotations` | A document's comments: threads pinned to a face, an edge, a placed part or the document, and the look-up of a pin in the finished model |
-| `drawing-module` | Drawing data: sheets with their views, dimensions and notes |
+| `drawing-module` | Drawing data: sheets with their views, dimensions and notes, and the tool with every edit of them (section 3.8) |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds, assembly part quantities |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the documents a STEP or STL file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -1089,7 +1089,7 @@ test and an outside program drive the same tool and write the same
 changes. What a dialog keeps beside its draft between actions (the batch
 of the last edit, a pending End face, a chosen joint axis) is a small
 struct its caller holds. The step tool is in section 3.3, the assembly
-tool in section 3.4.
+tool in section 3.4 and the tool of a drawing in section 3.8.
 
 `Writes` carries the persistent and session changes of the one data the
 tool reads. It carries no attachment (the image of a Reference Image or
@@ -2082,10 +2082,22 @@ so the assembly rebuilds with the played joints in place of the stored ones
 while the placed parts and their meshes come from the model cache and the
 mesh cache. Stopping commits an empty list, which puts the parts back.
 
-**Drawing workspace** (`crates/drawing-workspace`). The interactive tools and
-the Drawing planner share `design_tools::layout` for the first sheet, view
-placement, note sizes and sheet changes. The workspace owns the dialogs,
-painting and PDF export. It does not use the modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
+**Drawing workspace** (`crates/drawing-workspace`). Every edit of a drawing is
+a call of `DrawingTool` (`crates/drawing-module/src/tool.rs`, section 3.2),
+which returns its `Writes` or a `Refusal` with the words a tip shows. The
+dialogs, the drags and the Drawing planner of `design-tools` all call it, and
+`crates/drawing-workspace/tests/edits.rs` fails when the workspace builds a
+change itself. The tool lives in `drawing-module`, since its rules read only the
+drawing, and `design-tools`, `model-io` and `model-cache` depend on that module,
+so a tool in one of them would leave the others without it or close a circle.
+What needs a model comes in as numbers (`design_tools::layout::extent` for the
+scale of a first sheet, a function for the size of each view on paper,
+`model_io::dimension` for what a dimension measures), so the tool asks the
+kernel nothing, builds for the web and takes the workspace's estimates as well
+as the planner's exact projections.
+
+The workspace owns the dialogs, painting and PDF export. It does not use the
+modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
 with a pipeline of its own (`sheet_view/paint.rs`, `sheet.wgsl`): one quad per
 stroke, in millimeters of paper around the middle of its view, so panning,
 zooming and dragging write only offsets. The shader leaves out the spaces of
@@ -4269,8 +4281,11 @@ deliberately removes copies from the comparison.
 Each fit point pair identifies one span. Repairing a span cannot mask a
 new collapse elsewhere on the same curve.
 
-The drawing workspace and the drawing planner use the same page layout
-in `design-tools`. Layout also builds for the web. The synchronous commands
+The drawing workspace and the drawing planner call the same `DrawingTool`
+(section 3.8) and measure models with `design_tools::layout`, which also
+builds for the web. The planner adds the bounds of an outside caller: how many
+sheets and views, points on the paper, a model built without failures, a place
+clear of everything and no edit without effect. The synchronous commands
 that project views from a model run on native targets. In the desktop app,
 `assistants/design/drawing_pdf.rs` prepares the same page for PDF export
 and sheet inspection. For a PNG, `sheet_image.rs` uses the drawing
@@ -4323,7 +4338,8 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   (`crates/modeling-module/src/session_data.rs`). `StepTool` and
   `ItemTool` give the changes a dialog writes (`tool::record` records
   them), with Extrude and the Joint complete and the other kinds' inputs
-  still in the workspace crates (sections 3.3 and 3.4).
+  still in the workspace crates (sections 3.3 and 3.4). `DrawingTool` gives
+  every edit of a drawing (section 3.8).
 - Meshing: `model_mesh::rich_mesh` (`rich_mesh`, `RichMesh`) and
   `model_mesh::mesh_cache::MeshCache`, attached to the model cache like
   the view does. `occara::shape::Shape::mesh_mapped` is the kernel call
@@ -4344,6 +4360,9 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
 
 **Tests.** `crates/modeling-module/tests/extrude_tool.rs` and
 `crates/assembly-module/tests/joint_tool.rs` drive the tools without a UI,
+`crates/drawing-module/tests/tool.rs` every edit of a drawing, and
+`crates/cadara/tests/drawing_edits_agree.rs` compares what the Drawing
+workspace and the commands of assistants write for the same edit,
 and `crates/modules/tests/front_end.rs` drives Extrude from a face picked
 in a `Scene` with no UI crate in its dependencies.
 `crates/cadara/tests/baselines.rs` opens projects and builds

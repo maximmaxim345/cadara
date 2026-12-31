@@ -1,12 +1,11 @@
-//! Drawing layout shared by the workspace and command planners.
+//! What laying out a sheet needs of a model: its size and how a view turns it.
+//!
 //! Paper coordinates are in millimeters, with the origin at the bottom left.
+//! The rules of a sheet and its views are in [`drawing_module::tool`].
 
 pub mod lines;
-pub mod place;
-mod sheet;
-mod start;
+mod size;
 
+pub use drawing_module::tool::place;
 pub use lines::SheetLines;
-pub use place::note_place;
-pub use sheet::SheetChoice;
-pub use start::{extent, first_sheet, middle, model_size, NoShape, Sides, SCALES};
+pub use size::{extent, model_size, Sides};

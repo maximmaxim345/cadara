@@ -345,7 +345,7 @@ impl DrawingWorkspace {
         let drawing = Self::drawing(cx.view, self.data);
         let id = state.as_ref().and_then(|state| state.selected);
         let selected = id.and_then(|id| Some(drawing.view(id)?.1));
-        let has_sides = self.side_parent(cx).is_some();
+        let has_sides = self.side_parent(cx).is_ok();
         let tile = |label: &str, icon, message| {
             let refused = cx.read_only.filter(|_| !self.reads_only(&message));
             Suggestion {

@@ -53,6 +53,8 @@ mod drawer;
 mod drawer_closes;
 #[path = "../drawing_dimensions.rs"]
 mod drawing_dimensions;
+#[path = "../drawing_edits_agree.rs"]
+mod drawing_edits_agree;
 #[path = "../drawing_thumbnails.rs"]
 mod drawing_thumbnails;
 #[path = "../drawing_workspace.rs"]

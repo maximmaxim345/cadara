@@ -7,10 +7,8 @@ use crate::layout::subject;
 use crate::place::fine;
 use crate::sheet_view::{Place, PlacedView, Tool};
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
-use drawing_module::{
-    Area, Dimension, DimensionChange, Drawing, DrawingTransaction, Finite, ItemRef, LengthUnit,
-    Measures, Ray,
-};
+use drawing_module::tool::{DimensionEdit, DrawingTool, Refusal, Writes};
+use drawing_module::{Area, Dimension, Drawing, Finite, ItemRef, LengthUnit, Measures, Ray};
 use iced::widget::column;
 use iced::Element;
 use model_cache::ViewParts;
@@ -189,10 +187,8 @@ impl DrawingWorkspace {
 
     /// Why there is nothing to measure or to write on.
     pub(crate) fn no_view_tip(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
-        let views = self
-            .sheet(cx)
-            .is_some_and(|sheet| !sheet.views().is_empty());
-        (!views).then_some("Add a view first")
+        let measurable = DrawingTool::check_measurable(self.sheet(cx));
+        measurable.err().map(Refusal::text)
     }
 
     /// Opens the dialog of the dimension `id`, to pick what it measures when `again`.
@@ -260,17 +256,21 @@ impl DrawingWorkspace {
 
     /// Keeps the dimension `id` measuring what was found in place of what was picked.
     pub(crate) fn looks_right(&self, cx: &mut Cx<'_>, id: Uuid) {
-        let Some(dimension) = Self::drawing(cx.view, self.data).dimension(id) else {
+        if self.busy() {
             return;
-        };
-        let old: Vec<_> = dimension.measures.items().cloned().collect();
-        let kind = dimension::kind_of(&dimension.measures);
-        let rays = dimension::rays_of(&dimension.measures);
-        let items = self.confirmed(id, &old);
-        let measures = items.and_then(|items| dimension::measures(kind, &items, rays));
-        if let Some(measures) = measures.filter(|_| !self.busy()) {
-            let change = DimensionChange::SetMeasures(Box::new(measures));
-            self.commit(cx, DrawingTransaction::EditDimension { id, change });
+        }
+        let read = cx.read();
+        let tool = self.tool(&read);
+        let measures = self.dimensions.model(id).and_then(|model| {
+            let saved = &tool.drawing().dimension(id)?.measures;
+            dimension::confirmed_measures(&model, saved)
+        });
+        let edit = measures.map(|new| DimensionEdit {
+            measures: Some(new),
+            ..DimensionEdit::default()
+        });
+        if let Some(Ok(writes)) = edit.map(|edit| tool.edit_dimension(id, edit)) {
+            self.commit(cx, writes);
         }
     }
 
@@ -385,69 +385,53 @@ impl DrawingWorkspace {
         let decimals = dialog.choices.now.decimals;
         let kinds = shown.looking.kinds(&shown.flats, decimals);
         let chosen = dialog.choices.now.kind.filter(|kind| kinds.contains(kind));
-        chosen
-            .or_else(|| {
-                let at = dialog.pointed(shown)?;
-                shown.looking.kind_at(&shown.flats, decimals, at)
-            })
-            .or_else(|| kinds.first().copied())
+        chosen.or_else(|| {
+            let at = dialog.pointed(shown);
+            shown.looking.suggested(&shown.flats, decimals, at)
+        })
     }
 
     fn measures(dialog: &DimensionDialog, shown: &Shown<'_>) -> Option<Measures> {
         let kind = Self::kind(dialog, shown)?;
         let choice = &dialog.choices.now;
-        let rays = choice.rays.unwrap_or_else(|| {
-            let saved = choice.at.filter(|_| !dialog.new).map(|at| {
-                let anchor = dimension::anchor(kind, &shown.flats);
-                [0, 1].map(|axis| anchor[axis] + at[axis].get())
-            });
-            shown
-                .looking
-                .rays(&shown.flats, saved.or_else(|| dialog.pointed(shown)))
-        });
-        dimension::measures(kind, &choice.items, rays)
+        if let Some(rays) = choice.rays {
+            return dimension::measures(kind, &choice.items, rays);
+        }
+        let pointed = dialog.pointed(shown);
+        let saved = choice.at.filter(|_| !dialog.new);
+        (shown.looking).measures(kind, &choice.items, &shown.flats, pointed, saved)
     }
 
-    /// Where the number of a new dimension goes that `read` gives in `view`: beside it, or on its
-    /// other side when it would lie on the title block here and on nothing there.
+    /// Where the number of a new dimension goes that `read` gives in `view` until it is placed.
     fn beside(
         &self,
         cx: &ViewCx<'_>,
         views: &[PlacedView],
         view: &PlacedView,
         read: &Measured,
-    ) -> Place {
-        let [usual, other] = read.beside(Area::around([0.0; 2], view.size));
+    ) -> [Finite; 2] {
         let Some(sheet) = self.sheet(cx) else {
-            return usual;
+            return read.beside(Area::around([0.0; 2], view.size))[0].map(fine);
         };
-        let on_title = |area: &Area| sheet.title_block().overlaps(area);
-        let takes = |at| Area::of(read.mark(at).moved(view.at).points());
-        let mut marks = self.marks(Self::drawing(cx.view, self.data), sheet);
-        let others = views.iter().filter(|other| other.id != view.id);
-        marks.extend(others.map(PlacedView::area));
-        let free = |area: &Area| {
-            !on_title(area)
-                && sheet.border().holds(area)
-                && !marks.iter().any(|mark| mark.overlaps(area))
-        };
-        if takes(usual).is_some_and(|area| on_title(&area))
-            && takes(other).is_some_and(|area| free(&area))
-        {
-            other
-        } else {
-            usual
-        }
+        let area = |view: &PlacedView| Area::around(view.at, view.size);
+        read.new_place(sheet, area(view), || {
+            let areas: Vec<_> = views.iter().map(|view| (view.id, area(view))).collect();
+            let mut taken = self.marks(Self::drawing(cx.view, self.data), sheet, &areas);
+            let others = areas.into_iter().filter(|(id, _)| *id != view.id);
+            taken.extend(others.map(|(_, area)| area));
+            taken
+        })
     }
 
-    /// What Accept of `dialog` writes.
+    /// What Accept of `dialog` writes with `tool`, nothing while there is nothing to measure.
     pub(crate) fn dimension_changes(
         &self,
         cx: &ViewCx<'_>,
+        tool: DrawingTool<'_>,
         dialog: &DimensionDialog,
-    ) -> Vec<DrawingTransaction> {
+    ) -> Result<Writes, Refusal> {
         let Some(state) = Self::state(cx) else {
-            return Vec::new();
+            return Ok(Writes::new());
         };
         let Steps { now, opened, .. } = &dialog.choices;
         let shown = || self.shown(cx, &state.sheet.views, dialog);
@@ -455,40 +439,29 @@ impl DrawingWorkspace {
             let dimension = shown().and_then(|shown| {
                 let measures = Self::measures(dialog, &shown)?;
                 let writing = Writing {
-                    unit: Self::drawing(cx.view, self.data).length(),
+                    unit: tool.drawing().length(),
                     decimals: now.decimals,
                 };
                 let read = shown.looking.measure(&shown.model, &measures, writing);
-                let at = dialog.pointed(&shown).map_or_else(
-                    || self.beside(cx, &state.sheet.views, shown.view, &read),
-                    |at| [0, 1].map(|axis| at[axis] - read.anchor[axis]),
-                );
+                let beside = || self.beside(cx, &state.sheet.views, shown.view, &read);
+                let at = (dialog.pointed(&shown)).map_or_else(beside, |at| read.offset(at));
                 Some(Dimension {
                     id: dialog.id,
                     view: shown.view.id,
                     measures,
-                    at: at.map(fine),
+                    at,
                     decimals: now.decimals,
                 })
             });
-            let add = dimension.map(|new| DrawingTransaction::AddDimension(Box::new(new)));
-            return add.into_iter().collect();
+            return dimension.map_or_else(|| Ok(Writes::new()), |new| tool.add_dimension(new));
         }
-        let mut changes = Vec::new();
-        if !dialog.keeps_measures() {
-            let measures = shown().and_then(|shown| Self::measures(dialog, &shown));
-            changes.extend(measures.map(|new| DimensionChange::SetMeasures(Box::new(new))));
-        }
-        if let Some(at) = now.at.filter(|_| now.at != opened.at) {
-            changes.push(DimensionChange::SetPlace(at));
-        }
-        if now.decimals != opened.decimals {
-            changes.push(DimensionChange::SetDecimals(now.decimals));
-        }
-        let id = dialog.id;
-        (changes.into_iter())
-            .map(|change| DrawingTransaction::EditDimension { id, change })
-            .collect()
+        let again = (!dialog.keeps_measures()).then(shown).flatten();
+        let edit = DimensionEdit {
+            measures: again.and_then(|shown| Self::measures(dialog, &shown)),
+            at: now.at.filter(|_| now.at != opened.at),
+            decimals: (now.decimals != opened.decimals).then_some(now.decimals),
+        };
+        tool.edit_dimension(dialog.id, edit)
     }
 
     /// Whether Accept of `dialog` has something to measure.

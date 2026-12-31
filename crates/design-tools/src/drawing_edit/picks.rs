@@ -3,12 +3,12 @@
 //! of geometry, a trail or an old projected line is never a substitute.
 use super::{
     dimensions::{kind, Projection},
-    id, input, open_drawing, overall, point, read, DataId, Edit, Editor, Error, ModelCache,
-    ProjectView, Sheet, Tx,
+    id, input, open_drawing, overall, point, read, refused, DataId, Edit, Editor, Error,
+    ModelCache, ProjectView, Sheet, Writes,
 };
-use crate::layout::place::fine;
 use design_commands::{Selection, SelectionKind, PAGE_SIZE};
-use drawing_module::{Area, Dimension, DimensionChange, ItemRef, View};
+use drawing_module::tool::DimensionEdit;
+use drawing_module::{Area, Dimension, ItemRef, View};
 use model_cache::Contents;
 use model_io::dimension::{self, Trust, Writing};
 use serde_json::{json, Value};
@@ -136,7 +136,7 @@ impl Editor<'_> {
         sheet: &Sheet,
         edit: &Edit,
         new_id: Uuid,
-    ) -> Result<(Uuid, Vec<Tx>, Value), Error> {
+    ) -> Result<(Uuid, Writes, Value), Error> {
         let (view, old) = target(sheet, edit)?;
         let (chosen, decimals, at_mm) = match edit {
             Edit::AddDimension {
@@ -184,18 +184,12 @@ impl Editor<'_> {
         let kind = expected
             .map(|_| dimension::Kind::Aligned)
             .or_else(|| chosen.map(kind))
-            .or_else(|| at.and_then(|p| looking.kind_at(&flats, decimals, p)))
-            .or_else(|| kinds.first().copied())
+            .or_else(|| looking.suggested(&flats, decimals, at))
             .filter(|kind| kinds.contains(kind))
             .ok_or(Error::Invalid)?;
-        let pointed = at.or_else(|| {
-            old.map(|d| {
-                let anchor = dimension::anchor(kind, &flats);
-                [0, 1].map(|i| anchor[i] + d.at[i].get())
-            })
-        });
-        let rays = looking.rays(&flats, pointed);
-        let measures = dimension::measures(kind, &items, rays).ok_or(Error::Invalid)?;
+        let measures = looking
+            .measures(kind, &items, &flats, at, old.map(|d| d.at))
+            .ok_or(Error::Invalid)?;
         let writing = Writing {
             unit: self.drawing.length(),
             decimals,
@@ -208,28 +202,34 @@ impl Editor<'_> {
             return Err(Error::Stale);
         }
         let offset = at
-            .map(|p| [0, 1].map(|i| fine(p[i] - read.anchor[i])))
+            .map(|p| read.offset(p))
             .or_else(|| old.map(|d| d.at))
-            .unwrap_or_else(|| read.beside(Area::around([0.; 2], size))[0].map(fine));
+            .unwrap_or_else(|| {
+                read.new_place(sheet, Area::around(center, size), || {
+                    self.taken(sheet, view.id)
+                })
+            });
         let mut report =
             json!({"view":view.id,"kind":format!("{kind:?}").to_lowercase(),"trust":"sure"});
         read::measurement(&mut report, kind, &read, center, offset);
         if let Some(old) = old {
-            let write = |change| Tx::EditDimension { id: old.id, change };
-            let mut writes = vec![write(DimensionChange::SetMeasures(Box::new(measures)))];
-            if old.at != offset {
-                writes.push(write(DimensionChange::SetPlace(offset)));
-            }
+            let edit = DimensionEdit {
+                measures: Some(measures),
+                at: Some(offset).filter(|offset| *offset != old.at),
+                decimals: None,
+            };
+            let writes = self.tool().edit_dimension(old.id, edit).map_err(refused)?;
             return Ok((old.id, writes, report));
         }
-        let d = Dimension {
+        let new = Dimension {
             id: new_id,
             view: view.id,
             measures,
             at: offset,
             decimals,
         };
-        Ok((new_id, vec![Tx::AddDimension(Box::new(d))], report))
+        let writes = self.tool().add_dimension(new).map_err(refused)?;
+        Ok((new_id, writes, report))
     }
 }
 

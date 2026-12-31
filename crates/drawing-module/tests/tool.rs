@@ -1,0 +1,496 @@
+//! What each edit of a drawing writes and refuses, without a UI and without a model.
+
+mod common;
+
+use common::{data_id, dimension, finite, front, note, side};
+use drawing_module::tool::place::number_goes_across;
+use drawing_module::tool::{
+    changes, middle, paper_side, scale, DimensionEdit, DrawingTool, Fit, Moved, NoteEdit, Refusal,
+    SheetChoice, ViewEdit, Writes,
+};
+use drawing_module::{
+    Area, Direction, Drawing, DrawingTransaction, Finite, LengthUnit, Paper, Scale, Sheet,
+    SheetChange, Shows, Side, TitleField, View, ViewChange,
+};
+use module::DataSection;
+use uuid::Uuid;
+
+const SHEET: Uuid = Uuid::from_u128(1);
+const FRONT: Uuid = Uuid::from_u128(2);
+const RIGHT: Uuid = Uuid::from_u128(3);
+const LENGTH: Uuid = Uuid::from_u128(4);
+const NOTE: Uuid = Uuid::from_u128(5);
+const OTHER: Uuid = Uuid::from_u128(99);
+
+/// A landscape A4 sheet with a front view, the view from the right of it, a dimension and a note.
+fn drawn() -> Drawing {
+    let mut drawing = Drawing::default();
+    let tool = DrawingTool::new(&drawing);
+    let sheet = tool
+        .new_sheet(SHEET, None, Some([80.0, 8.0, 50.0]))
+        .unwrap();
+    let writes = tool.add_sheet(sheet, front(2, data_id(1))).unwrap();
+    drawing = tool.applied(writes);
+    drawing = edited(&drawing, |tool| {
+        tool.move_view(FRONT, [100.0, 116.0].map(finite))
+    });
+    drawing = edited(&drawing, |tool| {
+        tool.add_view(SHEET, side(3, 2, Side::Right), None)
+    });
+    drawing = edited(&drawing, |tool| tool.add_dimension(dimension(4, 2)));
+    edited(&drawing, |tool| tool.add_note(SHEET, note(5, "Deburr")))
+}
+
+fn edited(
+    drawing: &Drawing,
+    edit: impl FnOnce(DrawingTool<'_>) -> Result<Writes, Refusal>,
+) -> Drawing {
+    let tool = DrawingTool::new(drawing);
+    tool.applied(edit(tool).expect("the drawing takes the edit"))
+}
+
+fn count(writes: Result<Writes, Refusal>) -> usize {
+    changes(writes.expect("the drawing takes the edit")).count()
+}
+
+/// Every view 40 mm wide and 20 mm high.
+fn size(_: &Drawing, _: &View) -> [f64; 2] {
+    [40.0, 20.0]
+}
+
+#[test]
+fn the_first_sheet_leaves_room_for_two_more_views() {
+    let empty = Drawing::default();
+    let tool = DrawingTool::new(&empty);
+    let seen = Some([400.0, 100.0, 100.0]);
+    let sheet = tool.new_sheet(SHEET, None, seen).unwrap();
+    assert_eq!((sheet.paper, sheet.landscape), (Paper::A4, true));
+    assert_eq!(Some(sheet.scale), Scale::new(1, 5));
+    assert_eq!(sheet.name, "Sheet 1");
+    assert_eq!(tool.new_sheet(SHEET, None, None), Err(Refusal::NoShape));
+
+    let huge = tool.new_sheet(SHEET, None, Some([1e6; 3])).unwrap();
+    assert_eq!(
+        Some(huge.scale),
+        Scale::new(1, 100),
+        "the smallest there is"
+    );
+    let alone = tool.add_sheet(sheet, side(3, 2, Side::Right));
+    assert_eq!(alone, Err(Refusal::OtherKind), "a side of no view");
+}
+
+#[test]
+fn sheets_have_names_of_their_own_and_are_removed_with_what_is_on_them() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let seen = Some([10.0; 3]);
+    assert_eq!(tool.new_sheet(OTHER, None, seen).unwrap().name, "Sheet 2");
+    let taken = tool.new_sheet(OTHER, Some(" Sheet 1 "), seen);
+    assert_eq!(taken, Err(Refusal::NameTaken));
+    assert_eq!(tool.new_sheet(NOTE, None, seen), Err(Refusal::Taken));
+
+    let named = tool.new_sheet(OTHER, Some("Details"), seen).unwrap();
+    let two = edited(&drawing, |tool| {
+        tool.add_sheet(named, front(98, data_id(1)))
+    });
+    let tool = DrawingTool::new(&two);
+    assert_eq!(tool.rename_sheet(SHEET, "Details"), Err(Refusal::NameTaken));
+    assert_eq!(count(tool.rename_sheet(SHEET, "Sheet 1")), 0);
+    let renamed = tool.applied(tool.rename_sheet(SHEET, "Plate").unwrap());
+    assert_eq!(renamed.sheets()[0].name, "Plate");
+    let one = tool.applied(tool.remove_sheet(SHEET).unwrap());
+    assert_eq!(one.sheets().len(), 1);
+    assert!(one.view(FRONT).is_none() && one.note(NOTE).is_none());
+    assert_eq!(
+        DrawingTool::new(&one).remove_sheet(SHEET),
+        Err(Refusal::Gone)
+    );
+}
+
+#[test]
+fn other_paper_moves_what_lies_on_it_and_a_side_view_with_its_view() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let opened = SheetChoice::of(&drawing, &drawing.sheets()[0]);
+    assert_eq!(count(tool.set_sheet(SHEET, &opened, &opened)), 0);
+
+    let now = SheetChoice {
+        scale: Scale::new(1, 2).unwrap(),
+        ..opened.on(Paper::A3)
+    };
+    let writes = tool.set_sheet(SHEET, &opened, &now).unwrap();
+    // The paper, the front view, the note and the scale.
+    assert_eq!(writes.iter().count(), 4);
+    let moved = tool.applied(writes);
+    let share = |drawing: &Drawing| {
+        let (sheet, view) = drawing.view(FRONT).unwrap();
+        let Shows::Model { at, .. } = view.shows else {
+            panic!("the front view shows the model")
+        };
+        (at[0].get() - sheet.room().low[0]) / sheet.room().size()[0]
+    };
+    assert!((share(&moved) - share(&drawing)).abs() < 1e-4);
+    assert_eq!(tool.set_sheet(FRONT, &opened, &now), Err(Refusal::Gone));
+
+    let upright = Paper::Custom {
+        width: finite(200.0),
+        height: finite(300.0),
+    };
+    assert!(
+        !opened.on(upright).on(Paper::A4).landscape,
+        "lies as its sides"
+    );
+}
+
+#[test]
+fn numbers_out_of_bounds_are_refused() {
+    assert_eq!(paper_side(50.0), Ok(finite(50.0)));
+    assert_eq!(paper_side(123.456), Ok(finite(123.46)));
+    for side in [49.99, 5000.01, f64::NAN, f64::INFINITY] {
+        assert_eq!(paper_side(side), Err(Refusal::PaperSide), "{side}");
+    }
+    assert_eq!(scale(1000, 1).ok(), Scale::new(1000, 1));
+    for (paper, model) in [(0, 1), (1, 0), (1001, 1), (1, 1001)] {
+        assert_eq!(scale(paper, model), Err(Refusal::Scale), "{paper}:{model}");
+    }
+}
+
+#[test]
+fn an_edit_keeps_the_bounds_of_paper_scales_and_names() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let opened = SheetChoice::of(&drawing, &drawing.sheets()[0]);
+    let custom = |width: f64, height: f64| Paper::Custom {
+        width: finite(width),
+        height: finite(height),
+    };
+    let set = |paper| tool.set_sheet(SHEET, &opened, &opened.on(paper));
+    for [width, height] in [[0.0, 210.0], [297.0, 1.0], [9000.0, 210.0]] {
+        assert_eq!(set(custom(width, height)), Err(Refusal::PaperSide));
+    }
+    assert!(set(custom(50.0, 5000.0)).is_ok());
+
+    let tiny = Scale::new(1, 5000).unwrap();
+    let mut now = opened;
+    now.scale = tiny;
+    let refused = Err(Refusal::Scale);
+    assert_eq!(tool.set_sheet(SHEET, &opened, &now), refused);
+    let scaled = |scale| ViewEdit {
+        scale: Some(Some(scale)),
+        ..ViewEdit::default()
+    };
+    assert_eq!(tool.edit_view(FRONT, scaled(tiny)), refused);
+    let mut view = front(99, data_id(1));
+    view.scale = Some(tiny);
+    assert_eq!(tool.add_view(SHEET, view, None), refused);
+
+    let sheet = |name: &str| {
+        let mut sheet = Sheet::new(name, Paper::A4, Scale::FULL);
+        sheet.id = Uuid::from_u128(98);
+        sheet
+    };
+    let add = |sheet| tool.add_sheet(sheet, front(99, data_id(1)));
+    assert!(add(sheet("Detail")).is_ok());
+    assert_eq!(add(sheet(" ")), Err(Refusal::NoName));
+    assert_eq!(add(sheet("Sheet 1")), Err(Refusal::NameTaken));
+    let mut flat = sheet("Detail");
+    flat.paper = custom(0.0, 210.0);
+    assert_eq!(add(flat), Err(Refusal::PaperSide));
+    let mut same = sheet("Detail");
+    same.id = OTHER;
+    assert_eq!(add(same), Err(Refusal::Taken), "its first view has that id");
+    assert_eq!(tool.rename_sheet(SHEET, "  "), Err(Refusal::NoName));
+    let named = tool.new_sheet(OTHER, Some(" "), Some([80.0; 3]));
+    assert_eq!(named, Err(Refusal::NoName));
+}
+
+#[test]
+fn a_drawing_saved_out_of_bounds_stays_editable() {
+    let mut drawing = drawn();
+    let tiny = Scale::new(1, 5000).unwrap();
+    let paper = Paper::Custom {
+        width: finite(9000.0),
+        height: finite(210.0),
+    };
+    for change in [SheetChange::SetPaper(paper), SheetChange::SetScale(tiny)] {
+        drawing.apply(DrawingTransaction::EditSheet { id: SHEET, change });
+    }
+    let change = ViewChange::SetScale(Some(tiny));
+    drawing.apply(DrawingTransaction::EditView { id: FRONT, change });
+    let tool = DrawingTool::new(&drawing);
+    let opened = SheetChoice::of(&drawing, &drawing.sheets()[0]);
+    let mut now = opened;
+    now.length = LengthUnit::Inches;
+    assert_eq!(count(tool.set_sheet(SHEET, &opened, &now)), 1);
+    let hidden = ViewEdit {
+        scale: Some(Some(tiny)),
+        hidden: Some(true),
+        ..ViewEdit::default()
+    };
+    assert!(tool.edit_view(FRONT, hidden).is_ok());
+}
+
+#[test]
+fn the_title_block_takes_what_differs_and_no_text_over_its_limit() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let opened = &drawing.sheets()[0].title;
+    let mut now = opened.clone();
+    assert_eq!(count(tool.set_titles(SHEET, opened, &now)), 0);
+    now[TitleField::Author] = "B".repeat(100);
+    now[TitleField::Date] = "Today".into();
+    assert_eq!(count(tool.set_titles(SHEET, opened, &now)), 2);
+    now[TitleField::Author].push('B');
+    let long = tool.set_titles(SHEET, opened, &now);
+    assert_eq!(long, Err(Refusal::LongTitle));
+}
+
+#[test]
+fn each_kind_of_view_takes_its_own_fields_alone() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let gap = ViewEdit {
+        gap: Some(finite(5.0)),
+        hidden: Some(true),
+        ..ViewEdit::default()
+    };
+    assert_eq!(count(tool.edit_view(RIGHT, gap)), 2);
+    assert_eq!(tool.edit_view(FRONT, gap), Err(Refusal::OtherKind));
+    let at = [1.0, 2.0].map(finite);
+    assert_eq!(tool.move_view(RIGHT, at), Err(Refusal::OtherKind));
+    assert_eq!(tool.set_gap(OTHER, finite(1.0)), Err(Refusal::Gone));
+}
+
+#[test]
+fn a_view_with_sides_keeps_from_turning_to_iso() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    assert!(tool.has_sides(FRONT) && !tool.has_sides(RIGHT));
+    let iso = ViewEdit {
+        direction: Some(Direction::Iso),
+        ..ViewEdit::default()
+    };
+    assert_eq!(tool.edit_view(FRONT, iso), Err(Refusal::HasSides));
+
+    // A dialog that chose Iso before someone else added the side writes the rest.
+    let opened = drawing.view(FRONT).unwrap().1;
+    let mut now = opened.clone();
+    now.hidden = true;
+    if let Shows::Model { direction, .. } = &mut now.shows {
+        *direction = Direction::Iso;
+    }
+    assert_eq!(count(tool.change_view(opened, &now)), 1);
+
+    let alone = edited(&drawing, |tool| tool.remove_view(RIGHT));
+    let turned = edited(&alone, |tool| tool.edit_view(FRONT, iso));
+    let tool = DrawingTool::new(&turned);
+    assert!(!tool.takes_sides(FRONT));
+    let gap = finite(20.0);
+    let refused = tool.side_view(OTHER, FRONT, Side::Left, gap);
+    assert_eq!(refused, Err(Refusal::Iso));
+    let refused = tool.add_view(SHEET, side(98, 2, Side::Left), None);
+    assert_eq!(refused, Err(Refusal::Iso));
+}
+
+#[test]
+fn a_side_view_needs_a_view_that_takes_sides() {
+    let empty = Drawing::default();
+    let parent = |drawing: &Drawing, selected| {
+        DrawingTool::new(drawing).side_parent(drawing.sheets().first(), selected)
+    };
+    assert_eq!(parent(&empty, None), Err(Refusal::NoBaseView));
+    let drawing = drawn();
+    assert_eq!(parent(&drawing, None), Ok(FRONT));
+    assert_eq!(parent(&drawing, Some(RIGHT)), Ok(RIGHT));
+    let iso = View {
+        id: OTHER,
+        ..View::new(Shows::Model {
+            source: data_id(1),
+            direction: Direction::Iso,
+            at: [200.0, 150.0].map(finite),
+            explosion: None,
+        })
+    };
+    let with_iso = edited(&drawing, |tool| tool.add_view(SHEET, iso, None));
+    assert_eq!(parent(&with_iso, Some(OTHER)), Err(Refusal::Iso));
+    let only = edited(&with_iso, |tool| tool.remove_view(FRONT));
+    assert_eq!(parent(&only, None), Err(Refusal::OnlyIso));
+}
+
+#[test]
+fn a_new_side_view_takes_after_its_view_and_what_makes_room_moves_first() {
+    let mut drawing = drawn();
+    drawing = edited(&drawing, |tool| {
+        let lines = ViewEdit {
+            hidden: Some(true),
+            centers: Some(false),
+            ..ViewEdit::default()
+        };
+        tool.edit_view(FRONT, lines)
+    });
+    let tool = DrawingTool::new(&drawing);
+    let view = tool.side_view(OTHER, FRONT, Side::Below, finite(20.0));
+    let view = view.unwrap();
+    assert!(view.hidden && !view.smooth && !view.centers && view.scale.is_none());
+    let at = [100.0, 150.0].map(finite);
+    let moved = Some(Moved { view: FRONT, at });
+    let writes: Vec<_> = changes(tool.add_view(SHEET, view, moved).unwrap()).collect();
+    assert!(matches!(
+        writes[..],
+        [
+            DrawingTransaction::EditView { id: FRONT, .. },
+            DrawingTransaction::AddView { .. }
+        ]
+    ));
+    // The step is still called after the view.
+    assert_eq!(DrawingTransaction::naming(&writes), Some(&writes[1]));
+}
+
+#[test]
+fn a_side_view_takes_the_first_side_with_room_and_else_moves_its_view() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let gap = finite(20.0);
+    let (free, moved) = tool.free_side(FRONT, gap, None, &size);
+    assert_eq!((free, moved), (Side::Above, None), "Right is taken");
+    let areas = tool.areas(SHEET, &size);
+    // In first angle the view from the right lies on the left.
+    assert_eq!(areas[1].1, Area::around([40.0, 116.0], [40.0, 20.0]));
+
+    // At the right border the view from the left finds room once the views moved.
+    let near = edited(&drawing, |tool| {
+        tool.move_view(FRONT, [250.0, 116.0].map(finite))
+    });
+    let tool = DrawingTool::new(&near);
+    let fit = tool.fit_side(FRONT, Side::Left, gap, None, &size);
+    let Some(Moved { view, at }) = fit.moved() else {
+        panic!("{fit:?}")
+    };
+    assert_eq!(view, FRONT);
+    assert!(at[0].get() < 250.0 && at[1] == finite(116.0), "{at:?}");
+    let huge = |_: &Drawing, _: &View| [500.0, 500.0];
+    let fit = tool.fit_side(FRONT, Side::Left, gap, None, &huge);
+    assert_eq!(fit, Fit::Not);
+}
+
+#[test]
+fn a_view_waits_for_a_model_it_can_show() {
+    let empty = Drawing::default();
+    let tool = DrawingTool::new(&empty);
+    let nothing = || None;
+    assert_eq!(tool.source_blocker(None, nothing), Some(Refusal::NoSource));
+    let gone = tool.source_blocker(Some(false), nothing);
+    assert_eq!(gone, Some(Refusal::SourceGone));
+    let unbuilt = tool.source_blocker(Some(true), nothing);
+    assert_eq!(unbuilt, Some(Refusal::NotBuilt));
+    assert_eq!(tool.source_blocker(Some(true), || Some([1.0; 3])), None);
+    // A sheet that is there has its scale.
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    assert_eq!(tool.source_blocker(Some(true), nothing), None);
+}
+
+#[test]
+fn a_note_needs_words_and_loses_the_empty_lines_at_its_end() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let new = |text| tool.add_note(SHEET, note(98, text));
+    assert_eq!(new(" \n "), Err(Refusal::NoText));
+    let added = tool.applied(new("One\n\nTwo\n\n").unwrap());
+    let id = Uuid::from_u128(98);
+    assert_eq!(added.note(id).unwrap().text, "One\n\nTwo");
+    let text = NoteEdit {
+        text: Some(String::new()),
+        at: None,
+    };
+    assert_eq!(tool.edit_note(NOTE, text.clone()), Err(Refusal::NoText));
+    // The sheet shows it all the same while its dialog is open.
+    let shown = DrawingTool::previewing(&drawing).edit_note(NOTE, text);
+    assert_eq!(count(shown), 1);
+    assert_eq!(tool.add_note(OTHER, note(98, "A")), Err(Refusal::Gone));
+    assert_eq!(tool.add_note(SHEET, note(2, "A")), Err(Refusal::Taken));
+}
+
+#[test]
+fn a_dimension_belongs_to_a_view_and_goes_with_it() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let stray = tool.add_dimension(dimension(98, 77));
+    assert_eq!(stray, Err(Refusal::Gone));
+    let again = tool.add_dimension(dimension(4, 2));
+    assert_eq!(again, Err(Refusal::Taken));
+    let edit = DimensionEdit {
+        measures: None,
+        at: Some([1.0, 2.0].map(finite)),
+        decimals: Some(Some(3)),
+    };
+    let changed = tool.applied(tool.edit_dimension(LENGTH, edit).unwrap());
+    let changed = changed.dimension(LENGTH).unwrap();
+    assert_eq!(changed.at, [1.0, 2.0].map(finite));
+    assert_eq!(changed.decimals, Some(3));
+
+    let without = tool.applied(tool.remove(FRONT).unwrap());
+    assert!(without.view(RIGHT).is_none() && without.dimension(LENGTH).is_none());
+    assert!(DrawingTool::check_measurable(without.sheets().first()).is_err());
+    assert!(DrawingTool::check_measurable(drawing.sheets().first()).is_ok());
+}
+
+#[test]
+fn delete_removes_whatever_has_the_id() {
+    let drawing = drawn();
+    for id in [LENGTH, NOTE, RIGHT, FRONT, SHEET] {
+        let left = edited(&drawing, |tool| tool.remove(id));
+        assert_ne!(left, drawing, "{id}");
+        assert!(DrawingTool::new(&left).check_unused(id).is_ok(), "{id}");
+    }
+    let tool = DrawingTool::new(&drawing);
+    assert_eq!(tool.remove(OTHER), Err(Refusal::Gone));
+}
+
+#[test]
+fn a_number_goes_across_only_from_the_title_block_to_a_free_place() {
+    let drawing = drawn();
+    let sheet = &drawing.sheets()[0];
+    let around = |at| Some(Area::around(at, [10.0, 5.0]));
+    let (block, free) = (
+        around(sheet.title_block().middle()),
+        around(middle(sheet).map(Finite::get)),
+    );
+    assert!(number_goes_across(sheet, [block, free], &[]));
+    assert!(!number_goes_across(sheet, [free, block], &[]));
+    assert!(!number_goes_across(sheet, [block, block], &[]));
+    assert!(!number_goes_across(sheet, [block, around([-50.0; 2])], &[]));
+    let taken: Vec<_> = free.into_iter().collect();
+    assert!(!number_goes_across(sheet, [block, free], &taken));
+}
+
+#[test]
+fn every_refusal_says_why() {
+    use Refusal as R;
+    let all = [
+        R::Gone,
+        R::Taken,
+        R::NameTaken,
+        R::NoName,
+        R::NoShape,
+        R::NotBuilt,
+        R::NoSource,
+        R::SourceGone,
+        R::NoSheet,
+        R::NoView,
+        R::NoBaseView,
+        R::Iso,
+        R::OnlyIso,
+        R::HasSides,
+        R::OtherKind,
+        R::PaperSide,
+        R::Scale,
+        R::LongTitle,
+        R::NoText,
+    ];
+    let mut said = std::collections::BTreeSet::new();
+    for refusal in all {
+        assert_eq!(refusal.to_string(), refusal.text());
+        assert!(said.insert(refusal.text()), "{refusal:?} says its own");
+    }
+}

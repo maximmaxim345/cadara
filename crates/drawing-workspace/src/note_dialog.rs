@@ -2,11 +2,10 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::{lines, Dialog, Steps};
-use crate::place::fine;
-use crate::sheet_view::Place;
 use crate::title_dialog::missing_letters;
 use crate::{Cx, DrawingWorkspace, Message};
-use drawing_module::{DrawingTransaction, Finite, Note, NoteChange, Sheet};
+use drawing_module::tool::{place::note_place, DrawingTool, NoteEdit, Refusal, Writes, NOTE_LINES};
+use drawing_module::{Finite, Note, Sheet};
 use iced::widget::{column, Column};
 use iced::Element;
 use uuid::Uuid;
@@ -15,7 +14,7 @@ use workspace::Read;
 /// The field the keyboard writes into when the dialog opens.
 const FIRST: iced::widget::Id = iced::widget::Id::new("drawing-note");
 /// The names of the fields, one for each line a note can have.
-const LINES: [&str; 8] = [
+const LINES: [&str; NOTE_LINES] = [
     "Text", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7", "Line 8",
 ];
 
@@ -57,34 +56,29 @@ impl NoteDialog {
         self.choices.step(redo)
     }
 
-    pub fn place(&mut self, at: Place) {
+    pub fn place(&mut self, at: [Finite; 2]) {
         self.typing = None;
         let now = self.choices.now.clone();
-        self.choices.set(Choice {
-            at: at.map(fine),
-            ..now
-        });
+        self.choices.set(Choice { at, ..now });
     }
 
     pub fn is_empty(&self) -> bool {
         self.choices.now.text.trim().is_empty()
     }
 
-    /// What Accept writes.
-    pub fn changes(&self) -> Vec<DrawingTransaction> {
+    /// What Accept writes with `tool`.
+    pub fn changes(&self, tool: DrawingTool<'_>) -> Result<Writes, Refusal> {
         let Steps { now, opened, .. } = &self.choices;
         let id = self.id;
         if self.new {
             let Choice { text, at } = now.clone();
-            let note = Note { id, at, text };
-            let sheet = self.sheet;
-            return vec![DrawingTransaction::AddNote { sheet, note }];
+            return tool.add_note(self.sheet, Note { id, at, text });
         }
-        let text = (now.text != opened.text).then(|| NoteChange::SetText(now.text.clone()));
-        let place = (now.at != opened.at).then_some(NoteChange::SetPlace(now.at));
-        (text.into_iter().chain(place))
-            .map(|change| DrawingTransaction::EditNote { id, change })
-            .collect()
+        let edit = NoteEdit {
+            text: (now.text != opened.text).then(|| now.text.clone()),
+            at: (now.at != opened.at).then_some(now.at),
+        };
+        tool.edit_note(id, edit)
     }
 
     pub const fn sheet(&self) -> Uuid {
@@ -103,7 +97,7 @@ impl DrawingWorkspace {
         };
         let choice = Choice {
             text: String::new(),
-            at: crate::note_place(sheet),
+            at: note_place(sheet),
         };
         self.open_note(cx, Uuid::new_v4(), sheet.id, true, choice);
     }
@@ -170,7 +164,7 @@ impl DrawingWorkspace {
             field.into()
         });
         let hint = if dialog.is_empty() && !dialog.new {
-            "Type a text, or delete the note."
+            Refusal::NoText.text()
         } else {
             "Click on the sheet to put it there."
         };

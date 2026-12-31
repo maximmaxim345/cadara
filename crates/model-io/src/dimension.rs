@@ -7,7 +7,8 @@ pub use item::{confirmed, reference, Flat};
 
 use crate::font;
 use crate::page::{Arrow, Pen, Text};
-use drawing_module::{Along, Area, Finite, ItemRef, LengthUnit, Measures, Ray, Seen};
+use drawing_module::tool::place::{fine, number_goes_across};
+use drawing_module::{Along, Area, Finite, ItemRef, LengthUnit, Measures, Ray, Seen, Sheet};
 use item::{circle, find, parallel, By, Place, Round, RoundShows};
 use modeling_module::persistent_data::BuiltModel;
 use nalgebra::{Point3, Vector3};
@@ -286,6 +287,30 @@ impl Looking {
                 .filter(|kind| kinds.contains(kind));
         }
         Some(usual)
+    }
+
+    /// The kind of a dimension of `items` nobody chose one for: what a number `at` a place gives
+    /// them, else the usual one.
+    #[must_use]
+    pub fn suggested(&self, items: &[Flat], decimals: Option<u8>, at: Option<P>) -> Option<Kind> {
+        at.and_then(|at| self.kind_at(items, decimals, at))
+            .or_else(|| self.kinds(items, decimals).first().copied())
+    }
+
+    /// What a dimension of `kind` measures of `items`, which show as `flats`. The sides of an angle
+    /// are those its number lies in, `pointed` at from the middle of the view, or where a `saved`
+    /// number counts from its anchor.
+    #[must_use]
+    pub fn measures(
+        &self,
+        kind: Kind,
+        items: &[ItemRef],
+        flats: &[Flat],
+        pointed: Option<P>,
+        saved: Option<[Finite; 2]>,
+    ) -> Option<Measures> {
+        let kept = || Some(add(anchor(kind, flats), saved?.map(Finite::get)));
+        measures(kind, items, self.rays(flats, pointed.or_else(kept)))
     }
 
     /// Why two `items` have no [`Self::kinds`].
@@ -674,6 +699,14 @@ pub fn measures(kind: Kind, items: &[ItemRef], rays: [Ray; 2]) -> Option<Measure
     }
 }
 
+/// `saved` with its items named anew after what they were found to be in `model`, `None` when
+/// one is gone.
+#[must_use]
+pub fn confirmed_measures(model: &BuiltModel, saved: &Measures) -> Option<Measures> {
+    let items: Option<Vec<_>> = saved.items().map(|item| confirmed(model, item)).collect();
+    measures(kind_of(saved), &items?, rays_of(saved))
+}
+
 /// The number of an angle as written.
 fn degrees(words: &str) -> Option<f64> {
     words.trim_end_matches('°').parse().ok()
@@ -710,6 +743,13 @@ impl Measured {
     #[must_use]
     pub const fn value(&self) -> Option<f64> {
         self.value
+    }
+
+    /// What a number `at` a place from the middle of the view is saved as, counted from
+    /// [`Self::anchor`].
+    #[must_use]
+    pub fn offset(&self, at: P) -> [Finite; 2] {
+        sub(at, self.anchor).map(fine)
     }
 
     /// It drawn with its number `at` a place counted from [`Self::anchor`].
@@ -794,6 +834,30 @@ impl Measured {
             Shape::Bare(_) => self.anchor,
         };
         [sub(at, self.anchor); 2]
+    }
+
+    /// Where the number of a new one goes that nobody placed: beside the `view` it lies in on
+    /// `sheet`, or on the other side when it would lie on the title block here and clear of what
+    /// is `taken` there.
+    #[must_use]
+    pub fn new_place(
+        &self,
+        sheet: &Sheet,
+        view: Area,
+        taken: impl FnOnce() -> Vec<Area>,
+    ) -> [Finite; 2] {
+        let [usual, other] = self.beside(Area::around([0.0; 2], view.size()));
+        let areas = [usual, other].map(|at| {
+            let mark = self.mark(at).moved(view.middle());
+            Area::of(mark.points())
+        });
+        let on_title = areas[0].is_some_and(|area| sheet.title_block().overlaps(&area));
+        let at = if on_title && number_goes_across(sheet, areas, &taken()) {
+            other
+        } else {
+            usual
+        };
+        at.map(fine)
     }
 
     /// Its number as written.

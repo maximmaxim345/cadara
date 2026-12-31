@@ -210,8 +210,9 @@ yet" lists the rest.
   dimensions there. When it doesn't fit there it goes below it, then to the
   nearest free place, and with none left to the middle of the room above the
   title block. It keeps 10 mm from the other views and 5 mm from the border, the
-  title block, notes and dimensions. Without a place clear of notes and
-  dimensions it lies on them rather than on a view.
+  title block, notes, dimensions and the scales written below other views. A
+  note counts with the gaps between its lines. Without a place clear of these
+  marks it lies on them rather than on a view. The place is rounded to 0.01 mm.
 - `Accept` or Enter writes one change. Undo and Redo step through the choices
   while the dialog is open, `Cancel` drops them, and Esc closes the dialog only
   while nothing was changed. The recovery file doesn't keep an open dialog, and
@@ -305,7 +306,8 @@ yet" lists the rest.
 - `Accept` or Enter places the number beside the view, wherever the pointer is,
   on the side of what it measures. Where it would lie on the title block it goes
   to the other side of the view, when it lies inside the border there and on no
-  other view, dimension or note. Undo and Redo step through the picks while there are any, and
+  other view, dimension, note or scale below a view. An assistant's dimension
+  without a place goes there too. Undo and Redo step through the picks while there are any, and
   through the drawing while there are none. Esc drops the picks first, then
   closes the dialog.
 - Clicks on a view that shows an Iso corner measure only a radius, a diameter and

@@ -13,11 +13,15 @@ mod views;
 pub use read::read;
 
 use super::wire::drawing_edit::{self as input, Edit, Target};
-use crate::layout::{place::fine, SheetChoice};
 use crate::PlanError as Error;
+use drawing_module::tool::{
+    self,
+    place::{fine, note_place},
+    DrawingTool, NoteEdit, Refusal, SheetChoice, Writes,
+};
 use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction as Tx, Finite, LengthUnit, Note, NoteChange, Paper,
-    ProjectionAngle, Scale, Sheet, SheetChange, TitleField,
+    Drawing, DrawingModule, DrawingTransaction as Tx, Finite, LengthUnit, Note, Paper,
+    ProjectionAngle, Scale, Sheet, TitleField,
 };
 use model_cache::{ModelCache, ProjectionBudget};
 use module::DataSection;
@@ -68,19 +72,45 @@ fn point(sheet: &Sheet, at: [f64; 2]) -> Result<[Finite; 2], Error> {
     Ok(at.map(fine))
 }
 
-fn scale([paper, model]: [u32; 2]) -> Result<Scale, Error> {
-    Scale::new(paper, model).ok_or(Error::Invalid)
+/// How a command answers what the drawing refuses. The words are for the dialogs, and an assistant
+/// gets the reason as it always did.
+const fn refused(why: Refusal) -> Error {
+    match why {
+        Refusal::Gone => Error::Stale,
+        Refusal::Taken
+        | Refusal::NameTaken
+        | Refusal::NoName
+        | Refusal::NoShape
+        | Refusal::NotBuilt
+        | Refusal::NoSource
+        | Refusal::SourceGone
+        | Refusal::NoSheet
+        | Refusal::NoView
+        | Refusal::NoBaseView
+        | Refusal::Iso
+        | Refusal::OnlyIso
+        | Refusal::HasSides
+        | Refusal::OtherKind
+        | Refusal::PaperSide
+        | Refusal::Scale
+        | Refusal::LongTitle
+        | Refusal::NoText => Error::Invalid,
+    }
 }
 
-fn paper(input: input::Paper) -> Paper {
+fn scale([paper, model]: [u32; 2]) -> Result<Scale, Error> {
+    tool::scale(paper, model).map_err(refused)
+}
+
+fn paper(input: input::Paper) -> Result<Paper, Error> {
     use input::Standard as S;
-    match input {
+    Ok(match input {
         input::Paper::Custom {
             width_mm,
             height_mm,
         } => Paper::Custom {
-            width: fine(width_mm),
-            height: fine(height_mm),
+            width: tool::paper_side(width_mm).map_err(refused)?,
+            height: tool::paper_side(height_mm).map_err(refused)?,
         },
         input::Paper::Standard(standard) => match standard {
             S::A4 => Paper::A4,
@@ -94,10 +124,10 @@ fn paper(input: input::Paper) -> Paper {
             S::AnsiD => Paper::AnsiD,
             S::AnsiE => Paper::AnsiE,
         },
-    }
+    })
 }
 
-fn sheet_changes(drawing: &Drawing, sheet: &Sheet, edit: &Edit) -> Result<Vec<Tx>, Error> {
+fn sheet_changes(drawing: &Drawing, sheet: &Sheet, edit: &Edit) -> Result<Writes, Error> {
     let Edit::SetSheet {
         paper: size,
         landscape,
@@ -112,11 +142,7 @@ fn sheet_changes(drawing: &Drawing, sheet: &Sheet, edit: &Edit) -> Result<Vec<Tx
     let old = SheetChoice::of(drawing, sheet);
     let mut new = old;
     if let Some(size) = size {
-        if matches!(old.paper, Paper::Custom { .. }) && matches!(size, input::Paper::Standard(_)) {
-            let [w, h] = sheet.size();
-            new.landscape = w > h;
-        }
-        new.paper = paper(*size);
+        new = new.on(paper(*size)?);
     }
     if let Some(landscape) = landscape {
         if matches!(new.paper, Paper::Custom { .. }) {
@@ -139,7 +165,9 @@ fn sheet_changes(drawing: &Drawing, sheet: &Sheet, edit: &Edit) -> Result<Vec<Tx
             input::Length::Inch => LengthUnit::Inches,
         };
     }
-    Ok(new.changes(sheet.id, &old, drawing))
+    DrawingTool::new(drawing)
+        .set_sheet(sheet.id, &old, &new)
+        .map_err(refused)
 }
 
 pub(crate) const fn title_field(field: input::Field) -> TitleField {
@@ -152,63 +180,53 @@ pub(crate) const fn title_field(field: input::Field) -> TitleField {
     }
 }
 
-impl Editor<'_> {
+impl<'a> Editor<'a> {
+    const fn tool(&self) -> DrawingTool<'a> {
+        DrawingTool::new(self.drawing)
+    }
+
     fn edits(
         &self,
         sheet: &Sheet,
         edit: &Edit,
         new_id: Uuid,
         result: &mut Value,
-    ) -> Result<(Uuid, Vec<Tx>), Error> {
+    ) -> Result<(Uuid, Writes), Error> {
         let key = sheet.id;
+        let tool = self.tool();
         match edit {
             Edit::SetSheet { .. } => Ok((key, sheet_changes(self.drawing, sheet, edit)?)),
-            Edit::SetTitle { field, text, .. } => Ok((
-                key,
-                vec![Tx::EditSheet {
-                    id: key,
-                    change: SheetChange::SetTitle {
-                        field: title_field(*field),
-                        text: text.clone(),
-                    },
-                }],
-            )),
+            Edit::SetTitle { field, text, .. } => {
+                let writes = tool.set_title(key, title_field(*field), text.clone());
+                Ok((key, writes.map_err(refused)?))
+            }
             Edit::AddNote { text, at_mm, .. } => {
                 let at = at_mm
                     .map(|p| point(sheet, p))
                     .transpose()?
-                    .unwrap_or_else(|| crate::layout::note_place(sheet));
+                    .unwrap_or_else(|| note_place(sheet));
                 let note = Note {
                     id: new_id,
                     at,
-                    text: text.trim_end_matches('\n').to_owned(),
+                    text: text.clone(),
                 };
-                Ok((new_id, vec![Tx::AddNote { sheet: key, note }]))
+                Ok((new_id, tool.add_note(key, note).map_err(refused)?))
             }
             Edit::EditNote { note, .. } | Edit::DeleteNote { note, .. } => {
                 let id = id(note)?;
-                let old = sheet
-                    .notes()
-                    .iter()
-                    .find(|n| n.id == id)
-                    .ok_or(Error::Stale)?;
-                let Edit::EditNote { text, at_mm, .. } = edit else {
-                    return Ok((id, vec![Tx::RemoveNote(id)]));
+                if !sheet.notes().iter().any(|note| note.id == id) {
+                    return Err(Error::Stale);
+                }
+                let writes = if let Edit::EditNote { text, at_mm, .. } = edit {
+                    let edit = NoteEdit {
+                        text: text.clone(),
+                        at: at_mm.map(|at| point(sheet, at)).transpose()?,
+                    };
+                    tool.edit_note(id, edit)
+                } else {
+                    tool.remove_note(id)
                 };
-                let mut writes = Vec::new();
-                if let Some(text) = text {
-                    writes.push(Tx::EditNote {
-                        id,
-                        change: NoteChange::SetText(text.trim_end_matches('\n').to_owned()),
-                    });
-                }
-                if let Some(at) = at_mm {
-                    writes.push(Tx::EditNote {
-                        id: old.id,
-                        change: NoteChange::SetPlace(point(sheet, *at)?),
-                    });
-                }
-                Ok((id, writes))
+                Ok((id, writes.map_err(refused)?))
             }
             Edit::AddDimension { .. } | Edit::RepickDimension { .. } => {
                 if let Some(source) = overall_source(self.view, self.document, edit)? {
@@ -228,7 +246,7 @@ impl Editor<'_> {
                     .find(|d| d.id == id)
                     .ok_or(Error::Stale)?;
                 if matches!(edit, Edit::DeleteDimension { .. }) {
-                    return Ok((id, vec![Tx::RemoveDimension(id)]));
+                    return Ok((id, tool.remove_dimension(id).map_err(refused)?));
                 }
                 Ok((id, self.dimension_changes(sheet, d, edit)?))
             }
@@ -245,15 +263,15 @@ impl Editor<'_> {
 fn apply_changes(
     drawing: &Drawing,
     target: Uuid,
-    changes: Vec<Tx>,
+    changes: Writes,
 ) -> Result<(Drawing, Vec<Tx>, Vec<Uuid>), Error> {
-    if changes.len() > design_commands::MAX_OPERATIONS {
+    if changes.iter().count() > design_commands::MAX_OPERATIONS {
         return Err(Error::TooLarge);
     }
     let mut after = drawing.clone();
     let mut writes = Vec::new();
     let mut changed_ids = Vec::new();
-    for change in changes {
+    for change in tool::changes(changes) {
         let mut next = after.clone();
         next.apply(change.clone());
         if next == after {

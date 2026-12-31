@@ -3,7 +3,8 @@
 use crate::boundary::DialogMessage;
 use crate::dialog::{Dialog, Steps};
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
-use drawing_module::{DrawingTransaction, SheetChange, TitleBlock, TitleField};
+use drawing_module::tool::{DrawingTool, Refusal, Writes, TITLE_LETTERS};
+use drawing_module::{TitleBlock, TitleField};
 use iced::widget::Column;
 use iced::Element;
 use uuid::Uuid;
@@ -17,9 +18,6 @@ pub const FIELDS: [(&str, TitleField); 5] = [
     ("Material", TitleField::Material),
 ];
 
-/// How many letters a text takes, more than its place in the title block shows.
-const LONGEST: usize = 100;
-
 #[derive(Debug)]
 pub struct TitleDialog {
     pub id: Uuid,
@@ -31,7 +29,7 @@ pub struct TitleDialog {
 impl TitleDialog {
     /// Takes the new `text` of `field`, cut to its longest. A full one takes no more letters.
     pub fn type_in(&mut self, field: TitleField, mut text: String) {
-        if let Some((end, _)) = text.char_indices().nth(LONGEST) {
+        if let Some((end, _)) = text.char_indices().nth(TITLE_LETTERS) {
             if self.is_full(field) {
                 return;
             }
@@ -50,29 +48,19 @@ impl TitleDialog {
         self.choices.step(redo)
     }
 
-    /// What Accept writes.
-    pub fn changes(&self) -> Vec<DrawingTransaction> {
-        let Steps { now, opened, .. } = &self.choices;
-        (FIELDS.into_iter())
-            .filter(|(_, field)| now[*field] != opened[*field])
-            .map(|(_, field)| DrawingTransaction::EditSheet {
-                id: self.id,
-                change: SheetChange::SetTitle {
-                    field,
-                    text: now[field].clone(),
-                },
-            })
-            .collect()
+    /// What Accept writes with `tool`.
+    pub fn changes(&self, tool: DrawingTool<'_>) -> Result<Writes, Refusal> {
+        tool.set_titles(self.id, &self.choices.opened, &self.choices.now)
     }
 
     fn is_full(&self, field: TitleField) -> bool {
-        self.choices.now[field].chars().count() >= LONGEST
+        self.choices.now[field].chars().count() >= TITLE_LETTERS
     }
 
     /// Says which field takes no more letters.
     pub fn full(&self) -> Option<String> {
         let (name, _) = (FIELDS.into_iter()).find(|(_, field)| self.is_full(*field))?;
-        Some(format!("{name} takes up to {LONGEST} letters."))
+        Some(format!("{name} takes up to {TITLE_LETTERS} letters."))
     }
 
     /// Says which letters the drawing can't show.
