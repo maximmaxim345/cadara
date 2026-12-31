@@ -47,6 +47,8 @@ impl App {
             words::building_stop_point()
         } else if step.is_some() {
             words::building_stop_step()
+        } else if self.model_cache.first_building(data) {
+            words::building_stop_first()
         } else {
             words::building_stop_change()
         };

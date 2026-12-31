@@ -10,6 +10,10 @@ building-stop-step = Stop leaves this step out until it or a step before it chan
 # Hint while no single step is built, as when the finished model is made ready to be drawn.
 building-stop-change = Stop shows the model from before this change.
 
+# Hint in the same case while the first model of the document is built, so the view shows nothing
+# yet. "Change" is the next edit of the document.
+building-stop-first = Stop leaves the view empty until the next change.
+
 # Hint in History, where the user looks at an earlier state of the document. A point is one change on
 # its timeline, and the one shown before stays in the view.
 building-stop-point = Stop keeps the point on screen.
