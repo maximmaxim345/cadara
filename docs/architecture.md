@@ -2048,8 +2048,10 @@ rewrite the texts being typed when they find other units than on their last
 update (`follow_units`). It owns dialogs, the Design tree, Parts and Parameters panels,
 sketch tools, typing into numbers, pick fields, tool fit
 (`tool_fit.rs`) and suggestions (`suggestions.rs`).
-`selection.rs` (the largest file of the app) fills dialog inputs from viewport picks per operation kind and imports
-every operation type, so every new operation touches it. The dialogs
+`selection.rs` (the largest file of the app) and its `selection/read.rs` fill dialog inputs from
+viewport picks per operation kind, so every new operation touches them.
+`selection/preselection.rs` seeds a new step from the selection, and
+`selection/failed.rs` names the input a failure points at. The dialogs
 write through `StepTool` (section 3.3), the Assembly's through `ItemTool`
 (section 3.4), and `crates/cadara/tests/tool_sessions.rs` records what
 Extrude and Joint sessions write, so a change to either shows in the log. Part of the
@@ -3898,8 +3900,8 @@ keep it on its piece of a cut body, `picks_mut` there and
   `DraftMessage`s), `switches.rs` (which switch a message sets),
   `draft.rs` (`add_draft_step`), `dialogs.rs` (`param_dialog`).
 - `selection.rs`: the pick field of each input (`PickField::of`, which the
-  compiler asks for) and how the view's picks become its references, and
-  `lost_picks.rs` for a field that holds a list of picks
+  compiler asks for) and how the view's picks become its references
+  (`selection/read.rs`), and `lost_picks.rs` for a field that holds a list of picks
   (section 3.8).
 - `debug.rs` (`debug_part_message`), with its messages in
   `docs/debug-driver.md`.
