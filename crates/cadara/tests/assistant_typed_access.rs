@@ -23,6 +23,8 @@ mod geometry;
 mod patterns;
 #[path = "assistant_typed_access/profiles.rs"]
 mod profiles;
+#[path = "assistant_typed_access/sketch_modify.rs"]
+mod sketch_modify;
 #[path = "assistant_typed_access/undeclared.rs"]
 mod undeclared;
 

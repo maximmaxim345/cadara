@@ -27,12 +27,17 @@ use modeling_module::{
 };
 use module::DataSection;
 use project::{Change, DataId, ProjectView};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// The data of one document while the writes of a plan are read.
 #[derive(Debug, Clone)]
 pub enum State {
-    Part(PersistentData),
+    Part {
+        data: PersistentData,
+        /// Relations deleted so far, by their sketch. One that comes back under its ID is changed.
+        lifted: BTreeSet<(Uuid, Uuid)>,
+    },
     Assembly(Assembly),
     Drawing(Drawing),
 }
@@ -42,7 +47,10 @@ impl State {
     #[must_use]
     pub fn open(view: &ProjectView, data: DataId) -> Option<Self> {
         if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-            return Some(Self::Part(part.persistent.clone()));
+            return Some(Self::Part {
+                data: part.persistent.clone(),
+                lifted: BTreeSet::new(),
+            });
         }
         if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) {
             return Some(Self::Assembly(assembly.persistent.clone()));
@@ -56,7 +64,18 @@ impl State {
     #[must_use]
     pub fn read(&self, change: &Change) -> Option<Write> {
         match self {
-            Self::Part(part) => part_write(part, change.transaction::<ModelingModule>()?.1),
+            Self::Part { data, lifted } => {
+                let tx = change.transaction::<ModelingModule>()?.1;
+                let mut write = part_write(data, tx)?;
+                if (write.action, write.item) == (Action::Create, Item::Constraint)
+                    && write
+                        .within
+                        .is_some_and(|step| lifted.contains(&(step, write.id)))
+                {
+                    write.action = Action::Edit(Field::Shape);
+                }
+                Some(write)
+            }
             Self::Assembly(_) => assembly_write(change.transaction::<AssemblyModule>()?.1),
             Self::Drawing(d) => drawing_write(d, change.transaction::<DrawingModule>()?.1),
         }
@@ -65,9 +84,24 @@ impl State {
     /// Takes `change` into account for the ones after it.
     pub fn apply(&mut self, change: &Change) {
         match self {
-            Self::Part(part) => {
+            Self::Part { data, lifted } => {
                 if let Some((_, tx)) = change.transaction::<ModelingModule>() {
-                    part.apply(tx.clone());
+                    if let ModelingTransaction::Edit {
+                        step_id,
+                        change: ModelingChange::Sketch(change),
+                    } = tx
+                    {
+                        match change {
+                            SketchChange::DeleteConstraint { id } => {
+                                lifted.insert((*step_id, *id));
+                            }
+                            SketchChange::AddConstraint { id, .. } => {
+                                lifted.remove(&(*step_id, *id));
+                            }
+                            _ => {}
+                        }
+                    }
+                    data.apply(tx.clone());
                 }
             }
             Self::Assembly(assembly) => {
@@ -88,7 +122,7 @@ impl State {
     pub fn holds(&self, write: &Write) -> bool {
         let id = write.id;
         match self {
-            Self::Part(part) => match (write.within, write.item) {
+            Self::Part { data: part, .. } => match (write.within, write.item) {
                 (Some(step), item) => sketch(part, step).is_some_and(|s| in_sketch(s, item, id)),
                 (None, Item::Step) => part.steps().iter().any(|s| s.id == id),
                 (None, Item::Folder) => part.folder(id).is_some(),
@@ -123,19 +157,18 @@ impl State {
     pub fn taken(&self, write: &Write) -> bool {
         let id = write.id;
         match self {
-            Self::Part(part) => {
+            Self::Part { data: part, .. } => {
                 let items = [
                     Item::Point,
                     Item::Curve,
                     Item::Constraint,
                     Item::Pattern,
                     Item::Polygon,
+                    Item::Fillet,
                 ];
                 let drawn = |step| {
-                    sketch(part, step).is_none_or(|s| {
-                        s.fillet(id).is_some()
-                            || items.into_iter().any(|item| in_sketch(s, item, id))
-                    })
+                    sketch(part, step)
+                        .is_none_or(|s| items.into_iter().any(|item| in_sketch(s, item, id)))
                 };
                 part.steps().iter().any(|s| s.id == id)
                     || part.folder(id).is_some()
@@ -179,6 +212,7 @@ fn in_sketch(sketch: &Sketch, item: Item, id: Uuid) -> bool {
         Item::Constraint => sketch.constraints.iter().any(|(i, _)| *i == id),
         Item::Pattern => sketch.pattern(id).is_some(),
         Item::Polygon => sketch.polygon(id).is_some(),
+        Item::Fillet => sketch.fillet(id).is_some(),
         _ => false,
     }
 }
@@ -349,10 +383,16 @@ fn sketch_write(part: &PersistentData, step: Uuid, change: &SketchChange) -> Opt
         S::SetFromCircle { id, .. } => curve(Field::CircleOrigin, id),
         S::AddSplinePoint { entity, .. } => curve(Field::SplinePoints, entity),
         S::SetSplineHandle { entity, .. } => curve(Field::SplineArms, entity),
-        S::SetText {
-            entity,
-            change: TextChange::Height(_),
-        } => curve(Field::TextHeight, entity),
+        S::SetText { entity, change } => match change {
+            TextChange::Content(text) => {
+                curve(Field::Text, entity).value(Value::Text(text.clone()))
+            }
+            TextChange::Font(font) => curve(Field::Font, entity).value(Value::Font(font.clone())),
+            TextChange::Height(_) => curve(Field::TextHeight, entity),
+            TextChange::Align(align) => curve(Field::Align, entity).value(Value::Align(*align)),
+            TextChange::Stands(place) => curve(Field::Stands, entity).value(Value::Stands(*place)),
+            TextChange::Turned(turned) => curve(Field::Turned, entity).value(flag(*turned)),
+        },
         S::AddConstraint { id, .. } => create(Item::Constraint, id),
         S::DeleteConstraint { id } => remove(Item::Constraint, id),
         S::SetConstraint { id, .. } => relation(Field::Shape, id),
@@ -363,21 +403,20 @@ fn sketch_write(part: &PersistentData, step: Uuid, change: &SketchChange) -> Opt
         }
         S::PlaceDimension { id, .. } => relation(Field::Label, id),
         S::SetPattern { id, .. } => set(Item::Pattern, id),
+        S::DeletePattern { id } => remove(Item::Pattern, id),
         S::SetPolygon { id, .. } => set(Item::Polygon, id),
         S::DeletePolygon { id } => remove(Item::Polygon, id),
-        // No command puts a sketch on a face, writes a text, changes a
-        // fillet or takes a pattern or polygon apart.
+        S::SetFillet { id, .. } => set(Item::Fillet, id),
+        S::DeleteFillet { id } => remove(Item::Fillet, id),
+        S::ReleaseFillet { id } => edit(Item::Fillet, Field::Released, *id),
+        // No command puts a sketch on a face, takes a polygon apart or opens
+        // a spline.
         S::SetPlane(_)
         | S::SetDistanceAxis { .. }
-        | S::DeletePattern { .. }
         | S::BreakPolygon { .. }
-        | S::SetFillet { .. }
-        | S::DeleteFillet { .. }
-        | S::ReleaseFillet { .. }
         | S::RemoveSplinePoint { .. }
         | S::SetSplineClosed { .. }
-        | S::KeepSize
-        | S::SetText { .. } => return None,
+        | S::KeepSize => return None,
     };
     Some(item.within(Some(step)))
 }

@@ -252,6 +252,24 @@ pub(crate) fn corner_center(fillet: Uuid, sharp: Uuid) -> Uuid {
     part_id(fillet, sharp, CENTER)
 }
 
+/// More roles than the constraints of a corner use, those an edit skips included.
+const CONSTRAINT_ROLES: u32 = 24;
+
+/// `base`, then where it moves on while `held` still has it. The last one is free.
+fn free_ids(base: Uuid, held: impl Fn(Uuid) -> bool) -> impl Iterator<Item = Uuid> {
+    let moved = move |n: u128| Uuid::from_u128(base.as_u128() ^ (n << 32));
+    std::iter::successors(Some(0), move |n| held(moved(*n)).then_some(n + 1)).map(moved)
+}
+
+/// The ids [`fillet_changes`] can give what it adds at one corner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CornerIds {
+    /// Both ends and the center of the arc.
+    pub points: Vec<Uuid>,
+    pub curve: Vec<Uuid>,
+    pub constraints: Vec<Uuid>,
+}
+
 type Vec2 = (f64, f64);
 
 fn sub(a: Point2D, b: Point2D) -> Vec2 {
@@ -359,8 +377,29 @@ impl Sketch {
             .any(|(_, e)| e.points().contains(&point))
     }
 
+    fn holds(&self, id: Uuid) -> bool {
+        self.point_position(id).is_some() || self.entity(id).is_some()
+    }
+
+    /// What fillet `id` can add at its corner `sharp` in this sketch.
+    #[must_use]
+    pub fn corner_ids(&self, id: Uuid, sharp: Uuid) -> CornerIds {
+        let parts = |role| free_ids(part_id(id, sharp, role), |part| self.holds(part));
+        CornerIds {
+            points: [FIRST_END, FIRST_END + 1, CENTER]
+                .into_iter()
+                .flat_map(parts)
+                .collect(),
+            curve: parts(CURVE).collect(),
+            constraints: (CONSTRAINTS..CONSTRAINTS + CONSTRAINT_ROLES)
+                .map(|role| part_id(id, sharp, role))
+                .collect(),
+        }
+    }
+
     /// Points joined to `id` by Coincident, `id` included.
-    fn coincident_with(&self, id: Uuid) -> Vec<Uuid> {
+    #[must_use]
+    pub fn coincident_with(&self, id: Uuid) -> Vec<Uuid> {
         let mut class = vec![id];
         let mut grew = true;
         while grew {
@@ -962,14 +1001,9 @@ impl Build<'_> {
 
     /// [`Self::part`], moved on while the sketch still holds that id from an earlier build of the corner.
     fn free_part(&self, sharp: Uuid, role: u32) -> Uuid {
-        let base = self.part(sharp, role).as_u128();
-        let mut id = Uuid::from_u128(base);
-        let mut moved = 0u128;
-        while self.work.point_position(id).is_some() || self.work.entity(id).is_some() {
-            moved += 1;
-            id = Uuid::from_u128(base ^ (moved << 32));
-        }
-        id
+        free_ids(self.part(sharp, role), |id| self.work.holds(id))
+            .last()
+            .expect("the first id always comes")
     }
 
     /// Where `corner`'s new ends and arc center go in the sharp corner.

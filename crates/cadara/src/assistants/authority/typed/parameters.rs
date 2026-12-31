@@ -5,7 +5,7 @@ use super::{
     AssemblyModule, Change, DataId, Error, ModelingModule, ParameterOverrides, PersistentData,
     PlacedSource, ProjectView, Stack, Uuid, P,
 };
-use design_tools::part_edit::{check_budget_with_host, needs_placement_check};
+use design_tools::part_edit::{check_budget_with_host, needs_check};
 use modeling_module::expression::names;
 use module::DataSection;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -182,7 +182,7 @@ fn only_appended(original: &PersistentData, written: &PersistentData) -> bool {
 fn budget_steps(part: &PersistentData) -> BTreeSet<Uuid> {
     let mut tracked = BTreeSet::new();
     for step in part.steps().iter().rev().filter(|s| !s.suppressed) {
-        if needs_placement_check(&step.operation) || tracked.contains(&step.id) {
+        if needs_check(step) || tracked.contains(&step.id) {
             tracked.insert(step.id);
             tracked.extend(step.operation.referenced_steps());
         }

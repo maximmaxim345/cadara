@@ -54,7 +54,10 @@ fn a_new_curve_cannot_take_the_id_of_a_fillet() {
         joins_touching: true,
         folder: None,
     }));
-    let state = State::Part(part);
+    let state = State::Part {
+        data: part,
+        lifted: Default::default(),
+    };
     let curve = |id| new(Item::Curve, id, Some(step));
     assert!(state.taken(&curve(fillet)));
     assert!(!state.taken(&curve(Uuid::from_u128(3))));

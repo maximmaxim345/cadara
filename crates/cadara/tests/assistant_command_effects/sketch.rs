@@ -1,5 +1,5 @@
 //! The commands on one sketch of a Part.
-use super::{json, part, smuggle::Named, Bench, Uuid, Value};
+use super::{json, part, sketch_modify, smuggle::Named, Bench, Uuid, Value};
 use desktop_mcp::policy::sketch_edit::Edit;
 use modeling_module::{
     operation::{
@@ -10,6 +10,7 @@ use modeling_module::{
         sketch_fillet::{CornerShape, SketchFillet},
         sketch_pattern::{PatternKind, SketchPattern},
         sketch_polygon::{PolygonFit, SketchPolygon},
+        sketch_text::TextChange,
         ModelingChange, ModelingOperation,
     },
     persistent_data::{ModelingTransaction as Tx, PersistentData},
@@ -28,6 +29,11 @@ pub const SMUGGLED: &[&str] = &[
     "a deleted curve",
     "a deleted relation",
     "a deleted pattern",
+    "a deleted polygon",
+    "a deleted fillet",
+    "a released fillet",
+    "a changed fillet",
+    "another text",
     "a fixed point",
     "a construction curve",
     "a reference dimension",
@@ -155,13 +161,15 @@ pub fn extras(part: &PersistentData, edit: &Edit, named: &Named) -> Vec<(&'stati
 }
 
 /// What happens to geometry the command does not name. A trim may take any of
-/// it apart, which is why the host plans it again.
+/// it apart and a move can break any relation, which is why the host plans
+/// them again.
 fn on_others(sketch: &Sketch, edit: &Edit, named: &Named) -> Vec<(&'static str, S)> {
     fn other<T>(items: &[(Uuid, T)], named: &Named) -> Option<Uuid> {
         let mut ids = items.iter().map(|(id, _)| *id);
         ids.find(|id| named.none_of(*id))
     }
     let trims = matches!(edit, Edit::Trim { .. });
+    let moves = matches!(edit, Edit::Transform { copy: false, .. });
     let mut changes = Vec::new();
     if let Some(id) = other(&sketch.points, named) {
         changes.push(("a fixed point", S::SetPointFixed { id, fixed: true }));
@@ -182,9 +190,38 @@ fn on_others(sketch: &Sketch, edit: &Edit, named: &Named) -> Vec<(&'static str, 
     if let Some(id) = other(&sketch.constraints, named) {
         changes.push(("a reference dimension", S::SetDriven { id, driven: true }));
         // An extended end can lose what held it.
-        if !trims && !matches!(edit, Edit::Extend { .. }) {
+        if !trims && !moves && !matches!(edit, Edit::Extend { .. }) {
             changes.push(("a deleted relation", S::DeleteConstraint { id }));
         }
+    }
+    if let Some(id) = other(&sketch.patterns, named) {
+        changes.push(("a deleted pattern", S::DeletePattern { id }));
+    }
+    if let Some(id) = other(&sketch.polygons, named).filter(|_| !trims) {
+        changes.push(("a deleted polygon", S::DeletePolygon { id }));
+    }
+    let mut fillets = sketch.fillets.iter();
+    if let Some((id, fillet)) = fillets.find(|(id, _)| named.none_of(*id)) {
+        let id = *id;
+        changes.push(("a deleted fillet", S::DeleteFillet { id }));
+        changes.push(("a released fillet", S::ReleaseFillet { id }));
+        // A moved source of a pattern can take a corner on its copies along.
+        if !moves || sketch.patterns.is_empty() {
+            let mut fillet = fillet.clone();
+            fillet.corners.clear();
+            changes.push(("a changed fillet", S::SetFillet { id, fillet }));
+        }
+    }
+    let mut curves = sketch.entities.iter();
+    let text = curves.find(|(_, entity)| matches!(entity, SketchEntity::Text(_)));
+    if let Some((entity, _)) = text {
+        changes.push((
+            "another text",
+            S::SetText {
+                entity: *entity,
+                change: TextChange::Content("Smuggled".into()),
+            },
+        ));
     }
     changes
 }
@@ -256,5 +293,6 @@ pub fn run() -> Bench {
     run(json!({"action":"extend","entity":extended,"endpoint":short[1]}));
     run(json!({"action":"plane","plane":"xz"}));
     run(json!({"action":"offset","offset_mm":5}));
+    sketch_modify::run(b, doc);
     bench
 }

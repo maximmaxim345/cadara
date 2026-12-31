@@ -2,10 +2,13 @@
 //! delivers the exact groups together, without replaying the editing commands.
 use super::super::{assembly_edit, drawing_edit, inspection::GeometryKey, part_edit, sketch_edit};
 use super::{
-    dependents, document, inspect, problem, AssemblyModule, Change, ChangeBuilder, DrawingModule,
-    Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project, ProjectView,
+    dependents, document, inspect, problem, unproven, AssemblyModule, Change, ChangeBuilder,
+    DrawingModule, Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project,
+    ProjectView,
 };
 use design_tools::commands::part_edit::Edit;
+use modeling_module::persistent_data::ModelingTransaction;
+use project::DataId;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -26,7 +29,7 @@ struct Trial<'a> {
     cache: &'a ModelCache,
     keys: &'a BTreeMap<Uuid, GeometryKey>,
     aliases: BTreeMap<String, (Uuid, Uuid)>,
-    edited_parts: BTreeSet<project::DataId>,
+    edited_parts: BTreeSet<DataId>,
 }
 
 pub fn seed(project: &Project, index: usize) -> Result<Uuid, Error> {
@@ -125,6 +128,34 @@ impl Trial<'_> {
         Ok(())
     }
 
+    /// Plans one edit of the Part `data` of the document `doc`, or of one of its sketches.
+    fn plan_part(
+        &self,
+        view: &Arc<ProjectView>,
+        (doc, data): (Uuid, DataId),
+        op: &Operation,
+        seed: Uuid,
+    ) -> Result<(Vec<ModelingTransaction>, Uuid, Value), Error> {
+        let part = view
+            .open_data_by_id::<ModelingModule>(data)
+            .ok_or(Error::Invalid)?
+            .persistent;
+        let model = inspect::build(self.cache, view, data)?;
+        let planned = match op {
+            Operation::SketchEdit { edit, .. } => sketch_edit::plan(part, &model, edit, seed),
+            Operation::PartEdit { edit, .. } if !edit.selections().is_empty() => {
+                part_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
+            }
+            Operation::PartEdit { edit, .. } => part_edit::plan(part, &model, edit, seed),
+            _ => return Err(Error::Invalid),
+        };
+        let planned = planned?;
+        if let Operation::SketchEdit { edit, .. } = op {
+            unproven::check(part, edit, &planned.0)?;
+        }
+        Ok(planned)
+    }
+
     fn step(
         &mut self,
         mut op: Operation,
@@ -148,21 +179,7 @@ impl Trial<'_> {
                 {
                     return Err(Error::Stale);
                 }
-                let part = current
-                    .open_data_by_id::<ModelingModule>(data)
-                    .ok_or(Error::Invalid)?
-                    .persistent;
-                let model = inspect::build(self.cache, &current, data)?;
-                let (writes, id, result) = match &op {
-                    Operation::SketchEdit { edit, .. } => {
-                        sketch_edit::plan(part, &model, edit, seed)?
-                    }
-                    Operation::PartEdit { edit, .. } if !edit.selections().is_empty() => {
-                        part_edit::plan_selected(&current, self.cache, doc, edit, seed, self.keys)?
-                    }
-                    Operation::PartEdit { edit, .. } => part_edit::plan(part, &model, edit, seed)?,
-                    _ => return Err(Error::Invalid),
-                };
+                let (writes, id, result) = self.plan_part(&current, (doc, data), &op, seed)?;
                 Step {
                     writes: writes
                         .into_iter()
