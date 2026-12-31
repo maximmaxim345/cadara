@@ -202,6 +202,15 @@ pub fn units_report(units: Units) -> Value {
     json!({"length":units.suffix(Unit::Millimeter),"angle":units.suffix(Unit::Degree)})
 }
 
+/// Like [`whole`], but names the step of `part` that fails and says why.
+fn whole_part(part: &PersistentData, model: &BuiltModel) -> Result<(), Error> {
+    whole(model).map_err(|error| {
+        model.errors.first().map_or(error, |failed| {
+            Error::Design(named(part, failed.step, &failed.error.to_string()))
+        })
+    })
+}
+
 const fn whole(model: &BuiltModel) -> Result<(), Error> {
     if !model.errors.is_empty()
         || !model.lost_picks.is_empty()
@@ -600,13 +609,14 @@ pub fn plan(
 fn checked(
     part: &PersistentData,
     model: &BuiltModel,
+    inputs: &dyn ProjectInputs,
     (id, writes, result): (Uuid, Vec<Tx>, Value),
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
     }
-    placements::check(part, &next, &[], Some(model))?;
+    placements::check(part, &next, (&[], inputs), Some(model))?;
     if next == *part {
         return Err(Error::Invalid);
     }
@@ -699,5 +709,5 @@ fn plan_with(
         _ => tree(part, edit, seed)?,
     };
     let result = report.unwrap_or_else(|| json!({"object":id}));
-    checked(part, model, (id, writes, result))
+    checked(part, model, inputs, (id, writes, result))
 }

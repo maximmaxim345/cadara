@@ -127,6 +127,7 @@ fn check_restored_placement(
             &live.overridden(previous),
             &next.overridden(values),
             &host,
+            restored,
         )?;
     }
     Ok(())
@@ -165,13 +166,14 @@ pub(in super::super) fn check_restored_budget(
                     original.persistent,
                     part.persistent,
                     &model_cache::outer_parameters(restored, data),
+                    restored,
                 )?;
             }
         } else if let Some(assembly) = restored.open_data_by_id::<AssemblyModule>(data) {
             let live = current.open_data_by_id::<AssemblyModule>(data);
             let live = live.ok_or(Error::Stale)?.persistent;
             if live.parameters() != assembly.persistent.parameters() {
-                check_inline_budget(live, assembly.persistent, |part| {
+                check_inline_budget(live, assembly.persistent, restored, |part| {
                     let [old, _] = inline_part(current, part, &[])?;
                     let [new, _] = inline_part(restored, part, &[])?;
                     Some([old, new])
@@ -431,9 +433,6 @@ pub(super) fn matches(
     group: &[Change],
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> bool {
-    let Some(part) = view.open_data_by_id::<ModelingModule>(primary) else {
-        return false;
-    };
     let view = Arc::new(view.clone());
     let expected = match op {
         // Recreate even the omitted selection. No other command may turn
@@ -443,14 +442,8 @@ pub(super) fn matches(
         Operation::PartEdit { document, edit, .. } => {
             design_tools::part_edit::plan_in(&view, cache, *document, edit, seed, keys)
         }
-        Operation::SketchEdit { document, edit, .. } if !edit.selections().is_empty() => {
-            design_tools::sketch_edit::plan_selected(&view, cache, *document, edit, seed, keys)
-        }
-        Operation::SketchEdit { edit, .. } => {
-            let Ok(model) = cache.built(&view, primary) else {
-                return false;
-            };
-            design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
+        Operation::SketchEdit { document, edit, .. } => {
+            design_tools::sketch_edit::plan_in(&view, cache, *document, edit, seed, keys)
         }
         _ => return false,
     };

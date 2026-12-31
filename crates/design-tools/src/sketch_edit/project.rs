@@ -1,7 +1,7 @@
 //! Edges of the model projected into a sketch, decided by the tool the desktop uses.
 use super::{
-    editor, id, modify::LISTED, problem, reserved, wire, Change, Edit, Editor, Entity, Error,
-    PersistentData, SubshapeKind, TopoRef, Tx,
+    editor, id, modify::LISTED, plan_with, problem, reserved, wire, Change, Edit, Editor, Entity,
+    Error, PersistentData, SubshapeKind, TopoRef, Tx,
 };
 use crate::{inspection::GeometryKey, part_edit};
 use design_commands::SelectionKind;
@@ -11,9 +11,10 @@ use modeling_module::{
     operation::sketch::{projected_point_ids, projection_points, Sketch},
     persistent_data::BuiltModel,
     tool::sketch_projection,
+    ModelingModule,
 };
 use module::DataSection;
-use project::ProjectView;
+use project::{DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -62,6 +63,33 @@ pub(super) fn kept_projections(shown: &Sketch, edited: &Sketch) -> Sketch {
     }
     out.points.extend(own);
     out
+}
+
+/// Plan `edit` for a sketch of the Part of `document` as it stands in `view`, which also has the
+/// files its steps and texts read. `keys` holds the handles the host bound to its picks.
+///
+/// # Errors
+/// Like [`super::plan`] and [`plan_selected`].
+pub fn plan_in(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    seed: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    if !edit.selections().is_empty() {
+        return plan_selected(view, cache, document, edit, seed, keys);
+    }
+    let root = DocumentId::from_uuid(document);
+    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    let model = crate::inspection::build(cache, view, data)?;
+    let inputs = part_edit::Inputs::of(view, data, &model);
+    plan_with(part, &model, edit, seed, &inputs)
 }
 
 /// Plans a sketch edit with picks of the model, from handles the host bound to this grant.

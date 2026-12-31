@@ -23,6 +23,7 @@ use assembly_module::{
 };
 use modeling_module::{
     expression::{parameter_literal, valid_name, Expression, Parameter, Units},
+    inputs::ProjectInputs,
     persistent_data::{ModelingTransaction, PersistentData, TypedNote},
     ModelingModule,
 };
@@ -207,14 +208,16 @@ fn hosted(part: &PersistentData, outer: &[Parameter]) -> PersistentData {
 }
 
 /// Check the parts modeled in the Assembly `before` at every value its placements set, before
-/// anything rebuilds with the parameters of `after`. `part` gives each one as it is and as it
-/// will be.
+/// anything rebuilds with the parameters of `after`.
+///
+/// `part` gives each one as it is and as it will be, and `files` those they import.
 ///
 /// # Errors
 /// Returns the first pattern or profile budget failure.
 pub fn check_inline_budget(
     before: &Assembly,
     after: &Assembly,
+    files: &dyn ProjectInputs,
     part: impl Fn(DataId) -> Option<[PersistentData; 2]>,
 ) -> Result<(), Error> {
     let [old_scope, new_scope] = [before, after].map(|a| a.parameters().as_outer());
@@ -226,7 +229,8 @@ pub fn check_inline_budget(
         if !steps.any(|s| !s.suppressed && needs_placement_check(&s.operation)) {
             continue;
         }
-        check_budget(&hosted(&old, &old_scope), &hosted(&new, &new_scope))?;
+        let both = [hosted(&old, &old_scope), hosted(&new, &new_scope)];
+        check_budget(&both[0], &both[1], files)?;
         for item in after.instances().iter().filter(|i| i.source == inline.data) {
             let previous = before.instance(item.id).map(|i| &i.overrides);
             if item.overrides.is_empty()
@@ -236,7 +240,8 @@ pub fn check_inline_budget(
             }
             let previous = old.overridden(previous.unwrap_or(&item.overrides));
             let next = new.overridden(&item.overrides);
-            check_budget(&hosted(&previous, &old_scope), &hosted(&next, &new_scope))?;
+            let both = [hosted(&previous, &old_scope), hosted(&next, &new_scope)];
+            check_budget(&both[0], &both[1], files)?;
         }
     }
     Ok(())
@@ -309,7 +314,9 @@ impl Dialog<'_> {
             ))
         })?;
         check_counts(self.assembly, &next)?;
-        check_inline_budget(self.assembly, &next, |data| inline_part(view, data, &parts))?;
+        check_inline_budget(self.assembly, &next, view, |data| {
+            inline_part(view, data, &parts)
+        })?;
         self.parts = parts;
         Ok((id, writes))
     }

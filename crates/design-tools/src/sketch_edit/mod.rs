@@ -47,7 +47,7 @@ mod spline;
 pub(crate) mod text;
 pub(crate) use pattern::numbers;
 pub use profile::profile_changes;
-pub use project::{plan_projection, plan_selected};
+pub use project::{plan_in, plan_projection, plan_selected};
 pub use read::inspect;
 pub(crate) use size::check_counts;
 pub use size::{counts_by_formula, curve_count, without_copies, MOST_CURVES};
@@ -555,7 +555,7 @@ impl Editor<'_> {
             modified(edit, sketches, &solution, object, &mut result)?;
         }
         // A changed contour can also multiply the work of a later pattern or sweep.
-        super::part_edit::check_budget(part, &next)?;
+        super::part_edit::check_budget(part, &next, self.inputs)?;
         result["sketch"] = json!(target);
         result["object"] = json!(object);
         result["solver"] = report;
@@ -798,6 +798,7 @@ fn modified(
 }
 
 /// Derive the writes again on the host from the same committed build and operation seed.
+/// Reads nothing outside `part`. For one of a project use [`plan_in`].
 ///
 /// Constraints may reference the origin and axes returned by [`inspect`].
 /// The origin is a point, and each axis is an infinite line without a length
@@ -810,6 +811,16 @@ pub fn plan(
     model: &BuiltModel,
     edit: &Edit,
     seed: Uuid,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    plan_with(part, model, edit, seed, &NoProject)
+}
+
+fn plan_with(
+    part: &PersistentData,
+    model: &BuiltModel,
+    edit: &Edit,
+    seed: Uuid,
+    inputs: &dyn ProjectInputs,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if !edit.valid() || seed.is_nil() || reserved(seed) {
         return Err(Error::Invalid);
@@ -869,7 +880,7 @@ pub fn plan(
         edit,
         Edit::RegularPolygon { .. } | Edit::Slot { .. } | Edit::Spline { .. }
     );
-    let editor = editor(part, model, target, seed, new_profile, &NoProject)?;
+    let editor = editor(part, model, target, seed, new_profile, inputs)?;
     let planned = editor.writes(part, edit)?;
     editor.finish(part, Some(edit), new_profile, planned)
 }
