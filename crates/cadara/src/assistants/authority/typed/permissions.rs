@@ -307,7 +307,10 @@ fn proven(
             | PartEdit::Coil { .. }
             | PartEdit::Thread { .. }
             | PartEdit::Gear { .. }
-            | PartEdit::Lid { .. } => {
+            | PartEdit::Lid { .. }
+            | PartEdit::ContourFlange { .. }
+            | PartEdit::Flange { .. }
+            | PartEdit::ConvertToSheet { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
             PartEdit::AddParameter { .. }

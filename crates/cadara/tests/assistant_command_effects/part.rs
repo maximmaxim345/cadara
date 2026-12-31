@@ -630,6 +630,7 @@ pub fn run() -> Bench {
 
     faces(b);
     forms(b);
+    sheets(b);
 
     for (action, kind, picks, size) in [
         ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
@@ -823,6 +824,36 @@ fn forms(b: &mut Bench) {
     tray(b, doc, [40., 30., 20.], 3.);
     let [rim] = b.near(doc, [(SubshapeKind::Face, [20., 20., 20.])]);
     edit(b, doc, json!({"action":"lid","name":"Cover","rim":rim}));
+}
+
+/// The sheet metal commands.
+fn sheets(b: &mut Bench) {
+    let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
+    let doc = next(b);
+    let [sketch, line] = stroke(b, doc, 0., [[20., 20.], [50., 20.]]);
+    edit(
+        b,
+        doc,
+        json!({"action":"contour_flange","name":"Strip","mode":"new_body","sketch":sketch,"curve":line,"width_mm":20}),
+    );
+
+    let doc = next(b);
+    plate(b, doc, "new_body", [20., 20.], [40., 25., 2.]);
+    let edges = b.near(doc, [(SubshapeKind::Edge, [20., 7.5, 2.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"flange","name":"Wall","edges":edges,"length_mm":10}),
+    );
+
+    let doc = next(b);
+    tray(b, doc, [40., 25., 10.], 0.5);
+    let [face] = b.near(doc, [(SubshapeKind::Face, [20., 7.5, 5.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"convert_to_sheet","name":"Sheet","face":face}),
+    );
 }
 
 fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {

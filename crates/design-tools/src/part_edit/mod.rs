@@ -16,6 +16,7 @@ mod placements;
 mod profile_cuts;
 pub(crate) mod profiles;
 mod selected;
+mod sheets;
 mod solids;
 mod sweep;
 pub(crate) use combine_changes::missing_cutters;
@@ -607,6 +608,9 @@ fn plan_with(
         | Edit::Thread { .. }
         | Edit::Gear { .. }
         | Edit::Lid { .. } => (seed, forms::create(new, edit)?),
+        Edit::ContourFlange { .. } | Edit::Flange { .. } | Edit::ConvertToSheet { .. } => {
+            (seed, sheets::create(new, edit)?)
+        }
         Edit::Number {
             step, field, unit, ..
         }

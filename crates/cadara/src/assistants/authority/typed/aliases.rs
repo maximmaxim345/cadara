@@ -60,7 +60,10 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::Coil { .. }
         | P::Thread { .. }
         | P::Gear { .. }
-        | P::Lid { .. } => (seed, Kind::Step),
+        | P::Lid { .. }
+        | P::ContourFlange { .. }
+        | P::Flange { .. }
+        | P::ConvertToSheet { .. } => (seed, Kind::Step),
         P::Number { step, .. }
         | P::Expression { step, .. }
         | P::Rename { step, .. }

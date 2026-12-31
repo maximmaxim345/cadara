@@ -11,6 +11,8 @@ mod fillets;
 mod forms;
 #[path = "steps_by_command/holes.rs"]
 mod holes;
+#[path = "steps_by_command/sheets.rs"]
+mod sheets;
 
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::commands::part_edit::Edit;

@@ -267,6 +267,9 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         Edit::Thread { name, .. } => create(StepKind::Thread, name),
         Edit::Gear { name, .. } => create(StepKind::Gear, name),
         Edit::Lid { name, .. } => create(StepKind::Lid, name),
+        Edit::ContourFlange { name, .. } => create(StepKind::ContourFlange, name),
+        Edit::Flange { name, .. } => create(StepKind::Flange, name),
+        Edit::ConvertToSheet { name, .. } => create(StepKind::ConvertToSheet, name),
         Edit::Number { step, field, .. } => number_input(part, id(step)?, *field, false),
         Edit::Expression { step, field, .. } => number_input(part, id(step)?, *field, true),
         Edit::Rename { step, name } => {

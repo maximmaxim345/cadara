@@ -553,7 +553,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine, split or transform bodies, change picked faces, add ribs, coils, threads, gears, lids, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
+| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine, split or transform bodies, change picked faces, add ribs, coils, threads, gears, lids and sheet metal, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
 | `assembly` | `assembly_edit` | Place whole documents and again the Parts modeled in the Assembly, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
@@ -809,7 +809,7 @@ the app gave one a formula, change it there.
 - An axis or direction is of kind `origin`, `edge`, `face`, `line` of a
   sketch or `datum`. A plane is of kind `origin`, `face` or `datum`.
 - `split` cuts up to 16 bodies along a plane or the whole surface of a picked
-  face. `rib` takes one `curve` of an open sketch chain,
+  face. `rib` and `contour_flange` take one `curve` of an open sketch chain,
   which comes along to its ends. `coil` winds a round or square wire, or all
   closed regions of a sketch, around an axis, and its `rise` is a pitch or a
   height. `thread` takes round faces, each a rod or a hole, and `form` is a
@@ -817,6 +817,10 @@ the app gave one a formula, change it there.
   a face, a round edge or a sketch point, and `form` is `outside`, a `ring`
   or a `rack`. `lid` covers the hollow body around the `rim`, and `snap_mm`
   makes it snap in.
+- `flange` bends a wall up at each picked edge of a sheet, on the side of the
+  edge. `convert_to_sheet` makes a hollow body of flat walls a sheet, with
+  `face` the wall that stays in place. Leave `bends` out for the edges that
+  bend best, all others are ripped open.
 - A size you leave out gets the value the dialog starts with.
 - These steps, like `hole`, are the ones their dialogs make from the same
   picks and numbers, and they are refused in the dialogs' words. Only a coil

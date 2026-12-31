@@ -2,7 +2,7 @@
 //! where neither the command nor the model it was made against is known.
 use super::{distinct, named, Create, Feature, Uuid};
 use desktop_mcp::policy::{
-    part_edit::{MAX_HOLES, MAX_SOLID_INPUTS, MAX_STEP_FACES},
+    part_edit::{MAX_HOLES, MAX_PICKS, MAX_SOLID_INPUTS, MAX_STEP_FACES},
     sketch_edit::coordinate,
 };
 use modeling_module::{
@@ -117,6 +117,9 @@ pub(super) fn added(c: &Create) -> bool {
                 GearCenter::Point { sketch, point } => other(c, *sketch) && !point.is_nil(),
             },
             Feature::Lid(_) => true,
+            Feature::ContourFlange(step) => other(c, step.curve.sketch),
+            Feature::Flange(step) => (1..=MAX_PICKS).contains(&step.edges.len()),
+            Feature::ConvertToSheet(step) => step.bends.len() <= MAX_STEP_FACES,
             _ => false,
         }
 }

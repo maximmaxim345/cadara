@@ -899,6 +899,10 @@ async def step_commands(call, doc):
                        end=dict(ref="end"))]
 
     chain = dict(sketch=dict(ref="stroke"), curve=dict(ref="line"))
+    made = await rebuild(*line("xy", [0, -60], [30, -60]), part(
+        "contour_flange", mode="new_body", width_mm=20, thickness_mm=2, bend_radius_mm=2, **chain))
+    about(await total() - 12000, 1200, 1e-6)
+    await drop(made[4], made[0])
 
     # A wall 20 mm high on the back edge of the top, and a rib across their corner.
     made = await rebuild(
@@ -917,6 +921,21 @@ async def step_commands(call, doc):
     assert await total() > cup + 40 * 25 * 1
     await drop(cover, hollow)
 
+    walls = await add("shell", lambda face, edge: dict(faces=[face(top)], thickness_mm=0.5))
+    bent = await add("convert_to_sheet", lambda face, edge: dict(face=face(side)))
+    await total()
+    await drop(bent, walls)
+
+    # A sheet 2 mm thick with a wall bent up at its front edge.
+    made = await rebuild(
+        sketch("create", "sheet", name="Sheet", plane="xy"),
+        sketch("rectangle", sketch=dict(ref="sheet"), anchor="corner", xy_mm=[0, -60],
+               width_mm=40, height_mm=25),
+        part("extrude", sketch=dict(ref="sheet"), mode="new_body", depth_mm=2))
+    wall = await add("flange", lambda face, edge: dict(
+        edges=[edge([20, -60, 2])], length_mm=20, angle_deg=90, bend_radius_mm=2))
+    about(await total() - 14000, 40 * (math.pi / 2 * 3 + 16) * 2, 1e-6)
+    await drop(wall, made[2], made[0])
     print("step_commands passed. Added, checked, changed and removed each step.")
 
 

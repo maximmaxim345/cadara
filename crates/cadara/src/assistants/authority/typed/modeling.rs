@@ -352,6 +352,7 @@ pub(super) fn solid(c: &Create) -> bool {
                     | Feature::Coil(_)
                     | Feature::Gear(_)
                     | Feature::Lid(_)
+                    | Feature::ContourFlange(_)
             )
     {
         return false;

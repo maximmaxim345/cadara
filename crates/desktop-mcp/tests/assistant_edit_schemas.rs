@@ -18,7 +18,7 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 49),
+        ("part_edit", schema::part(), 52),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 58),
     ] {
@@ -1391,6 +1391,57 @@ fn a_step_with_a_form_of_its_own_takes_that_form() {
                 ("rim", pick("body"), false),
                 ("snap_mm", json!(0.4), true),
                 ("snap_mm", Value::Null, false),
+            ],
+        ),
+    ] {
+        let sample = Sample::new(&part, command);
+        for (field, value, valid) in fields {
+            sample.check_field(field, value, valid);
+        }
+    }
+}
+
+#[test]
+fn a_sheet_metal_step_takes_its_edges_and_sizes() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind| selection(kind, snapshot, document);
+    let far = selection("edge", Uuid::new_v4(), document);
+    for (command, fields) in [
+        (
+            json!({"action":"contour_flange","name":"Strip","mode":"new_body",
+                "sketch":{"ref":"s"},"curve":{"ref":"c"},"width_mm":20}),
+            vec![
+                ("side", json!("symmetric"), true),
+                ("side", json!("both"), false),
+                ("bend_radius_mm", json!(3), true),
+                ("mode", json!("cut"), false),
+            ],
+        ),
+        (
+            json!({"action":"flange","name":"Wall","edges":[pick("edge")],"length_mm":20}),
+            vec![
+                ("edges", json!([]), false),
+                ("edges", json!([pick("face")]), false),
+                ("position", json!("flush"), true),
+                ("relief", json!({"kind":"none"}), true),
+                (
+                    "relief",
+                    json!({"kind":"round","width_mm":2,"depth_mm":3}),
+                    true,
+                ),
+                ("relief", json!({"kind":"none","width_mm":2}), false),
+                ("start_inset_mm", json!(0), true),
+            ],
+        ),
+        (
+            json!({"action":"convert_to_sheet","name":"Sheet","face":pick("face")}),
+            vec![
+                ("bends", json!([pick("edge")]), true),
+                ("bends", json!([pick("face")]), false),
+                ("bends", json!([far]), false),
+                ("bends", Value::Null, false),
+                ("face", pick("edge"), false),
             ],
         ),
     ] {

@@ -10,9 +10,11 @@ use uuid::Uuid;
 
 mod inputs;
 mod planes;
+mod sheets;
 mod solids;
 pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
 pub use planes::{AxisPick, FaceMovement, PlanePick};
+pub use sheets::{FlangePosition, Relief, WidthSide};
 pub use solids::{CoilRise, CoilSection, GearCenter, GearForm, RibSide, ThreadForm, ThreadRun};
 
 /// Number of instances including the source in one Part pattern.
@@ -703,6 +705,85 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
         snap_mm: Option<f64>,
     },
+    ContourFlange {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: Mode,
+        sketch: Target,
+        /// One curve of the open chain the outside of the sheet follows.
+        curve: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        width_mm: f64,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        side: WidthSide,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: Option<f64>,
+        /// Inside the bends.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        bend_radius_mm: Option<f64>,
+        /// Lays the sheet on the other side of the chain.
+        #[serde(default)]
+        flip: bool,
+    },
+    Flange {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// Straight edges of a sheet, on the side it bends to.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::edges"))]
+        edges: Vec<Selection>,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        length_mm: f64,
+        /// Omit for 90.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 2, max = 170)))]
+        angle_deg: Option<f64>,
+        /// Inside the bend.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        bend_radius_mm: Option<f64>,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        position: FlangePosition,
+        /// Leaves the start of each edge free.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        start_inset_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        end_inset_mm: Option<f64>,
+        /// Beside a bend with an inset. Omit for square.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "Relief", default))]
+        relief: Option<Relief>,
+        /// Between two flanges that meet at a corner.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        corner_gap_mm: Option<f64>,
+    },
+    ConvertToSheet {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// The flat face of the wall that stays in place.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::face"))]
+        face: Selection,
+        /// The edges between two walls to bend, all others are ripped. Omit for those that bend best.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::edges", default))]
+        bends: Option<Vec<Selection>>,
+        /// Inside the bends.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        bend_radius_mm: Option<f64>,
+        /// Between ripped walls.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        corner_gap_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        relief_mm: Option<f64>,
+    },
 }
 }
 
@@ -759,7 +840,10 @@ impl Action {
             | Self::Coil
             | Self::Thread
             | Self::Gear
-            | Self::Lid => Exposure::Open,
+            | Self::Lid
+            | Self::ContourFlange
+            | Self::Flange
+            | Self::ConvertToSheet => Exposure::Open,
         }
     }
 }
@@ -783,7 +867,9 @@ impl Edit {
             Self::Extrude { regions, .. } | Self::Revolve { regions, .. } => {
                 regions.iter().flatten().collect()
             }
-            Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges.iter().collect(),
+            Self::Fillet { edges, .. }
+            | Self::Chamfer { edges, .. }
+            | Self::Flange { edges, .. } => edges.iter().collect(),
             Self::Shell { faces, .. }
             | Self::DeleteFace { faces, .. }
             | Self::OffsetFace { faces, .. }
@@ -812,6 +898,9 @@ impl Edit {
             Self::Coil { axis, .. } => axis.selection().into_iter().collect(),
             Self::Gear { center, .. } => center.selection().into_iter().collect(),
             Self::Lid { rim, .. } => vec![rim],
+            Self::ConvertToSheet { face, bends, .. } => std::iter::once(face)
+                .chain(bends.iter().flatten())
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -1064,7 +1153,10 @@ impl Edit {
             | Self::Coil { .. }
             | Self::Thread { .. }
             | Self::Gear { .. }
-            | Self::Lid { .. } => self.check_step(visit),
+            | Self::Lid { .. }
+            | Self::ContourFlange { .. }
+            | Self::Flange { .. }
+            | Self::ConvertToSheet { .. } => self.check_step(visit),
             Self::SetUnits { .. } => true,
             Self::SetMaterial { body_steps, .. } | Self::RemoveMaterial { body_steps } => {
                 solid_inputs(body_steps, 1, visit)
@@ -1136,7 +1228,7 @@ impl Edit {
                 Some(axis) => axis.drawn_in(),
                 None => None,
             },
-            Self::Rib { sketch, .. } => Some(sketch),
+            Self::Rib { sketch, .. } | Self::ContourFlange { sketch, .. } => Some(sketch),
             Self::Coil { axis, .. } => axis.drawn_in(),
             Self::Gear { center, .. } => center.drawn_in(),
             _ => None,
@@ -1148,6 +1240,9 @@ impl Edit {
     fn check_step(&mut self, visit: impl FnMut(&mut Target) -> bool) -> bool {
         inputs::one_snapshot(&self.selections())
             && match self {
+                Self::ContourFlange { .. } | Self::Flange { .. } | Self::ConvertToSheet { .. } => {
+                    self.check_sheet(visit)
+                }
                 Self::Split { .. }
                 | Self::Rib { .. }
                 | Self::Coil { .. }
@@ -1295,6 +1390,68 @@ impl Edit {
                 text(name)
                     && inputs::pick(rim, &[SelectionKind::Face, SelectionKind::Edge])
                     && inputs::sizes(sizes.map(|size| *size))
+            }
+            _ => false,
+        }
+    }
+
+    fn check_sheet(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::ContourFlange {
+                name,
+                sketch,
+                curve,
+                width_mm,
+                thickness_mm,
+                bend_radius_mm,
+                ..
+            } => {
+                text(name)
+                    && visit(sketch)
+                    && visit(curve)
+                    && sketch != curve
+                    && inputs::size(*width_mm)
+                    && inputs::sizes([*thickness_mm, *bend_radius_mm])
+            }
+            Self::Flange {
+                name,
+                edges,
+                length_mm,
+                angle_deg,
+                bend_radius_mm,
+                start_inset_mm,
+                end_inset_mm,
+                relief,
+                corner_gap_mm,
+                ..
+            } => {
+                let sizes = [
+                    *angle_deg,
+                    *bend_radius_mm,
+                    *start_inset_mm,
+                    *end_inset_mm,
+                    *corner_gap_mm,
+                ];
+                text(name)
+                    && picks(edges, &[SelectionKind::Edge])
+                    && inputs::size(*length_mm)
+                    && inputs::sizes(sizes)
+                    && relief.as_ref().is_none_or(Relief::valid)
+            }
+            Self::ConvertToSheet {
+                name,
+                face,
+                bends,
+                bend_radius_mm,
+                corner_gap_mm,
+                relief_mm,
+            } => {
+                text(name)
+                    && inputs::pick(face, &[SelectionKind::Face])
+                    && bends
+                        .as_deref()
+                        .is_none_or(|bends| picks(bends, &[SelectionKind::Edge]))
+                    && inputs::sizes([*bend_radius_mm, *corner_gap_mm, *relief_mm])
             }
             _ => false,
         }
