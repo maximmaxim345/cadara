@@ -22,7 +22,9 @@ Hinagata was previously called CADara. Projects saved since 30 November 2026 sti
 
 [Open Hinagata](https://cad.hinagata.app/) or [see how it works](https://hinagata.app/). Use a recent version of Chrome, Edge, Firefox or Safari on a computer, tablet or phone.
 
-Your browser saves projects on this device. Export a project as a `.cadara` file to keep a backup or open it elsewhere. Anyone you admit to a live session receives a copy with all branches, history and attachments.
+Your browser saves projects on this device. Choose `Export project…` for a `.cadara` backup or to open it elsewhere. If Hinagata leaves out files, keep the original project and add those files again before exporting a new copy.
+
+Guests in a live session can keep a copy of every branch, the full history and all available attachments.
 
 **Coming from CADara?** Open [CADara recovery](https://maximmaxim345.github.io/cadara-recovery/) on the same device, in the same browser and profile. Choose **Open CADara** and export each project. In Hinagata, choose **Import** and check the copy before clearing any browser data. The two libraries stay separate.
 
@@ -97,7 +99,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 
 ### What Works Today
 
-- Projects with folders, Part, Assembly and Drawing documents, autosave and undo and redo of every change
+- Projects with folders, Part, Assembly and Drawing documents, autosave, undo and redo for edits within a project. Deleting a project or collection in the browser is permanent
 - [History](docs/specs/history.md): a timeline of a document's changes to open any earlier state read only, measure, section and export it
 - [Branches](docs/specs/branches.md): try a variant of the whole project beside the original and merge it back, with a review of what both changed
 - [Desktop assistants (MCP)](docs/specs/mcp.md) can edit sketches, parts, assemblies and drawings on a branch you review in History, measure the result and request approval to export STEP and PDF files
@@ -114,7 +116,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 - [Drawings](docs/specs/drawings.md) that lay out views of parts and assemblies on a sheet, with side views in first or third angle, sections, dimensions, parts lists, notes and a title block, follow their changes and export as PDF and DXF
 - A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
 - [Flat patterns](docs/specs/flat-pattern.md) of parts bent from sheet, with their size and bend lines, as DXF for a laser cutter
-- [3D print](docs/specs/print.md), which lays parts flat on a 3D printer's plate and opens them in a slicer
+- [3D print](docs/specs/print.md), which lays parts flat on a printer’s plate. On desktop it opens a 3MF file in your slicer. In a browser, download the file and open it in your slicer
 - STEP and STL import, DXF import into a sketch, export as STEP, STL, 3MF and OBJ, flat faces, sketches and views as DXF, and project export and import as `.cadara` files
 - A desktop app (tested on macOS, Linux and Windows in CI) and a web app, with mouse, touchpad and touch input and layouts for phones and tablets
 
