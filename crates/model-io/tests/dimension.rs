@@ -1352,6 +1352,9 @@ fn a_click_on_one_piece_of_a_face_a_hole_splits_reads_that_piece() {
     let whole = click(&model, &cut_open(5.0), [[-20.0, 0.0], [20.0, 0.0]]);
     assert_eq!(whole.alone, std::slice::from_ref(&whole.beside));
     assert!(whole.beside.cut.is_none());
+    // Another body that lies on it covers a part of the line, but doesn't split it.
+    let covered = click(&model, &cut_open(5.0), [[-20.0, 0.0], [4.0, 0.0]]);
+    assert_eq!(covered.alone, whole.alone);
 }
 
 /// A rod of 20 mm upright on the origin, drilled 6 mm wide along its axis moved by `off`.

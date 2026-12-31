@@ -277,6 +277,8 @@ enum Shows {
     /// there.
     Line {
         ends: [P; 2],
+        /// Nothing interrupts it, though a line of another body may cover a part of it.
+        single: bool,
         passes: Vec<(Shape, Vector3<f64>, P)>,
     },
     /// Only all of the face can be measured.
@@ -370,13 +372,29 @@ impl CutFace {
         let Place::Line(ends) = place_of(model, looking, item)? else {
             return None;
         };
+        let Seen::Cut { depth, .. } = looking.seen else {
+            return None;
+        };
+        let near = DRAWN * looking.factor;
+        let single = face.edges().all(|edge| {
+            let mut crossed = crossings(&edge, &place, looking, depth.get()).into_iter();
+            crossed.all(|at| {
+                let at = looking.place(at);
+                ends.iter().any(|end| length(sub(at, *end)) < near)
+            })
+        });
         let of_edge = |edge: Edge| {
             let passes = passes(&edge, &place, looking).into_iter();
             let on_paper = |(way, at)| (Shape::from_edge(&edge), way, looking.place(at));
             passes.map(on_paper).collect::<Vec<_>>()
         };
         let passes = face.edges().flat_map(of_edge).collect();
-        Some((place, Shows::Line { ends, passes }))
+        let line = Shows::Line {
+            ends,
+            single,
+            passes,
+        };
+        Some((place, line))
     }
 
     /// What the line `drawn` where a section cuts it picks other than all of it.
@@ -409,7 +427,8 @@ impl CutFace {
                     beside: side?,
                 })
             }
-            Shows::Line { ends, passes } => {
+            Shows::Line { single: true, .. } => None,
+            Shows::Line { ends, passes, .. } => {
                 let whole = |[a, b]: [P; 2]| {
                     length(sub(ends[0], a)) < near && length(sub(ends[1], b)) < near
                 };
