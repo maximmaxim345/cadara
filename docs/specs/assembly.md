@@ -247,6 +247,8 @@ Rules:
 - The joint that comes last in the list and can't hold with those before it
   is the one that fails. While a joint is open in its dialog it counts as
   the last, so an edit fails the joint being edited, not the one it breaks.
+  A cap fastened to a copy stays on it when a new joint would pull it
+  away without moving the pattern. The new joint fails and blocks Accept.
 - Accept of a joint or a move and the drop of a dragged part also store, in
   the same undo step, where the parts go that they take along
   (`crates/assembly-module/src/kept.rs`), so a joint that fails later leaves

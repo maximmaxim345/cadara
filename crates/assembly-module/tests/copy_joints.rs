@@ -122,6 +122,83 @@ fn linked_by(built: &BuiltAssembly, part: Uuid) -> Option<Uuid> {
     }
 }
 
+fn adding(joint: Joint) -> AssemblySession {
+    let mut session = AssemblySession::default();
+    for write in ItemTool::open(DraftItem::Joint(joint), true, false) {
+        let module::tool::Write::Session(change) = write else {
+            panic!("opening a joint writes to the session only");
+        };
+        session.apply(change);
+    }
+    session
+}
+
+#[test]
+fn a_new_joint_cannot_pull_a_cap_off_a_copy() {
+    let cube = data_id();
+    let mut assembly = assembly_of(cube, &[(1, 0.0, true), (2, 30.0, false), (4, 10.0, true)]);
+    let sources = Fixed::of(&[(cube, source_cube())]);
+    let row = along(PatternAxis::world(WorldAxis::X), ROW, LEG, 2, 2.0);
+    assembly.apply(AssemblyTransaction::AddPattern(row));
+    assembly.apply(origins(ON_COPY, JointKind::Rigid, CAP, copy(1)));
+    for mut assembly in both_solvers(&assembly) {
+        let AssemblyTransaction::AddJoint(mut joint) =
+            origins(ON_BASE, JointKind::Rigid, CAP, BASE)
+        else {
+            unreachable!()
+        };
+        joint.together = assembly.solves_together();
+        let session = adding(joint.clone());
+        let built = assembly.build(Some(&session), &sources);
+        assert_at(&built, CAP, [2.0, 0.0, 0.0]);
+        assert_eq!(built.joint_errors.len(), 1);
+        assert_eq!(built.joint_errors[0].0, ON_BASE);
+        assert_eq!(
+            ItemTool::new(&assembly, &session).joint_blocker(Some(&built)),
+            Some(assembly_module::tool::joint::JointBlocker::Failed)
+        );
+
+        // A project that already saved the conflict still places the cap on the base.
+        assembly.apply(AssemblyTransaction::AddJoint(joint));
+        let stored = assembly.build(None, &sources);
+        assert_at(&stored, CAP, [10.0, 0.0, 0.0]);
+        assert_eq!(stored.joint_errors[0].0, ON_COPY);
+    }
+}
+
+#[test]
+fn the_joint_placing_the_first_leg_still_goes_before_the_pattern() {
+    let cube = data_id();
+    let mut assembly = assembly_of(
+        cube,
+        &[
+            (1, 0.0, false),
+            (2, 30.0, false),
+            (3, 2.0, true),
+            (4, 10.0, true),
+        ],
+    );
+    let sources = Fixed::of(&[(cube, source_cube())]);
+    let row = along(PatternAxis::world(WorldAxis::X), ROW, LEG, 2, 2.0);
+    assembly.apply(AssemblyTransaction::AddPattern(row));
+    // The cap is held at 2 mm. Moving the first leg takes its copy away from there.
+    assembly.apply(origins(Uuid::from_u128(31), JointKind::Rigid, CAP, KNOB));
+    assembly.apply(origins(ON_COPY, JointKind::Rigid, CAP, copy(1)));
+    for assembly in both_solvers(&assembly) {
+        let AssemblyTransaction::AddJoint(mut joint) =
+            origins(ON_BASE, JointKind::Rigid, LEG, BASE)
+        else {
+            unreachable!()
+        };
+        joint.together = assembly.solves_together();
+        let built = assembly.build(Some(&adding(joint)), &sources);
+        assert_at(&built, LEG, [10.0, 0.0, 0.0]);
+        assert_at(&built, copy(1), [12.0, 0.0, 0.0]);
+        assert_eq!(built.joint_errors.len(), 1);
+        assert_eq!(built.joint_errors[0].0, ON_COPY);
+    }
+}
+
 #[test]
 fn a_cap_on_the_fourth_leg_follows_it() {
     let (mut assembly, sources) = row();
