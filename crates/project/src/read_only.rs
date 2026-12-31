@@ -137,7 +137,7 @@ impl Project {
         point: LogKey,
     ) -> Result<ProjectView, ProjectViewError> {
         let replay = self.replay_browsing(reg, branch, (point.lamport, point.session))?;
-        Ok(self.view_of(reg, replay.state.into_view(reg), self.user))
+        Ok(self.view_of(reg, replay.state.into_view(reg), self.user, branch))
     }
 
     /// Replays the log up to `cut` through the snapshots kept for browsing the history.

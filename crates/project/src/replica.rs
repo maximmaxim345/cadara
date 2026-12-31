@@ -198,12 +198,14 @@ impl ViewChanges {
             references: reg.reference_fns(),
             uuid: head.uuid,
             copy_of: head.copy_of,
+            branch: None,
             reports: Vec::new(),
             fixed: HashMap::new(),
         });
         view.user = head.user;
         view.uuid = head.uuid;
         view.copy_of = head.copy_of;
+        view.branch = None;
         for id in &head.removed {
             view.data.remove(id);
         }

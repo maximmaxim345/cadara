@@ -746,7 +746,7 @@ impl Project {
         } else {
             replay.state.into_view(reg)
         };
-        self.finish_view(reg, parts, self.user)
+        self.finish_view(reg, parts, self.user, branch)
     }
 
     /// The replay [`Project::create_view_at`] shows, which with `as_of` `u64::MAX` goes on from the
@@ -823,15 +823,16 @@ impl Project {
         let rules = std::rc::Rc::new(rules::Rules::new(&self.log, reg));
         let history = rules.reached(heads);
         let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
-        self.finish_view(reg, state.into_view(reg), viewer)
+        self.finish_view(reg, state.into_view(reg), viewer, branch)
     }
 
-    /// The view of the replayed `parts` for `viewer` with this project's session and shared data.
+    /// The view of the replayed `parts` of `branch` for `viewer` with this project's session and shared data.
     fn finish_view(
         &self,
         reg: &ModuleRegistry,
         (mut data, documents, folders, reports, fixed): replay::ViewParts,
         viewer: UserId,
+        branch: BranchId,
     ) -> Result<ProjectView, ProjectViewError> {
         for (id, session_data) in &self.session_data {
             match data.get_mut(id) {
@@ -869,15 +870,21 @@ impl Project {
             }
         }
 
-        Ok(self.view_of(reg, (data, documents, folders, reports, fixed), viewer))
+        Ok(self.view_of(
+            reg,
+            (data, documents, folders, reports, fixed),
+            viewer,
+            branch,
+        ))
     }
 
-    /// The view of this project holding `parts` for `viewer`.
+    /// The view of this project holding `parts` of `branch` for `viewer`.
     fn view_of(
         &self,
         reg: &ModuleRegistry,
         (data, documents, folders, reports, fixed): replay::ViewParts,
         viewer: UserId,
+        branch: BranchId,
     ) -> ProjectView {
         ProjectView {
             user: viewer,
@@ -888,6 +895,7 @@ impl Project {
             references: reg.reference_fns(),
             uuid: self.uuid,
             copy_of: self.copy_of,
+            branch: Some(branch),
             reports,
             fixed,
         }
