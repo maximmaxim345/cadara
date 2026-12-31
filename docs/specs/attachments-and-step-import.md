@@ -308,8 +308,8 @@ thumbnail and an export, and also for a file the app wrote itself.
   what it read, as the bytes a session keeps of a large file (Part 1). The app
   loads those and never gives a file to the kernel's STEP reader. A healthy file
   gives the same bodies and names as before. Starting the child takes about 0.1 s.
-- What was read, or why it can't be, stays with the attachment, so a rebuild
-  starts no child. A large file starts none in a later session either, since what
+- What was read, or that the file is damaged, stays with the attachment, so a
+  rebuild starts no child. A large file starts none in a later session either, since what
   was read from it was kept.
 - When the child crashes, the step and the import say "The imported file can't be
   read and is probably damaged. Export it again from the program it comes from."
@@ -317,22 +317,43 @@ thumbnail and an export, and also for a file the app wrote itself.
   `Replace file…` takes a better one.
 - Other damaged files keep the kernel busy for good. A child whose percent stands
   still for 30 s, and 2 s more for each MB of the file, is ended: "Reading the imported file took too long and was stopped."
-  Time the computer sleeps doesn't count. `Stop` ends the child at once.
-- Four files are read at once at most, since a large one takes much memory. A
-  child ends when the app does.
+  Time the computer sleeps doesn't count. `Stop` of an import ends the child at once.
+  `Stop` of a build leaves the step out at once, but its child reads on until it
+  is done or its time is up, since another part may wait for the same file.
+- A file can give points that are no numbers, such as after a number too large to
+  hold. The kernel reads and draws such a shape, but a fillet, an offset or a STEP
+  export of it crashes. The child looks for such points, and the file counts as
+  damaged. No healthy file has them. The kernel's own check of a shape
+  (`BRepCheck`) refuses no file, since shapes that work well can fail it.
+- Up to four files are read at once, as long as together they need no more than a
+  quarter of the memory of the computer, counting 64 MB and 12 times its size for
+  each file. One that needs more is read alone. The others wait in the order they
+  came.
+- When the system ends a child, as it does when memory runs out, the message is
+  "Reading the imported file was cut off, most likely because memory ran out.
+  Close other programs, then import or open it again." This says nothing about the
+  file, so it is not kept: the next import of the file, the next change of the
+  part and opening the part in a tab again read it again.
 - A child that can't be started, or one of another version after an update
   replaced the app's file while it ran, gives "Hinagata could not start reading
-  the imported file. Close Hinagata, open it again and retry." The app never
-  reads the file itself instead.
+  the imported file. Close Hinagata, open it again and retry." It is not kept
+  either. The app never reads the file itself instead.
+- On macOS and Linux the app may be moved while it runs, as from Downloads to
+  Applications, and still reads files. On Windows it has to be opened again.
+- A child ends when the app does. What it answers may take 64 MB and 8 times the
+  size of its file, far more than any healthy file gives, and one that answers
+  more or nonsense is ended.
 - In the browser the worker of the project reads the file. When that crashes, the
   import says "The browser could not read it. It may be damaged, or too large for
   the memory a page gets." A step that ends the worker twice is left out
   (`pending-nodes.md`, "Stopping a build").
-- A damaged file the kernel reads can still trouble a later build. One that never
-  ends has `Stop`, and one that crashes ends the app, whose next start leaves the
-  step out (`pending-nodes.md`, "Stopping a build" and "After the app closed
-  during a build"). Of 1500 altered files about 300 ended or hung their reader, 2
-  hung their build and none crashed it.
+- A damaged file the kernel reads can still trouble the app later. A build that
+  never ends has `Stop`, and one that crashes ends the app, whose next start leaves
+  the step out (`pending-nodes.md`, "Stopping a build" and "After the app closed
+  during a build"). A crash in an export has no such net. Of 4600 altered files
+  about 1000 ended or hung their reader. Fillets, offsets and a STEP export of the
+  others crashed for 40, all with points that are no numbers, which the reader
+  refuses now. So none is known that still crashes, but other ones may exist.
 - Only STEP files go through the kernel's reader. STL files, images, DXF files
   and fonts are read by Rust code, which reports a damaged file.
 

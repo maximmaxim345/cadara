@@ -3066,7 +3066,11 @@ again with a hidden argument, which it handles before anything else
 them (`import::answer`) and writes what it read to its standard output, as the
 bytes `kept.rs` also keeps between sessions. The app loads those
 (`Shape::read_binary`). The verdict and what was read are memos of the
-`Attachment`, so a rebuild starts no child. Weighed against that:
+`Attachment`, so a rebuild starts no child. An error that says nothing about the
+file (`ImportError::may_pass`: no memory, no child) is dropped from them: the
+walk takes no step over from a walk it failed in, and `ModelCache::read_again`,
+which opening a tab calls, lets go of the models it left incomplete. They stay
+until then, so drawing doesn't start the same read each frame. Weighed against that:
 
 - *A child that only says whether it survived, and the app reads the file again.*
   A large file would be read twice, 9 s each time for 49 MB, and the
@@ -3083,10 +3087,20 @@ and on Linux the system ends it before the app when memory runs out. On Windows
 it only crashes without a dialog. It gets no environment
 variables but those that say where libraries lie. It catches the
 signals of a crash, so the system writes no report that the app crashed.
-It ends once its standard input closes, so also when the app is killed. On
-Linux it is started from `/proc/self/exe`, elsewhere from the path of the
-running program, in a macOS bundle too. An update may have replaced that file:
-then the version in the head of the answer doesn't match, and the read fails.
+It closes the files it inherited, and ends once its standard input closes, so
+also when the app is killed. On Linux it is started from `/proc/self/exe`, on
+macOS from where the running program lies now, on Windows from where it was
+started. An update may have replaced that file: then the version in the head of
+the answer doesn't match, and the read fails. The app bounds the size of each part
+of an answer and ends a child that answers nonsense. The hash in the answer is made
+by the child, so it guards against a damaged answer, not against a child that
+somebody took over: the kernel in the app trusts the shapes in it.
+
+`step_reader/turns.rs` lets reads run at once as far as their files fit a part of
+the memory together, in the order they came. A read that has its turn waits for
+no other one, so all come to an end. `crates/model-io/tests/own_program.rs` starts a
+program and its child as the app does, and `ci/release-smoke.sh` has the app that
+ships read a STEP file on each system.
 
 A program that sets no hook, as tests, benches and tools do, reads in its own
 process. One that reads files of others calls `serve_if_asked` and
@@ -3121,9 +3135,12 @@ gets the triangles of an STL file once they are checked.
    which `operator new` throws as `std::bad_alloc` and `Standard::Allocate`
    as `Standard_OutOfMemory`, since ending there would end the app.
 5. A shape from a damaged STEP file that the reader took can still crash a
-   later step or the mesher, in the app's process, or keep it busy until Stop.
-   `crates/model-io/tests/step_fuzz.rs` builds and meshes files with random
-   changes to look for the first.
+   later step, an export or the mesher, in the app's process, or keep it busy
+   until Stop. The known cause, points that are no numbers, is refused
+   (`Shape::is_finite`, called by `occara::step`): each of 40 crashing files among
+   3500 had one, and no other shape did. `Shape::is_valid` refuses shapes that work,
+   and takes up to half as long as the read. `crates/model-io/tests/step_fuzz.rs` builds, meshes,
+   fillets, offsets and exports files with random changes to look for other causes.
 
 `Shape`, `Mesh` and the geometry types are `unsafe impl Send + Sync`
 (`src/shape.rs`, `src/geom.rs`). `crates/occara/tests/thread_safety.rs`
