@@ -220,9 +220,9 @@ pub fn read(
         project
             .read_viewer(&read?, registry)
             .map_err(|error| match error {
-                project::ReadBesideError::Body(project::FromBytesError::Json(_)) => {
-                    ReadError::DamagedView
-                }
+                project::ReadBesideError::Body(
+                    project::FromBytesError::Json(_) | project::FromBytesError::TooDeep,
+                ) => ReadError::DamagedView,
                 other => other.into(),
             })
     });

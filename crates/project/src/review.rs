@@ -4,6 +4,7 @@
 #![allow(clippy::future_not_send)]
 
 use crate::branch::BranchId;
+use crate::deep;
 use crate::history::LogKey;
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::ChangeKey;
@@ -210,7 +211,7 @@ async fn writes(
                     };
                     let chosen = (fields.writes)(args)
                         .iter()
-                        .position(|w| w.target == *target);
+                        .position(|w| deep::is_same(&w.target, target));
                     let Some(chosen) = chosen else {
                         continue;
                     };

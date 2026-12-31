@@ -1444,7 +1444,9 @@ impl App {
             WriteRefusal::ViewOnly => "View only access",
             WriteRefusal::OtherBranch => "Not your branch",
             // Whoever may edit hears of it with the edit.
-            WriteRefusal::SharedByBranches | WriteRefusal::ClocksUsedUp => return None,
+            WriteRefusal::SharedByBranches
+            | WriteRefusal::ClocksUsedUp
+            | WriteRefusal::NestedTooDeep => return None,
         };
         Some(ReadOnly {
             text: self.refusal(path)?.into(),

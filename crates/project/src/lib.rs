@@ -178,6 +178,7 @@ mod branches;
 mod checkpoint;
 mod copying;
 mod data;
+pub mod deep;
 mod document;
 mod duplicate;
 pub mod fixed;
@@ -1317,6 +1318,11 @@ impl Project {
         let refusal = self.write_refusal();
         if let Some(refusal) = refusal.filter(|_| cb.writes_log() && !user_state) {
             return Err(refusal.into());
+        }
+        // Checked before anything is written, since a project saved with it might not open again.
+        let too_deep = |change: &PendingChange| matches!(change, PendingChange::Change(change) if bounds::nests_too_deep(change));
+        if !user_state && cb.changes.iter().any(too_deep) {
+            return Err(WriteRefusal::NestedTooDeep.into());
         }
         self.index_log();
         let shared = |change: &PendingChange| match change {

@@ -87,7 +87,7 @@ impl GrowingLog {
             if i > 0 {
                 json.push(b',');
             }
-            serde_json::to_writer(&mut json, entry)?;
+            json.append(&mut entry.to_json()?);
         }
         if continues {
             self.waiting.append(&mut json);

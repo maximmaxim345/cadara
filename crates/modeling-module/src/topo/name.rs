@@ -86,11 +86,12 @@ impl RegionKey {
 /// `step` is the feature step whose operation first created the subshape. `tag` encodes
 /// why it exists within that step. `parents` are the named inputs that caused this
 /// topology to exist. Names never encode B-Rep indices or coordinates.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TopoName {
     pub step: Uuid,
     pub kind: SubshapeKind,
     pub tag: NameTag,
+    #[serde(with = "super::deep_names")]
     pub parents: Vec<Self>,
 }
 

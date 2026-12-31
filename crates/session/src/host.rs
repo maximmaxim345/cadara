@@ -815,9 +815,9 @@ impl HostSession {
             // Like the outer file, this record holds secrets which a JSON error can repeat.
             let admission = Admission::from_bytes(&bytes, local.project, local.reg).map_err(
                 |error| match error {
-                    project::ReadBesideError::Body(project::FromBytesError::Json(_)) => {
-                        ReadStateError::Damaged
-                    }
+                    project::ReadBesideError::Body(
+                        project::FromBytesError::Json(_) | project::FromBytesError::TooDeep,
+                    ) => ReadStateError::Damaged,
                     other => other.into(),
                 },
             )?;

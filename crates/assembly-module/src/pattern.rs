@@ -164,7 +164,7 @@ pub fn copy_id(pattern: Uuid, key: &CopyKey, part: Uuid) -> Uuid {
         CopyKey::Hole(hole) => {
             name.push(1);
             // The saved form of a name never changes (`docs/specs/saved-format.md`, section 11).
-            name.extend(serde_json::to_vec(hole).expect("a key holds no map with other keys"));
+            name.extend(project::deep::to_vec(hole).expect("a key holds no map with other keys"));
         }
     }
     Uuid::new_v5(&pattern, &name)

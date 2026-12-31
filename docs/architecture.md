@@ -688,6 +688,12 @@ the file format.
   writes: it walks the entry as it serializes, so a new field is looked at
   too, and asks `DataSection::check` of its module for the rest
   (`docs/specs/sync.md` section 7).
+- `deep.rs` reads and writes names that nest hundreds of levels without
+  recursing into them (`docs/specs/saved-format.md` section 4). Reading folds
+  a deep `parents` to a text (`fold`), writing puts it back (`unfold`), and
+  whoever reads or writes a saved file goes through one of them. The names
+  themselves read and write that text in `topo/deep_names.rs` of the modeling
+  module. `apply_changes` refuses names past the limit.
 - `follower.rs` replays what arrived away from the project the user works
   in. A project that defers its arrivals (`Project::defer_arrivals`, off by
   default) leaves them all aside, except those a log it joins holds

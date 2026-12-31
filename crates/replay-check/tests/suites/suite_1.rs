@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../deep_names.rs"]
+mod deep_names;
 #[path = "../free_curves.rs"]
 mod free_curves;
 #[path = "../gear.rs"]

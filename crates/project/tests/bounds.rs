@@ -217,6 +217,38 @@ fn a_name_too_long_is_refused_wherever_it_stands() {
     }
 }
 
+/// A text that looks like folded names passes as such only where names stand.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_text_is_not_longer_for_looking_like_names() {
+    let reg = registry::<1>();
+    let names = |first: &str| "[{\"parents\":".repeat(30) + first + &"}]".repeat(30);
+    let long = " ".repeat(MAX_TEXT);
+    let key = LogKey {
+        lamport: 1,
+        session: SessionId::new(),
+    };
+    let past = |payload| LogEntry::new(key, 0, None, Some(vec![]), payload).past_bounds(&reg);
+    for text in [long.clone(), names(&format!("[{long}]")), names("[]")] {
+        let marked = project::deep::mark(&text);
+        let too_long = (marked.len() > MAX_TEXT).then_some(Invalid::TextTooLong);
+        let name = LogPayload::Changes(vec![Change::RenameDocument {
+            id: DocumentId::from_uuid(uuid::Uuid::new_v4()),
+            new_name: marked.clone(),
+        }]);
+        assert_eq!(past(name), too_long);
+        let target = serde_json::json!({ "parents": marked });
+        let choice = LogPayload::Changes(vec![Change::Resolve {
+            kind: "field".into(),
+            id: None,
+            target: Some(target),
+            settles: vec![],
+            args: None,
+        }]);
+        let no_names = (text == long).then_some(Invalid::TextTooLong);
+        assert_eq!(past(choice), no_names);
+    }
+}
+
 #[wasm_bindgen_test(unsupported = test)]
 fn own_edits_and_copies_of_the_file_keep_an_entry_past_the_bounds() {
     let reg = registry::<1>();

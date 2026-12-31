@@ -464,7 +464,8 @@ fn check(
             PlanDocumentsError::Damaged
         }
     })?;
-    let mut texts = json.0.split(|byte| *byte == b'"');
+    let json = crate::deep::unfold(json.0);
+    let mut texts = json.split(|byte| *byte == b'"');
     if texts.any(|text| Uuid::try_parse_ascii(text).is_ok_and(|id| known.contains(&id))) {
         return Err(PlanDocumentsError::Damaged);
     }
