@@ -4,6 +4,7 @@ use super::{
     author_name, changes, json, preflight, replica, text, Authority, BranchId, Call, Error, Grant,
     Listed, LogKey, ModuleRegistry, Open, Project, Role, Tool, Uuid, Value,
 };
+use design_tools::commands::quoted;
 use desktop_mcp::policy::{IDEA, MAX_BRANCHES};
 use project::CreateBranchError;
 use texts::untranslated;
@@ -122,6 +123,39 @@ impl Approval {
 
     pub(super) fn running(&self, job: Uuid) -> bool {
         self.branches.iter().any(|g| g.running(job))
+    }
+
+    /// Answers a call about a job from the slot of `branch`.
+    pub(super) fn control(
+        &mut self,
+        branch: BranchId,
+        call: &Call,
+    ) -> Result<Option<Value>, Error> {
+        let answer = self.on(branch)?.control(call);
+        answer.map_err(|error| match error {
+            Error::Stale => self.no_job(branch, call),
+            error => error,
+        })
+    }
+
+    /// Why `branch` does not know the job of `call`. One of another own branch names that branch.
+    fn no_job(&self, branch: BranchId, call: &Call) -> Error {
+        let (Tool::JobStatus { job }
+        | Tool::JobResult { job }
+        | Tool::CancelJob { job }
+        | Tool::FinalizeBatch { job, .. }) = call.tool()
+        else {
+            return Error::Stale;
+        };
+        let mut others = self.branches.iter().filter(|g| g.target.branch != branch);
+        others.find(|g| g.has_job(*job)).map_or(Error::Stale, |g| {
+            Error::Outdated(format!(
+                "{} {}. {}",
+                untranslated("This job is from your branch"),
+                quoted(&g.target.branch_name),
+                untranslated("Name that branch in the call."),
+            ))
+        })
     }
 
     /// Finishes the reply to a read on `from`. Comments read there are read on every branch.

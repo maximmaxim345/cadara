@@ -385,15 +385,26 @@ fn a_staged_job_and_its_id_stay_on_their_branch() {
     let staged = w.on(first, "stage_chunk", chunk).unwrap();
     let job = staged["result"]["job"].clone();
     let there = w.revision(second);
+    let elsewhere = Err(Error::Outdated(
+        "This job is from your branch \"Assistant A\". Name that branch in the call.".into(),
+    ));
     for name in ["job_status", "job_result", "cancel_job"] {
         // Also without a branch, since the second is current.
-        assert_eq!(w.call(name, json!({"job":job})), Err(Error::Stale));
-        assert_eq!(w.on(second, name, json!({"job":job})), Err(Error::Stale));
+        assert_eq!(w.call(name, json!({"job":job})), elsewhere);
+        assert_eq!(w.on(second, name, json!({"job":job})), elsewhere);
+        // One nobody issued names no branch.
+        let unknown = json!({"job":Uuid::new_v4()});
+        assert_eq!(w.on(second, name, unknown), Err(Error::Stale));
     }
-    for revision in [&revision, &there] {
+    for (revision, refusal) in [(&revision, &Err(Error::Stale)), (&there, &elsewhere)] {
         let args = json!({"revision":revision,"request_id":request,"job":job,"chunks":1});
-        assert_eq!(w.on(second, "finalize_batch", args), Err(Error::Stale));
+        assert_eq!(&w.on(second, "finalize_batch", args), refusal);
     }
+    // Another assistant learns nothing of it.
+    let other = w.f.admit(&mut w.auth, "B", Role::Own);
+    let refused =
+        w.f.invoke(&mut w.auth, other, "job_status", json!({"job":job}));
+    assert_eq!(refused, Err(Error::Stale));
     let args = json!({"grant":staged["grant"],"branch":first,"revision":revision,
         "request_id":request,"job":job,"chunks":1});
     let call = Call::parse("finalize_batch", args).unwrap();
@@ -409,10 +420,7 @@ fn a_staged_job_and_its_id_stay_on_their_branch() {
     assert!((w.depth(second) - 5.).abs() < 1e-9);
     assert_eq!(w.width(first), "20 mm");
     assert!(w.on(first, "job_result", json!({"job":job})).is_ok());
-    assert_eq!(
-        w.on(second, "job_result", json!({"job":job})),
-        Err(Error::Stale)
-    );
+    assert_eq!(w.on(second, "job_result", json!({"job":job})), elsewhere);
 }
 
 #[test]

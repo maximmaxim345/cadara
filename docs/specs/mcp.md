@@ -371,7 +371,7 @@ With Own branch, one grant can hold several branches.
   its build ends. Status and job calls always answer.
 - Revisions, snapshots, selections, aliases, request IDs and jobs belong to the
   branch that returned them. On another branch they are stale, and for a revision
-  the message names the branch it is from. An edit on one
+  or a job the message names the branch it is from. An edit on one
   branch leaves the revisions of the others valid, so the revision of a write
   carries on there whatever happened on the others.
 - Materials are written on the branch of the call alone. Two branches can hold

@@ -624,9 +624,10 @@ impl Authority {
         if let Some(value) = grant.export_request(call.tool(), host, reg)? {
             return Ok(Dispatch::Retry(value));
         }
-        if let Some(value) = grant.control(&call)? {
+        if let Some(value) = approval.control(branch, &call)? {
             return Ok(Dispatch::Retry(value));
         }
+        let grant = approval.on(branch)?;
         // A cancelled worker counts until it ends, since it still takes a core.
         if Arc::strong_count(&self.slots) > MAX_WORKERS
             || Arc::strong_count(&connection.running) > MAX_OF_ONE
