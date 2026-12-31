@@ -266,8 +266,9 @@ a pin in an object of its own falls out of its hinge.
   are objects of their own. Three bodies where only neighbours reach into
   each other are one object.
 - The boxes are those of the Part's own axes, so an instance keeps the same
-  bodies together wherever an Assembly places it. Boxes that only touch, or
-  overlap by up to 0.01 mm, stay apart.
+  bodies together wherever an Assembly places it. The boxes are measured
+  before rounding the mesh for the file. Boxes that only touch, or overlap
+  by up to 0.01 mm, stay apart.
 - Only picked bodies count. In a Part a body that is not picked joins
   nothing and is not in the file.
 - Bodies of different instances are never joined, also when the instances

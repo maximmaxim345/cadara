@@ -58,12 +58,30 @@ impl Triangles {
         shape: &Shape,
         refinement: Refinement,
     ) -> Result<(Self, f64), TrianglesError> {
+        let mesh = Self::mesh(shape, refinement)?;
+        Ok((Self::welded(&mesh, |_| ()), source_volume(&mesh)))
+    }
+
+    /// Like [`Self::of_with_volume`], with the bounds of the mesh before rounding its vertices to `f32`.
+    ///
+    /// # Errors
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    pub fn of_with_bounds(
+        shape: &Shape,
+        refinement: Refinement,
+    ) -> Result<(Self, f64, Option<crate::together::Bounds>), TrianglesError> {
+        let mesh = Self::mesh(shape, refinement)?;
+        let bounds = crate::together::bounds(mesh.vertices().iter().copied());
+        Ok((Self::welded(&mesh, |_| ()), source_volume(&mesh), bounds))
+    }
+
+    fn mesh(shape: &Shape, refinement: Refinement) -> Result<MappedMesh, TrianglesError> {
         // A copy has no triangulation yet, so a finer one from the viewport cannot win.
-        let mesh = shape
+        shape
             .deep_copy()
             .map_err(TrianglesError::Copy)?
-            .mesh_mapped(refinement.deflection())?;
-        Ok((Self::welded(&mesh, |_| ()), source_volume(&mesh)))
+            .mesh_mapped(refinement.deflection())
+            .map_err(TrianglesError::Mesh)
     }
 
     /// The triangles of `mesh` with one vertex per place, calling `keep` with the vertices in
