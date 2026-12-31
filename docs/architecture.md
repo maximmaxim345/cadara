@@ -3383,16 +3383,21 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    the drag of a sketch point take a few milliseconds there: a view shares
    its data with the replay it goes on from, and an entry costs what it
    changes. What replays or reads the whole log grows with its age. On a
-   quiet desktop opening History takes about 1.8 s, opening the project
-   0.5 s, the import of a branch 0.25 s and the first switch to a branch
-   0.2 s, and two to three times that while other programs keep it busy. A
-   frame of the assembly with its Parts panel took 17 ms on such a busy
-   desktop and 19 ms while a part is dragged, as the panel builds a row per
-   placement in every frame, in view or not. The first save of an open
-   project serializes the whole log, and on the web each build request
-   serializes every changed data whole. Browsers, phones and drawing on the
-   GPU are not measured. The fixed mesh deflection of 0.01
-   (`modeling_module::VIEW_DEFLECTION`) adds to it on large parts.
+   quiet desktop opening the project takes 0.5 s, the import of a branch
+   0.25 s and the first switch to a branch 0.2 s, and two to three times
+   that while other programs keep it busy. History shows after 0.15 to 0.35
+   s on such a busy desktop and names all changes after 2 to 7 s. The
+   reading runs beside the window, whose own thread spends 0.5 to 1.1 s of
+   computing on it in pieces that name changes and take over what was read.
+   The longest piece held the window for 0.1 to 0.4 s. On the web the
+   reading takes its turns on the page. A frame of the assembly with its
+   Parts panel took 17 ms on that desktop and 19 ms while a part is
+   dragged, as the panel builds a row per placement in every frame, in view
+   or not. The first save of an open project serializes the whole log, and
+   on the web each build request serializes every changed data whole.
+   Browsers, phones and drawing on the GPU are not measured. The fixed mesh
+   deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`) adds to it on
+   large parts.
 2. **The Part workspace is the largest and least tested part of the
    system.** (maintainer, regressions reach users) Few tests reach
    `crates/part-workspace`, through `WorkspaceHarness` (section
