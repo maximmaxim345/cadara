@@ -21,6 +21,7 @@ use super::{
 };
 use crate::body::Body;
 use crate::built_model::BuiltModel;
+use crate::operation::gear::GearCenter;
 use crate::operation::move_body::AlignTo;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::SketchPlane;
@@ -49,6 +50,7 @@ pub enum StepInput {
     Draft(DraftInput),
     Rib,
     Coil(CoilInput),
+    Gear,
     Datum(DatumInput),
 }
 
@@ -80,6 +82,7 @@ impl StepInput {
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
             ModelingOperation::Rib(_) => vec![Self::Rib],
+            ModelingOperation::Gear(_) => vec![Self::Gear],
             _ => vec![],
         }
     }
@@ -105,6 +108,7 @@ impl StepInput {
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
             (Self::Rib, _) => words::inputs_rib_curve(),
+            (Self::Gear, _) => words::inputs_gear_center(),
             (Self::Fillet(_) | Self::Loft(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -161,6 +165,7 @@ impl StepInput {
             }
             (Self::Shell, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::Rib, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
+            (Self::Gear, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
             _ => {}
         }
     }

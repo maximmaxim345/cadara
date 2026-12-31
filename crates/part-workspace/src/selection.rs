@@ -49,7 +49,7 @@ use modeling_module::tool::{
     draft::DraftInput,
     extrude::{self, ExtrudeInput},
     fillet::{self, FilletInput},
-    flange,
+    flange, gear,
     hole::{self, HoleInput},
     inputs::{in_held_order, repicked_axis, StepInput},
     loft::{self, LoftInput},
@@ -189,6 +189,7 @@ impl PickField {
             StepInput::Scale(ScaleInput::Vertex) => Self::Vertex,
             StepInput::Split(SplitInput::Splitter) => Self::Splitter,
             StepInput::Rib => Self::Curve,
+            StepInput::Gear => Self::Center,
         }
     }
 
@@ -769,7 +770,6 @@ impl PickField {
                 }
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
-            Self::Center => "Pick a flat face, round edge or sketch point for the gear.",
             Self::Axis => match operation {
                 ModelingOperation::MoveFace(m) => match m.kind {
                     MoveFaceKind::Along => "Pick the direction to move the faces along.",
@@ -843,7 +843,6 @@ impl PickField {
             return inputs.into_iter().map(Self::of).collect();
         }
         match operation {
-            ModelingOperation::Gear(_) => vec![Self::Center],
             ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
@@ -1071,7 +1070,6 @@ impl PickField {
             (Self::Rim, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Faces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
-            (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
@@ -3176,7 +3174,7 @@ fn read_center(gear: &mut Gear, state: &mut ModelingViewportState) {
     let centers: Vec<GearCenter> = points.chain(picks).collect();
     let Some(center) = centers
         .iter()
-        .find(|center| !same_center(center, &gear.center))
+        .find(|center| !gear::same_center(center, &gear.center))
         .or_else(|| centers.first())
         .cloned()
     else {
@@ -3188,19 +3186,7 @@ fn read_center(gear: &mut Gear, state: &mut ModelingViewportState) {
     state.view.selected.retain(
         |p| matches!(&center, GearCenter::Face(r) | GearCenter::Edge(r) if *r == p.reference()),
     );
-    if !same_center(&center, &gear.center) {
-        gear.center = center;
-    }
-}
-
-/// Whether two centers are the same place. The pieces of a split face share its name.
-fn same_center(a: &GearCenter, b: &GearCenter) -> bool {
-    match (a, b) {
-        (GearCenter::Face(a), GearCenter::Face(b)) | (GearCenter::Edge(a), GearCenter::Edge(b)) => {
-            a.name == b.name && a.fingerprint.matches(&b.fingerprint)
-        }
-        _ => a == b,
-    }
+    gear::take_center(gear, center);
 }
 
 /// The center of the circular `edge` of `model` as a pick, on `face` or a flat face the edge bounds.

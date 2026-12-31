@@ -43,6 +43,7 @@ pub mod draft;
 pub mod extrude;
 pub mod fillet;
 pub mod flange;
+pub mod gear;
 pub mod hole;
 pub mod inputs;
 pub mod last_sizes;
