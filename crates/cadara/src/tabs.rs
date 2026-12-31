@@ -63,12 +63,12 @@ pub struct Host {
     pub placement: nalgebra::Isometry3<f64>,
     /// The assembly's camera the part's view takes over once it has its state.
     pub camera: Option<HostCamera>,
-    /// The names of the instance and its part, for the notice once either is gone.
-    pub names: (String, String),
+    /// The names of the part and what leads to it, for the notice once one of them is gone.
+    pub names: crate::in_place::Names,
     /// The part had an open draft when last seen, which an undo of its deletion brings back.
     pub drafted: bool,
     /// The parts around it a notice already said are only shown.
-    pub explained: std::collections::BTreeSet<uuid::Uuid>,
+    pub explained: std::collections::BTreeSet<Vec<uuid::Uuid>>,
 }
 
 /// The camera of an assembly, and whether it is orthographic.

@@ -405,8 +405,9 @@ pub fn run(
         dir: into.transform_vector3(ray.dir.as_dvec3()).as_vec3(),
     };
     let hit = super::picking::face_hit(around.geometry.world(), &ray, scene::Clip::default());
-    if let Some(instance) = hit.and_then(|hit| hit.name.instances().next()) {
-        state.outbox.replace(ViewRequest::AroundClicked(instance));
+    let way: Option<Vec<_>> = hit.map(|hit| hit.name.instances().collect());
+    if let Some(way) = way.filter(|way| !way.is_empty()) {
+        state.outbox.replace(ViewRequest::AroundClicked(way));
     }
     state
 }

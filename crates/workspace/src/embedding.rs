@@ -51,14 +51,18 @@ pub struct InPlace {
 }
 
 impl InPlace {
-    /// Editing at `instance`, which the assembly on screen `host` places itself.
+    /// Editing at the last instance of `way`, which `host` holds and the others lead to from the
+    /// assembly on screen `around`.
+    ///
+    /// # Panics
+    /// Panics when `way` is empty.
     #[must_use]
-    pub fn directly(host: project::DataId, instance: uuid::Uuid) -> Self {
+    pub fn at(around: project::DataId, way: &[uuid::Uuid], host: project::DataId) -> Self {
         Self {
-            around: host,
-            way: Arc::from([instance]),
+            around,
+            way: Arc::from(way),
             host,
-            instance,
+            instance: *way.last().expect("a way leads to an instance"),
         }
     }
 

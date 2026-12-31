@@ -81,7 +81,7 @@ fn embedded(
             leg,
             Embedding {
                 placement,
-                in_place: Some(InPlace::directly(table, Uuid::from_u128(2))),
+                in_place: Some(InPlace::at(table, &[Uuid::from_u128(2)], table)),
                 ..Embedding::default()
             },
         ))
@@ -92,7 +92,7 @@ fn embedded(
         table,
         Embedding {
             mode: DrawMode::Dimmed,
-            hosting: Some(InPlace::directly(table, Uuid::from_u128(2)).hosting(leg)),
+            hosting: Some(InPlace::at(table, &[Uuid::from_u128(2)], table).hosting(leg)),
             ..Embedding::default()
         },
     ))

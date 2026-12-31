@@ -973,7 +973,7 @@ impl AssemblyWorkspace {
                     Self::open_source(cx, source);
                 }
             }
-            RowMessage::EditInPlace(id) if editable => Self::edit_in_place(cx, id),
+            RowMessage::EditInPlace(way) if editable => Self::edit_in_place(cx, way),
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
             RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
             RowMessage::ToggleFlexible(id) if editable => self.toggle_flexible(cx, id),

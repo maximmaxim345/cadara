@@ -233,8 +233,8 @@ pub enum RowMessage {
     Select(Uuid),
     /// Opens the instance's source in its tab.
     Open(Uuid),
-    /// Edits the instance's source in place, inside this tab.
-    EditInPlace(Uuid),
+    /// Edits the part these instances lead to in place, inside this tab.
+    EditInPlace(Vec<Uuid>),
     Move(Uuid),
     /// Opens the dialog setting the instance's part parameters.
     Parameters(Uuid),

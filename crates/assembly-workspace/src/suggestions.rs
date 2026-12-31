@@ -149,12 +149,12 @@ impl AssemblyWorkspace {
             Icon::Part,
             Message::Row(RowMessage::Open(id)),
         );
-        let in_place = Self::in_place_blocker(cx, id).map_or_else(
+        let in_place = Self::in_place_blocker(cx, &[id]).map_or_else(
             || {
                 tile(
                     words::assembly_edit_in_place(),
                     Icon::Sketch,
-                    Message::Row(RowMessage::EditInPlace(id)),
+                    Message::Row(RowMessage::EditInPlace(vec![id])),
                 )
             },
             |reason| Suggestion {

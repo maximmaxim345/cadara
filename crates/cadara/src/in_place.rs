@@ -11,10 +11,10 @@ use workspace_kit::kinds::WorkspaceState;
 const MOVED: f64 = 1e-9;
 
 impl App {
-    /// Edits the source of `instance` of the Assembly on screen in place, inside its tab: the
-    /// part's workspace takes the tab, the Assembly's waits in [`crate::tabs::Tab::host`] as
-    /// it was left.
-    pub(crate) fn edit_in_place(&mut self, instance: uuid::Uuid) {
+    /// Edits the part that the instances of `way` lead to from the Assembly on screen in place,
+    /// inside its tab: the part's workspace takes the tab, the Assembly's waits in
+    /// [`crate::tabs::Tab::host`] as it was left.
+    pub(crate) fn edit_in_place(&mut self, way: &[uuid::Uuid]) {
         let Some(index) = self.active_doc else {
             return;
         };
@@ -22,25 +22,17 @@ impl App {
         if tab.host.is_some() {
             return;
         }
-        let (path, host) = (tab.path.clone(), tab.data);
+        let path = tab.path.clone();
         let (Some(view), Some(cache)) = (
             self.project_view_of(&path).cloned(),
             self.model_cache_of(&path).cloned(),
         ) else {
             return;
         };
-        let Some((source, stored)) = view
-            .open_data_by_id::<assembly_module::AssemblyModule>(host)
-            .and_then(|assembly| {
-                let instance = assembly.persistent.instance(instance)?;
-                Some((
-                    instance.source,
-                    modeling_module::occurrence::isometry(&instance.placement),
-                ))
-            })
-        else {
+        let Ok(place) = Place::of(&view, tab.data, way) else {
             return;
         };
+        let source = place.source;
         let (Some(document), Some(part)) = (
             view.owner_of(source),
             crate::workspaces::kinds().workspace(&view, &cache, source),
@@ -49,16 +41,16 @@ impl App {
         };
         // An instance its overrides keep from building has no drawn place: it opens where it
         // is stored, so the Design tree can show why it fails.
-        let (placement, camera) = shown_placement(&tab.viewport, instance)
-            .unwrap_or_else(|| (stored, shown_camera(&tab.viewport)));
-        let names = instance_names(&view, host, instance);
+        let (placement, camera) = shown_placement(&tab.viewport, way)
+            .unwrap_or_else(|| (place.stored, shown_camera(&tab.viewport)));
+        let names = place.names(&view);
         let drafted = crate::workspaces::kinds().has_draft(&view, source);
         self.close_drawer();
         self.with_workspace(WorkspaceState::leave);
         self.keep_export(index, true);
         self.refresh_shown_thumbnail();
         let tab = &mut self.tabs[index];
-        let in_place = workspace::InPlace::directly(host, instance);
+        let in_place = place.at;
         let mut viewport = viewport::Viewport::new(std::sync::Arc::clone(&view));
         viewport.set_bounds(tab.viewport.bounds());
         viewport.pipeline = part.embedded_pipeline(
@@ -100,7 +92,7 @@ impl App {
             return;
         };
         match tab.in_place() {
-            Some(at) if at.instance == placed => return,
+            Some(at) if *at.way == [placed] => return,
             Some(_) => self.back_to_host(),
             None => {}
         }
@@ -194,7 +186,9 @@ impl App {
             };
             let data = self.tabs[index].data;
             if let Some(host) = self.tabs[index].host.as_deref_mut() {
-                host.names = instance_names(&view, host.at.host, host.at.instance);
+                if let Ok(place) = Place::of(&view, host.at.around, &host.at.way) {
+                    host.names = place.names(&view);
+                }
                 host.drafted = crate::workspaces::kinds().has_draft(&view, data);
             }
         }
@@ -248,22 +242,26 @@ impl App {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.outbox.take(|request| match request {
-                    ViewRequest::AroundClicked(instance) => Some(*instance),
+                    ViewRequest::AroundClicked(way) => Some(way.clone()),
                     _ => None,
                 })
             })
-            .and_then(|clicked| clicked.last().copied());
-        let Some((clicked, host)) = clicked.zip(tab.host.as_deref_mut()) else {
+            .and_then(|mut clicked| clicked.pop());
+        let Some((mut clicked, host)) = clicked.zip(tab.host.as_deref_mut()) else {
             return;
         };
-        if !host.explained.insert(clicked) {
+        // What it lies in together with the edited part is not what was clicked.
+        let shared = host.at.way.iter().zip(&clicked);
+        let shared = shared.take_while(|(on_way, id)| on_way == id).count();
+        clicked.truncate(shared + 1);
+        if !host.explained.insert(clicked.clone()) {
             return;
         }
         let tab = &self.tabs[index];
         let Some((view, host)) = self.project_view_of(&tab.path).zip(tab.host.as_deref()) else {
             return;
         };
-        let name = shown_name(view, host, clicked);
+        let name = shown_name(view, host, &clicked);
         self.show_notice(format!(
             "{name} is only shown. A part can't use the faces of other parts, so type the size or use a parameter of the assembly."
         ));
@@ -279,13 +277,13 @@ impl App {
         }
     }
 
-    /// What ends editing in place in the tab at `index`: its instance or its part gone.
+    /// What ends editing in place in the tab at `index`: its part or what leads to it gone.
     fn in_place_gone(&self, index: usize) -> Option<String> {
         let tab = self.tabs.get(index)?;
         let host = tab.host.as_ref()?;
         let view = self.project_view_of(&tab.path)?;
-        let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host.at.host)?;
-        let (instance, part) = &host.names;
+        view.module_of(host.at.around)?;
+        let Names { placed, part } = &host.names;
         if view.module_of(tab.data).is_none() {
             return Some(if host.drafted {
                 format!(
@@ -295,25 +293,97 @@ impl App {
                 format!("{part} was deleted, so editing in place ended.")
             });
         }
-        (assembly.persistent.instance(host.at.instance).is_none())
-            .then(|| format!("{instance} was removed, so editing in place ended."))
+        let last = placed.len().checked_sub(1)?;
+        let (gone, how) = match Place::of(view, host.at.around, &host.at.way) {
+            Ok(place) if place.source == tab.data => return None,
+            Ok(_) => (last, "removed"),
+            Err(Gone::Instance(at)) => (at, "removed"),
+            Err(Gone::Assembly(at)) => (at, "deleted"),
+        };
+        let name = &placed[gone.min(last)];
+        Some(format!("{name} was {how}, so editing in place ended."))
     }
 }
 
-/// Where the Assembly on `viewport` drew `instance`, and its camera with whether it is
-/// orthographic, `None` before it drew the instance.
+/// The names of the instances leading to a part edited in place, the outermost first, and of the
+/// part, as their Parts rows show them.
+pub struct Names {
+    placed: Vec<String>,
+    part: String,
+}
+
+impl Names {
+    /// The instance and the placed assemblies around it, like "Bolt 2 in Gearbox".
+    pub(crate) fn instance(&self) -> String {
+        let names: Vec<&str> = self.placed.iter().rev().map(String::as_str).collect();
+        names.join(" in ")
+    }
+}
+
+/// What leads to a part no more: the instance at an index of the way, or the assembly it placed.
+enum Gone {
+    Instance(usize),
+    Assembly(usize),
+}
+
+/// What the instances of a way lead to, as the project holds them.
+struct Place {
+    at: workspace::InPlace,
+    source: project::DataId,
+    /// Where it lies in the outermost assembly by the placements the instances store.
+    stored: Isometry3<f64>,
+}
+
+impl Place {
+    /// What the instances of `way` lead to from the assembly `around`. An empty way leads nowhere.
+    fn of(
+        view: &project::ProjectView,
+        around: project::DataId,
+        way: &[uuid::Uuid],
+    ) -> Result<Self, Gone> {
+        let mut place = None;
+        let mut stored = Isometry3::identity();
+        for (index, id) in way.iter().enumerate() {
+            let host = place.as_ref().map_or(around, |(_, source)| *source);
+            let assembly = view
+                .open_data_by_id::<assembly_module::AssemblyModule>(host)
+                .ok_or_else(|| Gone::Assembly(index.saturating_sub(1)))?;
+            let instance = (assembly.persistent.instance(*id)).ok_or(Gone::Instance(index))?;
+            stored *= modeling_module::occurrence::isometry(&instance.placement);
+            place = Some((workspace::InPlace::at(around, way, host), instance.source));
+        }
+        let (at, source) = place.ok_or(Gone::Instance(0))?;
+        Ok(Self { at, source, stored })
+    }
+
+    fn names(&self, view: &project::ProjectView) -> Names {
+        let mut host = self.at.around;
+        let mut placed = Vec::new();
+        for id in self.at.way.iter() {
+            placed.push(instance_name(view, host, *id));
+            let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host);
+            let instance = assembly.and_then(|a| a.persistent.instance(*id).cloned());
+            let Some(instance) = instance else {
+                break;
+            };
+            host = instance.source;
+        }
+        Names {
+            placed,
+            part: workspace_kit::documents::source_name(view, self.source),
+        }
+    }
+}
+
+/// Where the Assembly on `viewport` drew what the instances of `way` lead to, and its camera with
+/// whether it is orthographic, `None` before it drew that.
 fn shown_placement(
     viewport: &viewport::Viewport,
-    instance: uuid::Uuid,
+    way: &[uuid::Uuid],
 ) -> Option<(Isometry3<f64>, Option<crate::tabs::HostCamera>)> {
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
     let model = state.view.model.as_ref()?;
-    let placement = model
-        .0
-        .occurrences
-        .iter()
-        .find(|occurrence| occurrence.id == instance)?
-        .placement;
+    let placement = model.0.placed_at(way)?.placement;
     Some((placement, shown_camera(viewport)))
 }
 
@@ -323,41 +393,33 @@ fn shown_camera(viewport: &viewport::Viewport) -> Option<crate::tabs::HostCamera
     Some((state.view.camera.clone(), state.view.orthographic))
 }
 
-/// The name of the part or the copy of a pattern `placed` in the assembly of `host`, as its view
-/// shows it.
-fn shown_name(view: &project::ProjectView, host: &Host, placed: uuid::Uuid) -> String {
+/// The name of the part or the copy of a pattern the instances of `way` lead to from the assembly
+/// of `host`, as its view shows it.
+fn shown_name(view: &project::ProjectView, host: &Host, way: &[uuid::Uuid]) -> String {
     let state = host.viewport.state.plugin_state::<ModelingViewportState>();
     let model = state.as_ref().and_then(|state| state.view.model.as_ref());
-    let occurrence = model.and_then(|m| m.0.occurrences.iter().find(|o| o.id == placed));
-    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host.at.around);
-    match (occurrence, assembly) {
-        (Some(occurrence), Some(assembly)) => workspace_kit::documents::occurrence_name(
-            view,
-            assembly.persistent.instances(),
-            occurrence,
-        ),
-        _ => instance_names(view, host.at.around, placed).0,
-    }
+    let placed = model.and_then(|model| model.0.placed_at(way));
+    let Some(placed) = placed else {
+        return "This part".into();
+    };
+    let within = match placed.path[..] {
+        [.., within, _] => within.data,
+        _ => host.at.around,
+    };
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(within);
+    let instances = assembly.map_or_default(|a| a.persistent.instances());
+    workspace_kit::documents::occurrence_name(view, instances, placed.occurrence())
 }
 
-/// The names of `instance` of the assembly `host` and of its part, as its Parts row shows them.
-fn instance_names(
+/// The name of `instance` of the assembly `host`, as its Parts row shows it.
+fn instance_name(
     view: &project::ProjectView,
     host: project::DataId,
     instance: uuid::Uuid,
-) -> (String, String) {
-    let Some(assembly) = view.open_data_by_id::<assembly_module::AssemblyModule>(host) else {
-        return (String::new(), String::new());
-    };
-    let instances = assembly.persistent.instances();
-    let part = instances
-        .iter()
-        .find(|i| i.id == instance)
-        .map_or_default(|i| workspace_kit::documents::source_name(view, i.source));
-    (
-        workspace_kit::documents::instance_name(view, instances, instance),
-        part,
-    )
+) -> String {
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host);
+    let instances = assembly.map_or_default(|a| a.persistent.instances());
+    workspace_kit::documents::instance_name(view, instances, instance)
 }
 
 /// Whether `placed` lies elsewhere than `placement`.

@@ -41,7 +41,7 @@ pub enum Request {
     /// an Assembly.
     ImportFile { data: DataId },
     /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
-    EditInPlace { instance: uuid::Uuid },
+    EditInPlace { way: Vec<uuid::Uuid> },
     /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
     ShowPanels,
 }
