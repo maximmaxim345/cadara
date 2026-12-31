@@ -341,24 +341,22 @@ async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<UnreadableConne
         }
     });
     request.set_onupgradeneeded(Some(upgrade.unchecked_ref()));
-    let notice = std::rc::Rc::new(RefCell::new(None::<web_sys::Element>));
-    let showing = notice.clone();
-    // The app starts only after the open, so the page shows the notice itself.
-    let blocked = wasm_bindgen::closure::Closure::once_into_js(move || {
-        let document = web_sys::window().and_then(|w| w.document());
-        *showing.borrow_mut() = document.and_then(|document| {
-            let paragraph = document.create_element("p").ok()?;
-            paragraph.set_text_content(Some(
-                "Close other Hinagata tabs so browser storage can be upgraded.",
-            ));
-            document.body()?.append_child(&paragraph).ok()?;
-            Some(paragraph)
-        });
+    // The editor starts only after the open. Let the loading page show
+    // why it waits, above its canvas and in place of the download status.
+    let loading = window
+        .document()
+        .and_then(|d| d.get_element_by_id("loading"));
+    let showing = loading.clone();
+    let blocked = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        if let Some(loading) = &showing {
+            let _ = loading.set_attribute("data-storage-blocked", "");
+        }
     });
-    request.set_onblocked(Some(blocked.unchecked_ref()));
+    request.set_onblocked(Some(blocked.as_ref().unchecked_ref()));
     let opened = finish(&request).await;
-    if let Some(notice) = notice.take() {
-        notice.remove();
+    request.set_onblocked(None);
+    if let Some(loading) = loading {
+        let _ = loading.remove_attribute("data-storage-blocked");
     }
     let db: IdbDatabase = opened?.dyn_into()?;
     let closing = db.clone();

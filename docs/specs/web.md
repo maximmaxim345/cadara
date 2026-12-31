@@ -198,7 +198,9 @@ the served app.
 - Until the app draws, the page shows the loading animation (next section)
   with a line of text, which says the app could not start when a download
   or the start fails, and that it takes long after 2 minutes, both with
-  reload or another browser to try.
+  reload or another browser to try. While another tab blocks a browser
+  storage upgrade, the line asks the user to close other Hinagata tabs
+  instead. Startup continues when those tabs close.
 - The app tells the page once that its first frame is on screen, with a
   `cadara-ready` event on `window` (`web::ready`). The first frame is the
   first one laid out for the size the window reported, whatever page or

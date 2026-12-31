@@ -35,9 +35,9 @@ impl WebShell {
     /// Like [`Self::start`], and listens to the page as the app does. From then on the page has the
     /// phone keyboard of the app, which takes the focus from any other one.
     pub async fn start_listening() -> Self {
-        let shell = Self::start().await;
+        wasm_libc::init();
         crate::web::install();
-        shell
+        Self::start().await
     }
 
     /// The connection settings active in this tab.

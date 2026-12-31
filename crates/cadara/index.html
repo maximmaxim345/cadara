@@ -20,6 +20,8 @@
     #loading.landing canvas { background: none; }
     #loading p { position: absolute; inset: 72% 20px calc(env(safe-area-inset-bottom) + 6%); display: flex; align-items: center; justify-content: center; gap: 12px; margin: auto; max-width: 34em; text-align: center; font: 400 clamp(17px, 2.4vh, 22px)/1.4 system-ui, sans-serif; transition: opacity 0.18s; }
     #loading.landing p { opacity: 0; }
+    #loading:not([data-storage-blocked]) #loading-blocked,
+    #loading[data-storage-blocked] #loading-text { display: none; }
     #loading [data-percent]::after { content: attr(data-percent); display: block; min-width: 4ch; font-variant-numeric: tabular-nums; color: #1f6f78; font-weight: 600; }
     @media (prefers-reduced-motion: reduce) { #loading p { transition: none; } }
     #loading.failed p { bottom: auto; top: 50%; transform: translateY(-50%); display: block; box-sizing: border-box; width: fit-content; padding: 18px 22px; border: 2px solid #141414; border-radius: 14px; background: #efeeeb; font: 17px/1.5 system-ui, sans-serif; }
@@ -33,7 +35,11 @@
   </script>
 </head>
   <body>
-    <div id="loading"><canvas aria-hidden="true"></canvas><p id="loading-text" role="status">Loading Hinagata</p></div>
+    <div id="loading">
+      <canvas aria-hidden="true"></canvas>
+      <p id="loading-text" role="status">Loading Hinagata</p>
+      <p id="loading-blocked" role="status"></p>
+    </div>
 
     <script src="./loading.js"></script>
 
@@ -159,7 +165,7 @@
       }
       // The line still goes once the app draws, so a slow connection only reads it early.
       setTimeout(function () {
-        if (!failed) {
+        if (!failed && !loading.hasAttribute("data-storage-blocked")) {
           loadingText.textContent = "Still loading. Check your connection or reload the page to try again.";
         }
       }, 120000);

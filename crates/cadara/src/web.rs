@@ -48,6 +48,9 @@ pub fn install() {
     listen(&window, "pagehide", |_| send(&HIDE));
     listen(&window, "cadara-question", |_| send(&QUESTION));
     if let Some(document) = window.document() {
+        if let Some(status) = document.get_element_by_id("loading-blocked") {
+            status.set_text_content(Some(crate::home::words::projects_storage_blocked()));
+        }
         // Also when it shows again, so the tab knows the drafts other tabs kept meanwhile.
         listen(&document, "visibilitychange", |_| send(&HIDE));
     }

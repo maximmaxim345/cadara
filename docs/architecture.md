@@ -3139,8 +3139,10 @@ share the page's memory and take the `Arc<ProjectView>` and the built
 models directly. `crates/cadara/index.html` refuses browsers without
 wasm exception handling (exnref) or WebGL 2 or WebGPU. It sends download
 progress and the position of the mark in the first frame to `loading.js`,
-which draws the loading animation in its own worker. The website, web
-package and single HTML build all inline that script. CI runs
+which draws the loading animation in its own worker. While another tab
+blocks the database upgrade, the browser store marks the loading page
+with `data-storage-blocked` to show the instruction set by `web::install`.
+The website, web package and single HTML build all inline that script. CI runs
 `cargo make test-wasm` (`.github/workflows/test.yml`).
 
 The editor Pages workflow passes `--site` to `ci/assemble-web.py` to add

@@ -2,6 +2,10 @@
 ### folder with documents, a document is a Part, an Assembly or a Drawing, and a collection is a
 ### group of projects.
 
+# Loading screen while an older tab holds the browser database open. Closing
+# the other tabs lets this one finish starting without a reload.
+projects-storage-blocked = Close other Hinagata tabs so browser storage can be upgraded.
+
 # Sentence on the card "+ New project", the last one under Recent projects on the first page, where a
 # click makes a project. It says what a project is for. A part is one thing to make, such as a
 # bracket, and an assembly puts parts together. Four or five words.
