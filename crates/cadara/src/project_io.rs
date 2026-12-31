@@ -446,10 +446,12 @@ impl App {
             // Nothing else may ask for a write of what was joined before the page goes.
             let _ = self.flush_autosave();
         }
-        match storage::fs::store().poll_writes() {
-            Some(Ok(())) => self.end_save_error(),
-            Some(Err(message)) => self.report_error_on(message, ErrorOn::Saving),
-            None => {}
+        if let Some(result) = storage::fs::store().poll_writes() {
+            self.store_write_failed = result.is_err();
+            match result {
+                Ok(()) => self.end_save_error(),
+                Err(message) => self.report_error_on(message, ErrorOn::Saving),
+            }
         }
         let slow = self.autosaves().any(|autosave| autosave.slow(now));
         if !slow {

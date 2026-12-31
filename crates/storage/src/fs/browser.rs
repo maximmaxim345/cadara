@@ -46,8 +46,8 @@ struct State {
     unreadable_connection: Option<UnreadableConnection>,
     /// Message for the file error banner not shown yet.
     failure: Option<String>,
-    /// Retried writes all went through since the last poll.
-    recovered: bool,
+    /// A failed write was scheduled again and its recovery has not been reported.
+    recovering: bool,
     /// Paths whose last write failed, written again once `next_retry` passes.
     retry: BTreeSet<PathBuf>,
     /// Blobs whose last write failed, with the value to write again.
@@ -141,7 +141,7 @@ impl State {
             db: None,
             unreadable_connection: None,
             failure: None,
-            recovered: false,
+            recovering: false,
             retry: BTreeSet::new(),
             blob_retry: Vec::new(),
             unstored_blobs: BTreeSet::new(),
@@ -505,20 +505,29 @@ fn failed(state: &mut State, paths: Vec<PathBuf>, error: &str, retry: bool) {
     schedule_retry(state, error, retry);
 }
 
-fn retry_succeeded(state: &mut State) {
+const fn retry_succeeded(state: &mut State) {
     state.retries_in_flight -= 1;
-    if state.retries_in_flight == 0
+}
+
+/// A guarded write may start again outside the retry loop, including after a
+/// folder move or a blob write. Check after those callbacks have run too.
+fn recovered(state: &State) -> bool {
+    state.recovering
+        && state.db.is_some()
+        && state.next_retry.is_none()
+        && state.retries_in_flight == 0
         && state.retry.is_empty()
         && state.blob_retry.is_empty()
+        && state.held.is_empty()
         && !folders::is_due(state)
-    {
-        state.recovered = true;
-        state.retry_wait = FIRST_RETRY_WAIT;
-    }
+        && state
+            .guarded
+            .values()
+            .all(|guard| !guard.in_flight && guard.next.is_none())
 }
 
 fn schedule_retry(state: &mut State, error: &str, retry: bool) {
-    state.recovered = false;
+    state.recovering = true;
     state.failure = Some(format!(
         "Saving to browser storage failed, retrying. {error}"
     ));
@@ -564,7 +573,7 @@ fn busy() -> bool {
         state.writes_in_flight > 0
             || state.next_retry.is_some()
             || state.failure.is_some()
-            || state.recovered
+            || recovered(state)
             || !state.changed.is_empty()
             || !state.folders.is_empty()
     })
@@ -593,7 +602,11 @@ fn poll_writes() -> Option<Result<(), String>> {
         if let Some(failure) = state.failure.take() {
             return Some(Err(failure));
         }
-        std::mem::take(&mut state.recovered).then_some(Ok(()))
+        recovered(state).then(|| {
+            state.recovering = false;
+            state.retry_wait = FIRST_RETRY_WAIT;
+            Ok(())
+        })
     })
 }
 
@@ -740,15 +753,18 @@ fn release_held(state: &mut State) {
     let (rewritten, held): (BTreeSet<_>, BTreeSet<_>) = held
         .into_iter()
         .partition(|path| state.rewrites.contains_key(path));
+    // A retry can itself have been held. It still has to land before
+    // poll_writes can report a recovery.
+    let retry = state.recovering;
     if !held.is_empty() {
         let changes: Vec<Change> = held
             .into_iter()
             .map(|path| current_change(&state.fs, path))
             .collect();
-        persist(state, &changes, false);
+        persist(state, &changes, retry);
     }
     for path in rewritten {
-        settle(state, path, false);
+        settle(state, path, retry);
     }
 }
 

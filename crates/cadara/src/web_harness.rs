@@ -99,8 +99,27 @@ impl WebShell {
     pub fn new_part(&mut self) {
         let project = HomeMessage::CreateProject("Web check".into());
         self.run(Message::Home(project));
+        self.add_part();
+    }
+
+    /// Creates another Part in the same project.
+    pub fn add_part(&mut self) {
         let part = ExplorerMessage::NewDocument(project::FolderPath::Root, crate::workspaces::PART);
         self.run(Message::Home(HomeMessage::Explorer(part)));
+    }
+
+    /// Runs the save the page requests on either change of visibility.
+    pub fn visibility_changed(&mut self) {
+        self.run(Message::PageHidden);
+    }
+
+    /// Polls writes and returns whether the failed save banner shows.
+    pub fn poll_save_banner(&mut self) -> bool {
+        self.app.poll_autosave();
+        matches!(
+            self.app.file_error,
+            Some((_, false, crate::project_io::ErrorOn::Saving))
+        )
     }
 
     /// Gives the open project its saved join state and resumes it as on open.

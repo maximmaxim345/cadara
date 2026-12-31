@@ -375,7 +375,8 @@ the served app.
   saved and will be missing." instead of calling the project saved. The app
   marks the page (`data-saving-fails` on its root element) from a failed
   save until one works, also after the banner of the failed save was
-  dismissed or gave way to another error.
+  dismissed or gave way to another error. A failed browser write counts as
+  saved only when its retry finishes, even if the tab hides and shows.
 - It also opens when the browser takes the WebGL context away, because the
   app can't draw again without a reload, even when the context comes back.
 - The page finds out by asking. After an uncaught error or rejected promise

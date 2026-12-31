@@ -2759,8 +2759,10 @@ instances.
     attachment that is not there.
   - A write that lands later returns once issued, keeps `busy` true until
     it landed or failed, retries a failed write itself and reports the
-    failure and the recovery through `poll_writes`. Nothing in the app
-    awaits a write. `busy` also stays true until `take_changed` gave what
+    failure and the recovery through `poll_writes`. The shell remembers
+    that failure separately from the result of a synchronous flush, since
+    a browser flush can succeed before the transaction lands. Nothing in
+    the app awaits a write. `busy` also stays true until `take_changed` gave what
     the write found.
   - What `set_aside` keeps is there for other windows when it returns, at the
     place storage has the project at, and follows it once a move of that

@@ -81,8 +81,10 @@ impl App {
     /// Whether a project's last write failed, or is held back since another window replaced its
     /// log and joining it failed.
     pub(crate) fn save_waits(&self) -> bool {
-        self.autosaves()
-            .any(|autosave| autosave.held() || autosave.failed())
+        self.store_write_failed
+            || self
+                .autosaves()
+                .any(|autosave| autosave.held() || autosave.failed())
     }
 
     /// Takes down the message shown for `message`, `false` when that one was dismissed and stands

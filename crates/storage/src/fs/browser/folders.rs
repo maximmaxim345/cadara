@@ -882,7 +882,12 @@ pub(super) fn retry(state: &mut State) {
 
 /// Whether a folder write failed and is not issued again yet.
 pub(super) fn is_due(state: &State) -> bool {
-    let due = |pending: &Pending| pending.status == Status::Due;
+    let due = |pending: &Pending| {
+        matches!(
+            pending.status,
+            Status::Due | Status::Waiting { again: true }
+        )
+    };
     state.folder_writes.iter().any(due)
 }
 
