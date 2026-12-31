@@ -17,6 +17,10 @@ mod outside_tool;
 use assembly_module::AssemblyModule;
 use made::{Maker, Rng, TEXTS};
 use model_cache::ModelCache;
+use modeling_module::operation::gear::{Gear, GearCenter, GearType};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::step_error::GearError;
 use modeling_module::ModelingModule;
 use module::{DataSection, Module};
 use project::{
@@ -528,6 +532,59 @@ fn entries_no_build_wrote_build_or_fail_with_a_reason() {
     }
     let status = child.wait().unwrap();
     assert!(done, "The process that builds ended with {status}.");
+}
+
+/// Once such an entry of another person asked for 32 GB, which ended the app.
+#[test]
+fn a_received_gear_of_too_many_teeth_fails_with_a_reason() {
+    let reg = modules::registry();
+    let bases = baselines();
+    let (_, archive) = bases.iter().find(|(name, _)| name == "Drybox").unwrap();
+    let base = outside_tool::open(archive);
+    let view = base.create_view(&reg).unwrap();
+    let part = targets(&base, &view)
+        .into_iter()
+        .find(|target| !target.assembly)
+        .unwrap()
+        .id;
+    let step = Uuid::from_u128(1);
+    let gear = Gear {
+        kind: GearType::Outside,
+        center: GearCenter::Origin,
+        teeth: 1 << 31,
+        module: f64::MIN_POSITIVE,
+        width: f64::MAX,
+        back: -1e30,
+        play: -65.0,
+        turn: -20.0,
+        new_body: false,
+    };
+    let create = ModelingTransaction::Create(Create {
+        id: step,
+        before: None,
+        name: "Gear 1".into(),
+        operation: ModelingOperation::Gear(gear),
+        part_number: None,
+        folder: None,
+        joins_touching: false,
+    });
+
+    let mut rng = Rng(SEED);
+    let mut to = Delivered {
+        first: base.fork_replica(UserId::from_uuid(id(&mut rng))),
+        entries: Vec::new(),
+    };
+    let mut stranger = Stranger::new(&mut rng, &base, &reg, &mut to);
+    let change = Change::new_transaction::<ModelingModule>(part, create);
+    let written = LogPayload::Changes(vec![change]);
+    assert!(stranger.write(Some(part), written, None, &reg, &mut to));
+
+    let view = Arc::new(to.first.create_view(&reg).unwrap());
+    let built = ModelCache::new(modules::kinds())
+        .built(&view, part)
+        .unwrap();
+    let failed: Vec<_> = built.errors.iter().map(|e| (e.step, &e.error)).collect();
+    assert_eq!(failed, [(step, &GearError::TooManyTeeth.into())]);
 }
 
 /// No baseline holds an entry a peer refuses, so every project written so far can be shared.

@@ -3,6 +3,7 @@ use crate::expression::{ExpressionError, LengthUnit, Units};
 use crate::number::Unit;
 use crate::number_text::with_unit;
 use crate::operation::coil::MAX_TURNS;
+use crate::operation::gear::Gear;
 use crate::operation::import::TRIANGLES;
 use crate::operation::open_chain::ChainError;
 use crate::operation::pattern::MAX_COUNT;
@@ -1690,6 +1691,8 @@ pub enum GearError {
     MissingPoint,
     #[error("A ring needs 20 teeth or more. Enter more teeth.")]
     FewTeeth,
+    #[error("Enter {} teeth or fewer.", Gear::MOST_TEETH)]
+    TooManyTeeth,
     #[error("The play leaves the teeth no tip. Enter less play or a larger module.")]
     NoTip,
     #[error("The gear could not be built. Try other sizes.")]
