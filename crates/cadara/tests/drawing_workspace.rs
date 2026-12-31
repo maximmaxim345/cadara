@@ -415,6 +415,9 @@ fn an_earlier_state_shows_its_views_and_changes_nothing() {
     // The state with its first view only.
     shell.msg("historypoint:1");
     shell.settle();
+    let tag = shell.history_dump().join("\n").to_lowercase();
+    assert!(!tag.contains("did not build"), "{tag}");
+    assert!(!tag.contains("building"), "{tag}");
     let at = on_screen(&shell, "Front");
     let dump = shell.dump();
     let shown = dump.iter().filter(|line| line.starts_with("view "));
