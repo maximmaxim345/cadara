@@ -1047,3 +1047,33 @@ fn a_dimension_on_a_part_left_out_waits_for_it() {
     assert_eq!(numbers(&shell), ["8", "8"]);
     assert_eq!(trust(&shell), ["Sure"; 2]);
 }
+
+#[test]
+fn the_sheet_refuses_a_unit_that_would_make_two_limits_equal() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    for message in ["editsheet", "lengths:inch", "accept"] {
+        shell.workspace_msg(message);
+    }
+    measure(&mut shell, "Top", &[[0., -25.], [0., -35.]]);
+    for message in [
+        "editdimension:0",
+        "tolerance:limits",
+        "typedimension:upper=0.001001",
+        "typedimension:lower=0.001000",
+        "accept",
+    ] {
+        shell.workspace_msg(message);
+    }
+    let before = numbers(&shell);
+    assert!(before[0].contains("+0.001001/+0.001000"), "{before:?}");
+    for message in ["editsheet", "lengths:mm", "accept"] {
+        shell.workspace_msg(message);
+    }
+    assert_eq!(numbers(&shell), before);
+    assert!(shell.shows_text("Lengths in"));
+    let saved = drawing(&shell);
+    assert_eq!(saved.length(), LengthUnit::Inches);
+    let label = format!("{} in", before[0]);
+    assert!(shell.shows_text(&says::drawing_equal_limits(label, &saved.sheets()[0].name)));
+}

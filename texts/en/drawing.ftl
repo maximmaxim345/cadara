@@ -370,3 +370,8 @@ drawing-list-on-view = The parts list lies on { $view }. Drag it, or choose a la
 
 # Selection in Dimension when the ends of a section line cannot be followed.
 drawing-cut-piece = Part of a section line
+
+# Error when changing the unit of a drawing would make two tolerance limits read alike.
+# $dimension: the dimension as written on the sheet, or its position in the list, for example 3.
+# $sheet: the name of the sheet, for example Sheet 2.
+drawing-equal-limits = Both limits of dimension { $dimension } on { $sheet } would read the same. Keep the current unit or edit the limits.

@@ -2,8 +2,8 @@
 
 use crate::number::is_near_paper;
 use crate::{
-    Dimension, Direction, DrawingTransaction, Note, PartsTable, Scale, Sheet, Shows, View,
-    ViewChange,
+    Dimension, Direction, DrawingTransaction, Note, PartsTable, Scale, Sheet, Shows, Tolerance,
+    View, ViewChange,
 };
 use module::DataSection;
 use project::DataId;
@@ -36,6 +36,22 @@ pub enum LengthUnit {
     Inches,
 }
 
+impl LengthUnit {
+    /// Whether the usual four or six decimals would print two length limits alike.
+    #[must_use]
+    pub fn merges_limits(self, upper: f64, lower: f64) -> bool {
+        // Most pairs are farther apart than one last place in either unit.
+        if (upper - lower).abs() > 0.0001 {
+            return false;
+        }
+        let rounded = |off: f64| match self {
+            Self::Millimeters => format!("{off:.4}"),
+            Self::Inches => format!("{:.6}", off / 25.4),
+        };
+        rounded(upper) == rounded(lower)
+    }
+}
+
 impl Drawing {
     #[must_use]
     pub const fn angle(&self) -> ProjectionAngle {
@@ -51,6 +67,20 @@ impl Drawing {
     #[must_use]
     pub fn sheets(&self) -> &[Sheet] {
         &self.sheets
+    }
+
+    /// The first dimension whose two limits would read alike in `unit`, on any sheet.
+    #[must_use]
+    pub fn equal_limits(&self, unit: LengthUnit) -> Option<(&Sheet, usize)> {
+        self.sheets().iter().find_map(|sheet| {
+            let at = sheet.dimensions().iter().position(|dimension| {
+                let Some(Tolerance::Limits { upper, lower }) = dimension.applied_tolerance() else {
+                    return false;
+                };
+                !dimension.measures.is_angle() && unit.merges_limits(upper.get(), lower.get())
+            })?;
+            Some((sheet, at))
+        })
     }
 
     #[must_use]

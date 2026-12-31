@@ -273,7 +273,8 @@ impl DrawingTool<'_> {
     /// checked, so a sheet saved out of bounds can still be edited.
     ///
     /// # Errors
-    /// Refuses a sheet that is gone and paper or a scale out of bounds.
+    /// Refuses a sheet that is gone, paper or a scale out of bounds, and a unit that would
+    /// write two different limits as the same number.
     pub fn set_sheet(
         &self,
         id: Uuid,
@@ -301,6 +302,9 @@ impl DrawingTool<'_> {
             changes.push(DrawingTransaction::SetAngle(now.angle));
         }
         if now.length != opened.length {
+            if self.drawing().equal_limits(now.length).is_some() {
+                return Err(Refusal::DeviationDigits);
+            }
             changes.push(DrawingTransaction::SetLength(now.length));
         }
         Ok(written(changes))

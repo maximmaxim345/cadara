@@ -871,10 +871,6 @@ impl Writing {
         };
         let angle = dimension.measures.is_angle();
         let off = |limit: Finite| self.deviation(limit.get(), angle);
-        let signed = |limit: Finite| {
-            let sign = if limit.get() > 0.0 { "+" } else { "" };
-            format!("{sign}{}", off(limit))
-        };
         // On one line, the upper limit first with a stroke between them, after ISO 129-1.
         let tolerance = match dimension.applied_tolerance() {
             None => String::new(),
@@ -885,7 +881,9 @@ impl Writing {
                 format!(" ±{}", off(*upper))
             }
             Some(Tolerance::Limits { upper, lower }) => {
-                format!(" {}/{}", signed(*upper), signed(*lower))
+                let [high, low] = self.limits(upper.get(), lower.get(), angle);
+                let sign = |limit: Finite| if limit.get() > 0.0 { "+" } else { "" };
+                format!(" {}{high}/{}{low}", sign(*upper), sign(*lower))
             }
             Some(Tolerance::Fit(code)) => format!(" {code}"),
         };
@@ -907,6 +905,11 @@ impl Writing {
         let digits = |limit: Finite| self.digits(limit.get(), angle);
         let needed = match tolerance {
             Tolerance::Symmetric(off) => digits(*off),
+            Tolerance::Limits { upper, lower }
+                if !angle && self.unit.merges_limits(upper.get(), lower.get()) =>
+            {
+                self.converted_digits()
+            }
             Tolerance::Limits { upper, lower } => digits(*upper).max(digits(*lower)),
             Tolerance::Fit(_) => 0,
         };
@@ -933,6 +936,29 @@ impl Writing {
         let text = format!("{number:.most$}");
         let zeros = text.len() - text.trim_end_matches('0').len();
         u8::try_from(most.saturating_sub(zeros)).unwrap_or(6)
+    }
+
+    // Six places in inches convert exactly to seven places in millimeters.
+    // In the other direction nine distinguish even mixed inch and metric inputs.
+    const fn converted_digits(self) -> u8 {
+        match self.unit {
+            LengthUnit::Millimeters => 7,
+            LengthUnit::Inches => 9,
+        }
+    }
+
+    /// The two deviations of a dimension. Older drawings may already be in a unit
+    /// that would round them to the same number. Keep both in the editor and on paper.
+    #[must_use]
+    pub fn limits(self, upper: f64, lower: f64, angle: bool) -> [String; 2] {
+        if angle || !self.unit.merges_limits(upper, lower) {
+            return [upper, lower].map(|off| self.deviation(off, angle));
+        }
+        let fine = Self {
+            decimals: Some(self.converted_digits()),
+            ..self
+        };
+        [upper, lower].map(|off| fine.length(off))
     }
 
     /// How far a size may be off, `limit` millimeters or degrees. It has the digits it needs, so
@@ -962,7 +988,7 @@ impl Writing {
     }
 
     fn number(self, number: f64, usual: u8, short: bool) -> String {
-        let decimals = usize::from(self.decimals.unwrap_or(usual).min(6));
+        let decimals = usize::from(self.decimals.unwrap_or(usual).min(9));
         let text = format!("{number:.decimals$}");
         if short && text.contains('.') {
             return text.trim_end_matches('0').trim_end_matches('.').to_owned();

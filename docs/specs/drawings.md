@@ -428,6 +428,9 @@ view, with what lies behind the cut drawn as usual.
     number on the same line: `20 ±0.1`, `20 +0.2/-0.1`, `20 H7`, each with as many digits
     as it was typed with, up to 4 or in inches up to 6, in inches at least as many as
     the number. More digits are refused. Limits as far above as below read `±` as well.
+    If a change of unit would write two different limits alike, the Sheet dialog names
+    the dimension and its sheet and asks to keep the unit or edit the limits. A drawing
+    already saved that way shows enough extra digits to tell the limits apart.
     A fit is only its code, without the limits it stands for, and goes with a length or
     a diameter. A tolerance belongs to what it was given for: a length or a diameter, a
     radius, or an angle. When the dimension then measures another of the three, the

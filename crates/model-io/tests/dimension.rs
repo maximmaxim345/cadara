@@ -1698,3 +1698,17 @@ fn a_section_split_four_times_by_one_spline_never_reads_across_the_gaps() {
         }
     }
 }
+
+#[test]
+fn an_existing_drawing_never_prints_the_same_limit_twice_after_conversion() {
+    let model = plate(Some(3));
+    let tolerance = limits(0.001_001 * 25.4, 0.001 * 25.4);
+    let (words, _) = read(
+        &model,
+        (Kind::Aligned, &[bottom(&model)]),
+        LengthUnit::Millimeters,
+        Some(tolerance),
+        None,
+    );
+    assert_eq!(words, "40 +0.0254254/+0.0254");
+}
