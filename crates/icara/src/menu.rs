@@ -36,7 +36,7 @@ const ROW_PADDING: f32 = 10.0;
 const DETAIL_GAP: f32 = 8.0;
 
 /// Space a menu keeps to the edges of its window.
-const EDGE: f32 = 4.0;
+pub const EDGE: f32 = 4.0;
 /// How far a submenu lies over the menu that opens it.
 const SUBMENU_OVERLAP: f32 = 6.0;
 
@@ -303,9 +303,14 @@ fn between<'a, Message: 'a>(item: &MenuItem<Message>) -> Option<Element<'a, Mess
                 .into(),
         );
     }
-    let label = text(item.label.clone()).size(TEXT_SMALL).color(DIMMED_INK);
     item.heading.then(|| {
-        container(label)
+        let side = MENU_PADDING + ROW_PADDING;
+        let room = MENU_WIDTH - side - side;
+        container(crate::ellipsized(item.label.clone(), TEXT_SMALL, room))
+            .style(|_| container::Style {
+                text_color: Some(DIMMED_INK),
+                ..container::Style::default()
+            })
             .align_bottom(HEADING_HEIGHT)
             .padding([2.0, ROW_PADDING])
             .into()
