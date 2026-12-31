@@ -285,9 +285,9 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
 - With an answer typed, `Resolve` reads `Post and resolve` and does both.
 - `Look at` moves the camera sideways to the pin, and turns it to the face
   only when the model hides the pin. Both keep the zoom.
-- `...` on an own comment holds `Edit` and `Delete`, on the first one of
-  every thread `Pick again`. Delete asks first, since Undo doesn't bring a
-  comment back.
+- `...` on an own comment holds `Edit` and `Delete`, on the first comment
+  still in a pinned thread `Pick again`. Delete asks first, since Undo
+  doesn't bring a comment back.
 - An unsure pin says `This may be another face now.` with `Looks right`,
   which keeps what it found, and `Pick again`. A lost one says `Its face is
   gone.` with `Pick again`, or `Its part is gone.` An edge is called an edge.

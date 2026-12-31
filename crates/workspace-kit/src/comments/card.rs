@@ -185,8 +185,11 @@ impl Comments {
         sheet: bool,
     ) -> Option<Element<'a, CommentMessage>> {
         let mut written = column![].spacing(10);
+        let first = thread.comments.iter().find(|c| !c.deleted);
         for comment in &thread.comments {
-            written = written.push(self.comment(cx, thread, comment, help, sheet)?);
+            let pinned = !matches!(thread.pin.on, Target::Whole)
+                && first.is_some_and(|c| c.id == comment.id);
+            written = written.push(self.comment(cx, comment, pinned, help, sheet)?);
         }
         let written: Element<'_, _> = if sheet {
             written.into()
@@ -315,8 +318,8 @@ impl Comments {
     fn comment<'a, S: SharesComments>(
         &'a self,
         cx: &ViewContext<'a, S>,
-        thread: &Thread,
         comment: &'a Comment,
+        pinned: bool,
         help: CardHelp<'_>,
         sheet: bool,
     ) -> Option<Element<'a, CommentMessage>> {
@@ -336,8 +339,6 @@ impl Comments {
             when
         };
         let mine = comment.by == cx.project.user();
-        let first = thread.comments.first().is_some_and(|c| c.id == comment.id);
-        let pinned = first && !matches!(thread.pin.on, Target::Whole);
         let writes = cx.read_only.is_none();
         let more = (writes && self.editing.is_none() && (mine || pinned))
             .then(|| icara::link_button("...", Some(CommentMessage::Menu(comment.id))));

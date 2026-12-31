@@ -500,6 +500,8 @@ fn an_own_comment_is_edited_and_deleted() {
     part.msg("commentdeletenow");
     assert!(part.ui_text("Comment deleted").is_some());
     assert_has(&line(&part, "comment 1"), "first=\"Agreed\"");
+    part.msg("commentmenu:2");
+    assert!(part.ui_text("Pick again").is_some());
     part.msg("commentdelete:2");
     part.msg("commentdeletenow");
     assert_has(&line(&part, "comments"), "threads=0 card=None");
