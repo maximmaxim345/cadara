@@ -189,6 +189,7 @@ mod graph;
 mod growing;
 mod history;
 mod hooks;
+mod kept;
 mod lookup;
 mod merge;
 mod migration;

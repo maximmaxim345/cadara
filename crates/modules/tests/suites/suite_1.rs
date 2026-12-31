@@ -7,6 +7,8 @@ mod assigned_materials;
 mod comments;
 #[path = "../copy_to_project.rs"]
 mod copy_to_project;
+#[path = "../first_use.rs"]
+mod first_use;
 #[path = "../front_end.rs"]
 mod front_end;
 #[path = "../material_draft.rs"]

@@ -244,8 +244,15 @@ nothing is selected, once the part has a body.
   with a fresh id (`New material`, `Duplicate`) is added with the values it
   was accepted with, since no other peer can add it.
   So an Undo anywhere never removes a definition a body might use (plan
-  Concept, "Materials, mass and saved views"). After Ctrl+Z of an
-  assignment the copied PLA stays in "In this project".
+  Concept, "Materials, mass and saved views"). When only a merge brought
+  the chosen material, Accept adds it again with the values it has, so it
+  stays after the Undo of that merge too. Someone who can only edit their
+  own branch can't write the library, so for them Accept only sets the
+  material of the body. Undoing a merge into another branch leaves it on
+  theirs. After Undo of a merge into their own branch, or once their
+  branch is merged into one where that merge was undone, the body names a
+  material the library no longer has. After Ctrl+Z of an assignment the
+  copied PLA stays in "In this project".
 - An Accept that only adds a material, with no body assigned and nothing
   edited, writes no entry of the Part. A Ctrl+Z right after it takes back
   the change before it, which the history group names, and the new
@@ -381,7 +388,10 @@ nothing is selected, once the part has a body.
 
 - The library is a data of its own without an owner document
   (`Change::EnsureData { owner: None, purpose: "material library" }`). It
-  is created on first use, in the entry that adds the first material.
+  is created on first use, in the entry that adds the first material. Every
+  later entry that adds one holds the same change, so the material stays
+  when the Undo of a merge takes back the first (`history-semantics.md`
+  section 14).
 - Its `DataId` is fixed by purpose and owner (plan step 21): the UUID
   version 5 of the root of the project's fixed ids, no owner and the
   purpose `material library` (`saved-format.md` section 14.6,
