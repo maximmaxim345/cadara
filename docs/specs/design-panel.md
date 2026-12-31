@@ -618,8 +618,9 @@ Rules:
 - A rename that would make the expressions reading the parameter too long
   (`saved-format.md` section 11) says so under the row and can't be saved:
   "Too many values use “d” for a name this long. Enter a shorter one."
-  Deleting a parameter whose value would do the same keeps it, with the
-  notice "“d” stays, too many values use it to write its value into each."
+  Deleting a parameter whose value would do the same keeps it. No question
+  opens, and the notice "“d” stays, too many values use it to write its
+  value into each." shows.
   The same holds for an assembly, its overrides, the inline parts reading
   its parameters and the open dialog.
 - How Parameters folds when the column is short, and what it shows without

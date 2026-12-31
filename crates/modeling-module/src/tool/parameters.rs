@@ -226,12 +226,12 @@ impl<'a> ParameterTool<'a> {
         Ok(self.settled(changes))
     }
 
-    /// Deletes the parameter `name`, putting its value where it was used, with what the sketches
-    /// reading it settle on. One without a value leaves its uses unresolved.
+    /// The value [`Self::delete`] puts where the parameter `name` was used, `None` for one
+    /// without a value.
     ///
     /// # Errors
     /// When an expression would get too long with the value in it.
-    pub fn delete(&self, name: &str) -> Result<Writes, Stays> {
+    pub fn stand_in(&self, name: &str) -> Result<Option<String>, Stays> {
         let scope = self.data.parameters().scoped(self.outer);
         let value = expression::parameter_literal(name, &scope);
         if value
@@ -240,6 +240,16 @@ impl<'a> ParameterTool<'a> {
         {
             return Err(Stays(name.to_owned()));
         }
+        Ok(value)
+    }
+
+    /// Deletes the parameter `name`, putting its value where it was used, with what the sketches
+    /// reading it settle on. One without a value leaves its uses unresolved.
+    ///
+    /// # Errors
+    /// When [`Self::stand_in`] refuses it.
+    pub fn delete(&self, name: &str) -> Result<Writes, Stays> {
+        let value = self.stand_in(name)?;
         Ok(self.settled(vec![ModelingTransaction::DeleteParameter {
             name: name.to_owned(),
             value,

@@ -127,7 +127,12 @@ impl PartWorkspace {
             ParamMessage::Commit => self.commit_parameter(cx),
             ParamMessage::AskDelete(name) => {
                 self.menu = None;
-                if Self::parameter_uses(&cx.read(), &name).is_empty() {
+                let read = cx.read();
+                let outer = Self::outer_parameters(&read);
+                let refused = Self::parameter_tool(&read, &outer).stand_in(&name).err();
+                if let Some(stays) = refused {
+                    cx.request(workspace::Request::Notice(stays.to_string()));
+                } else if Self::parameter_uses(&cx.read(), &name).is_empty() {
                     self.delete_parameter(cx, &name);
                 } else {
                     self.params.confirm_delete = Some(name);
