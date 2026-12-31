@@ -319,6 +319,9 @@ the served app.
   outline against the picture halfway through each fade.
 - With `prefers-reduced-motion`, and without WebGL 2 or scripts, the page keeps
   the pictures.
+- A line below the chapter about working together says that the server only
+  brings devices together and that some networks need a relay of the user's own
+  (`docs/specs/joining.md`).
 
 ## When the app stopped
 
