@@ -25,7 +25,7 @@ impl App {
     pub(super) fn project_question(&self, path: &Path) -> Option<Project> {
         Some(Project {
             path: path.to_owned(),
-            folder: store().folder_id(path).ok()?,
+            folder: self.project_folder(path)?,
             documents: self.home_listing.project(path)?.documents.len(),
         })
     }

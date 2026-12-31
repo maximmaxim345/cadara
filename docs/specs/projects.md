@@ -265,9 +265,10 @@ document explorer.
   menu and moving on from there drags it.
 - Project cards drag onto the collection cards of the home page, and the
   project menu's `Move to collection` does the same. A taken name gets a
-  numeric suffix, and a free one drops it. If the destination is gone,
-  Move stops and refreshes the list, and so do Move and New project where
-  it is a project now.
+  numeric suffix, and a free one drops it. If the destination is gone
+  or another window put something else in place of the project, Move stops and
+  refreshes the list. So do Move and New project where the destination is a
+  project now.
 - A click or tap on the project page's title renames the project, and a
   right press on it or on the project's breadcrumb segment (a long press on
   the title) opens the project's menu, as on its card.

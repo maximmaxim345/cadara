@@ -1210,3 +1210,71 @@ fn delete_expires_when_another_window_adds_a_document() {
         .unwrap()
         .contains("choose Delete again"));
 }
+
+/// Renames the project Lamp to Shelf in `window`, freeing its name.
+fn free_lamp(window: &mut ShellHarness) {
+    window.msg(&format!("renameproject:{}", window.project_index("Lamp")));
+    window.msg("draft:Shelf");
+    window.msg("submitdraft");
+}
+
+/// Two windows, the first with a tab of the project Lamp, the second of which gave the name to
+/// another project.
+fn lamp_replaced() -> [ShellHarness; 2] {
+    let archive = include_bytes!("data/baselines/holes.cadara");
+    let mut open = ShellHarness::new();
+    open.add_project("Lamp", archive);
+    open.msg(&format!("openproject:{}", open.project_index("Lamp")));
+    open.msg("newdoc");
+    open.msg("save");
+    let mut other = open.another_window();
+    free_lamp(&mut other);
+    other.msg("newproject:Personal");
+    other.msg("newdoc");
+    other.msg("save");
+    let root = open.projects_dir();
+    std::fs::rename(root.join("New project"), root.join("Lamp")).unwrap();
+    [open, other]
+}
+
+#[test]
+fn deleting_again_never_takes_the_project_that_replaced_an_open_one() {
+    let [mut open, _other] = lamp_replaced();
+    let log = storage::layout::log_path(&open.projects_dir().join("Lamp"));
+    for _ in 0..2 {
+        open.msg(&format!("delproject:{}", open.project_index("Lamp")));
+        open.msg("confirmdelproject");
+        assert!(log.is_file());
+        assert!(open.file_banner().unwrap().contains("choose Delete again"));
+    }
+    assert_eq!(open.tab_count(), 1);
+}
+
+#[test]
+fn export_never_packs_the_project_that_replaced_an_open_one() {
+    let [mut open, _other] = lamp_replaced();
+    open.driver_msg("add:extrude");
+    open.msg("home");
+    let target = open.projects_dir().join("backup.cadara");
+    let lamp = open.project_index("Lamp");
+    open.msg(&format!("exportproject:{lamp}:{}", target.display()));
+    assert!(!target.exists());
+    assert!(open.file_banner().is_some());
+}
+
+#[test]
+fn a_move_never_takes_the_collection_that_replaced_a_project() {
+    let mut listing = ShellHarness::new();
+    listing.add_project("Lamp", include_bytes!("data/baselines/holes.cadara"));
+    listing.msg("newproject:Work");
+    let mut other = listing.another_window();
+    let lamp = listing.project_index("Lamp");
+    listing.msg(&format!("projectmenu:{lamp}"));
+    free_lamp(&mut other);
+    other.msg("newproject:Lamp");
+    listing.msg(&format!("movetocollection:{lamp}:Work"));
+    let root = listing.projects_dir().to_owned();
+    assert!(root.join("Lamp/New project").is_dir());
+    assert!(!root.join("Work/Lamp").exists());
+    assert!(listing.file_banner().unwrap().contains("move it again"));
+}

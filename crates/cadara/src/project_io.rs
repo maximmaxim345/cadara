@@ -140,6 +140,17 @@ impl App {
         self.autosave.as_ref().map(storage::files::Autosave::path)
     }
 
+    /// The folder now at `path`, `None` when it is gone or the open project there has another one.
+    /// Another window may put any folder under this name, so what acts on a project picked before
+    /// compares this right before it does.
+    pub(crate) fn project_folder(&self, path: &std::path::Path) -> Option<storage::fs::FolderId> {
+        let folder = storage::fs::store().folder_id(path).ok()?;
+        self.autosaves()
+            .filter(|save| save.path() == path)
+            .all(|save| save.folder() == Some(folder))
+            .then_some(folder)
+    }
+
     /// Rescans the projects root for the Projects tab.
     pub(crate) fn rescan(&mut self) {
         let open: Vec<_> = self
@@ -1446,6 +1457,7 @@ impl App {
         self.home.menu = None;
         let name = workspace_kit::ui::library::project_name(path);
         let file_name = workspace_kit::export::file_name(&name, "cadara");
+        let folder = self.project_folder(path);
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(target) = rfd::FileDialog::new()
@@ -1454,13 +1466,13 @@ impl App {
                 .save_file()
             {
                 let target = workspace_kit::export::with_extension(target, &["cadara"]);
-                self.export_project_to(path, &target);
+                self.export_project_to(path, folder, &target);
             }
             iced::Task::none()
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let Some(contents) = self.export_contents(path) else {
+            let Some(contents) = self.export_contents(path, folder) else {
                 return iced::Task::none();
             };
             let root = storage::layout::projects_root();
@@ -1501,8 +1513,13 @@ impl App {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn export_project_to(&mut self, path: &std::path::Path, target: &std::path::Path) {
-        let Some(contents) = self.export_contents(path) else {
+    pub(crate) fn export_project_to(
+        &mut self,
+        path: &std::path::Path,
+        folder: Option<storage::fs::FolderId>,
+        target: &std::path::Path,
+    ) {
+        let Some(contents) = self.export_contents(path, folder) else {
             return;
         };
         let archived = storage::files::archive_project(
@@ -1560,7 +1577,12 @@ impl App {
     }
 
     /// What the project at `path` exports, with every pending change written, reporting failures.
-    fn export_contents(&mut self, path: &std::path::Path) -> Option<ExportContents> {
+    /// It had the folder `folder` when the user chose it.
+    fn export_contents(
+        &mut self,
+        path: &std::path::Path,
+        folder: Option<storage::fs::FolderId>,
+    ) -> Option<ExportContents> {
         self.flush_autosave().ok()?;
         if !self.ensure_open(path) {
             return None;
@@ -1574,10 +1596,13 @@ impl App {
                 return None;
             }
         };
-        // Attachment ownership and missing files below describe only our revision.
-        if !self
-            .autosaves()
-            .any(|save| save.path() == path && save.matches_log(&project_file))
+        // Attachment ownership and missing files below describe only our revision, and another
+        // window may have put another project here.
+        if folder.is_none()
+            || self.project_folder(path) != folder
+            || !self
+                .autosaves()
+                .any(|save| save.path() == path && save.matches_log(&project_file))
         {
             self.report_file_error(words::projects_export_changed().to_string());
             return None;

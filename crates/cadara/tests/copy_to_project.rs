@@ -427,6 +427,22 @@ fn an_editor_copies_into_a_session_and_takes_it_back_for_everybody() {
 }
 
 #[test]
+fn the_remaining_projects_show_once_the_chosen_one_is_gone() {
+    let boxes = [
+        "Box 1", "Box 2", "Box 3", "Box 4", "Box 5", "Box 6", "Box 7", "Shop",
+    ];
+    let mut shell = lamps_beside(&boxes, &["Arm"]);
+    shell.msg("copyto:0");
+    shell.msg("copydialog:filter=shop");
+    std::fs::remove_dir_all(shell.projects_dir().join("Shop")).unwrap();
+    shell.msg("copydialog:accept");
+    assert!(shell.shows_text("Box 1"));
+    shell.msg("copydialog:project=Box 1");
+    shell.msg("copydialog:accept");
+    assert_eq!(shell.shown_notice().as_deref(), Some("Copied Arm."));
+}
+
+#[test]
 fn replacing_the_chosen_folder_requires_a_new_choice() {
     let mut shell = lamps_and_shop(&["Arm"]);
     shell.msg("save");

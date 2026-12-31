@@ -77,6 +77,14 @@ enum Target {
     Project(PathBuf, Option<storage::fs::FolderId>),
 }
 
+/// Which project the copy goes into, whatever is under its name by then.
+enum Into {
+    /// The one just made, by its id.
+    Made(uuid::Uuid),
+    /// The one chosen, by its folder.
+    Chosen(Option<storage::fs::FolderId>),
+}
+
 impl Target {
     fn existing(path: PathBuf) -> Self {
         let folder = storage::fs::store().folder_id(&path).ok();
@@ -328,15 +336,12 @@ impl App {
             return iced::Task::none();
         };
         if let Target::Project(path, folder) = &target {
-            let current = storage::fs::store().folder_id(path).ok();
-            let open_matches = self
-                .autosaves()
-                .filter(|save| save.path() == path)
-                .all(|save| save.folder() == current);
-            if current.is_none() || current != *folder || !open_matches {
+            if folder.is_none() || self.project_folder(path) != *folder {
                 if let Some(dialog) = &mut self.copy_dialog {
                     dialog.target = None;
                     dialog.expired = true;
+                    // With fewer projects left the field for it may be gone.
+                    dialog.filter.clear();
                 }
                 self.rescan();
                 return iced::Task::none();
@@ -351,16 +356,17 @@ impl App {
         if from_tab {
             self.with_workspace(WorkspaceState::leave);
         }
-        let made = target == Target::New;
-        let target = match target {
-            Target::New => self.create_project(&dialog.collection, dialog.new_name.trim()),
-            Target::Project(path, _) => Some(path),
+        let into = match target {
+            Target::New => self
+                .create_project(&dialog.collection, dialog.new_name.trim())
+                .map(|(path, id)| (path, Into::Made(id))),
+            Target::Project(path, folder) => Some((path, Into::Chosen(folder))),
         };
-        let copied = target.and_then(|target| {
-            let copied = self.copy_into(&dialog, &target);
-            if made && copied.is_none() {
-                self.remove_new_project(&target);
-            } else if made {
+        let copied = into.and_then(|(target, into)| {
+            let copied = self.copy_into(&dialog, &target, &into);
+            if let (Into::Made(id), None) = (&into, &copied) {
+                self.remove_new_project(&target, *id);
+            } else if matches!(into, Into::Made(_)) {
                 // Were the app to end before the next save, the project would stay empty. A save
                 // that fails says so.
                 let _ = self.flush_autosave();
@@ -388,11 +394,25 @@ impl App {
 
     /// Writes the copy into the project at `target` with the user state and thumbnails of the
     /// original, saying whether a draft stayed with the original. `None` after saying why not.
-    fn copy_into(&mut self, dialog: &CopyDialog, target: &Path) -> Option<(Copied, bool)> {
+    fn copy_into(
+        &mut self,
+        dialog: &CopyDialog,
+        target: &Path,
+        into: &Into,
+    ) -> Option<(Copied, bool)> {
         let kinds = crate::workspaces::kinds();
         let (project, source) = self.project_of(&dialog.source)?;
         let (given, source) = (project.given().clone(), Arc::clone(source));
         if !self.ensure_open(target) {
+            return None;
+        }
+        // Another window may have put a project of its own there since.
+        let same = match into {
+            Into::Made(id) => (self.project_of(target)).is_some_and(|(p, _)| p.root() == *id),
+            Into::Chosen(folder) => self.project_folder(target) == *folder,
+        };
+        if !same {
+            self.report_file_error(words::copying_changed().to_string());
             return None;
         }
         let mut copied = None;

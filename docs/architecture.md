@@ -2769,8 +2769,9 @@ instances.
     drops it once a log holding its edits landed. A store whose writes are
     over when they return keeps the defaults, which do nothing.
   - `folder_id` tells a folder from another one that took its name.
-    Delete, `Copy to project` and Undo after a visit to Home compare it
-    right before they act.
+    Delete, Move, Export and `Copy to project` compare it with the folder
+    the user picked right before they act (`App::project_folder`), and Undo
+    after a visit to Home with the one it left.
   - `rename` and `remove_dir_all` of a folder act on what storage holds,
     also what another window wrote there that this one does not know. A
     guarded write to a folder another window moved or deleted leaves

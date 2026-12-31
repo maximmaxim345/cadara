@@ -828,7 +828,10 @@ impl App {
                 }
             }
             #[cfg(debug_driver)]
-            Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
+            Message::ExportProjectTo(path, target) => {
+                let folder = self.project_folder(&path);
+                self.export_project_to(&path, folder, &target);
+            }
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(path, place, Some((name, bytes))) => {
                 self.read_step(&path, place, std::path::Path::new(&name), bytes);

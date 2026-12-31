@@ -28,8 +28,9 @@ reaches the other.
   when one of the documents has any.
 - A click chooses a project, a double click or Enter on its row copies.
   Enter presses `Copy`, Esc presses `Cancel`. The only other project is
-  chosen from the start. On desktop, if the chosen folder moved or was
-  replaced, the dialog refreshes the list and asks for a new choice.
+  chosen from the start. If another window put another project in place of
+  the chosen one, the dialog shows the whole list again and asks for a new
+  choice.
 - `New project…` is the first row, also over a filtered list. A click on it
   chooses it and makes the row a field for the name, all of it selected. The
   name offered is that of the document, cut where it is too long for a folder,
