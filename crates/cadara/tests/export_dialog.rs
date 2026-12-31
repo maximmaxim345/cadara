@@ -355,6 +355,52 @@ fn a_line_says_what_the_chosen_format_is_for() {
 }
 
 #[test]
+fn cancelling_either_picker_keeps_the_format_only_in_the_open_dialog() {
+    use workspace_kit::export::{Files, NEXT_PICKER};
+    let mut part = boxes(2);
+    for files in [Files::One, Files::PerPart] {
+        part.msg("export");
+        part.msg("exportformat:stl");
+        match files {
+            Files::One => NEXT_PICKER.set(Some(|kind| {
+                assert_eq!(kind, Files::One);
+                None
+            })),
+            Files::PerPart => {
+                part.msg("exportfiles:each");
+                NEXT_PICKER.set(Some(|kind| {
+                    assert_eq!(kind, Files::PerPart);
+                    None
+                }));
+            }
+        }
+        part.msg("exportreplace");
+        assert!(NEXT_PICKER.take().is_none());
+        assert!(part
+            .ui_text("For 3D printing with older programs. Keeps no colors.")
+            .is_some());
+        part.msg("cancel");
+        part.msg("export");
+        assert!(part
+            .ui_text("For other CAD programs. Keeps the exact shape.")
+            .is_some());
+        part.msg("cancel");
+    }
+
+    // A retry after cancelling still remembers the choice once a file is accepted.
+    let folder = Folder::new();
+    part.msg("export");
+    part.msg("exportformat:stl");
+    NEXT_PICKER.set(Some(|_| None));
+    part.msg("exportreplace");
+    save(&mut part, &folder.file("retry.stl"));
+    part.msg("export");
+    assert!(part
+        .ui_text("For 3D printing with older programs. Keeps no colors.")
+        .is_some());
+}
+
+#[test]
 fn the_format_of_the_last_export_is_the_first_choice_of_the_next() {
     let folder = Folder::new();
     let step = "For other CAD programs. Keeps the exact shape.";

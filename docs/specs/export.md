@@ -71,8 +71,9 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   with the rows of the Parts panel picking as beside it. That reaches a
   part inside another, which no click in the view does.
 - Closing the system's file or folder picker without a choice leaves the
-  dialog open with every choice as it was. So does an export that made no
-  file: the line above the footer says why in red ("Export failed. Writing
+  dialog open with every choice as it was. The new format is remembered
+  only once a destination is chosen. An export that made no
+  file also leaves the dialog open. The line above the footer says why in red ("Export failed. Writing
   the file failed: …") until a choice changes or the next export.
 - A notice at the bottom names what an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and takes the

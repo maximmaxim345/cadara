@@ -109,6 +109,16 @@ pub enum Files {
     PerPart,
 }
 
+#[cfg(debug_driver)]
+type Picker = fn(Files) -> Option<std::path::PathBuf>;
+
+#[cfg(debug_driver)]
+thread_local! {
+    /// A stand-in for the next file or folder picker of the Export dialog on this thread.
+    pub static NEXT_PICKER: std::cell::Cell<Option<Picker>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// What an Export dialog writes besides which solids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Choices {
