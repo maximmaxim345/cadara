@@ -603,6 +603,7 @@ fn sides_of(
 /// Twice the signed area a closed chain encloses, positive when it runs counterclockwise.
 fn enclosed_area(sketch: &Sketch, curves: &[Curve], chain: &[(usize, bool)]) -> f64 {
     let mut outline: Vec<Point2D> = Vec::new();
+    let mut segments = 0.0;
     for &(at, ahead) in chain {
         let curve = &curves[at];
         outline.push(curve.ends[usize::from(!ahead)].at);
@@ -624,14 +625,12 @@ fn enclosed_area(sketch: &Sketch, curves: &[Curve], chain: &[(usize, bool)]) -> 
             let sweep = (math::atan2(e.y - center.y, e.x - center.x) - start)
                 .rem_euclid(std::f64::consts::TAU);
             let radius = s.distance(center);
-            let mid = math::mul_add(sweep, 0.5, start);
-            outline.push(Point2D::new(
-                math::mul_add(radius, math::cos(mid), center.x),
-                math::mul_add(radius, math::sin(mid), center.y),
-            ));
+            // The endpoint polygon counts the chord. Add twice the area between it and the arc.
+            let segment = radius * radius * (sweep - math::sin(sweep));
+            segments += if ahead { segment } else { -segment };
         }
     }
-    area_of(&outline)
+    area_of(&outline) + segments
 }
 
 /// Twice the signed area `outline` encloses, positive when it runs counterclockwise.

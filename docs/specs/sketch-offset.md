@@ -66,8 +66,10 @@ Cancel.
 - `Distance` (5 mm when the dialog opens) takes expressions and parameters.
   Positive moves a closed chain outward (away from what it encloses) and an
   open chain to the left of its first picked curve's direction, as the
-  chains run when the curves are picked. Each curve keeps its side after
-  that, so deleting a side of an offset rectangle leaves the other copies
+  chains run when the curves are picked. The area inside a chain includes
+  the area swept out by each arc, with its sign along the chain.
+  Each curve keeps its side after that, so deleting a side of an offset
+  rectangle leaves the other copies
   outside, and curves picked into a stored offset take their side while the
   ones it held keep theirs. `Flip` negates it, or the expression it reads,
   and so does typing a negative value, and the copies move with it before
