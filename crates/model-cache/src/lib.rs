@@ -240,7 +240,7 @@ impl Build {
 
     /// Whether it builds beside what its data shows, so no Stop, build notice or first model is about it.
     const fn beside(self) -> bool {
-        matches!(self, Self::BeforeDraft | Self::Others(_))
+        self.before_draft() || self.is_others()
     }
 
     /// Whether the build is to the end of a part with its open draft spliced in, or of an

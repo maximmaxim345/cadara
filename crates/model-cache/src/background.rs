@@ -77,6 +77,10 @@ impl Failed {
     /// the data don't build it over and over.
     pub(crate) fn on(kinds: &Kinds, view: &Arc<ProjectView>, key: (DataId, Build)) -> Self {
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
+        // The overrides of the instance a part is edited in come from its assembly.
+        if let Build::InPlace { host, .. } = key.1 {
+            Read::Data(host).repeat(&tracked, kinds);
+        }
         if !key.1.is_others() {
             Read::Data(key.0).repeat(&tracked, kinds);
         }
@@ -534,7 +538,7 @@ impl ModelCache {
             self.building
                 .let_go(key, &run.view, named.and_then(|(_, owner)| owner));
             self.drop_notes_let_go();
-            if key.1 == Build::BeforeDraft {
+            if key.1.before_draft() {
                 continue;
             }
             if run.newest().is_read_only_copy() {
@@ -575,7 +579,7 @@ impl ModelCache {
             .is_some_and(|noted| noted.iter().any(holds))
     }
 
-    /// Drops the build of `data` as its session shows it, for a draft closed
+    /// Drops the builds of `data` as its session shows it and before its draft, for a draft closed
     /// unaccepted, without leaving out any step. A build on a thread keeps
     /// running unseen until its kernel call returns, a replica is replaced.
     pub fn drop_shown(self: &Arc<Self>, data: DataId) {
@@ -583,14 +587,8 @@ impl ModelCache {
             .running()
             .extract_if(|(id, build), _| {
                 *id == data
-                    && matches!(
-                        build,
-                        Build::Shown
-                            | Build::InPlace {
-                                before_draft: false,
-                                ..
-                            }
-                    )
+                    && (build.before_draft()
+                        || matches!(build, Build::Shown | Build::InPlace { .. }))
             })
             .collect();
         self.drop_runs(previews);
