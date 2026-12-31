@@ -306,11 +306,11 @@ previous() {
     fi
 }
 
-# Fails when the folder $1 has more than $2 KB. Pages takes no site above 1 GB.
+# Fails when the folder $1 has $2 KB or more, and says $3. Pages takes no site above 1 GB.
 pages_take() {
     local size
     size=$(du -sk "$1" | cut -f1)
-    [ "$size" -lt "$2" ] || fail "cad.hinagata.app would have $((size / 1000)) MB and Pages takes 1000. Keep fewer versions in ci/release-flatpak.sh, then press Run workflow."
+    [ "$size" -lt "$2" ] || fail "$3 cad.hinagata.app would have $((size / 1000)) MB, and it must stay below $(($2 / 1000)) MB. Starting again does not help. Ask for help to make it smaller."
     echo "cad.hinagata.app has $((size / 1000)) MB."
 }
 
@@ -319,7 +319,7 @@ fits() {
     cp -R "$1" "$work/site"
     tar -xf "$2" -C "$work/site"
     # Less than the final check allows, which also counts release.json.
-    pages_take "$work/site" 940000
+    pages_take "$work/site" 940000 "Nothing was published."
 }
 
 site() {
@@ -346,7 +346,7 @@ site() {
             ($sums | split("\n") | map(select(. != "") | split("  ") | {(.[1]): .[0]}) | add) as $sha256
             | $release[0] + {version: ($release[0].tag | ltrimstr("v")), files: map(select($sha256[.name]) | . + {url: "\($files)/\(.name)", sha256: $sha256[.name]})}
             | del(.tag)' > "$dir/release.json"
-    pages_take "$dir" 950000
+    pages_take "$dir" 950000 "The site stays as it was."
     echo "It has the Flatpak repository and the downloads of $tag."
 }
 

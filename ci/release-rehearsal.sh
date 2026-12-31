@@ -453,7 +453,7 @@ cp "$hosted/index.html" "$scratch/together/"
 tar -xf "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar" -C "$scratch/together"
 together=$(du -sk "$scratch/together" | cut -f1)
 expect "a site just below what Pages takes passes before the release" env DU_MORE=$((939999 - together)) "$github" fits "$hosted" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
-refuse "one with 1 KB more is refused before the release" "Keep fewer versions" env DU_MORE=$((940000 - together)) "$github" fits "$hosted" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
+refuse "one with 1 KB more is refused before the release" "Nothing was published. .* 940 MB, and .* below 940 MB. .* Ask for help" env DU_MORE=$((940000 - together)) "$github" fits "$hosted" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
 refuse "a missing Flatpak repository asks for a new run there too" "is missing: gone.tar. Press Run workflow" "$github" fits "$hosted" "$scratch/gone.tar"
 holds "the check adds nothing to the web app" test "$(ls "$hosted")" = index.html
 fresh
@@ -501,7 +501,7 @@ refuse "one of an older commit does not" "main has moved on" "$github" current v
 fresh
 expect "what passed before the release passes with the list of downloads too" env DU_MORE=$((939999 - together)) "$github" site "$hosted" 0.2.0
 fresh
-refuse "a site that is too large never goes out" "Pages takes 1000" env DU_MORE=950000 "$github" site "$hosted"
+refuse "a site that is too large never goes out" "The site stays as it was. .* below 950 MB" env DU_MORE=950000 "$github" site "$hosted"
 fresh
 refuse "refuses a site for a version that is not released" "does not show the release v0.3.0" "$github" site "$hosted" 0.3.0
 expect "the next release takes the repository of this one" "$github" previous "$scratch/previous"
