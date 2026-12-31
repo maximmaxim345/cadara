@@ -51,6 +51,7 @@ pub enum StepInput {
     Rib,
     Coil(CoilInput),
     Gear,
+    Thread,
     Datum(DatumInput),
 }
 
@@ -83,6 +84,7 @@ impl StepInput {
             ModelingOperation::Shell(_) => vec![Self::Shell],
             ModelingOperation::Rib(_) => vec![Self::Rib],
             ModelingOperation::Gear(_) => vec![Self::Gear],
+            ModelingOperation::Thread(_) => vec![Self::Thread],
             _ => vec![],
         }
     }
@@ -109,6 +111,7 @@ impl StepInput {
             (Self::Shell, _) => words::inputs_shell_faces(),
             (Self::Rib, _) => words::inputs_rib_curve(),
             (Self::Gear, _) => words::inputs_gear_center(),
+            (Self::Thread, _) => words::inputs_thread_faces(),
             (Self::Fillet(_) | Self::Loft(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -166,6 +169,7 @@ impl StepInput {
             (Self::Shell, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::Rib, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
             (Self::Gear, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
+            (Self::Thread, ModelingOperation::Thread(t)) => t.faces.clear(),
             _ => {}
         }
     }
@@ -176,7 +180,7 @@ impl StepInput {
     pub const fn lists(self) -> Option<SubshapeKind> {
         match self {
             Self::Fillet(_) | Self::Chamfer => Some(SubshapeKind::Edge),
-            Self::Shell | Self::Draft(DraftInput::Faces) => Some(SubshapeKind::Face),
+            Self::Shell | Self::Draft(DraftInput::Faces) | Self::Thread => Some(SubshapeKind::Face),
             _ => None,
         }
     }
@@ -189,6 +193,7 @@ impl StepInput {
             (Self::Chamfer, ModelingOperation::Chamfer(c)) => chamfer::edges(c),
             (Self::Shell, ModelingOperation::Shell(s)) => &s.faces,
             (Self::Draft(DraftInput::Faces), ModelingOperation::Draft(d)) => &d.faces,
+            (Self::Thread, ModelingOperation::Thread(t)) => &t.faces,
             _ => &[],
         }
     }
@@ -204,6 +209,7 @@ impl StepInput {
             }
             (Self::Shell, ModelingOperation::Shell(s)) => s.faces = refs,
             (Self::Draft(DraftInput::Faces), ModelingOperation::Draft(d)) => d.faces = refs,
+            (Self::Thread, ModelingOperation::Thread(t)) => t.faces = refs,
             _ => {}
         }
     }
@@ -297,6 +303,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),
         ModelingOperation::Rib(r) => r.curve.is_empty().then_some(StepInput::Rib),
+        ModelingOperation::Thread(t) => t.faces.is_empty().then_some(StepInput::Thread),
         _ => None,
     }
 }

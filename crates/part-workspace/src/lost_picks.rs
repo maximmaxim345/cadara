@@ -116,7 +116,6 @@ const fn faces_mut(operation: &mut ModelingOperation) -> Option<&mut Vec<TopoRef
         ModelingOperation::OffsetFace(o) => Some(&mut o.faces),
         ModelingOperation::Thicken(t) => Some(&mut t.faces),
         ModelingOperation::MoveFace(m) => Some(&mut m.faces),
-        ModelingOperation::Thread(t) => Some(&mut t.faces),
         _ => None,
     }
 }

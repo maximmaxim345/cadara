@@ -57,6 +57,7 @@ pub mod shell;
 pub mod sizes;
 pub mod split;
 pub mod sweep;
+pub mod thread;
 
 use crate::body::{BodyId, PieceMark};
 use crate::built_model::{BuiltModel, NextSide};

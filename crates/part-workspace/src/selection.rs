@@ -31,7 +31,7 @@ use modeling_module::operation::{
     split::{Split, SplitTool},
     sweep::{CurveChain, PathCurve, Sweep},
     thicken::Thicken,
-    thread_step::{ByHand, ThreadKind, ThreadStep},
+    thread_step::{ByHand, ThreadKind},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
@@ -60,7 +60,7 @@ use modeling_module::tool::{
     scale::{self, ScaleInput},
     split::{self, SplitInput},
     sweep::{self, SweepInput},
-    StepTool,
+    thread, StepTool,
 };
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
@@ -172,7 +172,9 @@ impl PickField {
             StepInput::Datum(DatumInput::Points) => Self::Points,
             StepInput::Datum(DatumInput::Point) => Self::Point,
             StepInput::Datum(DatumInput::Cylinder) => Self::Cylinder,
-            StepInput::Shell | StepInput::Draft(DraftInput::Faces) => Self::Faces,
+            StepInput::Shell | StepInput::Draft(DraftInput::Faces) | StepInput::Thread => {
+                Self::Faces
+            }
             StepInput::Pattern(PatternInput::Features) => Self::Features,
             StepInput::Pattern(PatternInput::Bodies)
             | StepInput::Scale(ScaleInput::Bodies)
@@ -790,9 +792,6 @@ impl PickField {
             Self::Faces if matches!(operation, ModelingOperation::Thicken(_)) => {
                 "Pick the faces to thicken."
             }
-            Self::Faces if matches!(operation, ModelingOperation::Thread(_)) => {
-                "Pick the side of a rod or the wall of a hole."
-            }
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
@@ -846,8 +845,7 @@ impl PickField {
             ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
-            | ModelingOperation::Thicken(_)
-            | ModelingOperation::Thread(_) => vec![Self::Faces],
+            | ModelingOperation::Thicken(_) => vec![Self::Faces],
             ModelingOperation::MoveFace(_) => vec![Self::Faces, Self::Axis],
             ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
@@ -1066,7 +1064,6 @@ impl PickField {
             (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Faces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
             (Self::Faces, ModelingOperation::Thicken(t)) => t.faces.clear(),
-            (Self::Faces, ModelingOperation::Thread(t)) => t.faces.clear(),
             (Self::Rim, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Faces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
@@ -1138,8 +1135,7 @@ impl PickField {
                 ModelingOperation::DeleteFace(DeleteFace { faces })
                 | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
                 | ModelingOperation::MoveFace(MoveFace { faces, .. })
-                | ModelingOperation::Thicken(Thicken { faces, .. })
-                | ModelingOperation::Thread(ThreadStep { faces, .. }),
+                | ModelingOperation::Thicken(Thicken { faces, .. }),
             ) => {
                 state
                     .view
@@ -1564,6 +1560,9 @@ impl PickField {
             let picked = state.view.selected.iter().filter(|p| p.kind == kind);
             in_held_order(picked.map(SelectedPick::reference).collect(), current)
         };
+        if matches!(operation, ModelingOperation::Thread(_)) {
+            state.view.selected.retain(|p| (context.round)(p));
+        }
         if let Some((input, kind)) = self.list_input(operation) {
             input.take(operation, refs(state, kind, input.held(operation)));
             return;
@@ -1810,10 +1809,6 @@ impl PickField {
                 if let Some(pick) = read_newest_pick(state, current) {
                     l.rim = Some(pick.reference());
                 }
-            }
-            (Self::Faces, ModelingOperation::Thread(t)) => {
-                state.view.selected.retain(|p| (context.round)(p));
-                t.faces = refs(state, SubshapeKind::Face, &t.faces);
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 // A pick on another body than the current one replaces it.
@@ -3394,23 +3389,6 @@ pub fn edges_next(hole: &Hole) -> Option<PickField> {
     hole::awaits_references(hole).then_some(PickField::References)
 }
 
-/// Fits `thread` to its first face in `model`, but for what was chosen `by_hand`. A thread that becomes
-/// another kind takes the play that kind had last.
-pub fn fit_thread(
-    model: &BuiltModel,
-    thread: &mut ThreadStep,
-    by_hand: ByHand,
-    last: &modeling_module::tool::last_sizes::Sizes,
-) {
-    let wall = thread.faces.first().and_then(|face| model.round_wall(face));
-    let Some(wall) = wall else { return };
-    let kind = thread.kind;
-    thread.fit_wall(&wall, by_hand);
-    if thread.kind != kind && !by_hand.play {
-        thread.play = last.play(thread.kind);
-    }
-}
-
 /// The lines from what holds a hole on a face to its center, in the world: from the reference
 /// edges of one on a flat face, from the end of its cylinder for one on a round face.
 fn hole_guides(hole: &Hole, model: &BuiltModel, steps: &[Step]) -> Vec<[glam::Vec3; 2]> {
@@ -4827,9 +4805,9 @@ impl PartWorkspace {
             || self.wraps_coil(&cx.read());
         if first_pick {
             if let ModelingOperation::Thread(thread) = &mut operation {
-                fit_thread(
-                    &built,
+                thread::fit(
                     thread,
+                    &built,
                     self.thread_by_hand(&cx.read()),
                     cx.shared.last_sizes.of(Self::rounding(&cx.read())),
                 );
@@ -4887,7 +4865,7 @@ impl PartWorkspace {
                 coil::size_to_picks(coil, model, &Self::model_in_view(cx), &**cx.view);
             }
             ModelingOperation::Thread(thread) => {
-                fit_thread(model, thread, ByHand::default(), last);
+                thread::fit(thread, model, ByHand::default(), last);
             }
             ModelingOperation::Rib(rib) => rib::size_to_curve(rib, model, rounding),
             ModelingOperation::ContourFlange(flange) => {

@@ -396,7 +396,7 @@ impl PartWorkspace {
                 modeling_module::tool::hole::start(hole, &sizes);
             }
             ModelingOperation::Thread(thread) => {
-                thread.play = last.play(thread.kind);
+                modeling_module::tool::thread::start(thread, &sizes);
             }
             ModelingOperation::Coil(coil) => {
                 modeling_module::tool::coil::start(coil, rounding);

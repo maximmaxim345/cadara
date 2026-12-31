@@ -2,7 +2,7 @@
 
 use crate::numbers::Number;
 use crate::params::DraftMessage;
-use crate::selection::{fit_thread, PickField};
+use crate::selection::PickField;
 use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
@@ -12,6 +12,7 @@ use modeling_module::operation::thread_step::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::tool::thread;
 use modeling_module::topo::name::TopoRef;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
@@ -70,28 +71,9 @@ impl PartWorkspace {
             ThreadEdit::Kind(kind) if kind == thread.kind => return,
             ThreadEdit::Kind(kind) => {
                 self.size_list = None;
-                thread.kind = kind;
                 let wall = self.thread_walls(&cx.read(), &thread).into_iter().next();
-                (by_hand.kind, by_hand.size) = (true, false);
-                fitted.extend([Number::Diameter, Number::Pitch]);
-                if !by_hand.play {
-                    fitted.push(Number::Play);
-                    thread.play = cx
-                        .shared
-                        .last_sizes
-                        .of(Self::rounding(&cx.read()))
-                        .play(kind);
-                }
-                if !by_hand.length {
-                    fitted.push(Number::ThreadLength);
-                }
-                let wall = wall.unwrap_or(RoundWall {
-                    diameter: thread.diameter,
-                    length: f64::INFINITY,
-                    boss: true,
-                    marked: None,
-                });
-                thread.fit_wall(&wall, by_hand);
+                let last = cx.shared.last_sizes.of(Self::rounding(&cx.read()));
+                fitted = thread::set_kind(&mut thread, kind, wall, &mut by_hand, last);
             }
             ThreadEdit::Size(size) => {
                 self.size_list = None;
@@ -100,15 +82,8 @@ impl PartWorkspace {
             }
             ThreadEdit::WholeFace(whole) => {
                 by_hand.length = true;
-                let distance = matches!(thread.length, ThreadLength::Distance { .. });
-                if whole {
-                    thread.length = ThreadLength::WholeFace;
-                } else if !distance {
-                    thread.length =
-                        Self::typed_length(&cx.read()).unwrap_or(ThreadLength::Distance {
-                            length: thread.diameter,
-                        });
-                }
+                let typed = Self::typed_length(&cx.read());
+                thread::set_whole_face(&mut thread, whole, typed);
             }
             ThreadEdit::Flip => thread.flipped = !thread.flipped,
             ThreadEdit::LeftHand => thread.left_handed = !thread.left_handed,
@@ -312,7 +287,7 @@ impl PartWorkspace {
         }
         let by_hand = self.thread_by_hand(&cx.read());
         let last = cx.shared.last_sizes.of(Self::rounding(&cx.read()));
-        fit_thread(model, &mut thread, by_hand, last);
+        thread::fit(&mut thread, model, by_hand, last);
         self.write_printable(cx, thread);
     }
 
