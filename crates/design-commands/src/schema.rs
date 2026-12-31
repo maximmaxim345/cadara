@@ -175,9 +175,15 @@ pub(super) fn edges_and_faces(_: &mut SchemaGenerator) -> Schema {
     let kinds = json!({"enum":["edge","face"]});
     picks(kinds, (1, part_edit::MAX_PICKS), (0, 0))
 }
-pub(super) fn face(generator: &mut SchemaGenerator) -> Schema {
-    let mut one = Value::from(faces(generator));
+fn pick(kind: Value) -> Schema {
+    let mut one = Value::from(picks(kind, (1, 1), (0, 0)));
     Schema::try_from(one["items"].take()).expect("a selection is a schema object")
+}
+pub(super) fn face(_: &mut SchemaGenerator) -> Schema {
+    pick(json!({"const":"face"}))
+}
+pub(super) fn datum_pick(_: &mut SchemaGenerator) -> Schema {
+    pick(json!({"enum":["face","edge","vertex"]}))
 }
 pub(super) fn joint_picks(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"enum":["face","edge"]}), (0, 2), (1, 1))

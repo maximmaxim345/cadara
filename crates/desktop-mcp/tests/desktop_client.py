@@ -692,6 +692,48 @@ async def part_tree_workflow(call, doc):
     print("part_tree_workflow passed. Sorted steps into a folder, changed the units and saved a flat pattern.")
 
 
+async def datum_workflow(call, doc):
+    """Put guides on the 40 x 25 x 12 mm Bracket, move one and remove them."""
+    def part(action, alias=None, **fields):
+        return op("part", doc, action, alias, **fields)
+
+    faces = await call("geometry", document=doc, query="faces")
+    top, = [row["selection"] for row in faces["result"]["items"]
+            if math.dist(row["centroid_mm"], [20, 12.5, 12]) < 1e-6]
+    low = part("datum", "low", name="Low", kind="offset_plane", offset_mm=3,
+               inputs=[{"kind": "plane", "plane": "xy"}])
+    stale = await call("batch", revision=faces["revision"], expect_error=True, operations=[
+        low, part("datum", name="High", kind="offset_plane", offset_mm=5,
+                  inputs=[{"kind": "pick", "pick": top}])])
+    assert stale["code"] == "stale" and stale["operation_index"] == 1
+    result = await apply_edits(
+        call, faces,
+        part("datum", "high", name="High", kind="offset_plane", offset_mm=5,
+             inputs=[{"kind": "pick", "pick": top}]),
+        low,
+        part("datum", "axis", name="Along", kind="line_axis", inputs=[{"kind": "axis", "axis": "y"}]),
+        part("datum", "point", name="Crossing", kind="line_and_plane_point",
+             inputs=[{"kind": "axis", "axis": "z"}, {"kind": "datum", "step": {"ref": "low"}}]))
+    ids = {name: result["aliases"][name]["id"] for name in ("high", "low", "axis", "point")}
+
+    async def read():
+        page = await call("geometry", document=doc, query="datums")
+        return page, {row["step"]: row for row in page["result"]["items"]}
+
+    page, rows = await read()
+    assert rows[ids["high"]]["origin_mm"][2] == 17 and rows[ids["high"]]["normal"] == [0, 0, 1]
+    assert rows[ids["axis"]]["direction"] == [0, 1, 0]
+    assert rows[ids["point"]]["point_mm"] == [0, 0, 3]
+    # The offset stays 3 mm, now from the lowered plane's new base.
+    await apply_edits(call, page, part("edit_datum", step=ids["low"], kind="offset_plane",
+                                       inputs=[{"kind": "datum", "step": ids["high"]}]))
+    page, rows = await read()
+    assert rows[ids["point"]]["point_mm"] == [0, 0, 20]
+    await apply_edits(call, page, *[part("remove", step=ids[name]) for name in ("point", "axis", "low", "high")])
+    assert not (await read())[1]
+    print("datum_workflow passed. Placed planes, an axis and a point, moved them and refused a stale pick.")
+
+
 async def sketch_workflow(call, doc):
     """Continue desktop_workflow on the 40 x 25 x 12 mm Bracket."""
     async def read(section, **kwargs):
@@ -2014,6 +2056,7 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(render_views, box)
         await run_case(part_commands, box)
         await run_case(part_tree_workflow, box)
+        await run_case(datum_workflow, box)
         await run_case(sketch_workflow, box)
         await run_case(profile_workflow, box)
         await run_case(curve_workflow, box)

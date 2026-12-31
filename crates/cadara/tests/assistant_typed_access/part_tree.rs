@@ -18,14 +18,14 @@ const INCHES: Units = Units {
 };
 
 /// The window of an assistant that may write one Part.
-struct Part {
-    window: Window,
-    document: DocumentId,
+pub struct Part {
+    pub window: Window,
+    pub document: DocumentId,
     data: DataId,
 }
 
 impl Part {
-    fn new(f: &common::Fixture, (document, data): (DocumentId, DataId)) -> Self {
+    pub fn new(f: &common::Fixture, (document, data): (DocumentId, DataId)) -> Self {
         Self {
             window: Window::new(f.project().fork_replica(UserId::new())),
             document,
@@ -33,14 +33,14 @@ impl Part {
         }
     }
 
-    fn part(&self) -> PersistentData {
+    pub fn part(&self) -> PersistentData {
         let view = self.window.view();
         let data = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
         data.persistent.clone()
     }
 
     /// Commits `edits` as one change and returns its entry with the replies.
-    fn run(&mut self, edits: &[Value]) -> Result<(LogKey, Value), Error> {
+    pub fn run(&mut self, edits: &[Value]) -> Result<(LogKey, Value), Error> {
         let ops: Vec<_> = edits
             .iter()
             .map(|edit| json!({"op":"part_edit","document":self.document,"edit":edit}))
@@ -53,7 +53,7 @@ impl Part {
 
     /// Commits `edits`, reverts them and checks that nothing is left of them. The flat patterns
     /// of bodies may come back in another order.
-    fn reverts(&mut self, edits: &[Value]) -> Value {
+    pub fn reverts(&mut self, edits: &[Value]) -> Value {
         let before = self.part();
         let (key, reply) = self.run(edits).unwrap();
         assert_ne!(self.part(), before, "{edits:?}");
@@ -66,7 +66,7 @@ impl Part {
         reply
     }
 
-    fn by_hand(&mut self, edit: Tx) {
+    pub fn by_hand(&mut self, edit: Tx) {
         let view = self.window.view();
         let data = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
         self.window.manual(&data, edit);
@@ -114,10 +114,9 @@ fn grouped() -> (Part, [Uuid; 6], Uuid) {
     let (doc, data) = f.part(0.);
     f.bar(data, [10., 11.], 20, ExtrudeMode::NewBody);
     f.bar(data, [20., 21.], 30, ExtrudeMode::NewBody);
-    let part = Part::new(&f, (doc, data));
+    let mut part = Part::new(&f, (doc, data));
     let steps: Vec<_> = part.part().steps().iter().map(|s| s.id).collect();
     let steps: [Uuid; 6] = steps.try_into().unwrap();
-    let mut part = part;
     let folder = Uuid::from_u128(40);
     part.by_hand(Tx::Group {
         id: folder,

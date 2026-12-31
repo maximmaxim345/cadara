@@ -123,9 +123,10 @@ pub enum Field {
     NumberFormula(Number),
     PieceMarks,
     ParameterValue,
+    /// How far a datum plane or the plane of a sketch lies from its base.
+    PlaneOffset,
     // A sketch step and what is in it.
     Plane,
-    PlaneOffset,
     /// Copies stored where the patterns put them.
     Copies,
     Position,
@@ -230,6 +231,8 @@ pub enum Value {
     Explosion(Option<Uuid>),
     Units(Units),
     KFactor(KFactor),
+    /// Millimeters, as the bits of the number.
+    Length(u64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

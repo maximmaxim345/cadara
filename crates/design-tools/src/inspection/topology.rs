@@ -12,7 +12,9 @@ use modeling_module::{
     persistent_data::BuiltModel,
     profile::{build_profile, Profile, ProfileRegion, RegionRef},
     step_error::{ListPick, LostPick},
-    topo::name::{GeometryKey as Geometry, RefSelector, SubshapeKind, TopoName, TopoRef},
+    topo::name::{
+        Fingerprint, GeometryKey as Geometry, RefSelector, SubshapeKind, TopoName, TopoRef,
+    },
 };
 use nalgebra::Point3;
 use occara::shape::Shape;
@@ -139,6 +141,21 @@ pub fn exact_subshape<'a>(model: &'a BuiltModel, r: &TopoRef) -> Result<&'a Shap
         .filter(|s| s.fingerprint == r.fingerprint)
         .filter(|s| model.neighbors().of(&s.shape) == r.adjacency);
     Ok(&unique(matches)?.shape)
+}
+
+/// The face, edge or vertex of a body in `earlier` with the name of `picked`, a pick in a later
+/// state of the same Part. It can lie elsewhere there. Of several pieces the nearest one.
+pub fn same_name(earlier: &BuiltModel, picked: &TopoRef) -> Option<TopoRef> {
+    let apart = |shape: &Fingerprint| shape.distance(&picked.fingerprint);
+    let live = earlier.names.resolve(&picked.name).iter();
+    let shape = &live
+        .min_by(|a, b| apart(&a.fingerprint).total_cmp(&apart(&b.fingerprint)))?
+        .shape;
+    let kind = picked.name.kind;
+    let bodies = &earlier.bodies;
+    bodies.iter().find(|b| contains(&b.shape, kind, shape))?;
+    let neighbors = earlier.neighbors();
+    Some(neighbors.placed(neighbors.reference(shape)?, shape))
 }
 
 fn profile(id: Uuid, sketch: &Sketch) -> Result<Profile, LookupError> {

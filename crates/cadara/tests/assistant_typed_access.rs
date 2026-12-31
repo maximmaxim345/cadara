@@ -11,6 +11,8 @@ mod assistant_work;
 pub mod authority;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "assistant_typed_access/datums.rs"]
+mod datums;
 #[path = "assistant_typed_access/explosion_history.rs"]
 mod explosion_history;
 #[path = "assistant_typed_access/explosions.rs"]

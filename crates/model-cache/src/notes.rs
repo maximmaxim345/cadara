@@ -37,7 +37,6 @@ impl ModelCache {
     /// Steps that this project currently skips, including steps stopped
     /// since the window opened. A disposable build can compare its snapshot
     /// before publishing its result, since a stop does not edit the project.
-    #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn halt_snapshot(&self) -> HashMap<PartStep, Halt> {
         self.halts().clone()

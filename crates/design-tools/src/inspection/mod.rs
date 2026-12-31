@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use modeling_module::{inputs::ProjectInputs, session_data::Rollback};
 pub use topology::exact_subshape;
+pub(crate) use topology::same_name;
 pub use topology::{Datum, Item, Kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

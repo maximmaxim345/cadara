@@ -19,6 +19,7 @@ use modeling_module::{
     flat_pattern::BendAllowance,
     number::Input,
     operation::{
+        datum::DatumChange,
         sketch::{Sketch, SketchChange},
         sketch_text::TextChange,
         ModelingChange, ModelingOperation,
@@ -291,6 +292,13 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
             step_id,
             change: ModelingChange::Sketch(change),
         } => sketch_write(part, *step_id, change)?,
+        Tx::Edit {
+            step_id,
+            change: ModelingChange::Datum(DatumChange::SetOffset(offset)),
+        } => {
+            let write = edit(Item::Step, Field::PlaneOffset, *step_id);
+            write.value(Value::Length(offset.to_bits()))
+        }
         Tx::Edit { step_id, change } => {
             let kind = StepKind::of_change(change)?;
             edit(Item::Step, Field::Inputs(kind), *step_id)

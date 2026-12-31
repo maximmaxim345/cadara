@@ -2,9 +2,11 @@
 //!
 //! A body reference names its creating step, which must identify exactly one
 //! whole body in the current Part. Each new feature returns its own step ID.
+use super::datum::{self, Datum, DatumInput, DatumKind};
 use super::sketch_edit::{coordinate, length, text, Plane, Target};
 use super::{Exposure, Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// Number of instances including the source in one Part pattern.
@@ -339,6 +341,52 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         thickness_mm: f64,
     },
+    /// A reference plane, axis or point. inputs in order: `offset_plane` a
+    /// plane, `angle_plane` a plane and a line along it, `midway_plane` and
+    /// `planes_axis` two planes, `points_plane` three points, `line_and_point_plane`
+    /// a line and a point, `tangent_plane` a cylindrical face and optionally the
+    /// plane its angle starts at, `line_axis` a line, `points_axis` two points,
+    /// point a point, `lines_point` two crossing lines, `line_and_plane_point` a
+    /// line and a plane. It faces or runs up where the inputs leave that open.
+    /// flip turns it around.
+    Datum {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        kind: DatumKind,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 3)))]
+        inputs: Vec<DatumInput>,
+        /// Required for `offset_plane`.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        offset_mm: Option<f64>,
+        /// Required for `angle_plane` and `tangent_plane`.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360)))]
+        angle_deg: Option<f64>,
+        #[serde(default)]
+        flip: bool,
+    },
+    /// Makes a datum from other inputs, given like those of a new one. What
+    /// builds on it follows. It keeps the way it faced or ran, flip turns it
+    /// around. Picks that a later step makes or moves are refused.
+    EditDatum {
+        step: Target,
+        #[serde(deserialize_with = "crate::string_enum")]
+        kind: DatumKind,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 3)))]
+        inputs: Vec<DatumInput>,
+        /// Omit to keep the offset and its formula.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        offset_mm: Option<f64>,
+        /// Omit to keep the angle and its formula.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360)))]
+        angle_deg: Option<f64>,
+        #[serde(default)]
+        flip: bool,
+    },
     Number {
         step: Target,
         field: Field,
@@ -465,6 +513,8 @@ impl Action {
             | Self::Fillet
             | Self::Chamfer
             | Self::Shell
+            | Self::Datum
+            | Self::EditDatum
             | Self::Number
             | Self::Expression
             | Self::Rename
@@ -500,8 +550,11 @@ impl Edit {
     }
 
     #[must_use]
-    pub fn selections(&self) -> &[Selection] {
-        match self {
+    pub fn selections(&self) -> Cow<'_, [Selection]> {
+        Cow::Borrowed(match self {
+            Self::Datum { .. } | Self::EditDatum { .. } => {
+                return Cow::Owned(self.datum().map_or_default(|d| d.selections()));
+            }
             Self::Extrude { regions, .. } | Self::Revolve { regions, .. } => {
                 regions.as_deref().unwrap_or_default()
             }
@@ -512,7 +565,7 @@ impl Edit {
                 ..
             } => std::slice::from_ref(face),
             _ => &[],
-        }
+        })
     }
 
     #[must_use]
@@ -522,6 +575,53 @@ impl Edit {
 
     pub fn resolve(&mut self, mut resolve: impl FnMut(&str) -> Option<Uuid>) -> bool {
         self.check(|target| target.resolve(&mut resolve))
+    }
+
+    /// What a command on a datum says about it.
+    #[must_use]
+    pub fn datum(&self) -> Option<Datum<'_>> {
+        match self {
+            Self::Datum {
+                kind,
+                inputs,
+                offset_mm,
+                angle_deg,
+                flip,
+                ..
+            }
+            | Self::EditDatum {
+                kind,
+                inputs,
+                offset_mm,
+                angle_deg,
+                flip,
+                ..
+            } => Some(Datum {
+                kind: *kind,
+                inputs,
+                offset_mm: *offset_mm,
+                angle_deg: *angle_deg,
+                flip: *flip,
+            }),
+            _ => None,
+        }
+    }
+
+    fn check_datum(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        // A new datum has no number to keep.
+        let whole = |d: Datum<'_>| d.kind.number().is_none() || d.value().is_some();
+        let new = matches!(self, Self::Datum { .. });
+        if !self
+            .datum()
+            .is_some_and(|d| d.valid() && (!new || whole(d)))
+        {
+            return false;
+        }
+        match self {
+            Self::Datum { name, inputs, .. } => text(name) && datum::visit(inputs, visit),
+            Self::EditDatum { step, inputs, .. } => visit(step) && datum::visit(inputs, visit),
+            _ => false,
+        }
     }
 
     fn check_solid(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
@@ -679,6 +779,31 @@ impl Edit {
                 faces,
                 thickness_mm,
             } => text(name) && length(*thickness_mm) && picks(faces, &[SelectionKind::Face]),
+            Self::Datum { .. } | Self::EditDatum { .. } => self.check_datum(visit),
+            Self::Number { .. }
+            | Self::Expression { .. }
+            | Self::EditParameter { .. }
+            | Self::Rename { .. }
+            | Self::RenameFolder { .. }
+            | Self::RenameParameter { .. }
+            | Self::Suppress { .. }
+            | Self::Remove { .. }
+            | Self::Ungroup { .. }
+            | Self::LeaveFolder { .. }
+            | Self::RemoveParameter { .. }
+            | Self::Reorder { .. }
+            | Self::MoveFolder { .. }
+            | Self::JoinFolder { .. }
+            | Self::Group { .. }
+            | Self::AddParameter { .. }
+            | Self::SetFlatPattern { .. } => self.check_tree(visit),
+            Self::SetUnits { .. } => true,
+        }
+    }
+
+    /// Checks an edit of what the part holds already, or of its parameters.
+    fn check_tree(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
             Self::Number { step, value, .. } => visit(step) && coordinate(*value),
             Self::Expression {
                 step, expression, ..
@@ -708,7 +833,6 @@ impl Edit {
                 text(name) && (1..=256).contains(&steps.len()) && steps.iter_mut().all(visit)
             }
             Self::AddParameter { name, expression } => text(name) && text(expression),
-            Self::SetUnits { .. } => true,
             Self::SetFlatPattern {
                 body_step,
                 k_factor,
@@ -724,6 +848,7 @@ impl Edit {
                         Some(FlatBase::Largest {}) | None => true,
                     }
             }
+            _ => false,
         }
     }
 }

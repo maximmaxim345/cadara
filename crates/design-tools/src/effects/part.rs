@@ -1,9 +1,10 @@
 //! What the commands on the timeline and the parameters of a Part may write.
 use super::{id, Action, Allowed, Field, Item, Target, Value};
 use crate::part_edit::field::number;
-use design_commands::part_edit::Edit;
+use design_commands::{datum::DatumNumber, part_edit::Edit};
 use modeling_module::{
     flat_pattern::KFactor,
+    number::Number,
     operation::{
         pattern::{Pattern, PatternChange},
         ModelingChange, ModelingOperation as Feature,
@@ -166,7 +167,11 @@ fn number_input(
     let kind = StepKind::of(&part.steps().iter().find(|s| s.id == step)?.operation);
     let edit = |field| Allowed::edit(Item::Step, field, Target::Id(step));
     Some(vec![
-        edit(Field::Inputs(kind)),
+        if (kind, number(field)) == (StepKind::Datum, Number::Offset) {
+            edit(Field::PlaneOffset)
+        } else {
+            edit(Field::Inputs(kind))
+        },
         edit(Field::NumberFormula(number(field)))
             .value(Value::Flag(formula))
             .once(),
@@ -217,6 +222,31 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         Edit::Fillet { name, .. } => create(StepKind::Fillet, name),
         Edit::Chamfer { name, .. } => create(StepKind::Chamfer, name),
         Edit::Shell { name, .. } => create(StepKind::Shell, name),
+        Edit::Datum { name, .. } => create(StepKind::Datum, name),
+        Edit::EditDatum {
+            step,
+            kind,
+            offset_mm,
+            ..
+        } => {
+            let step = id(step)?;
+            let edit = |field| Allowed::edit(Item::Step, field, Target::Id(step));
+            let own = kind.number().map(|own| match own {
+                DatumNumber::Offset => Number::Offset,
+                DatumNumber::Angle => Number::DatumAngle,
+            });
+            let mut allowed = vec![edit(Field::Inputs(StepKind::Datum))];
+            allowed.extend(offset_mm.map(|offset| {
+                let write = edit(Field::PlaneOffset);
+                write.value(Value::Length(offset.to_bits())).once()
+            }));
+            // A formula left from an earlier kind goes when the command gives the value.
+            allowed.extend(own.map(|number| {
+                let formula = edit(Field::NumberFormula(number));
+                formula.value(Value::Flag(false)).once()
+            }));
+            Some(allowed)
+        }
         Edit::Number { step, field, .. } => number_input(part, id(step)?, *field, false),
         Edit::Expression { step, field, .. } => number_input(part, id(step)?, *field, true),
         Edit::Rename { step, name } => {

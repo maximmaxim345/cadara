@@ -1,5 +1,6 @@
 //! Prepare Part operations with the desktop tool's own private draft.
 mod combine_changes;
+mod datum;
 pub(crate) mod field;
 mod flat;
 mod parameters;
@@ -511,6 +512,23 @@ pub fn plan(
     plan_with_regions(part, model, edit, seed, RegionSelection::All)
 }
 
+/// The writes of one edit with its object and reply, once they keep to what a Part may hold.
+fn checked(
+    part: &PersistentData,
+    model: &BuiltModel,
+    (id, writes, result): (Uuid, Vec<Tx>, Value),
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    let mut next = part.clone();
+    for tx in &writes {
+        next.apply(tx.clone());
+    }
+    placements::check(part, &next, &[], Some(model))?;
+    if next == *part {
+        return Err(Error::Invalid);
+    }
+    Ok((writes, id, result))
+}
+
 fn plan_with_regions(
     part: &PersistentData,
     model: &BuiltModel,
@@ -547,6 +565,12 @@ fn plan_with_regions(
             report = Some(result);
             (id, writes)
         }
+        Edit::Datum { .. } | Edit::EditDatum { .. } => {
+            let (id, writes, result) =
+                datum::plan(part, &datum::Inputs::without_picks(model), edit, seed)?;
+            report = Some(result);
+            (id, writes)
+        }
         Edit::SetFlatPattern { .. } => {
             let (id, writes, result) = flat::edit(part, model, edit, None)?;
             report = Some(result);
@@ -564,14 +588,6 @@ fn plan_with_regions(
         }
         _ => tree(part, edit, seed)?,
     };
-    let mut next = part.clone();
-    for tx in &writes {
-        next.apply(tx.clone());
-    }
-    placements::check(part, &next, &[], Some(model))?;
-    if next == *part {
-        return Err(Error::Invalid);
-    }
     let result = report.unwrap_or_else(|| json!({"object":id}));
-    Ok((writes, id, result))
+    checked(part, model, (id, writes, result))
 }

@@ -3,6 +3,7 @@
 use super::{batch, Error, Operation, Uuid};
 use desktop_mcp::policy::{
     assembly_edit::Edit as A,
+    datum::DatumInput,
     drawing_edit::Edit as D,
     part_edit::{Edit as P, SweepProfile},
     sketch_edit::{Edit as S, Target},
@@ -44,13 +45,15 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::ThroughHole { .. }
         | P::Fillet { .. }
         | P::Chamfer { .. }
-        | P::Shell { .. } => (seed, Kind::Step),
+        | P::Shell { .. }
+        | P::Datum { .. } => (seed, Kind::Step),
         P::Number { step, .. }
         | P::Expression { step, .. }
         | P::Rename { step, .. }
         | P::Suppress { step, .. }
         | P::Reorder { step, .. }
         | P::JoinFolder { step, .. }
+        | P::EditDatum { step, .. }
         | P::LeaveFolder { step } => (step.id()?, Kind::Step),
         P::Remove { step } => (step.id()?, Kind::Removed),
         P::Group { .. } => (seed, Kind::Folder),
@@ -257,6 +260,17 @@ impl Aliases {
         }
     }
 
+    // A line or point of a sketch belongs to the sketch named with it.
+    fn datum_inputs(&self, inputs: &[DatumInput]) -> bool {
+        inputs.iter().all(|input| match input {
+            DatumInput::Plane { .. } | DatumInput::Axis { .. } | DatumInput::Pick { .. } => true,
+            DatumInput::Datum { step } => self.id(step, Kind::Step).is_some(),
+            DatumInput::SketchItem { sketch, item } => self
+                .id(sketch, Kind::Step)
+                .is_some_and(|sketch| self.id(item, Kind::Geometry(sketch)).is_some()),
+        })
+    }
+
     fn sketch_inputs(&self, edit: &S) -> bool {
         // Resolve the containing step first. Every other target, including
         // every operand of a geometric relation, belongs to that sketch.
@@ -422,6 +436,14 @@ impl Aliases {
                         SweepProfile::Sketch { sketch } => self.id(sketch, Kind::Step).is_some(),
                     }
             }
+            Operation::PartEdit {
+                edit: P::Datum { inputs, .. },
+                ..
+            } => self.datum_inputs(inputs),
+            Operation::PartEdit {
+                edit: P::EditDatum { step, inputs, .. },
+                ..
+            } => self.id(step, Kind::Step).is_some() && self.datum_inputs(inputs),
             // These name a step and a folder.
             Operation::PartEdit {
                 edit: P::JoinFolder { step, folder },

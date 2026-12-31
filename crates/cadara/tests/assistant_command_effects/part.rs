@@ -11,6 +11,7 @@ use modeling_module::{
     flat_pattern::{BendAllowance, KFactor},
     number::{Input, Number},
     operation::{
+        datum::DatumChange,
         extrude::{ExtrudeChange, ExtrudeMode},
         shell::Shell,
         sketch::{Plane, Point2D, Sketch, SketchChange, SketchPlane, SketchPoint},
@@ -75,6 +76,7 @@ pub const SMUGGLED: &[&str] = &[
     "another unit",
     "another K factor",
     "a flat pattern of another body",
+    "another offset",
 ];
 
 fn part(view: &ProjectView, data: DataId) -> &PersistentData {
@@ -438,6 +440,16 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                     },
                 );
             }
+            Tx::Edit {
+                step_id,
+                change: ModelingChange::Datum(_),
+            } => add(
+                "another offset",
+                Tx::Edit {
+                    step_id,
+                    change: ModelingChange::Datum(DatumChange::SetOffset(77.)),
+                },
+            ),
             Tx::SetUnits(units) => add(
                 "another unit",
                 Tx::SetUnits(Units {
@@ -600,6 +612,24 @@ pub fn run() -> Bench {
             json!({"action":action,"name":"Finish",(picks):[pick],(size):0.1}),
         );
     }
+
+    let doc = next(b);
+    let corner = b.pick(doc, &[], SubshapeKind::Vertex);
+    edit(
+        b,
+        doc,
+        json!({"action":"datum","name":"Corner","kind":"point","inputs":[{"kind":"pick","pick":corner}]}),
+    );
+    let guide = edit(
+        b,
+        doc,
+        json!({"action":"datum","name":"Guide","kind":"offset_plane","inputs":[{"kind":"plane","plane":"xy"}],"offset_mm":3}),
+    );
+    edit(
+        b,
+        doc,
+        json!({"action":"edit_datum","step":guide,"kind":"offset_plane","inputs":[{"kind":"plane","plane":"xz"}],"offset_mm":4}),
+    );
 
     let doc = next(b);
     let block = body(b, doc, [20., 20.]);

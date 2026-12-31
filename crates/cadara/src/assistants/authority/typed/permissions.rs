@@ -268,6 +268,8 @@ fn proven(
             | PartEdit::Combine { .. }
             | PartEdit::Move { .. }
             | PartEdit::Scale { .. }
+            | PartEdit::Datum { .. }
+            | PartEdit::EditDatum { .. }
             | PartEdit::SetFlatPattern { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
