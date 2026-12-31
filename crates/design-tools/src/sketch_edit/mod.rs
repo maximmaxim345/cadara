@@ -552,7 +552,7 @@ impl Editor<'_> {
         }
         if let Some(edit) = edit {
             let sketches = [self.stored, &solved];
-            modified(edit, sketches, &solution, object, &mut result)?;
+            modified(edit, sketches, &solution, object, self.inputs, &mut result)?;
         }
         // A changed contour can also multiply the work of a later pattern or sweep.
         super::part_edit::check_budget(part, &next, self.inputs)?;
@@ -777,12 +777,13 @@ fn modified(
     [before, after]: [&Sketch; 2],
     solution: &SolvedSketch,
     object: Uuid,
+    inputs: &dyn ProjectInputs,
     result: &mut Value,
 ) -> Result<(), Error> {
     let report = match edit {
         Edit::Pattern { .. } | Edit::EditPattern { .. } => pattern::check(after, object)?,
         Edit::Corner { .. } | Edit::EditCorner { .. } => corner::report(after, object)?,
-        Edit::Text { .. } | Edit::EditText { .. } => text::report(after, object)?,
+        Edit::Text { .. } | Edit::EditText { .. } => text::report(after, object, inputs)?,
         Edit::Resize { radius_mm, .. } => {
             modify::check_radius(solution, object, *radius_mm)?;
             json!({})

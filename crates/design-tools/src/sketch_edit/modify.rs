@@ -5,11 +5,9 @@ use super::{
     SolvedSketch, Target,
 };
 use modeling_module::{
-    inputs::NoProject,
     operation::{
         sketch_pattern::copy_id,
         sketch_polygon::{polygon_part, PolygonPart},
-        sketch_text::SketchFont,
         sketch_transform::{TransformCenter, TransformError, TransformValues},
     },
     session_data::TransformDialog,
@@ -122,12 +120,12 @@ impl Editor<'_> {
         Ok((id, vec![change]))
     }
 
-    /// Refuses a middle that depends on letters of a font file, which only the project has.
+    /// Refuses a middle that depends on letters of a font file that is missing or can't be read.
     fn letters_known(&self, picks: &[Uuid]) -> Result<(), Error> {
         let mut texts = picks.iter().filter_map(|id| self.shown.text(*id));
-        if texts.any(|text| matches!(text.font, SketchFont::File { .. })) {
+        if texts.any(|text| text.font_problem(self.inputs).is_some()) {
             return Err(problem(untranslated(
-                "The font of a text here is a file of the project, so the middle of the geometry is not known. Name the point to turn and scale about.",
+                "The font file of a text here is missing or cannot be read, so the middle of the geometry is not known. Name the point to turn and scale about.",
             )));
         }
         Ok(())
@@ -155,8 +153,9 @@ impl Editor<'_> {
         }
         let expressed = sketch_transform::expressed(self.step);
         // A move gives points that let go of a fixed one an id from the same seed.
-        let built = sketch_transform::build(self.shown, self.seed, &dialog, &NoProject, &expressed)
-            .map_err(|refusal| stays(&refusal))?;
+        let built =
+            sketch_transform::build(self.shown, self.seed, &dialog, self.inputs, &expressed)
+                .map_err(|refusal| stays(&refusal))?;
         // What a move removes is in the report of every edit.
         let mut report = if edit.copy {
             json!({"without": listed(&built.removed), "notice": copied_fixes(&built.changes)})

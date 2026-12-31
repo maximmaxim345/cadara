@@ -4370,7 +4370,9 @@ The sketch planner creates a native polygon, tangent lines and arcs for
 a slot, or a spline over existing fit points. These use the regular
 sketch transactions and remain editable in the workspace.
 `part_edit/profiles.rs` resolves the sketch inputs for patterns and
-sweeps with the parameters of each affected placement. The Sweep planner
+sweeps with the parameters of each affected placement. `check_budget`
+also takes the files of the project, since it builds the Part up to a
+growing pattern and an imported body counts there. The Sweep planner
 checks the ordered path and counts the closed profile boundaries before
 the kernel builds the solid. Call `part_edit::check_sweep_result` on
 that build before a later step can hide a failure. The dependency
