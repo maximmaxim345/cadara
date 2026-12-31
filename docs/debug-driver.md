@@ -1121,6 +1121,9 @@ joints in the Joints panel from the top, and documents by name as on the
 Projects page (`msg partparams:0` opens the Parameters dialog of the first
 instance).
 
+`msg partslist` switches the Parts panel between the placements and the
+quantities of whole parts across all the assemblies inside this one.
+
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
 `msg insertfilter:<text>` types into its filter,

@@ -219,6 +219,33 @@ fn an_assembly_keeps_which_files_its_import_lacked() {
 }
 
 #[test]
+fn a_parts_list_withholds_quantities_for_a_whole_file_import_without_its_bolts() {
+    let mut shell = shell_with_project();
+    let pipe = Pipe::new(&shell, "frame.step");
+    import(&pipe, &mut shell);
+    pipe.feed(&frame_without_its_bolts());
+    shell.settle();
+    shell.click_text("One Part");
+    shell.click_top_text("Import");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Part"));
+    shell.msg("newassembly");
+    shell.workspace_msg("insertsrc:0");
+    shell.workspace_msg("accept");
+    shell.settle();
+    shell.workspace_msg("partslist");
+    shell.settle();
+    assert!(!shell.shows_text("Quantity"));
+    assert!(
+        shell.shows_text(
+            "Check the import warning in frame before counting. The list needs a complete import."
+        ),
+        "{:#?}",
+        shell.texts()
+    );
+}
+
+#[test]
 fn one_part_makes_a_single_part_of_a_file_with_several() {
     let mut shell = asked_about_the_frame();
     shell.click_text("One Part");

@@ -2749,6 +2749,14 @@ impl ShellHarness {
         self.app.project_view_of(path).cloned()
     }
 
+    /// The view the tab draws, including the preview of a revision or a merge.
+    #[must_use]
+    pub fn shown_view(&self) -> Option<std::sync::Weak<project::ProjectView>> {
+        self.app
+            .shown_workspace()
+            .map(|(_, show)| Arc::downgrade(show.view))
+    }
+
     /// Imports the `.cadara` archive `file` as a new project, without the picker.
     pub fn import_archive(&mut self, file: &std::path::Path) {
         self.app.read_archive(file.to_path_buf());

@@ -371,6 +371,113 @@ fn pattern_and_exploded_view() -> ShellHarness {
     shell
 }
 
+fn capture_parts_csv(shell: &mut ShellHarness) -> Option<(String, Vec<u8>)> {
+    use assembly_workspace::{AssemblyWorkspace, Message};
+    use std::sync::{Arc, OnceLock};
+    use workspace_kit::kinds::WorkspaceMessage;
+    let file = Arc::new(OnceLock::new());
+    shell.send(WorkspaceMessage::of::<AssemblyWorkspace>(
+        Message::CapturePartsList(
+            shell.shown_view().unwrap(),
+            shell.tab_data().unwrap(),
+            Arc::clone(&file),
+        ),
+    ));
+    file.get().cloned()
+}
+
+#[test]
+fn a_queued_parts_list_export_cannot_use_the_view_of_an_absent_assembly() {
+    use assembly_workspace::{AssemblyWorkspace, Message};
+    use std::sync::{Arc, OnceLock};
+    use workspace_kit::kinds::WorkspaceMessage;
+    let _serial = serial();
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.catch_up();
+    shell.msg("branch:new:Tall");
+    shell.msg("newassembly");
+    shell.workspace_msg("insertsrc:1");
+    shell.settle_builds();
+    shell.workspace_msg("accept");
+    shell.settle_builds();
+    shell.msg("history");
+    shell.msg("drawer");
+    shell.click_text("Parts list");
+    shell.settle_view();
+    assert!(shell.shows_text("Export CSV"));
+    let queue = |shell: &ShellHarness| {
+        let file = Arc::new(OnceLock::new());
+        let queued = WorkspaceMessage::of::<AssemblyWorkspace>(Message::CapturePartsList(
+            shell.shown_view().unwrap(),
+            shell.tab_data().unwrap(),
+            Arc::clone(&file),
+        ));
+        (queued, file)
+    };
+    let (queued, file) = queue(&shell);
+    shell.msg("branchpick:Main");
+    shell.settle_view();
+    assert!(has(&shell.texts(), "doesn't exist at this point of Main"));
+    assert!(!shell.shows_text("Export CSV"));
+    shell.send(queued);
+    assert!(file.get().is_none(), "the previous view must not export");
+
+    shell.msg("reviewmerge");
+    shell.settle_review();
+    shell.msg("reviewstate:dest");
+    shell.settle_review();
+    if !shell.shows_text("Export CSV") {
+        shell.click_text("Parts list");
+        shell.settle_review();
+    }
+    assert!(shell.shows_text("Export CSV"), "{:?}", shell.texts());
+    let (queued, file) = queue(&shell);
+    shell.msg("reviewstate:source");
+    shell.settle_review();
+    assert!(has(&shell.texts(), "doesn't exist in Main"));
+    shell.send(queued);
+    assert!(file.get().is_none(), "the previous preview must not export");
+}
+
+#[test]
+fn the_parts_list_uses_the_time_of_an_earlier_revision() {
+    let _serial = serial();
+    let mut shell = pattern_and_exploded_view();
+    shell.msg("history");
+    shell.msg("historyprev");
+    shell.settle_view();
+    let stamp = shell
+        .export_stamp()
+        .expect("an earlier revision has a time");
+    shell.msg("drawer");
+    shell.click_text("Parts list");
+    shell.settle_view();
+    let (name, _) = capture_parts_csv(&mut shell).expect("a visible list exports the revision");
+    assert!(name.ends_with(&format!(" {stamp}")), "{name}");
+}
+
+#[test]
+fn the_parts_list_uses_the_preview_stamp_and_leaves_escape_to_a_review_when_hidden() {
+    let _serial = serial();
+    let mut shell = pattern_and_exploded_view();
+    open_review(&mut shell);
+    shell.msg("drawer");
+    shell.click_text("Parts list");
+    shell.settle_review();
+    assert!(shell.shows_text("Export CSV"), "{:?}", shell.texts());
+    let (name, _) = capture_parts_csv(&mut shell).expect("a visible list exports the preview");
+    assert!(name.ends_with(" merge preview"), "{name}");
+    shell.msg("drawer");
+    assert!(!shell.shows_text("Export CSV"));
+    assert!(capture_parts_csv(&mut shell).is_none());
+    shell.key("Escape");
+    assert!(review(&shell).is_empty());
+}
+
 #[test]
 fn a_pattern_and_an_exploded_view_both_branches_changed_are_chosen_in_the_review() {
     let _serial = serial();

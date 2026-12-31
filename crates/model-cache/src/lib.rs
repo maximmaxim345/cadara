@@ -23,6 +23,7 @@ mod kind;
 mod lines;
 mod notes;
 mod part;
+mod parts_list;
 mod reads;
 mod remote;
 
@@ -38,6 +39,7 @@ pub use lines::{AskedLines, Lines, LinesError, LinesTask, ViewParts};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use notes::Notes;
 pub use part::PartKind;
+pub use parts_list::{PartQuantity, PartsListError};
 pub use remote::{ReadState, Remote, Replica, ServeError, Soon};
 
 use assembly_module::flexible::PlacedWith;
@@ -1027,6 +1029,12 @@ impl ModelCache {
         self.walks
             .lock()
             .expect("no build panics while holding the lock")
+    }
+
+    /// Changes when a build lands or becomes invalid, even on an unchanged project view.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
 
     /// Notes a change that can make a view's shown model another one.

@@ -1796,3 +1796,40 @@ fn a_loft_a_replica_rebuilt_in_another_order_warns_on_the_page_and_in_its_assemb
         (true, vec![(Uuid::from_u128(3), 0)])
     );
 }
+
+#[test]
+fn a_parts_list_waits_for_the_replica_instead_of_counting_an_old_build() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let inner = f.assembly();
+    f.place(inner, 1, part, 0.0);
+    let assembly = f.assembly();
+    f.place(assembly, 1, inner, 0.0);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    assert_eq!(
+        cache.parts_list(&f.view(), assembly),
+        Err(model_cache::PartsListError::Building)
+    );
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert_eq!(
+        cache.parts_list(&f.view(), assembly).unwrap()[0].quantity,
+        1
+    );
+    f.place(inner, 2, part, 3.0);
+    assert_eq!(
+        cache.parts_list(&f.view(), assembly),
+        Err(model_cache::PartsListError::Building)
+    );
+    f.place(inner, 3, part, 6.0);
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert_eq!(
+        cache.parts_list(&f.view(), assembly),
+        Err(model_cache::PartsListError::Building)
+    );
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert_eq!(
+        cache.parts_list(&f.view(), assembly).unwrap()[0].quantity,
+        3
+    );
+}

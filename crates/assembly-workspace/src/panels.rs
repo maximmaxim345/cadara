@@ -429,6 +429,9 @@ impl AssemblyWorkspace {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, text};
+        if let Some(list) = &self.parts_list {
+            return list.panel(cx);
+        }
         let hidden = &Self::session(cx).hidden;
         let exporting = self.export.is_some();
         let selected: HashSet<Uuid> = self.export.as_ref().map_or_else(
@@ -530,7 +533,7 @@ impl AssemblyWorkspace {
             "Parts",
             cx.shared.parts_collapsed,
             Message::TogglePartsPanel,
-            None,
+            Some(self.parts_list_action(cx)),
             body,
         )
         .style(icara::theme::panel_translucent_style)

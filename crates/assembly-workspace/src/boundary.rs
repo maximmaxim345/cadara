@@ -113,6 +113,15 @@ pub enum Message {
     Params(workspace_kit::parameters::ParamMessage),
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
+    TogglePartsList,
+    ExportPartsList(std::sync::Weak<ProjectView>, DataId),
+    /// Capture the very file handed to the native picker or browser without opening either.
+    #[cfg(debug_driver)]
+    CapturePartsList(
+        std::sync::Weak<ProjectView>,
+        DataId,
+        Arc<std::sync::OnceLock<(String, Vec<u8>)>>,
+    ),
     ToggleJointsPanel,
     /// Folds the Views or the Parameters panel to its title.
     FoldLookUp(LookUp),
@@ -472,6 +481,8 @@ impl AssemblyWorkspace {
                 )
             }
             Message::Picker(picker) => matches!(picker, PickerMessage::Close),
+            #[cfg(debug_driver)]
+            Message::CapturePartsList(..) => true,
             Message::Poll
             | Message::Analysis(_)
             | Message::Export(_)
@@ -480,6 +491,8 @@ impl AssemblyWorkspace {
             | Message::PickList(_)
             | Message::ParamMenu(..)
             | Message::TogglePartsPanel
+            | Message::TogglePartsList
+            | Message::ExportPartsList(..)
             | Message::ToggleJointsPanel
             | Message::PutTogether
             // How far an exploded view is apart lives in the session.
@@ -588,6 +601,19 @@ impl AssemblyWorkspace {
             Message::Explode => self.open_explode(cx, None),
             Message::PutTogether => Self::commit_session(cx, SessionChange::Explode(None)),
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
+            Message::TogglePartsList => self.toggle_parts_list(cx),
+            Message::ExportPartsList(view, data) => {
+                self.save_parts_list(cx, &view, data, |stem, bytes| {
+                    workspace_kit::save::save(stem, ("CSV", "csv"), bytes)
+                });
+            }
+            #[cfg(debug_driver)]
+            Message::CapturePartsList(view, data, file) => {
+                self.save_parts_list(cx, &view, data, |stem, bytes| {
+                    let _ = file.set((stem.to_owned(), bytes.to_vec()));
+                    Ok(None)
+                });
+            }
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
             Message::ToggleLimits => {
@@ -820,7 +846,7 @@ impl AssemblyWorkspace {
 
     /// Esc backs out one level: the pick list, an animation, a part, handle or arrow drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Interference panel unless a draft hides it, the Section
-    /// panel, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
+    /// panel, the visible parts list, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says. `false` when there was none of them.
     fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if workspace_kit::pick_list::close(cx.viewport)
@@ -864,6 +890,10 @@ impl AssemblyWorkspace {
             SectionEscape::NotOpen => {}
         }
         if workspace_kit::box_select::end_box_next(cx.viewport) {
+            return true;
+        }
+        if cx.layout.panels_shown && !cx.shared.parts_collapsed && self.parts_list.take().is_some()
+        {
             return true;
         }
         let drafting = Self::draft(&cx.read());
@@ -1572,6 +1602,7 @@ impl AssemblyWorkspace {
         self.sync_holes(&cx.read());
         self.drop_gone_selection(&cx.read());
         self.sync_export(&cx.read());
+        self.sync_parts_list(&cx.read());
         self.unfold_to_selection(&cx.read());
         cx.viewport
             .state

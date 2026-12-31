@@ -54,6 +54,14 @@ pub(crate) fn event(event: &iced::Event, status: iced::event::Status) -> Option<
 }
 
 impl App {
+    /// History retains the previous model when the selected revision has no such document.
+    /// Its workspace receives messages, but the page hides its panels.
+    fn workspace_layout(&self) -> workspace::Layout {
+        let mut layout = self.shown_page().layout();
+        layout.panels_shown &= !self.view_absent();
+        layout
+    }
+
     /// Runs `call` on the workspace of the tab on screen, then handles its requests, `None` while no tab is open.
     pub(crate) fn with_workspace<R>(
         &mut self,
@@ -68,7 +76,7 @@ impl App {
         index: usize,
         call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R,
     ) -> Option<R> {
-        let layout = self.shown_page().layout();
+        let layout = self.workspace_layout();
         let on_top = self.active_doc == Some(index);
         let stamp = self.export_stamp().filter(|_| on_top);
         let mut requests = Vec::new();
@@ -173,7 +181,7 @@ impl App {
             thumbnails: self.thumbnails.handles(&tab.path),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
-            layout: self.shown_page().layout(),
+            layout: self.workspace_layout(),
             in_place: tab.host.as_ref().map(|host| &host.at),
             read_only: tab.workspace.read_only(),
         };

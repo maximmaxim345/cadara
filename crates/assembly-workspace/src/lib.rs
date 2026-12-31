@@ -30,6 +30,7 @@ mod overlay;
 mod overrides;
 mod panels;
 mod parameters;
+mod parts_list;
 mod pattern_handles;
 mod patterns;
 mod picker;
@@ -74,6 +75,8 @@ pub struct AssemblyWorkspace {
     views: workspace_kit::views::Views,
     /// The open Insert picker.
     picker: Option<picker::InsertPicker>,
+    /// The Parts panel showing quantities instead of its instance rows.
+    parts_list: Option<parts_list::PartsList>,
     /// The open Export dialog.
     export: Option<export::ExportDialog>,
     /// The outline the Export dialog shows of the picked face.
@@ -207,6 +210,7 @@ impl AssemblyWorkspace {
             placed_materials: std::cell::RefCell::default(),
             views: workspace_kit::views::Views::default(),
             picker: None,
+            parts_list: None,
             export: None,
             outlines: workspace_kit::export::OutlineCache::default(),
             menu: None,
