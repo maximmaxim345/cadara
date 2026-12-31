@@ -247,3 +247,19 @@ fn a_new_window_forgets_what_the_one_before_was_used_with() {
         assert!(!icara::pointer::words_for_finger(), "a desktop, {kind:?}");
     }
 }
+
+#[test]
+fn the_suggestion_bar_follows_the_last_pointer() {
+    let _serial = serial();
+    let part = WorkspaceHarness::part();
+    for (kind, says) in [
+        (icara::pointer::Kind::Touch, "Tap a plane, then Sketch"),
+        (icara::pointer::Kind::Mouse, "Click a plane, then Sketch"),
+        (icara::pointer::Kind::Touch, "Tap a plane, then Sketch"),
+    ] {
+        icara::pointer::note_kind(kind);
+        let dump = part.dump();
+        let bar = dump.iter().find(|line| line.contains("dump suggestions:"));
+        assert!(bar.is_some_and(|bar| bar.contains(says)), "{says}: {bar:?}");
+    }
+}
