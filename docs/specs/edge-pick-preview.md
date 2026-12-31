@@ -65,6 +65,8 @@ its Radius adds a second set, like the edge sets of Fusion's Fillet.
   picks into its Edges, and the view shows the knob of that set alone.
 - An edge has one radius. A pick moves it out of the set that held it, with
   the tangent edges that round along with it, and a second click drops it.
+  The two halves of an edge divided by a notch can have different radii.
+  Picking one half leaves the other in its set.
 - Corners where sets meet blend into each other, since all sets build in
   one go.
 - Each Radius takes parameters and expressions. The Parameters panel and
