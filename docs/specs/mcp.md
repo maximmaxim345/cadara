@@ -242,14 +242,15 @@ connection's actual access. These requests take no project or grant.
 | --- | --- |
 | `{}` | Catalog version, groups, guide names, tools, page size and access requirements |
 | `{"group":"part"}` | Up to 32 actions. Pass `next_offset` as `offset` with the same group until null |
-| `{"guide":"part"}` | Workflow and the full `operation_schema` for one `part_edit` |
+| `{"guide":"part"}` | Workflow and the `operation_schema` for one `part_edit`. An action of a long guide may only name its inputs, with a `description` that says to ask for it by `action` |
 | `{"guide":"sketch","action":"rectangle"}` | Just the schema for the rectangle edit. Use the edit name, without a group prefix |
 | `{"guide":"sketch","action":"constrain","relation":"tangent"}` | Only the tangent relation and its enclosing edit. In an edit, send a relation object with `"kind":"tangent"` and its two operands |
 | `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
 
-Treat `operation_schema` as one JSON Schema. The guide defines repeated
-parts once under `$defs`, such as the targets under `$defs.target`. Wherever you see `{"$ref":"#/$defs/target"}`,
-supply a UUID or a reference to an earlier output such as `{"ref":"rim"}`.
+Treat `operation_schema` as one JSON Schema. The guide defines what
+repeats once under `$defs`, such as `target` or the picks `faces`.
+Wherever you see `{"$ref":"#/$defs/target"}`, supply a UUID or a
+reference to an earlier output such as `{"ref":"rim"}`.
 Keep `$defs` when validating a single edit. Send names for `op`, `action`
 and `kind`. Numbers and positional arrays cannot select an action.
 

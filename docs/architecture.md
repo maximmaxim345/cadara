@@ -3234,7 +3234,8 @@ grants or polling subscription are needed for ordinary startup or the web.
 The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
 one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
 Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
-The four editor guides can describe one action or a whole operation.
+The four editor guides can describe one action or a whole operation. In a
+guide too long for one reply, the longest actions only name their inputs.
 A catalog row names the commands behind it, and the tool and access it
 serves follow from them. `desktop-mcp/tests/catalog_commands.rs` fails for
 an open command without a row and for a row without its command.

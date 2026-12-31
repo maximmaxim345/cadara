@@ -39,9 +39,11 @@ Mark a task beyond the current editor with `future: true`. Reserve
 3. Exercise it through the helper. `stdio` means the protocol case in
    `tests/stdio.rs`. Other case names refer to functions in
    `tests/desktop_client.py`, `tests/assembly_client.py` or `tests/pattern_client.py`. The Rust tests check every page, guide and
-   schema. Keep the full schema for each editor in its guide. The batch
-   tools derive a compact summary from it so every discovery reply fits
-   within 64 KiB.
+   schema. A guide holds the full schema of its editor while that fits in
+   one reply of 64 KiB, as `MAX_GUIDE_BYTES` in `src/server/discovery.rs` says.
+   In a longer one, the longest actions only name their inputs, and a client
+   asks for them one by one. The batch tools derive a compact summary of
+   every edit.
 4. The Python client checks requests against the listed tool schemas and
    the guides’ operation schemas, then checks the results in the real app.
    It tests refusal for two actions that need special starting data.

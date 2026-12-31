@@ -2041,14 +2041,23 @@ async def exercise(tmp, app, extra_workflow=None):
             if "operation_schema" in guide:
                 schema = guide["operation_schema"]
                 Draft202012Validator.check_schema(schema)
-                editors[f"{group}_edit"] = Draft202012Validator(schema)
                 expanded = inline_targets(schema)
-                for variant in expanded["properties"]["edit"]["oneOf"]:
+                variants = expanded["properties"]["edit"]["oneOf"]
+                for at, variant in enumerate(variants):
                     action = variant["properties"]["action"]["const"]
                     single = await call("capabilities", guide=group, action=action)
+                    if {} in variant["properties"].values():
+                        # A long guide only names the inputs of this action.
+                        whole, = inline_targets(single["operation_schema"])[
+                            "properties"]["edit"]["oneOf"]
+                        assert whole["properties"].keys() == variant["properties"].keys()
+                        assert whole["required"] == variant["required"]
+                        variants[at] = whole
+                        continue
                     expected = {**expanded, "properties": {**expanded["properties"], "edit": {
                         **expanded["properties"]["edit"], "oneOf": [variant]}}}
                     assert inline_targets(single["operation_schema"]) == expected
+                editors[f"{group}_edit"] = Draft202012Validator(expanded)
             offset = 0
             while offset is not None:
                 page = await call("capabilities", group=group, offset=offset)
