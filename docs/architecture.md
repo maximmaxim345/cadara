@@ -3088,7 +3088,11 @@ connection and start no process, on Linux and macOS it can use no path either,
 and on Linux the system ends it before the app when memory runs out. On Windows
 it only crashes without a dialog. It gets no environment
 variables but those that say where libraries lie. It catches the
-signals of a crash, so the system writes no report that the app crashed.
+signals of a crash, so the system writes no report that the app crashed. On
+Windows a handler that runs before all others ends it with the code of the crash,
+since MSVC with the `/EHa` the kernel needs lets `catch (...)` take an access
+violation, which then looked like an ordinary error of the file. A program that
+reads in its own process ends there too (`EndsOnCrash` in `crates/occara/include/crash.hpp`).
 It closes the files it inherited, and ends once its standard input closes, so
 also when the app is killed. On Linux it is started from `/proc/self/exe`, on
 macOS from where the running program lies now, on Windows from where it was
@@ -3116,7 +3120,8 @@ gets the triangles of an STL file once they are checked.
 
 1. OCCT rarely checks for a null shape or handle, so one that reaches it
    inside a `Result` wrapper becomes a segfault that `trycatch` cannot
-   catch. Some wrappers guard against it (`built_shape`, `Face::surface`,
+   catch. On Windows it does take one, and the app goes on with whatever
+   the crash left behind. Only reading a STEP file ends the process there. Some wrappers guard against it (`built_shape`, `Face::surface`,
    `cpp/shape.cpp`). Nobody has checked the wrappers one by one. Range,
    type and not done errors throw: `opencascade-sys` turns off
    `BUILD_RELEASE_DISABLE_EXCEPTIONS`, with which OCCT's Release build

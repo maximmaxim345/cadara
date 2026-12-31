@@ -19,7 +19,8 @@ use occara::step::{Content, Product, ReadWatch, IDENTITY};
 use project::Attachment;
 use reader::{built, is_child, reader, AS_CHILD};
 use std::f64::consts::TAU;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const PLATE: &str = FILES[0].1;
@@ -29,6 +30,22 @@ const PLATE: &str = FILES[0].1;
 fn child_that_reads() {
     if is_child() {
         serve();
+    }
+}
+
+/// Reads the file it gets in its own process, as a program without a reader does.
+#[test]
+#[ignore = "the other tests start it"]
+fn child_that_reads_itself() {
+    if is_child() {
+        let mut from = std::io::stdin().lock();
+        let mut head = [0; 9];
+        from.read_exact(&mut head).unwrap();
+        let length = u64::from_le_bytes(head[1..].try_into().unwrap());
+        let mut file = vec![0; usize::try_from(length).unwrap()];
+        from.read_exact(&mut file).unwrap();
+        let read = answer(&file, false, &ReadWatch::new());
+        println!("went on with {:?}", read.map(|tree| tree.len()));
     }
 }
 
@@ -142,6 +159,58 @@ fn a_file_that_crashes_the_kernel_is_damaged() {
         let read = read(&without(file, entity));
         assert_eq!(read, Err(ImportError::Damaged), "{name} without {what}");
     }
+}
+
+/// How a child ended that was asked to read `file` as the app asks, and what it said.
+fn ended(child: &str, file: &str) -> (String, String) {
+    let program = std::env::current_exe().unwrap();
+    let mut child = Command::new(program)
+        .args(["--exact", child, AS_CHILD, "--ignored", "--nocapture"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // Open until the child is gone, as one ends once its app closes it.
+    let mut stdin = child.stdin.take().unwrap();
+    let length = (file.len() as u64).to_le_bytes();
+    let input = [&[0][..], &length, file.as_bytes()].concat();
+    stdin.write_all(&input).unwrap();
+    let output = child.wait_with_output().unwrap();
+    drop(stdin);
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    // On Windows as `exit code: 0xc0000005`, the code of an access violation.
+    (output.status.to_string(), said)
+}
+
+/// On Windows `catch (...)` in C++ takes an access violation too, and the reader answered that the
+/// file is not readable, or could have gone on to answer half of it.
+#[test]
+fn a_crash_of_the_kernel_ends_the_reader_before_it_answers() {
+    let (status, said) = ended("child_that_reads", &without(PLATE, 55));
+    let answered = ["\0STEP:\u{fffd}\u{1}e", "\0STEP:\u{fffd}\u{1}t"];
+    assert!(said.contains("\0STEP:\u{fffd}\u{1}r"), "{status}: {said:?}");
+    assert!(
+        !answered.iter().any(|part| said.contains(part)),
+        "it answered after the crash and ended with {status}: {said:?}"
+    );
+    let crashed = if cfg!(windows) { "0xc0000005" } else { "139" };
+    assert!(status.contains(crashed), "{status}: {said:?}");
+}
+
+#[test]
+fn a_program_that_reads_a_file_itself_does_not_go_on_after_a_crash() {
+    let went_on = "went on with Ok(";
+    let (status, said) = ended("child_that_reads_itself", PLATE);
+    assert!(said.contains(went_on), "a healthy file, {status}: {said}");
+    let (status, said) = ended("child_that_reads_itself", &without(PLATE, 55));
+    assert!(!said.contains("went on"), "{status}: {said}");
+    let crashed = if cfg!(windows) {
+        "0xc0000005"
+    } else {
+        "signal"
+    };
+    assert!(status.contains(crashed), "{status}: {said}");
 }
 
 /// The kernel reads and draws the first, but a fillet on it crashes. The second has the

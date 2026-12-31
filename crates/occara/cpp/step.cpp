@@ -1,4 +1,5 @@
 #include "step.hpp"
+#include "crash.hpp"
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
@@ -634,6 +635,7 @@ void StepWatch::reach(double fraction) const {
 
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
                                     const StepWatch &watch, bool as_kernel) {
+  const EndsOnCrash ends;
 #if !defined(__wasm__)
   std::unique_lock<std::timed_mutex> lock(translating, std::defer_lock);
   while (!lock.try_lock_for(std::chrono::milliseconds(50))) {

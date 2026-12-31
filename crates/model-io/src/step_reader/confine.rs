@@ -72,11 +72,33 @@ pub fn end_quietly() {
 #[cfg(windows)]
 pub fn end_quietly() {
     use windows_sys::Win32::System::Diagnostics::Debug::{
-        SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX,
+        AddVectoredExceptionHandler, SetErrorMode, EXCEPTION_POINTERS, SEM_FAILCRITICALERRORS,
+        SEM_NOGPFAULTERRORBOX,
     };
-    // SAFETY: it only sets a flag of the process.
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+
+    /// `EXCEPTION_CONTINUE_SEARCH`
+    const GO_ON: i32 = 0;
+
+    /// Runs before every handler of the program. The kernel's C++ is built so that `catch (...)`
+    /// takes an access violation as well, which would then pass for a file it can't read.
+    unsafe extern "system" fn crashed(exception: *mut EXCEPTION_POINTERS) -> i32 {
+        // SAFETY: the system hands over the exception it raised.
+        let code = unsafe { (*(*exception).ExceptionRecord).ExceptionCode };
+        // The errors of the system itself start so, C++ exceptions and panics don't.
+        if code.cast_unsigned() >> 29 == 0b110 {
+            // SAFETY: it only ends the process.
+            unsafe {
+                TerminateProcess(GetCurrentProcess(), code.cast_unsigned());
+            }
+        }
+        GO_ON
+    }
+
+    // SAFETY: the first sets a flag of the process, the second a handler that stays.
     unsafe {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        AddVectoredExceptionHandler(1, Some(crashed));
     }
 }
 
