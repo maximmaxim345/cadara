@@ -676,6 +676,12 @@ constrained, only a copy brings those of its original along and names them.
   a measure that is still free, which needs a driving dimension.
 - `resize` sets the radius of a circle, or the short one of an ellipse,
   that no dimension, Fix or other constraint holds.
+- `project` adds edges of the model, and those around a face, as
+  references of the sketch that follow the model. Give 1 to 32 `picks` from
+  `geometry` with `query` set to `edges` or `faces`, as for a fillet. They
+  expire with any edit of the Part, also earlier in the batch. An edge that
+  is made after the sketch, or stands upright on its plane, is refused. Constrain
+  to the references, and remove one with `delete`.
 - `text` writes letters along a line, an arc or a spline, and `edit_text`
   changes its fields. A new text starts at the left and is not turned.
   `notice` names letters the font lacks, or says that they were not checked
@@ -690,8 +696,7 @@ For a rounded corner:
 
 The height of a text is a plain number. When the app gave it a formula,
 change it there. Mirrors, patterns and offsets of a sketch are made and
-changed in the app. Projecting edges of the model into a sketch is not
-available yet.
+changed in the app.
 
 #### Solids and patterns
 

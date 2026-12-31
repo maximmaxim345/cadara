@@ -20,6 +20,7 @@ pub use placements::{
 };
 pub use profile_cuts::check_profile_result;
 pub(crate) use profile_cuts::missing_regions;
+pub(crate) use selected::picked;
 pub use selected::{check_region_picks, plan_selected};
 pub use sweep::check_sweep_result;
 

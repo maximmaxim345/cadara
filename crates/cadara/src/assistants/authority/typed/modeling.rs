@@ -418,8 +418,12 @@ pub(super) fn matches(
         Operation::PartEdit { edit, .. } => {
             design_tools::part_edit::plan(part.persistent, &model, edit, seed)
         }
-        Operation::SketchEdit { edit, .. } => {
-            design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
+        Operation::SketchEdit { document, edit, .. } => {
+            if edit.selections().is_empty() {
+                design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
+            } else {
+                design_tools::sketch_edit::plan_selected(&view, cache, *document, edit, seed, keys)
+            }
         }
         _ => return false,
     };

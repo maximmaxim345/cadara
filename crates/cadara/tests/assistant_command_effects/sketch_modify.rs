@@ -1,5 +1,5 @@
 //! The commands that change what a sketch holds, each where it writes the most.
-use super::{json, Bench, DocumentId, Uuid, Value};
+use super::{json, Bench, DocumentId, Inspection, Selection, Source, SubshapeKind, Uuid, Value};
 use modeling_module::{
     operation::{
         sketch::{Sketch, SketchChange},
@@ -145,6 +145,48 @@ pub fn run(bench: &mut Bench, document: DocumentId) {
     patterns(&mut Drawing::new(bench, document, "Patterns"));
     texts(&mut Drawing::new(bench, document, "Texts"));
     deletes(&mut Drawing::new(bench, document, "Deletes"));
+    projections(bench, document);
+}
+
+/// The edges around a face and single edges of a block, as references of a sketch above it.
+fn projections(bench: &mut Bench, document: DocumentId) {
+    let create = |name: &str, offset: f64| json!({"action":"create","name":name,"plane":"xy","offset_mm":offset});
+    let base = bench.run("sketch_edit", document, create("Base", 0.));
+    bench.run(
+        "sketch_edit",
+        document,
+        json!({"action":"rectangle","sketch":base,"anchor":"corner","xy_mm":[2000,0],
+            "width_mm":30,"height_mm":20}),
+    );
+    bench.run(
+        "part_edit",
+        document,
+        json!({"action":"extrude","name":"Block","sketch":base,"mode":"new_body","depth_mm":10}),
+    );
+    // Those standing on the plane have no projection there. The blocks of the other commands lie elsewhere.
+    let flat = |bench: &mut Bench, kind, sides: usize| {
+        let picks = bench.picks(document, &[], kind);
+        let view = bench.view();
+        let data = view.open_document(document).unwrap().primary();
+        let source = Source::Definition(data);
+        let shown = Inspection::open(&view, &bench.cache, document, source).unwrap();
+        let level = |pick: &Selection| {
+            let at = shown.geometry(&bench.keys[&pick.id]).unwrap();
+            at.centroid[0] > 1900. && [0., 10.].contains(&((at.centroid[2] * 1e6).round() / 1e6))
+        };
+        let picks: Vec<_> = picks.into_iter().filter(level).collect();
+        assert_eq!(picks.len(), sides);
+        picks
+    };
+    for (kind, sides, curves) in [(SubshapeKind::Face, 2, 8), (SubshapeKind::Edge, 8, 8)] {
+        let mut d = Drawing::new(bench, document, "Above");
+        let picks = flat(d.bench, kind, sides);
+        let first = d.run(json!({"action":"project","picks":picks}));
+        assert_eq!(d.bench.report["curve_count"], curves);
+        let all = uuids(&d.bench.report["curves"]);
+        assert_eq!(all[0], first);
+        d.run(json!({"action":"delete","geometry":all[..2]}));
+    }
 }
 
 fn corners(d: &mut Drawing<'_>) {

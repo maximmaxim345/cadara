@@ -152,6 +152,7 @@ impl Scope {
             .ok_or(Error::Stale)
     }
 
+    #[allow(clippy::too_many_lines)]
     pub fn bind(&self, operations: &mut [Operation]) -> Result<BTreeMap<Uuid, GeometryKey>, Error> {
         let mut keys = BTreeMap::new();
         let legacy = matches!(operations.first(), Some(Operation::ChangeExtrude { .. }));
@@ -205,7 +206,15 @@ impl Scope {
                             .map_err(|e| e.at(index))?;
                         output
                     }
-                    Operation::SketchEdit { output, .. } => output,
+                    Operation::SketchEdit {
+                        document,
+                        edit,
+                        output,
+                    } => {
+                        self.bind_geometry(*document, edit.selections(), &mut keys)
+                            .map_err(|e| e.at(index))?;
+                        output
+                    }
                     Operation::ChangeExtrude { .. } => unreachable!(),
                 };
                 if output.as_ref().is_some_and(|s| !names.insert(s.clone())) {

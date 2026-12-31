@@ -25,6 +25,8 @@ mod patterns;
 mod profiles;
 #[path = "assistant_typed_access/sketch_modify.rs"]
 mod sketch_modify;
+#[path = "assistant_typed_access/sketch_project.rs"]
+mod sketch_project;
 #[path = "assistant_typed_access/undeclared.rs"]
 mod undeclared;
 

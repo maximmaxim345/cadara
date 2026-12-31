@@ -4,7 +4,10 @@
 //! sketch says which those can be, so they are listed here instead of allowing any.
 use super::{id, Allowed, CurveKind, Field, Item, Scope, Target, Value};
 use crate::sketch_edit::{numbers, text};
-use design_commands::sketch_edit::{Corner, Edit, Layout, Target as Named};
+use design_commands::{
+    sketch_edit::{Corner, Edit, Layout, Target as Named},
+    Selection, SelectionKind,
+};
 use modeling_module::operation::{
     sketch::{projection_points, SketchEntity},
     sketch_fillet::{CornerShape, FilletCorner},
@@ -75,6 +78,7 @@ impl Scope<'_> {
             Edit::DrivenDimension { .. } => Some(self.driven()),
             Edit::Text { .. } => Some(self.new_curve(CurveKind::Text)),
             Edit::EditText { .. } => self.edit_text(edit),
+            Edit::Project { picks, .. } => Some(self.project(picks)),
             _ => None,
         }
     }
@@ -123,6 +127,18 @@ impl Scope<'_> {
             self.remove(Item::Pattern, some(named)),
         ]);
         Some(allowed)
+    }
+
+    /// A reference for each edge, for a face as many as lie around it.
+    fn project(&self, picks: &[Selection]) -> Vec<Allowed> {
+        let projected = |target| self.curve(target, CurveKind::Projected);
+        let mut others = projected(Target::Derived);
+        if picks.iter().all(|pick| pick.kind == SelectionKind::Edge) {
+            others = others.most(picks.len());
+        }
+        let mut allowed = self.solved();
+        allowed.extend([projected(Target::Id(self.seed)).once(), others]);
+        allowed
     }
 
     fn pattern(&self) -> Vec<Allowed> {

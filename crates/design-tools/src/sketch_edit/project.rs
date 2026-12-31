@@ -1,12 +1,23 @@
 //! Edges of the model projected into a sketch, decided by the tool the desktop uses.
-use super::{problem, Change, Editor, Entity, Error, PersistentData, SubshapeKind, TopoRef, Tx};
+use super::{
+    editor, id, modify::LISTED, problem, reserved, wire, Change, Edit, Editor, Entity, Error,
+    PersistentData, SubshapeKind, TopoRef, Tx,
+};
+use crate::{inspection::GeometryKey, part_edit};
+use design_commands::SelectionKind;
+use model_cache::ModelCache;
 use modeling_module::{
     operation::sketch::{projected_point_ids, projection_points, Sketch},
+    persistent_data::BuiltModel,
     tool::sketch_projection,
 };
 use module::DataSection;
+use project::ProjectView;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+};
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -52,8 +63,67 @@ pub(super) fn kept_projections(shown: &Sketch, edited: &Sketch) -> Sketch {
     out
 }
 
+/// Plans a sketch edit with picks of the model, from handles the host bound to this grant.
+///
+/// # Errors
+/// Rejects missing, stale or repeated picks, those of another document and what the edit refuses.
+pub fn plan_selected(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    seed: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    let Edit::Project { sketch, picks } = edit else {
+        return Err(Error::Invalid);
+    };
+    if !edit.valid() {
+        return Err(Error::Invalid);
+    }
+    let found = part_edit::picked(view, cache, document, picks, keys)?;
+    let mut placed = Vec::with_capacity(picks.len());
+    for (pick, key) in picks.iter().zip(found.keys) {
+        let kind = match pick.kind {
+            SelectionKind::Edge => SubshapeKind::Edge,
+            SelectionKind::Face => SubshapeKind::Face,
+            _ => return Err(Error::Invalid),
+        };
+        let shape = found
+            .inspection
+            .placed_subshape(key, kind)
+            .map_err(|_| Error::Stale)?;
+        if placed.contains(&(kind, shape.clone())) {
+            return Err(Error::Invalid);
+        }
+        placed.push((kind, shape));
+    }
+    let model = found.inspection.model();
+    plan_projection(found.part, model, id(sketch)?, &placed, seed)
+}
+
+/// Plans the edges `picks` name, and those around the faces they name, as projections in `sketch`
+/// that follow the model. Each pick is from `model`, this build of the whole part.
+///
+/// # Errors
+/// Refuses an edge that is made after the sketch, lies on it already or has no projection there.
+pub fn plan_projection(
+    part: &PersistentData,
+    model: &BuiltModel,
+    sketch: Uuid,
+    picks: &[(SubshapeKind, TopoRef)],
+    seed: Uuid,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    if seed.is_nil() || reserved(seed) || !(1..=wire::MAX_PICKS).contains(&picks.len()) {
+        return Err(Error::Invalid);
+    }
+    let editor = editor(part, model, sketch, seed, true)?;
+    let planned = editor.projection(part, picks)?;
+    editor.finish(part, None, false, planned)
+}
+
 impl Editor<'_> {
-    pub(super) fn projection(
+    fn projection(
         &self,
         part: &PersistentData,
         picks: &[(SubshapeKind, TopoRef)],
@@ -97,6 +167,7 @@ impl Editor<'_> {
                 "The sketch holds these edges already.",
             )));
         }
+        self.room_for(changes.len())?;
         // As the desktop does, give each edge the place that its later repair holds to.
         if !sketch_projection::place(&built, &mut changes) {
             return Err(Error::Stale);
@@ -107,6 +178,10 @@ impl Editor<'_> {
         };
         let curves: Vec<Uuid> = changes.iter().filter_map(added).collect();
         let writes = self.transactions(part, changes, vec![])?;
-        Ok((self.seed, writes, json!({ "curves": curves })))
+        let report = json!({
+            "curves": curves[..curves.len().min(LISTED)],
+            "curve_count": curves.len(),
+        });
+        Ok((self.seed, writes, report))
     }
 }

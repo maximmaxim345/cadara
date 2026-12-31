@@ -1223,6 +1223,43 @@ async def sketch_modify_workflow(call):
     await edit("edit_text", text=label["object"], content="M6 x 3", align="center")
     gone = await edit("delete", geometry=[line["object"]])
     assert label["object"] in gone["removed"]["curves"]["ids"], gone
+    await projected_outline(call)
+
+
+async def projected_outline(call):
+    """Take the edges of a block into a sketch above it and move one of them with the block."""
+    doc, start = await new_profile_part(call, "Projected outline")
+    base = {"ref": "base"}
+    made = await apply_edits(
+        call, start,
+        op("sketch", doc, "create", "base", name="Base", plane="xy"),
+        op("sketch", doc, "rectangle", "corner", sketch=base, anchor="corner",
+           xy_mm=[0, 0], width_mm=30, height_mm=20),
+        op("part", doc, "extrude", "block", sketch=base, name="Block", mode="new_body", depth_mm=10),
+        op("sketch", doc, "create", "above", name="Above", plane="xy", offset_mm=15),
+    )
+    above = made["aliases"]["above"]["id"]
+    width, = {r["width_constraint"] for r in made["operations"] if "width_constraint" in r}
+    faces = await call("geometry", document=doc, query="faces")
+    top = max(faces["result"]["items"], key=lambda f: f["centroid_mm"][2])
+    project = op("sketch", doc, "project", "edge", sketch=above, picks=[top["selection"]])
+    done = await apply_edits(call, faces, project)
+    result, = done["operations"]
+    assert result["curve_count"] == 4 and result["curves"][0] == result["object"], result
+
+    async def across():
+        rows, page = await sketch_rows(call, doc, above)
+        xs = [row["xy_mm"][0] for row in rows.values() if "xy_mm" in row]
+        return max(xs) - min(xs), page
+
+    size, page = await across()
+    assert math.isclose(size, 30, abs_tol=1e-6)
+    # The pick is from before the projection.
+    await call("batch", expect_error=True, revision=page["revision"], operations=[project])
+    await apply_edits(call, page, op("sketch", doc, "dimension", sketch=made["aliases"]["base"]["id"],
+                                     constraint=width, unit="mm", value=45))
+    size, _ = await across()
+    assert math.isclose(size, 45, abs_tol=1e-6)
 
 
 async def selected_region_workflow(call):

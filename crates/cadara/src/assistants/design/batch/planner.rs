@@ -81,6 +81,15 @@ pub fn resolve(
     Ok((doc, name))
 }
 
+/// Whether an edit of a Part names faces, edges or regions of its model.
+fn takes_picks(op: &Operation) -> bool {
+    match op {
+        Operation::PartEdit { edit, .. } => !edit.selections().is_empty(),
+        Operation::SketchEdit { edit, .. } => !edit.selections().is_empty(),
+        _ => false,
+    }
+}
+
 impl Trial<'_> {
     // A later operation may hide a broken feature. Check its first
     // rebuild while the inputs and the affected body are still available.
@@ -142,6 +151,9 @@ impl Trial<'_> {
             .persistent;
         let model = inspect::build(self.cache, view, data)?;
         let planned = match op {
+            Operation::SketchEdit { edit, .. } if !edit.selections().is_empty() => {
+                sketch_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
+            }
             Operation::SketchEdit { edit, .. } => sketch_edit::plan(part, &model, edit, seed),
             Operation::PartEdit { edit, .. } if !edit.selections().is_empty() => {
                 part_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
@@ -174,9 +186,7 @@ impl Trial<'_> {
                 let data = document(&current, doc)?.primary();
                 // An edit and its inverse can restore the original content hash.
                 // A pick still belongs to the revision before both edits.
-                if !self.edited_parts.insert(data)
-                    && matches!(&op, Operation::PartEdit { edit, .. } if !edit.selections().is_empty())
-                {
+                if !self.edited_parts.insert(data) && takes_picks(&op) {
                     return Err(Error::Stale);
                 }
                 let (writes, id, result) = self.plan_part(&current, (doc, data), &op, seed)?;

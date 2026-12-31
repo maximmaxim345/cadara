@@ -232,6 +232,14 @@ impl Editor<'_> {
         let curves = curves.map(|(_, entity)| weight(entity));
         curves.fold(0, usize::saturating_add)
     }
+
+    /// Refuses `added` more curves when the sketch would be too large with them.
+    pub(super) fn room_for(&self, added: usize) -> Result<(), Error> {
+        if self.held().saturating_add(added) <= MOST_CURVES {
+            return Ok(());
+        }
+        Err(too_large(untranslated("Project fewer edges.")))
+    }
 }
 
 fn too_large(instead: &str) -> Error {

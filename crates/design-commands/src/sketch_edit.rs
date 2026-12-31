@@ -1,5 +1,5 @@
 //! Typed sketch operations. All sketch coordinates are in the plane's local XY frame.
-use super::Exposure;
+use super::{part_edit, Exposure, Selection, SelectionKind};
 use serde::Deserialize;
 use texts::untranslated;
 use uuid::Uuid;
@@ -587,6 +587,12 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
         turned: Option<bool>,
     },
+    /// Edges of the model, and those around faces, as references of the sketch that follow them.
+    Project {
+        sketch: Target,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::edges_and_faces"))]
+        picks: Vec<Selection>,
+    },
 }
 }
 
@@ -628,7 +634,8 @@ impl Action {
             | Self::Transform
             | Self::DrivenDimension
             | Self::Text
-            | Self::EditText => Exposure::Open,
+            | Self::EditText
+            | Self::Project => Exposure::Open,
             Self::Pattern | Self::EditPattern => Exposure::Reserved(untranslated(
                 "Patterns and offsets of a sketch can only be made in the window of the app so far.",
             )),
@@ -879,6 +886,15 @@ impl Measure {
 }
 
 impl Edit {
+    /// The picks of the model a command takes, which the host resolves for the grant.
+    #[must_use]
+    pub fn selections(&self) -> &[Selection] {
+        match self {
+            Self::Project { picks, .. } => picks,
+            _ => &[],
+        }
+    }
+
     #[must_use]
     pub fn valid(&self) -> bool {
         self.clone().check(|target| target.valid())
@@ -903,7 +919,8 @@ impl Edit {
             | Self::RegularPolygon { sketch, .. }
             | Self::Slot { sketch, .. }
             | Self::Plane { sketch, .. }
-            | Self::Offset { sketch, .. } => visit(sketch),
+            | Self::Offset { sketch, .. }
+            | Self::Project { sketch, .. } => visit(sketch),
             Self::Dimension {
                 sketch, constraint, ..
             }
@@ -1120,6 +1137,9 @@ impl Edit {
                     || turned.is_some())
                     && content.as_deref().is_none_or(letters)
                     && height_mm.is_none_or(length)
+            }
+            Self::Project { picks, .. } => {
+                part_edit::picks(picks, &[SelectionKind::Edge, SelectionKind::Face])
             }
             Self::Delete { .. }
             | Self::ReleaseCorner { .. }

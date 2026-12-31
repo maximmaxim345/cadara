@@ -171,6 +171,10 @@ pub(super) fn edges(_: &mut SchemaGenerator) -> Schema {
 pub(super) fn faces(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"const":"face"}), (1, part_edit::MAX_PICKS), (0, 0))
 }
+pub(super) fn edges_and_faces(_: &mut SchemaGenerator) -> Schema {
+    let kinds = json!({"enum":["edge","face"]});
+    picks(kinds, (1, part_edit::MAX_PICKS), (0, 0))
+}
 pub(super) fn joint_picks(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"enum":["face","edge"]}), (0, 2), (1, 1))
 }

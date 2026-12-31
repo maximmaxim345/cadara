@@ -372,6 +372,7 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         | Edit::Transform { sketch, .. }
         | Edit::DrivenDimension { sketch, .. }
         | Edit::Text { sketch, .. }
-        | Edit::EditText { sketch, .. } => scope(sketch)?.modify(edit),
+        | Edit::EditText { sketch, .. }
+        | Edit::Project { sketch, .. } => scope(sketch)?.modify(edit),
     }
 }

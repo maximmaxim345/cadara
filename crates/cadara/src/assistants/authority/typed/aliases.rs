@@ -112,7 +112,8 @@ fn sketch(edit: &S, seed: Uuid) -> Option<(Uuid, Kind)> {
         | S::Ellipse { sketch, .. }
         | S::Pattern { sketch, .. }
         | S::Corner { sketch, .. }
-        | S::Text { sketch, .. } => (seed, Kind::Geometry(sketch.id()?)),
+        | S::Text { sketch, .. }
+        | S::Project { sketch, .. } => (seed, Kind::Geometry(sketch.id()?)),
         S::Constrain { sketch, .. } | S::DrivenDimension { sketch, .. } => {
             (seed, Kind::Constraint(sketch.id()?))
         }
@@ -289,7 +290,8 @@ impl Aliases {
             | S::Transform { sketch, .. }
             | S::DrivenDimension { sketch, .. }
             | S::Text { sketch, .. }
-            | S::EditText { sketch, .. } => (sketch, Kind::Geometry),
+            | S::EditText { sketch, .. }
+            | S::Project { sketch, .. } => (sketch, Kind::Geometry),
         };
         let Some(id) = self.id(sketch, Kind::Step) else {
             return false;

@@ -8,14 +8,15 @@ use modeling_module::{
     number::Input,
     operation::{
         sketch::{
-            Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
+            Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
+            X_AXIS, Y_AXIS,
         },
         sketch_pattern::{copy_id, PatternValue},
-        sketch_text::{SketchFont, TextChange},
+        sketch_text::{SketchFont, SketchText, TextAlign, TextChange, TextPlace},
         ModelingChange, ModelingOperation,
     },
-    persistent_data::{ModelingTransaction, PersistentData},
-    topo::name::SubshapeKind,
+    persistent_data::{BuiltModel, ModelingTransaction, PersistentData},
+    topo::name::{SubshapeKind, TopoRef},
 };
 use module::DataSection;
 use occara::shape::Shape;
@@ -850,25 +851,24 @@ fn block() -> (Fixture, Uuid) {
     (f, above)
 }
 
-#[test]
-fn projected_edges_follow_the_model_and_only_what_stands_before_the_sketch() {
-    let (mut f, above) = block();
-    let model = f.part.build();
+/// The top face of the [`block`].
+fn top(model: &BuiltModel) -> TopoRef {
     let neighbors = model.neighbors();
-    let faces: Vec<_> = model
-        .shape
-        .faces()
-        .map(|face| neighbors.reference(&Shape::from_face(&face)).unwrap())
-        .collect();
-    let top = faces
-        .iter()
+    let faces = model.shape.faces();
+    let mut faces = faces.map(|face| neighbors.reference(&Shape::from_face(&face)).unwrap());
+    faces
         .find(|face| {
             let edges = model.face_edge_refs(face);
             edges.len() == 4 && edges.iter().all(|edge| edge.fingerprint.centroid[2] > 9.99)
         })
         .unwrap()
-        .clone();
-    let picks = [(SubshapeKind::Face, top)];
+}
+
+#[test]
+fn projected_edges_follow_the_model_and_only_what_stands_before_the_sketch() {
+    let (mut f, above) = block();
+    let model = f.part.build();
+    let picks = [(SubshapeKind::Face, top(&model))];
     let seed = Uuid::from_u128(700);
     let plan = |sketch| sketch_edit::plan_projection(&f.part, &model, sketch, &picks, seed);
     let (writes, id, report) = plan(above).unwrap();
@@ -936,4 +936,54 @@ fn projected_edges_follow_the_model_and_only_what_stands_before_the_sketch() {
     let built = f.part.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!((width(&f.part) - 55.).abs() < 1e-6);
+}
+
+#[test]
+fn edges_are_only_projected_into_a_sketch_with_room_for_them() {
+    let (mut f, above) = block();
+    let mut draw = |change| {
+        f.part.apply(ModelingTransaction::Edit {
+            step_id: above,
+            change: ModelingChange::Sketch(change),
+        });
+    };
+    let [start, end, line, text] = [10, 11, 12, 13].map(Uuid::from_u128);
+    for (id, x) in [(start, 0.), (end, 9000.)] {
+        let pos = Point2D::new(x, 50.);
+        let point = SketchPoint { pos, fixed: true };
+        draw(SketchChange::AddPoint { id, point });
+    }
+    let entity = SketchEntity::Line { start, end };
+    draw(SketchChange::AddEntity { id: line, entity });
+    // The line, the text and the four edges of the top are six curves, and a letter is two.
+    let full = (sketch_edit::MOST_CURVES - 6) / 2;
+    let entity = SketchEntity::Text(Box::new(SketchText {
+        on: line,
+        content: "i".repeat(full + 1),
+        font: SketchFont::default(),
+        height: 1.,
+        align: TextAlign::default(),
+        stands: TextPlace::default(),
+        mirrored: false,
+        turned: false,
+    }));
+    draw(SketchChange::AddEntity { id: text, entity });
+    let project = |part: &PersistentData| {
+        let model = part.build();
+        let picks = [(SubshapeKind::Face, top(&model))];
+        sketch_edit::plan_projection(part, &model, above, &picks, Uuid::from_u128(700))
+    };
+    let refused = project(&f.part);
+    assert!(
+        matches!(&refused, Err(PlanError::Design(reason)) if reason.contains("Project fewer")),
+        "{refused:?}"
+    );
+    f.part.apply(ModelingTransaction::Edit {
+        step_id: above,
+        change: ModelingChange::Sketch(SketchChange::SetText {
+            entity: text,
+            change: TextChange::Content("i".repeat(full)),
+        }),
+    });
+    project(&f.part).unwrap();
 }

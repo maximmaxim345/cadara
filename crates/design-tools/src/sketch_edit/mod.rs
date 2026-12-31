@@ -46,6 +46,7 @@ mod spline;
 pub(crate) mod text;
 pub(crate) use pattern::numbers;
 pub use profile::profile_changes;
+pub use project::{plan_projection, plan_selected};
 pub use read::inspect;
 pub(crate) use size::check_counts;
 pub use size::{counts_by_formula, curve_count, MOST_CURVES};
@@ -856,6 +857,8 @@ pub fn plan(
         | Edit::DrivenDimension { sketch, .. }
         | Edit::Text { sketch, .. }
         | Edit::EditText { sketch, .. } => id(sketch)?,
+        // Its picks need the handles of the connection, see `plan_selected`.
+        Edit::Project { .. } => return Err(Error::Invalid),
     };
     let new_profile = matches!(
         edit,
@@ -864,27 +867,4 @@ pub fn plan(
     let editor = editor(part, model, target, seed, new_profile)?;
     let planned = editor.writes(part, edit)?;
     editor.finish(part, Some(edit), new_profile, planned)
-}
-
-/// Plans the edges `picks` name, and those around the faces they name, as projections in `sketch`
-/// that follow the model. Each pick is from `model`, this build of the whole part.
-///
-/// No command reaches this yet, as the host plans a sketch edit again without the handles of the
-/// connection.
-///
-/// # Errors
-/// Refuses an edge that is made after the sketch, lies on it already or has no projection there.
-pub fn plan_projection(
-    part: &PersistentData,
-    model: &BuiltModel,
-    sketch: Uuid,
-    picks: &[(SubshapeKind, TopoRef)],
-    seed: Uuid,
-) -> Result<(Vec<Tx>, Uuid, Value), Error> {
-    if seed.is_nil() || reserved(seed) || !(1..=wire::MAX_PICKS).contains(&picks.len()) {
-        return Err(Error::Invalid);
-    }
-    let editor = editor(part, model, sketch, seed, true)?;
-    let planned = editor.projection(part, picks)?;
-    editor.finish(part, None, false, planned)
 }
