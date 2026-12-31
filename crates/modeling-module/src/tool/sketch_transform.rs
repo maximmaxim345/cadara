@@ -4,6 +4,7 @@
 use super::sketch_names::{
     collapse_notice, element_name, listed, pattern_name, polygon_name, words, SketchPick,
 };
+use crate::expression::Expression;
 use crate::inputs::ProjectInputs;
 use crate::number::Input;
 use crate::operation::sketch::{Point2D, Sketch, ORIGIN};
@@ -15,6 +16,7 @@ use crate::operation::sketch_transform::{
 };
 use crate::persistent_data::Step;
 use crate::session_data::TransformDialog;
+use texts::untranslated;
 use uuid::Uuid;
 
 /// How many removed constraints a line names before it counts the rest.
@@ -97,9 +99,65 @@ pub fn expressed(step: &Step) -> Vec<Uuid> {
         .collect()
 }
 
+/// The formulas of `step` that the copies of its dimensions follow too, `copied` pairing each
+/// dimension with its copy.
+#[must_use]
+pub fn copied_formulas(step: &Step, copied: &[(Uuid, Uuid)]) -> Vec<(Input, Option<Expression>)> {
+    let formulas = copied.iter().filter_map(|(source, copy)| {
+        let formula = step.formula(&Input::Dimension(*source))?;
+        Some((Input::Dimension(*copy), Some(formula.clone())))
+    });
+    formulas.collect()
+}
+
+/// Why a move or copy writes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    #[error("{}", untranslated("Nothing is picked to move."))]
+    NothingPicked,
+    #[error("{}", untranslated("Give a distance, an angle or a scale."))]
+    NoMove,
+    #[error("{}", untranslated("This leaves the geometry where it is."))]
+    Unmoved,
+    #[error(transparent)]
+    Held(TransformError),
+}
+
+impl Refusal {
+    /// The hint of the Move dialog over `sketch`, `name` naming a constraint.
+    #[must_use]
+    pub fn hint(&self, sketch: &Sketch, name: impl Fn(Uuid) -> String) -> String {
+        let error = match self {
+            Self::NothingPicked => return words::sketch_pick_what_moves().into(),
+            Self::NoMove => return words::sketch_set_the_move().into(),
+            Self::Unmoved => return words::sketch_moves_nothing().into(),
+            Self::Held(error) => error,
+        };
+        match error {
+            TransformError::Fixed(held) => {
+                words::sketch_fixed_holds(element_name(sketch, SketchPick::of(sketch, *held)))
+            }
+            TransformError::ArcStays(arc) => {
+                words::sketch_arc_stays(element_name(sketch, SketchPick::Entity(*arc)))
+            }
+            TransformError::HeldByCopy(held) => {
+                words::sketch_held_by_copy(held_name(sketch, *held, name))
+            }
+            TransformError::Expression(dimension) => {
+                words::sketch_follows_expression(held_name(sketch, *dimension, name))
+            }
+            TransformError::TooFar => words::sketch_moves_too_far().into(),
+            TransformError::TooLarge => words::sketch_scales_too_large().into(),
+            TransformError::Collapses(collapse) => {
+                words::sketch_refused(collapse_notice(sketch, collapse))
+            }
+        }
+    }
+}
+
 /// What `dialog` writes over `sketch`, the ids of what it adds made from `id`.
 ///
-/// `expressed` are the dimensions following an expression and `name` names a constraint.
+/// `expressed` are the dimensions following an expression.
 ///
 /// # Errors
 ///
@@ -110,43 +168,24 @@ pub fn build(
     dialog: &TransformDialog,
     inputs: &dyn ProjectInputs,
     expressed: &[Uuid],
-    name: impl Fn(Uuid) -> String,
-) -> Result<Transformed, String> {
+) -> Result<Transformed, Refusal> {
     let Some(center) = center_of(sketch, dialog, inputs).filter(|_| !dialog.picks.is_empty())
     else {
-        return Err(words::sketch_pick_what_moves().into());
+        return Err(Refusal::NothingPicked);
     };
     if dialog.values == TransformValues::default() {
-        return Err(words::sketch_set_the_move().into());
+        return Err(Refusal::NoMove);
     }
     let transform = dialog.values.about(center);
     if sketch.stays_under(&dialog.picks, transform, dialog.copy) {
-        return Err(words::sketch_moves_nothing().into());
+        return Err(Refusal::Unmoved);
     }
     let built = if dialog.copy {
         copy_changes(sketch, &dialog.picks, transform, id)
     } else {
         move_changes(sketch, &dialog.picks, transform, expressed, id)
     };
-    built.map_err(|error| match error {
-        TransformError::Fixed(held) => {
-            words::sketch_fixed_holds(element_name(sketch, SketchPick::of(sketch, held)))
-        }
-        TransformError::ArcStays(arc) => {
-            words::sketch_arc_stays(element_name(sketch, SketchPick::Entity(arc)))
-        }
-        TransformError::HeldByCopy(held) => {
-            words::sketch_held_by_copy(held_name(sketch, held, &name))
-        }
-        TransformError::Expression(dimension) => {
-            words::sketch_follows_expression(held_name(sketch, dimension, &name))
-        }
-        TransformError::TooFar => words::sketch_moves_too_far().into(),
-        TransformError::TooLarge => words::sketch_scales_too_large().into(),
-        TransformError::Collapses(collapse) => {
-            words::sketch_refused(collapse_notice(sketch, &collapse))
-        }
-    })
+    built.map_err(Refusal::Held)
 }
 
 /// What the move or copy takes away, a sentence each. `name` names a constraint.

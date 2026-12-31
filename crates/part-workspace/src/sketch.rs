@@ -1,9 +1,9 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::tool::sketch_curves::set_construction;
 use modeling_module::tool::sketch_delete::Several;
-use modeling_module::tool::sketch_projection::project;
-use std::sync::Arc;
+use modeling_module::tool::sketch_projection::{self, project};
 use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
@@ -12,7 +12,7 @@ use crate::sketch_plane;
 use crate::toolbar::words;
 use workspace_kit::views::open_dialog_tip;
 
-use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
+use modeling_module::operation::sketch::{Sketch, SketchChange};
 use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{self, EditError};
 use modeling_module::operation::ModelingOperation;
@@ -218,11 +218,9 @@ impl PartWorkspace {
         let changes: Vec<SketchChange> = selection
             .iter()
             .filter_map(|pick| match pick {
-                SketchPick::Entity(id) if axis_line(*id).is_some() => None,
-                SketchPick::Entity(id) => Some(SketchChange::SetConstruction {
-                    id: *id,
-                    construction: !sketch.construction.contains(id),
-                }),
+                SketchPick::Entity(id) => {
+                    set_construction(&sketch, *id, !sketch.construction.contains(id))
+                }
                 SketchPick::Point(_) => None,
             })
             .collect();
@@ -322,18 +320,8 @@ impl PartWorkspace {
             return None;
         }
         let shown = Self::model_in_view(&cx.read());
-        let place = shown.placing();
-        for change in &mut changes {
-            if let SketchChange::AddEntity {
-                entity: SketchEntity::Projected { reference },
-                ..
-            } = change
-            {
-                if let Some(placed) = place(reference) {
-                    *reference = Arc::new(placed);
-                }
-            }
-        }
+        // An edge the shown model lacks stays as it was picked.
+        sketch_projection::place(&shown, &mut changes);
         let walked = Self::walked_sketch(&cx.read(), step_id, |built_from, walked| {
             (built_from.clone(), walked.clone())
         });

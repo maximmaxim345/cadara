@@ -3,38 +3,21 @@
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
-use modeling_module::operation::sketch_text::{SketchFont, SketchText, TextAlign, TextPlace};
-
-use modeling_module::operation::text_path::TextPath;
+use modeling_module::operation::sketch_text::{SketchText, TextAlign};
+use modeling_module::tool::sketch_text::{new_text, path as text_path};
 
 use super::{
     add_point, closest_on_entity, dist2d, infer_drawn, materialize, Classified, Cursor, Ids,
     Proposal, ToolOutput, ToolState, ENTITY_SNAP_PX,
 };
 
-/// How high the capital letters of a new text are.
-const HEIGHT: f64 = 10.0;
 /// How long the line of a text is before its letters give it their length.
 const EMPTY_LENGTH: f64 = 30.0;
-
-/// A new empty text on the line or curve `on`.
-fn text_on(on: uuid::Uuid) -> SketchText {
-    SketchText {
-        on,
-        content: String::new(),
-        font: SketchFont::default(),
-        height: HEIGHT,
-        align: TextAlign::default(),
-        stands: TextPlace::default(),
-        mirrored: false,
-        turned: false,
-    }
-}
 
 /// The text a click on an arc, a spline or a copy of free shape places, in the middle of it and reading from left to right where the click is, and the clicked point.
 fn along_curve(sketch: &Sketch, cursor: Cursor) -> Option<(SketchText, Point2D)> {
     let reach = ENTITY_SNAP_PX / cursor.px_per_world.max(1e-9);
-    let (id, entity, at) = sketch
+    let (id, at) = sketch
         .entities
         .iter()
         .filter(|(_, e)| {
@@ -43,14 +26,14 @@ fn along_curve(sketch: &Sketch, cursor: Cursor) -> Option<(SketchText, Point2D)>
                 SketchEntity::Arc { .. } | SketchEntity::Spline { .. } | SketchEntity::Curve(_)
             )
         })
-        .filter_map(|(id, e)| Some((*id, e, closest_on_entity(sketch, e, cursor.pos)?)))
-        .filter(|(.., at)| dist2d(cursor.pos, *at) <= reach)
-        .min_by(|a, b| dist2d(cursor.pos, a.2).total_cmp(&dist2d(cursor.pos, b.2)))?;
-    let path = TextPath::of(entity, |point| sketch.point_position(point))?;
+        .filter_map(|(id, e)| Some((*id, closest_on_entity(sketch, e, cursor.pos)?)))
+        .filter(|(_, at)| dist2d(cursor.pos, *at) <= reach)
+        .min_by(|a, b| dist2d(cursor.pos, a.1).total_cmp(&dist2d(cursor.pos, b.1)))?;
+    let path = text_path(sketch, id)?;
     let text = SketchText {
         align: TextAlign::Center,
         turned: path.direction_near(at).0 < -1e-9,
-        ..text_on(id)
+        ..new_text(id)
     };
     Some((text, at))
 }
@@ -104,7 +87,7 @@ pub(super) fn draw(
         },
         SketchChange::AddEntity {
             id: text,
-            entity: SketchEntity::Text(Box::new(text_on(line))),
+            entity: SketchEntity::Text(Box::new(new_text(line))),
         },
     ]);
     proposal.output = ToolOutput {

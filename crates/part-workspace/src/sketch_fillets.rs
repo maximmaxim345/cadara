@@ -64,7 +64,7 @@ impl PartWorkspace {
 
     /// The Fillet and Chamfer tools of the Modify group.
     pub(crate) fn fillet_tools(cx: &ViewCx<'_>) -> Vec<icara::Tool<Message>> {
-        let open = Self::fillet_draft(cx).map(|e| (is_fillet(e.dialog.shape), e.existing));
+        let open = Self::fillet_draft(cx).map(|e| (e.dialog.shape, e.existing));
         let other_dialog = Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()
@@ -79,8 +79,9 @@ impl PartWorkspace {
         ]
         .into_iter()
         .map(|(icon, label, shape)| {
-            let this = open.is_some_and(|(fillet, _)| fillet == is_fillet(shape));
-            let fixed = other_dialog || (open.is_some_and(|(_, existing)| existing) && !this);
+            let this = open.is_some_and(|(open, _)| is_fillet(open) == is_fillet(shape));
+            let fixed = other_dialog
+                || open.is_some_and(|(open, existing)| !tool::becomes(open, shape, existing));
             icara::Tool::new(
                 icon,
                 label,

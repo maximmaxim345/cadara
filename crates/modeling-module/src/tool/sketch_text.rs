@@ -4,10 +4,37 @@
 use super::sketch_names::{all_of, element_name, words, SketchPick};
 use crate::inputs::ProjectInputs;
 use crate::operation::sketch::{Sketch, SketchChange, SketchEntity};
-use crate::operation::sketch_text::{OwnFont, Sharing, SketchText, TextChange};
+use crate::operation::sketch_text::{
+    OwnFont, Sharing, SketchFont, SketchText, TextAlign, TextChange, TextPlace,
+};
 use crate::operation::text_path::TextPath;
 use crate::operation::Operation;
 use uuid::Uuid;
+
+/// How high the capital letters of a new text are.
+const HEIGHT: f64 = 10.0;
+
+/// A new empty text on `on`: a line, an arc, a spline or a copy of one.
+#[must_use]
+pub fn new_text(on: Uuid) -> SketchText {
+    SketchText {
+        on,
+        content: String::new(),
+        font: SketchFont::default(),
+        height: HEIGHT,
+        align: TextAlign::default(),
+        stands: TextPlace::default(),
+        mirrored: false,
+        turned: false,
+    }
+}
+
+/// Where letters on `curve` of `sketch` run, `None` for a curve that carries none.
+#[must_use]
+pub fn path(sketch: &Sketch, curve: Uuid) -> Option<TextPath> {
+    let curve = sketch.entity(curve)?;
+    TextPath::of(&curve, |point| sketch.point_position(point))
+}
 
 /// "Sans has no letter ☃ (U+2603). It is left out.", `None` when the font has them all. The code tells a character no font of the app draws.
 #[must_use]

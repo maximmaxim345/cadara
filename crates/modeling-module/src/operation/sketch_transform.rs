@@ -159,6 +159,13 @@ impl TransformValues {
         }
     }
 
+    /// Whether they turn or scale, so that the center matters.
+    #[must_use]
+    pub fn turns(&self) -> bool {
+        let still = Self::default();
+        (self.angle - still.angle).abs() > 0. || (self.scale - still.scale).abs() > 0.
+    }
+
     #[must_use]
     pub const fn about(&self, center: Point2D) -> Transform {
         Transform {

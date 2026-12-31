@@ -72,6 +72,7 @@ pub mod scale;
 pub mod shell;
 pub mod sizes;
 pub mod sketch;
+pub mod sketch_curves;
 pub mod sketch_delete;
 pub mod sketch_fillet;
 pub mod sketch_names;
