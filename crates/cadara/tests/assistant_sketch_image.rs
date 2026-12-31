@@ -1,12 +1,15 @@
 //! An assistant gets only the committed geometry of the requested sketch.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "common/bare.rs"]
+mod bare;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
 
 use assembly_module::AssemblyModule;
+use bare::bare;
 use common::Fixture;
 use desktop_mcp::policy::{render::RenderSketch, Call, Error};
 use image::RgbaImage;
@@ -447,7 +450,7 @@ fn the_image_requires_a_matching_committed_sketch_in_the_primary_part() {
             sketch,
             ..request(doc)
         };
-        assert_eq!(render(&f, target), Err(expected));
+        assert_eq!(render(&f, target).map_err(bare), Err(expected));
     }
     for (width_px, height_px) in [(u32::MAX, 64), (64, 0), (1536, 1536)] {
         assert_eq!(

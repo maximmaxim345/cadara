@@ -1,10 +1,11 @@
 //! Fit a native sketch spline through existing points. The automatic
 //! tangents follow those points when a dimension changes.
 use super::{
-    problem, reserved, unique, Editor, Entity, Error, Point2D, Sketch, SolvedSketch, Target,
+    input, problem, reserved, unique, Editor, Entity, Error, Point2D, Sketch, SolvedSketch, Target,
 };
 use modeling_module::{free_curve::SAME_POINT, operation::sketch_spline::SplinePoint};
 use std::collections::{HashMap, HashSet};
+use texts::untranslated;
 use uuid::Uuid;
 
 fn coincident() -> Error {
@@ -29,7 +30,7 @@ impl Editor<'_> {
             let id = self.point(target)?;
             let pos = unique(&self.shown.points, id)?.pos;
             if reserved(id) || self.stored.is_projected_point(id) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated("A spline goes through points drawn in this sketch, not through the origin, an axis or a projection.")));
             }
             if positions.iter().any(|other| same_point(pos, *other)) {
                 return Err(coincident());

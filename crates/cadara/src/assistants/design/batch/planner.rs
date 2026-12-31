@@ -64,7 +64,7 @@ pub fn resolve(
         .as_ref()
         .is_some_and(|alias| aliases.contains_key(alias))
     {
-        return Err(Error::Invalid);
+        return Err(Error::input(design_tools::commands::NAME_TAKEN));
     }
     let resolve = |alias: &str| {
         aliases
@@ -80,7 +80,7 @@ pub fn resolve(
         Operation::ChangeExtrude { .. } => false,
     };
     if !resolved {
-        return Err(Error::Invalid);
+        return Err(Error::input(design_tools::commands::NAME_UNKNOWN));
     }
     Ok((doc, name))
 }
@@ -183,7 +183,7 @@ impl Trial<'_> {
     ) -> Result<(Vec<ModelingTransaction>, Uuid, Value), Error> {
         let part = view
             .open_data_by_id::<ModelingModule>(data)
-            .ok_or(Error::Invalid)?
+            .ok_or_else(no_part)?
             .persistent;
         let planned = match op {
             Operation::SketchEdit { edit, .. } if !edit.selections().is_empty() => {
@@ -225,7 +225,7 @@ impl Trial<'_> {
                 // An edit and its inverse can restore the original content hash.
                 // A pick still belongs to the revision before both edits.
                 if !self.edited_parts.insert(data) && takes_picks(&op) {
-                    return Err(Error::Stale);
+                    return Err(Error::Outdated(untranslated("An earlier operation of this batch already changed the Part, so its picks no longer count. Put the operation with the picks first, or send it in a batch of its own after a new look with geometry.").to_owned()));
                 }
                 let (writes, id, result) = self.plan_part(&current, (doc, data), &op, seed)?;
                 // A setting of the Part has no item of its own.
@@ -283,7 +283,7 @@ impl Trial<'_> {
             Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
         };
         if next.writes.is_empty() {
-            return Err(Error::Invalid);
+            return Err(unchanged());
         }
         // Check the concrete targets while the same intermediate view is live.
         check(&current, &op, next.id, &next.writes)?;
@@ -305,6 +305,16 @@ impl Trial<'_> {
             .apply_changes(cb, self.registry)
             .map_err(|_| Error::Failed)
     }
+}
+
+fn no_part() -> Error {
+    Error::input(design_tools::commands::NO_PART)
+}
+
+fn unchanged() -> Error {
+    Error::input(untranslated(
+        "Nothing changed, the design already is as asked.",
+    ))
 }
 
 pub fn plan_checked(

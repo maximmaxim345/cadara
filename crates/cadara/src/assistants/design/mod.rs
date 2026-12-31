@@ -116,7 +116,7 @@ fn inspect_sketch(
     let data = document(view, id)?.primary();
     let part = view
         .open_data_by_id::<ModelingModule>(data)
-        .ok_or(Error::Invalid)?;
+        .ok_or_else(|| Error::input(design_tools::commands::NO_PART))?;
     let model = inspect::build(cache, view, data)?;
     sketch_edit::inspect(part.persistent, &model, sketch, offset).map_err(Error::from)
 }

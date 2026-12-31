@@ -1,7 +1,7 @@
 //! An exploded view adds translations to solved placements. It never writes
 //! the placements themselves or changes which view a tab shows.
 use super::{
-    persistent, problem, report::failed_placement, target, Assembly, AssemblySession,
+    input, persistent, problem, report::failed_placement, target, Assembly, AssemblySession,
     BuiltAssembly, Dialog, DraftItem, Edit, Error, ItemId, ItemTool, ProjectView, Target, Tx,
 };
 use assembly_module::{
@@ -134,13 +134,19 @@ impl Dialog<'_> {
         instances: &[Target],
         translation_mm: [f64; 3],
     ) -> Result<ExplodeStep, Error> {
-        let (direction, distance) = explosion_motion(translation_mm).ok_or(Error::Invalid)?;
+        let (direction, distance) = explosion_motion(translation_mm).ok_or_else(|| {
+            input(untranslated(
+                "translation_mm of an exploded view takes a shift of more than 0 mm.",
+            ))
+        })?;
         let mut parts = BTreeSet::new();
         for item in instances {
             let part = self.instance(item)?.id;
             self.require_complete_placement(part)?;
             if !parts.insert(part) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "instances names the same placement twice.",
+                )));
             }
         }
         Ok(ExplodeStep {

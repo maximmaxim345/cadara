@@ -15,6 +15,7 @@ use modeling_module::{persistent_data::BuiltModel, ModelingModule};
 use project::{DataId, DocumentId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 
 const fn direction(value: input::Direction) -> Direction {
@@ -73,7 +74,7 @@ impl Editor<'_> {
         if self.view.open_data_by_id::<ModelingModule>(data).is_none()
             && self.view.open_data_by_id::<AssemblyModule>(data).is_none()
         {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("source_document has to be a Part or an Assembly. Find the kind of each with documents.")));
         }
         let model = self
             .cache
@@ -81,7 +82,7 @@ impl Editor<'_> {
             .map_err(|_| Error::Failed)?;
         if !model.errors.is_empty() || model.shape.faces().next().is_none() {
             return Err(Error::Design(
-                texts::untranslated("Choose a model with a completed shape.").to_owned(),
+                untranslated("Choose a model with a completed shape.").to_owned(),
             ));
         }
         Ok((data, model))
@@ -247,7 +248,9 @@ impl Editor<'_> {
                 let parent = find(id(parent)?)?;
                 let (source, _) = self.drawing.seen(parent.id).ok_or(Error::Stale)?;
                 if self.view.owner_of(source).is_none() {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "The document this view shows was removed, so no side view can follow it.",
+                    )));
                 }
                 // Making room for it moves other views, which this command never does.
                 let gap = fine(gap_mm.unwrap_or(SIDE_GAP));
@@ -267,7 +270,7 @@ impl Editor<'_> {
             } => {
                 let old = find(id(view)?)?;
                 let Shows::Model { source, .. } = old.shows else {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated("A side view follows its base view. Set the exploded view on the base view.")));
                 };
                 if self.primary(*source_document)? != source {
                     return Err(Error::Stale);
@@ -277,7 +280,9 @@ impl Editor<'_> {
                     .open_data_by_id::<AssemblyModule>(source)
                     .is_none()
                 {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "Only a view of an Assembly shows an exploded view.",
+                    )));
                 }
                 let edit = ViewEdit {
                     explosion: Some(explosion.id()),
@@ -400,7 +405,7 @@ impl Editor<'_> {
         if over(sheet, &bounds).is_some() || taken.iter().chain(&marks).any(|a| a.overlaps(&bounds))
         {
             return Err(Error::Design(
-                texts::untranslated(
+                untranslated(
                     "No clear place for this view. Change the scale, move a view or supply at_mm.",
                 )
                 .to_owned(),
@@ -476,7 +481,7 @@ impl Editor<'_> {
         if source_document.is_some()
             && (old.parent().is_some() || which.is_some() || gap_mm.is_some())
         {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("source_document goes with a base view alone. A side view shows what its base view shows, so change that one.")));
         }
         let source = source_document.map(|document| self.source(document));
         let ratio = ratio.map(|ratio| match ratio {
@@ -490,7 +495,9 @@ impl Editor<'_> {
                 (None, Shows::Model { source, .. }) => {
                     crate::inspection::complete(self.cache, self.view, *source)?
                 }
-                (None, Shows::Side { .. } | Shows::Section { .. }) => return Err(Error::Invalid),
+                (None, Shows::Side { .. } | Shows::Section { .. }) => return Err(input(untranslated(
+                    "A side view or a section leaves out what its base view leaves out. Change the base view.",
+                ))),
             };
             let known = |id: &Uuid| model.occurrences.iter().any(|part| part.id == *id);
             if !left_out.iter().all(known) {

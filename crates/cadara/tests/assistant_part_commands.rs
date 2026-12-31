@@ -2,6 +2,8 @@
 //! feature, never a connection's selection handle, belongs in the project.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "common/bare.rs"]
+mod bare;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
 #[path = "../src/assistants/design/mod.rs"]
@@ -11,6 +13,7 @@ mod regions;
 #[path = "assistant_part_commands/words.rs"]
 mod words;
 
+use bare::bare;
 use common::Fixture;
 use design::{
     batch,
@@ -192,7 +195,10 @@ fn each_distinct_edge_in_one_chamfer_is_cut_once() {
     };
     let (writes, _, _) = plan(&keys).unwrap();
     keys.insert(edges[1].id, keys[&edges[0].id].clone());
-    assert_eq!(plan(&keys).unwrap_err(), PlanError::Invalid);
+    assert_eq!(
+        plan(&keys).unwrap_err().to_string(),
+        "The same face or edge is picked twice. Name each once."
+    );
     for tx in writes {
         f.part_change(data, tx);
     }
@@ -263,7 +269,7 @@ fn batch_checks_the_pick_at_its_turn_and_rebuilds_the_result() {
     assert_eq!(groups.len(), 1);
     assert_eq!(report["diagnostics"], json!([]));
     assert_eq!(
-        plan(&[fillet(0.1), fillet(0.1)]).unwrap_err(),
+        bare(plan(&[fillet(0.1), fillet(0.1)]).unwrap_err()),
         Error::Stale.at(1)
     );
     assert!(matches!(

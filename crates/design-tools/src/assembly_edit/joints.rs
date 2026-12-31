@@ -1,7 +1,7 @@
 //! Joint inputs follow the ordered snap frames, including a flip chosen by
 //! the caller. Driving a joint only changes a free, literal motion.
 use super::super::wire::assembly_edit::{Axis, Bound, Field, Kind, SnapSide};
-use super::{problem, target, Dialog, DraftItem, Edit, Error, ItemTool, Target, Tx, Uuid};
+use super::{input, problem, target, Dialog, DraftItem, Edit, Error, ItemTool, Target, Tx, Uuid};
 use assembly_module::{
     joint::{Joint, JointAxis, JointKind, Snap},
     number::Number,
@@ -9,6 +9,7 @@ use assembly_module::{
     tool::numbers::{limit_refusal, with_joint_value, with_limit, LimitEnd, LimitRefusal},
 };
 use modeling_module::{operation::pattern::WorldAxis, snap::SnapGeometry};
+use texts::untranslated;
 
 const fn kind(value: Kind) -> JointKind {
     match value {
@@ -60,7 +61,9 @@ fn limit(joint: &Joint, field: Field, bound: Bound, value: Option<f64>) -> Resul
     };
     let edits = with_limit(joint, n, end, value);
     if edits.is_empty() {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "The joint already has this limit, or its kind has none in this field.",
+        )));
     }
     let refusal = value.and_then(|value| limit_refusal(joint, n, end, value));
     // The command itself bounds a tilt.

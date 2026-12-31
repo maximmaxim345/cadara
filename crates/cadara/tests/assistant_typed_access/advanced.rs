@@ -3,6 +3,7 @@ use super::{
     common::Fixture, revert, Call, Dispatch, Error, ModelingModule, ModelingTransaction, Rename,
     Role, UserId, Window,
 };
+use crate::bare::bare;
 use modeling_module::operation::{
     sketch::{Point2D, Sketch, SketchPoint},
     ModelingOperation,
@@ -243,7 +244,8 @@ fn a_point_alias_cannot_select_an_identically_named_point_in_another_sketch() {
         let mut ops = json!([release, {"op":"sketch_edit","document":doc,"edit":edit}]);
         ops[1]["edit"]["sketch"] = json!(point);
         assert_eq!(
-            w.batch(doc.uuid(), &ops, false, Uuid::new_v4()),
+            w.batch(doc.uuid(), &ops, false, Uuid::new_v4())
+                .map_err(bare),
             Err(Error::Invalid.at(1))
         );
         ops[1]["edit"]["sketch"] = json!(first);
@@ -251,7 +253,8 @@ fn a_point_alias_cannot_select_an_identically_named_point_in_another_sketch() {
     }
     let rename = json!({"op":"part_edit","document":doc,"edit":{"action":"rename","step":{"ref":"released"},"name":"Other"}});
     assert_eq!(
-        w.batch(doc.uuid(), &json!([release, rename]), false, Uuid::new_v4()),
+        w.batch(doc.uuid(), &json!([release, rename]), false, Uuid::new_v4())
+            .map_err(bare),
         Err(Error::Invalid.at(1))
     );
     assert_eq!(w.project.log_len(), len);

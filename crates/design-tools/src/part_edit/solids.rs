@@ -1,6 +1,6 @@
 //! New features whose inputs are steps of the current Part.
 use super::{
-    create_feature, id, mode, problem, profile, step, wire, BuiltModel, Edit, Error,
+    create_feature, id, input, mode, problem, profile, step, wire, BuiltModel, Edit, Error,
     ModelingOperation, PersistentData, Target, Tx,
 };
 use modeling_module::{
@@ -141,7 +141,9 @@ pub(super) fn create(
         } => {
             let mode = mode(*choice);
             if mode == ExtrudeMode::Subtract && model.bodies.is_empty() {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "There is no body to cut yet. Use mode add or new_body.",
+                )));
             }
             let sections = sections.iter().map(|t| section(part, model, t));
             let sections = sections.collect::<Result<Vec<_>, _>>()?;

@@ -8,6 +8,7 @@ use model_io::page::Page;
 use project::DataId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 
 texts::area!(drawing_words, "drawing");
@@ -76,7 +77,7 @@ impl<'a> Pages<'a> {
             .ok_or(Error::Stale)?;
         let drawing = view
             .open_data_by_id::<DrawingModule>(doc.primary())
-            .ok_or(Error::Invalid)?
+            .ok_or_else(|| Error::input(design_tools::commands::NO_DRAWING))?
             .persistent;
         let mut budget = Budget {
             projection: ProjectionBudget {
@@ -111,7 +112,9 @@ impl<'a> Pages<'a> {
     fn page(&mut self, sheet: &Sheet) -> Result<Page, Error> {
         let drawing = self.drawing;
         if sheet.views().is_empty() {
-            return Err(Error::Invalid);
+            return Err(Error::input(untranslated(
+                "A sheet without a view cannot be drawn. Add a view first.",
+            )));
         }
         self.budget.sheet(sheet)?;
         let mut projections = BTreeMap::new();
@@ -138,7 +141,7 @@ impl<'a> Pages<'a> {
             let measured = p.looking.read(&p.model, d, drawing.length());
             if !matches!(measured.trust, Trust::Sure) {
                 return Err(Error::Design(
-                    texts::untranslated(
+                    untranslated(
                         "Check lost or repaired dimensions in the drawing before rendering or exporting it.",
                     )
                     .to_owned(),
@@ -182,7 +185,9 @@ pub fn pdf(view: &Arc<ProjectView>, cache: &ModelCache, document: Uuid) -> Resul
     let mut source = Pages::open(view, cache, document)?;
     let drawing = source.drawing;
     if drawing.sheets().is_empty() {
-        return Err(Error::Invalid);
+        return Err(Error::input(untranslated(
+            "The Drawing has no sheet yet. Start one first.",
+        )));
     }
     if drawing.sheets().len() > 32
         || drawing

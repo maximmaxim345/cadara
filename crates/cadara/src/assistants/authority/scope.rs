@@ -14,6 +14,7 @@ use modeling_module::{operation::ModelingOperation, ModelingModule};
 use project::{AttachmentId, DocumentId, LogKey, ModuleRegistry, Project, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use texts::untranslated;
 use uuid::Uuid;
 
 // Applied edits alone miss an edit followed by Undo between checks.
@@ -97,6 +98,16 @@ pub(super) enum Evidence {
     Step { document: Uuid, step: Uuid },
 }
 
+fn mixed() -> Error {
+    Error::input(untranslated(
+        "change_extrude goes in a batch of its own, without other operations.",
+    ))
+}
+
+fn name_taken() -> Error {
+    Error::input(design_tools::commands::NAME_TAKEN)
+}
+
 fn step_pick(snapshot: Uuid, document: Uuid, step: Uuid) -> Selection {
     Selection {
         snapshot,
@@ -161,7 +172,7 @@ impl Scope {
         let mut changed = BTreeSet::new();
         for (index, op) in operations.iter_mut().enumerate() {
             if matches!(op, Operation::ChangeExtrude { .. }) != legacy {
-                return Err(Error::Invalid.at(index));
+                return Err(mixed().at(index));
             }
             let Operation::ChangeExtrude {
                 document,
@@ -218,7 +229,7 @@ impl Scope {
                     Operation::ChangeExtrude { .. } => unreachable!(),
                 };
                 if output.as_ref().is_some_and(|s| !names.insert(s.clone())) {
-                    return Err(Error::Invalid.at(index));
+                    return Err(name_taken().at(index));
                 }
                 continue;
             };
@@ -242,13 +253,13 @@ impl Scope {
                 }
                 StepTarget::Named { alias } => aliases
                     .resolve(alias, *document, SelectionKind::Step)
-                    .ok_or_else(|| Error::Invalid.at(index))?,
+                    .ok_or_else(|| Error::input(design_tools::commands::NAME_UNKNOWN).at(index))?,
             };
             *step = StepTarget::Id(id);
             changed.insert((*document, id));
             if let Some(name) = output {
                 if aliases.0.contains_key(name) {
-                    return Err(Error::Invalid.at(index));
+                    return Err(name_taken().at(index));
                 }
                 aliases.0.insert(
                     name.clone(),
@@ -298,7 +309,7 @@ impl Scope {
 
     fn token(&mut self, requested: Option<Uuid>) -> Result<Uuid, Error> {
         if requested.is_some() && self.snapshot != requested {
-            return Err(Error::Stale);
+            return Err(Error::Outdated(untranslated("This snapshot is not the current one. It ends when the design changes, also with your own write. Call again without snapshot and offset and use the new selections.").to_owned()));
         }
         Ok(*self.snapshot.get_or_insert_with(Uuid::new_v4))
     }

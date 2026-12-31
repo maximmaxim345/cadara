@@ -24,6 +24,7 @@ impl From<design_commands::PlanError> for Error {
         match error {
             PlanError::Sample { index, source } => Self::from(*source).at(index),
             PlanError::Invalid => Self::Invalid,
+            PlanError::Input(reason) => Self::Input(reason),
             PlanError::Stale => Self::Stale,
             PlanError::TooLarge => Self::TooLarge,
             PlanError::Failed => Self::Failed,
@@ -44,8 +45,11 @@ pub enum Role {
     Main,
 }
 
-/// Only these errors cross the connection. In particular never forward a
-/// storage error, panic, serialized transaction or untrusted input.
+/// Only these errors cross the connection.
+///
+/// In particular never forward a storage error, panic, serialized transaction or untrusted
+/// input. A sentence may quote a name from the call or from a design the grant can read, cut
+/// short.
 #[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
     #[error(
@@ -53,6 +57,9 @@ pub enum Error {
         untranslated("Check the tool name, fields, units and limits against the tool schema.")
     )]
     Invalid,
+    /// [`Error::Invalid`] that names the field and what it takes.
+    #[error("{0}")]
+    Input(String),
     #[error(
         "{}",
         untranslated("Check status and use the grant approved for this connection.")
@@ -68,6 +75,9 @@ pub enum Error {
         untranslated("The design changed. Read it again before proposing an edit.")
     )]
     Stale,
+    /// [`Error::Stale`] that names what is out of date.
+    #[error("{0}")]
+    Outdated(String),
     #[error(
         "{}",
         untranslated("This request ID was used for another edit. Choose a new ID.")
@@ -528,14 +538,21 @@ pub fn client_name(name: &str) -> Option<String> {
 }
 
 impl Error {
+    /// [`Self::Invalid`] in a sentence that names the field and what it takes.
+    #[must_use]
+    pub fn input(reason: &'static str) -> Self {
+        Self::Input(reason.to_owned())
+    }
+
     #[must_use]
     pub fn next(&self) -> &'static str {
         match self {
             Self::Invalid => texts::untranslated("Check the tool schema and required fields."),
+            Self::Input(_) => texts::untranslated("Correct the named input and try again."),
             Self::Denied | Self::ReadOnly => {
                 texts::untranslated("Check status and the approved branch and role.")
             }
-            Self::Stale => {
+            Self::Stale | Self::Outdated(_) => {
                 texts::untranslated("Read the latest snapshot and replace expired selections.")
             }
             Self::Reused => {
@@ -554,10 +571,10 @@ impl Error {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Invalid => "invalid",
+            Self::Invalid | Self::Input(_) => "invalid",
             Self::Denied => "denied",
             Self::ReadOnly => "read_only",
-            Self::Stale => "stale",
+            Self::Stale | Self::Outdated(_) => "stale",
             Self::Reused => "reused",
             Self::Busy => "busy",
             Self::Failed => "failed",

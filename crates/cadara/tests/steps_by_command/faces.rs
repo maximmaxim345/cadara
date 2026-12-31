@@ -354,7 +354,8 @@ fn a_face_step_the_dialog_refuses_is_refused_in_its_words() {
         let face = right(model);
         json!({"action": "delete_face", "faces": [pick(&face), pick(&face)]})
     });
-    assert_eq!(twice, design_tools::PlanError::Invalid.to_string());
+    let why = "The same face or edge is picked twice";
+    assert!(twice.starts_with(why), "{twice}");
     // The dialog has no Connected faces for more than one pick.
     let connected = refusal(&part, |model, pick| {
         let faces = json!([pick(&wall(model)), pick(&right(model))]);

@@ -11,6 +11,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
+use texts::untranslated;
 
 const LIFETIME: Duration = Duration::from_secs(300);
 
@@ -136,7 +137,11 @@ impl Grant {
                         .map_err(|_| Error::Failed)?;
                     let doc = view
                         .open_document(DocumentId::from_uuid(document))
-                        .ok_or(Error::Invalid)?;
+                        .ok_or_else(|| {
+                            Error::input(untranslated(
+                                "This branch has no document of this ID. List them with documents.",
+                            ))
+                        })?;
                     let kind = doc.kind().ok_or(Error::Invalid)?;
                     let valid = match format {
                         ExportFormat::Step
@@ -152,7 +157,7 @@ impl Grant {
                         }
                     };
                     if !valid {
-                        return Err(Error::Invalid);
+                        return Err(Error::input(untranslated("The document does not export to this format. A Drawing gives pdf, and a Part or an Assembly step, stl, 3mf or obj.")));
                     }
                     self.export = Some(Export {
                         handle: Uuid::new_v4(),

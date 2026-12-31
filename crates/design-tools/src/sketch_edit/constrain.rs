@@ -1,5 +1,5 @@
 use super::{
-    conflicts, problem, reserved,
+    conflicts, input, problem, reserved,
     wire::{Axis, Measure, Relation},
     Change, Constraint as C, Editor, Entity, Error, Target, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -11,6 +11,7 @@ use modeling_module::{
     },
     session_data::ConstraintKind as Kind,
 };
+use texts::untranslated;
 use uuid::Uuid;
 
 impl Editor<'_> {
@@ -32,7 +33,11 @@ impl Editor<'_> {
         let id = self.entity(t)?;
         matches!(self.shown.entity(id), Some(Entity::Line { .. }))
             .then_some(id)
-            .ok_or(Error::Invalid)
+            .ok_or_else(|| {
+                input(untranslated(
+                    "This relation takes a line where another entity is given.",
+                ))
+            })
     }
     fn round(&self, t: &Target) -> Result<Uuid, Error> {
         let id = self.entity(t)?;
@@ -41,12 +46,20 @@ impl Editor<'_> {
             Some(Entity::Circle { .. } | Entity::Arc { .. })
         )
         .then_some(id)
-        .ok_or(Error::Invalid)
+        .ok_or_else(|| {
+            input(untranslated(
+                "This relation takes a circle or an arc where another entity is given.",
+            ))
+        })
     }
 
     fn point_pair(&self, a: &Target, b: &Target) -> Result<[Uuid; 2], Error> {
         let pair = [self.point_or_origin(a)?, self.point_or_origin(b)?];
-        (pair[0] != pair[1]).then_some(pair).ok_or(Error::Invalid)
+        (pair[0] != pair[1]).then_some(pair).ok_or_else(|| {
+            input(untranslated(
+                "The two points are the same. Name two different ones.",
+            ))
+        })
     }
 
     fn tangent(&self, a: &Target, b: &Target) -> Result<C, Error> {
@@ -70,13 +83,17 @@ impl Editor<'_> {
                     | Entity::Ellipse { .. }
                     | Entity::EllipticalArc { .. },
                 ) => Ok(Curve(id)),
-                _ => Err(Error::Invalid),
+                _ => Err(input(untranslated("tangent takes lines, circles, arcs, ellipses and elliptical arcs. A spline takes it at its ends only."))),
             }
         };
         // Store the line first, as the desktop does regardless of pick order.
         let (a, b) = match (operand(a)?, operand(b)?) {
             (Line(a) | Curve(a), Curve(b)) | (Curve(b), Line(a)) => (a, b),
-            (Line(_), Line(_)) => return Err(Error::Invalid),
+            (Line(_), Line(_)) => {
+                return Err(input(untranslated(
+                    "Two lines cannot be tangent. Use parallel or collinear, or give a curve.",
+                )))
+            }
         };
         Ok(C::Tangent {
             a,
@@ -151,7 +168,9 @@ impl Editor<'_> {
                 let a = self.point_pair(&a[0], &a[1])?;
                 let b = self.point_pair(&b[0], &b[1])?;
                 if a == b || a == [b[1], b[0]] {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "Both distances are between the same two points.",
+                    )));
                 }
                 (Kind::Equal, C::EqualDistance { a, b })
             }
@@ -179,7 +198,9 @@ impl Editor<'_> {
                 let [a, b] = self.point_pair(a, b)?;
                 let point = self.point_or_origin(point)?;
                 if point == a || point == b {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "The point has to be another one than the two it lies between.",
+                    )));
                 }
                 let midpoint = line_between(self.shown, a, b).map_or(
                     C::MidpointBetween { point, a, b },
@@ -265,7 +286,7 @@ impl Editor<'_> {
         let (kind, relation) = self.relation(r)?;
         let refs = relation.refs();
         if matches!(refs.as_slice(), [a, b] if a == b) || refs.iter().copied().all(reserved) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("A relation needs two different entities, at least one of them drawn in the sketch.")));
         }
         let adding = add_constraints(
             self.shown,

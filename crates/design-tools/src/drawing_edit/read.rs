@@ -2,6 +2,7 @@
 //! about an unavailable view carries no cached number from a previous model.
 use super::{
     dimensions::Projection,
+    input,
     layout::{
         SheetText, MAX_ANNOTATIONS, MAX_CHARACTERS, MAX_SEGMENTS, MAX_TEXT_CHECKS,
         PROJECTION_BUDGET,
@@ -497,7 +498,7 @@ pub fn read(
         .ok_or(Error::Stale)?;
     let drawing = view
         .open_data_by_id::<DrawingModule>(doc.primary())
-        .ok_or(Error::Invalid)?
+        .ok_or_else(|| input(crate::commands::NO_DRAWING))?
         .persistent;
     let editor = Editor {
         document,

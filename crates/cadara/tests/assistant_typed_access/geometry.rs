@@ -1,5 +1,6 @@
 //! Exercise real geometry reads, grant binding and the worker's typed path.
 use super::{common::Fixture, AssemblyModule, Error, ModelingModule, UserId, Window};
+use crate::bare::bare;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -62,7 +63,8 @@ fn a_part_pick_is_bound_to_the_issuing_grant_document_and_revision() {
         );
     }
     assert_eq!(
-        w.batch(doc.uuid(), &json!([fillet, chamfer]), false, Uuid::new_v4()),
+        w.batch(doc.uuid(), &json!([fillet, chamfer]), false, Uuid::new_v4())
+            .map_err(bare),
         Err(Error::Stale.at(1))
     );
     assert_eq!(w.project.log_len(), len);

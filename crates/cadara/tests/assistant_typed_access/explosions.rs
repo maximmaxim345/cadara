@@ -3,6 +3,7 @@ use super::{
     common::{self, Fixture},
     revert, AssemblyModule, DrawingModule, Error, UserId, Window,
 };
+use crate::bare::bare;
 use assembly_module::{assembly::AssemblyTransaction as A, explosion::ExplosionChange as Field};
 use drawing_module::{DrawingTransaction as D, ViewChange};
 use module::DataSection;
@@ -151,7 +152,7 @@ fn a_motion_alias_cannot_switch_exploded_views_when_step_ids_collide() {
     ]);
     let len = w.project.log_len();
     assert_eq!(
-        w.batch(doc, &ops, false, Uuid::new_v4()),
+        w.batch(doc, &ops, false, Uuid::new_v4()).map_err(bare),
         Err(Error::Invalid.at(1))
     );
     assert_eq!(w.project.log_len(), len);

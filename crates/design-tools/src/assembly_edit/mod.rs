@@ -12,6 +12,7 @@ mod report;
 
 use super::inspection::GeometryKey;
 use super::wire::assembly_edit::{Edit, Target};
+use crate::input;
 use crate::PlanError as Error;
 use assembly_module::{
     assembly::{Assembly, AssemblyTransaction as Tx, Instance},
@@ -197,7 +198,7 @@ fn prepare(
     let data = primary(&view, document)?;
     let owner = view
         .open_data_by_id::<AssemblyModule>(data)
-        .ok_or(Error::Invalid)?;
+        .ok_or_else(|| input(crate::commands::NO_ASSEMBLY))?;
     let before = build(cache, &view, data)?;
     let previous = Failures::collect(cache, &view, owner.persistent, &before)?;
     let mut dialog = Dialog {
@@ -893,7 +894,7 @@ pub fn inspect(
     let data = primary(&view, document)?;
     let owner = view
         .open_data_by_id::<AssemblyModule>(data)
-        .ok_or(Error::Invalid)?;
+        .ok_or_else(|| input(crate::commands::NO_ASSEMBLY))?;
     let built = build(cache, &view, data)?;
     let failures = Failures::collect(cache, &view, owner.persistent, &built)?;
     Ok(report::page(

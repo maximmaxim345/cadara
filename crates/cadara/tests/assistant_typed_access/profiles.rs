@@ -10,6 +10,7 @@ use super::{
     common::Fixture, revert, Error, ModelingModule, ModelingTransaction as Tx, Rename, Role,
     UserId, Window,
 };
+use crate::bare::bare;
 use modeling_module::{
     expression::Parameter,
     number::Input,
@@ -223,7 +224,8 @@ fn equal_ids_in_another_sketch_cannot_substitute_a_point_or_a_path() {
     let sweep = json!({"op":"part_edit","document":doc,"edit":{"action":"sweep","name":"Rod","mode":"new_body","path_sketch":id(2),"path":[{"ref":"curve"}],"profile":{"kind":"round","diameter_mm":2}}});
     for ops in [json!([point, spline]), json!([line, sweep])] {
         assert_eq!(
-            w.batch(doc.uuid(), &ops, false, Uuid::new_v4()),
+            w.batch(doc.uuid(), &ops, false, Uuid::new_v4())
+                .map_err(bare),
             Err(Error::Invalid.at(1))
         );
     }
@@ -354,7 +356,8 @@ fn a_nested_tube_must_keep_its_bore_on_edit_and_on_revert_with_a_later_override(
     // A diameter of 2 mm fits a 0.4 mm wall in the source. In the placed
     // tube the outer diameter would be just 0.6 mm.
     assert_eq!(
-        w.batch(doc.uuid(), &resize("2 mm"), false, Uuid::new_v4()),
+        w.batch(doc.uuid(), &resize("2 mm"), false, Uuid::new_v4())
+            .map_err(bare),
         Err(Error::Invalid.at(0))
     );
     assert_eq!(w.project.log_len(), len);
@@ -363,7 +366,7 @@ fn a_nested_tube_must_keep_its_bore_on_edit_and_on_revert_with_a_later_override(
     let key = w.project.log().last().unwrap().key();
     let refuse = |w: &mut Window| {
         let len = w.project.log_len();
-        assert_eq!(w.undo_batch(key), Err(Error::Invalid));
+        assert_eq!(w.undo_batch(key).map_err(bare), Err(Error::Invalid));
         assert_eq!(w.project.log_len(), len);
     };
     let set = |w: &mut Window, value| {

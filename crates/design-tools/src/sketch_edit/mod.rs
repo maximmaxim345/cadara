@@ -1,5 +1,6 @@
 //! Plan persistent sketch changes using only the committed Part and its matching build.
 use super::wire::sketch_edit::{self as wire, Edit, Target};
+use crate::input;
 use crate::PlanError as Error;
 use modeling_module::{
     expression::{Expression, Units},
@@ -72,6 +73,12 @@ fn reserved(id: Uuid) -> bool {
     matches!(id, ORIGIN | X_AXIS | Y_AXIS) || axis_ends().iter().any(|(end, _)| id == *end)
 }
 
+fn no_value() -> Error {
+    input(untranslated(
+        "This constraint has no value. Give a dimension, listed with its value by sketch.",
+    ))
+}
+
 fn unique<T>(items: &[(Uuid, T)], wanted: Uuid) -> Result<&T, Error> {
     let mut matches = items.iter().filter(|(i, _)| *i == wanted);
     let (_, value) = matches.next().ok_or(Error::Stale)?;
@@ -81,11 +88,11 @@ fn unique<T>(items: &[(Uuid, T)], wanted: Uuid) -> Result<&T, Error> {
     Ok(value)
 }
 
-const fn sketch(step: &Step) -> Result<&Sketch, Error> {
+fn sketch(step: &Step) -> Result<&Sketch, Error> {
     if let ModelingOperation::Sketch(s) = &step.operation {
         Ok(s)
     } else {
-        Err(Error::Invalid)
+        Err(input(untranslated("sketch takes a sketch step, and the step given is none. List the sketches with inspect steps.")))
     }
 }
 
@@ -138,7 +145,9 @@ fn length(part: &PersistentData, size: &wire::Length) -> Result<(f64, Option<Exp
         wire::Length::Expression(text) => {
             let (value, expression) = formula(part, text, Unit::Millimeter)?;
             if !wire::length(value) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "The expression gives a length outside of 0.001 to 1000000 mm.",
+                )));
             }
             Ok((value, Some(expression)))
         }
@@ -248,24 +257,31 @@ impl Editor<'_> {
                 ..
             } => {
                 let id = self.entity(entity)?;
+                let kept = || {
+                    input(untranslated("The curve already is as asked, or belongs to a polygon, a text or a projection, which keep their own."))
+                };
                 if stored.shape_owning(id).is_some() || stored.is_projected(id) {
-                    return Err(Error::Invalid);
+                    return Err(kept());
                 }
-                let change = set_construction(stored, id, *construction).ok_or(Error::Invalid)?;
+                let change = set_construction(stored, id, *construction).ok_or_else(kept)?;
                 Ok((id, vec![change]))
             }
             Edit::Keep { constraint, .. } => {
                 let id = id(constraint)?;
                 unique(&stored.constraints, id)?;
                 if !stored.is_automatic(id) {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "This constraint is no automatic one, so it stays already.",
+                    )));
                 }
                 Ok((id, vec![Change::SetAutomatic { id, snapped: None }]))
             }
             Edit::RemoveConstraint { constraint, .. } => {
                 let id = id(constraint)?;
                 if stored.fillet_owning(id).is_some() {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "This constraint belongs to a sketch fillet or chamfer and goes with it.",
+                    )));
                 }
                 if !stored.is_anchored(id) {
                     unique(&stored.constraints, id)?;
@@ -280,7 +296,7 @@ impl Editor<'_> {
                 ..
             } => {
                 let id = id(constraint)?;
-                constraint_value(unique(&stored.constraints, id)?).ok_or(Error::Invalid)?;
+                constraint_value(unique(&stored.constraints, id)?).ok_or_else(no_value)?;
                 Ok((
                     id,
                     vec![Change::PlaceDimension {
@@ -295,7 +311,7 @@ impl Editor<'_> {
             Edit::Plane { plane, .. } => Ok((self.step.id, vec![Change::SetBase(base(*plane))])),
             Edit::Offset { offset_mm, .. } => {
                 if self.step.formula(&Input::SketchOffset).is_some() {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated("The offset of this sketch follows a formula. Change the parameter it reads.")));
                 }
                 Ok((self.step.id, vec![Change::SetOffset(*offset_mm)]))
             }
@@ -306,10 +322,12 @@ impl Editor<'_> {
             } => {
                 let id = self.entity(entity)?;
                 if stored.is_projected(id) {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "The curve is a projection of the model and cannot be trimmed.",
+                    )));
                 }
                 let changes = trim_changes(self.shown, id, Point2D::new(*x, *y), next)
-                    .ok_or(Error::Invalid)?;
+                    .ok_or_else(|| input(untranslated("Nothing crosses the curve around at_mm, or at_mm is not on it. Give a point of the part to remove.")))?;
                 Ok((id, changes))
             }
             Edit::Extend {
@@ -317,7 +335,11 @@ impl Editor<'_> {
             } => {
                 let id = self.entity(entity)?;
                 let changes = extend_changes(self.shown, id, self.point(endpoint)?, next)
-                    .ok_or(Error::Invalid)?;
+                    .ok_or_else(|| {
+                        input(untranslated(
+                            "The curve meets nothing beyond this end, or endpoint is no end of it.",
+                        ))
+                    })?;
                 Ok((id, changes))
             }
             Edit::Resize {
@@ -393,11 +415,13 @@ impl Editor<'_> {
         let c = unique(&self.shown.constraints, id)?;
         let angle = matches!(c, Constraint::Angle { .. });
         if angle != (unit == wire::Unit::Deg) || !wire::length(value) || (angle && value > 180.) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "An angle takes deg up to 180, every other dimension mm from 0.001 to 1000000.",
+            )));
         }
         let mut typed = self.shown.clone();
         typed.set_dimension(id, value);
-        let value = constraint_value(unique(&typed.constraints, id)?).ok_or(Error::Invalid)?;
+        let value = constraint_value(unique(&typed.constraints, id)?).ok_or_else(no_value)?;
         let changes = if self.shown.is_driven(id) {
             drive_dimension(self.shown, id, value)
                 .map_err(|DriveError::Defined(ids)| conflicts(&ids))?
@@ -475,7 +499,9 @@ impl Editor<'_> {
             match change {
                 Change::AddPoint { id, point } => {
                     if !wire::coordinate(point.pos.x) || !wire::coordinate(point.pos.y) {
-                        return Err(Error::Invalid);
+                        return Err(input(untranslated(
+                            "A point would lie beyond 1000000 mm from the origin of the sketch.",
+                        )));
                     }
                     fresh(*id)?;
                 }
@@ -511,7 +537,9 @@ impl Editor<'_> {
         }
         let updated = super::part_edit::step(&next, target)?;
         if updated == self.step {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "Nothing changed, the sketch already is as asked.",
+            )));
         }
         let resolved = next.resolve(updated, &[]).map_err(|_| {
             problem(texts::untranslated(
@@ -739,7 +767,9 @@ fn editor<'a>(
 ) -> Result<Editor<'a>, Error> {
     let step = super::part_edit::step(part, target)?;
     if step.suppressed {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "The sketch is suppressed. Turn it on with suppress before changing it.",
+        )));
     }
     let stored = sketch(step)?;
     let shown = unique(&model.sketches, target)?;

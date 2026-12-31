@@ -25,3 +25,8 @@ pub mod layout;
 pub mod part_edit;
 pub mod sketch_edit;
 pub mod validation;
+
+/// A refusal of what a command names, which says the field and what it takes.
+fn input(why: &'static str) -> PlanError {
+    PlanError::Input(why.to_owned())
+}

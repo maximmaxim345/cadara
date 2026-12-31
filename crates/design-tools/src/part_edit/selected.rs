@@ -3,9 +3,9 @@
 use super::super::inspection::{GeometryKey, Inspection, Source};
 use super::super::wire::{part_edit::ChamferSecond, Selection};
 use super::{
-    bodies, checked, create_feature, datum, dialog::Picks, flat, id, pattern_changes::Inputs,
-    plan_with, profiles, step, wire, BuiltModel, Edit, Error, ModelingOperation, PersistentData,
-    Sketch, Tx,
+    bodies, checked, create_feature, datum, dialog::Picks, flat, id, input,
+    pattern_changes::Inputs, plan_with, profiles, step, wire, BuiltModel, Edit, Error,
+    ModelingOperation, PersistentData, Sketch, Tx,
 };
 use model_cache::{ModelCache, PartStep};
 use modeling_module::{
@@ -26,6 +26,7 @@ use project::{Attachment, AttachmentId, DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 
 // Check the source before building profiles for either live picks or History.
@@ -33,7 +34,9 @@ use uuid::Uuid;
 fn region_source(part: &PersistentData, id: Uuid) -> Result<Sketch, Error> {
     let source = step(part, id)?;
     if source.suppressed {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "The sketch is suppressed. Turn it on with suppress before using it.",
+        )));
     }
     let mut remaining = profiles::MAX_PROFILE_WORK;
     let sketch = profiles::resolved(part, source, &[], &mut remaining)?;
@@ -101,7 +104,7 @@ pub fn picked<'a, 'b>(
     let data = view.open_document(root).ok_or(Error::Stale)?.primary();
     let part = view
         .open_data_by_id::<ModelingModule>(data)
-        .ok_or(Error::Invalid)?
+        .ok_or_else(|| input(crate::commands::NO_PART))?
         .persistent;
     let keys = picks
         .into_iter()
@@ -184,7 +187,7 @@ pub fn plan_in(
     let data = view.open_document(root).ok_or(Error::Stale)?.primary();
     let part = view
         .open_data_by_id::<ModelingModule>(data)
-        .ok_or(Error::Invalid)?
+        .ok_or_else(|| input(crate::commands::NO_PART))?
         .persistent;
     let model = crate::inspection::build(cache, view, data)?;
     if matches!(edit, Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. }) {
@@ -301,7 +304,9 @@ fn distinct(picks: Picks, selections: &[Selection]) -> Result<Vec<TopoRef>, Erro
     for pick in selections {
         let shape = picks.shape(pick)?;
         if shapes.contains(&shape) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "The same face or edge is picked twice. Name each once.",
+            )));
         }
         shapes.push(shape);
     }

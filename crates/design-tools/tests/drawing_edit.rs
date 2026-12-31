@@ -638,7 +638,7 @@ fn a_dimension_gets_a_tolerance_and_text_and_loses_them_again() {
     assert_eq!(fit, "Type a fit like H7, g6 or H7/g6.");
     // Degrees for a length.
     let degrees = refuse(json!({"tolerance":{"symmetric_deg":1}}));
-    assert!(matches!(degrees, Error::Invalid));
+    assert!(matches!(degrees, Error::Input(_)));
 }
 
 #[test]

@@ -70,11 +70,27 @@ pub mod schema;
 /// Maximum number of rows in one page of design data.
 pub const PAGE_SIZE: usize = 32;
 
+/// Refusals of a document of another kind than the command works on.
+pub const NO_PART: &str =
+    texts::untranslated("This document is no Part. Find the kind of each with documents.");
+pub const NO_ASSEMBLY: &str =
+    texts::untranslated("This document is no Assembly. Find the kind of each with documents.");
+pub const NO_DRAWING: &str =
+    texts::untranslated("This document is no Drawing. Find the kind of each with documents.");
+
+/// Refusals of the names a batch gives its outputs.
+pub const NAME_TAKEN: &str =
+    texts::untranslated("Two operations name their output the same. Give each its own as.");
+pub const NAME_UNKNOWN: &str = texts::untranslated("The operation refers to a name no earlier operation of this batch in the same document gives. Set it there with as, and refer to it with ref.");
+
 /// A failure to prepare a design change or inspect its inputs.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PlanError {
     #[error("{}", texts::untranslated("The command has invalid inputs."))]
     Invalid,
+    /// [`PlanError::Invalid`] that names the field and what it takes.
+    #[error("{0}")]
+    Input(String),
     #[error("{}", texts::untranslated("The design or a selected item changed."))]
     Stale,
     #[error("{}", texts::untranslated("The request exceeds a design limit."))]

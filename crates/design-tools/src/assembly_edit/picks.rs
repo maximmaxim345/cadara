@@ -1,7 +1,9 @@
 //! Turn exact geometry selections on direct placements into the same local
 //! references the Assembly dialog stores. The wire never carries a topology name.
 use super::super::inspection::{GeometryKey, Inspection, Source};
-use super::{problem, Arc, BuiltAssembly, DocumentId, Edit, Error, ModelCache, ProjectView, Uuid};
+use super::{
+    input, problem, Arc, BuiltAssembly, DocumentId, Edit, Error, ModelCache, ProjectView, Uuid,
+};
 use assembly_module::joint::Snap;
 use design_commands::SelectionKind;
 use modeling_module::{
@@ -9,6 +11,7 @@ use modeling_module::{
     topo::name::{GeometryKey as Surface, SubshapeKind},
 };
 use std::collections::BTreeMap;
+use texts::untranslated;
 
 pub(super) fn resolve(
     view: &Arc<ProjectView>,
@@ -21,7 +24,7 @@ pub(super) fn resolve(
     let mut snaps = Vec::new();
     for pick in edit.selections() {
         let [instance] = pick.path.as_slice() else {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("A joint takes a pick with one placement in its path, the one directly in this Assembly. Read geometry with that path.")));
         };
         if pick.document != document {
             return Err(Error::Stale);
@@ -29,7 +32,9 @@ pub(super) fn resolve(
         let kind = match pick.kind {
             SelectionKind::Face => SubshapeKind::Face,
             SelectionKind::Edge => SubshapeKind::Edge,
-            _ => return Err(Error::Invalid),
+            _ => return Err(input(untranslated(
+                "A joint takes faces and edges. Pick one with the geometry queries faces or edges.",
+            ))),
         };
         let key = keys.get(&pick.id).ok_or(Error::Stale)?;
         let inspection = Inspection::open(

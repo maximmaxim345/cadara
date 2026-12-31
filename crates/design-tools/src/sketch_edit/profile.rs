@@ -1,6 +1,6 @@
 //! A round profile is an ordinary circle and three independently editable constraints.
 use super::{
-    formula, id, length, problem, unique, wire, Change, Constraint, Editor, Entity, Error,
+    formula, id, input, length, problem, unique, wire, Change, Constraint, Editor, Entity, Error,
     Expression, Input, PersistentData, Point2D, SketchPoint, Target, Unit, ORIGIN,
 };
 use modeling_module::operation::{sketch::DistanceAxis, sketch_solve::typed_moves, Operation};
@@ -12,6 +12,10 @@ use uuid::Uuid;
 enum Axis {
     X,
     Y,
+}
+
+fn no_coordinate() -> Error {
+    input(untranslated("set_coordinate takes a constraint that holds a point across or up from the origin of the sketch. Read them with sketch."))
 }
 
 impl Axis {
@@ -45,7 +49,7 @@ impl Axis {
         }
     }
 
-    const fn measured(constraint: &Constraint) -> Result<(Self, Uuid), Error> {
+    fn measured(constraint: &Constraint) -> Result<(Self, Uuid), Error> {
         let (axis, a, b) = match *constraint {
             Constraint::Distance {
                 a,
@@ -61,11 +65,11 @@ impl Axis {
                 ..
             }
             | Constraint::HorizontalPoints { a, b } => (Self::Y, a, b),
-            _ => return Err(Error::Invalid),
+            _ => return Err(no_coordinate()),
         };
         match (a, b) {
             (ORIGIN, point) | (point, ORIGIN) => Ok((axis, point)),
-            _ => Err(Error::Invalid),
+            _ => Err(no_coordinate()),
         }
     }
 }
@@ -82,7 +86,9 @@ fn coordinate(
     };
     let (mm, expression) = formula(part, text, Unit::Millimeter)?;
     if !wire::coordinate(mm) {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "The expression gives a position beyond 1000000 mm.",
+        )));
     }
     if expression.is_plain() {
         return Ok((mm, None));
@@ -202,7 +208,7 @@ impl Editor<'_> {
         let position = Center::new(part, x, y)?;
         let (radius, radius_formula) = length(part, radius)?;
         if !wire::length(2. * radius) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("The profile would reach beyond 1000000 mm from the origin of the sketch, or is smaller than 0.001 mm.")));
         }
 
         let center = self.seed;
@@ -252,7 +258,7 @@ impl Editor<'_> {
         let id = id(constraint)?;
         let old = unique(&self.stored.constraints, id)?;
         if self.stored.is_driven(id) || self.stored.fillet_owning(id).is_some() {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("This dimension only measures, or belongs to a sketch fillet, so it holds no position.")));
         }
         let (axis, point) = Axis::measured(old)?;
         // A distance and a snap can share an ID and axis across edits. Require

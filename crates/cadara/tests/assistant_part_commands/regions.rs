@@ -4,6 +4,7 @@ use super::{
     Item, Kind, ModelingModule, ModelingOperation, Operation, PlanError, Project, Selection,
     SelectionKind, Source, Uuid,
 };
+use crate::bare::bare;
 use modeling_module::operation::{
     extrude::RegionSelection,
     sketch::{Point2D, Sketch, SketchEntity, SketchPoint},
@@ -184,7 +185,10 @@ fn an_identical_outline_elsewhere_or_a_second_handle_cannot_redirect_a_pick() {
     }
     let one = || plan(SKETCH, json!([pick]));
     assert!(attempt(&[one()]).is_ok());
-    assert_eq!(attempt(&[one(), one()]).unwrap_err(), Error::Stale.at(1));
+    assert_eq!(
+        bare(attempt(&[one(), one()]).unwrap_err()),
+        Error::Stale.at(1)
+    );
     assert_eq!(
         f.view()
             .open_data_by_id::<ModelingModule>(data)
@@ -230,7 +234,7 @@ fn returning_to_the_previous_shape_does_not_refresh_a_pick() {
     // Two Parts may have identical step IDs. Only edits of this Part expire its picks.
     assert!(attempt(&[rename(other, "Temporary"), add()]).is_ok());
     let back = [rename(doc, "Temporary"), rename(doc, "Step 10"), add()];
-    assert_eq!(attempt(&back).unwrap_err(), Error::Stale.at(2));
+    assert_eq!(bare(attempt(&back).unwrap_err()), Error::Stale.at(2));
 }
 
 #[test]

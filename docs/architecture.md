@@ -3287,6 +3287,8 @@ earlier request through an enum index.
 For compact replies `server/compact.rs` removes repeated or unrequested
 fields after the window has checked the result. A retry can get the full
 reply. The window always verifies complete picks and retains full receipts.
+When the window answers no more than that a call is invalid, `server/faults.rs`
+checks the call against these schemas and names the field that does not fit.
 These descriptions never read a project or identify a connection. Only
 `status` reports live access. The window does not accept a discovery request.
 

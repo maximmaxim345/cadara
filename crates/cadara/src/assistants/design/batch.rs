@@ -50,7 +50,7 @@ pub fn expected(
                 let data = document(view, *root)?.primary();
                 let part = view
                     .open_data_by_id::<ModelingModule>(data)
-                    .ok_or(Error::Invalid)?;
+                    .ok_or_else(|| Error::input(design_tools::commands::NO_PART))?;
                 let mut steps = part.persistent.steps().iter().filter(|s| s.id == *id);
                 let step = steps.next().ok_or(Error::Stale)?;
                 if steps.next().is_some() {
@@ -66,7 +66,9 @@ pub fn expected(
                 let depth = distance_mm.copysign(old);
                 let previous = depths.entry((data, *id)).or_insert(old);
                 if depth.to_bits() == previous.to_bits() {
-                    return Err(Error::Invalid);
+                    return Err(Error::input(untranslated(
+                        "The Extrude already has this distance.",
+                    )));
                 }
                 *previous = depth;
                 Ok((

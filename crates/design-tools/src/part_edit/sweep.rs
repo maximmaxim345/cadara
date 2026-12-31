@@ -1,7 +1,7 @@
 //! Sweep the requested sketch curves in order, without extending the path.
 use super::{
-    create_feature, id, mode, pattern_changes::active, problem, profile, profiles, whole, wire,
-    BuiltModel, Edit, Error, ModelingOperation, PersistentData, Sketch, Step, Target, Tx,
+    create_feature, id, input, mode, pattern_changes::active, problem, profile, profiles, whole,
+    wire, BuiltModel, Edit, Error, ModelingOperation, PersistentData, Sketch, Step, Target, Tx,
 };
 use modeling_module::{
     expression::{Parameter, Values},
@@ -56,7 +56,7 @@ fn command_path(sketch: &Sketch, path: &[Uuid]) -> Result<Option<Vec<Uuid>>, Err
                         .iter()
                         .any(|previous| p.distance(*previous) <= SAME_POINT)
                     {
-                        return Err(Error::Invalid);
+                        return Err(input(untranslated("Two points of a spline in the path lie on each other. Move them apart.")));
                     }
                     seen.push(p);
                 }
@@ -68,7 +68,9 @@ fn command_path(sketch: &Sketch, path: &[Uuid]) -> Result<Option<Vec<Uuid>>, Err
             }
         };
         if !usable {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "The path has a curve without length. Remove it or give it a size.",
+            )));
         }
     }
     let order = sketch.cornered_path(path).map_err(|_| {
@@ -167,7 +169,9 @@ pub(super) fn create(
     };
     let mode = mode(*choice);
     if mode == ExtrudeMode::Subtract && model.bodies.is_empty() {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "There is no body to cut yet. Use mode add or new_body.",
+        )));
     }
     // Check both sketches once in check_budget, which runs for the planner,
     // a receipt and each placement with that placement's own parameters.
@@ -234,7 +238,7 @@ fn check_round(part: &PersistentData, step: &Step, host: &[Parameter]) -> Result
         return Err(Error::Invalid);
     };
     if error.is_some() || !wire::valid_round(round.diameter, round.wall) {
-        return Err(Error::Invalid);
+        return Err(input(untranslated("The round profile does not work with its sizes. The diameter is above 0, and a wall is thinner than half of it.")));
     }
     Ok(())
 }
@@ -380,7 +384,7 @@ impl<'a> Inputs<'a> {
         {
             return Ok(());
         }
-        Err(Error::Invalid)
+        Err(input(untranslated("path has to name the curves of the path sketch from one end to the other, each touching the next.")))
     }
 
     fn check_shown(&mut self, id: Uuid, model: &BuiltModel) -> Result<(), Error> {

@@ -1,5 +1,6 @@
 //! Evidence from the accepted assembly, rebuilt without the tool draft.
 use super::{
+    input,
     joints::number,
     parameters::{field_of, number_of},
     problem, target, Assembly, BTreeSet, BuiltAssembly, Edit, Error, Failures, Target, Uuid, Value,
@@ -35,6 +36,7 @@ use modeling_module::{
 };
 use serde_json::json;
 use std::{cell::LazyCell, collections::BTreeMap};
+use texts::untranslated;
 
 fn differences<'a, T: PartialEq>(
     out: &mut BTreeSet<Uuid>,
@@ -104,7 +106,9 @@ fn comparison(
 ) -> Result<Value, Error> {
     let ids = [target(&pair[0])?, target(&pair[1])?];
     if ids[0] == ids[1] {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "A pair compares two different placements, and both are the same.",
+        )));
     }
     let pieces = built.standing_parts();
     let part = |id| {

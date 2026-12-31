@@ -1,10 +1,12 @@
 //! A slot with editable center spacing and width, two walls and equal semicircular caps.
 use super::{
-    length, problem, profile::Center, solve_sketch, wire, Change, Constraint, ConstraintState,
-    Edit, Entity, Error, Expression, Input, PersistentData, Point2D, Profile, Sketch, SketchPoint,
+    input, length, problem, profile::Center, solve_sketch, wire, Change, Constraint,
+    ConstraintState, Edit, Entity, Error, Expression, Input, PersistentData, Point2D, Profile,
+    Sketch, SketchPoint,
 };
 use modeling_module::operation::{sketch::DistanceAxis, Operation};
 use serde_json::{json, Value};
+use texts::untranslated;
 use uuid::Uuid;
 
 const fn point(id: Uuid, pos: Point2D) -> Change {
@@ -105,7 +107,7 @@ impl Profile {
             || !wire::coordinate(start + spacing + radius)
             || !wire::coordinate(offset.abs() + radius)
         {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("The profile would reach beyond 1000000 mm from the origin of the sketch, or is smaller than 0.001 mm.")));
         }
         let at = |along: f64, left: f64| {
             if *vertical {

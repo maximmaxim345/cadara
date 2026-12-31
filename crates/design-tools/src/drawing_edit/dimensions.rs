@@ -11,6 +11,7 @@ use modeling_module::persistent_data::BuiltModel;
 use project::ProjectView;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 use view_lines::Item;
 
@@ -33,7 +34,7 @@ pub(super) fn tolerance(
     let (degrees, tolerance) = deviation(value)?;
     (tolerance.is_none() || degrees == measures.is_angle())
         .then_some(tolerance)
-        .ok_or(Error::Invalid)
+        .ok_or_else(|| input(untranslated("The tolerance has the wrong unit. An angle takes degrees, every other dimension mm or a fit.")))
 }
 
 /// The tolerance a command names, and whether its limits are degrees.
@@ -273,8 +274,10 @@ impl Editor<'_> {
         let read = looking.measure(model, &d.measures, writing);
         let rays = dimension::rays_of(&d.measures);
         if matches!(edit, Edit::ConfirmDimension { .. }) {
-            if !read.trust.is_doubted() {
-                return Err(Error::Invalid);
+            if read.trust != Trust::Repaired {
+                return Err(input(untranslated(
+                    "This dimension needs no confirmation, its picks were found as they were.",
+                )));
             }
             let updated =
                 dimension::confirmed_measures(model, looking, &d.measures).ok_or(Error::Stale)?;
@@ -312,7 +315,7 @@ impl Editor<'_> {
             let items = d.measures.items().cloned().collect::<Vec<_>>();
             let flat = looking.items(model, &items).ok_or(Error::Stale)?;
             if !looking.kinds(&flat, writing.decimals).contains(&kind) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated("These picks do not take a dimension of this kind. drawing_items lists the kinds each pick takes, or leave out kind.")));
             }
             let updated = dimension::measures(kind, &items, rays).ok_or(Error::Invalid)?;
             anchor = looking.measure(model, &updated, writing).anchor;

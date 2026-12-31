@@ -3,6 +3,8 @@
 
 #[path = "stdio/compact.rs"]
 mod compact;
+#[path = "stdio/faults.rs"]
+mod faults;
 #[path = "stdio/read_policy.rs"]
 mod read_policy;
 #[path = "stdio/relation.rs"]

@@ -36,6 +36,7 @@ pub(crate) use selected::picked;
 pub use selected::{check_region_picks, plan_in, plan_selected};
 pub use sweep::check_sweep_result;
 
+use crate::input;
 use dialog::{New, Picks};
 
 use super::wire::{
@@ -72,6 +73,7 @@ use modeling_module::{
     },
 };
 use module::{tool::Write, DataSection};
+use texts::untranslated;
 use uuid::Uuid;
 
 pub(super) fn step(part: &PersistentData, id: Uuid) -> Result<&Step, Error> {
@@ -130,8 +132,8 @@ fn accept(
     landed: Option<NextSide>,
 ) -> Result<Vec<Tx>, Error> {
     let tool = StepTool::new(part, session);
-    if tool.refusal(&StepDialog::default()).is_some() {
-        return Err(Error::Invalid);
+    if let Some(refusal) = tool.refusal(&StepDialog::default()) {
+        return Err(Error::Input(refusal.into_owned()));
     }
     let writes = tool.accept_landed(landed).into_persistent();
     if !matches!(&writes[..],[Tx::Create(created)] if created.id==id) {
@@ -221,11 +223,20 @@ fn profile<'a>(
 ) -> Result<&'a (Uuid, Sketch), Error> {
     let id = id(target)?;
     let s = step(part, id)?;
-    if s.suppressed || !matches!(s.operation, ModelingOperation::Sketch(_)) {
-        return Err(Error::Invalid);
+    if !matches!(s.operation, ModelingOperation::Sketch(_)) {
+        return Err(input(untranslated("This field takes a sketch step, and the step given is none. List the sketches with inspect steps.")));
+    }
+    if s.suppressed {
+        return Err(input(untranslated(
+            "The sketch is suppressed. Turn it on with suppress before using it.",
+        )));
     }
     let mut sketches = model.sketches.iter().filter(|(i, _)| *i == id);
-    let sketch = sketches.next().ok_or(Error::Invalid)?;
+    let sketch = sketches.next().ok_or_else(|| {
+        input(untranslated(
+            "The sketch has no result in the finished Part. Read it with inspect issues first.",
+        ))
+    })?;
     if sketches.next().is_some() {
         return Err(Error::Invalid);
     }
@@ -315,7 +326,9 @@ fn feature(new: New, edit: &Edit, regions: RegionSelection) -> Result<Vec<Tx>, E
             diameter_mm,
         } => {
             if model.body_count() == 0 {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "The Part has no body to drill yet. Make one with extrude first.",
+                )));
             }
             let centers = centers_mm.iter().map(|[x, y]| Point2D::new(*x, *y));
             let mut hole = Hole::new(*diameter_mm);
@@ -366,12 +379,34 @@ fn create_feature(
     for n in Number::of(&op) {
         let value = n.get(&op).ok_or(Error::Invalid)?;
         if n.refusal(&op, value).is_some() {
-            return Err(problem(texts::untranslated(
+            return Err(problem(untranslated(
                 "This feature has an out of range input.",
             )));
         }
     }
     create(part, seed, name, op)
+}
+
+/// The number fields a step has, with the unit each takes.
+fn taken_fields(operation: &ModelingOperation) -> String {
+    let fields: Vec<String> = Number::of(operation)
+        .into_iter()
+        .filter_map(input_field)
+        .map(|(field, unit)| {
+            // As the commands write them.
+            let [field, unit] = [json!(field), json!(unit)];
+            let name = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+            format!("{} {}", name(&field), name(&unit))
+        })
+        .collect();
+    if fields.is_empty() {
+        return untranslated("This step has no number to change.").to_owned();
+    }
+    format!(
+        "{} {}.",
+        untranslated("This step has no such field in that unit. It takes"),
+        fields.join(", ")
+    )
 }
 
 fn numeric(
@@ -383,8 +418,16 @@ fn numeric(
 ) -> Result<(Uuid, Vec<Tx>), Error> {
     let s = step(part, id(target)?)?;
     let n = field::number(input);
-    if s.suppressed || unit(n) != expected || !Number::of(&s.operation).contains(&n) {
-        return Err(Error::Invalid);
+    if s.suppressed {
+        return Err(Error::Input(
+            untranslated(
+                "This step is suppressed. Turn it on with suppress before changing its numbers.",
+            )
+            .to_owned(),
+        ));
+    }
+    if unit(n) != expected || !Number::of(&s.operation).contains(&n) {
+        return Err(Error::Input(taken_fields(&s.operation)));
     }
     let mut session = SessionData::default();
     for write in StepTool::open(StepTool::edit_draft(s.clone())) {
@@ -405,7 +448,7 @@ fn numeric(
             ..
         } => {
             if s.formula(&Input::Number(n)).is_some() && !replace_expression {
-                return Err(problem(texts::untranslated(
+                return Err(problem(untranslated(
                     "Replace the formula explicitly or edit its parameter.",
                 )));
             }
@@ -436,8 +479,8 @@ fn numeric(
         session.apply(change);
     }
     let tool = StepTool::new(part, &session);
-    if tool.refusal(&dialog).is_some() {
-        return Err(Error::Invalid);
+    if let Some(refusal) = tool.refusal(&dialog) {
+        return Err(Error::Input(refusal.into_owned()));
     }
     let writes = tool.accept().into_persistent();
     let mut next = part.clone();
@@ -551,7 +594,7 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
                     .enumerate()
                     .any(|(i, s)| position(*s) != Ok(first + i) || part.folder_of(*s).is_some())
             {
-                return Err(Error::Invalid);
+                return Err(input(untranslated("steps have to follow each other in the Design tree, in that order, and lie in no folder yet. Read the order with inspect steps.")));
             }
             let grouped = folders::group(part, &steps, seed, Some(name.clone()));
             (seed, grouped.ok_or(Error::Invalid)?.writes)

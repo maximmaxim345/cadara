@@ -2,12 +2,14 @@
 
 mod compact;
 mod discovery;
+mod faults;
 mod tools;
 
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
+use desktop_mcp::policy::Error;
 use desktop_mcp::transport::{BoundedInput, Client};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -52,12 +54,12 @@ impl ServerHandler for Assistant {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        if self.get_tool(&request.name).is_none() {
+        let Some(tool) = self.get_tool(&request.name) else {
             return Err(ErrorData::invalid_params(
                 untranslated("Unknown tool. Call tools/list."),
                 None,
             ));
-        }
+        };
         if request.name == discovery::NAME {
             let arguments = Value::Object(request.arguments.unwrap_or_default());
             return Ok(discovery::describe(arguments, &self.tools).into());
@@ -85,8 +87,12 @@ impl ServerHandler for Assistant {
                 self.client.stop();
                 return Err(ErrorData::internal_error(untranslated("The call was cancelled."), None));
             }
-            result = self.client.request(call) => result,
+            result = self.client.request(call.clone()) => result,
         };
+        let response = response.map(|mut reply| {
+            explain(&mut reply, &tool, &call["arguments"]);
+            reply
+        });
         let result = match response {
             Ok(reply) => tool_result(reply, summary),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -104,6 +110,22 @@ impl ServerHandler for Assistant {
             ),
         };
         Ok(result.into())
+    }
+}
+
+/// Names the field in a refusal of the window that only says the call is invalid.
+fn explain(reply: &mut Value, tool: &Tool, arguments: &Value) {
+    let general = Error::Invalid.to_string();
+    let named = || {
+        let refusal = reply["error"]
+            .as_str()
+            .filter(|error| error.ends_with(&general))?;
+        let found = faults::name(tool, arguments)?;
+        Some(refusal.replace(&general, &found))
+    };
+    if let Some(named) = named() {
+        reply["error"] = json!(named);
+        reply["next"] = json!(Error::Input(String::new()).next());
     }
 }
 

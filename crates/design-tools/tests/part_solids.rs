@@ -451,7 +451,10 @@ fn loft_rejects_missing_suppressed_empty_and_multiple_regions() {
         step_id: p.aliases["top"],
         suppressed: true,
     });
-    assert_eq!(p.rejected(input), PlanError::Invalid);
+    assert_eq!(
+        p.rejected(input).to_string(),
+        "The sketch is suppressed. Turn it on with suppress before using it."
+    );
 }
 
 #[test]

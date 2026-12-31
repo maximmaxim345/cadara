@@ -276,6 +276,9 @@ the new thread in `inspect.comments`.
 Use one selector at a time. Send offsets as whole numbers from 0 to
 1,000,000 without a decimal point. Invalid combinations return `invalid`
 and unknown names return `unsupported` with a next step. Both set `isError`.
+The message of an `invalid` call names the field and what it takes, for
+example "operations[1].edit.taper_deg has to be less than 90." It repeats
+only what the call holds and what the grant lets the assistant read.
 
 ## Tools and results
 

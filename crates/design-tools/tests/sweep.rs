@@ -987,14 +987,14 @@ fn a_placed_tube_cannot_lose_its_bore_when_the_wall_is_linked() {
     let override_wall =
         |value| part.overridden(&[(wall, Expression::new(value, Units::default()))].into());
     check_budget(&before, &override_wall("3 mm")).unwrap();
-    assert_eq!(
+    assert!(matches!(
         check_budget(&part, &override_wall("4 mm")),
-        Err(PlanError::Invalid)
-    );
-    assert_eq!(
+        Err(PlanError::Input(_))
+    ));
+    assert!(matches!(
         check_budget(&part, &override_wall("0.0005 mm")),
-        Err(PlanError::Invalid)
-    );
+        Err(PlanError::Input(_))
+    ));
 }
 
 #[test]

@@ -287,7 +287,10 @@ fn an_axis_alignment_on_a_generated_corner_is_not_a_center_coordinate() {
     let offset = json!({
         "action":"set_coordinate","constraint":alignment["object"],"offset_mm":2
     });
-    assert_eq!(plan(&part, Uuid::new_v4(), offset), Err(PlanError::Invalid));
+    assert!(matches!(
+        plan(&part, Uuid::new_v4(), offset),
+        Err(PlanError::Input(_))
+    ));
 }
 
 #[test]

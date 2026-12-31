@@ -10,6 +10,7 @@ use desktop_mcp::policy::{
 };
 use modeling_module::operation::sketch_pattern::copy_id;
 use std::collections::BTreeMap;
+use texts::untranslated;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -640,7 +641,7 @@ impl Aliases {
             return Err(Error::Denied);
         }
         if !self.names.is_empty() && !self.inputs(raw) {
-            return Err(Error::Invalid);
+            return Err(Error::input(untranslated("A name of an earlier output stands where another kind of thing belongs. A step takes a step, and a point or curve one drawn in the same sketch.")));
         }
         if let Some(name) = name {
             self.kinds.insert(name.clone(), kind);
