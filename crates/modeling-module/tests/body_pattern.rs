@@ -1,4 +1,6 @@
 use modeling_module::body::BodyId;
+use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::{
@@ -9,6 +11,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
+use modeling_module::tool::parameters::ParameterTool;
 use modeling_module::topo::name::{NameTag, TopoName};
 use module::DataSection;
 use occara::shape::Shape;
@@ -60,6 +63,35 @@ fn touching_copies_as_new_bodies_stay_bodies_of_their_own() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert_eq!(built.bodies.len(), 3);
     assert_mass(&built, 3.0);
+}
+
+#[test]
+fn deleting_a_third_keeps_the_three_places_of_a_pattern() {
+    let (mut pd, body) = unit_cube();
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(linear(vec![body], true, 1.0, 2)),
+    );
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "share", "1/3",
+    )));
+    pd.apply(ModelingTransaction::SetExpression {
+        step_id: Uuid::from_u128(PATTERN),
+        input: Input::Number(Number::Count),
+        expression: Some(Expression::new("share * 9", Units::default())),
+        settled: None,
+    });
+    assert_eq!(pd.build().bodies.len(), 3);
+    for write in ParameterTool::new(&pd, &[], None).delete("share").unwrap() {
+        if let module::tool::Write::Persistent(change) = write {
+            pd.apply(change);
+        }
+    }
+    assert!(pd.parameters().is_empty());
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 3);
 }
 
 #[test]

@@ -234,10 +234,9 @@ impl<'a> ParameterTool<'a> {
     pub fn stand_in(&self, name: &str) -> Result<Option<String>, Stays> {
         let scope = self.data.parameters().scoped(self.outer);
         let value = expression::parameter_literal(name, &scope);
-        if value
-            .as_ref()
-            .is_some_and(|value| !self.may_replace(name, value))
-        {
+        if value.as_ref().is_some_and(|value| {
+            expression::check_name(value).is_err() || !self.may_replace(name, value)
+        }) {
             return Err(Stays(name.to_owned()));
         }
         Ok(value)

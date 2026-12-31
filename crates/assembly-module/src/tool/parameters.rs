@@ -287,7 +287,9 @@ impl<'a> ParameterTool<'a> {
     /// solution.
     pub fn stand_in(&self, name: &str) -> Result<Option<String>, Stays> {
         let value = expression::parameter_literal(name, self.assembly.parameters());
-        let stays = |value: &String| !self.may_replace(name, value);
+        let stays = |value: &String| {
+            expression::check_name(value).is_err() || !self.may_replace(name, value)
+        };
         if value.as_ref().is_some_and(stays) {
             return Err(Stays::TooLong(name.to_owned()));
         }
