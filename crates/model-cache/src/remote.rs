@@ -683,7 +683,15 @@ impl ModelCache {
                 if run.newest().is_read_only_copy() {
                     self.stop_for_copies(key, &run);
                 } else {
-                    self.note_failed(key, Failed::on(&self.kinds, run.newest(), key));
+                    // Only the answered view was built. A newer edit may already
+                    // be waiting while the page takes in the last parts.
+                    self.note_failed(key, Failed::on(&self.kinds, &run.view, key));
+                    let (_, next) = run.into_views();
+                    if let Some(next) = next
+                        .filter(|view| !self.fails(view, key) && self.cached(view, key).is_none())
+                    {
+                        self.send(&next, key);
+                    }
                 }
             }
             self.notify_landed();

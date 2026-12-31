@@ -623,6 +623,38 @@ fn a_stop_between_two_parts_leaves_nothing_and_keeps_a_replica_that_answered() {
 }
 
 #[test]
+fn stopping_an_answered_assembly_starts_the_edit_waiting_for_it() {
+    let mut half = half_taken();
+    let before = half.f.view();
+    half.cache.answered(half.id);
+    let part = half.f.part(80.0).1;
+    half.f.place(half.assembly, 4, part, 90.0);
+    let after = half.f.view();
+    assert!(matches!(
+        half.cache.built_now(&after, half.assembly),
+        Soon::Building
+    ));
+    assert!(half.wire.sent.lock().unwrap().is_empty());
+
+    half.cache.stop(half.assembly);
+
+    assert_eq!(half.wire.restarts.load(Ordering::SeqCst), 0);
+    half.assert_nothing_taken();
+    assert!(matches!(
+        half.cache.built_now(&before, half.assembly),
+        Soon::Failed
+    ));
+    assert_eq!(
+        serve(&half.f, &half.wire, &mut half.replica, &half.cache),
+        1
+    );
+    let Soon::Built(Ok(model)) = half.cache.built_now(&after, half.assembly) else {
+        panic!("the newer assembly must land");
+    };
+    assert_eq!(model.occurrences.len(), 4);
+}
+
+#[test]
 fn a_stop_while_a_replica_still_answers_ends_it_and_leaves_nothing() {
     let half = half_taken();
 

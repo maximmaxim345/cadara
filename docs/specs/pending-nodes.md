@@ -257,7 +257,8 @@ What the user sees:
   of the selected point fails as a whole and the model on screen stays.
 - A change made while a build runs waits for it, so after an undo the
   notice still names the step the running build walks until it ends or
-  is stopped.
+  is stopped. A change waiting while the page loads the parts of a finished
+  build starts as soon as Stop discards those parts.
 - The step stays left out while it and every step before it read the
   same, until the project closes: a rename, a suppress and unsuppress of
   the step, Accept of a draft that left it alone, reopening the tab and an
