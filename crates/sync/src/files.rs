@@ -5,7 +5,7 @@
 
 use crate::link::LinkId;
 use crate::message::{Piece, Want};
-use project::AttachmentId;
+use project::{AttachmentId, Project};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
 
@@ -122,8 +122,8 @@ pub struct Fetching {
     /// Those of them the project does not hold, and whether this device was asked for them.
     pub missing: BTreeMap<AttachmentId, bool>,
     /// Files of entries not in the log yet that the project was given before and this device has
-    /// stored.
-    pub found: HashSet<AttachmentId>,
+    /// stored, with their lengths.
+    pub found: BTreeMap<AttachmentId, u64>,
     /// The bytes a host takes from its guests in all ([`MAX_TAKEN`]), `None` where nobody is a
     /// guest.
     pub most: Option<u64>,
@@ -182,7 +182,7 @@ impl Fetching {
     }
 
     pub fn is_here(&self, id: AttachmentId) -> bool {
-        self.here.contains_key(&id) || self.found.contains(&id)
+        self.here.contains_key(&id) || self.found.contains_key(&id)
     }
 
     pub fn is_arriving(&self, id: AttachmentId) -> bool {
@@ -380,11 +380,17 @@ impl Fetching {
         total.or_else(|| turn.map(|turn| turn.total)).unwrap_or(0)
     }
 
-    /// Whether what `link` told of the lengths of `files`, which one entry adds, is more than can
-    /// be held of it.
-    pub fn never_fit(&self, files: &BTreeSet<AttachmentId>, link: LinkId) -> bool {
-        let told = files.iter().map(|id| self.told(*id, link));
-        told.sum::<u64>() > MAX_HELD
+    /// The length of `files`, which one entry of `link` adds, as far as it is known: of those
+    /// `project` was given, and of the others as `link` told it. That one of them is here for
+    /// another project makes no difference.
+    pub fn length(&self, files: &BTreeSet<AttachmentId>, link: LinkId, project: &Project) -> u64 {
+        let length = |id: &AttachmentId| {
+            let here = project.attachment(*id).filter(|_| project.is_given(*id));
+            let here = here.map(|file| file.len() as u64);
+            here.or_else(|| self.found.get(id).copied())
+                .unwrap_or_else(|| self.told(*id, link))
+        };
+        files.iter().map(length).sum()
     }
 
     /// Whether `files`, new ones an entry of the guest on `link` adds that are not stored yet, are
@@ -540,7 +546,7 @@ impl Fetching {
     /// The files the project does not hold that can be given to it now.
     pub fn came(&self) -> impl Iterator<Item = AttachmentId> + '_ {
         let here = self.here.iter().filter(|(_, file)| file.stored);
-        let came = here.map(|(id, _)| id).chain(&self.found);
+        let came = here.map(|(id, _)| id).chain(self.found.keys());
         came.filter(|id| self.missing.contains_key(id)).copied()
     }
 
@@ -551,7 +557,7 @@ impl Fetching {
     }
 
     pub fn is_stored(&self, id: AttachmentId) -> bool {
-        self.found.contains(&id) || self.here.get(&id).is_some_and(|file| file.stored)
+        self.found.contains_key(&id) || self.here.get(&id).is_some_and(|file| file.stored)
     }
 
     /// Whether the whole file came over a connection and is stored.
@@ -587,7 +593,7 @@ impl Fetching {
             ..
         } = self;
         let mut removed = Vec::new();
-        found.retain(|id| needed.contains(id) || missing.contains_key(id));
+        found.retain(|id, _| needed.contains(id) || missing.contains_key(id));
         let kept = |left: u64| now.saturating_sub(left) < KEPT;
         arriving.retain(|_, file| file.from.is_some() || kept(file.left));
         tried.retain(|id, _| {

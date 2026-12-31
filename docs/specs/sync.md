@@ -269,7 +269,7 @@ others may send:
 | The welcome, and a message naming one file | 1 KiB |
 | One unsaved value | 4 MiB |
 | Any other message, as JSON | 32 MiB, checked while it is inflated |
-| Entries sent and not yet answered | 4 MiB of JSON, or one entry above it. Together 36 MiB at the receiver, each at its share of the JSON or its size in memory, whichever is more |
+| Entries sent and not yet answered | 4 MiB of JSON, or one entry above it. Together 40 MiB at the receiver, each at its share of the JSON or its size in memory, whichever is more |
 | Runs of clocks in what one peer says it stored, holds and refused, together | 1,048,576 |
 | Entries it may say it let go | those this device's log holds |
 | Reasons for refusals kept | those of the host, for this device's own entries |
@@ -298,13 +298,21 @@ writer's offline copy (`sessions.md` section 6). Changes without files go on.
 Room is made by dropping files that stopped coming, but only when that is enough
 for the new one. The host is told once, when an entry is refused and its
 guests gave nine tenths of the total: files rarely add up to the last byte.
-Removing a guest frees nothing, since what they added stays in the project. Ending the session and starting a new one does: it takes as
-much again.
+Removing a guest frees nothing, since what they added stays in the project.
+Ending the session and starting a new one does: it takes as much again.
 
-An entry above 32 MiB, or one adding more than 4,096 files or 1 GiB of them,
-can't be shared: its sender ends the connection and names it, and so does a
-receiver that is sent one, without naming it. A larger file
-counts as one the sender doesn't have.
+An entry above 32 MiB, or one adding more than 4,096 files, can't be shared:
+its sender ends the connection and names it, and so does a receiver that is
+sent one, without naming it. A file above 1 GiB counts as one the sender
+doesn't have.
+
+A host refuses an entry of a guest whose files are above 1 GiB together, also
+when the project has all of them already, since every other guest would have
+to hold them at once. It adds up the files the project was given and the
+lengths the guest told, so nobody learns of a file of another project. An
+entry of the host itself, or one that is in the project since before, goes on:
+a guest takes it before its files are here, and they join the project one by
+one.
 
 ## 7. What an entry may hold
 
@@ -555,7 +563,10 @@ With several peers in memory, natively and on the web
     connections go on, and so does the work without files. A file somebody
     announced and never sends holds nobody up, one that comes slowly still
     arrives, the host is told once, and a new session takes more. One that
-    can't fit at all takes nobody's place, and the host isn't told.
+    can't fit at all takes nobody's place, and the host isn't told. A guest
+    who names more of the project's own files in one entry than a peer holds
+    has it refused, and the others go on. Everybody gets such an entry of the
+    host, with its files.
 17. A viewer who reads nothing sends one entry over and over, refused or known,
     or makes the host ask for a file again and again (`memory.rs`): the host
     grows by nothing. One who sends ever new entries is let go, and so is one

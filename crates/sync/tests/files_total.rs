@@ -4,7 +4,7 @@ mod common;
 
 use common::messages::{frames, piece, ENTRIES};
 use common::{Rng, World};
-use project::{Access, Admission, AttachmentId, Denial};
+use project::{Access, Admission, AttachmentId, Change, ChangeBuilder, Denial, LogKey};
 use serde_json::json;
 use sync::Event;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -164,6 +164,102 @@ fn go_on(world: &mut World) {
         world.pump(1, 0);
         world.pump(0, 0);
         world.devices[0].save(&reg);
+    }
+}
+
+/// Has `device` name `files` in one change.
+fn name_files(world: &mut World, device: usize, files: &[AttachmentId]) -> LogKey {
+    let reg = modules::registry();
+    let device = &mut world.devices[device];
+    let mut changes = ChangeBuilder::from(&device.part.project);
+    for file in files {
+        changes.push(Change::AddAttachment(*file));
+    }
+    device.part.project.apply_changes(changes, &reg).unwrap();
+    device.save(&reg);
+    device.project().log().last().unwrap().key()
+}
+
+/// The project has every file already, so the guest has to send none.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_change_with_too_large_files_shuts_nobody_out() {
+    let mut world = hosted();
+    let files = add_files(&mut world, 0, 3, 1);
+    world.run();
+    world.devices[0].peer.take_changes_up_to(2 * FILE as u64);
+    let fits = name_files(&mut world, 1, &files[..2]);
+    let large = name_files(&mut world, 1, &files);
+    world.run();
+    assert!(goes_on(&world));
+    for device in [0, 2] {
+        let keys = world.devices[device].keys();
+        assert!(keys.contains(&fits) && !keys.contains(&large), "{device}");
+    }
+    let link = world.cables[0].links[1];
+    let work = world.devices[1].store_copy(link, &modules::registry());
+    assert_eq!(work.unwrap().refused().get(&large), Some(&Denial::Invalid));
+    let depth = world.devices[2]
+        .part
+        .commit(&modules::registry(), common::peers::depth(42.0));
+    world.devices[2].save(&modules::registry());
+    world.run();
+    assert!(world.devices[0].keys().contains(&depth));
+    let events = &world.devices[0].events;
+    assert!(!events.iter().any(|event| matches!(event, Event::FilesFull)));
+}
+
+/// The host has a file for another project. A guest that names it with some of the project hears
+/// the same as when it has not.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_file_of_another_project_does_not_count_for_a_change() {
+    let secret = Rng(9).bytes(FILE);
+    let file = AttachmentId::of(&secret);
+    for has in [true, false] {
+        let mut world = hosted();
+        let mut files = add_files(&mut world, 0, 2, 1);
+        world.run();
+        if has {
+            world.devices[0].disk.files.insert(file, secret.clone());
+        }
+        // The project shows it from now on.
+        name_files(&mut world, 1, &[file]);
+        world.run();
+        world.devices[0].save(&modules::registry());
+        world.restart(0);
+        assert_eq!(world.devices[0].project().attachment(file).is_some(), has);
+        world.devices[0].peer.take_files_up_to(MOST);
+        world.devices[0].peer.take_changes_up_to(2 * FILE as u64);
+        let cable = world.connect_guest(1);
+        files.push(file);
+        let key = name_files(&mut world, 1, &files);
+        world.run();
+        assert!(world.devices[0].keys().contains(&key), "{has}");
+        assert!(world.cables[cable].errors.iter().all(Option::is_none));
+    }
+}
+
+/// One of the host, or from before hosts refused it. Whoever joins gets it and its files.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_change_with_too_large_files_in_the_project_reaches_everybody() {
+    let mut world = hosted();
+    let reg = modules::registry();
+    for device in &mut world.devices {
+        device.peer.take_changes_up_to(2 * FILE as u64);
+    }
+    let mut changes = ChangeBuilder::from(&world.devices[0].part.project);
+    let files: Vec<_> = (0..4)
+        .map(|n| changes.add_attachment(Rng(n).bytes(FILE)))
+        .collect();
+    let host = &mut world.devices[0];
+    host.part.project.apply_changes(changes, &reg).unwrap();
+    host.save(&reg);
+    world.run();
+    assert!(goes_on(&world));
+    world.assert_alike();
+    for device in [1, 2] {
+        let project = world.devices[device].project();
+        assert!(files.iter().all(|file| project.attachment(*file).is_some()));
+        assert!(files.iter().all(|file| project.is_given(*file)));
     }
 }
 

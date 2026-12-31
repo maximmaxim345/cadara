@@ -139,6 +139,8 @@ pub struct Peer {
     aside: HashSet<LogKey>,
     refused: HashSet<LogKey>,
     files: Fetching,
+    /// How long the files one entry adds may be together ([`Peer::take_changes_up_to`]).
+    largest: u64,
     /// When and at which `beside` the files no entry waits for were last let go.
     tidied: (u64, Option<(u64, usize)>),
     unsaved: Slots,
@@ -174,6 +176,7 @@ impl Peer {
             aside: HashSet::new(),
             refused: HashSet::new(),
             files: Fetching::default(),
+            largest: MAX_HELD,
             tidied: (0, None),
             unsaved: Slots::new(),
             admission: None,
@@ -210,6 +213,12 @@ impl Peer {
     /// project before since they were let in. Each file counts 4 KiB at least.
     pub const fn take_files_up_to(&mut self, bytes: u64) {
         self.files.most = Some(bytes);
+    }
+
+    /// Has this peer hold up to `bytes` of files for one entry, 1 GiB unless set. A host refuses an
+    /// entry of a guest that adds more. One it has itself is taken before its files are here.
+    pub const fn take_changes_up_to(&mut self, bytes: u64) {
+        self.largest = bytes;
     }
 
     #[must_use]
@@ -591,11 +600,11 @@ impl Peer {
                 if entries.is_empty() {
                     return Err(LinkError::Broken("it sent a message of no changes"));
                 }
-                // Small changes take more memory than their JSON.
+                // Small changes take more memory than their JSON, so there is room for another window.
                 let share = bytes / entries.len();
                 let sizes = entries.iter().map(|entry| share.max(entry.size()));
                 let sizes: Vec<usize> = sizes.collect();
-                if link.queue_bytes + sizes.iter().sum::<usize>() > WINDOW + MAX_JSON {
+                if link.queue_bytes + sizes.iter().sum::<usize>() > 2 * WINDOW + MAX_JSON {
                     return Err(LinkError::Broken("it does not wait for an answer"));
                 }
                 self.note_said(entries.iter().any(|entry| {
@@ -805,7 +814,7 @@ impl Peer {
             if given && !self.files.is_arriving(file) && !self.files.is_here(file) {
                 match local.files.read(file) {
                     FileRead::Bytes(bytes) if AttachmentId::of(&bytes) == file => {
-                        self.files.found.insert(file);
+                        self.files.found.insert(file, bytes.len() as u64);
                         continue;
                     }
                     FileRead::Later => {
@@ -854,8 +863,10 @@ impl Peer {
             let new = files.iter().copied();
             let new = new.filter(|file| !local.project.is_given(*file));
             let new: Vec<_> = new.filter(|file| !self.files.has_come(*file)).collect();
-            if link.is_guest() && self.files.is_too_much(&new, id, self.now) {
-                self.files_full.0 |= self.files.is_full();
+            // Nobody could hold all its files until the project has them.
+            let is_large = self.files.length(&files, id, local.project) > self.largest;
+            if link.is_guest() && (is_large || self.files.is_too_much(&new, id, self.now)) {
+                self.files_full.0 |= !is_large && self.files.is_full();
                 for file in new {
                     if self.files.stop(file, id) {
                         link.call_off(file);
@@ -864,10 +875,8 @@ impl Peer {
                 refuse_front(link, key);
                 continue;
             }
-            if waits {
-                if self.files.never_fit(&files, id) {
-                    return Err(LinkError::Broken("the files of a change are too large"));
-                }
+            // One the host has comes without its files, which then join the project one by one.
+            if waits && !is_large {
                 break;
             }
             if let Some((entry, share)) = link.queue.pop_front() {
@@ -908,7 +917,7 @@ impl Peer {
                 self.count_taken(file, here.len());
                 continue;
             }
-            let looked = !given || looked && !self.files.found.contains(&file);
+            let looked = !given || looked && !self.files.found.contains_key(&file);
             let sent = self.files.give(file);
             let came = sent.is_some();
             let read = match sent {
@@ -1622,13 +1631,7 @@ fn next_entries(
         }
         let json = message::entry_json(&log[at]);
         let files: BTreeSet<AttachmentId> = log[at].attachments().collect();
-        let sizes = files.iter().filter_map(|file| project.attachment(*file));
-        // A longer one is told as lacking.
-        let sizes = sizes
-            .map(|file| file.len() as u64)
-            .filter(|n| *n <= MAX_FILE);
-        let held: u64 = sizes.sum();
-        if json.len() + 2 > MAX_JSON || held > MAX_HELD || files.len() > MAX_FILES {
+        if json.len() + 2 > MAX_JSON || files.len() > MAX_FILES {
             return Err(LinkError::TooLarge(key));
         }
         if size + json.len() + 2 > MAX_JSON {
