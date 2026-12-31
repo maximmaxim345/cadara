@@ -169,6 +169,24 @@ fn files_folders_and_blobs_behave_alike() {
     });
 }
 
+/// How long that takes tells nobody whether another project has the file.
+#[cfg(unix)]
+#[test]
+fn a_file_a_peer_sent_is_written_also_when_it_is_there() {
+    use std::os::unix::fs::MetadataExt;
+    let root = std::env::temp_dir().join(format!("cadara-sent-{}", uuid::Uuid::new_v4()));
+    let blob = root.join("attachments").join("blob");
+    let written = || std::fs::metadata(&blob).unwrap().ino();
+    DiskStore.write_sent_blob(&blob, b"blob").unwrap();
+    let first = written();
+    DiskStore.write_blob(&blob, b"blob").unwrap();
+    assert_eq!(written(), first);
+    DiskStore.write_sent_blob(&blob, b"blob").unwrap();
+    assert_ne!(written(), first);
+    assert_eq!(std::fs::read(&blob).unwrap(), b"blob");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn a_rewrite_makes_a_file_from_what_it_holds() {
     on_every_store(|store, root| {

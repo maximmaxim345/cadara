@@ -168,6 +168,19 @@ pub fn store_attachment(
     store_deflated(root, id, &project::format::deflate(bytes))
 }
 
+/// Like [`store_attachment`], for one a peer sent ([`fs::Store::write_sent_blob`]).
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed write.
+pub fn store_sent_attachment(
+    root: &Path,
+    id: project::AttachmentId,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let deflated = project::format::deflate(bytes);
+    fs::store().write_sent_blob(&attachment_path(root, id), &deflated)
+}
+
 /// Writes the bytes [`project::format::deflate`] made of an attachment to the store.
 ///
 /// # Errors

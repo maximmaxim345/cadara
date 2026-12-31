@@ -350,6 +350,15 @@ pub trait Store: Send + Sync {
     /// Returns the [`io::Error`] of the failed write.
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
 
+    /// Like [`Store::write_blob`], for one a peer sent: it takes as long when the blob is there
+    /// already, since a file of another project is nobody's business.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed write.
+    fn write_sent_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.write_blob(path, bytes)
+    }
+
     /// Tries once to write `bytes`, which the app can make anew, at `path`. A failed write is logged
     /// and lost, and nothing waits for this one: no other write, and neither does [`Store::busy`]
     /// tell of it. On disk it takes as long as the write, so call it on a thread of its own.

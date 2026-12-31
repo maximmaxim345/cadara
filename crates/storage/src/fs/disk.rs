@@ -415,6 +415,14 @@ fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if std::fs::read(path).is_ok_and(|stored| stored == bytes) && touch(path).is_ok() {
         return Ok(());
     }
+    write_sent_blob(path, bytes)
+}
+
+/// Writes a blob, also when it is there.
+///
+/// # Errors
+/// Returns the [`io::Error`] of the failed file operation.
+fn write_sent_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|parent| !parent.is_dir()) {
         std::fs::create_dir_all(parent)?;
         if let Some(above) = parent.parent() {
@@ -623,6 +631,10 @@ impl super::Store for DiskStore {
 
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         write_blob(path, bytes)
+    }
+
+    fn write_sent_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        write_sent_blob(path, bytes)
     }
 
     fn write_cached(&self, path: &Path, bytes: &[u8]) {
