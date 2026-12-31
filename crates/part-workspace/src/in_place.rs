@@ -2,44 +2,85 @@
 
 use crate::boundary::Message;
 use crate::{PartWorkspace, ViewCx};
-use assembly_module::build::BuiltAssembly;
+use assembly_module::assembly::Instance;
 use assembly_module::AssemblyModule;
-use modeling_module::persistent_data::{BuiltModel, ParameterReads, Step};
+use model_cache::DraftedRun;
+use modeling_module::persistent_data::{BuiltModel, ParameterReads, PersistentData, Step};
 use modeling_module::step_error::{StepError, StepWarning};
+use project::DataId;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 use uuid::Uuid;
+use workspace_kit::documents;
 use workspace_kit::placements::{self, Placement};
 
 /// How many other placements whose builds fail a dialog names before it counts the rest.
 const NAMED_FAILURES: usize = 3;
 
 impl PartWorkspace {
-    /// The placements of the part in the assembly it is edited in place in, in the order of that
-    /// assembly's Parts panel, `None` in its own tab.
+    /// The placements of the part in the assembly on screen it is edited in place in, those of the
+    /// assembly holding the edited one first, then those of every other assembly it places. Each in
+    /// the order of its assembly's Parts panel, `None` in the part's own tab.
+    ///
+    /// An assembly placed more than once sets the same values at each, so its placements count once.
     pub(crate) fn placements(cx: &ViewCx<'_>) -> Option<Vec<Placement>> {
         let in_place = cx.in_place?;
-        let instances = cx
-            .view
-            .open_data_by_id::<AssemblyModule>(in_place.host)?
-            .persistent
-            .instances();
+        let mut assemblies = vec![in_place.host];
+        let mut around = VecDeque::from([in_place.around]);
+        let mut seen = BTreeSet::new();
+        while let Some(assembly) = around.pop_front() {
+            if !seen.insert(assembly) {
+                continue;
+            }
+            if assembly != in_place.host {
+                assemblies.push(assembly);
+            }
+            let instances = Self::placed_in(cx, assembly).iter();
+            around.extend(instances.map(|instance| instance.source));
+        }
         let part = Self::persistent(cx);
-        Some(
-            instances
-                .iter()
-                .filter(|instance| instance.source == cx.data)
-                .map(|instance| Placement {
-                    name: workspace_kit::documents::instance_name(cx.view, instances, instance.id),
-                    edited: instance.id == in_place.instance,
-                    overrides: part.effective_overrides(&instance.overrides),
-                })
-                .collect(),
-        )
+        let placements = assemblies.into_iter().flat_map(|assembly| {
+            let placed = Self::placed_in(cx, assembly).iter();
+            let placed = placed.filter(|instance| instance.source == cx.data);
+            placed.map(move |instance| Self::placement(cx, part, assembly, instance))
+        });
+        Some(placements.collect())
+    }
+
+    /// The instances of `assembly`, none for a part.
+    fn placed_in<'v>(cx: &ViewCx<'v>, assembly: DataId) -> &'v [Instance] {
+        let assembly = cx.view.open_data_by_id::<AssemblyModule>(assembly);
+        assembly.map_or_default(|assembly| assembly.persistent.instances())
+    }
+
+    /// `instance` of `assembly`, named with that assembly when it is not the one holding the edited
+    /// placement.
+    fn placement(
+        cx: &ViewCx<'_>,
+        part: &PersistentData,
+        assembly: DataId,
+        instance: &Instance,
+    ) -> Placement {
+        let instances = Self::placed_in(cx, assembly);
+        let name = documents::instance_name(cx.view, instances, instance.id);
+        let beside = cx.in_place.is_some_and(|at| at.host == assembly);
+        Placement {
+            name: if beside {
+                name
+            } else {
+                documents::placed_in(&name, &documents::source_name(cx.view, assembly))
+            },
+            edited: beside && cx.in_place.is_some_and(|at| at.instance == instance.id),
+            overrides: part.effective_overrides(&instance.overrides),
+        }
     }
 
     /// The placement edited in place, `None` in the part's own tab.
     pub(crate) fn edited_placement(cx: &ViewCx<'_>) -> Option<Placement> {
-        Self::placements(cx)?.into_iter().find(|p| p.edited)
+        let at = cx.in_place?;
+        let mut instances = Self::placed_in(cx, at.host).iter();
+        let instance = instances.find(|instance| instance.id == at.instance)?;
+        Some(Self::placement(cx, Self::persistent(cx), at.host, instance))
     }
 
     /// The note under a dialog's number field reading `expression` in `unit` while the part is
@@ -92,20 +133,17 @@ impl PartWorkspace {
         own.errors.iter().all(|e| e.step != step).then(|| {
             format!(
                 "{} builds with its own values.",
-                workspace_kit::documents::source_name(cx.view, cx.data)
+                documents::source_name(cx.view, cx.data)
             )
         })
     }
 
-    /// The assembly around the part edited in place as last built behind it.
-    pub(crate) fn hosted_assembly(
-        cx: &ViewCx<'_>,
-        cache: &model_cache::ModelCache,
-    ) -> Option<Arc<BuiltAssembly>> {
-        let in_place = cx.in_place?;
-        cache
-            .hosted(in_place.around, &in_place.way, cx.data)?
-            .output::<BuiltAssembly>()
+    /// The builds of the part to its end with its draft that the assembly around it placed last.
+    pub(crate) fn placed_runs(&self, cx: &ViewCx<'_>) -> Vec<DraftedRun> {
+        cx.in_place.map_or_default(|at| {
+            let cache = &self.cache;
+            cache.hosted_runs(at.around, &at.way, cx.data)
+        })
     }
 
     /// The lines of the draft's dialog for what the other builds of the draft found that the
@@ -122,7 +160,7 @@ impl PartWorkspace {
         if !Self::drafting(cx, step.id) {
             return lines;
         }
-        let name = workspace_kit::documents::source_name(cx.view, cx.data);
+        let name = documents::source_name(cx.view, cx.data);
         if let Some(own) = self.own_values(cx) {
             let status = Self::tool(cx).status(step, &self.dialog, &own.errors, &own.warnings, &[]);
             for error in status.errors.into_iter().filter(|e| !errors.contains(e)) {
@@ -164,38 +202,29 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         errors: &[StepError],
     ) -> Vec<icara::StatusLine<'static, Message>> {
-        let (Some(in_place), Some(built)) = (cx.in_place, Self::hosted_assembly(cx, &self.cache))
-        else {
+        // A step the part's own values fail at says so on its own.
+        let Some(own) = self.cache.drafted_ready(cx.view, cx.data) else {
             return Vec::new();
         };
-        let Some(host) = cx.view.open_data_by_id::<AssemblyModule>(in_place.host) else {
-            return Vec::new();
+        let known = |step: Uuid| {
+            let mut known = errors.iter().chain(&own.errors);
+            known.any(|error| error.step == step)
         };
-        let instances = host.persistent.instances();
-        let mut lines: Vec<_> = built
-            .override_failures
-            .iter()
-            .filter(|(instance, step)| {
-                *instance != in_place.instance
-                    && errors.iter().all(|e| e.step != *step)
-                    && instances
-                        .iter()
-                        .any(|i| i.id == *instance && i.source == cx.data)
-            })
-            .map(|(instance, step)| {
-                let placement =
-                    workspace_kit::documents::instance_name(cx.view, instances, *instance);
-                let name = Self::step(cx, *step).map_or_else(|| "A step".into(), |s| s.name);
-                let reason = built
-                    .model
-                    .occurrences
-                    .iter()
-                    .find(|o| o.id == *instance)
-                    .and_then(|o| o.source.errors.iter().find(|e| e.step == *step))
-                    .map_or_default(|e| format!(" {}", e.text(Self::units(cx))));
-                icara::StatusLine::error(format!(
-                    "With {placement}'s values: {name} fails.{reason}"
-                ))
+        let runs = self.placed_runs(cx);
+        let placements = Self::placements(cx).unwrap_or_default();
+        let others = placements.iter().filter(|placement| !placement.edited);
+        let mut lines: Vec<_> = others
+            .filter_map(|placement| {
+                let id = model_cache::override_id(cx.view, cx.data, &placement.overrides)?;
+                let run = runs.iter().find(|run| run.overrides == Some(id))?;
+                let mut failed = run.value.as_ref().ok()?.errors.iter();
+                let failed = failed.find(|error| !known(error.step))?;
+                let name = Self::step(cx, failed.step).map_or_else(|| "A step".into(), |s| s.name);
+                Some(icara::StatusLine::error(format!(
+                    "With {}'s values: {name} fails. {}",
+                    placement.name,
+                    failed.text(Self::units(cx))
+                )))
             })
             .collect();
         let more = lines.len().saturating_sub(NAMED_FAILURES);

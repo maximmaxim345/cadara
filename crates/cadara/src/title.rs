@@ -269,7 +269,9 @@ impl App {
         let host = self.in_place_names();
         let inline = |tab| inline_in(self.title_view(tab), tab.data);
         let under = match (&host, self.tab().and_then(inline)) {
-            (Some((instance, assembly)), _) => Some(format!("{instance} in {assembly}")),
+            (Some((instance, assembly)), _) => {
+                Some(workspace_kit::documents::placed_in(instance, assembly))
+            }
             (None, Some((_, _, host))) => Some(format!("in {host}")),
             (None, None) => kind.map(|kind| kind.label().to_string()),
         };

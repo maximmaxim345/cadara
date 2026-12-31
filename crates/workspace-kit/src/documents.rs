@@ -33,6 +33,12 @@ pub fn occurrence_name(
     )
 }
 
+/// `name` with the `assembly` it lies in, "Bolt 2 in Gearbox".
+#[must_use]
+pub fn placed_in(name: &str, assembly: &str) -> String {
+    words::kit_placed_in(name, assembly)
+}
+
 /// `a`, `a and b`, `a, b and c`.
 #[must_use]
 pub fn and_list(names: &[String]) -> String {

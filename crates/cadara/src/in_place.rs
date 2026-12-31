@@ -5,6 +5,7 @@ use crate::App;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::Isometry3;
+use workspace_kit::documents;
 use workspace_kit::kinds::WorkspaceState;
 
 /// How far the instance may move before the view of the part follows it, in millimeters.
@@ -315,8 +316,9 @@ pub struct Names {
 impl Names {
     /// The instance and the placed assemblies around it, like "Bolt 2 in Gearbox".
     pub(crate) fn instance(&self) -> String {
-        let names: Vec<&str> = self.placed.iter().rev().map(String::as_str).collect();
-        names.join(" in ")
+        let around = self.placed.iter().cloned();
+        let named = around.reduce(|around, name| documents::placed_in(&name, &around));
+        named.unwrap_or_default()
     }
 }
 
@@ -370,7 +372,7 @@ impl Place {
         }
         Names {
             placed,
-            part: workspace_kit::documents::source_name(view, self.source),
+            part: documents::source_name(view, self.source),
         }
     }
 }
@@ -408,7 +410,7 @@ fn shown_name(view: &project::ProjectView, host: &Host, way: &[uuid::Uuid]) -> S
     };
     let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(within);
     let instances = assembly.map_or_default(|a| a.persistent.instances());
-    workspace_kit::documents::occurrence_name(view, instances, placed.occurrence())
+    documents::occurrence_name(view, instances, placed.occurrence())
 }
 
 /// The name of `instance` of the assembly `host`, as its Parts row shows it.
@@ -419,7 +421,7 @@ fn instance_name(
 ) -> String {
     let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host);
     let instances = assembly.map_or_default(|a| a.persistent.instances());
-    workspace_kit::documents::instance_name(view, instances, instance)
+    documents::instance_name(view, instances, instance)
 }
 
 /// Whether `placed` lies elsewhere than `placement`.
