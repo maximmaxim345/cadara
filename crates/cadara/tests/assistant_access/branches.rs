@@ -374,6 +374,14 @@ fn revisions_picks_snapshots_and_aliases_stay_on_their_branch() {
     assert!((w.depth(first) - 5.).abs() < 1e-9);
 }
 
+/// Checks that `answer` names no branch for its job.
+fn gone(answer: Result<Value, Error>) {
+    let Err(Error::Outdated(reason)) = answer else {
+        panic!("the job of nobody: {answer:?}");
+    };
+    assert!(reason.starts_with("This job is gone."), "{reason}");
+}
+
 #[test]
 fn a_staged_job_and_its_id_stay_on_their_branch() {
     let (mut w, second) = Ideas::two();
@@ -394,7 +402,7 @@ fn a_staged_job_and_its_id_stay_on_their_branch() {
         assert_eq!(w.on(second, name, json!({"job":job})), elsewhere);
         // One nobody issued names no branch.
         let unknown = json!({"job":Uuid::new_v4()});
-        assert_eq!(w.on(second, name, unknown), Err(Error::Stale));
+        gone(w.on(second, name, unknown));
     }
     for (revision, refusal) in [(&revision, &Err(Error::Stale)), (&there, &elsewhere)] {
         let args = json!({"revision":revision,"request_id":request,"job":job,"chunks":1});
@@ -404,7 +412,7 @@ fn a_staged_job_and_its_id_stay_on_their_branch() {
     let other = w.f.admit(&mut w.auth, "B", Role::Own);
     let refused =
         w.f.invoke(&mut w.auth, other, "job_status", json!({"job":job}));
-    assert_eq!(refused, Err(Error::Stale));
+    gone(refused);
     let args = json!({"grant":staged["grant"],"branch":first,"revision":revision,
         "request_id":request,"job":job,"chunks":1});
     let call = Call::parse("finalize_batch", args).unwrap();

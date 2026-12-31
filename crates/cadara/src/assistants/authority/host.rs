@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
+use std::time::Instant;
 use uuid::Uuid;
 use workspace_kit::ui::library::project_name;
 
@@ -172,7 +173,7 @@ impl App {
         let before: Vec<Uuid> = auth.connections().map(|c| c.id).collect();
         auth.retain(|_, grant| {
             grant.is_none_or(|grant| {
-                let now = std::time::Instant::now();
+                let now = Instant::now();
                 grant.expire_job(now);
                 grant.expire_export(now);
                 self.open_for_assistant(&grant.target.path)
@@ -218,7 +219,14 @@ impl App {
                 continue;
             }
             match worker.try_recv() {
-                Err(TryRecvError::Empty) => auth.workers.push((channel, worker)),
+                Err(TryRecvError::Empty) => {
+                    if let Some((job, reply)) = auth.overdue(channel, &worker, Instant::now()) {
+                        respond(auth, listener, channel, Ok(reply));
+                        auth.background.push((channel, job, worker));
+                    } else {
+                        auth.workers.push((channel, worker));
+                    }
+                }
                 Err(TryRecvError::Disconnected) => {
                     respond(auth, listener, channel, Err(Error::Failed));
                 }
@@ -253,7 +261,7 @@ impl App {
                     continue;
                 }
                 Err(TryRecvError::Disconnected) => Err(Error::Failed),
-                Ok(done) => self.finish_assistant(auth, listener, channel, done),
+                Ok(done) => self.finish_assistant(auth, listener, channel, done.of_job(job)),
             };
             auth.complete(channel, job, result);
         }

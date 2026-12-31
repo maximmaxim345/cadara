@@ -41,11 +41,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
+use texts::untranslated;
 use uuid::Uuid;
 
 const MAX_WORKERS: usize = 4;
 /// The most of them one connection has running, so the others get one too.
 const MAX_OF_ONE: usize = 2;
+/// How long a call may run before a job takes its place, below the 60 s many clients wait.
+const ANSWER_WITHIN: Duration = Duration::from_secs(45);
 
 /// The cache moves with the open project when switching tabs. A weak handle
 /// prevents address reuse without keeping a closed project alive.
@@ -187,6 +190,8 @@ pub struct Grant {
     scope: scope::Scope,
     pub export: Option<export::Export>,
     job: Option<jobs::Job>,
+    /// The job before it, which is over.
+    finished: Option<jobs::Job>,
     reserved: BTreeSet<Uuid>,
     batches: BTreeSet<LogKey>,
     // Replaying the latest response is sufficient. Earlier identical writes
@@ -218,6 +223,7 @@ impl Grant {
             files,
             scope: scope::Scope::default(),
             job: None,
+            finished: None,
             export: None,
             reserved: BTreeSet::new(),
             batches: BTreeSet::new(),
@@ -810,7 +816,7 @@ impl Authority {
             approval.name(branch, &mut reply);
             return Ok(reply);
         }
-        let job = done.job();
+        let job = done.job;
         if job.is_some_and(|id| !grant.running(id)) {
             return Err(Error::Cancelled);
         }
@@ -897,6 +903,34 @@ impl Authority {
                 live(*channel) && self.approval(*channel).is_some_and(|a| a.running(*job))
             })
             .collect();
+    }
+
+    /// The job that takes the place of the call `worker` runs since long before `now`, with the
+    /// reply that names it. A client gives up on a call without a reply after a minute or two, and
+    /// nobody has to know beforehand that an edit is slow.
+    pub fn overdue(
+        &mut self,
+        channel: Uuid,
+        worker: &Worker,
+        now: Instant,
+    ) -> Option<(Uuid, Value)> {
+        if now.saturating_duration_since(worker.started) < ANSWER_WITHIN {
+            return None;
+        }
+        let approval = self.connection_mut(channel)?.grant.as_mut()?;
+        if approval.id() != worker.call.grant() {
+            return None;
+        }
+        let branch = BranchId::from_uuid(worker.call.branch()?);
+        let grant = approval.on(branch).ok()?;
+        let job = grant.keep_as_job(&worker.call, now)?;
+        let next = untranslated(
+            "This takes longer. Call job_status with this job until it is complete, then job_result.",
+        );
+        let mut reply =
+            json!({"grant":grant.id,"result":{"job":job,"state":"running","next":next}});
+        approval.name(branch, &mut reply);
+        Some((job, reply))
     }
 
     pub fn complete(&mut self, channel: Uuid, id: Uuid, result: Result<Value, Error>) {
@@ -1002,6 +1036,8 @@ pub struct Work {
 pub struct Worker {
     done: Receiver<Completion>,
     cache: Arc<ModelCache>,
+    call: Call,
+    started: Instant,
 }
 
 impl std::ops::Deref for Worker {
@@ -1019,6 +1055,7 @@ impl Drop for Worker {
 }
 
 pub struct Completion {
+    job: Option<Uuid>,
     file: Option<Result<Arc<export::Staged>, Error>>,
     token: Option<Uuid>,
     picks: Vec<(Selection, scope::Evidence)>,
@@ -1056,8 +1093,11 @@ impl Grant {
 }
 
 impl Completion {
-    const fn job(&self) -> Option<Uuid> {
-        job_id(&self.call)
+    /// The result of a call that went on as `job`.
+    #[must_use]
+    pub const fn of_job(mut self, job: Uuid) -> Self {
+        self.job = Some(job);
+        self
     }
     /// The revision an edit built on.
     pub fn revision(&self) -> Option<Uuid> {
@@ -1118,6 +1158,8 @@ impl Work {
         let worker = Worker {
             done,
             cache: Arc::clone(&cache),
+            call: self.call.clone(),
+            started: Instant::now(),
         };
         workspace_kit::background::spawn_kernel_work(move || {
             let _ = send.send(self.run_with_cache(
@@ -1226,6 +1268,7 @@ impl Work {
             Ok((value, entries))
         });
         Completion {
+            job: job_id(&self.call),
             file,
             token: self.token,
             picks,

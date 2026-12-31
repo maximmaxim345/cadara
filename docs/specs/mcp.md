@@ -1242,6 +1242,19 @@ and `next`. For most limits `too_large` also carries `limit` with `what` is
 counted, the `most` allowed, how much the request `needs` and the `step`
 that needs it, where these are known. The text names the same values.
 
+A call that still runs after 45 seconds answers with a `job` in the state
+`running`, so no client gives up on a slow edit and nobody has to know
+beforehand that it is slow. Read `job_status` until the job finishes, then get
+its result with `job_result`. The result is the one the call would have
+returned. Sending the same edit again while it runs names the same job.
+`cancel_job` stops it. All three need the `branch` the call worked on, unless
+it is the current one. A branch that already has a job running waits for its
+second slow call instead. A job ends five minutes after it became one, so such
+a call can take 5 minutes and 45 seconds in all. The last finished job stays
+beside the next one, so a slow read never costs the unread result of a preview.
+Once a job is gone, `job_status` and `job_result` answer `stale` and say why
+that can be.
+
 What an earlier call on the same branch built is not built again, and neither is
 what the window had built of the branch you granted when the grant started: a preview,
 its write and a render share the model of the same state, the window takes it

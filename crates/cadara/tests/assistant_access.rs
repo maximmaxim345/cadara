@@ -2220,10 +2220,8 @@ mod extrude {
                 .expire_job(Instant::now() + Duration::from_secs(301));
             true
         });
-        assert_eq!(
-            f.invoke(&mut auth, writer, "job_status", json!({"job":job})),
-            Err(Error::Stale)
-        );
+        let gone = f.invoke(&mut auth, writer, "job_status", json!({"job":job}));
+        assert!(matches!(&gone, Err(Error::Outdated(why)) if why.contains("five minutes")));
         let finalize =
             json!({"revision":read["revision"],"request_id":request,"job":job,"chunks":1});
         assert!(f
@@ -2233,6 +2231,160 @@ mod extrude {
         let next = f.invoke(&mut auth, writer, "stage_chunk", chunk).unwrap();
         assert_ne!(&next["result"]["job"], job);
         assert_eq!(literal_depth(&target.saved(&f.project)), Some(5.));
+    }
+
+    /// A client waits a minute or two for a reply. A call that runs longer goes on as a job.
+    #[test]
+    fn a_slow_call_answers_with_a_job_before_the_client_gives_up() {
+        use std::time::{Duration, Instant};
+        for preview in [false, true] {
+            let mut f = Fixture::new();
+            let target = TargetStep::add(&mut f, "Plate");
+            target.make_literal(&mut f, 5.);
+            let mut auth = Authority::default();
+            let writer = f.admit(&mut auth, "A", Role::Main);
+            let read = f.read(&mut auth, writer);
+            let operations = json!([{"op":"change_extrude","document":target.document,"step":target.step,"distance_mm":7}]);
+            let batch = json!({"grant":read["grant"],"revision":read["revision"],"request_id":Uuid::new_v4(),"operations":operations,"preview":preview});
+            let worker = f
+                .work(
+                    &mut auth,
+                    writer,
+                    Call::parse("batch", batch.clone()).unwrap(),
+                )
+                .spawn(cache(), LengthUnit::default(), design::execute)
+                .unwrap();
+            let now = Instant::now();
+            assert!(auth.overdue(writer, &worker, now).is_none());
+
+            let late = now + Duration::from_secs(50);
+            let (id, reply) = auth.overdue(writer, &worker, late).unwrap();
+            let job = json!({"job":id});
+            assert_eq!(reply["result"]["job"], job["job"]);
+            assert_eq!(reply["result"]["state"], "running");
+            // One job at a time, and asking for the same edit again starts no second one.
+            assert!(auth.overdue(writer, &worker, late).is_none());
+            let again = f.invoke(&mut auth, writer, "batch", batch.clone()).unwrap();
+            assert_eq!(again["result"]["job"], job["job"]);
+            assert_eq!(
+                f.invoke(&mut auth, writer, "job_result", job.clone()),
+                Err(Error::Busy)
+            );
+
+            let done = worker.recv().unwrap().of_job(id);
+            let result = f.finish(&mut auth, writer, done);
+            assert!(result.is_ok(), "{result:?}");
+            auth.complete(writer, id, result.clone());
+            let status = f
+                .invoke(&mut auth, writer, "job_status", job.clone())
+                .unwrap();
+            assert_eq!(status["result"]["state"], "complete");
+            let told = f.invoke(&mut auth, writer, "job_result", job).unwrap();
+            assert_eq!(told, result.unwrap());
+            let depth = if preview { 5. } else { 7. };
+            assert_eq!(literal_depth(&target.saved(&f.project)), Some(depth));
+        }
+    }
+
+    #[test]
+    fn a_slow_read_leaves_the_unread_result_of_the_job_before() {
+        use std::time::{Duration, Instant};
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        target.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        let read = f.read(&mut auth, writer);
+        let late = Instant::now() + Duration::from_secs(50);
+        let slow = |tool, args: Value, auth: &mut Authority, f: &mut Fixture| {
+            let call = Call::parse(tool, args).unwrap();
+            let worker = f
+                .work(auth, writer, call)
+                .spawn(cache(), LengthUnit::default(), design::execute)
+                .unwrap();
+            let (id, _) = auth.overdue(writer, &worker, late).unwrap();
+            (id, worker)
+        };
+        let operations = json!([{"op":"change_extrude","document":target.document,"step":target.step,"distance_mm":7}]);
+        let batch = json!({"grant":read["grant"],"revision":read["revision"],"request_id":Uuid::new_v4(),"operations":operations,"preview":true});
+        let look = json!({"grant":read["grant"],"document":target.document,"section":"geometry"});
+        let (first, worker) = slow("batch", batch.clone(), &mut auth, &mut f);
+        let done = worker.recv().unwrap().of_job(first);
+        let result = f.finish(&mut auth, writer, done);
+        auth.complete(writer, first, result.clone());
+
+        let (second, worker) = slow("inspect", look.clone(), &mut auth, &mut f);
+        let ask = |tool, job: Uuid, auth: &mut Authority, f: &mut Fixture| {
+            f.invoke(auth, writer, tool, json!({"job":job}))
+        };
+        assert_eq!(ask("job_result", first, &mut auth, &mut f), result);
+        let status = ask("job_status", second, &mut auth, &mut f).unwrap();
+        assert_eq!(status["result"]["state"], "running");
+        let again = f.invoke(&mut auth, writer, "batch", batch).unwrap();
+        assert_eq!(again["result"]["job"], json!(first));
+        let done = worker.recv().unwrap().of_job(second);
+        let result = f.finish(&mut auth, writer, done);
+        auth.complete(writer, second, result.clone());
+
+        // Only one more stays, and the answer says why the others are gone.
+        slow("inspect", look, &mut auth, &mut f);
+        assert_eq!(ask("job_result", second, &mut auth, &mut f), result);
+        let gone = ask("job_result", first, &mut auth, &mut f);
+        assert!(matches!(&gone, Err(Error::Outdated(why)) if why.contains("five minutes")));
+        workspace_kit::background::finish();
+    }
+
+    #[test]
+    fn a_job_that_failed_on_an_old_revision_is_not_gone() {
+        use std::time::{Duration, Instant};
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        let read = f.read(&mut auth, writer);
+        let look = json!({"grant":read["grant"],"document":target.document,"section":"geometry"});
+        let call = Call::parse("inspect", look).unwrap();
+        let worker = f
+            .work(&mut auth, writer, call)
+            .spawn(cache(), LengthUnit::default(), design::execute)
+            .unwrap();
+        let late = Instant::now() + Duration::from_secs(50);
+        let (id, _) = auth.overdue(writer, &worker, late).unwrap();
+        worker.recv().unwrap();
+        auth.complete(writer, id, Err(Error::Stale));
+        let job = json!({"job":id});
+        let status = f.invoke(&mut auth, writer, "job_status", job.clone());
+        assert_eq!(status.unwrap()["result"]["state"], "failed");
+        assert_eq!(
+            f.invoke(&mut auth, writer, "job_result", job),
+            Err(Error::Stale)
+        );
+        workspace_kit::background::finish();
+    }
+
+    #[test]
+    fn a_slow_edit_can_be_cancelled_through_its_job() {
+        use std::time::{Duration, Instant};
+        let mut f = Fixture::new();
+        let target = TargetStep::add(&mut f, "Plate");
+        target.make_literal(&mut f, 5.);
+        let mut auth = Authority::default();
+        let writer = f.admit(&mut auth, "A", Role::Main);
+        let read = f.read(&mut auth, writer);
+        let operations = json!([{"op":"change_extrude","document":target.document,"step":target.step,"distance_mm":7}]);
+        let call = Call::parse("batch", json!({"grant":read["grant"],"revision":read["revision"],"request_id":Uuid::new_v4(),"operations":operations})).unwrap();
+        let worker = f
+            .work(&mut auth, writer, call)
+            .spawn(cache(), LengthUnit::default(), design::execute)
+            .unwrap();
+        let late = Instant::now() + Duration::from_secs(50);
+        let (id, _) = auth.overdue(writer, &worker, late).unwrap();
+        f.invoke(&mut auth, writer, "cancel_job", json!({"job":id}))
+            .unwrap();
+        let done = worker.recv().unwrap().of_job(id);
+        assert_eq!(f.finish(&mut auth, writer, done), Err(Error::Cancelled));
+        assert_eq!(literal_depth(&target.saved(&f.project)), Some(5.));
+        workspace_kit::background::finish();
     }
 
     /// A job that is cancelled or runs out of time stops its build, one a client waits for doesn't.

@@ -75,6 +75,10 @@ impl Summary {
         let Some(result) = envelope.get_mut("result").and_then(Value::as_object_mut) else {
             return;
         };
+        // A slow call answers with the job it became, whose result comes later.
+        if result.contains_key("job") {
+            return;
+        }
         match self {
             Self::Revision => {
                 envelope.remove("result");

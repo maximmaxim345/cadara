@@ -1,5 +1,6 @@
 //! The branches of one approval. Each has a `Grant` of its own, which holds
 //! everything issued on it, so nothing of one branch is known on another.
+use super::jobs::gone;
 use super::{
     author_name, changes, json, preflight, replica, text, Authority, BranchId, Call, Error, Grant,
     Listed, LogKey, Models, ModuleRegistry, Open, Project, Role, Tool, Uuid, Value,
@@ -145,7 +146,8 @@ impl Approval {
         })
     }
 
-    /// Why `branch` does not know the job of `call`. One of another own branch names that branch.
+    /// Why `branch` answers nothing about the job of `call`: another own branch has it, which this
+    /// names, or it is gone. A job it has can itself have failed on an old revision.
     fn no_job(&self, branch: BranchId, call: &Call) -> Error {
         let (Tool::JobStatus { job }
         | Tool::JobResult { job }
@@ -154,15 +156,17 @@ impl Approval {
         else {
             return Error::Stale;
         };
-        let mut others = self.branches.iter().filter(|g| g.target.branch != branch);
-        others.find(|g| g.has_job(*job)).map_or(Error::Stale, |g| {
-            Error::Outdated(format!(
+        match self.branches.iter().find(|g| g.has_job(*job)) {
+            Some(own) if own.target.branch == branch => Error::Stale,
+            Some(other) => Error::Outdated(format!(
                 "{} {}. {}",
                 untranslated("This job is from your branch"),
-                quoted(&g.target.branch_name),
+                quoted(&other.target.branch_name),
                 untranslated("Name that branch in the call."),
-            ))
-        })
+            )),
+            None if matches!(call.tool(), Tool::FinalizeBatch { .. }) => Error::Stale,
+            None => gone(),
+        }
     }
 
     /// Finishes the reply to a read on `from`. Comments read there are read on every branch.

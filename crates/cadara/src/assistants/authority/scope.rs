@@ -417,6 +417,7 @@ impl Grant {
         self.version = self.version.wrapping_add(1);
         self.scope = Scope::default();
         self.job = None;
+        self.finished = None;
         if let Some(Receipt { call, value, .. }) = &mut self.last {
             forget_revision(value);
             if matches!(call.tool(), Tool::Batch { .. } | Tool::FinalizeBatch { .. }) {

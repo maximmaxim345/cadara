@@ -16,6 +16,8 @@ pub(super) struct Job {
     started: Instant,
     chunks: Vec<Vec<Operation>>,
     state: State,
+    /// The call that runs as this job because it takes long, `None` for a staged batch.
+    slow: Option<Call>,
 }
 enum State {
     Staging,
@@ -39,6 +41,11 @@ impl Job {
     fn count(&self) -> usize {
         self.chunks.iter().map(Vec::len).sum()
     }
+    /// Whether `call` is sent again after it became this job. A finished read is out of date.
+    fn became(&self, call: &Call) -> bool {
+        self.slow.as_ref() == Some(call)
+            && (call.edit().is_some() || matches!(self.state, State::Running))
+    }
     fn status(&self) -> Value {
         let state = match self.state {
             State::Staging => "staging",
@@ -51,11 +58,26 @@ impl Job {
     }
 }
 
+pub(super) fn gone() -> Error {
+    Error::Outdated(untranslated("This job is gone. A job ends five minutes after it started, when the design changes and when two later ones began. Send the call again on the current revision. An edit the job saved stays saved: snapshot with its request_id as lookup says so.").to_owned())
+}
+
 impl Grant {
     pub fn expire_job(&mut self, now: Instant) {
-        if self.job.as_ref().is_some_and(|job| job.expired(now)) {
-            self.job = None;
+        self.job.take_if(|job| job.expired(now));
+        self.finished.take_if(|job| job.expired(now));
+    }
+
+    /// Makes `job` the one of this grant and keeps the result of the one before for the client,
+    /// which may not have asked for it yet.
+    fn begin_job(&mut self, job: Job) {
+        if let Some(before) = self.job.replace(job) {
+            self.finished = Some(before);
         }
+    }
+
+    fn jobs(&mut self) -> impl Iterator<Item = &mut Job> {
+        self.job.iter_mut().chain(&mut self.finished)
     }
 
     // A discarded trial or a cancelled job must not be reinterpreted as
@@ -89,6 +111,10 @@ impl Grant {
 
     pub(super) fn control(&mut self, call: &Call) -> Result<Option<Value>, Error> {
         self.expire_job(Instant::now());
+        let became = self.jobs().find(|job| job.became(call));
+        if let Some(status) = became.map(|job| job.status()) {
+            return Ok(Some(json!({"grant":self.id,"result":status})));
+        }
         self.check_request(call)?;
         let result =
             match call.tool() {
@@ -104,13 +130,14 @@ impl Grant {
                         })
                     {
                         self.reserved.insert(request);
-                        self.job = Some(Job {
+                        self.begin_job(Job {
                             id: Uuid::new_v4(),
                             request,
                             preview: *preview,
                             started: Instant::now(),
                             chunks: vec![],
                             state: State::Staging,
+                            slow: None,
                         });
                     }
                     let j = self.job.as_mut().ok_or(Error::Stale)?;
@@ -129,11 +156,7 @@ impl Grant {
                     j.status()
                 }
                 Tool::JobStatus { job } | Tool::CancelJob { job } | Tool::JobResult { job } => {
-                    let j = self
-                        .job
-                        .as_mut()
-                        .filter(|j| j.id == *job)
-                        .ok_or(Error::Stale)?;
+                    let j = self.jobs().find(|j| j.id == *job).ok_or(Error::Stale)?;
                     if matches!(call.tool(), Tool::JobResult { .. }) {
                         return match &j.state {
                             State::Done(value) => value.clone().map(Some),
@@ -181,6 +204,36 @@ impl Grant {
             };
         Ok(Some(json!({"grant":self.id,"result":result})))
     }
+
+    /// Goes on with the running `call` as a job, unless the grant has one already.
+    pub(super) fn keep_as_job(&mut self, call: &Call, now: Instant) -> Option<Uuid> {
+        self.expire_job(now);
+        let busy = |job: &Job| !matches!(job.state, State::Done(_));
+        // An exported file goes to the place the owner picked, not to a reply.
+        if self.job.as_ref().is_some_and(busy) || matches!(call.tool(), Tool::ExportFile { .. }) {
+            return None;
+        }
+        let (chunks, preview) = match call.tool() {
+            Tool::Batch {
+                operations,
+                preview,
+                ..
+            } => (vec![operations.clone()], *preview),
+            _ => (vec![], !call.tool().writes()),
+        };
+        let id = Uuid::new_v4();
+        self.begin_job(Job {
+            id,
+            request: call.edit().map_or(id, |(_, request)| request),
+            preview,
+            started: now,
+            chunks,
+            state: State::Running,
+            slow: Some(call.clone()),
+        });
+        Some(id)
+    }
+
     pub(super) fn prepare(
         &mut self,
         call: &Call,
@@ -211,8 +264,8 @@ impl Grant {
         Ok((tool, keys))
     }
     pub(super) fn has_job(&self, id: Uuid) -> bool {
-        let job = self.job.as_ref();
-        job.is_some_and(|job| job.id == id && !job.expired(Instant::now()))
+        let mut jobs = self.job.iter().chain(&self.finished);
+        jobs.any(|job| job.id == id && !job.expired(Instant::now()))
     }
     pub(super) fn running(&self, id: Uuid) -> bool {
         self.job.as_ref().is_some_and(|j| {

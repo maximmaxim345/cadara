@@ -3405,7 +3405,8 @@ These descriptions never read a project or identify a connection. Only
    connection loses its pending results. Dropping the `Worker` of a call, also
    of a cancelled or expired job, ends the builds of its cache before their
    next step (`ModelCache::stop_builds`). Its thread still counts toward
-   the concurrency limit and safe kernel shutdown until it finishes.
+   the concurrency limit and safe kernel shutdown until it finishes. A call
+   that runs for 45 s goes on as a job of its grant (`Authority::overdue`).
 
 6. `authority/scope.rs` retains issued selection tuples and evidence per
    branch of a grant. Branch History, build stops and changes to committed file
