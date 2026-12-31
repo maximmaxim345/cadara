@@ -962,6 +962,7 @@ impl App {
             }
             HostNews::CodeChanged => self.tell(format!("The session of {name} has a new code, since somebody else uses the old one. People who are in stay.")),
             HostNews::CodeClosed => self.tell(format!("The code of the session of {name} was closed after many wrong tries. Replace it under Session\u{2026} in the project's menu to let others join.")),
+            HostNews::FilesFull => self.tell(crate::session_boxes::words::sessions_files_full(name)),
             HostNews::UnsavedChanged => self.others_drafts.note_news(path),
             // The replay of what arrives looks for itself.
             HostNews::Received => {}

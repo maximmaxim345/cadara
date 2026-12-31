@@ -76,6 +76,9 @@ pub enum Event {
     UnsavedChanged,
     /// A file that arrived could not be stored. Its entry waits, and the next pump tries again.
     FileNotStored(AttachmentId, std::io::Error),
+    /// This host refused changes of a guest since all of them together added as many files as it
+    /// takes. Told once.
+    FilesFull,
     /// The connection ended, always the last event of it.
     Ended(LinkError),
 }
@@ -150,9 +153,13 @@ pub struct Peer {
     times_dropped: u64,
     /// Whose each session of the project's log is.
     writers: HashMap<SessionId, UserId>,
+    /// The sessions of those among them whom this host let in.
+    of_guests: HashSet<SessionId>,
     /// Everybody this device wrote the project as.
     users: BTreeSet<UserId>,
     said: Said,
+    /// Whether it refused entries for the files they add, and whether the caller was told.
+    files_full: (bool, bool),
 }
 
 impl Peer {
@@ -176,8 +183,10 @@ impl Peer {
             admission: None,
             times_dropped: 0,
             writers: HashMap::new(),
+            of_guests: HashSet::new(),
             users: BTreeSet::new(),
             said: Said::default(),
+            files_full: (false, false),
         }
     }
 
@@ -207,15 +216,15 @@ impl Peer {
     /// before it shares the project with anybody.
     /// The caller stores [`Peer::admission`] whenever it changed.
     ///
-    /// It takes 2 GiB of files from all guests together, in a browser 1 GiB, and refuses an entry
-    /// that adds more ([`Peer::take_files_up_to`]).
+    /// It takes a bounded amount of files from all guests together and refuses an entry that adds
+    /// more, until another session with a new `admission` starts ([`Peer::take_files_up_to`]).
     pub fn host(&mut self, admission: Admission) {
         self.admission = Some(admission);
         self.files.most = Some(MAX_TAKEN);
     }
 
-    /// Has this host take `bytes` of files from its guests in all, also those of the project they
-    /// added before. Each file counts 4 KiB at least.
+    /// Has this host take `bytes` of files from its guests in all, also those they added to the
+    /// project before since they were let in. Each file counts 4 KiB at least.
     pub const fn take_files_up_to(&mut self, bytes: u64) {
         self.files.most = Some(bytes);
     }
@@ -469,18 +478,18 @@ impl Peer {
     /// Reads the entries the log gained and what the project keeps beside it.
     fn catch_up(&mut self, local: &Local) {
         self.count_as_own(local.project.user());
-        let guests: HashSet<UserId> = match &self.admission {
-            Some(admission) if self.index.len() < local.project.log_len() => {
-                admission.participants().map(|(_, who)| who.user).collect()
-            }
-            _ => HashSet::new(),
-        };
         let log = local.project.log();
         for (at, entry) in log.iter().enumerate().skip(self.index.len()) {
             self.index.insert(entry.key(), at);
             let session = entry.key().session;
-            if let LogPayload::NewSession { user, .. } = entry.payload() {
+            if let LogPayload::NewSession { user, branch, .. } = entry.payload() {
                 self.writers.entry(session).or_insert(*user);
+                // By the key of this admission, so who wrote before it counts for nothing.
+                let project = local.project.uuid();
+                let admission = self.admission.as_ref();
+                if admission.is_some_and(|admission| admission.made(session, project, *branch)) {
+                    self.of_guests.insert(session);
+                }
             }
             let writer = self.writers.get(&session);
             let is_own = writer.is_some_and(|user| self.users.contains(user));
@@ -490,7 +499,7 @@ impl Peer {
                 }
                 if self.files.named.insert(id) {
                     self.files.missing.insert(id, false);
-                    if writer.is_some_and(|user| guests.contains(user)) {
+                    if self.of_guests.contains(&session) {
                         self.files.of_guests.insert(id);
                         self.files.taken += SMALLEST;
                     }
@@ -707,6 +716,15 @@ impl Peer {
             events.push(Event::Refused);
         }
         self.fill_missing(id, link, local);
+        for (file, late) in std::mem::take(&mut self.files.stalled) {
+            if let Some(late) = self.links.get_mut(&late) {
+                late.call_off(file);
+            }
+        }
+        if self.files_full == (true, false) {
+            self.files_full.1 = true;
+            events.push(Event::FilesFull);
+        }
         self.tidy(link, local);
         Ok(())
     }
@@ -854,7 +872,8 @@ impl Peer {
                     && !self.files.is_given(*file)
             };
             let new: Vec<AttachmentId> = files.iter().copied().filter(ungiven).collect();
-            if link.is_guest() && self.files.is_too_much(&new, id) {
+            if link.is_guest() && self.files.is_too_much(&new, id, self.now) {
+                self.files_full.0 = true;
                 for file in new {
                     if self.files.stop(file, id) {
                         link.call_off(file);

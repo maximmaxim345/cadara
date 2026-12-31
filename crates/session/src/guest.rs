@@ -756,8 +756,9 @@ impl GuestSession {
                 Event::Refused => GuestNews::Refused,
                 Event::UnsavedChanged => GuestNews::UnsavedChanged,
                 Event::FileNotStored(_, error) => GuestNews::FileNotStored(error),
-                // `visiting` tells why, once it read the last message.
-                Event::Ended(LinkError::Disconnected(Disconnected)) => continue,
+                // `visiting` tells why, once it read the last message. Only a host takes files up
+                // to a total.
+                Event::Ended(LinkError::Disconnected(Disconnected)) | Event::FilesFull => continue,
                 Event::Ended(LinkError::Refused(None)) => {
                     self.leave();
                     self.stage = Stage::Elsewhere;

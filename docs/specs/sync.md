@@ -181,6 +181,11 @@ Entries that only wait for their replay are not listed.
   them, and the next one goes on after those, so each has its turn.
 - A file there is no room for beside the others of the same peer (section 6)
   is given up and asked for again once there is.
+- For the total a host takes from all its guests a file on its way counts with
+  what came of it, and only for its sender with the length told. So somebody
+  who announces a long file and does not send it takes no room from others.
+  When there is no room for a file otherwise, files of other guests of which
+  nothing came for 20 s give way. One that comes slowly does not.
 - Once a peer has a file it said it lacked, because another one gave it or
   its user imported it again, it tells who had asked, and that peer asks
   again if it still wants it. An entry adding the file again comes after
@@ -259,11 +264,15 @@ refused or let go, which files it is asked for or is to stop sending. So a peer
 that reads nothing, or sends one thing over and over, makes none of them
 longer. Only ever new entries do, up to the bounds above.
 
-The total for the files of guests counts those the people let in added to the
-project, also before a restart of the host, and all that came since. The files
-of the host don't count. An entry that would pass it is refused as soon as the
+The total for the files of guests counts those the people let in to this session
+added to the project, also before a restart of the host, and all that came
+since. The files of the host don't count, and neither do those from before the
+session. An entry that would pass it is refused as soon as the
 lengths of its files are told, before they arrive, and the work moves into its
 writer's offline copy (`sessions.md` section 6). Changes without files go on.
+The host is told once. Removing a guest frees nothing, since what they added
+stays in the project. Ending the session and starting a new one does: it takes as
+much again.
 
 An entry above 32 MiB, or one adding more than 4,096 files or 1 GiB of them,
 can't be shared: its sender ends the connection and names it, and so does a
@@ -516,7 +525,9 @@ With several peers in memory, natively and on the web
 16. Two guests add more files than the host takes in all (`files_total.rs`):
     it holds no more on its disk and in the project, also after a restart
     and when the files come long after the entries that name them. The
-    connections go on, and so does the work without files.
+    connections go on, and so does the work without files. A file somebody
+    announced and never sends holds nobody up, one that comes slowly still
+    arrives, the host is told once, and a new session takes more.
 17. A viewer who reads nothing sends one entry over and over, refused or known,
     or makes the host ask for a file again and again (`memory.rs`): the host
     grows by nothing. One who sends ever new entries is let go.

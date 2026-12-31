@@ -575,3 +575,12 @@ sessions-host-ip = If you admit this guest, you may see each other's IP addresse
 
 # Notice on desktop when local network discovery is enabled, below the IP address notice.
 sessions-nearby-ip = Local discovery can reveal local addresses before admission.
+
+## What a host hears while the session runs
+
+# Notice for the host of a session, once, when the people in it have added as many files, such as
+# imported parts and pictures, as one session takes, 2 GB together. "It" is the session. What they
+# add from then on is kept on their own devices, in a separate project. The two sentences have to
+# say what still works and how to go on.
+# $project: the name of the project, for example "Desk lamp".
+sessions-files-full = Guests can't add more files to { $project } in this session. To take more, end it and start a new one. Files they add until then stay in copies on their devices.

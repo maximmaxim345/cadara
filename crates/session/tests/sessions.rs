@@ -6,7 +6,7 @@ mod common;
 use common::{person, App, Table, QUIET, UNDER_LOAD};
 use connection::NotJoined;
 use joining::{Code, Refusal};
-use project::{Access, AdmitError, AttachmentId, BranchId, Project, ProjectSource};
+use project::{Access, AdmitError, AttachmentId, BranchId, ChangeBuilder, Project, ProjectSource};
 use serde_json::json;
 use session::{
     GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Person, Relay,
@@ -1839,4 +1839,25 @@ fn a_host_says_under_which_name_a_guest_writes() {
         });
         assert_eq!(table.guest.name(), Some(&admitted));
     }
+}
+
+#[test]
+fn a_host_hears_once_that_its_guests_added_all_the_files_it_takes() {
+    let mut table = Table::joined("files-full", Access::Edit);
+    let peer = table.host.peer_mut().unwrap();
+    peer.take_files_up_to(10_000);
+    for n in 0..3 {
+        let project = table.alex.project.as_mut().unwrap();
+        let view = project.create_view(&table.alex.reg).unwrap();
+        let mut changes = ChangeBuilder::from(&view);
+        changes.add_attachment(vec![n; 5_000]);
+        project.apply_changes(changes, &table.alex.reg).unwrap();
+        table.alex.save();
+    }
+    let told = |news: &&HostNews| matches!(news, HostNews::FilesFull);
+    table.until("the notice", |table| {
+        table.host_news.iter().any(|n| told(&n))
+    });
+    until_quiet(&mut table);
+    assert_eq!(table.host_news.iter().filter(told).count(), 1);
 }

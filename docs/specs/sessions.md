@@ -502,7 +502,15 @@ connected, with `Disconnect` and `Connect`.
   shared design.", naming the reason (access withdrawn, removed from the
   session, another branch than their own, a merge into a branch the role
   doesn't allow, the session ended before the work arrived). The host passes
-  on none of them.
+  on none of them. Two reasons read "because Robin's project could not take
+  it": all guests together added as many files as one session takes
+  (`sync.md` section 6), and the guest writes under another name than the one
+  they were let in under. The second happens only to an app from before the
+  name was kept, after its user changed their display name. They go back to the
+  name from then or ask to join with a code again.
+- The first time work is refused for its files the host reads "Guests can't
+  add more files to Workshop in this session. To take more, end it and start a
+  new one. Files they add until then stay in copies on their devices."
 - Refused work that only the user sees (camera, sections, hidden parts)
   makes no copy.
 - Waiting changes are dropped only after that copy is stored, also where

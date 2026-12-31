@@ -309,6 +309,8 @@ pub enum HostNews {
     UnsavedChanged,
     /// A file of a guest could not be stored. It is tried again.
     FileNotStored(io::Error),
+    /// The guests have added as many files as this session takes. Told once.
+    FilesFull,
     /// The exchange with this participant ended for another reason than a lost connection.
     Ended(ParticipantId, LinkError),
 }
@@ -1018,6 +1020,7 @@ impl HostSession {
                     Event::Received(_) => HostNews::Received,
                     Event::UnsavedChanged => HostNews::UnsavedChanged,
                     Event::FileNotStored(_, error) => HostNews::FileNotStored(error),
+                    Event::FilesFull => HostNews::FilesFull,
                     // `hosting` tells a lost connection too, once it read the last message.
                     Event::Ended(LinkError::Disconnected(Disconnected))
                     | Event::Agreed

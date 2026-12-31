@@ -289,6 +289,14 @@ impl Admission {
         Ok(self.add(user, name, access))
     }
 
+    /// Whether `session` of the project `project`, on `branch`, is of somebody admitted here, also
+    /// of one who was removed since.
+    #[must_use]
+    pub fn made(&self, session: SessionId, project: Uuid, branch: BranchId) -> bool {
+        let mut places = self.participants.values();
+        places.any(|place| place.key.made(session, project, branch))
+    }
+
     /// The place of `user`, also when they were removed.
     fn place_of(&self, user: UserId) -> Option<(ParticipantId, &Participant)> {
         let mut places = self.participants();

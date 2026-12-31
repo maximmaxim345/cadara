@@ -64,6 +64,8 @@ struct Arriving {
     total: Option<u64>,
     /// Some of its bytes came by an earlier connection.
     resumed: bool,
+    /// When it was asked for or its last bytes came.
+    moved: u64,
     /// When the connection was lost.
     left: u64,
 }
@@ -139,6 +141,8 @@ pub struct Fetching {
     requests: u64,
     /// The last connection made.
     pub newest: LinkId,
+    /// Files that stalled in the way of others, with who was asked for them and is to stop.
+    pub stalled: Vec<(AttachmentId, LinkId)>,
 }
 
 /// What a request does.
@@ -269,14 +273,15 @@ impl Fetching {
             return Ask::Full;
         }
         let newest = self.newest;
-        let full = self
+        let turn = self
             .tried
             .get(&id)
             .and_then(|tried| tried.links.get(&source.link));
-        let full = full.is_some_and(|turn| self.passes(self.coming() + turn.total));
+        let total = turn.map_or(0, |turn| turn.total);
+        let full = total > 0 && !self.fits(total, source.link, now);
         if let Some(tried) = self.tried.get_mut(&id) {
             let turn = tried.turn(source.link);
-            if bytes > 0 && bytes + turn.total > MAX_HELD || turn.total > 0 && full {
+            if bytes > 0 && bytes + turn.total > MAX_HELD || full {
                 return Ask::Waits;
             }
             if turn.vain {
@@ -303,6 +308,7 @@ impl Fetching {
             name: source.name,
             request: self.requests,
             resumed: !bytes.is_empty(),
+            moved: now,
             bytes,
             total,
             left: 0,
@@ -391,25 +397,73 @@ impl Fetching {
 
     /// Whether `files`, new ones an entry of the guest on `link` adds that are not stored yet, are
     /// more than this host still takes, as far as their lengths are told.
-    pub fn is_too_much(&self, files: &[AttachmentId], link: LinkId) -> bool {
-        let told = files.iter().map(|id| self.told(*id, link).max(SMALLEST));
-        let told: u64 = told.sum();
-        told > 0 && self.passes(told)
+    pub fn is_too_much(&mut self, files: &[AttachmentId], link: LinkId, now: u64) -> bool {
+        // What of them came is counted already.
+        let came = |id: &AttachmentId| {
+            let here = self.here.get(id).filter(|file| !file.stored);
+            let arriving = self.arriving.get(id);
+            let arriving = arriving.filter(|file| file.from == Some(link));
+            let bytes = here.map(|file| &file.bytes);
+            let bytes = bytes.or_else(|| arriving.map(|file| &file.bytes));
+            bytes.map_or(0, |bytes| bytes.len() as u64)
+        };
+        let more = |id: &AttachmentId| self.told(*id, link).max(SMALLEST) - came(id);
+        let more: u64 = files.iter().map(more).sum();
+        !files.is_empty() && !self.fits(more, link, now)
     }
 
-    /// Whether `bytes` more from guests are too many.
-    fn passes(&self, bytes: u64) -> bool {
-        let most = self.most.unwrap_or(u64::MAX);
-        self.taken.saturating_add(bytes) > most
+    /// Whether this host takes `bytes` more from the guest on `link`, beside all that came so far.
+    /// What others only said they will send takes no room from them. Files of others that stand
+    /// still go when there is no room otherwise, and are asked for again once there is.
+    fn fits(&mut self, bytes: u64, link: LinkId, now: u64) -> bool {
+        let Some(most) = self.most else {
+            return true;
+        };
+        let fits = |files: &Self| files.used().saturating_add(bytes) <= most;
+        if fits(self) {
+            return true;
+        }
+        let still = self.arriving.iter().filter_map(|(id, file)| {
+            let from = file.from.filter(|from| *from != link)?;
+            let stands = now.saturating_sub(file.moved) >= PATIENCE && !file.bytes.is_empty();
+            stands.then_some((*id, from))
+        });
+        let still: Vec<_> = still.collect();
+        for (id, from) in still {
+            let total = self.told(id, from);
+            self.arriving.remove(&id);
+            self.no_room(id, from, total, now);
+            self.stalled.push((id, from));
+            if fits(self) {
+                return true;
+            }
+        }
+        false
     }
 
-    /// The bytes of the files on their way over all connections, as far as their lengths are told,
-    /// and of those not stored yet. None of them counts as taken so far.
-    fn coming(&self) -> u64 {
+    /// The bytes of guests this host took, and those of their files that came and are not stored
+    /// yet, whole or in part.
+    fn used(&self) -> u64 {
         let asked = self.arriving.values().filter(|file| file.from.is_some());
-        let told = asked.filter_map(|file| file.total);
         let here = self.here.values().filter(|file| !file.stored);
-        told.chain(here.map(|file| file.bytes.len() as u64)).sum()
+        let bytes = asked.map(|file| &file.bytes);
+        let bytes = bytes.chain(here.map(|file| &file.bytes));
+        self.taken + bytes.map(|bytes| bytes.len() as u64).sum::<u64>()
+    }
+
+    /// What is still to come of the files on their way by `link`, as far as their lengths are told.
+    fn rest(&self, link: LinkId) -> u64 {
+        let files = self.arriving.values();
+        let files = files.filter(|file| file.from == Some(link));
+        let rest = files.filter_map(|file| Some(file.total? - file.bytes.len() as u64));
+        rest.sum()
+    }
+
+    /// Notes that there was no room for the file `id` of `total` bytes `link` has.
+    fn no_room(&mut self, id: AttachmentId, link: LinkId, total: u64, now: u64) {
+        let tried = self.tried(id);
+        tried.turn(link).total = total;
+        tried.free = now;
     }
 
     /// Stops fetching `id` from `link`. Returns whether it was on its way.
@@ -438,6 +492,7 @@ impl Fetching {
         let told = file.total.replace(piece.total).is_some();
         if sound {
             file.bytes.extend_from_slice(&piece.bytes);
+            file.moved = now;
         }
         let whole = length == piece.total;
         let good = sound && (!whole || AttachmentId::of(&file.bytes) == piece.id);
@@ -451,15 +506,17 @@ impl Fetching {
         }
         let on_time = self.on_time.entry(link).or_insert(now);
         *on_time = now.min(*on_time + piece.bytes.len() as u64 / PACE);
-        if !told || resumed {
-            let (files, bytes) = self.held(Some(link));
-            if files > MAX_FILES || bytes > MAX_HELD || self.passes(self.coming()) {
-                self.arriving.remove(&piece.id);
-                let tried = self.tried(piece.id);
-                tried.turn(link).total = piece.total;
-                tried.free = now;
-                return Taken::NoRoom;
-            }
+        let (files, bytes) = if told && !resumed {
+            (0, 0)
+        } else {
+            self.held(Some(link))
+        };
+        // With each piece, since others may have sent theirs meanwhile.
+        let fits = self.most.is_none() || self.fits(self.rest(link), link, now);
+        if files > MAX_FILES || bytes > MAX_HELD || !fits {
+            self.arriving.remove(&piece.id);
+            self.no_room(piece.id, link, piece.total, now);
+            return Taken::NoRoom;
         }
         if whole {
             self.tried.remove(&piece.id);

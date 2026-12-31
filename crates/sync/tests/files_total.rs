@@ -2,8 +2,11 @@
 
 mod common;
 
+use common::messages::{frames, piece, ENTRIES};
 use common::{Rng, World};
-use project::{Access, AttachmentId, Denial};
+use project::{Access, Admission, AttachmentId, Denial};
+use serde_json::json;
+use sync::Event;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 /// What the host of these tests takes, and the length of the files.
@@ -134,4 +137,123 @@ fn files_named_first_and_given_later_count_too() {
     assert!(after[1] >= 2 * FILE as u64, "{after:?}");
     world.devices[0].save(&reg);
     assert!(world.devices[0].project().missing_attachments().len() >= 5);
+}
+
+/// The first guest tells a file of 90,000 bytes and sends `sent` of them.
+fn announce(world: &mut World, sent: usize) -> (AttachmentId, u64, Vec<u8>) {
+    let bytes = Rng(5).bytes(90_000);
+    let file = AttachmentId::of(&bytes);
+    world.put(0, 0, frames(ENTRIES, &json!(world.naming(1, &[file]))));
+    world.pump(0, 0);
+    let (_, request, _) = world.wants(0, 0)[0];
+    let parts = bytes[..sent].chunks(9_000).zip((0..).step_by(9_000));
+    let pieces = parts.map(|(part, at)| piece(file, request, at, 90_000, part));
+    world.put(0, 0, pieces.collect());
+    world.pump(0, 0);
+    assert!(goes_on(world));
+    (file, request, bytes)
+}
+
+/// The second guest and the host go on for a while, with the first one silent.
+fn go_on(world: &mut World) {
+    let reg = modules::registry();
+    for _ in 0..40 {
+        world.now += 1_000;
+        world.pump(1, 1);
+        world.pump(1, 0);
+        world.pump(0, 0);
+        world.devices[0].save(&reg);
+    }
+}
+
+/// Somebody who says to send much and doesn't takes no room from others.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_file_that_never_comes_holds_up_nobody() {
+    let reg = modules::registry();
+    // Ten bytes, and all but the last ones.
+    for sent in [10, 89_000] {
+        let mut world = hosted();
+        announce(&mut world, sent);
+        let given = add_files(&mut world, 2, 1, 6)[0];
+        let depth = world.devices[2]
+            .part
+            .commit(&reg, common::peers::depth(42.0));
+        world.devices[2].save(&reg);
+        world.now += 20_000;
+        go_on(&mut world);
+        assert!(world.devices[0].project().attachment(given).is_some());
+        assert!(world.devices[0].keys().contains(&depth), "{sent}");
+        assert!(goes_on(&world));
+        assert!(held(&world)[0] <= MOST);
+    }
+}
+
+/// One that is only slow keeps its place, however long it takes.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_slow_file_arrives_beside_those_of_others() {
+    let mut world = hosted();
+    world.devices[0].peer.take_files_up_to(2 * MOST);
+    // A byte a millisecond, a sixtieth of what a peer is expected to send.
+    let (file, request, bytes) = announce(&mut world, 9_000);
+    let others = add_files(&mut world, 2, 2, 6);
+    for at in (9_000..90_000).step_by(9_000) {
+        world.now += 9_000;
+        let part = &bytes[at..at + 9_000];
+        world.put(0, 0, vec![piece(file, request, at as u64, 90_000, part)]);
+        world.pump(0, 0);
+        world.pump(1, 1);
+        world.pump(1, 0);
+    }
+    world.pump(0, 0);
+    assert!(goes_on(&world));
+    let taken = world.devices[0].project();
+    assert!(taken.attachment(file).is_some());
+    assert!(others.iter().all(|file| taken.attachment(*file).is_some()));
+}
+
+/// The host hears of it once, and the next session takes as much again, from the same people and
+/// after a restart too.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_new_session_takes_more_files() {
+    let reg = modules::registry();
+    let mut world = hosted();
+    add_files(&mut world, 1, 8, 1);
+    world.run();
+    let full = |event: &&Event| matches!(event, Event::FilesFull);
+    let events = &world.devices[0].events;
+    assert_eq!(events.iter().filter(full).count(), 1);
+    let link = world.cables[0].links[1];
+    assert!(world.devices[1].keep_refused(link, &reg));
+    world.run();
+    let before = world.devices[0].project().attachments().count();
+    assert!(before >= 3, "{before}");
+
+    world.cut(0);
+    world.cut(1);
+    let host = &mut world.devices[0];
+    let mut admission = Admission::new(&host.part.project);
+    let user = world.devices[1].user;
+    let project = &world.devices[0].part.project;
+    let who = admission.replace(project, user, "Alex".into(), Access::Edit);
+    world.devices[1].participant = Some(who.unwrap());
+    world.devices[0].disk.admission = Some(admission.to_bytes().unwrap());
+    world.restart(0);
+    world.devices[0].peer.take_files_up_to(MOST);
+    world.connect_guest(1);
+    world.run();
+    let files = add_files(&mut world, 1, 2, 300);
+    world.run();
+    world.devices[0].save(&reg);
+    world.restart(0);
+    world.devices[0].peer.take_files_up_to(MOST);
+    world.connect_guest(1);
+    let more = add_files(&mut world, 1, 1, 400);
+    world.run();
+    let taken = world.devices[0].project();
+    let new = files.iter().chain(&more);
+    assert_eq!(
+        new.filter(|file| taken.attachment(**file).is_some())
+            .count(),
+        3
+    );
 }
