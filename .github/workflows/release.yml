@@ -337,6 +337,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      tag: ${{ steps.site.outputs.tag }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
@@ -351,6 +353,7 @@ jobs:
           name: hosted-web
           path: ${{ runner.temp }}/hosted
       - name: Add the Flatpak repository and the list of downloads
+        id: site
         env:
           GH_TOKEN: ${{ github.token }}
         run: ci/release-github.sh site "$RUNNER_TEMP/hosted" "$VERSION"
@@ -362,9 +365,10 @@ jobs:
 
   deploy:
     name: Deploy to cad.hinagata.app
-    needs: site
+    needs: [check, site]
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     concurrency:
@@ -374,6 +378,17 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.parent }}
+          persist-credentials: false
+      # A repeated run brings the site it built back then.
+      - name: Check that no newer release is out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.site.outputs.tag }}
+        run: ci/release-github.sh current "$TAG"
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

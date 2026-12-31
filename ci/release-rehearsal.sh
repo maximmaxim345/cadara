@@ -399,11 +399,29 @@ expect "a site just below what Pages takes passes before the release" env DU_MOR
 refuse "one with 1 KB more is refused before the release" "Keep fewer versions" env DU_MORE=$((940000 - together)) "$github" fits "$hosted" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
 holds "the check adds nothing to the web app" test "$(ls "$hosted")" = index.html
 fresh
+export GITHUB_OUTPUT=$scratch/output
 expect "the site before the first release is the web app alone" "$github" site "$hosted"
 holds "with nothing added" test "$(ls "$hosted")" = index.html
+holds "it says that it is of no release" test "$(cat "$GITHUB_OUTPUT")" = tag=none
+expect "it may go out while there is no release" "$github" current none
+refuse "a site that does not say its release may not" "an unknown release" "$github" current ""
 holds "there are no versions before the first release" test "$("$github" previous "$scratch/previous")" = none
 publish dist1 > /dev/null
 expect "the site takes the Flatpak repository of the release" "$github" site "$hosted" 0.2.0
+holds "it says that it is of this release" test "$(tail -n 1 "$GITHUB_OUTPUT")" = tag=v0.2.0
+unset GITHUB_OUTPUT
+expect "it may go out while this is the last release" "$github" current v0.2.0
+refuse "the site from before the first release may not go out any more" "the last release is v0.2.0 by now" "$github" current none
+cp "$FAKE_GH_STATE" "$scratch/before.json"
+add_release v0.3.0 published pre someone
+expect "it still may after a pre-release" "$github" current v0.2.0
+add_release v0.2.1 published normal 'github-actions[bot]'
+refuse "a deploy repeated after a newer release is refused" "the last release is v0.2.1 by now" "$github" current v0.2.0
+cp "$scratch/before.json" "$FAKE_GH_STATE"
+refuse "also when the releases cannot be listed" "Could not list" env FAKE_GH_FAIL="GET releases" "$github" current v0.2.0
+change "state['main'] = 'new'"
+expect "a repeated emergency deploy of the tip of main goes out" "$github" current v0.2.0 new
+refuse "one of an older commit does not" "main has moved on" "$github" current v0.2.0 old
 holds "as the folder flatpak" test "$(cat "$hosted/flatpak/repo/summary")" = summary
 holds "release.json names the version and its page" test "$(jq -r '.version + " " + .date + " " + .page' "$hosted/release.json")" = "0.2.0 2026-12-31 https://github.com/owner/repo/releases/tag/v0.2.0"
 holds "and every package with its size and checksum" test "$(jq -r '.files[] | select(.name | endswith(".dmg")) | "\(.size) \(.sha256) \(.url)"' "$hosted/release.json")" = "$(wc -c < "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg" | tr -d ' ') $(cut -d' ' -f1 "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg.sha256") https://github.com/owner/repo/releases/download/v0.2.0/hinagata-0.2.0-macos-arm64.dmg"
@@ -426,6 +444,13 @@ expect "a release without a repository starts a new one" "$github" previous "$sc
 holds "with a warning" grep -q "::warning::v0.2.0 has no Flatpak repository" "$scratch/out"
 refuse "but no site goes out without it" "no Flatpak repository" "$github" site "$hosted"
 cd "$ci/.."
+
+echo "== the workflows"
+# Whether the last lines that hold the texts $2 and $3 stand in this order in the workflow $1.
+before() { awk -v one="$2" -v two="$3" 'index($0, one) { first = NR } index($0, two) { second = NR } END { exit !(first && first < second) }' ".github/workflows/$1"; }
+holds "the size of the site is checked before the release is public" before release.yml "release-github.sh fits" "release-github.sh publish"
+holds "a release looks for a newer one right before the deploy" before release.yml "release-github.sh current" "actions/deploy-pages@"
+holds "and so does the emergency deploy" before pages.yml "release-github.sh current" "actions/deploy-pages@"
 
 echo "== ci/release-package.sh native"
 expect "native archives include the desktop helper and notices" "$ci/release-package-test.sh"

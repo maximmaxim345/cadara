@@ -138,6 +138,8 @@ def main():
                 run for run in state["runs"] if run["head_sha"] == sha and (event is None or run["event"] == event)
             ]
         }
+    elif route == ["commits", "main"]:
+        result = {"sha": state["main"]}
     elif route == ["releases"] and method == "GET":
         result = [public(item) for item in sorted(releases, key=lambda item: -item["id"])]
     elif route == ["releases"] and method == "POST":

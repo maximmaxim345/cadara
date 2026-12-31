@@ -12,7 +12,11 @@
 #   ci/release-github.sh fits DIR ARCHIVE    fails when the web app in DIR and the Flatpak repository in
 #                                            the tar file ARCHIVE are too much for Pages, before they are public
 #   ci/release-github.sh site DIR [VERSION]  adds the Flatpak repository and release.json of the last
-#                                            release, which must be VERSION, to the web app in DIR
+#                                            release, which must be VERSION, to the web app in DIR. Writes
+#                                            tag=, that release or "none", to GITHUB_OUTPUT
+#   ci/release-github.sh current TAG [COMMIT]
+#                                            fails when the last release is no longer TAG, or main no longer at
+#                                            COMMIT, so that a repeated deploy does not bring an old site back
 #
 # publish takes all seven packages of a version or nothing. It works on a draft of its own, marked as a pre-release so that release-drafter leaves it alone.
 # Other drafts of the tag stay as they are. A run replaces the draft's whole set of assets with its
@@ -299,6 +303,7 @@ site() {
         tag=$(last)
     done
     [ -z "$version" ] || [ "$tag" = "v$version" ] || fail "The last release is ${tag:-none}, not v$version."
+    echo "tag=${tag:-none}" >> "${GITHUB_OUTPUT:-/dev/null}"
     if [ -z "$tag" ]; then
         echo "There is no release yet, so the web app goes out alone."
         return
@@ -318,10 +323,20 @@ site() {
     echo "It has the Flatpak repository and the downloads of $tag."
 }
 
+current() {
+    local built=$1 commit=${2:-} tag tip
+    tag=$(last)
+    [ "$built" = "${tag:-none}" ] ||
+        fail "This run holds the site of ${built:-an unknown release} and the last release is ${tag:-none} by now. It deployed nothing, so cad.hinagata.app stays as it is."
+    [ -n "$commit" ] || return 0
+    tip=$(gh api "repos/$repo/commits/main" --jq .sha) || fail "Could not look up the tip of main."
+    [ "$tip" = "$commit" ] || fail "main has moved on since this run built the web app. It deployed nothing. Press Run workflow for a new one."
+}
+
 case "${1:-}:$#" in
-    last:1 | checks:2 | previous:2 | publish:6 | fits:3 | site:2 | site:3) "$@" ;;
+    last:1 | checks:2 | previous:2 | publish:6 | fits:3 | site:2 | site:3 | current:2 | current:3) "$@" ;;
     *)
-        sed -n '4,16p' "$0" | cut -c3- >&2
+        sed -n '4,20p' "$0" | cut -c3- >&2
         exit 2
         ;;
 esac

@@ -20,6 +20,8 @@ jobs:
     name: Build the web app
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.site.outputs.tag }}
     env:
       CC_wasm32_unknown_unknown: clang-22
       CXX_wasm32_unknown_unknown: clang++-22
@@ -84,6 +86,7 @@ jobs:
       - name: Start it in a browser
         run: python3 ci/release-web-test.py _site
       - name: Add the Flatpak repository and downloads of the last release
+        id: site
         env:
           GH_TOKEN: ${{ github.token }}
         run: ci/release-github.sh site _site
@@ -110,12 +113,24 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A repeated run brings the site it built back then.
+      - name: Check that the site is not an old one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REPEATED: ${{ github.run_attempt != '1' && github.sha || '' }}
+        run: ci/release-github.sh current "$TAG" ${REPEATED:+"$REPEATED"}
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
