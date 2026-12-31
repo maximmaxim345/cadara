@@ -121,12 +121,7 @@ fn draft(
         part.steps().iter().filter_map(|s| s.part_number),
     );
     let draft = StepTool::new_draft(id, name.to_owned(), operation, None, number);
-    for write in StepTool::open(draft) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
+    apply(&mut session, StepTool::open(draft))?;
     Ok(session)
 }
 
@@ -415,6 +410,44 @@ fn taken_fields(operation: &ModelingOperation) -> String {
     )
 }
 
+/// The saved step `s` in its open dialog.
+fn opened(s: &Step) -> Result<SessionData, Error> {
+    let mut session = SessionData::default();
+    apply(
+        &mut session,
+        StepTool::open(StepTool::edit_draft(s.clone())),
+    )?;
+    Ok(session)
+}
+
+fn apply(session: &mut SessionData, writes: Writes) -> Result<(), Error> {
+    for write in writes {
+        let Write::Session(change) = write else {
+            return Err(Error::Failed);
+        };
+        session.apply(change);
+    }
+    Ok(())
+}
+
+/// Makes `edits` in the open dialog and accepts it.
+fn accepted(
+    part: &PersistentData,
+    session: &mut SessionData,
+    edits: Vec<Tx>,
+) -> Result<Vec<Tx>, Error> {
+    let mut dialog = StepDialog::default();
+    apply(
+        session,
+        StepTool::edit(&mut dialog.batch, None, edits, false),
+    )?;
+    let tool = StepTool::new(part, session);
+    if let Some(refusal) = tool.refusal(&dialog) {
+        return Err(Error::Input(refusal.into_owned()));
+    }
+    Ok(tool.accept().into_persistent())
+}
+
 fn numeric(
     (part, outer): (&PersistentData, &[Parameter]),
     target: &Target,
@@ -435,13 +468,7 @@ fn numeric(
     if unit(n) != expected || !Number::of(&s.operation).contains(&n) {
         return Err(Error::Input(taken_fields(&s.operation)));
     }
-    let mut session = SessionData::default();
-    for write in StepTool::open(StepTool::edit_draft(s.clone())) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
+    let mut session = opened(s)?;
     let tool = StepTool::new(part, &session).with_units(Units::default());
     let (text, expression) = match edit {
         Edit::Expression { expression, .. } => (
@@ -482,18 +509,7 @@ fn numeric(
     if expression.is_some() || s.formula(&Input::Number(n)).is_some() {
         edits.push(expressions::set(s.id, Input::Number(n), expression));
     }
-    let mut dialog = StepDialog::default();
-    for write in StepTool::edit(&mut dialog.batch, None, edits, false) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
-    let tool = StepTool::new(part, &session);
-    if let Some(refusal) = tool.refusal(&dialog) {
-        return Err(Error::Input(refusal.into_owned()));
-    }
-    let writes = tool.accept().into_persistent();
+    let writes = accepted(part, &mut session, edits)?;
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());

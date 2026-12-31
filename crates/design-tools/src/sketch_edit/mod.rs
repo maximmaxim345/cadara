@@ -53,7 +53,7 @@ pub(crate) mod text;
 pub(crate) use pattern::numbers;
 pub use profile::profile_changes;
 pub use project::plan_projection;
-pub use read::inspect;
+pub use read::{frame_report, inspect, plane_report};
 pub(crate) use size::check_counts;
 pub use size::{counts_by_formula, curve_count, without_copies, MOST_CURVES};
 pub(crate) use spline::has_spline;

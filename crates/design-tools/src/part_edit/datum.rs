@@ -1,6 +1,7 @@
 //! A datum plane, axis or point made from picks and from steps and sketches named by ID.
 use super::{
-    create_feature, id, json, problem, step, Edit, Error, PersistentData, Tx, Value, ORDER,
+    accepted, create_feature, id, json, opened, problem, step, Edit, Error, PersistentData, Tx,
+    Value, ORDER,
 };
 use crate::input;
 use crate::inspection::same_name;
@@ -22,11 +23,9 @@ use modeling_module::{
         ModelingOperation,
     },
     persistent_data::{BuiltModel, Step},
-    session_data::SessionData,
-    tool::{datum, StepDialog, StepTool},
+    tool::{datum, StepTool},
     topo::name::{GeometryKey, SubshapeKind, TopoRef},
 };
-use module::{tool::Write, DataSection};
 use nalgebra::{Point3, Vector3};
 use texts::untranslated;
 use uuid::Uuid;
@@ -508,13 +507,7 @@ fn change(
             return Err(problem(ORDER));
         }
     }
-    let mut session = SessionData::default();
-    for write in StepTool::open(StepTool::edit_draft(s.clone())) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
+    let mut session = opened(s)?;
     let tool = StepTool::new(part, &session);
     let operation = datum_of(asked, held, Some(held), inputs)?;
     let mut dropped = vec![];
@@ -548,18 +541,7 @@ fn change(
         )));
     }
     edits.extend(dropped);
-    let mut dialog = StepDialog::default();
-    for write in StepTool::edit(&mut dialog.batch, None, edits, false) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
-    let tool = StepTool::new(part, &session);
-    if let Some(refusal) = tool.refusal(&dialog) {
-        return Err(Error::Input(refusal.into_owned()));
-    }
-    Ok((tool.accept().into_persistent(), operation))
+    Ok((accepted(part, &mut session, edits)?, operation))
 }
 
 /// Makes or changes the datum of `edit`.
