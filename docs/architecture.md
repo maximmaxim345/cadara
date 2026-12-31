@@ -3006,6 +3006,11 @@ place of the page's start function. It is a crate of its own since
   whether another branch holds what the assistant tries. What the user changes
   while a grant stands is built again for the grant, and a step the user
   stopped is left out in the window only (`ModelCache::shared_halts`).
+  One case still tells: the window has no finished model to lend of a part
+  that holds a step stopped on another branch with the same values up to it.
+  An assistant that guesses all of them on the shared branch sees its first
+  look cost one build more, once the user showed that branch and approved
+  again.
   `ModelCache::work` counts builds, walked steps and meshes of the window and
   its shelves together, and `work_once.rs` compares them for right and wrong
   guesses.
@@ -3019,7 +3024,10 @@ place of the page's start function. It is a crate of its own since
   at once when an edit needs it. The walks of the four parts used last are
   kept, about 20 MB for one of 62 steps, and a look has each part walked only
   once. They end with the approval, and with their part on a branch the
-  assistant works on itself.
+  assistant works on itself. A step that never ends keeps the thread of its
+  walk also after that, and an edit waiting for it keeps its worker. The walk
+  is made even when the person stopped that step, since leaving it out would
+  tell of the Stop, which may have been on another branch.
 - **Builds of visited points** (`Copies`,
   `crates/model-cache/src/copies.rs`), one bound for all open projects: the
   builds only History's copies used, at most 96 and at most 384 MB, 128 MB
@@ -3409,8 +3417,9 @@ These descriptions never read a project or identify a connection. Only
    that runs for 45 s goes on as a job of its grant (`Authority::overdue`).
 
 6. `authority/scope.rs` retains issued selection tuples and evidence per
-   branch of a grant. Branch History, build stops and changes to committed file
-   availability expire reads, selections and staged jobs. The window
+   branch of a grant. Branch History, a step that crashed or builds again and
+   changes to committed file availability expire reads, selections and staged
+   jobs. The window
    also checks buffered replies before flushing more bytes.
    `authority/jobs.rs` binds ordered chunks and cancellation to one
    request. Finalization runs the same `design/batch.rs` as a direct call.

@@ -46,6 +46,23 @@ impl ModelCache {
         self.halts().clone()
     }
 
+    /// The steps of [`Self::halt_snapshot`] that other caches of this project leave out too: those
+    /// that crashed or that the app closed on. What the person at this window stopped stays here.
+    /// It would tell what the design held then, also on a branch another caller may not read.
+    #[must_use]
+    pub fn shared_halts(&self) -> HashMap<PartStep, Halt> {
+        let mut halts = self.halts().clone();
+        halts.retain(|_, halt| *halt != Halt::Stopped);
+        halts
+    }
+
+    /// Whether a step of the part `data` was stopped here.
+    pub(crate) fn stopped_in(&self, data: DataId) -> bool {
+        let stopped =
+            |(step, halt): (&PartStep, &Halt)| step.part == data && *halt == Halt::Stopped;
+        self.halts().iter().any(stopped)
+    }
+
     /// Before the first build of a fresh cache, add the steps another cache
     /// skips. Keep the new cache's own crash notes as well.
     #[cfg(not(target_arch = "wasm32"))]

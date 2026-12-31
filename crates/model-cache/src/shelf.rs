@@ -267,7 +267,7 @@ impl ModelCache {
             counts: Arc::clone(&self.counts),
             begun: Mutex::default(),
             ahead: Mutex::default(),
-            halts: self.halts().clone(),
+            halts: self.shared_halts(),
             retired: Mutex::new(false),
         });
         if let Some(begun) = begun.filter(|begun| made.leaves_out(&begun.halts)) {
@@ -299,7 +299,7 @@ impl ModelCache {
     #[must_use]
     pub fn begun_of(&self, state: &ProjectView, branch: BranchId) -> Begun {
         // First, so a step left out meanwhile makes the rest useless rather than wrong.
-        let halts = self.halts().clone();
+        let halts = self.shared_halts();
         let shown = |entry: &Entry| entry.used_on.contains(&branch);
         let built = holding(&self.kinds, &self.lock(), state, shown);
         Begun {
@@ -381,13 +381,15 @@ impl ModelCache {
         if self.on.is_some() || !matches!(key.1, Build::Built | Build::Overridden(_)) {
             return None;
         }
-        let halts = self.halts().clone();
+        let halts = self.shared_halts();
         let known = self.shelves().clone();
         known
             .iter()
             .rev()
             .filter(|shelf| shelf.leaves_out(&halts))
             .find_map(|shelf| lend(&self.kinds, &shelf.kept.lock(), key, view))
+            // The steps stopped here are built there.
+            .filter(|lent| !lent.iter().any(|((data, _), _)| self.stopped_in(*data)))
     }
 
     /// The walks a walk of the part `data` may go on from besides the one kept here: on a shelf the
@@ -398,7 +400,10 @@ impl ModelCache {
             let begun = shelf.begun_walks(data, || self.building.ended());
             return trial.into_iter().chain(begun).collect();
         }
-        let halts = self.halts().clone();
+        if self.stopped_in(data) {
+            return Vec::new();
+        }
+        let halts = self.shared_halts();
         let known = self.shelves().clone();
         known
             .iter()

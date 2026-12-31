@@ -139,7 +139,7 @@ fn shelves_that_begin_alike_get_the_same_whatever_the_window_built_since() {
     // One that leaves out a step since then cannot go on from a state that has it.
     window.inherit_halts(&HashMap::from([(
         walked(&f, part, 4),
-        model_cache::Halt::Stopped,
+        model_cache::Halt::Crashed,
     )]));
     assert_ne!(asked(costs(&window)[0]), Work::default());
 }
@@ -176,7 +176,7 @@ fn a_shelf_after_another_begins_with_what_was_built_there_and_nothing_else() {
     assert_eq!(costs(&window, &edited), own);
     window.inherit_halts(&HashMap::from([(
         walked(&f, part, 4),
-        model_cache::Halt::Stopped,
+        model_cache::Halt::Crashed,
     )]));
     assert_ne!(asked(costs(&window, &edited)[0]), Work::default());
 }
@@ -582,6 +582,32 @@ fn a_build_that_leaves_out_a_step_is_not_shared() {
     stopped.build_on(&shelf);
     let partial = stopped.built(&view, part).unwrap();
     let whole = window.built(&view, part).unwrap();
+    assert!(whole.shape.volume() > partial.shape.volume() + 0.1);
+}
+
+#[test]
+fn a_step_stopped_in_the_window_is_built_on_a_shelf_and_stays_out_of_the_window() {
+    let mut f = Fixture::new();
+    let part = f.part(0.).1;
+    f.bar(part, [0., 3.], 3, ExtrudeMode::Add);
+    let view = f.view();
+    let mut window = cache();
+    let begun = begun(&window, &view);
+    let before = window.shelf(Some(&begun));
+    window.inherit_halts(&HashMap::from([(
+        walked(&f, part, 4),
+        model_cache::Halt::Stopped,
+    )]));
+    assert!(window.shared_halts().is_empty());
+    let whole = call(&before).built(&view, part).unwrap();
+    assert!(whole.errors.is_empty());
+    // One made after the stop begins with the same.
+    let after = window.shelf_after(&before, &view);
+    let read = cost(&window, || {
+        call(&after).built(&view, part).unwrap();
+    });
+    assert_eq!(read, Work::default());
+    let partial = window.built(&view, part).unwrap();
     assert!(whole.shape.volume() > partial.shape.volume() + 0.1);
 }
 

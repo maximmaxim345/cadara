@@ -53,7 +53,7 @@ impl Grant {
         match cause {
             Some(Cause::Own) => untranslated("Your own last write replaced this revision. Use the revision in its answer for the next edit.").to_owned(),
             Some(Cause::Edit { since }) => self.edited_since(since, host, reg),
-            Some(Cause::Build) => untranslated("A build was stopped or started again in the app after this revision. Read the design again and use the new revision.").to_owned(),
+            Some(Cause::Build) => untranslated("A step was left out after a crash or built again in the app after this revision. Read the design again and use the new revision.").to_owned(),
             Some(Cause::File) => untranslated("A file this branch uses arrived or was removed after this revision. Read the design again and use the new revision.").to_owned(),
             None => untranslated("This revision is not the latest one of this connection. Use the revision of the last answer, or read the design again.").to_owned(),
         }

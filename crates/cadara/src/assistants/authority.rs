@@ -229,7 +229,7 @@ impl Grant {
             batches: BTreeSet::new(),
             id,
             applied,
-            halts: cache.halt_snapshot(),
+            halts: cache.shared_halts(),
             models: models(&view),
             target,
             role,
@@ -260,9 +260,9 @@ impl Grant {
         reg: &ModuleRegistry,
         shared: &Shared,
     ) -> Result<bool, Error> {
-        // Stop and Build Again change what the project can build without
+        // A crash and Build Again change what the project can build without
         // appending to the log, even between a preview and its edit.
-        let halts = cache.halt_snapshot();
+        let halts = cache.shared_halts();
         if self.halts != halts {
             self.halts = halts;
             // The models built so far may leave out other steps.

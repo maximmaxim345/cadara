@@ -164,7 +164,8 @@ Quitting cancels unfinished exports and removes their temporary files.
 - Keep the returned `result.handle`. One request can be outstanding per
   connection. The same request returns the same handle. It expires five
   minutes after the first request. A change to the approved revision,
-  including a build stop or a change to available input files, invalidates it.
+  including one to available input files and a step that crashed or builds
+  again, invalidates it.
 - Call `export_file` with only `grant` and `handle`. While `result.state` is
   `pending`, wait for the person before trying again. After approval one
   call consumes it. Success returns `exported`, the document ID, format
@@ -344,9 +345,10 @@ and a text copy. An image is a separate MCP image block.
   and `result`. Preview is optional. A preview never grants write access.
   The `revision` of a write names exactly the state the write left, so the
   next edit can use it without a read in between. Snapshots and selections
-  end with every write. An edit, Undo or Redo by anybody else, a build
-  stopped or started again in the app and a change of a file the branch
-  uses end the revision. An edit with an ended revision is refused with the
+  end with every write. An edit, Undo or Redo by anybody else, a step the
+  app leaves out after a crash or builds again and a change of a file the
+  branch uses end the revision. Stopping a build in the app does not: that is
+  for the window alone, and the assistant builds such a step. An edit with an ended revision is refused with the
   code `stale`. The message names the change and its document, for example
   "The user of the app made the change "Set parameter" in "Bracket"
   after this revision", or says that an own later write replaced it.
