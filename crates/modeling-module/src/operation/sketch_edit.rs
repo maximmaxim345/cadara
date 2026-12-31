@@ -5,7 +5,7 @@
 //! spline forward to the first entity it would hit.
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
-use super::sketch_solve::{taking_freedom, touch_point};
+use super::sketch_solve::{solve_sketch, taking_freedom, touch_point};
 use super::sketch_spline::{freed_arms, freed_sides, part_of, run_on_changes, CutEnd};
 use crate::free_curve::Chain;
 use crate::operation::Operation;
@@ -13,7 +13,7 @@ use crate::oval::OvalPart;
 use crate::profile::{
     circle_crossings, oval_crossings, pieces, segment_crossings, FragmentCurve, Piece,
 };
-use sketch_solver::math;
+use sketch_solver::{math, SolveStatus};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -718,6 +718,59 @@ fn length_constraints(sketch: &Sketch, entity: Uuid) -> impl Iterator<Item = Uui
         .map(|(id, _)| *id)
 }
 
+/// Why Extend cannot reach the first hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{}", self.reason())]
+pub enum ExtendError {
+    Blocked,
+    TooLarge,
+}
+
+/// The first hit of Extend, before solving the sketch.
+#[derive(Debug)]
+pub struct Extension {
+    changes: Vec<SketchChange>,
+    tip: Uuid,
+    pub target: Point2D,
+}
+
+impl Extension {
+    /// The edit only if the solve lets the end stay at the hit. A fixed curve takes
+    /// its new position as fixed, so the end alone cannot tell whether it solved.
+    ///
+    /// # Errors
+    /// An [`ExtendError`] if the sketch does not solve at the hit.
+    pub fn changes(self, sketch: &Sketch) -> Result<Vec<SketchChange>, ExtendError> {
+        let mut after = sketch.clone();
+        for change in &self.changes {
+            after.apply_change(change.clone());
+        }
+        let solved = solve_sketch(&after, None);
+        let hit = solved
+            .positions
+            .iter()
+            .any(|(id, pos)| *id == self.tip && pos.distance(self.target) <= super::JOIN_DISTANCE);
+        match solved.status {
+            SolveStatus::Converged if hit => Ok(self.changes),
+            SolveStatus::TooLarge => Err(ExtendError::TooLarge),
+            _ => Err(ExtendError::Blocked),
+        }
+    }
+}
+
+/// The changes for Extend, when the curve hits another and the sketch can reach it.
+#[must_use]
+pub fn extend_changes(
+    sketch: &Sketch,
+    entity: Uuid,
+    endpoint: Uuid,
+    next_id: impl FnMut() -> Uuid,
+) -> Option<Vec<SketchChange>> {
+    extension(sketch, entity, endpoint, next_id)?
+        .changes(sketch)
+        .ok()
+}
+
 /// Changes moving the given endpoint of line or arc `entity` forward along
 /// its line, circle or ellipse to the first other entity it hits.
 ///
@@ -725,12 +778,12 @@ fn length_constraints(sketch: &Sketch, entity: Uuid) -> impl Iterator<Item = Uui
 /// stays. `None` for a copy or when nothing is hit.
 #[must_use]
 #[allow(clippy::too_many_lines, reason = "one arm per entity kind")]
-pub fn extend_changes(
+pub fn extension(
     sketch: &Sketch,
     entity: Uuid,
     endpoint: Uuid,
     next_id: impl FnMut() -> Uuid,
-) -> Option<Vec<SketchChange>> {
+) -> Option<Extension> {
     if sketch.pattern_copy(entity).is_some()
         || sketch.pattern_copy(endpoint).is_some()
         || sketch.polygon_of(entity).is_some()
@@ -775,7 +828,12 @@ pub fn extend_changes(
             let (tip, speed) = (chain.at(param), chain.direction(param));
             let sign = if end { 1.0 } else { -1.0 };
             let hit = ray_hit(tip, Point2D::new(speed.x * sign, speed.y * sign))?;
-            return run_on_changes(sketch, entity, endpoint, hit, next_id);
+            let (point, changes) = run_on_changes(sketch, entity, endpoint, hit, next_id)?;
+            return Some(Extension {
+                changes,
+                tip: point,
+                target: hit,
+            });
         }
         SketchEntity::EllipticalArc { start, end, .. } => {
             let part = OvalPart::of(sketch, definition)?;
@@ -863,10 +921,14 @@ pub fn extend_changes(
         | SketchEntity::Ellipse { .. }
         | SketchEntity::Projected { .. } => return None,
     };
-    Some(vec![SketchChange::MovePoint {
-        id: endpoint,
-        pos: target,
-    }])
+    Some(Extension {
+        changes: vec![SketchChange::MovePoint {
+            id: endpoint,
+            pos: target,
+        }],
+        tip: endpoint,
+        target,
+    })
 }
 
 /// A distance from `from` past which no sketch geometry lies.

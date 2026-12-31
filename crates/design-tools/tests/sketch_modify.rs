@@ -631,6 +631,24 @@ fn a_parameter_cannot_take_a_pattern_past_the_limit() {
 }
 
 #[test]
+fn extend_reports_that_a_driving_length_holds_the_end_back() {
+    let mut f = Fixture::new();
+    let (a, b) = (f.point(0., 0.), f.point(10., 0.));
+    let line = f.line(a, b);
+    let (c, d) = (f.point(20., -5.), f.point(20., 5.));
+    f.line(c, d);
+    f.edit(json!({"action":"constrain","relation":{"kind":"fix","geometry":a}}));
+    f.edit(json!({"action":"constrain","relation":{"kind":"horizontal","line":line}}));
+    f.edit(json!({"action":"constrain","relation":{
+        "kind":"distance","a":a,"b":b,"axis":"aligned","distance_mm":10}}));
+    let reason = f.refused(json!({"action":"extend","entity":line,"endpoint":b}));
+    assert_eq!(
+        reason,
+        "The constraints keep this end from reaching the next curve."
+    );
+}
+
+#[test]
 fn a_move_turns_scales_and_says_what_it_removes() {
     let mut f = Fixture::new();
     let (a, b) = (f.point(0., 1.), f.point(10., 1.));

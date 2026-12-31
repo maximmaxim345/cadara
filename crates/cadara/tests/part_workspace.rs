@@ -4227,3 +4227,26 @@ fn a_scale_about_a_vertex_waits_for_the_corner_clicked_in_the_view() {
     let found = [min, max].map(|corner| corner.map(f64::round));
     assert_eq!(found, [[-40.0, -25.0, -10.0], [40.0, 25.0, 10.0]]);
 }
+
+#[test]
+fn extend_says_why_a_dimensioned_line_stays_put_without_an_undo_step() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 0.0);
+    part.msg("constraint:dimension");
+    place_dimension(&mut part, &[(20.0, 0.0)], (20.0, -10.0), "40");
+    part.msg("tool:line");
+    part.click_sketch(60.0, -20.0);
+    part.click_sketch(60.0, 20.0);
+    part.msg("tool:extend");
+    let before = draft(&part);
+    part.click_sketch(32.0, 0.0);
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("The constraints keep this end from reaching the next curve.")
+    );
+    assert_eq!(draft(&part), before);
+}

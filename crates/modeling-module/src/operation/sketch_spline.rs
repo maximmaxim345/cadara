@@ -852,7 +852,7 @@ pub(super) fn run_on_changes(
     endpoint: Uuid,
     target: Point2D,
     mut next_id: impl FnMut() -> Uuid,
-) -> Option<Vec<SketchChange>> {
+) -> Option<(Uuid, Vec<SketchChange>)> {
     let chain = Chain::of_spline(sketch, id)?;
     let through = sketch.spline_points(id)?;
     let ahead = through.last()?.point == endpoint;
@@ -898,7 +898,7 @@ pub(super) fn run_on_changes(
         back: Some(back),
     });
     changes.extend(freed_arms(sketch, &changes));
-    Some(changes)
+    Some((point, changes))
 }
 
 /// Changes adding a point to spline `id` where it runs at `param`.

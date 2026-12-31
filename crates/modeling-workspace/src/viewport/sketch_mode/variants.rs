@@ -56,6 +56,7 @@ pub(super) const fn committed(
         committed: true,
         finished: false,
         formulas: Vec::new(),
+        refusal: None,
     }
 }
 

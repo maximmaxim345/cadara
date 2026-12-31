@@ -1,6 +1,8 @@
-//! What the Construction switch and a typed radius do to a single curve of a sketch.
+//! Construction, Extend and a typed radius on a single curve of a sketch.
 
 use crate::operation::sketch::{axis_line, OwnedShape, Sketch, SketchChange, SketchConstraint};
+use crate::operation::sketch_edit::ExtendError;
+use crate::operation::sketch_solve::TOO_LARGE_TO_SOLVE;
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -62,4 +64,15 @@ pub fn resize(sketch: &Sketch, curve: Uuid, radius: f64) -> Result<SketchChange,
         return Err(ResizeError::Fixed);
     }
     Ok(SketchChange::SetCircleRadius { id: curve, radius })
+}
+
+impl ExtendError {
+    /// The notice shown for a hit the sketch cannot reach.
+    #[must_use]
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Blocked => super::sketch_names::words::sketch_extend_blocked(),
+            Self::TooLarge => TOO_LARGE_TO_SOLVE,
+        }
+    }
 }
