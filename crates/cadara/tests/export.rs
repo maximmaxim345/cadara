@@ -687,6 +687,45 @@ fn names_that_are_one_file_on_macos_get_a_file_each() {
 
 #[cfg(unix)]
 #[test]
+fn two_export_names_pointing_to_one_file_leave_the_folder_unchanged() {
+    use std::os::unix::fs::symlink;
+    let folder = folder("same-target");
+    let base = folder.join("Base.step");
+    let lid = folder.join("Lid.step");
+    let check = || {
+        let error = write_each(
+            parts(&["Base", "Lid"]),
+            None,
+            Choices::default(),
+            &folder,
+            &["Base.step".into(), "Lid.step".into()],
+            &Progress::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("Base.step") && error.contains("Lid.step"),
+            "{error}"
+        );
+        assert_eq!(names_in(&folder), ["Base.step", "Lid.step"]);
+        assert!(base.is_symlink());
+    };
+    symlink("Lid.step", &base).unwrap();
+    std::fs::write(&lid, b"old").unwrap();
+    check();
+    assert_eq!(std::fs::read(&lid).unwrap(), b"old");
+
+    std::fs::remove_file(&lid).unwrap();
+    std::fs::remove_file(&base).unwrap();
+    symlink("missing.step", &base).unwrap();
+    symlink(folder.canonicalize().unwrap().join("missing.step"), &lid).unwrap();
+    check();
+    assert!(lid.is_symlink());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn a_link_to_a_missing_file_makes_that_file_only_after_asking() {
     let folder = folder("dangling");
     let link = folder.join("Base.step");

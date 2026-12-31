@@ -631,3 +631,8 @@ kit-collection-not-deleted = The collection folder could not be deleted: { $why 
 
 # Sentence below the heading of the collection Personal, until the user writes another description.
 kit-personal-description = Your private project space.
+
+# Error in Export when a link would make two parts overwrite the same file.
+# $first: the file name of one part, for example "Base.step".
+# $second: the file name of the other part, for example "Lid.step".
+kit-export-same-file = { $first } and { $second } point to the same file. Choose another folder.

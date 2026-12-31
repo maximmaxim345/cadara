@@ -205,6 +205,20 @@ impl Place {
         Ok(place)
     }
 
+    /// Compare missing files through their parent too, since the link may use another
+    /// path to the same folder. As for part names, allow for case-insensitive file systems.
+    fn destination(&self) -> std::path::PathBuf {
+        if let (None, Some(parent), Some(name)) =
+            (&self.old, self.path.parent(), self.path.file_name())
+        {
+            let folder = parent.canonicalize().unwrap_or_else(|_| parent.to_owned());
+            return name
+                .to_str()
+                .map_or_else(|| folder.join(name), |name| folder.join(folded(name)));
+        }
+        self.path.clone()
+    }
+
     /// Whether a pipe or a device is there, which takes the bytes itself.
     fn is_special(&self) -> bool {
         self.old.as_ref().is_some_and(|old| !old.is_file())
@@ -337,6 +351,17 @@ pub fn write_each(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if !agreed.is_empty() {
+        let mut destinations = std::collections::HashMap::new();
+        for (place, (name, _)) in places.iter().zip(&files) {
+            if let Some(first) = destinations.insert(place.destination(), name) {
+                return Err(ExportError::SameFile {
+                    first: first.clone(),
+                    second: name.clone(),
+                });
+            }
+        }
+    }
     let mut staged = Staged::new(progress);
     let ready = places
         .iter()

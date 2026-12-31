@@ -236,7 +236,8 @@ On the desktop:
   dialog says which ("The folder Prints already has Base.stl. Replace
   it?") and its footer offers `Back` and `Replace`. `Back`, Esc and any
   changed choice go back to Export, which asks for a folder again. A link
-  counts as a file, also when what it points to is gone. The folder's other
+  counts as a file, also when what it points to is gone. If two names
+  point to the same file, Export names both and writes nothing. The folder's other
   files are never touched: when one of these names turns up while the export
   is made, that file stays and the part gets the next free number.
 - Every file is made and written under a temporary name before the first
