@@ -202,6 +202,44 @@ fn a_kept_dialog_reads_a_parameter_renamed_in_another_window_by_its_new_name() {
 }
 
 #[test]
+fn a_kept_dialog_keeps_the_old_value_when_another_window_reuses_the_name() {
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    first.driver_msg("addparam:width=10 mm");
+    first.msg("save");
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+
+    first.driver_msg("add:extrude");
+    first.driver_msg("value:width * 2");
+    assert_eq!(drafted_expressions(&first), ["width * 2"]);
+    first.quit();
+    second.driver_msg("delparam:width");
+    second.driver_msg("addparam:width=40 mm");
+    second.msg("save");
+
+    first.restart();
+    first.resize(1280.0, 800.0);
+    first.msg("openproject:0");
+    first.msg("opendoc:0");
+    let view = first.project_view().unwrap();
+    let part = view
+        .open_data_by_id::<modeling_module::ModelingModule>(first.tab_data().unwrap())
+        .unwrap();
+    assert_eq!(part.persistent.parameters()[0].expression.text, "40 mm");
+    let step = &part.session_data.draft.as_ref().unwrap().item;
+    assert!(step.expressions.is_empty());
+    assert_eq!(
+        modeling_module::number::Number::Depth.get(&step.operation),
+        Some(20.0)
+    );
+}
+
+#[test]
 fn every_join_tells_of_itself_also_after_the_notice_of_an_earlier_one_was_closed() {
     let notice =
         "This project was also saved from another window. Its changes and yours are both kept.";

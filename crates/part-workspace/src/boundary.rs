@@ -881,7 +881,7 @@ impl Workspace for PartWorkspace {
             part.persistent.parameters().scoped(&outer),
         );
         // Before the draft is put on the step as it is now, which reads the new names already.
-        for (from, to) in workspace_kit::parameters::replaced(was, &now, was) {
+        for (from, to) in workspace_kit::parameters::recovered_replacements(was, &now) {
             replace_parameter(&mut kept.draft, &from, &to);
         }
         kept.reopen(&part, held, cb);

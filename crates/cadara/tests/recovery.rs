@@ -859,6 +859,28 @@ fn assert_kept_and_reopened(operation: ModelingOperation) {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(debug_driver)]
+fn checkpoint_dialogs(
+    a: &mut cadara_lib::harness::WorkspaceHarness,
+    table: project::DataId,
+    part: project::DataId,
+) {
+    // Keep both formulas in an undo step as well as in the dialog.
+    let mut cb = project::ChangeBuilder::from(a.view().as_ref());
+    a.view()
+        .open_data_by_id::<ModelingModule>(part)
+        .unwrap()
+        .apply_session(SessionChange::CheckpointDraft, &mut cb);
+    a.view()
+        .open_data_by_id::<AssemblyModule>(table)
+        .unwrap()
+        .apply_session(
+            assembly_module::session::SessionChange::CheckpointDraft,
+            &mut cb,
+        );
+    a.apply_elsewhere(cb);
+}
+
 /// The expressions of the open dialog of the Part `part`, and of the one of the Assembly `table`.
 #[cfg(debug_driver)]
 fn dialog_texts(
@@ -869,12 +891,16 @@ fn dialog_texts(
     let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
     let draft = part.session_data.draft.as_ref().expect("the part's dialog");
     let expressions = draft.item.expressions.iter();
-    let in_part = expressions.map(|(_, e)| e.text.clone()).collect();
+    let in_part: Vec<_> = expressions.map(|(_, e)| e.text.clone()).collect();
+    let previous = &draft.history.last().unwrap().snapshot.expressions;
+    assert!(previous.iter().map(|(_, e)| &e.text).eq(&in_part));
     let table = view
         .open_data_by_id::<assembly_module::AssemblyModule>(table)
         .unwrap();
     let draft = table.session_data.draft.as_ref().expect("the Move dialog");
-    let in_table = draft.draft.item.texts().map(str::to_owned).collect();
+    let in_table: Vec<_> = draft.draft.item.texts().map(str::to_owned).collect();
+    let previous = &draft.draft.history.last().unwrap().snapshot;
+    assert!(previous.texts().eq(in_table.iter().map(String::as_str)));
     [in_part, in_table]
 }
 
@@ -914,6 +940,7 @@ fn kept_dialogs_of_an_assembly_and_its_part_follow_parameters_changed_since() {
     a.msg("accept");
     a.msg("move:0");
     a.msg("value:x=gap + depth * 2 + old");
+    checkpoint_dialogs(&mut a, table, part);
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     a.save(&dir);
@@ -961,6 +988,21 @@ fn kept_dialogs_of_an_assembly_and_its_part_follow_parameters_changed_since() {
         [
             vec!["gap * 3 + (5)"],
             vec!["depth", "depth + gap * 2 + (5)"]
+        ]
+    );
+    assert_eq!(
+        reopened(vec![
+            AssemblyTransaction::DeleteParameter {
+                name: "old".into(),
+                value: None
+            },
+            AssemblyTransaction::SetParameter(modeling_module::expression::Parameter::new(
+                "old", "40"
+            )),
+        ]),
+        [
+            vec!["depth * 3 + (5)"],
+            vec!["gap", "gap + depth * 2 + (5)"]
         ]
     );
     std::fs::remove_dir_all(&dir).unwrap();

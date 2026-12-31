@@ -774,8 +774,8 @@ step would revert it.
 - A draft that names a parameter also holds the `parameters` in reach (for a part inside an Assembly those of the Assembly too). A
   parameter renamed since, told by its id, takes its new name in the draft,
   its undo steps and its recorded edits, and one deleted since the value it
-  had. A file written before has none and the draft keeps the names it
-  holds.
+  had, even if a new parameter took its name. A file written before has
+  none and the draft keeps the names it holds.
 
 ## 8. Sketches after a merge
 
