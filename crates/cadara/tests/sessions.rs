@@ -691,7 +691,11 @@ fn a_file_of_another_project_stays_out_of_exports_and_copies() {
     let (mut both, file, folder) = planted("shell-foreign");
     let (target, files, notice) = exported(&mut both.shell, 0);
     assert!(files.is_empty());
-    assert!(notice.contains("without 1 missing"), "{notice}");
+    assert_eq!(
+        notice,
+        "Project exported without 1 file that somebody else added or another project uses. Add it \
+         again yourself to include it."
+    );
 
     both.shell.msg("copyproject:0");
     let before = projects(&both.shell);
