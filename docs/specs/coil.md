@@ -381,7 +381,9 @@ names its caps.
 - The sweep's surfaces are held to degree 9, below the kernel's default
   of 11, so a circle section of 2 mm on a diameter of 20 mm meshes into
   about 18,000 triangles per turn at the view's deflection where it made
-  26,000. A torus of the same size takes 6,400.
+  26,000. A torus of the same size takes 6,400. From about 0.8 m of wire on
+  the view lays the triangles in rows along the wire, far fewer of them
+  (`background-rebuild.md`).
 - A circle section's edge starts and ends on its side away from the
   axis. A shaft of the coil's diameter cuts the section through its
   points along the axis, and a seam there, or on the end face of the

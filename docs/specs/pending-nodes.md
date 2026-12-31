@@ -403,7 +403,9 @@ How it works:
 ## Left out
 
 - Interrupting work that already runs when a newer state arrives. Meshing
-  is one short pass, and the model cache already skips intermediate states.
+  is one pass of seconds at most (`background-rebuild.md`), which Stop lets
+  go of and which then runs to its end, and the model cache already skips
+  intermediate states.
 - Background values outside the viewport's compute graph.
 - Sending only the changed section of a data to the worker, and one worker
   shared by all open projects.

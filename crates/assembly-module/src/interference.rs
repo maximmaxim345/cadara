@@ -135,7 +135,7 @@ fn compare_placed(a: &Shape, a_at: &Isometry3<f64>, b: &Shape, b_at: &Isometry3<
         let volume = volume.abs();
         // Twice the volume over the surface area is the thickness of a thin slab.
         if area > 0.0 && 2.0 * volume / area > CONTACT_TOLERANCE {
-            let _ = solid.triangulate(VIEW_DEFLECTION);
+            let _ = solid.triangulate_bounded(VIEW_DEFLECTION);
             return Overlap::Interference { volume, solid };
         }
     }

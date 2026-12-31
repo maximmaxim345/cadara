@@ -338,6 +338,18 @@ impl Shape {
         Ok(())
     }
 
+    /// [`Self::triangulate`] for showing the shape, whose faces and edges stay within `deflection`
+    /// until a very large one takes too many triangles. Such a face or edge is meshed coarser, however
+    /// the shape then counts as meshed at `deflection`. A shape that stays below the bounds gets the
+    /// triangles of [`Self::triangulate`].
+    ///
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn triangulate_bounded(&self, deflection: f64) -> Result<(), MeshError> {
+        ffi::Shape_triangulate_bounded(&self.0, deflection).map_err(KernelError::from)?;
+        Ok(())
+    }
+
     /// Whether [`Shape::mesh_mapped`] at `deflection` only reads the shape.
     #[must_use]
     pub fn triangulated(&self, deflection: f64) -> bool {

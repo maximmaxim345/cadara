@@ -745,7 +745,9 @@ fn fills(source: &RegionSource, profile: &Profile, last: &[RegionMesh]) -> Optio
         found.push(fill);
     }
     if !fresh.is_empty() {
-        let mapped = compound.build().mesh_mapped(REGION_DEFLECTION).ok()?;
+        let compound = compound.build();
+        compound.triangulate_bounded(REGION_DEFLECTION).ok()?;
+        let mapped = compound.mesh_mapped(REGION_DEFLECTION).ok()?;
         for ((index, outline), face) in fresh.into_iter().zip(mapped.face_spans()) {
             let indices = &mapped.indices()[face.start..face.start + face.count];
             found[index] = Some(Arc::new(fill(

@@ -5,6 +5,7 @@ use occara::{
     geom::{Direction, Point, Transformation},
     shape::{MappedMesh, Shape},
 };
+use std::collections::HashMap;
 use wasm_bindgen_test::*;
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -166,6 +167,119 @@ fn rounded(radius: f64) -> Shape {
         .unwrap();
     fillet.add(radius / 10.0, &top).unwrap();
     fillet.build().unwrap()
+}
+
+/// The mesh [`Shape::triangulate_bounded`] makes at 0.01.
+fn bounded(shape: &Shape) -> MappedMesh {
+    shape.triangulate_bounded(0.01).unwrap();
+    assert!(shape.triangulated(0.01), "later meshing only reads it");
+    shape.mesh_mapped(0.01).unwrap()
+}
+
+/// How many triangles meet at each side of a triangle of `mesh`, vertices at one place taken as one.
+fn sides(mesh: &MappedMesh) -> HashMap<[[u64; 3]; 2], usize> {
+    let at = |i: usize| mesh.vertices()[i].map(|v| (v + 0.0).to_bits());
+    let mut sides = HashMap::new();
+    for &[a, b, c] in mesh.indices().as_chunks::<3>().0 {
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            let mut side = [at(from), at(to)];
+            side.sort_unstable();
+            *sides.entry(side).or_default() += 1;
+        }
+    }
+    sides
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_shape_of_a_usual_size_takes_the_same_triangles_with_bounds() {
+    wasm_libc::init();
+    for shape in [rounded(10.0), rounded(500.0), coil_turn()] {
+        let free = shape.deep_copy().unwrap().mesh_mapped(0.01).unwrap();
+        let bounded = bounded(&shape.deep_copy().unwrap());
+        assert_eq!(free.vertices(), bounded.vertices());
+        assert_eq!(free.indices(), bounded.indices());
+        assert_eq!(free.edge_polylines(), bounded.edge_polylines());
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_fillet_around_a_very_large_rim_stays_within_the_bounds() {
+    wasm_libc::init();
+    let (rim, radius) = (18_000.0, 2_000.0);
+    let shape = rounded(20_000.0);
+    let mesh = bounded(&shape);
+    let triangles = mesh.indices().len() / 3;
+    assert!((100_000..350_000).contains(&triangles), "{triangles}");
+    let most = mesh
+        .edge_polylines()
+        .iter()
+        .map(|line| line.len())
+        .max()
+        .unwrap();
+    assert!((4_000..=5_001).contains(&most), "{most}");
+    assert!(sides(&mesh).values().all(|&count| count == 2), "no gaps");
+
+    // The rows at 0.01 would take three million triangles, so they stray ten times as far around
+    // the rim and across the fillet, which adds up in the middle of a triangle.
+    let spans = mesh.face_spans();
+    let fillet = spans.iter().max_by_key(|span| span.count).unwrap();
+    let own = &mesh.indices()[fillet.start..fillet.start + fillet.count];
+    for corners in own.as_chunks::<3>().0 {
+        let middle = [0, 1, 2].map(|axis| {
+            corners
+                .iter()
+                .map(|&i| mesh.vertices()[i][axis])
+                .sum::<f64>()
+                / 3.0
+        });
+        let across = middle[0].hypot(middle[1]) - rim;
+        let away = across.hypot(middle[2] - rim) - radius;
+        assert!(away.abs() < 0.25, "{middle:?} strays {away}");
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_small_hole_in_a_very_large_part_keeps_its_triangles() {
+    wasm_libc::init();
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let hole = |radius: f64| {
+        let drill = Shape::cylinder(&axis, 5.0, 2.0 * radius).unwrap();
+        let mesh = bounded(&rounded(radius).subtract(&drill).unwrap());
+        // The wall of the hole and its two rims.
+        let inner = |p: &[f64; 3]| (p[0].hypot(p[1]) - 5.0).abs() < 1e-6;
+        let near = mesh
+            .edge_polylines()
+            .into_iter()
+            .filter(|line| line.iter().all(inner));
+        near.map(|line| line.len()).collect::<Vec<_>>()
+    };
+    let small = hole(50.0);
+    assert!(
+        small.len() >= 2 && small.iter().any(|&points| points > 50),
+        "{small:?}"
+    );
+    assert_eq!(hole(20_000.0), small);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_kilometer_wide_circle_keeps_its_points_when_a_face_is_added() {
+    wasm_libc::init();
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let disc = Shape::cylinder(&axis, 1e6, 10.0).unwrap();
+    let points = |mesh: &MappedMesh| mesh.edge_polylines().iter().map(|line| line.len()).max();
+    let before = points(&bounded(&disc));
+    assert!(
+        before.is_some_and(|most| (4_000..=5_001).contains(&most)),
+        "{before:?}"
+    );
+
+    let drilled = disc
+        .subtract(&Shape::cylinder(&axis, 5.0, 10.0).unwrap())
+        .unwrap();
+    let mesh = bounded(&drilled);
+    assert_eq!(points(&mesh), before);
+    assert!(mesh.face_spans().iter().all(|span| span.count > 0));
+    assert!(sides(&mesh).values().all(|&count| count == 2), "no gaps");
 }
 
 #[wasm_bindgen_test(unsupported = test)]

@@ -1780,6 +1780,10 @@ inline void Shape_triangulate(const Shape& s, double deflection) {
     s.triangulate(deflection);
 }
 
+inline void Shape_triangulate_bounded(const Shape& s, double deflection) {
+    s.triangulate_bounded(deflection);
+}
+
 inline bool Shape_triangulated(const Shape& s, double deflection) {
     return s.triangulated(deflection);
 }

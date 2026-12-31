@@ -492,7 +492,9 @@ Step by step, with the code that does it:
    through `MeshCache::mesh` (`crates/model-mesh/src/mesh_cache.rs`). Natively that work
    runs on a thread (`background::spawner`, set in `tabs.rs`) on a shape the
    model cache already triangulated on the build thread before publishing it
-   (`ModelCache::build_data`, `rich_mesh::triangulate`). On the web there is no spawner: the worker's
+   (`ModelCache::build_data`, `rich_mesh::triangulate`), with a bound on the
+   triangles of very large round shapes (`Shape::triangulate_bounded`,
+   `docs/specs/background-rebuild.md`). On the web there is no spawner: the worker's
    cache triangulates a part the same way. A part asked for itself comes with its mesh as bytes
    (`Derived`, `rich_mesh::mesh_with`), which the page only decodes (`rich_mesh::mesh_of`).
    Of a part an assembly shows the page reads the mesh off its shape as its message lands

@@ -67,6 +67,35 @@ fn a_spring_is_one_body() {
 }
 
 #[test]
+fn a_long_thin_coil_shows_with_few_triangles_close_to_its_surface() {
+    let (diameter, pitch) = (1000.0, 5.0);
+    let coil = Coil {
+        diameter,
+        revolutions: 5.0,
+        ..spring(CoilSection::Circle, CoilSize::Pitch { pitch })
+    };
+    let shape = built_coil(coil).1.shape;
+    let deflection = modeling_module::VIEW_DEFLECTION;
+    shape.triangulate_bounded(deflection).expect("it meshes");
+    let mesh = shape.mesh_mapped(deflection).expect("it meshes");
+    let count = mesh.indices().len() / 3;
+    assert!((50_000..300_000).contains(&count), "{count}");
+    for corners in mesh.indices().as_chunks::<3>().0 {
+        let [x, y, z] =
+            [0, 1, 2].map(|k| corners.iter().map(|&i| mesh.vertices()[i][k]).sum::<f64>() / 3.0);
+        // How far the middle lies from the nearest turn of the helix in the plane through the axis.
+        let turned = y.atan2(x) / (2.0 * PI);
+        let along = (z / pitch - turned) - (z / pitch - turned).round();
+        let away = (x.hypot(y) - diameter / 2.0).hypot(along * pitch);
+        let end = away < 0.99 && (x.abs() < 1e-3 || y.abs() < 1e-3);
+        assert!(
+            end || (away - 1.0).abs() < 1.1 * deflection,
+            "{away} at {x} {y} {z}"
+        );
+    }
+}
+
+#[test]
 fn a_coil_given_by_height_is_the_coil_given_by_its_pitch() {
     let by_pitch = built_coil(spring(CoilSection::Square, CoilSize::Pitch { pitch: 5.0 })).1;
     let by_height = built_coil(spring(
