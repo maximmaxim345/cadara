@@ -359,3 +359,71 @@ fn a_copy_that_fails_again_says_so_again() {
         std::fs::write(&log, &saved).expect("the log is writable");
     }
 }
+
+#[test]
+fn the_dialog_names_the_size_of_a_big_file_that_comes_along() {
+    let mut shell = lamps_and_shop(&["Arm"]);
+    let mut add = |bytes: usize| {
+        // A reader stops at the end of the picture.
+        let mut picture = include_bytes!("data/image/board.png").to_vec();
+        picture.resize(bytes, 0);
+        let path = shell.projects_dir().join("board.png");
+        std::fs::write(&path, picture).expect("the folder takes files");
+        shell.msg("opendoc:0");
+        shell.workspace_msg(&format!("image:{}", path.display()));
+        workspace_kit::background::finish();
+        shell.settle();
+        shell.workspace_msg("plane:xy");
+        shell.workspace_msg("accept");
+        shell.settle();
+        shell.msg("copyto");
+        shell.copy_dialog().unwrap_or_default()
+    };
+    let asked = add(9_000_000);
+    assert!(asked.contains("\"This copies Arm.\""), "{asked}");
+    let asked = add(12_000_000);
+    let said = "\"This copies Arm. An imported file of 12 MB comes along.\"";
+    assert!(asked.contains(said), "{asked}");
+    let asked = add(13_000_000);
+    let said = "\"This copies Arm. Imported files of 25 MB come along.\"";
+    assert!(asked.contains(said), "{asked}");
+}
+
+#[test]
+fn the_dialog_names_a_step_file_of_any_size() {
+    let mut shell = lamps_and_shop(&[]);
+    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../occara/tests/data/");
+    shell.import_step(format!("{data}plate.step").as_ref());
+    shell.settle();
+    shell.msg("copyto");
+    let asked = shell.copy_dialog().unwrap_or_default();
+    let said = "\"This copies plate. A STEP file of 15 KB comes along with all its parts.\"";
+    assert!(asked.contains(said), "{asked}");
+}
+
+#[test]
+fn an_editor_copies_into_a_session_and_takes_it_back_for_everybody() {
+    let mut joining = Joining::joined("copy-editor", "Workshop", Access::Edit);
+    let shell = &mut joining.shell;
+    shell.msg("newproject:Personal");
+    rename_project(shell, "Mine");
+    shell.msg("newdoc");
+    shell.msg("tab:0");
+    shell.msg("copyto:0");
+    shell.msg("copydialog:project=Workshop");
+    shell.msg("copydialog:accept");
+    assert_eq!(shell.document_names().len(), 2, "{:?}", shell.file_error());
+
+    let reg = modules::registry();
+    let held = |count| {
+        let reg = &reg;
+        move |_: &ShellHarness, robin: &session_shells::common::App, _: &session::HostSession| {
+            let project = robin.project.as_ref().expect("the host has it open");
+            let view = project.create_view(reg).expect("the project replays");
+            view.documents().count() == count
+        }
+    };
+    joining.until("the copy", held(2));
+    joining.shell.command_key("z");
+    joining.until("the undo", held(1));
+}

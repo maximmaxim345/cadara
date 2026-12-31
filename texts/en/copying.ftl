@@ -15,6 +15,22 @@ copying-brings = { $count ->
    *[other] This copies { $document } and the { $count } documents it uses.
 }
 
+# Notice behind the first line of the dialog when STEP files, which parts were imported from, go to the other project too. Each brings every part in it with its name, also those that are not copied.
+# $count (number): how many STEP files, for example 1.
+# $size: how large they are together, for example "3 MB".
+copying-step-files = { $count ->
+    [one] A STEP file of { $size } comes along with all its parts.
+   *[other] { $count } STEP files of { $size } come along with all their parts.
+}
+
+# Notice behind the first line of the dialog when other files of 10 MB or more go to the other project too, such as a photo.
+# $count (number): how many such files, for example 1.
+# $size: how large they are together, for example "98 MB".
+copying-big-files = { $count ->
+    [one] An imported file of { $size } comes along.
+   *[other] Imported files of { $size } come along.
+}
+
 # Notice behind the first line of the dialog when somebody wrote comments in the documents.
 copying-comments-stay = Comments stay here.
 

@@ -6,14 +6,18 @@ use crate::home::{ActiveTab, HomeView};
 use crate::layout::{SheetMessage, SizeClass};
 use crate::project_io::EditProjectError;
 use crate::{App, Message};
+use assembly_module::AssemblyModule;
 use icara::theme::{
     panel_style, ACTIVE_FILL, DANGER, DIMMED_INK, DISABLED_INK, INK, RADIUS_SM, TEXT_BODY,
     TEXT_ROW, TEXT_SMALL,
 };
 use iced::widget::{column, container, row, text};
 use iced::Length::Fill;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::ModelingModule;
 use modules::{copy_document, Copied, CopyDocumentError};
 use project::{DataId, DocumentId};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use texts::common::common_cancel;
@@ -36,6 +40,9 @@ const FILTER_ID: &str = "copy-filter";
 const NAME_ID: &str = "copy-new-project";
 const KEY: &str = "copy-to-project";
 
+/// From this many bytes on a file that comes along is worth a word, a STEP file always.
+const BIG_FILE: usize = 10_000_000;
+
 /// The question into which project a document goes.
 #[derive(Debug, Clone)]
 pub struct CopyDialog {
@@ -46,6 +53,10 @@ pub struct CopyDialog {
     name: String,
     /// How many documents come along.
     others: usize,
+    /// How many STEP files come along, and their bytes.
+    step_files: (usize, usize),
+    /// How many big files that are no STEP files come along, and their bytes.
+    big_files: (usize, usize),
     /// One of the documents has comments.
     comments: bool,
     filter: String,
@@ -169,12 +180,17 @@ impl App {
             annotations::annotations(view, *document)
                 .is_some_and(|comments| comments.threads().next().is_some())
         });
+        let taken = view.take_documents(document, &self.reg);
+        let [step_files, big_files] =
+            taken.map_or_default(|mut taken| files_worth_a_word(&mut taken));
         self.copy_dialog = Some(CopyDialog {
             source,
             document,
             tab,
             name,
             others: copied.len().saturating_sub(1),
+            step_files,
+            big_files,
             comments,
             filter: String::new(),
             target: None,
@@ -522,13 +538,50 @@ impl App {
 impl CopyDialog {
     /// What comes along and what stays.
     fn explained(&self) -> String {
-        let said = words::copying_brings(&self.name, self.others);
+        let mut said = vec![words::copying_brings(&self.name, self.others)];
+        let (steps, bytes) = self.step_files;
+        if steps > 0 {
+            let size = workspace_kit::ui::numbers::file_size(bytes);
+            said.push(words::copying_step_files(steps, size));
+        }
+        let (big, bytes) = self.big_files;
+        if big > 0 {
+            let size = workspace_kit::ui::numbers::file_size(bytes);
+            said.push(words::copying_big_files(big, size));
+        }
         if self.comments {
-            format!("{said} {}", words::copying_comments_stay())
-        } else {
-            said
+            said.push(words::copying_comments_stay().to_string());
+        }
+        said.join(" ")
+    }
+}
+
+/// How many STEP files `taken` brings and how many other big ones, each with their bytes.
+fn files_worth_a_word(taken: &mut project::TakenDocuments) -> [(usize, usize); 2] {
+    let mut steps: HashSet<_> = (taken.states_mut::<AssemblyModule>())
+        .flat_map(|assembly| assembly.files().iter().map(|file| file.attachment))
+        .collect();
+    let parts = taken.states_mut::<ModelingModule>();
+    steps.extend(
+        parts
+            .flat_map(|part| part.steps())
+            .filter_map(|step| match &step.operation {
+                ModelingOperation::Import(import) if import.format.is_step() => {
+                    Some(import.attachment)
+                }
+                _ => None,
+            }),
+    );
+    let mut found = [(0, 0); 2];
+    for (id, bytes) in taken.files() {
+        let is_step = steps.contains(&id);
+        if is_step || bytes >= BIG_FILE {
+            let (count, sum) = &mut found[usize::from(!is_step)];
+            *count += 1;
+            *sum += bytes;
         }
     }
+    found
 }
 
 /// Puts the caret into the name of the new project, all of it selected.
