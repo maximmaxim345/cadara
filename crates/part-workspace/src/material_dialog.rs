@@ -728,7 +728,7 @@ impl PartWorkspace {
         };
         let (draft, id, part) = (&dialog.draft, materials::library_id(cx.project), cx.data);
         let mut cb = ChangeBuilder::from(&**cx.view);
-        draft.plan_library(cx.view, id, part, &model, &mut cb)?;
+        draft.plan_library(cx.project, cx.view, id, part, &model, &mut cb)?;
         if !cb.is_empty() && !cx.commit_in(cb, id) {
             return Ok(false);
         }
