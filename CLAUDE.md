@@ -159,7 +159,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`view-lines`**: The visible and hidden lines of solids seen from a direction, worked out from their triangles in slices, without a UI crate
 - **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
-- **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
+- **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). New UI goes through `icara` styles, not ad-hoc iced styling
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
 - **`sketch-text`**: The outlines of letters in the four built in fonts and in font files, without a UI crate. `icara` takes its semibold fonts from it
 - **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
@@ -384,8 +384,9 @@ Product principles every UI change is judged against:
   never leak clicks into the viewport.
 - Build controls from `icara` (`pill_button`, `segment_button`,
   `labeled_button`, `tab`, `panel`, `dialog_footer`, `toolbar_group`); palette
-  constants and container styles live in `icara::theme`. Match `docs/mockups/*.png` before inventing
-  new visuals.
+  constants and container styles live in `icara::theme`. Follow the look the app has today and
+  choose what is clearest for the user. `docs/mockups/*.png` are the first design drafts, not a
+  standard to match.
 - A text the user sees goes into `texts/en/<area>.ftl` with a note for translators, never into code (`docs/specs/texts.md`). `crates/texts/tests/literals.rs` fails on one in code, but for the files in `texts/not-moved.txt`, which only gets shorter.
 - After any UI change, verify with the debug driver and a screenshot, not
   just by compiling.

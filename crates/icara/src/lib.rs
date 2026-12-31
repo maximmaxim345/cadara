@@ -5,7 +5,7 @@
 
 //! Widget library and design language for the `CADara` user interface.
 //!
-//! The visual language follows `docs/mockups`: a light paper-gray canvas,
+//! The visual language: a light paper-gray canvas,
 //! floating panels with rounded corners and thin dark outlines, serif
 //! panel headings, and grouped pill-shaped tool buttons.
 

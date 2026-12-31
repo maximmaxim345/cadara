@@ -4403,7 +4403,7 @@ needs no UI goes into its module crate and is tested there.
 
 **Rules.**
 
-- Controls come from `icara` and match `docs/mockups/*.png`.
+- Controls come from `icara` and follow the look the app has today.
 - Drafts are a `module::draft::Draft`, live in the module's `SessionData`
   and reach the recovery file through `kept_draft` and `restore_draft` in
   its serialized form (section 3.2).

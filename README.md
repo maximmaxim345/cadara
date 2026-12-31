@@ -91,7 +91,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 - **Consistent Layout and Behavior**: Familiar patterns across all workflows
 - **Discoverability through Context**: Contextual tooltips and guided lessons, and later a context-aware help system, guide users to discover relevant features and tools.
 
-[View detailed interface mockups](docs/interface-design.md)
+[View the first interface mockups](docs/interface-design.md)
 
 ## 🛣️ Status and Roadmap
 
@@ -146,7 +146,7 @@ cargo make bundle-web         # build the web app as one HTML file in target/web
 - [docs/architecture.md](docs/architecture.md): how the crates fit together
 - [CLAUDE.md](CLAUDE.md): build commands and conventions
 - [docs/debug-driver.md](docs/debug-driver.md): driving the app from scripts to test it
-- [docs/interface-design.md](docs/interface-design.md): the mockups the interface follows
+- [docs/interface-design.md](docs/interface-design.md): the first mockups of the interface
 
 ## 🤝 Contributing
 

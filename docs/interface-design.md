@@ -1,6 +1,6 @@
 # CADara's Interface Design
 
-The interface is designed to make professional CAD accessible while maintaining the power and flexibility needed for complex projects. Below are the current mockups demonstrating key aspects of the user experience.
+The interface is designed to make professional CAD accessible while maintaining the power and flexibility needed for complex projects. Below are the first mockups it started from.
 
 ## Home View
 ![Home page showing recent projects and collections](mockups/projects.png)
@@ -48,4 +48,4 @@ The feature creation interface shows:
 - Real-time preview with transparency
 - Accept/Cancel confirmation
 
-> Note: These mockups represent the design direction for CADara and may evolve during development.
+> Note: The app has moved on since. These mockups are kept as history, not as a standard to match.
