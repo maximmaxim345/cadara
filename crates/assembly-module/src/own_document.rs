@@ -2,7 +2,7 @@
 
 use crate::assembly::AssemblyTransaction;
 use crate::AssemblyModule;
-use modeling_module::expression::{self, Parameter};
+use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
 use project::{
@@ -24,7 +24,8 @@ pub enum OwnDocumentError {
 /// Plans moving the inline part `part` of `assembly` into a new Part
 /// document beside the assembly's, named after the part, as one entry.
 ///
-/// Its instances keep placing it, and it keeps the assembly's units and the parameters it reads.
+/// Its instances keep placing it, and it keeps the assembly's units and the parameters that it
+/// or an override of an instance of it reads.
 ///
 /// # Errors
 /// Returns [`OwnDocumentError`] when `part` is not an inline part of
@@ -58,7 +59,10 @@ pub fn move_to_own_document(
     while view.path_taken(&path) {
         path = path.increment_name_suffix();
     }
-    for parameter in read_parameters(data.persistent, host.persistent.parameters()) {
+    let placed = host.persistent.instances().iter();
+    let overrides = placed.filter(|instance| instance.source == part);
+    let overrides = overrides.flat_map(|instance| instance.overrides.values());
+    for parameter in read_parameters(data.persistent, overrides, host.persistent.parameters()) {
         data.apply_persistent(ModelingTransaction::SetParameter(parameter), cb);
     }
     let units = host.persistent.units();
@@ -70,9 +74,15 @@ pub fn move_to_own_document(
     Ok(document)
 }
 
-/// The parameters of `outer` that `part` reads where none of its own has the name, with those they read in turn.
-fn read_parameters(part: &PersistentData, outer: &[Parameter]) -> Vec<Parameter> {
-    let own = |name: &String| part.parameters().iter().any(|p| &p.name == name);
+/// The parameters of `outer` that `part` or `overrides` of its parameters read where none of its
+/// own has the name, with those they read in turn. One of these that reads a name the part has
+/// too gets the value `outer` gives it there, as it would read the part's own from now on.
+fn read_parameters<'a>(
+    part: &'a PersistentData,
+    overrides: impl Iterator<Item = &'a Expression>,
+    outer: &[Parameter],
+) -> Vec<Parameter> {
+    let own = |name: &str| part.parameters().iter().any(|p| p.name == name);
     let mut wanted: Vec<String> = part
         .parameters()
         .iter()
@@ -82,16 +92,26 @@ fn read_parameters(part: &PersistentData, outer: &[Parameter]) -> Vec<Parameter>
                 .iter()
                 .flat_map(|s| s.expressions.iter().map(|(_, e)| e)),
         )
+        .chain(overrides)
         .flat_map(|e| expression::names(&e.text))
+        .filter(|name| !own(name))
         .collect();
     let mut copied: Vec<Parameter> = Vec::new();
     while let Some(name) = wanted.pop() {
-        if own(&name) || copied.iter().any(|p| p.name == name) {
+        if copied.iter().any(|p| p.name == name) {
             continue;
         }
         if let Some(parameter) = outer.iter().find(|p| p.name == name) {
-            wanted.extend(expression::names(&parameter.expression.text));
-            copied.push(parameter.clone());
+            let mut parameter = parameter.clone();
+            for name in expression::names(&parameter.expression.text) {
+                if !own(&name) {
+                    wanted.push(name);
+                } else if let Some(value) = expression::parameter_literal(&name, outer) {
+                    let text = &parameter.expression.text;
+                    parameter.expression.text = expression::replace_name(text, &name, &value);
+                }
+            }
+            copied.push(parameter);
         }
     }
     copied.sort_by_key(|p| outer.iter().position(|o| o.name == p.name));

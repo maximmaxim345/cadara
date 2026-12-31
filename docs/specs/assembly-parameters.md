@@ -69,9 +69,11 @@ Inline parts:
   hides shows "hidden by own" in place of its value.
 - Typing a name in its number fields offers both, its own first.
 - A part in its own document reads only its own parameters.
-- Move to own document copies the assembly parameters the part reads,
-  with the ones those read in turn, as parameters of the new Part
-  document, so every number keeps its value and its expression.
+- Move to own document copies the assembly parameters that the part or an
+  override of one of its instances reads, with the ones those read in turn,
+  as parameters of the new Part document, so every number keeps its value
+  and its expression. Where a copied one reads a name the part has a
+  parameter of its own for, it gets the value the assembly had there.
 
 Undo:
 - Every parameter change (add, edit, rename, delete) is one undo step of
