@@ -562,7 +562,9 @@ pub(super) fn create(
         } => {
             let source = pick(*source, step)?;
             let plane = crate::sketch_edit::base(*plane);
-            (name, Pattern::Mirror { source, plane })
+            let mut mirrored = pattern::mirrored(source);
+            pattern::take_plane(&mut mirrored, plane);
+            (name, mirrored)
         }
         _ => return Err(Error::Invalid),
     };

@@ -46,7 +46,7 @@ use modeling_module::{
     operation::ModelingOperation,
     persistent_data::{ModelingTransaction as Tx, PersistentData, Step},
     session_data::SessionData,
-    tool::{revolve, StepDialog, StepTool},
+    tool::{extrude, hole, kind::Kind, revolve, StepDialog, StepTool},
 };
 use module::{tool::Write, DataSection};
 use uuid::Uuid;
@@ -194,15 +194,13 @@ fn feature(
             } else {
                 ExtrudeExtent::Blind { depth }
             };
-            let extrude = Extrude {
-                sketch_id: profile(part, model, sketch)?.0,
-                regions,
-                extent,
-                picked_mode: Some(mode),
-                owns_faces: mode == ExtrudeMode::NewBody,
+            let mut extrude = Extrude {
                 taper: taper_deg.to_radians(),
                 ..Extrude::default()
             };
+            extrude::take_regions(&mut extrude, profile(part, model, sketch)?.0, regions);
+            extrude.set_extent(extent);
+            extrude.set_mode(mode, mode == ExtrudeMode::NewBody);
             (name, ModelingOperation::Extrude(extrude))
         }
         Edit::Revolve {
@@ -226,7 +224,7 @@ fn feature(
             };
             revolve::take_regions(&mut revolve, profile(part, model, sketch)?.0, regions);
             revolve::take_axis(&mut revolve, axis, model);
-            revolve::set_mode(&mut revolve, mode, mode == ExtrudeMode::NewBody);
+            revolve.set_mode(mode, mode == ExtrudeMode::NewBody);
             if *symmetric {
                 revolve::set_extent(&mut revolve, revolve::ExtentKind::Symmetric);
             }
@@ -241,15 +239,13 @@ fn feature(
             if model.body_count() == 0 {
                 return Err(Error::Invalid);
             }
+            let centers = centers_mm.iter().map(|[x, y]| Point2D::new(*x, *y));
             let mut hole = Hole::new(*diameter_mm);
-            hole.plane = super::sketch_edit::base(*plane);
-            hole.centers = centers_mm
-                .iter()
-                .map(|[x, y]| Point2D::new(*x, *y))
-                .collect();
-            hole.extent = ExtrudeExtent::ThroughAll;
-            // Through the entire part in both directions from the world plane.
-            hole.drill = None;
+            hole::drill_through(
+                &mut hole,
+                super::sketch_edit::base(*plane),
+                centers.collect(),
+            );
             (name, ModelingOperation::Hole(hole))
         }
         _ => return Err(Error::Invalid),

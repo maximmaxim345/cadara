@@ -14,7 +14,7 @@ use modeling_module::{
     },
     placement::Placement,
     profile::build_profile,
-    tool::{combine, loft, move_body, scale},
+    tool::{combine, kind::Kind, loft, move_body, scale},
 };
 use texts::untranslated;
 use uuid::Uuid;
@@ -132,11 +132,8 @@ pub(super) fn create(
             }
             let sections = sections.iter().map(|t| section(part, model, t));
             let sections = sections.collect::<Result<Vec<_>, _>>()?;
-            let mut loft = Loft {
-                mode,
-                owns_faces: mode == ExtrudeMode::NewBody,
-                ..Loft::new()
-            };
+            let mut loft = Loft::new();
+            loft.set_mode(mode, mode == ExtrudeMode::NewBody);
             loft::take_sections(&mut loft, &sections, Vec::new());
             (name, ModelingOperation::Loft(loft))
         }
