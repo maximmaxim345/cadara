@@ -1146,19 +1146,25 @@ batches, the value a typed text stands for or why the dialog refuses it
 (`StepTool::evaluate`), the status of the draft's step, Accept, Cancel and
 Undo inside the draft.
 
-**The inputs of a step.** `src/tool/<kind>.rs` holds the inputs of one kind:
-which ones the step has, what Accept still waits for, how a reference enters
-the step, what a new step starts with and what changing one input does to
-the others. `src/tool/inputs.rs` holds what the kinds have in common:
-`StepInput` names an input of any kind, `StepInput::of` and `missing` match
-every kind, so a new one has to say its inputs, and `hint`, `clear`, `take`,
-`take_plane` and `take_axis` hand on to the kind. The hints are in
-`texts/en/inputs.ftl`. The Part dialogs and the assistant commands of
-`design-tools` build their steps with these functions. Reading the view's
-picks into references stays in `crates/part-workspace/src/selection.rs`
-(section 3.8). `src/tool/sizes.rs` and `src/tool/last_sizes.rs` size a new
-step from the part and from the sizes accepted last. Tests:
-`tests/step_tools/`, and `tests/<kind>_tool.rs` for the longer ones.
+**The inputs of a step.** `src/tool/<kind>.rs` holds what a dialog of one
+kind does without a UI, as its `impl Kind` (`src/tool/kind.rs`): its inputs
+and their hints, what Accept still waits for, how a reference enters the
+step and how an input is emptied, its switches, what a new step starts with
+and how the first picks size it. A switch is a choice that takes nothing but
+its value, as `RibSwitch::Side`, and sets that value, so setting it twice is
+setting it once. What changing one input or number does to the others are
+functions beside it. `src/tool/inputs.rs` has one table of the kinds, at
+`kinds!`, from which a macro makes `StepInput` and `StepSwitch`, an input
+and a switch of any kind, and what asks a step of any kind, without a
+catch-all arm. The hints are in `texts/en/inputs.ftl`. The Part dialogs and
+the assistant commands of `design-tools` build their steps with these
+functions. Reading the view's picks into references stays in
+`crates/part-workspace/src/selection.rs` (section 3.8), and turning a button
+of a dialog into the switch it sets in `switches.rs` there.
+`src/tool/sizes.rs` and `src/tool/last_sizes.rs` size a new step from the
+part and from the sizes accepted last. Tests: `tests/step_tools/`, where
+`every_input.rs` fills and empties every input and sets every switch of
+every kind, and `tests/<kind>_tool.rs` for the longer ones.
 
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
@@ -3580,8 +3586,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    3.9): the other tests of `crates/cadara/tests/` cover recovery, export
    and the baselines, those of `crates/storage/tests/` storage and
    autosave, and the crate exports only its workspace. `RefCell` caches
-   let `view` write state (`src/lib.rs`). The inputs of the steps and the
-   Joint are in tools with their own tests (section 3.2). The other
+   let `view` write state (`src/lib.rs`). The inputs and switches of the steps
+   and the inputs of the Joint are in tools with their own tests (section 3.2). The other
    dialogs of an Assembly keep theirs in `assembly-workspace`.
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening and saving cost more the older a project is,
@@ -3870,17 +3876,29 @@ keep it on its piece of a cut body, `picks_mut` there and
 - `persistent_data.rs` (`Step::apply_edit`), only when a change must
   also adjust expressions or picks.
 - `tool.rs` (`StepTool::part_number`: which kinds get a part number,
-  `StepTool::seed_only_region`), and its inputs in a `tool/<kind>.rs` and
-  `tool/inputs.rs` with a test in `tests/step_tools/` (section 3.3).
+  `StepTool::seed_only_region`).
+- `tool/<kind>.rs`: its `impl Kind` (section 3.3), with an enum of its
+  inputs, or `Only` for one, and an enum of its switches, or `NoSwitch`.
+  The compiler asks for `inputs`, `missing`, `hint`, `takes`, `clear` and
+  `switch`. `takes` says which of `held` with `take`, `take_plane` and
+  `take_axis` the kind has to write as well, and `start`,
+  `size_to_first_pick` and `set_mode` are for the kinds they apply to. Then
+  its line in the table of `tool/inputs.rs` and its hints in
+  `texts/en/inputs.ftl`.
+- `tests/step_tools/every_input.rs`: the compiler asks for the field each
+  input and switch is kept in. Its form without picks joins `new_steps` in
+  `waiting.rs`, its switches `switches`. The tests then fail until every
+  input fills and empties its own field.
 
 **Files in `crates/part-workspace/src/`:**
 
 - `step_kind.rs` (`StepKind`, `step_kind`, `step_icon`), `toolbar.rs`
   (`CREATE_TOOLS`, `search_names`), `tool_fit.rs` (`takes`).
 - `params.rs` (`new_step_operation`, `update_params` and its
-  `DraftMessage`s), `draft.rs` (`add_draft_step`, `start_values`),
-  `dialogs.rs` (`param_dialog`).
-- `selection.rs`: its pick fields and how a selection fills them, and
+  `DraftMessage`s), `switches.rs` (which switch a message sets),
+  `draft.rs` (`add_draft_step`), `dialogs.rs` (`param_dialog`).
+- `selection.rs`: the pick field of each input (`PickField::of`, which the
+  compiler asks for) and how the view's picks become its references, and
   `lost_picks.rs` for a field that holds a list of picks
   (section 3.8).
 - `debug.rs` (`debug_part_message`), with its messages in
@@ -4294,8 +4312,8 @@ Exercise it over stdio and against the real window with scratch projects
 project storage and the debug driver.
 
 **Extension point.** The tools of section 3.2 for the step dialogs and
-the assembly dialogs, whose inputs are there for every kind of step and the
-Joint.
+the assembly dialogs, whose inputs and switches are there for every kind of
+step, and the inputs for the Joint.
 Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
 `model-mesh`, `scene`, `storage`, `view-lines`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
@@ -4319,9 +4337,9 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   and a draft is edited through `SessionChange`
   (`crates/modeling-module/src/session_data.rs`). `StepTool` and
   `ItemTool` give the changes a dialog writes (`tool::record` records
-  them), with the inputs of every kind of step and of the Joint (sections 3.3
-  and 3.4). A front end reads its own picks into references. `DrawingTool`
-  gives every edit of a drawing (section 3.8).
+  them), with the inputs and switches of every kind of step and the inputs of
+  the Joint (sections 3.3 and 3.4). A front end reads its own picks into references.
+  `DrawingTool` gives every edit of a drawing (section 3.8).
 - Meshing: `model_mesh::rich_mesh` (`rich_mesh`, `RichMesh`) and
   `model_mesh::mesh_cache::MeshCache`, attached to the model cache like
   the view does. `occara::shape::Shape::mesh_mapped` is the kernel call
