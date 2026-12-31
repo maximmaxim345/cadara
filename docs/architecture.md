@@ -4326,7 +4326,10 @@ a `model_cache::Kind` (`crates/model-cache/src/kind.rs`) and a
   section 1 and "Workspace Structure" in `CLAUDE.md`.
 - `modules::registry` in `crates/modules/src/lib.rs` (`register`, or
   `register_references`, and `register_writes_state` with
-  `register_remap` for a copy), which the app, `worker.rs`, `harness.rs` and
+  `register_remap` for a copy, `register_field_writes` and
+  `register_edits_objects` for the review of a merge, where
+  `crates/modules/tests/registry.rs` asks for each hook or a reason), which
+  the app, `worker.rs`, `harness.rs` and
   the tests and benches that open projects of every kind use. Many
   other tests build a registry of their own for the one module they
   test.

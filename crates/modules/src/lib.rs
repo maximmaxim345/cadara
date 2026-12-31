@@ -24,6 +24,7 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register_edits_objects::<assembly_module::AssemblyModule>();
     reg.register_remap::<assembly_module::AssemblyModule>();
     reg.register_remap::<drawing_module::DrawingModule>();
+    reg.register_field_writes::<drawing_module::DrawingModule>();
     reg.register_writes_state::<modeling_module::ModelingModule>();
     reg.register_writes_state::<assembly_module::AssemblyModule>();
     reg.register_writes_state::<drawing_module::DrawingModule>();

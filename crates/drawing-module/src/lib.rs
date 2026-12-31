@@ -37,8 +37,10 @@
 //! assert_eq!(drawing.persistent.sheets()[0].size(), [210.0, 297.0]);
 //! ```
 
+mod describe;
 mod dimension;
 mod drawing;
+mod fields;
 mod layout;
 mod names;
 mod number;
@@ -66,6 +68,7 @@ pub use view::{Cut, Direction, Shows, Side, View};
 use module::DataSection;
 use project::DataId;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The module of a Drawing document.
 #[derive(Debug, Clone, Default)]
@@ -88,6 +91,18 @@ impl module::Module for DrawingModule {
     // Each version only added fields with defaults and variants, so older args read unchanged.
     fn version() -> u32 {
         5
+    }
+
+    fn object_name(data: &Drawing, object: &Value) -> Option<String> {
+        describe::object_name(data, object)
+    }
+
+    fn field_name(_: &Drawing, target: &Value) -> Option<String> {
+        describe::field_name(target)
+    }
+
+    fn value_text(data: &Drawing, _: &Value, value: &Value) -> Option<String> {
+        describe::value_text(data, value)
     }
 }
 

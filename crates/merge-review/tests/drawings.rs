@@ -1,4 +1,4 @@
-//! What the review of a merge lists of the views of drawings (`docs/specs/branches.md` section 6).
+//! What the review of a merge lists of drawings (`docs/specs/branches.md` section 6).
 
 #[path = "../../modules/tests/common/assemblies.rs"]
 mod assemblies;
@@ -7,15 +7,22 @@ mod peers;
 #[path = "common/workshop.rs"]
 mod workshop;
 
+use assembly_module::assembly::AssemblyTransaction;
+use assembly_module::explosion::Explosion;
 use drawing_module::{
-    Cut, Direction, DrawingModule, DrawingTransaction, Finite, Paper, Scale, Sheet, Shows, Side,
-    View,
+    Along, Cut, Dimension, DimensionChange, DimensionText, Direction, Drawing, DrawingModule,
+    DrawingTransaction, Finite, GivenTolerance, ItemRef, LengthUnit, Measures, Note, NoteChange,
+    Paper, PartsTable, PartsTableChange, ProjectionAngle, Quantity, Scale, Sheet, SheetChange,
+    Shows, Side, TitleField, Tolerance, View, ViewChange,
 };
-use merge_review::{About, Item};
+use merge_review::{About, Item, Session};
+use modeling_module::topo::name::{
+    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
 use project::{ChangeBuilder, DataId};
 use serde_json::json;
 use uuid::Uuid;
-use workshop::{built, delete_source, only, placing, Placed, Workshop};
+use workshop::{built, delete_source, field, only, placing, Placed, Workshop};
 
 const SHEET: Uuid = Uuid::from_u128(0x701);
 
@@ -202,4 +209,469 @@ fn many_views_of_one_drawing_take_one_line_with_their_number() {
         told[0].text,
         "6 views show nothing, since what they show was deleted on Main."
     );
+}
+
+fn finite(number: f64) -> Finite {
+    number.try_into().unwrap()
+}
+
+fn at(x: f64, y: f64) -> [Finite; 2] {
+    [x, y].map(finite)
+}
+
+fn on_sheet(change: SheetChange) -> DrawingTransaction {
+    DrawingTransaction::EditSheet { id: SHEET, change }
+}
+
+fn on_view(id: u128, change: ViewChange) -> DrawingTransaction {
+    let id = Uuid::from_u128(id);
+    DrawingTransaction::EditView { id, change }
+}
+
+fn on_dimension(change: DimensionChange) -> DrawingTransaction {
+    let id = Uuid::from_u128(4);
+    DrawingTransaction::EditDimension { id, change }
+}
+
+fn on_note(change: NoteChange) -> DrawingTransaction {
+    let id = Uuid::from_u128(5);
+    DrawingTransaction::EditNote { id, change }
+}
+
+fn on_list(change: PartsTableChange) -> DrawingTransaction {
+    let id = Uuid::from_u128(6);
+    DrawingTransaction::EditPartsTable { id, change }
+}
+
+fn edge() -> ItemRef {
+    ItemRef {
+        path: Vec::new(),
+        on: TopoRef {
+            name: TopoName {
+                step: Uuid::from_u128(1),
+                kind: SubshapeKind::Edge,
+                tag: NameTag::ChamferFace,
+                parents: Vec::new(),
+            },
+            selector: RefSelector::Single,
+            fingerprint: Fingerprint {
+                centroid: [0.0, 5.0, 0.0],
+                size: 10.0,
+                geometry: GeometryKey::Line {
+                    direction: [0.0, 1.0, 0.0],
+                },
+            },
+            adjacency: Vec::new(),
+        },
+        alike: 1,
+        beside: [None; 2],
+        holes: Vec::new(),
+        cut: None,
+    }
+}
+
+const fn length(along: Along, from: ItemRef) -> Measures {
+    Measures::Distance {
+        from,
+        to: None,
+        along,
+    }
+}
+
+fn dimension(id: u128, view: u128) -> DrawingTransaction {
+    DrawingTransaction::AddDimension(Box::new(Dimension {
+        id: Uuid::from_u128(id),
+        view: Uuid::from_u128(view),
+        measures: length(Along::Aligned, edge()),
+        at: at(0.0, -12.0),
+        decimals: None,
+        tolerance: None,
+        text: None,
+    }))
+}
+
+fn note(id: u128, sheet: Uuid, text: &str) -> DrawingTransaction {
+    let note = Note {
+        id: Uuid::from_u128(id),
+        at: at(20.0, 60.0),
+        text: text.into(),
+    };
+    DrawingTransaction::AddNote { sheet, note }
+}
+
+/// The front of the bracket 1 with its side 2, its section 3, the dimension 4 and the parts
+/// list 6, and the note 5, on both branches.
+fn drawn() -> (Workshop, DataId, DataId) {
+    let (mut shop, part) = placing(Placed::Part);
+    let drawing = new_drawing(&mut shop);
+    let views = [base(1, part, Direction::Front), side(2, 1), section(3, 1)];
+    add(&mut shop, drawing, SHEET, views);
+    let list = PartsTable::new(Uuid::from_u128(6), Uuid::from_u128(1));
+    let written = [
+        dimension(4, 1),
+        note(5, SHEET, "Break all edges"),
+        DrawingTransaction::AddPartsTable(Box::new(list)),
+    ];
+    draw(&mut shop, drawing, written);
+    shop.bring_to_tall();
+    (shop, drawing, part)
+}
+
+fn shown(session: &Session, drawing: DataId) -> Drawing {
+    let data = session.result().open_data_by_id::<DrawingModule>(drawing);
+    data.unwrap().persistent.clone()
+}
+
+/// Main and Tall each write their change, and the review lists the one field with both inputs as
+/// `row` has them. Each of its two choices makes the result what that branch drew.
+fn competes(row: &str, main: DrawingTransaction, tall: DrawingTransaction, inputs: [&str; 2]) {
+    let (mut shop, drawing, _) = drawn();
+    draw(&mut shop, drawing, [main]);
+    shop.on_tall(|shop| draw(shop, drawing, [tall]));
+    let mut session = shop.session();
+    let branches = [session.before(), session.source()].map(|branch| {
+        let data = branch.open_data_by_id::<DrawingModule>(drawing);
+        data.unwrap().persistent.clone()
+    });
+    let item = only(session.review());
+    let about = field(&item).clone();
+    let name = item.name.as_deref().map(|name| format!("{name} · "));
+    let told = format!("{}{}", name.unwrap_or_default(), about.label);
+    assert_eq!(told, row);
+    let texts: Vec<&str> = about.inputs.iter().map(|input| &*input.text).collect();
+    assert_eq!(texts, inputs, "{row}");
+    let said = format!("Both branches changed this. The result uses {}.", inputs[1]);
+    assert_eq!(item.text, said);
+    assert_eq!(session.review().left(), 1);
+    for (input, branch) in about.inputs.iter().zip(branches) {
+        let chosen = session.choose(&shop.reg, &about.item, Some(input.value.clone()));
+        assert_eq!(chosen.unwrap(), [], "{row}");
+        assert_eq!(shown(&session, drawing), branch, "{row}: {}", input.text);
+        assert_eq!(session.review().left(), 0);
+        let used = field(&only(session.review())).used.clone();
+        assert_eq!(used.as_deref(), Some(&*input.text));
+    }
+    let chosen = shown(&session, drawing);
+    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    let merged = shop.view();
+    let merged = merged.open_data_by_id::<DrawingModule>(drawing).unwrap();
+    assert_eq!(*merged.persistent, chosen);
+}
+
+#[test]
+fn a_field_of_a_sheet_both_branches_set_is_listed_with_both_values() {
+    competes(
+        "Projection angle",
+        DrawingTransaction::SetAngle(ProjectionAngle::Third),
+        // Set and set back, which is a choice as well.
+        DrawingTransaction::SetAngle(ProjectionAngle::First),
+        ["Third angle", "First angle"],
+    );
+    let of_sheet = |row: &str, main, tall, inputs| {
+        competes(
+            &format!("Sheet 1 · {row}"),
+            on_sheet(main),
+            on_sheet(tall),
+            inputs,
+        );
+    };
+    of_sheet(
+        "Paper",
+        SheetChange::SetPaper(Paper::A3),
+        SheetChange::SetPaper(Paper::Custom {
+            width: finite(300.0),
+            height: finite(200.5),
+        }),
+        ["A3", "300 x 200.5 mm"],
+    );
+    let scale = |model| SheetChange::SetScale(Scale::new(1, model).unwrap());
+    of_sheet("Scale", scale(2), scale(5), ["1:2", "1:5"]);
+    let author = |name: &str| SheetChange::SetTitle {
+        field: TitleField::Author,
+        text: name.into(),
+    };
+    of_sheet(
+        "Author in the title block",
+        author("Kim"),
+        author(""),
+        ["Kim", "Empty"],
+    );
+}
+
+#[test]
+fn a_new_name_of_a_sheet_competes_with_another_one() {
+    let name = |name: &str| on_sheet(SheetChange::Rename(name.into()));
+    let (mut shop, drawing, _) = drawn();
+    draw(&mut shop, drawing, [name("Overview")]);
+    shop.on_tall(|shop| draw(shop, drawing, [name("Details")]));
+    let item = only(shop.session().review());
+    assert_eq!(item.name.as_deref(), Some("Details"));
+    assert_eq!(field(&item).label, "Name");
+}
+
+#[test]
+fn a_field_of_a_view_both_branches_set_is_listed_with_both_values() {
+    let of = |row: &str, view, main, tall, inputs| {
+        competes(row, on_view(view, main), on_view(view, tall), inputs);
+    };
+    of(
+        "Front · Position",
+        1,
+        ViewChange::SetPlace(at(120.0, 85.5)),
+        ViewChange::SetPlace(at(60.0, 200.0)),
+        ["120, 85.5 mm", "60, 200 mm"],
+    );
+    of(
+        "Front · Scale",
+        1,
+        ViewChange::SetScale(Scale::new(2, 1)),
+        ViewChange::SetScale(None),
+        ["2:1", "Same as the sheet"],
+    );
+    of(
+        "Right · Scale",
+        2,
+        ViewChange::SetScale(Scale::new(2, 1)),
+        ViewChange::SetScale(None),
+        ["2:1", "Same as its view"],
+    );
+    of(
+        "Right · Gap",
+        2,
+        ViewChange::SetGap(finite(10.0)),
+        ViewChange::SetGap(finite(25.0)),
+        ["10 mm", "25 mm"],
+    );
+    of(
+        "Section A-A · Cut line",
+        3,
+        ViewChange::SetCutLine([at(-10.0, 1.0), at(10.0, 1.0)]),
+        ViewChange::SetCutLine([at(-10.0, 2.0), at(10.0, 2.0)]),
+        ["As on Main", "As on Tall"],
+    );
+}
+
+#[test]
+fn a_direction_both_branches_turned_names_the_view_as_the_result_shows_it() {
+    let turned = |direction| on_view(1, ViewChange::SetDirection(direction));
+    let (mut shop, drawing, _) = drawn();
+    draw(&mut shop, drawing, [turned(Direction::Top)]);
+    shop.on_tall(|shop| draw(shop, drawing, [turned(Direction::Left)]));
+    let item = only(shop.session().review());
+    assert_eq!(item.name.as_deref(), Some("Left"));
+    let about = field(&item);
+    assert_eq!(about.label, "Direction");
+    let texts: Vec<&str> = about.inputs.iter().map(|input| &*input.text).collect();
+    assert_eq!(texts, ["Top", "Left"]);
+}
+
+#[test]
+fn a_field_of_a_dimension_both_branches_set_is_listed_with_both_values() {
+    let of = |row: &str, main, tall, inputs| {
+        let row = format!("Dimension in Front · {row}");
+        competes(&row, on_dimension(main), on_dimension(tall), inputs);
+    };
+    let off = |off| {
+        Some(GivenTolerance {
+            on: Quantity::Size,
+            off,
+        })
+    };
+    of(
+        "Tolerance",
+        DimensionChange::SetTolerance(off(Tolerance::Symmetric(finite(0.005)))),
+        DimensionChange::SetTolerance(off(Tolerance::Limits {
+            upper: finite(0.2),
+            lower: finite(-0.1),
+        })),
+        ["±0.005 mm", "+0.2 / -0.1 mm"],
+    );
+    of(
+        "Tolerance",
+        DimensionChange::SetTolerance(off(Tolerance::Fit("H7".into()))),
+        DimensionChange::SetTolerance(None),
+        ["H7", "None"],
+    );
+    let around = |before: &str| {
+        DimensionChange::SetText(Some(DimensionText::Around {
+            before: before.into(),
+            after: String::new(),
+        }))
+    };
+    of("Text", around("4x"), around("6x"), ["4x …", "6x …"]);
+    of(
+        "Text",
+        DimensionChange::SetText(Some(DimensionText::Instead("See part list".into()))),
+        DimensionChange::SetText(None),
+        ["See part list", "Measured"],
+    );
+    of(
+        "Decimals",
+        DimensionChange::SetDecimals(Some(1)),
+        DimensionChange::SetDecimals(Some(3)),
+        ["1", "3"],
+    );
+    of(
+        "Position",
+        DimensionChange::SetPlace(at(0.0, 14.0)),
+        DimensionChange::SetPlace(at(0.0, -20.0)),
+        ["0, 14 mm", "0, -20 mm"],
+    );
+    let measures = |along| DimensionChange::SetMeasures(Box::new(length(along, edge())));
+    of(
+        "Measurement",
+        measures(Along::Horizontal),
+        measures(Along::Vertical),
+        ["Horizontal", "Vertical"],
+    );
+}
+
+#[test]
+fn a_field_of_a_note_and_a_parts_list_both_branches_set_is_listed_with_both_values() {
+    let place = |x| NoteChange::SetPlace(at(x, 30.0));
+    competes(
+        "Note “Break all edges” · Position",
+        on_note(place(10.0)),
+        on_note(place(15.0)),
+        ["10, 30 mm", "15, 30 mm"],
+    );
+    let list = "Parts list of Front";
+    let place = PartsTableChange::SetPlace;
+    competes(
+        &format!("{list} · Position"),
+        on_list(place(Some(at(190.0, 90.0)))),
+        on_list(place(None)),
+        ["190, 90 mm", "Above the title block"],
+    );
+    let put = |at| PartsTableChange::PlaceBalloon { number: 3, at };
+    competes(
+        &format!("{list} · Position of number 3"),
+        on_list(put(Some(at(40.0, 10.0)))),
+        on_list(put(None)),
+        ["40, 10 mm", "Automatic"],
+    );
+}
+
+#[test]
+fn a_text_of_a_note_both_branches_wrote_is_listed_with_its_lines() {
+    let text = |text: &str| on_note(NoteChange::SetText(text.into()));
+    let (mut shop, drawing, _) = drawn();
+    draw(&mut shop, drawing, [text("Deburr\nPaint black")]);
+    let long = "All measures in millimeters unless the drawing says something else";
+    shop.on_tall(|shop| draw(shop, drawing, [text(long)]));
+    let item = only(shop.session().review());
+    let short = "Note “All measures in millimeters…”";
+    assert_eq!(item.name.as_deref(), Some(short));
+    let about = field(&item);
+    assert_eq!(about.label, "Text");
+    let texts: Vec<&str> = about.inputs.iter().map(|input| &*input.text).collect();
+    assert_eq!(texts, ["Deburr / Paint black", long]);
+}
+
+#[test]
+fn lengths_read_in_the_unit_of_the_drawing() {
+    let (mut shop, drawing, _) = drawn();
+    let inches = DrawingTransaction::SetLength(LengthUnit::Inches);
+    draw(&mut shop, drawing, [inches]);
+    shop.bring_to_tall();
+    let gap = |gap| on_view(2, ViewChange::SetGap(finite(gap)));
+    draw(&mut shop, drawing, [gap(25.4)]);
+    shop.on_tall(|shop| draw(shop, drawing, [gap(12.7)]));
+    let item = only(shop.session().review());
+    let texts = field(&item).inputs.iter().map(|input| input.text.clone());
+    assert_eq!(texts.collect::<Vec<_>>(), ["1 in", "0.5 in"]);
+}
+
+#[test]
+fn another_model_of_a_view_is_named_and_brings_its_exploded_view_along() {
+    let (mut shop, drawing, _) = drawn();
+    let table = shop.table;
+    let frame = Uuid::from_u128(0x901);
+    shop.assemble(AssemblyTransaction::AddExplosion(Explosion {
+        id: frame,
+        name: "Apart".into(),
+        steps: Vec::new(),
+        trails: false,
+    }));
+    let (cover, _) = peers::new_part(&mut shop.peer, &shop.reg, "/Cover");
+    let cover = shop.view().open_document(cover).unwrap().primary();
+    shop.bring_to_tall();
+    let shows = |source| on_view(1, ViewChange::SetSource(source));
+    draw(&mut shop, drawing, [shows(table)]);
+    let apart = on_view(1, ViewChange::SetExplosion(Some(frame)));
+    draw(&mut shop, drawing, [apart]);
+    shop.on_tall(|shop| draw(shop, drawing, [shows(cover)]));
+
+    let mut session = shop.session();
+    let item = only(session.review());
+    let about = field(&item).clone();
+    assert_eq!(about.label, "Model");
+    let texts: Vec<&str> = about.inputs.iter().map(|input| &*input.text).collect();
+    assert_eq!(texts, ["Table", "Cover"]);
+    for (input, holds) in about
+        .inputs
+        .iter()
+        .zip([(table, Some(frame)), (cover, None)])
+    {
+        let value = Some(input.value.clone());
+        session.choose(&shop.reg, &about.item, value).unwrap();
+        let shown = shown(&session, drawing);
+        let id = Uuid::from_u128(1);
+        assert_eq!((shown.seen(id).unwrap().0, shown.explosion(id)), holds);
+    }
+}
+
+#[test]
+fn another_exploded_view_is_named_as_in_its_assembly() {
+    let (mut shop, drawing, _) = drawn();
+    let table = shop.table;
+    let [apart, wide] = [0x901, 0x902].map(Uuid::from_u128);
+    for (id, name) in [(apart, "Apart"), (wide, "Wide")] {
+        shop.assemble(AssemblyTransaction::AddExplosion(Explosion {
+            id,
+            name: name.into(),
+            steps: Vec::new(),
+            trails: false,
+        }));
+    }
+    draw(
+        &mut shop,
+        drawing,
+        [on_view(1, ViewChange::SetSource(table))],
+    );
+    shop.bring_to_tall();
+    let explode = |id| on_view(1, ViewChange::SetExplosion(id));
+    draw(&mut shop, drawing, [explode(Some(apart))]);
+    shop.on_tall(|shop| draw(shop, drawing, [explode(Some(wide)), explode(None)]));
+    let item = only(shop.session().review());
+    assert_eq!(field(&item).label, "Exploded view");
+    let texts = field(&item).inputs.iter().map(|input| input.text.clone());
+    assert_eq!(texts.collect::<Vec<_>>(), ["Apart", "Assembled"]);
+}
+
+#[test]
+fn changes_of_different_fields_and_the_same_value_twice_ask_nothing() {
+    let (mut shop, drawing, _) = drawn();
+    let same = on_sheet(SheetChange::SetPaper(Paper::A3));
+    let main = [same.clone(), on_view(1, ViewChange::SetHidden(true))];
+    draw(&mut shop, drawing, main);
+    let tall = [same, on_view(1, ViewChange::SetPlace(at(10.0, 10.0)))];
+    shop.on_tall(|shop| draw(shop, drawing, tall));
+    assert_eq!(listed(&shop), []);
+}
+
+/// Both branches scale a view that one of them deletes afterwards.
+#[test]
+fn a_field_of_a_view_that_is_gone_waits_for_no_choice() {
+    let (mut shop, drawing, _) = drawn();
+    let scale = |model| on_view(1, ViewChange::SetScale(Scale::new(1, model)));
+    draw(&mut shop, drawing, [scale(2)]);
+    let gone = DrawingTransaction::RemoveView(Uuid::from_u128(1));
+    shop.on_tall(|shop| draw(shop, drawing, [scale(5)]));
+    shop.on_tall(|shop| draw(shop, drawing, [gone]));
+    let session = shop.session();
+    assert_eq!(session.review().left(), 0);
+    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    let left = merge_review::review_left(&shop.peer.project, &shop.reg).unwrap();
+    assert_eq!(left.left(), 0);
 }

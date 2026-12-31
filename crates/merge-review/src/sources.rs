@@ -2,7 +2,7 @@
 
 use crate::states::{assembly, data_name, object_name, States};
 use crate::{About, Item};
-use drawing_module::{view_name, Drawing, DrawingModule, Sheet, View};
+use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Sheet, View, ViewChange};
 use project::{DataId, MergeSide, ModuleRegistry, ProjectView};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -83,15 +83,15 @@ fn drawing(view: &ProjectView, data: DataId) -> Option<&Drawing> {
 
 /// The views that show nothing in the result alone, as what they show is gone. One that belongs to
 /// another of them stands behind that.
-pub fn views(states: &States) -> Vec<Item> {
+pub fn views(states: &States, reg: &ModuleRegistry) -> Vec<Item> {
     let drawings = states.result.data_ids();
     let drawings = drawings.filter_map(|data| Some((data, drawing(states.result, data)?)));
     drawings
-        .flat_map(|(data, drawing)| views_of(states, data, drawing))
+        .flat_map(|(data, drawing)| views_of(states, reg, data, drawing))
         .collect()
 }
 
-fn views_of(states: &States, data: DataId, result: &Drawing) -> Vec<Item> {
+fn views_of(states: &States, reg: &ModuleRegistry, data: DataId, result: &Drawing) -> Vec<Item> {
     let source = |drawing: &Drawing, id| Some(drawing.seen(id)?.0);
     let views = result.sheets().iter().flat_map(Sheet::views);
     let gone: Vec<(&View, Emptied)> = views
@@ -116,21 +116,10 @@ fn views_of(states: &States, data: DataId, result: &Drawing) -> Vec<Item> {
             continue;
         }
         items.extend(alone.filter_map(|(view, Emptied { has, source, .. })| {
-            let (sheet, _) = result.view(view.id)?;
-            let there = drawing(has, data)?;
-            let name = view_name(there, there.view(view.id)?.1);
-            let name = if result.sheets().len() > 1 {
-                words::merge_view_on_sheet(name, &sheet.name)
-            } else {
-                name.into_owned()
-            };
+            let object = json!({ "view": view.id });
+            let name = object_name(&[states.result], reg, data, &object)?;
             let text = words::merge_view_deleted(data_name(&[has], *source), branch);
-            Some(item(
-                data,
-                Some(json!({ "view": view.id })),
-                Some(name),
-                text,
-            ))
+            Some(item(data, Some(object), Some(name), text))
         }));
     }
     items
@@ -144,5 +133,25 @@ fn together(views: &[&(&View, Emptied)], branch: &str) -> String {
             words::merge_views_deleted(count, data_name(&[has], source), branch)
         }
         _ => words::merge_views_deleted_several(count, branch),
+    }
+}
+
+/// The name of the model or the exploded view that `value`, a change of a view of the drawing
+/// `data`, shows, which only the project knows.
+pub fn drawn_name(view: &ProjectView, data: DataId, value: &Value) -> Option<String> {
+    let drawing = drawing(view, data)?;
+    let DrawingTransaction::EditView { id, change } = serde_json::from_value(value.clone()).ok()?
+    else {
+        return None;
+    };
+    match change {
+        ViewChange::SetSource(source) => {
+            (!is_gone(view, source)).then(|| data_name(&[view], source))
+        }
+        ViewChange::SetExplosion(Some(explosion)) => {
+            let assembly = assembly(view, drawing.seen(id)?.0)?;
+            Some(assembly.explosion(explosion)?.name.clone())
+        }
+        _ => None,
     }
 }

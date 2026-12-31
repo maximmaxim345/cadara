@@ -56,11 +56,6 @@ merge-placed-deleted = { $part } was deleted on { $branch }, so this placement s
 # $branch: the branch it was deleted on, for example Main.
 merge-view-deleted = { $source } was deleted on { $branch }, so this view shows nothing.
 
-# Name above that sentence when the drawing has several sheets, to find the view.
-# $view: the name of the view, for example Front.
-# $sheet: the name of its sheet, for example "Sheet 2".
-merge-view-on-sheet = { $view } on { $sheet }
-
 # Sentence in place of one for each view when many views of one drawing are empty after a merge, all
 # for the same reason.
 # $count (number): how many views, at least 4, for example 6.

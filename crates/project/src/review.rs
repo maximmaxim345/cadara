@@ -544,9 +544,14 @@ async fn items(
             continue;
         };
         let hooks = reg.hooks(current_data.module);
-        let exists = hooks
-            .objects
-            .is_none_or(|objects| (objects.exists)(current_data, &target));
+        let current = hooks
+            .fields
+            .and_then(|fields| (fields.value)(current_data, &target, &writes.last()?.value));
+        // A module without objects has no value for a field of what is gone.
+        let exists = hooks.objects.map_or_else(
+            || current.is_some(),
+            |objects| (objects.exists)(current_data, &target),
+        );
         if wide.contains(&data) || !exists {
             continue;
         }
@@ -556,9 +561,6 @@ async fn items(
                 |fields| (fields.same)(current_data, &target, a, b),
             )
         };
-        let current = hooks
-            .fields
-            .and_then(|fields| (fields.value)(current_data, &target, &writes.last()?.value));
         let between = rules.between(writes.iter().map(|write| write.key).collect());
         let field = Field {
             writes: &writes,

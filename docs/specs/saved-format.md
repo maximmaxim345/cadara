@@ -2280,8 +2280,8 @@ module that does not have it:
   a target and the stored value, and the args that write a chosen value.
   The review derives competing writes from it (`history-semantics.md`
   section 6). Materials (section 15), the Render setup (14.17), the
-  Assembly and the Part, also for the material of a body (section 16),
-  have it.
+  Assembly, the Part, also for the material of a body (section 16), and
+  Drawings have it.
 - the objects a transaction edits, sets, adds, removes and releases,
   whether each exists, the transactions that remove one it set or put back
   one that was released, what it does to a name, the texts with names it

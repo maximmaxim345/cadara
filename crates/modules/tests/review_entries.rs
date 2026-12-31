@@ -1,4 +1,4 @@
-//! Every change of a part and an assembly has its entries for the review of a merge
+//! Every change of a part, an assembly and a drawing has its entries for the review of a merge
 //! (`docs/specs/history-semantics.md` section 6), read from the log that holds one of each kind
 //! (`crates/cadara/tests/every_change.rs`).
 
@@ -6,6 +6,10 @@
 mod peers;
 
 use assembly_module::AssemblyModule;
+use drawing_module::{
+    Cut, Direction, Drawing, DrawingModule, DrawingTransaction, Finite, Paper, PartsTable, Scale,
+    Sheet, Shows, Side, View,
+};
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
@@ -85,6 +89,19 @@ const NO_FIELD: &[&str] = &[
     "AddMotionLink",
     "RemoveMotionLink",
     "AddFile",
+    "AddSheet",
+    "RemoveSheet",
+    "MoveSheet",
+    "AddView",
+    "RemoveView",
+    "AddDimension",
+    "RemoveDimension",
+    "AddNote",
+    "RemoveNote",
+    "AddPartsTable",
+    "RemovePartsTable",
+    // The later one gets the next free number.
+    "EditPartsTable GiveNumbers",
 ];
 
 /// Changes whose value no words fit, such as a picked axis, which a review names by its branch.
@@ -105,6 +122,10 @@ const NO_WORDS: &[&str] = &[
     "EditJoint SetFirst",
     "EditJoint SetSecond",
     "EditPattern SetAxis",
+    // The review reads these names from the project.
+    "EditView SetSource",
+    "EditView SetExplosion",
+    "EditView SetCutLine",
 ];
 
 /// The variant a value of an enum has, with what it holds.
@@ -306,7 +327,7 @@ fn typed<M: EditsObjects>(mut args: Value, data: &Data<M>, ids: &BTreeMap<String
 
 /// What a review of `write`, which `data` just took, has no entry for. Puts `kind` into
 /// `wordless` when no words fit the value.
-fn lacking<M: FieldWrites + EditsObjects>(
+fn lacking<M: FieldWrites>(
     kind: &str,
     data: &Data<M>,
     write: &FieldWrite,
@@ -360,11 +381,116 @@ fn missing<M: FieldWrites + EditsObjects>(wordless: &mut BTreeSet<String>) -> BT
     missing.collect()
 }
 
+/// A drawing with one of everything, with the ids of what an edit names.
+fn drawn_sheet() -> (Drawing, BTreeMap<&'static str, Vec<Uuid>>) {
+    let id = Uuid::from_u128;
+    let place = [Finite::ZERO; 2];
+    let end = |x: f64| [Finite::try_from(x).unwrap(), Finite::ZERO];
+    let mut sheet = Sheet::new("Sheet 1", Paper::A4, Scale::FULL);
+    sheet.id = id(0x801);
+    let views = [
+        Shows::Model {
+            source: serde_json::from_value(json!(id(0x800))).unwrap(),
+            direction: Direction::Front,
+            at: place,
+            explosion: None,
+            left_out: BTreeSet::new(),
+        },
+        Shows::Side {
+            of: id(0x802),
+            side: Side::Right,
+            gap: Finite::ZERO,
+        },
+        Shows::Section {
+            of: id(0x802),
+            letter: "A".into(),
+            cut: Cut::along([end(-10.0), end(10.0)]),
+            at: place,
+        },
+    ];
+    let mut drawing = Drawing::default();
+    drawing.apply(DrawingTransaction::AddSheet(sheet));
+    for (shows, view_id) in views.into_iter().zip(0x802..) {
+        let mut view = View::new(shows);
+        view.id = id(view_id);
+        let sheet = id(0x801);
+        drawing.apply(DrawingTransaction::AddView { sheet, view });
+    }
+    let table = PartsTable::new(id(0x807), id(0x802));
+    drawing.apply(DrawingTransaction::AddPartsTable(Box::new(table)));
+    let ids = [
+        ("EditSheet", vec![id(0x801)]),
+        ("EditView", [0x802, 0x803, 0x804].map(id).to_vec()),
+        ("EditDimension", vec![id(0x805)]),
+        ("EditNote", vec![id(0x806)]),
+        ("EditPartsTable", vec![id(0x807)]),
+    ];
+    for args in transactions::<DrawingModule>() {
+        let (name, inner) = variant(&args);
+        let mut inner = inner.clone();
+        match name {
+            "AddDimension" => {
+                inner["id"] = json!(id(0x805));
+                inner["view"] = json!(id(0x802));
+            }
+            "AddNote" => {
+                inner["note"]["id"] = json!(id(0x806));
+                inner["sheet"] = json!(id(0x801));
+            }
+            _ => continue,
+        }
+        drawing.apply(read::<DrawingModule>(json!({ name: inner })));
+    }
+    (drawing, ids.into_iter().collect())
+}
+
+/// [`missing`] for drawings, whose edits each go to the view that has the field.
+fn missing_of_drawings(wordless: &mut BTreeSet<String>) -> BTreeSet<String> {
+    let (made, ids) = drawn_sheet();
+    let missing = transactions::<DrawingModule>()
+        .into_iter()
+        .filter_map(|args| {
+            let kind = kind(&args);
+            let (name, inner) = variant(&args);
+            let aimed: Vec<Value> = ids.get(name).map_or_else(
+                || vec![args.clone()],
+                |ids| {
+                    let to = |id| {
+                        let mut inner = inner.clone();
+                        inner["id"] = json!(id);
+                        json!({ name: inner })
+                    };
+                    ids.iter().map(to).collect()
+                },
+            );
+            let lacks = |args: &Value| {
+                let args = read::<DrawingModule>(args.clone());
+                let writes = DrawingModule::field_writes(&args);
+                match (writes.is_empty(), NO_FIELD.contains(&kind.as_str())) {
+                    (true, true) => return None,
+                    (true, false) => return Some("`field_writes` has no field for it".into()),
+                    (false, true) => {
+                        return Some("it sets a field, so take it off `NO_FIELD`".into())
+                    }
+                    (false, false) => {}
+                }
+                let mut data = made.clone();
+                data.apply(args);
+                let mut lacks = writes.iter();
+                lacks.find_map(|write| lacking::<DrawingModule>(&kind, &data, write, wordless))
+            };
+            let lacks: Option<Vec<String>> = aimed.iter().map(lacks).collect();
+            Some(format!("{kind}: {}", lacks?.join(", ")))
+        });
+    missing.collect()
+}
+
 #[test]
 fn a_review_can_name_read_and_write_what_every_change_sets() {
     let mut wordless = BTreeSet::new();
     let mut missing = missing::<ModelingModule>(&mut wordless);
     missing.append(&mut self::missing::<AssemblyModule>(&mut wordless));
+    missing.append(&mut missing_of_drawings(&mut wordless));
     let read = NO_WORDS.iter().filter(|kind| !wordless.contains(**kind));
     missing.extend(read.map(|kind| format!("{kind}: it has words, so take it off `NO_WORDS`")));
     let missing: Vec<String> = missing.into_iter().collect();

@@ -407,3 +407,165 @@ drawing-list-left-over = { $count ->
 # and in the Export dialog.
 # $view: the name of that view, for example Front.
 drawing-list-on-view = The parts list lies on { $view }. Drag it, or choose a larger sheet.
+
+## A drawing in the review of a merge
+
+# Name of a view where the drawing has several sheets, to find the view.
+# $view: the name of the view, for example Front.
+# $sheet: the name of its sheet, for example "Sheet 2".
+drawing-view-on-sheet = { $view } on { $sheet }
+
+# Name of a dimension of a view in the review of a merge. A click on its row selects the dimension.
+# $view: the name of the view, for example Front or "Front on Sheet 2".
+drawing-dimension-in = Dimension in { $view }
+
+# Name of a note on a sheet in the review of a merge, by its first words.
+# $text: the start of its text, for example "Break all edges".
+drawing-note-named = Note “{ $text }”
+
+# Name of a parts list in the review of a merge.
+# $view: the name of the view whose parts it lists, for example Front.
+drawing-parts-list-of = Parts list of { $view }
+
+# Label of the setting on which side of a view its side views lie, first or third angle.
+drawing-projection-angle = Projection angle
+
+# Name of the projection where the view from the right lies on the left, as used in Europe.
+drawing-first-angle = First angle
+
+# Name of the projection where the view from the right lies on the right, as used in America.
+drawing-third-angle = Third angle
+
+# Label of the unit in which a drawing writes its lengths.
+drawing-length-unit = Length unit
+
+# Label of the size of a sheet of paper, like A4. One word.
+drawing-paper = Paper
+
+# Name of a size of paper without a name of its own.
+# $width: the width in millimeters, for example 300.
+# $height: the height in millimeters, for example 420.
+drawing-paper-size = { $width } x { $height } mm
+
+# Label of the choice which way a sheet of paper lies, landscape or portrait. One word.
+drawing-orientation = Orientation
+
+# Name of a sheet of paper whose long side lies level. One word.
+drawing-landscape = Landscape
+
+# Name of a sheet of paper that stands upright. One word.
+drawing-portrait = Portrait
+
+# Label of the scale of a sheet or a view, like 1:2. One word.
+drawing-scale-label = Scale
+
+# State of the scale of a view that has none of its own.
+drawing-scale-of-sheet = Same as the sheet
+
+# State of the scale of a side view or a section, which belongs to another view and has no scale of
+# its own.
+drawing-scale-of-view = Same as its view
+
+# Label of the title in the title block, the table with the name of the drawing. One word.
+drawing-title = Title
+
+# Label of the number of the drawing in its title block. One word.
+drawing-title-number = Number
+
+# Label of who made the drawing, in its title block. One word.
+drawing-title-author = Author
+
+# Label of the date in the title block. One word.
+drawing-title-date = Date
+
+# Label of a field of the title block in the review of a merge.
+# $field: the name of the field, for example Author.
+drawing-in-title-block = { $field } in the title block
+
+# State of a field without a text. One word.
+drawing-empty = Empty
+
+# Label of the part or the assembly a view shows, in the review of a merge. One word.
+drawing-model = Model
+
+# Label of the side a view looks at its part from, like Front or Top. One word.
+drawing-direction = Direction
+
+# Label of where a view, a dimension, a note or a parts list lies on its sheet. One word.
+drawing-position = Position
+
+# Label of the side a side view looks at another view from, like Right side.
+drawing-seen-from = Seen from
+
+# Label of the distance between a side view and the view it belongs to. One word.
+drawing-gap = Gap
+
+# Label of the setting whether a view draws the lines behind the material, dashed.
+drawing-hidden-lines = Hidden lines
+
+# Label of the setting whether a view draws the edges where one face runs smoothly into the next.
+drawing-tangent-edges = Tangent edges
+
+# Label of the setting whether a view marks the middles of circles.
+drawing-center-marks = Center marks
+
+# Label of the setting whether a view draws the axes of holes and round parts.
+drawing-center-lines = Center lines
+
+# Label of the exploded view of an assembly that a view of a drawing shows, its parts pulled apart.
+drawing-exploded-view = Exploded view
+
+# State of a view of a drawing that shows the parts of its assembly together. One word.
+drawing-assembled = Assembled
+
+# Label of the setting whether a view shows one part of its assembly, in the review of a merge.
+drawing-part-shown = Part shown
+
+# Label of the setting whether a section leaves one part whole, in the review of a merge.
+drawing-part-whole = Part left whole
+
+# Label of the line a section cuts its model along.
+drawing-cut-line = Cut line
+
+# Label of what a dimension measures, like a length or a radius, in the review of a merge.
+drawing-measurement = Measurement
+
+# Name of a dimension that measures the shortest way between two edges. One word.
+drawing-aligned = Aligned
+
+# Name of a dimension that measures from left to right on the sheet. One word.
+drawing-horizontal = Horizontal
+
+# Name of a dimension that measures up and down on the sheet. One word.
+drawing-vertical = Vertical
+
+# Name of a dimension that measures the radius of a circle. One word.
+drawing-radius = Radius
+
+# Name of a dimension that measures the diameter of a circle. One word.
+drawing-diameter = Diameter
+
+# Name of a dimension that measures the angle between two edges. One word.
+drawing-angle = Angle
+
+# Label of how many decimals a dimension shows. One word.
+drawing-decimals = Decimals
+
+# Label of the text of a note, or of the own text of a dimension. One word.
+drawing-text = Text
+
+# State of a setting the app works out itself, such as how many decimals a dimension shows. One word.
+drawing-automatic = Automatic
+
+# State of a parts list that lies in its usual place, right above the title block.
+drawing-above-title-block = Above the title block
+
+# Label of where the circle with one number of a parts list lies, in the review of a merge.
+# $number: the number in the circle, for example 3.
+drawing-position-of-number = Position of number { $number }
+
+# State of a setting that is on, in the review of a merge. One word.
+drawing-yes = Yes
+
+# State of a setting that is off, in the review of a merge. One word.
+drawing-no = No

@@ -236,7 +236,7 @@ fn told(states: &States, reg: &ModuleRegistry) -> Result<(Vec<Item>, Vec<Item>),
     items.extend(renamed.into_iter().map(|(item, _)| item));
     items.extend(lost);
     items.extend(sources::placements(states, reg));
-    items.extend(sources::views(states));
+    items.extend(sources::views(states, reg));
     let (numbered, mut folders) = lost::reported(states, reg);
     items.extend(numbered);
     items.extend(places::documents(states));

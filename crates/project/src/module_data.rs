@@ -582,6 +582,18 @@ impl ModuleRegistry {
         self.hooks(module).state.is_some()
     }
 
+    /// Whether the review of competing writes reads what the transactions of `module` set.
+    #[must_use]
+    pub fn writes_fields(&self, module: ModuleId) -> bool {
+        self.hooks(module).fields.is_some()
+    }
+
+    /// Whether replay knows which objects the transactions of `module` edit.
+    #[must_use]
+    pub fn edits_objects(&self, module: ModuleId) -> bool {
+        self.hooks(module).objects.is_some()
+    }
+
     /// Checks that every module of a saved body is registered at its version or a newer one.
     ///
     /// # Errors
