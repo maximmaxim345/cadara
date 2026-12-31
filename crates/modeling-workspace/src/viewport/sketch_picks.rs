@@ -59,7 +59,7 @@ pub struct ShownProfile {
 /// The profile of a changed sketch comes from `regions`. While those are still being found it is
 /// empty, unless `now` finds it here, as a click does so it never misses or takes a region that is gone.
 pub(super) fn visible_sketches(
-    session: &modeling_module::session_data::SessionData,
+    hidden: &std::collections::BTreeSet<Uuid>,
     steps: &[modeling_module::persistent_data::Step],
     model: &BuiltModel,
     regions: &ShownRegions,
@@ -67,10 +67,6 @@ pub(super) fn visible_sketches(
     profiles: &mut Shared<Vec<ShownProfile>>,
     inputs: &dyn ProjectInputs,
 ) -> Vec<VisibleSketch> {
-    if session.active_sketch.is_some() {
-        return Vec::new();
-    }
-    let hidden = session.hidden_steps(steps);
     let mut sketches = Vec::new();
     let mut found = Vec::new();
     for step in steps.iter().filter(|s| !hidden.contains(&s.id)) {

@@ -642,15 +642,19 @@ pub fn run(
                 _ => None,
             })
     });
-    let sketches = visible_sketches(
-        session,
-        persistent.steps(),
-        &model.0,
-        &sketch.regions,
-        picks_now(&event.event) || state.inbox.pick_list_at.is_some(),
-        &mut state.view.sketch_profiles,
-        &**project,
-    );
+    let sketches = if in_sketch_mode {
+        Vec::new()
+    } else {
+        visible_sketches(
+            &hidden,
+            persistent.steps(),
+            &model.0,
+            &sketch.regions,
+            picks_now(&event.event) || state.inbox.pick_list_at.is_some(),
+            &mut state.view.sketch_profiles,
+            &**project,
+        )
+    };
     state.tools.sketch_files = active_sketch
         .as_ref()
         .map_or_default(|(_, sketch, _)| HeldFiles::of(sketch, &**project));

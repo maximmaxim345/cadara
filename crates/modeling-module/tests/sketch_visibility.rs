@@ -87,6 +87,7 @@ fn editing_the_step_shows_its_sketch_without_opening_its_eye() {
         ..SessionData::default()
     };
     let sketch = Uuid::from_u128(SKETCH);
+    assert!(session.closed_eyes(&steps).contains(&sketch));
     assert!(!session.hidden_steps(&steps).contains(&sketch));
     assert!(session.step_hidden(&steps, sketch));
     assert_eq!(
@@ -104,4 +105,31 @@ fn rolling_back_above_the_step_shows_its_sketch() {
         ..SessionData::default()
     };
     assert!(!session.step_hidden(&steps, Uuid::from_u128(SKETCH)));
+}
+
+#[test]
+fn closed_eyes_match_individual_queries_across_the_rollback_bar() {
+    let mut steps = steps();
+    for suppressed in [false, true] {
+        steps[2].suppressed = suppressed;
+        for rollback in [Rollback::Start, Rollback::After(steps[1].id), Rollback::End] {
+            let session = SessionData {
+                rollback,
+                ..SessionData::default()
+            };
+            for session in [
+                session.clone(),
+                toggled(&session, &steps, SKETCH),
+                toggled(&session, &steps, OTHER_SKETCH),
+            ] {
+                let expected = steps
+                    .iter()
+                    .map(|step| step.id)
+                    .filter(|id| session.step_hidden(&steps, *id))
+                    .collect::<std::collections::BTreeSet<_>>();
+                assert_eq!(session.closed_eyes(&steps), expected);
+                assert_eq!(session.hidden_steps(&steps), expected);
+            }
+        }
+    }
 }

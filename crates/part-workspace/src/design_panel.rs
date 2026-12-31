@@ -1144,6 +1144,7 @@ impl PartWorkspace {
             None if place < cursor => RailMark::Active,
             _ => RailMark::RolledBack,
         };
+        let closed = session.closed_eyes(Self::persistent(cx).steps());
         let signs = |step: &Step| self.step_signs(cx, step);
         let mut rows = Vec::with_capacity(tree.rows().len() + 1);
         let mut cursor_shown = draft_index.is_some();
@@ -1180,6 +1181,7 @@ impl PartWorkspace {
                             draft.is_some(),
                             inset,
                             signs(step),
+                            &closed,
                             picked.contains(&step.id),
                             tip.clone(),
                         ),
@@ -1285,6 +1287,7 @@ impl PartWorkspace {
         drafting: bool,
         inset: f32,
         (error, warning): (Option<String>, Option<String>),
+        closed: &std::collections::BTreeSet<Uuid>,
         picked: bool,
         tip: RowTip,
     ) -> iced::Element<'_, Message> {
@@ -1298,9 +1301,8 @@ impl PartWorkspace {
             RailMark::Active => RowState::Normal,
         };
         let eye = (has_eye(kind) && mark != RailMark::Draft && !step.suppressed).then(|| {
-            let hidden = Self::session(cx).step_hidden(Self::persistent(cx).steps(), step.id);
             icara::eye_toggle(
-                hidden,
+                closed.contains(&step.id),
                 (mark == RailMark::Active)
                     .then_some(Message::Panel(PanelMessage::ToggleStepVisibility(step.id))),
             )
