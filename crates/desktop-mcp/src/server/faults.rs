@@ -240,7 +240,8 @@ fn number(schema: &Value, value: &Value) -> Option<String> {
 fn string(at: &str, schema: &Value, text: &str) -> Option<String> {
     if schema["format"] == "uuid" {
         return match text.parse::<Uuid>() {
-            Ok(id) if !id.is_nil() => None,
+            // The original main branch has the nil UUID.
+            Ok(id) if !id.is_nil() || at == "branch" => None,
             Ok(_) => Some(untranslated("may not be all zeros.").to_owned()),
             Err(_) => {
                 Some(untranslated("has to be a UUID, as an earlier answer gave it.").to_owned())

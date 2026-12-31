@@ -48,8 +48,7 @@ impl RowState {
     const fn ink(self) -> Color {
         match self {
             Self::Normal => INK,
-            Self::Draft | Self::RolledBack => DISABLED_INK,
-            Self::Disabled => DIMMED_INK,
+            Self::Draft | Self::RolledBack | Self::Disabled => DIMMED_INK,
         }
     }
 }
@@ -175,7 +174,7 @@ fn row_content<'a, Message: Clone + 'a>(
     badge: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let ink = if matches!(name, NameCell::Struck(_)) && state == RowState::Normal {
-        DISABLED_INK
+        DIMMED_INK
     } else {
         state.ink()
     };
@@ -233,9 +232,9 @@ fn row_content<'a, Message: Clone + 'a>(
             let shown = cut_note(&note, note_room);
             let cut = shown != note || note_room < 0.0;
             let shown: Element<'_, Message> = if crate::text_width(&shown, TEXT_SMALL) > note_room {
-                inked(&shown, TEXT_SMALL, DISABLED_INK).into()
+                inked(&shown, TEXT_SMALL, DIMMED_INK).into()
             } else {
-                text(shown).size(TEXT_SMALL).color(DISABLED_INK).into()
+                text(shown).size(TEXT_SMALL).color(DIMMED_INK).into()
             };
             let cell = row![inked(&label, TEXT_ROW, ink), shown]
                 .spacing(NOTE_GAP)

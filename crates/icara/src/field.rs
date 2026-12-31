@@ -3,7 +3,7 @@
 use crate::focus::{stop, Role};
 use crate::inline_text::{cut_to, MAX_INPUT};
 use crate::theme::{
-    DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, RADIUS_SM, RADIUS_XS,
+    DANGER, DIMMED_INK, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, RADIUS_SM, RADIUS_XS,
     TEXT_CAPTION, TEXT_SMALL,
 };
 use iced::widget::text::IntoFragment as _;
@@ -202,14 +202,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
                 4.0,
             ])
             .width(Length::Fill)
-            .style(move |_theme, _status| text_input::Style {
-                background: Background::Color(iced::Color::TRANSPARENT),
-                border: Border::default(),
-                icon: INK,
-                placeholder: DISABLED_INK,
-                value: if enabled { INK } else { DISABLED_INK },
-                selection: crate::theme::ACCENT,
-            });
+            .style(move |_theme, _status| number_style(enabled));
         if let Some(on_input) = field.on_input {
             input = input.on_input(cut_to(MAX_INPUT, &field.value, on_input));
         }
@@ -226,11 +219,12 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             &field.value,
         );
         let names = field.names.filter(|_| !crate::density::touch());
+        let secondary = if enabled { DIMMED_INK } else { DISABLED_INK };
         let line = match names {
             Some((open, on_names)) => {
                 crate::names_button::names_line(input, &field.value, field.unit, open, on_names)
             }
-            None => row![input, text(field.unit).size(TEXT_SMALL).color(DISABLED_INK)]
+            None => row![input, text(field.unit).size(TEXT_SMALL).color(secondary)]
                 .spacing(2)
                 .align_y(iced::Alignment::Center)
                 .into(),
@@ -277,7 +271,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
                 .into(),
             text(note.unwrap_or_default())
                 .size(TEXT_CAPTION)
-                .color(DISABLED_INK)
+                .color(DIMMED_INK)
                 .into(),
             stop(boxed, field.label, Role::Number)
                 .enabled(enabled)
@@ -293,8 +287,20 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             .map(|hint| text(hint).size(TEXT_CAPTION).color(DANGER));
         let caption = field
             .caption
-            .map(|caption| text(caption).size(TEXT_SMALL).color(DISABLED_INK));
+            .map(|caption| text(caption).size(TEXT_SMALL).color(DIMMED_INK));
         crate::first_input::number(column![line].push(below).push(caption).spacing(2))
+    }
+}
+
+/// The look of the number in its box, which draws the outline.
+fn number_style(enabled: bool) -> text_input::Style {
+    text_input::Style {
+        background: Background::Color(iced::Color::TRANSPARENT),
+        border: Border::default(),
+        icon: INK,
+        placeholder: DIMMED_INK,
+        value: crate::theme::ink(enabled),
+        selection: crate::theme::ACCENT,
     }
 }
 
@@ -338,11 +344,11 @@ pub fn wide_text_field<'a, Message: Clone + 'a>(
     crate::first_input::input(crate::caption(label, input))
 }
 
-/// One-line instruction under a dialog title, in [`ACCENT`](crate::theme::ACCENT) while blinking.
+/// One-line instruction under a dialog title, in [`ACCENT_INK`](crate::theme::ACCENT_INK) while blinking.
 pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text::Text<'a> {
     text(prompt)
         .size(TEXT_SMALL)
-        .color(if blink { crate::theme::ACCENT } else { INK })
+        .color(if blink { crate::theme::ACCENT_INK } else { INK })
 }
 
 /// Side of a [`checkbox`] box.

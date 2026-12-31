@@ -60,7 +60,7 @@ pub(super) fn center_of(
             kind: SubshapeKind::Face,
             fingerprint: face.fingerprint,
             planar: true,
-            adjacency: face.adjacency.clone(),
+            adjacency: face.adjacency.to_vec(),
             thread: None,
         }),
         at: center.as_dvec3().to_array(),

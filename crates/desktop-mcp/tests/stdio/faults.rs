@@ -89,6 +89,10 @@ fn a_call_that_does_not_fit_its_schema_names_the_field() {
         let said = refused(&mut client, &mut window, "batch", arguments);
         assert!(said.starts_with(expected), "{said}");
     }
+    // The original main branch has the nil UUID, so that is not what is wrong.
+    let on_main = json!({"grant":id,"branch":Uuid::nil()});
+    let said = refused(&mut client, &mut window, "batch", on_main);
+    assert!(said.starts_with("revision is missing."), "{said}");
     let reply = |thread: Uuid, text: &str| {
         let mut call = batch(std::slice::from_ref(&extrude));
         call["replies"] = json!([{"document":id,"thread":thread,"text":text}]);

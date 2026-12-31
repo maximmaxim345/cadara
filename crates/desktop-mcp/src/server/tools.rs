@@ -3,10 +3,11 @@
 mod batch;
 mod render;
 
-use desktop_mcp::policy::ExportFormat;
+use desktop_mcp::policy::{ExportFormat, IDEA, MAX_IDEA};
 use render::inline_part;
 use rmcp::model::{Tool, ToolAnnotations};
 use serde_json::{json, Map, Value};
+use std::sync::Arc;
 use texts::untranslated;
 
 type EditorSchema = (&'static str, fn() -> Value);
@@ -43,6 +44,13 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
             "section" => {
                 json!({"type":"string","enum":["steps","parameters","materials","geometry","image","issues","comments","items","assembly","drawing"]})
             }
+            "with" | "from" => {
+                json!({"type":"string","format":"uuid","description":untranslated("One of this connection's branches. Omit for the design as it was shared.")})
+            }
+            "idea" => {
+                json!({"type":"string","minLength":1,"maxLength":MAX_IDEA,"description":format!("{IDEA} {}",
+                untranslated("No other branch of the project may have the name."))})
+            }
             "text" => comment_text(),
             "name" => json!({"type":"string","minLength":1,"maxLength":80,
                 "description":untranslated("Start with a letter or digit. Spaces, underscores, dots, hyphens and parentheses are allowed. No trailing space or dot.")}),
@@ -58,10 +66,12 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
             "inline_part" => inline_part(),
             _ => json!({"type":"string","format":"uuid"}),
         };
+        let field = if field == "idea" { "name" } else { field };
         properties.insert(field.to_owned(), schema);
         if !matches!(
             (name, field),
-            (_, "placement" | "offset" | "inline_part") | ("check_design", "parameter")
+            (_, "placement" | "offset" | "inline_part" | "with" | "from")
+                | ("check_design", "parameter")
         ) {
             required.push(field);
         }
@@ -80,7 +90,9 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
     )
     .with_annotations(
         ToolAnnotations::new()
-            .read_only(!write && !matches!(name, "request_export" | "export_file"))
+            .read_only(
+                !write && !matches!(name, "request_export" | "export_file" | "create_branch"),
+            )
             .open_world(false)
             .destructive(matches!(name, "change_parameter" | "change_extrude")),
     )
@@ -100,13 +112,7 @@ fn project_tools() -> Vec<Tool> {
         ),
         tool(
             "documents",
-            untranslated("List document IDs, names and kinds on the approved branch. For any list pass next_offset as offset. For each write use the revision of the last answer, from a read, a preview or your own write, and a fresh request_id UUID. Reuse that ID only for an identical retry."),
-            &["offset"],
-            false,
-        ),
-        tool(
-            "branches",
-            untranslated("Identify the approved branch to review in History. Other branches are private."),
+            untranslated("List document IDs, names and kinds on the branch. For any list pass next_offset as offset. For each write use the revision of the last answer, from a read, a preview or your own write, and a fresh request_id UUID. Reuse that ID only for an identical retry."),
             &["offset"],
             false,
         ),
@@ -179,8 +185,54 @@ fn project_tools() -> Vec<Tool> {
     ]
 }
 
+fn branch_tools() -> Vec<Tool> {
+    vec![
+        tool(
+            "branches",
+            untranslated("List this connection's branches to review in History, what each started from and which is current. Other branches are private."),
+            &["offset"],
+            false,
+        ),
+        tool(
+            "create_branch",
+            untranslated("Start another branch for a different idea and make it current. Needs Own branch, at most 8 at a time. It starts from the design as it was shared, or from the newest state of one of your branches given as from. Compare ideas on separate branches instead of undoing one to try the next."),
+            &["idea", "from"],
+            false,
+        ),
+        tool(
+            "switch_branch",
+            untranslated("Make one of this connection's branches current. Calls without branch use the current one. The app keeps showing the user's own branch."),
+            &[],
+            false,
+        ),
+        tool(
+            "compare_branches",
+            untranslated("List the changes only this branch has and those only the other has, newest first, with their documents. Measure or render both branches to compare the results."),
+            &["with"],
+            false,
+        ),
+    ]
+}
+
+// Every project call takes the branch it works on, in the same words.
+fn on_branch(tool: &mut Tool) {
+    let named = tool.name == "switch_branch";
+    if tool.name == "create_branch" || !tool.input_schema["properties"]["grant"].is_object() {
+        return;
+    }
+    let schema = Arc::make_mut(&mut tool.input_schema);
+    schema["properties"]["branch"] = json!({"type":"string","format":"uuid"});
+    if named {
+        let required = schema["required"].as_array_mut();
+        required
+            .expect("a project call requires the grant")
+            .push("branch".into());
+    }
+}
+
 pub fn catalog() -> Vec<Tool> {
     let mut tools = project_tools();
+    tools.extend(branch_tools());
     tools.extend([
         tool(
             "request_export",
@@ -201,5 +253,6 @@ pub fn catalog() -> Vec<Tool> {
     ]);
     tools.extend(batch::catalog());
     tools.iter_mut().for_each(super::compact::Summary::describe);
+    tools.iter_mut().for_each(on_branch);
     tools
 }

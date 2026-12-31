@@ -8,7 +8,7 @@ Hinagata is a free and open-source parametric CAD application for the desktop an
 
 It is built with [Rust](https://www.rust-lang.org/) on the [OpenCASCADE](https://dev.opencascade.org/) modeling kernel, with [iced](https://iced.rs/), [wgpu](https://wgpu.rs/) and [WebAssembly](https://webassembly.org/). It aims to be easy to pick up without giving up the power and flexibility of parametric CAD, and it keeps the whole history of a project in a [CRDT](https://crdt.tech/)-based log.
 
-Hinagata is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Bills of materials, scripting and more are still missing (see Status and Roadmap below).
+Hinagata is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Scripting and more are still missing (see Status and Roadmap below).
 
 Hinagata was previously called CADara. Projects saved since 30 November 2026 still open. Project files keep the `.cadara` extension.
 
@@ -101,12 +101,13 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 - [History](docs/specs/history.md): a timeline of a document's changes to open any earlier state read only, measure, section and export it
 - [Branches](docs/specs/branches.md): try a variant of the whole project beside the original and merge it back, with a review of what both changed
 - [Desktop assistants (MCP)](docs/specs/mcp.md) can edit sketches, parts, assemblies and drawings on a branch you review in History, measure the result and request approval to export STEP and PDF files
-- [Live sessions](docs/specs/sessions.md): invite others into a project with a code, let them view or edit, see each other's open drafts and go on offline. On the desktop this works in the local network, over the internet and in the browser it needs a [signaling service](docs/signaling.md)
+- [Live sessions](docs/specs/sessions.md): invite others into a project with a code, let them view or edit, see each other's open drafts and go on offline. On the desktop this works in the local network, over the internet and in the browser it needs a [signaling service](docs/signaling.md). Hinagata's own is free because it only brings the devices together: the project goes from device to device, never through the server. Devices on different networks usually can't connect that way, since the server doesn't tell them their public addresses. Then use the same network, or run a [relay of your own](docs/signaling.md#run-a-relay), such as [coturn](https://github.com/coturn/coturn) or [eturnal](https://eturnal.net), and enter it in Connection settings
 - [Comments](docs/specs/comments.md) on faces, edges and parts, with answers
 - Sketches with lines, rectangles, circles, arcs, ellipses, splines, slots, polygons and text, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
 - Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Gear (gears, rings and racks with straight teeth), Rib, Contour flange (bent sheet), Flange (walls bent up from its edges), Convert to sheet (a hollow body bent and ripped open), Fillet, Chamfer, Hole (with ISO metric screw sizes and threads), Thread (real screw and jar lid threads for printing), Shell, Draft (faces tilted for a mold), Lid (a plate with a lip for an open box, which can snap in), Combine (join, cut with a gap for printed fits, intersect), Split, Delete face, Offset face, Move face and Thicken (also on imported bodies), Pattern (mirror, linear, circular), Move, Scale, datum planes, axes and points and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
 - Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, link two joints to move together like gears, ground them, move the joints of a placed assembly for one placement alone and model parts inline
+- A [parts list](docs/specs/assembly.md#parts-list) that counts parts across nested assemblies and patterns, with a row for each variant and CSV export
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
 - A material for each body, built in or your own, which colors it in the view and in STEP and 3MF files and gives its mass in Measure
@@ -120,7 +121,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 ### Not There Yet
 
 - Syncing between people who are never online at the same time: a session needs its host online
-- Bills of materials and scripting
+- Scripting
 
 ## 🔨 Building and Running
 

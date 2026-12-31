@@ -1,8 +1,7 @@
 //! Undo on the project page: a tap of two fingers, the entry of its menu and the button of the
 //! notice that names what was just done there (`docs/specs/projects.md`, Undo on the page).
 
-use crate::explorer::Item;
-use crate::home::{HomeMessage, HomeView};
+use crate::home::{ActiveTab, HomeMessage, HomeView};
 use crate::{App, Message};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::AssemblyModule;
@@ -31,7 +30,7 @@ pub struct PageNotice {
     /// The project whose page shows it.
     path: PathBuf,
     text: String,
-    until: Instant,
+    pub(crate) until: Instant,
     button: Option<StepButton>,
 }
 
@@ -97,6 +96,14 @@ impl App {
         }
     }
 
+    /// Whether a question or dialog over the page waits for its answer, a delete, an import or a
+    /// copy, so that nothing may change the page behind it.
+    pub(crate) fn page_asks(&self) -> bool {
+        self.delete_answer().is_some()
+            || self.shown_step_import().is_some()
+            || self.copy_dialog.is_some()
+    }
+
     /// Whether two fingers tap the project page itself: no menu, question, name field, dropdown
     /// or drawer is open over it.
     pub(crate) fn page_takes_tap(&self) -> bool {
@@ -104,9 +111,7 @@ impl App {
         self.home_view.project_path().is_some()
             && home.menu.is_none()
             && home.draft.is_none()
-            && home.confirm_delete.is_none()
-            && home.confirm_delete_project.is_none()
-            && home.confirm_delete_collection.is_none()
+            && !self.page_asks()
             && home.search.text.is_empty()
             && !home.recent_open
             && !self.tab_strip.switcher
@@ -184,6 +189,11 @@ impl App {
             .filter(|notice| self.home_view.project_path() == Some(notice.path.as_path()))
     }
 
+    /// Whether the page on screen shows its notice.
+    pub(crate) fn shows_page_notice(&self) -> bool {
+        self.active_tab == ActiveTab::Projects && self.shown_page_notice().is_some()
+    }
+
     /// The notice of the page on screen.
     pub(crate) fn page_notice(&self) -> Option<iced::Element<'_, Message>> {
         let notice = self.shown_page_notice()?;
@@ -254,11 +264,7 @@ impl App {
             return;
         };
         let folders = view.folders();
-        self.home.selected.take_if(|item| match item {
-            Item::Document(document) => view.open_document(*document).is_none(),
-            Item::Part(part) => view.owner_of(*part).is_none(),
-            Item::Folder(folder) => !folders.contains(folder),
-        });
+        self.home.selected.take_if(|item| !item.is_in(&view));
         let pages = self
             .home
             .history

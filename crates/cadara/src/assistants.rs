@@ -10,7 +10,7 @@ pub use design::inspection;
 mod host;
 
 use crate::{session_boxes, settings::SettingsMessage, App, Message};
-use authority::{Authority, Connection, Target};
+use authority::{branches::Approval, Authority, Connection, Target};
 use desktop_mcp::{
     policy::{ExportFormat, Role},
     transport::Listener,
@@ -279,30 +279,8 @@ impl App {
             hint(reported),
         ]
         .spacing(8);
-        if let Some(grant) = self.assistants.auth.get(id) {
-            let role = match grant.role {
-                Role::View => words::assistants_view(),
-                Role::Own => words::assistants_own(),
-                Role::Main => words::assistants_direct(),
-            };
-            body = body.push(
-                text(words::assistants_access(
-                    role,
-                    self.assistant_project_name(&grant.target),
-                    &grant.target.branch_name,
-                ))
-                .size(TEXT_ROW),
-            );
-            if let Some(card) = export_card(grant, id, self.assistants.chooser.is_open()) {
-                body = body.push(card);
-            }
-            if grant.role == Role::Own {
-                body = body.push(hint(if grant.target.has_documents {
-                    words::assistants_review()
-                } else {
-                    words::assistants_first_document()
-                }));
-            }
+        if let Some(approval) = self.assistants.auth.approval(id) {
+            body = self.granted(id, approval, body);
         } else if let Some(choice) = self.assistants.choice.as_ref().filter(|c| c.id == id) {
             let name = self.assistant_project_name(&choice.project);
             if choice.confirming {
@@ -362,6 +340,51 @@ impl App {
         column![iced::widget::rule::horizontal(1), body]
             .spacing(10)
             .into()
+    }
+
+    /// What the person approved, and the branches it made with the one it works on.
+    fn granted(
+        &self,
+        id: Uuid,
+        approval: &Approval,
+        mut body: iced::widget::Column<'static, Message>,
+    ) -> iced::widget::Column<'static, Message> {
+        let grant = &approval.branches[0];
+        let role = match grant.role {
+            Role::View => words::assistants_view(),
+            Role::Own => words::assistants_own(),
+            Role::Main => words::assistants_direct(),
+        };
+        let project = self.assistant_project_name(&grant.target);
+        let several = approval.several();
+        if several {
+            body = body.push(text(words::assistants_shared(role, project)).size(TEXT_ROW));
+        } else {
+            let line = words::assistants_access(role, project, &grant.target.branch_name);
+            body = body.push(text(line).size(TEXT_ROW));
+        }
+        for grant in &approval.branches {
+            let name = &grant.target.branch_name;
+            let current = approval.current().is_some_and(|c| std::ptr::eq(c, grant));
+            if several && current {
+                body = body.push(text(words::assistants_works_on(name)).size(TEXT_SMALL));
+            } else if several {
+                body = body.push(hint(name));
+            }
+            if let Some(card) = export_card(grant, id, self.assistants.chooser.is_open()) {
+                body = body.push(card);
+            }
+        }
+        if grant.role == Role::Own {
+            body = body.push(hint(if grant.target.has_documents && several {
+                words::assistants_review_several()
+            } else if grant.target.has_documents {
+                words::assistants_review()
+            } else {
+                words::assistants_first_document()
+            }));
+        }
+        body
     }
 }
 
@@ -439,7 +462,7 @@ impl App {
             "stop" => Action::Stop(channel()?),
             "export" => {
                 let id = channel()?;
-                let handle = self.assistants.auth.get(id)?.export.as_ref()?.handle;
+                let handle = self.assistants.auth.export(id)?.1.handle;
                 Action::ExportTo(id, handle, args.next()?.into())
             }
             _ => return None,

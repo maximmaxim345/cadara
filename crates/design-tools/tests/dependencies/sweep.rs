@@ -312,6 +312,7 @@ fn replacing_one_collapsed_spline_span_with_another_is_not_a_repair() {
 fn the_sweep_of_a_large_desktop_sketch_cannot_bypass_a_later_pick_budget() {
     use super::{report, DependencyError, ModelingModule, PlanError};
     use design_tools::part_edit::{check_budget, check_sweep_profiles_for};
+    use modeling_module::inputs::NoProject;
     use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, RegionSelection};
     use modeling_module::profile::build_profile;
 
@@ -342,7 +343,7 @@ fn the_sweep_of_a_large_desktop_sketch_cannot_bypass_a_later_pick_budget() {
     let original = sweep.open_data_by_id::<ModelingModule>(data).unwrap();
     let with_pick = before.open_data_by_id::<ModelingModule>(data).unwrap();
     assert_eq!(
-        check_budget(original.persistent, with_pick.persistent),
+        check_budget(original.persistent, with_pick.persistent, &NoProject),
         Err(PlanError::TooLarge)
     );
     f.part_change(

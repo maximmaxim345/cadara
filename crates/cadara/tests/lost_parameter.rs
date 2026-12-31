@@ -164,3 +164,26 @@ fn a_value_the_other_lengths_contradict_is_refused_once_the_parameter_is_gone() 
     part.msg("finish");
     assert_eq!(steps(&part), before);
 }
+
+#[test]
+fn a_parameter_with_a_value_too_long_for_its_uses_stays_without_a_question() {
+    let mut part = extruded_triangle();
+    part.msg(&format!("addparam:d=0.{}1 mm", "0".repeat(280)));
+    part.msg(&format!("addparam:sum={}", vec!["d"; 16_000].join("+")));
+    part.msg("edit:1");
+    part.msg("value:depth=10 mm + d");
+    part.msg("accept");
+    part.take_notices();
+    part.msg("delparam:d");
+    assert_eq!(
+        part.take_notices(),
+        ["“d” stays, too many values use it to write its value into each."]
+    );
+    assert!(part.ui_text("Delete").is_none(), "nothing is asked");
+
+    part.msg("delparam:w");
+    assert!(
+        part.ui_text("Delete").is_some(),
+        "a value that fits is asked"
+    );
+}

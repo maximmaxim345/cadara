@@ -116,7 +116,8 @@ impl App {
         name: &Path,
         archive: &Unpacked,
     ) -> Result<std::path::PathBuf, ImportError> {
-        let project = self.parse_project(&archive.project_file)?.0;
+        let mut project = self.parse_project(&archive.project_file)?.0;
+        project.take_given(archive.deflated.iter().map(|(id, _)| *id));
         let stem = name.file_stem().map_or_else(
             || texts::untranslated("Imported").into(),
             |s| s.to_string_lossy().into_owned(),
@@ -219,6 +220,7 @@ mod native {
                 || home.drag.is_some()
                 || home.project_drag.is_some()
                 || self.shown_step_import().is_some()
+                || self.copy_dialog.is_some()
         }
 
         pub(crate) fn cancel_archive_read(&mut self, id: Uuid) {

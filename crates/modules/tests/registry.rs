@@ -31,3 +31,25 @@ fn the_registry_knows_the_materials_module_and_its_field_writes() {
         "the app's registry reads the library's field writes"
     );
 }
+
+/// A copy in another project skips the data of a module that can't write it, so a new module has
+/// to say here why that is right.
+#[test]
+fn a_copy_takes_the_data_of_every_module_but_those_left_behind_on_purpose() {
+    let left_behind = [
+        // Comments were written for the people of the first project.
+        fixed::ANNOTATIONS_MODULE,
+        // Data of the project and of no document. The materials used go into the other library.
+        fixed::MATERIALS_MODULE,
+        fixed::BRANCHES_MODULE,
+        fixed::PROJECT_INFO_MODULE,
+    ];
+    let reg = modules::registry();
+    for module in reg.versions().into_keys() {
+        assert_ne!(
+            reg.writes_state(module),
+            left_behind.contains(&module),
+            "{module:?} needs WritesState, or a reason in this list"
+        );
+    }
+}

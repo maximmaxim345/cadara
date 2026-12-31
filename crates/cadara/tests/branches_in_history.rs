@@ -759,3 +759,56 @@ fn a_drag_past_the_right_edge_keeps_going_when_the_rows_scroll() {
     let dump = shell.history_dump();
     assert!(has(&dump, "selected present"), "{dump:?}");
 }
+
+#[test]
+fn a_name_too_long_for_its_room_loses_its_author_before_the_idea() {
+    let _serial = serial();
+    let mut shell = bracket();
+    let reg = modules::registry();
+    let mut other = shell.project().fork_replica(project::UserId::new());
+    let author = "Assistant D6D4-0EB8";
+    let before = other.log_len();
+    other.set_user(project::UserId::new(), Some(author.into()));
+    let ideas = ["round base", "three legs", "wide foot, very flat and heavy"];
+    for idea in ideas {
+        let name = format!("{author}: {idea}");
+        other.switch_branch(project::BranchId::main());
+        other
+            .create_branch(project::BranchId::new(), &name, &reg)
+            .unwrap();
+    }
+    shell.entries_arrive(&other.log()[before..]);
+    shell.settle();
+    // A person's own name keeps its start, whatever is in it.
+    let own = "Assistant bracket: with a long name";
+    shell.msg(&format!("branch:new:{own}"));
+    shell.msg("branch:switch:Main");
+    assert_eq!(shell.branches().len(), 5);
+    for (width, height) in [(1440.0, 900.0), (390.0, 844.0), (844.0, 390.0)] {
+        shell.resize(width, height);
+        shell.msg("history");
+        let texts = shell.texts();
+        let shows = |start: &str| texts.iter().any(|text| text.starts_with(start));
+        for start in ["\u{2026}roun", "\u{2026}th", "\u{2026}wide", "Assistan"] {
+            assert!(shows(start), "{start} at {width}: {texts:?}");
+        }
+        assert!(!shows("Assistant D"), "{texts:?}");
+        assert!(!shows("\u{2026}with"), "{texts:?}");
+        for idea in ideas {
+            shell.msg(&format!("branchpick:{author}: {idea}"));
+            // The buttons show a short idea in full, also where they need a scroll.
+            let start = &idea[..idea.len().min(10)];
+            let texts = shell.texts();
+            for button in [
+                format!("\u{2026}{start}"),
+                format!("Switch to \u{2026}{start}"),
+            ] {
+                assert!(
+                    texts.iter().any(|text| text.starts_with(&button)),
+                    "{button} at {width}: {texts:?}"
+                );
+            }
+        }
+        shell.msg("present");
+    }
+}

@@ -345,7 +345,6 @@ fn proven(
             | PartEdit::EditDatum { .. }
             | PartEdit::SetFlatPattern { .. }
             | PartEdit::RenameBody { .. }
-            | PartEdit::SetMaterial { .. }
             | PartEdit::RemoveMaterial { .. }
             | PartEdit::Hole { .. }
             | PartEdit::DeleteFace { .. }
@@ -365,6 +364,13 @@ fn proven(
             | PartEdit::Fillet { .. }
             | PartEdit::Chamfer { .. }
             | PartEdit::Shell { .. } => modeling::matches(view, cache, data, op, seed, group, keys),
+            // The declaration lets it add only the material as it is.
+            PartEdit::SetMaterial { .. } => {
+                let library = BranchLibrary::of(before.project);
+                let part = group.iter().filter(|write| library.write(write).is_none());
+                let part: Vec<Change> = part.cloned().collect();
+                modeling::matches(view, cache, data, op, seed, &part, keys)
+            }
             PartEdit::AddMaterial { .. }
             | PartEdit::UseMaterial { .. }
             | PartEdit::EditMaterial { .. }

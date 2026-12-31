@@ -76,3 +76,42 @@ fn a_message_above_the_limit_never_arrives() {
     assert_eq!(event(&bell, &mut host), ConnectionEvent::Closed);
     assert!(start.elapsed() < Duration::from_secs(10));
 }
+
+/// All channels of the app are known to both sides, so nobody opens another.
+#[test]
+fn a_side_that_opens_a_channel_of_its_own_is_let_go() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (network, bell) = network();
+    let (peer, first) = runtime.block_on(foreign());
+    let offer = runtime.block_on(async {
+        for (id, name) in [(1, "unsaved"), (2, "control")] {
+            let known = RTCDataChannelInit {
+                negotiated: Some(id),
+                ..Default::default()
+            };
+            peer.create_data_channel(name, Some(known)).await.unwrap();
+        }
+        let offer = peer.create_offer(None).await.unwrap();
+        peer.set_local_description(offer).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        peer.local_description().await.unwrap()
+    });
+    let mut host = Connection::answer(&network, Ice::default(), Description(offer.sdp));
+    let Description(answer) = described(&bell, &mut host);
+    runtime.block_on(async {
+        let answer = RTCSessionDescription::answer(answer).unwrap();
+        peer.set_remote_description(answer).await.unwrap();
+        while !matches!(first.poll().await, Some(DataChannelEvent::OnOpen)) {}
+        first.send(BytesMut::from(&[1; 10][..])).await.unwrap();
+    });
+    assert_eq!(event(&bell, &mut host), ConnectionEvent::Open);
+    let arrived = bell.wait("a message", || host.receive().unwrap());
+    assert_eq!(arrived, (Channel::Reliable, vec![1; 10]));
+
+    let start = Instant::now();
+    let name = "x".repeat(60_000);
+    let own = runtime.block_on(peer.create_data_channel(&name, None));
+    assert_eq!(event(&bell, &mut host), ConnectionEvent::Closed);
+    assert!(start.elapsed() < Duration::from_secs(10));
+    drop(own);
+}

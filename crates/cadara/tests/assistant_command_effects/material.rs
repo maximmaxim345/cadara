@@ -7,11 +7,12 @@ use modeling_module::{
     persistent_data::{ModelingTransaction as Tx, SetBodyMaterial},
     ModelingModule,
 };
-use project::DataId;
+use project::{BranchId, DataId};
 
 pub const SMUGGLED: &[&str] = &[
     "another ID for the new material",
     "another name of a material",
+    "another density of a material",
     "a change of another material",
     "another field of a material",
     "another deleted material than asked",
@@ -46,6 +47,12 @@ pub fn tampered(library: BranchLibrary, group: &[Change]) -> Vec<(&'static str, 
                 let mut other = material.clone();
                 other.name.push('2');
                 add("another name of a material", LibraryChange::Add(other));
+                // Beside a body it is one the library has, which goes in as it is.
+                if group.iter().any(|write| library.write(write).is_none()) {
+                    let mut other = material.clone();
+                    other.density = Some(other.density.map_or(1.0, |density| density + 1.0));
+                    add("another density of a material", LibraryChange::Add(other));
+                }
             }
             Some(LibraryWrite::Change(LibraryChange::Edit { id, change })) => {
                 let edit = |id, change| LibraryChange::Edit { id, change };
@@ -71,7 +78,7 @@ pub fn tampered(library: BranchLibrary, group: &[Change]) -> Vec<(&'static str, 
             None if group.iter().any(|write| library.write(write).is_some()) => {
                 let (data, tx) = change.transaction::<ModelingModule>().unwrap();
                 let Tx::SetBodyMaterial(set) = tx else {
-                    panic!("a deleted material only comes off bodies: {tx:?}");
+                    panic!("beside the library only bodies change: {tx:?}");
                 };
                 let other = Tx::SetBodyMaterial(SetBodyMaterial {
                     material: Some(steel),
@@ -131,6 +138,7 @@ pub fn commands(b: &mut Bench, doc: DocumentId, block: Uuid) {
         doc,
         json!({"action":"set_material","body_steps":[block],"material":frosted}),
     );
+    merged(b, doc, block);
 
     let view = b.view();
     let mut documents = view.documents();
@@ -155,4 +163,27 @@ pub fn commands(b: &mut Bench, doc: DocumentId, block: Uuid) {
     );
     assert_eq!(plan.len(), 4, "the delete and three bodies: {plan:?}");
     b.push(plan);
+}
+
+/// A body takes a material only a merge brought, which adds it again so that it stays when the
+/// merge is undone.
+fn merged(b: &mut Bench, doc: DocumentId, block: Uuid) {
+    let copper = built_in_named("Copper").unwrap();
+    let edit = json!({"action":"set_material","body_steps":[block],"material":copper.id});
+    let (main, idea) = (b.project.current_branch(), BranchId::new());
+    let reg = modules::registry();
+    b.project.create_branch(idea, "Idea", &reg).unwrap();
+    let library = BranchLibrary::of(&b.project).id();
+    let view = b.view();
+    let mut cb = ChangeBuilder::from(&*view);
+    materials::plan_use(&view, library, copper.id, &mut cb).unwrap();
+    b.project.apply_changes(cb, &reg).unwrap();
+    let taken = b.project.heads();
+    b.project.switch_branch(main);
+    b.project.merge_branch_at(idea, main, taken).unwrap();
+    let (_, _, plan) = b.check("part_edit", doc, &edit);
+    assert!(
+        matches!(plan[..], [Change::EnsureData { .. }, _, _]),
+        "{plan:?}"
+    );
 }

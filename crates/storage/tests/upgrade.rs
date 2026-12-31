@@ -41,6 +41,8 @@ struct Folder {
     document: DocumentId,
     data: DataId,
     saved: Vec<u8>,
+    /// The files it started with.
+    created: Vec<String>,
 }
 
 impl Folder {
@@ -58,13 +60,16 @@ impl Folder {
         let path = root.join("Project");
         create_project_folder(&path, &project, &reg).unwrap();
         let saved = std::fs::read(log_path(&path)).unwrap();
-        Self {
+        let mut folder = Self {
             root,
             path,
             document,
             data,
             saved,
-        }
+            created: Vec::new(),
+        };
+        folder.created = folder.files();
+        folder
     }
 
     fn stored(&self) -> Vec<u8> {
@@ -239,7 +244,7 @@ fn opening_a_project_an_upgrade_reads_changes_nothing_on_disk() {
     }
     writer.flush().unwrap();
     assert_eq!(folder.stored(), folder.saved);
-    assert_eq!(folder.files(), ["project.log"]);
+    assert_eq!(folder.files(), folder.created);
 }
 
 #[test]
@@ -253,7 +258,7 @@ fn closing_an_upgraded_project_that_only_moved_its_camera_leaves_its_file() {
         folder.saved,
         "user state alone waits for a change"
     );
-    assert_eq!(folder.files(), ["project.log"]);
+    assert_eq!(folder.files(), folder.created);
     assert_eq!(writer.autosave.take_backup(), None);
     assert!(!writer.autosave.unsaved(&writer.project));
 

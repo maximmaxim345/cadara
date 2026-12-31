@@ -57,6 +57,9 @@ pub struct Effects {
     /// In the material library, which the first material a command adds also makes. Without any,
     /// the library stays as it is.
     pub library: Vec<Allowed>,
+    /// The material the bodies get, which the command may add to the library again as it is there,
+    /// so that it stays when the merge that brought it is undone. That changes nothing now.
+    pub kept: Option<Uuid>,
     /// The Parts of any document in which bodies have the material the command deletes. It takes
     /// that off them and does nothing else there.
     pub cleared: Vec<DataEffects>,
@@ -487,11 +490,19 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         Operation::DrawingEdit { .. } => return None,
         Operation::ChangeExtrude { .. } => return None,
     };
+    let kept = match operation {
+        Operation::PartEdit {
+            edit: design_commands::part_edit::Edit::SetMaterial { material, .. },
+            ..
+        } => Some(id(material)?),
+        _ => None,
+    };
     Some(Effects {
         document,
         data,
         created,
         library: Vec::new(),
+        kept,
         cleared: Vec::new(),
     })
 }

@@ -3,15 +3,15 @@
 
 use crate::bodies::Preview;
 use crate::{
-    built_in, plan_add, plan_delete, plan_edit, plan_use, AddError, DeleteError, EditError,
-    InvalidValue, Library, LibraryChange, Material, MaterialChange, UseError, BUILT_IN,
+    built_in, plan_add, plan_delete, plan_edit, plan_keep, plan_use, AddError, DeleteError,
+    EditError, InvalidValue, Library, LibraryChange, Material, MaterialChange, UseError, BUILT_IN,
 };
 use modeling_module::body::BodyId;
 use modeling_module::fields::plan_clear_material;
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
 use module::DataSection;
-use project::{ChangeBuilder, DataId, ProjectView};
+use project::{ChangeBuilder, DataId, Project, ProjectView};
 use uuid::Uuid;
 
 /// Error of [`MaterialDraft::plan_library`] and [`MaterialDraft::plan_part`].
@@ -302,12 +302,14 @@ impl MaterialDraft {
     }
 
     /// Plans what Accept writes in the scope of the library `id`: the materials added and those
-    /// used for the first time or again after a Delete. `part` is the data of the bodies.
+    /// used for the first time, again after a Delete or while only a merge brought them. `part` is
+    /// the data of the bodies.
     ///
     /// # Errors
     /// Returns the [`DraftError`] of the change the library refuses.
     pub fn plan_library(
         &self,
+        project: &Project,
         view: &ProjectView,
         id: DataId,
         part: DataId,
@@ -323,6 +325,9 @@ impl MaterialDraft {
             if assigns || edited {
                 plan_use(view, id, material.id, cb)?;
             }
+        }
+        if let (Choice::Material(material), true) = (self.chosen, assigns) {
+            plan_keep(project, view, id, material, cb);
         }
         self.plan_added(view, id, cb)
     }

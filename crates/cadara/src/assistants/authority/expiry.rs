@@ -2,7 +2,7 @@
 //! the words the granted branch already shows in its History.
 use super::{scope, Authority, Error, Grant};
 use design_tools::commands::quoted;
-use project::{EntryDescription, EntryKind, ModuleRegistry, Project};
+use project::{BranchId, EntryDescription, EntryKind, ModuleRegistry, Project};
 use serde_json::Value;
 use texts::untranslated;
 use uuid::Uuid;
@@ -112,21 +112,42 @@ impl Grant {
 }
 
 impl Authority {
-    /// Tell a caller which change used up the revision of its edit. Any other
-    /// refusal, and a selection that expired on its own, stays as it is.
+    /// Tell a caller which change used up the revision of its edit `on` a branch, or that it comes
+    /// from another of its branches. Any other refusal, and a selection that expired on its own,
+    /// stays as it is.
     pub fn explain(
         &self,
         channel: Uuid,
+        on: Option<Uuid>,
         revision: Option<Uuid>,
         error: Error,
         host: &Project,
         reg: &ModuleRegistry,
     ) -> Error {
-        match (self.get(channel), revision, &error) {
-            (Some(grant), Some(revision), Error::Stale) if grant.read != Some(revision) => {
-                Error::Outdated(grant.why_expired(revision, host, reg))
-            }
-            _ => error,
+        let (Some(approval), Some(revision), Error::Stale) =
+            (self.approval(channel), revision, &error)
+        else {
+            return error;
+        };
+        let branch = on.map_or_else(|| approval.front().target.branch, BranchId::from_uuid);
+        let mut branches = approval.branches.iter();
+        let Some(grant) = branches.find(|g| g.target.branch == branch) else {
+            return error;
+        };
+        if grant.read == Some(revision) {
+            return error;
         }
+        let gave = |g: &&Grant| {
+            g.read == Some(revision) || g.expired.as_ref().is_some_and(|e| e.revision == revision)
+        };
+        Error::Outdated(match approval.branches.iter().find(gave) {
+            Some(other) if other.target.branch != branch => format!(
+                "{} {}. {}",
+                untranslated("This revision is from your branch"),
+                quoted(&other.target.branch_name),
+                untranslated("Name that branch in the call, or read the branch you want to edit and use its revision."),
+            ),
+            _ => grant.why_expired(revision, host, reg),
+        })
     }
 }

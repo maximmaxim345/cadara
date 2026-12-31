@@ -43,15 +43,18 @@ pub fn judge(
     assert!(std::ptr::eq(plan.changes(), group));
     assert!(!declared(&[]), "{op:?} may do nothing");
     let shared = material::named_by(view, op);
-    let mut writes = group.iter();
-    let first = writes.find(|change| matches!(change, Change::Transaction { .. }));
-    let first = first.expect("a command writes into data");
-    let data = shared.unwrap_or_else(|| first.transaction_target());
+    // What it makes first, a part or the library, holds nothing yet.
+    let own = group.iter().find(|write| {
+        matches!(write, Change::Transaction { .. }) && library.write(write).is_none()
+    });
+    let data = shared.or_else(|| own.map(Change::transaction_target));
+    let data = data.expect("a command that names no material changes its document");
     let named = Named(format!("{op:?}"));
     // A command on the library writes nothing in the Part it names.
     let units = ModelingTransaction::SetUnits(Units::default());
-    let own = shared.map(|data| Change::new_transaction::<ModelingModule>(data, units));
-    let mut extras = elsewhere(view, data, own.as_ref().unwrap_or(first), group);
+    let units = shared.map(|data| Change::new_transaction::<ModelingModule>(data, units));
+    let own = units.as_ref().or(own).expect("one of the two is there");
+    let mut extras = elsewhere(view, data, own, group);
     extras.extend(repeated(view, library, op, seed, group));
     extras.extend(in_the_library(view, library));
     let tampered = match op {
@@ -291,7 +294,8 @@ fn repeated(
     extras
 }
 
-/// Whether a plan creates something that it does not only put in the place of the same relation.
+/// Whether a plan creates something that it does not only put in the place of the same relation or
+/// keep in the library.
 pub fn creates_new(plan: &[Change]) -> bool {
     let sketch = |change: &Change| {
         let (_, tx) = change.transaction::<ModelingModule>()?;
@@ -308,8 +312,16 @@ pub fn creates_new(plan: &[Change]) -> bool {
             .iter()
             .any(|old| sketch(old) == Some(SketchChange::DeleteConstraint { id })))
     };
+    // Beside a body it is one the library has already.
+    let kept = |new: &Change| {
+        let set = |change: &Change| {
+            let tx = change.transaction::<ModelingModule>();
+            matches!(tx, Some((_, ModelingTransaction::SetBodyMaterial(_))))
+        };
+        new.transaction::<materials::MaterialsModule>().is_some() && plan.iter().any(set)
+    };
     plan.iter()
-        .any(|change| creates(change) && !replaced(change))
+        .any(|change| creates(change) && !replaced(change) && !kept(change))
 }
 
 pub fn creates(change: &Change) -> bool {

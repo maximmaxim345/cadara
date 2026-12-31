@@ -13,3 +13,11 @@ publish = false
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 cadara = { path = "../cadara", features = ["web-harness"] }
 wasm-bindgen-test.workspace = true
+joining.workspace = true
+js-sys.workspace = true
+project.workspace = true
+serde_json.workspace = true
+session.workspace = true
+storage.workspace = true
+wasm-bindgen-futures.workspace = true
+wasm-libc.workspace = true

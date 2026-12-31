@@ -271,9 +271,9 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
 fn chip<'a, Message: 'a>(number: usize, pick: PickChip, busy: bool) -> Element<'a, Message> {
     let state = pick.state;
     let ink = match state {
-        PickState::Later => DISABLED_INK,
-        _ if busy => DISABLED_INK,
-        PickState::Picked | PickState::Next => INK,
+        PickState::Later if !busy => DIMMED_INK,
+        PickState::Picked | PickState::Next if !busy => INK,
+        _ => DISABLED_INK,
     };
     let badge: Element<'a, Message> = if state == PickState::Picked {
         icon(Icon::Check, TEXT_SMALL, ink)

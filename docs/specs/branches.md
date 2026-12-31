@@ -168,6 +168,11 @@ keeps the source frozen while the review is open (section 5).
   deleted, `Main` or another: its `Delete` is greyed with "Switch to
   another branch first." Where the window has no room for every branch the
   list scrolls, and the entries below it stay.
+- A name too long for its row or button is cut at its end, and resting on the
+  row shows all of it. A name that begins with the name of who made the branch
+  and a colon, as the ideas of an assistant do (`mcp.md`), loses that part
+  first: `Assistant D6D4-0EB8: round base` reads `…round base`. The buttons
+  show a short idea in full, and scroll sideways where that needs more room.
 - `Rename` opens a dialog like that of `Create branch from here` with the name
   selected for typing and follows its rule for names (section 4): not
   empty, and none another branch has, ignoring case. It is no step of
@@ -659,10 +664,14 @@ say what a session is here and where a merge and its choices undo.
   Projects page while it shows the project. A tab's Undo never takes back
   a merge.
 - Undo of a merge takes back everything it brought, and the items it
-  made go with it. Redo brings back what it took and the items no choice
-  settled, except that where a later merge took the same source further,
-  the later merge decides (`history-semantics.md` section 4 and point 10 of
-  its section 15).
+  made go with it. What was written after the merge stays: comments, saved
+  views and materials, also a material a body got since, and a copy of a
+  document with the materials of its bodies. What somebody did since to
+  what the merge brought goes with it: an answer to its comment, an edit
+  of its view or its material. Redo brings back what it took and the
+  items no choice settled, except that where a later merge took the same
+  source further, the later merge decides (`history-semantics.md` section 4
+  and point 10 of its section 15).
 - Each choice made in the review, or later on a left item, is a change of
   its own in the data holding its field, written after the merge. Undo in
   that data's tab takes it back, for an inline part its own tab or `Edit in

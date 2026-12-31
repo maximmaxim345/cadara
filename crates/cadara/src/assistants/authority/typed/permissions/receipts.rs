@@ -206,7 +206,7 @@ fn placed_budget(
     if !super::needs_budget(after) {
         return Some(());
     }
-    check_budget_with_host(before, after, outer).ok()?;
+    check_budget_with_host(before, after, outer, view).ok()?;
     for data in view.open_data_by_type::<AssemblyModule>() {
         let current = assemblies.get(&data.id).unwrap_or(data.persistent);
         for item in current.instances() {
@@ -215,6 +215,7 @@ fn placed_budget(
                     &before.overridden(&item.overrides),
                     &after.overridden(&item.overrides),
                     outer,
+                    view,
                 )
                 .ok()?;
             }
@@ -224,7 +225,7 @@ fn placed_budget(
 }
 
 fn one_override(
-    outer: &[Parameter],
+    outside: (&[Parameter], &ProjectView),
     part: &PersistentData,
     item: &Instance,
     next: &ParameterOverrides,
@@ -245,7 +246,7 @@ fn one_override(
         return false;
     };
     !item.id.is_nil()
-        && super::assembly::override_effect(part, &part.overridden(old), outer, source, next)
+        && super::assembly::override_effect(part, &part.overridden(old), outside, source, next)
 }
 
 /// Whether `data` is a part modeled in the Assembly `host`, in its document.
@@ -433,7 +434,7 @@ fn value_budget(
         part.map(|part| [part.clone(), part])
             .or_else(|| inline_part(view, data, &[]))
     };
-    check_inline_budget(assembly, &next, current).ok()
+    check_inline_budget(assembly, &next, view, current).ok()
 }
 
 /// Takes one of the checks `left` for a batch, or leaves `None` there when all are used.
@@ -470,7 +471,7 @@ fn overridden(
     } else {
         model_cache::outer_parameters(view, item.source)
     };
-    one_override(&outer, part, item, next).then_some(())
+    one_override((&outer, view), part, item, next).then_some(())
 }
 
 /// What a write into a part modeled in an Assembly is.

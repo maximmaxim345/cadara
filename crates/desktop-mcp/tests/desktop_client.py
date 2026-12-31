@@ -1961,6 +1961,56 @@ async def enclosure_workflow(call):
     return assembly, drawing
 
 
+async def branch_workflow(call, plate, box):
+    first = (await call("status"))["branch"]
+    steps = await call("inspect", document=plate, section="steps")
+    step, = [s for s in steps["result"]["items"] if s["editable_distance_mm"] == 9]
+    edit = dict(document=plate, step=step["step"])
+    thin = await call("create_branch", name="thin plate")
+    assert thin["branch_name"].endswith(": thin plate")
+    thick = await call("create_branch", name="thick plate", **{"from": first})
+    thin, thick = thin["branch"], thick["branch"]
+    assert (await call("status"))["branch"] == thick
+
+    async def distance(branch):
+        read = await call("inspect", document=plate, section="steps", branch=branch)
+        assert read["branch"] == branch
+        found, = [s for s in read["result"]["items"] if s["step"] == step["step"]]
+        return read["revision"], found["editable_distance_mm"]
+
+    # The thin idea starts from the shared design, the thick one from the first branch.
+    here, there = await distance(thin), await distance(thick)
+    assert (here[1], there[1]) == (8, 9)
+    refused = await call("change_extrude", branch=thin, revision=there[0], distance_mm=3,
+                         expect_error=True, **edit)
+    assert refused["code"] == "stale"
+    assert "from your branch" in refused["error"], refused
+    thinner = await call("change_extrude", branch=thin, revision=here[0], distance_mm=5, **edit)
+    # The current branch wasn't touched, so its revision still holds.
+    await call("change_extrude", revision=there[0], distance_mm=14, **edit)
+    # The answer to a write is enough for the next one on its branch.
+    await call("change_extrude", branch=thin, revision=thinner["revision"], distance_mm=4, **edit)
+    assert [(await distance(b))[1] for b in (first, thin, thick)] == [9, 4, 14]
+    # The box was made on the first branch, after the design was shared.
+    await call("inspect", document=box, section="steps", branch=thin, expect_error=True)
+    await call("inspect", document=box, section="steps", branch=thick)
+    for branch in (thin, thick):
+        shown = await call("render", document=plate, branch=branch,
+                           view={"eye": [1, -2, 3], "up": [0, 0, 1]})
+        assert shown["branch"] == branch
+
+    differ = (await call("compare_branches", branch=thick, **{"with": thin}))["result"]
+    assert differ["only_there"]["count"] == 2 and differ["only_here"]["count"] > 1
+    assert differ["only_here"]["changes"][0]["documents"] == [plate]
+    rows = (await call("branches"))["result"]["items"]
+    assert {r["branch"]: r["from"] for r in rows} == {
+        first: "shared", thin: "shared", thick: first}
+    assert [r["branch"] for r in rows if r["current"]] == [thick]
+    back = await call("switch_branch", branch=first)
+    assert back["branch"] == first == (await call("status"))["branch"]
+    print("branch_workflow passed. Two ideas edited, rendered and compared next to the first.")
+
+
 async def exploded_workflow(call, assembly, drawing):
     """Keep the dimensioned enclosure sheet assembled and show lid removal on sheet two."""
     async def read_assembly():
@@ -2436,6 +2486,7 @@ async def exercise(tmp, app, extra_workflow=None):
         private_page = dict(document=private_drawing, sheet=private_sheet)
         await call("render_sheet", **private_page)
         await run_case(exploded_workflow, case, private_drawing)
+        await run_case(branch_workflow, plate, box)
         await run_case(export_workflow, command, label, tmp, case, private_drawing)
         assert {a["test"] for a in actions} == exercised
         # These require a legacy joint or a repaired dimension.

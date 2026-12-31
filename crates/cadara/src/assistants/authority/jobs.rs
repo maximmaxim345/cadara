@@ -202,6 +202,10 @@ impl Grant {
         }
         Ok((tool, keys))
     }
+    pub(super) fn has_job(&self, id: Uuid) -> bool {
+        let job = self.job.as_ref();
+        job.is_some_and(|job| job.id == id && !job.expired(Instant::now()))
+    }
     pub(super) fn running(&self, id: Uuid) -> bool {
         self.job.as_ref().is_some_and(|j| {
             j.id == id && !j.expired(Instant::now()) && matches!(j.state, State::Running)

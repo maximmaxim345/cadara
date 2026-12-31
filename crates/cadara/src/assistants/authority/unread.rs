@@ -57,6 +57,15 @@ impl Unread {
             .extend(written.filter(|(id, _)| shown.contains(id)).copied());
     }
 
+    /// Takes over what the assistant read on another of its branches. The same words are no news
+    /// here, an edited comment is.
+    pub fn read_like(&mut self, other: &Self) {
+        // Branches share all of it, so they differ only after a new page.
+        if self.read.len() != other.read.len() {
+            self.read.extend(&other.read);
+        }
+    }
+
     /// How many open threads have something new and in which documents, `None` without any.
     pub fn summary(&self) -> Option<Value> {
         let new = |thread: &&Open| thread.comments.iter().any(|c| !self.read.contains(c));

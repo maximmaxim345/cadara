@@ -750,6 +750,38 @@ fn a_deleted_parameter_keeps_the_body_whichever_dimension_went_before() {
 }
 
 #[test]
+fn a_parameter_a_sketch_without_a_solution_reads_stays_without_a_question() {
+    let mut h = beside_a_deleted_dimension(SIDES[1]);
+    let part = assembly(&h).parts()[0].data;
+    // The side of 1 mm can't become the 2 mm it reads.
+    let fixed = [100, 101].map(|point| ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(1),
+        change: ModelingChange::Sketch(SketchChange::SetPointFixed {
+            id: Uuid::from_u128(point),
+            fixed: true,
+        }),
+    });
+    h.change_elsewhere::<ModelingModule>(part, fixed);
+    h.take_notices();
+    h.msg("delparam:gap");
+    assert_eq!(
+        h.take_notices(),
+        ["“gap” stays, a sketch in Leg reads it and its sizes contradict each other."]
+    );
+    assert!(h.ui_text("Delete").is_none(), "nothing is asked");
+    assert_eq!(assembly(&h).parameters().iter().count(), 1);
+
+    for msg in ["editparamvalue:gap", "paramexpr:2 mm", "paramcommit"] {
+        h.msg(msg);
+    }
+    h.msg("delparam:gap");
+    assert!(h.ui_text("Delete").is_some(), "a value that fits is asked");
+    h.msg("confirmdelparam");
+    assert_eq!(h.take_notices(), [""; 0]);
+    assert_eq!(assembly(&h).parameters().iter().count(), 0);
+}
+
+#[test]
 fn a_parameter_keeps_its_readers_or_stays_as_it_is() {
     let mut h = knob();
     let source = assembly(&h).instances()[0].source;

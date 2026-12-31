@@ -5,6 +5,8 @@
 mod assistant_work;
 #[path = "../src/assistants/authority.rs"]
 pub mod authority;
+#[path = "assistant_access/branches.rs"]
+mod branches;
 #[path = "assistant_access/comments.rs"]
 mod comments;
 
@@ -325,14 +327,15 @@ fn two_main_edits_require_a_fresh_read_and_retries_are_idempotent() {
 impl Fixture {
     fn commit(&mut self, auth: &mut Authority, channel: Uuid, call: Call) -> Result<Value, Error> {
         let revision = call.edit().map(|(revision, _)| revision);
+        let on = call.branch();
         let work = match self.dispatch(auth, channel, call) {
             Ok(Dispatch::Run(work)) => work,
             Ok(Dispatch::Retry(value)) => return Ok(value),
-            Err(e) => return Err(auth.explain(channel, revision, e, &self.project, &self.reg)),
+            Err(e) => return Err(auth.explain(channel, on, revision, e, &self.project, &self.reg)),
         };
         let done = work.run(change);
         self.finish(auth, channel, done)
-            .map_err(|e| auth.explain(channel, revision, e, &self.project, &self.reg))
+            .map_err(|e| auth.explain(channel, on, revision, e, &self.project, &self.reg))
     }
 
     fn change_as_user(&mut self, value: &str) {
@@ -1568,14 +1571,14 @@ mod extrude {
     };
 
     #[derive(Clone, Copy)]
-    struct TargetStep {
-        document: Uuid,
-        data: DataId,
-        step: Uuid,
+    pub struct TargetStep {
+        pub document: Uuid,
+        pub data: DataId,
+        pub step: Uuid,
     }
 
     impl TargetStep {
-        fn add(f: &mut Fixture, name: &str) -> Self {
+        pub fn add(f: &mut Fixture, name: &str) -> Self {
             let created = design::execute(
                 &mut f.project,
                 &Tool::CreateBox {
@@ -1606,7 +1609,7 @@ mod extrude {
             }
         }
 
-        fn saved(self, project: &Project) -> Step {
+        pub fn saved(self, project: &Project) -> Step {
             let view = project.create_view(&modules::registry()).unwrap();
             view.open_data_by_id::<ModelingModule>(self.data)
                 .unwrap()
@@ -1618,7 +1621,7 @@ mod extrude {
                 .clone()
         }
 
-        fn extent(self, depth: f64) -> ModelingTransaction {
+        pub fn extent(self, depth: f64) -> ModelingTransaction {
             ModelingTransaction::Edit {
                 step_id: self.step,
                 change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
@@ -1627,7 +1630,7 @@ mod extrude {
             }
         }
 
-        fn apply(
+        pub fn apply(
             self,
             project: &mut Project,
             edits: impl IntoIterator<Item = ModelingTransaction>,
@@ -1645,7 +1648,7 @@ mod extrude {
 
         // A parametric box initially links its distance to height. Only
         // the host may remove the expression and choose its direction.
-        fn make_literal(self, f: &mut Fixture, depth: f64) {
+        pub fn make_literal(self, f: &mut Fixture, depth: f64) {
             self.apply(
                 &mut f.project,
                 [

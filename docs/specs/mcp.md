@@ -57,41 +57,73 @@ time. Stop it and reconnect to change projects or access.
 | Access | What the assistant can do | Where the result goes |
 | --- | --- | --- |
 | View only | Inspect the chosen branch, read discussions and preview edits, including batches | The trial is discarded |
-| Own branch | Inspect, comment, reply and model on a new branch from the selected project’s current branch | `Assistant <label>` in History |
+| Own branch | Inspect, comment, reply and model on new branches from the selected project’s current branch, up to 8 at a time | `Assistant <label>` and `Assistant <label>: <idea>` in History |
 | Main | The same tools directly on the original main branch | Saved to that branch after you grant direct access |
 
 Main needs a second confirmation naming the connection, project and actual
 branch, even when the main branch was renamed. It applies to future writes
 too. A writer can remove steps, placements, joints, views and annotations.
-The assistant cannot delete projects, documents or branches, merge, switch
-branches, invite people, run commands or operate the UI. Each file export
+The assistant cannot delete projects, documents or branches, merge or rename
+branches, change the branch you have open, invite people, run commands or operate the UI. Each file export
 needs separate approval, including on Main.
 A grant covers the committed design on that branch, including its documents,
-relevant history and comments.
+relevant history and comments. With Own branch it covers the branches this
+connection made, and nothing on yours, those of other assistants or those of
+an earlier connection.
 The client cannot list the library, inspect other branches, read drafts or
 capture the window. An image shows only the model.
 With Own branch there is one exception: the assistant learns how many comments
-people added to the branch it started from since then. It gets this number
+people added to the branch you shared since then. It gets this number
 only, not the text, the author, the time or the document. The box says so
 before you choose.
 An assistant that can edit may also add, change and delete the materials of
-the project, on its branch only. They belong to no single document, so this
+the project, only on the branch it edits. They belong to no single document, so this
 goes further than editing documents, and the box says so before you choose and
 again in the question for Main. Every grant ends with the app, so none from an
 earlier version carries this over unsaid.
 
-Switching tabs or branches leaves access pinned to the approved branch. Your
+Switching tabs or branches leaves access pinned to the approved branch or branches. Your
 camera, drafts, open tabs and Undo remain yours. On wide windows the **MCP**
 count opens the connections box. On narrow windows the count appears in the
 tab switcher and the controls remain in App settings. The count includes
 connections waiting for approval.
 
 **Stop** ends one connection. **Turn off and stop all** also stops accepting
-new ones. Closing the project, deleting the granted branch, losing ownership,
+new ones. Closing the project, deleting the last granted branch, losing ownership,
 disconnecting or quitting ends access. Reopening the same project requires
 fresh approval. Settings, grants and retry records last only for this run.
 Already committed changes and comments stay in the project and autosave
 normally. Stopping a connection cannot take back data already delivered.
+
+## Try several ideas
+
+With **Own branch** the assistant can start a branch for each idea, so you
+can ask for two versions and compare them. Approving once covers up to 8
+branches at a time. View only and Main keep the one branch you approved.
+
+- A new branch starts from the design as it was when you granted access, or
+  from one of the assistant’s own branches. What you changed since isn’t in it.
+- Its name is `Assistant <label>: <idea>`. The idea takes letters of any
+  language, digits, single spaces and a few signs, so nothing in it is
+  invisible or reads like a mark of the connections box. A name another
+  branch has is refused, ignoring case. You can rename a branch in History
+  to anything. Where a name is too long there, its idea stays readable.
+- The connections box lists the branches of a connection and which one it
+  works on. Your own open branch stays as it is. In History you find them
+  all, look at each, merge the one you want and delete the others.
+- When it answers a comment on its branches, the thread on your branch shows
+  each answer under the name of its branch, so you can go to the one you like.
+- Deleting one of them ends the assistant’s access to that branch alone, and
+  makes room for another. Deleting the last one ends the connection’s access.
+- There is one exception. If you change or delete a branch while a long answer
+  about it is on its way, which takes up to a few seconds, the whole
+  connection stops. Its branches stay in History, but a new connection can’t
+  go on with them.
+
+Try “Make two versions of this lamp base on their own branches, one round and
+one with three legs. Show me both and tell me how they differ.”
+
+![The connections box lists the four branches of one assistant and the one it works on.](../screenshots/assistant-branches.png)
 
 ## Approve a file export
 
@@ -101,7 +133,8 @@ label, project, branch, document and format in **Assistants (MCP)**. Choose
 extension (`.step`, `.stl`, `.3mf`, `.obj` or `.pdf`). The app shows the destination only to you. **Cancel export**
 withdraws the request or approval up to delivery. Closing the picker leaves
 the request pending. Other connections can keep working while you
-choose. Stop ends the connection and its approval. A picker that is
+choose. A connection waits for your answer before it asks for a file from
+another of its branches. Stop ends the connection and its approval. A picker that is
 still open can no longer approve that request.
 Quitting cancels unfinished exports and removes their temporary files.
 
@@ -299,10 +332,12 @@ and a text copy. An image is a separate MCP image block.
 
 - `status` takes no arguments. Before approval it returns only `approved: false`
   and the label. After approval it adds `grant`, `role` (`view`, `own` or
-  `main`), project and branch UUIDs and their names.
+  `main`), project and branch UUIDs and their names. The branch is the current
+  one, and null after the user deleted it.
 - Send that connection's `grant` with every project operation. Reads return
   `grant`, `revision` and `result`. Get IDs from the results. Names and row
-  positions can change. List results have up to 32 `items`. Pass
+  positions can change. Once the grant has had more than one branch, they return
+  `branch` too. List results have up to 32 `items`. Pass
   `next_offset` as `offset` until it is null. Restart if the revision changes.
 - Writes also require the latest `revision` and a fresh UUID as
   `request_id`. They return `grant`, `branch`, `branch_name`, `revision`
@@ -325,6 +360,28 @@ and a text copy. An image is a separate MCP image block.
   write verbatim on the same connection. The window remembers its result.
   After disconnecting, check History before attempting a new write.
 
+With Own branch, one grant can hold several branches.
+
+- Every project operation takes an optional `branch`, one this grant made. Without
+  it the call uses the current branch, which `create_branch` and `switch_branch`
+  set. A call keeps the branch it started on. Name the branch in each call when
+  several calls run at once, or when you retry one after a switch.
+- One connection has at most two calls or jobs working at a time, on all its
+  branches together, and one more gets `busy`. A cancelled job counts until
+  its build ends. Status and job calls always answer.
+- Revisions, snapshots, selections, aliases, request IDs and jobs belong to the
+  branch that returned them. On another branch they are stale, and for a revision
+  or a job the message names the branch it is from. An edit on one
+  branch leaves the revisions of the others valid, so the revision of a write
+  carries on there whatever happened on the others.
+- Materials are written on the branch of the call alone. Two branches can hold
+  different ones, and a merge brings them together.
+- Any other branch is denied, whether it exists or not.
+- After the user deletes the current branch, calls without `branch` are refused
+  until `switch_branch` or `create_branch` picks another.
+- To compare two shapes, `render` or measure the same document with each
+  `branch`. `compare_branches` lists changes by name, not by geometry.
+
 For smaller replies, set `detail` on individual calls. Omit it or use
 `"full"` to get all fields. These choices leave the edit and its checks
 unchanged.
@@ -344,7 +401,10 @@ unchanged.
 | Tool | What to request |
 | --- | --- |
 | `documents` | Document IDs, names and kinds on the approved branch |
-| `branches` | The approved branch’s ID, name and whether it is the original main branch |
+| `branches` | The branches of this grant with ID, name, whether it is the original main branch and `current`. With Own branch also `from`: `shared`, the ID of the branch it started from or null once that one was deleted |
+| `create_branch` | The idea as `name` (up to 60 characters: letters, digits, single spaces and `- _ . , : + / ' ( ) & # % × °`) and optionally `from`, one of your own branches. Without `from` it starts from the design as it was shared. The new branch becomes the current one |
+| `switch_branch` | The `branch` to work on from now on |
+| `compare_branches` | Optionally `with`, another of your branches. Without it, the design as it was shared. Returns `only_here` and `only_there`, each with a `count` and up to 32 `changes` with their label and documents, newest first |
 | `history` | Recent document edits, Undo and Redo on this branch, newest first |
 | `inspect` | A `document` and a `section` from the list below |
 | `check_design` | A Part `document` and optionally the ID of a length `parameter` for two trial sizes |
@@ -669,7 +729,9 @@ stands in for it, as the Flat pattern dialog says too.
 
 `rename_body` names one body. `set_material` gives 1 to 16 bodies a material
 the project has, and `remove_material` leaves them without one on purpose, also
-a body cut off or copied from one that has a material. Revert puts back what a
+a body cut off or copied from one that has a material. When only a merge brought
+the material, `set_material` also adds it to the project again as it is, so it
+stays with the bodies when that merge is undone. Revert puts back what a
 body had, also when it had no name or material of its own.
 
 Four commands change the materials all documents of the branch share, through
@@ -844,8 +906,8 @@ constrained, only a copy brings those of its original along and names them.
 - `text` writes letters along a line, an arc or a spline, and `edit_text`
   changes its fields. A new text starts at the left and is not turned.
   `notice` names letters the font lacks, or says that they were not checked
-  because the font is a file of the project. A turn or scale of such a text
-  needs `about`.
+  because the font file is missing or cannot be read. A turn or scale of such
+  a text needs `about`.
 
 For three holes in a row and a rounded corner:
 
@@ -1198,7 +1260,7 @@ A failure can include a zero-based `operation_index` alongside `code`
 and `next`.
 
 For a request too large for one 64 KiB input, stage up to 256 operations
-in total. Keep one job per grant. Repeat a chunk only with identical
+in total. Keep one job per branch. Repeat a chunk only with identical
 contents. Finalizing starts a background check and commits on success
 unless this was a trial. Read status until the job finishes, then get
 the result. The job expires five minutes after the first chunk. Stopping
@@ -1237,17 +1299,23 @@ asked for that in the chat, or pointed to the comment there.
   threads hold something the assistant has not read, with the number of
   `threads` and their `documents`, up to 32. It names no text. Its own
   comments do not count, an edited comment counts again, and
-  `inspect.comments` marks what it returns as read. A new approval starts with
-  nothing read.
+  `inspect.comments` marks what it returns as read, on all branches of the
+  grant that hold the same words. A new approval starts with nothing read.
+- With several branches, `unread_comments` is about the current one in `status`
+  and about the branch of the call after a write. `status` also carries
+  `unread_on_other_branches`, with `branch`, `threads` and `documents` for each
+  other branch of the grant that has something unread, also when the current
+  one was deleted.
 - The thread shows the assistant under its name, `Assistant <label>`. The rows
   of `inspect.comments` say `by_this_assistant`.
 - With Own branch, a reply lies on the branch of the assistant until it is
   merged. On any other branch the thread shows it too, to read only, and opens
   the branch it is on (`comments.md` section 5.8). A comment written on the
-  original branch later does not reach the assistant.
+  original branch later does not reach the assistant. An answer stays that of the
+  branch it was written on, also where another one started from it.
 - `status` and the answer to a write carry `comments_on_start_branch` while
-  people have written comments on the branch the own branch started from since
-  it did. The assistant is told the number and nothing else, not whose they
+  people have written comments on the branch the user shared since
+  the approval. The assistant is told the number and nothing else, not whose they
   are, on which document or when they came. One that asks often sees when the
   number changes. It counts comments on open threads of documents the own
   branch holds too, also of those it made that were merged since. Comments of
@@ -1255,6 +1323,10 @@ asked for that in the chat, or pointed to the comment there.
   into the own branch don't count, nor does anything once that branch is
   deleted. Every author named `Assistant ...` counts as an assistant, and a
   comment dated before the start does not count, even when it arrives later.
+  A branch made later or from another own branch counts from the approval too,
+  so the numbers differ only by the documents a branch holds and by what was
+  merged into it. `status` gives the number of the current branch, and once that
+  one was deleted the number of the first branch left.
   The assistant asks the person what the comments say or for access to that
   branch, and never guesses.
 

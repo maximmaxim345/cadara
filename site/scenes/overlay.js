@@ -53,11 +53,5 @@ export function createOverlay(stage) {
   }
   const at3 = (view, point) => project(camera(view.look, width, height), point, width, height);
 
-  function clear() {
-    notes.replaceChildren();
-    made.clear();
-    for (const element of Object.values(tags)) element.style.display = "none";
-  }
-
-  return { stage, tags, resize, clear, mark, tag, touch, at3 };
+  return { stage, tags, resize, mark, tag, touch, at3 };
 }

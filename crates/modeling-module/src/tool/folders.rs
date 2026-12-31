@@ -267,14 +267,12 @@ pub fn move_row(
         return Ok(writes);
     }
     let before = moved.before(data).flatten();
-    writes.persistent(folder.map_or_else(
-        || {
-            ModelingTransaction::Reorder(Reorder {
-                id: moved.row,
-                before,
-                folder: moved.folder,
-            })
-        },
+    writes.persistent(folder.map_or(
+        ModelingTransaction::Reorder(Reorder {
+            id: moved.row,
+            before,
+            folder: moved.folder,
+        }),
         |folder| ModelingTransaction::MoveFolder {
             id: folder.id,
             before,

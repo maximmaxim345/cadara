@@ -107,18 +107,28 @@ pub fn declared<'a>(
     let module = project::fixed::MATERIALS_MODULE;
     let mut shelf = Checked::new(module, &effects.library, ids);
     let mut exists = library.exists(view);
-    // It is only made to put a material in.
-    let adds = |change: &Change| {
-        let write = library.write(change);
+    let held = library.read(view)?;
+    let mut kept = effects.kept.and_then(|id| held.get(id));
+    // It is only made to put a material in, and once more where it is there already.
+    let adds = |change: Option<&Change>| {
+        let write = change.and_then(|change| library.write(change));
         matches!(write, Some(LibraryWrite::Change(LibraryChange::Add(_))))
     };
     let creates = |change: &Change| matches!(change, Change::CreateData { .. });
+    let mut shelved = false;
     let covered = !group.is_empty()
         && effects.created.is_some() == group.first().is_some_and(creates)
         && group.iter().enumerate().all(|(index, change)| {
             match library.write(change) {
                 Some(LibraryWrite::Create) => {
-                    return !std::mem::replace(&mut exists, true) && group.iter().any(adds)
+                    exists = true;
+                    return !std::mem::replace(&mut shelved, true) && adds(group.get(index + 1));
+                }
+                // The very material that is there, listed, changes nothing.
+                Some(LibraryWrite::Change(LibraryChange::Add(again)))
+                    if !again.deleted && kept == Some(again) =>
+                {
+                    return kept.take().is_some();
                 }
                 Some(LibraryWrite::Change(_)) => return exists && shelf.takes(change),
                 None => {}

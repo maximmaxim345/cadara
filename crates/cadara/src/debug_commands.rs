@@ -1,5 +1,6 @@
 //! Debug driver command handling.
 
+use crate::copy_to_project::CopyMessage;
 use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
@@ -237,6 +238,9 @@ impl App {
         if on_projects && self.page_thumbnails_rendering() {
             running.push("thumbnails of the Projects page".into());
         }
+        if self.reads_history() && !self.history_manner.held {
+            running.push("the history being read".into());
+        }
         let review = self.shown_history().and_then(|history| history.review());
         if review.is_some_and(crate::history_mode::MergeReview::unsettled) {
             running.push("the merge review".into());
@@ -282,10 +286,10 @@ impl App {
         let limit = wait.limit;
         // The view's frames count from the new size on.
         if let Some((size, asked)) = driver.resizing {
-            let arrived = (self.window.width - size.width).abs() < 1.0
-                && (self.window.height - size.height).abs() < 1.0;
+            let arrived = (self.screen.width - size.width).abs() < 1.0
+                && (self.screen.height - size.height).abs() < 1.0;
             if !arrived && asked.elapsed() >= RESIZE_WAIT {
-                log::error!("debug resize: the window kept {:?}", self.window);
+                log::error!("debug resize: the window kept {:?}", self.screen);
             }
             if arrived || asked.elapsed() >= RESIZE_WAIT {
                 driver.resizing = None;
@@ -554,8 +558,10 @@ impl App {
                 if let (Some(width), Some(height)) = (size.next(), size.next()) {
                     let size = iced::Size::new(width, height);
                     driver.resizing = Some((size, iced::time::Instant::now()));
+                    // iced takes the size in pixels of the page.
+                    let page = size * (1.0 / self.interface_scale);
                     return iced::window::latest()
-                        .and_then(move |id| iced::window::resize(id, size));
+                        .and_then(move |id| iced::window::resize(id, page));
                 }
             }
             Some("timing") => Self::debug_timing(parts.next(), parts.next()),
@@ -579,6 +585,7 @@ impl App {
                     log::error!("debug dump settings: {settings}");
                 }
                 self.debug_dump_page_undo();
+                self.debug_dump_lost_text();
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
                 }
@@ -613,6 +620,8 @@ impl App {
                     if density == "off" {
                         icara::density::set_touched(false);
                     }
+                } else if let Some(motion) = name.strip_prefix("motion:") {
+                    self.motion.debug_set(motion);
                 } else if let Some(command) = crate::debug_materials::library_command(name) {
                     self.debug_material(command);
                 } else if let Some(n) = name.strip_prefix("opendata:") {
@@ -874,9 +883,9 @@ impl App {
             format!(
                 " in place in {} {} at instance {} ({})",
                 host.workspace.kind().label(),
-                host.at.host.uuid(),
+                host.at.around.uuid(),
                 host.at.instance,
-                host.names.0
+                host.names.instance()
             )
         });
         log::error!(
@@ -886,9 +895,13 @@ impl App {
         );
     }
 
-    /// Logs [`App::document_dump`].
+    /// Logs [`App::document_dump`] and [`App::copy_dialog_dump`].
     fn debug_dump_document(&self) {
-        if let Some(line) = self.document_dump() {
+        for line in self
+            .document_dump()
+            .into_iter()
+            .chain(self.copy_dialog_dump())
+        {
             log::error!("{line}");
         }
     }
@@ -967,6 +980,13 @@ impl App {
             self.page_step_name(path, false),
             self.page_notice_dump()
         );
+    }
+
+    /// Logs what the notice about a text typed for something deleted says and keeps.
+    fn debug_dump_lost_text(&self) {
+        if let Some(lost) = self.lost_text_dump() {
+            log::error!("debug dump lost text: {lost}");
+        }
     }
 
     /// Logs where the last orbit of the tab on screen turned.
@@ -1257,12 +1277,26 @@ impl App {
         Some(self.home_listing.projects.get(index)?.path.clone())
     }
 
-    /// Maps the debug commands of Duplicate, the document row menu and the filter to their
+    /// Maps the debug commands of Duplicate, Copy to project, the document row menu and the filter to their
     /// message.
     fn debug_row_message(&self, head: &str, arg: &str) -> Option<Message> {
         Some(match head {
             "duplicate" => Message::Title(TitleMessage::Duplicate),
+            "renamerow" => explorer(ExplorerMessage::StartRename(self.debug_document_item(arg)?)),
             "duplicaterow" => explorer(ExplorerMessage::Duplicate(self.debug_document(arg)?)),
+            "copyto" if arg.is_empty() => Message::CopyDocument(CopyMessage::FromTab),
+            "copyto" => Message::CopyDocument(CopyMessage::FromPage(self.debug_document(arg)?)),
+            "copydialog" => Message::CopyDocument(match arg.split_once('=').unwrap_or((arg, "")) {
+                ("project", name) => {
+                    CopyMessage::Choose(self.debug_copy_target(&name.replace('_', " "))?)
+                }
+                ("new", _) => CopyMessage::ChooseNew,
+                ("name", name) => CopyMessage::NewName(name.replace('_', " ")),
+                ("filter", filter) => CopyMessage::Filter(filter.replace('_', " ")),
+                ("accept", _) => CopyMessage::Accept,
+                ("cancel", _) => CopyMessage::Cancel,
+                _ => return None,
+            }),
             "docmenu" => Message::Home(HomeMessage::OpenMenu(crate::home::MenuTarget::Item(
                 crate::explorer::Item::Document(self.debug_document(arg)?),
             ))),
@@ -1282,6 +1316,11 @@ impl App {
             return Some(message);
         }
         Some(match head {
+            "losttext" => Message::TypedText(match arg {
+                "copy" => crate::typed_text::TypedMessage::Copy,
+                "close" => crate::typed_text::TypedMessage::Close,
+                _ => return None,
+            }),
             "title_menu" => Message::OpenMenu(crate::tabs::ShellMenu::Title, self.title_menu_at()),
             "toolmenu" => self.debug_tool_menu(arg)?,
             "docrename" => Message::Title(TitleMessage::StartDocRename),

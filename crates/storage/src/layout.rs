@@ -26,21 +26,42 @@ pub const VIEWER: &str = "viewer.state";
 /// for it. It is in no export and no copy of the project.
 pub const HOST_STATE: &str = "host.state";
 
+/// Extension of a project's last session end, separate from the hosting lock.
+pub const END_MARKER: &str = "end.bin";
+
 /// Name of the file inside a project folder holding what brings a guest back to the session the
 /// project is from. It is in no export and no copy of the project.
 pub const JOIN_STATE: &str = "join.state";
 
+/// Name of the file inside a project folder naming the attachments of this device the project was
+/// given ([`project::GivenFiles`]). Only those leave the device with it.
+pub const GIVEN: &str = "given.state";
+
+/// Name of the file inside a project folder keeping a [`GIVEN`] this build could not read.
+pub const GIVEN_UNREAD: &str = "given.unread.state";
+
+/// Name of the empty file the desktop keeps beside a [`GIVEN`] and locks to write it. It tells that
+/// there was a list once that is lost.
+pub const GIVEN_LOCK: &str = "given.lock";
+
 /// Name of the file in the hidden folder of the projects root holding how sessions connect, with
-/// the password of a relay.
+/// the password of a relay only on the desktop.
 pub const CONNECTION: &str = "connection.json";
 
 /// Whether the file at `path` holds secrets, so other accounts of the computer may not read it.
 #[must_use]
 pub fn is_secret(path: &Path) -> bool {
     let name = path.file_name();
-    [HOST_STATE, JOIN_STATE, VIEWER, CONNECTION]
-        .iter()
-        .any(|secret| name == Some(secret.as_ref()))
+    [
+        HOST_STATE,
+        JOIN_STATE,
+        VIEWER,
+        GIVEN,
+        GIVEN_UNREAD,
+        CONNECTION,
+    ]
+    .iter()
+    .any(|secret| name == Some(secret.as_ref()))
 }
 
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
@@ -147,6 +168,19 @@ pub fn store_attachment(
     store_deflated(root, id, &project::format::deflate(bytes))
 }
 
+/// Like [`store_attachment`], for one a peer sent ([`fs::Store::write_sent_blob`]).
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed write.
+pub fn store_sent_attachment(
+    root: &Path,
+    id: project::AttachmentId,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let deflated = project::format::deflate(bytes);
+    fs::store().write_sent_blob(&attachment_path(root, id), &deflated)
+}
+
 /// Writes the bytes [`project::format::deflate`] made of an attachment to the store.
 ///
 /// # Errors
@@ -157,6 +191,13 @@ pub fn store_deflated(
     deflated: &[u8],
 ) -> std::io::Result<()> {
     fs::store().write_blob(&attachment_path(root, id), deflated)
+}
+
+/// Whether the attachment `id` is on this device, also when it was set aside as unused.
+#[must_use]
+pub fn has_attachment(root: &Path, id: project::AttachmentId) -> bool {
+    let aside = unused_dir(root).join(id.to_string());
+    fs::store().exists(&attachment_path(root, id)) || fs::store().exists(&aside)
 }
 
 /// Starts reading the attachment `id` and what [`store_read`] wrote for it, which a later
@@ -310,6 +351,11 @@ pub fn host_state_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn join_state_path(project: &Path) -> PathBuf {
     project.join(JOIN_STATE)
+}
+
+#[must_use]
+pub fn given_path(project: &Path) -> PathBuf {
+    project.join(GIVEN)
 }
 
 #[must_use]

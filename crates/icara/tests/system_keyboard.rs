@@ -32,7 +32,7 @@ impl Keyboard for FakeKeyboard {
 
 /// Focuses a field holding `value` for a finger and selects its text. Returns whether the field
 /// draws its selection and what the keyboard was given.
-fn opened(value: &str) -> (bool, Synced) {
+fn opened(value: &str, password: bool) -> (bool, Synced) {
     let keyboard = FakeKeyboard::default();
     icara::system_keyboard::install(keyboard.clone());
     icara::pointer::note_kind(icara::pointer::Kind::Touch);
@@ -43,8 +43,12 @@ fn opened(value: &str) -> (bool, Synced) {
     ))
     .expect("tiny-skia renders headless");
     let id = iced::widget::Id::new("value");
-    let mut element: Element<'_, ()> =
-        icara::system_keyboard(text_input("", value).id(id.clone()).on_input(|_| ()), value);
+    let input = text_input("", value).id(id.clone()).on_input(|_| ());
+    let mut element: Element<'_, ()> = if password {
+        icara::system_keyboard::password(input.secure(true), value)
+    } else {
+        icara::system_keyboard(input, value)
+    };
     let mut tree = Tree::new(&element);
     let node = element.as_widget_mut().layout(
         &mut tree,
@@ -84,14 +88,19 @@ fn opened(value: &str) -> (bool, Synced) {
 
 #[test]
 fn a_field_focused_for_a_finger_draws_its_selection_after_the_keyboard_takes_the_window_focus() {
-    let (drawn, synced) = opened("12.5");
+    let (drawn, synced) = opened("12.5", false);
     assert!(drawn, "the field draws no caret or selection");
     assert_eq!(synced, Some(("12.5".to_owned(), 0..4)));
 }
 
 #[test]
 fn an_empty_field_empties_the_keyboard_that_holds_the_text_of_the_field_before() {
-    assert_eq!(opened("").1, Some((String::new(), 0..0)));
+    assert_eq!(opened("", false).1, Some((String::new(), 0..0)));
+}
+
+#[test]
+fn the_keyboard_never_gets_a_password_as_ordinary_text() {
+    assert!(opened("fictional", true).1.is_none());
 }
 
 #[test]

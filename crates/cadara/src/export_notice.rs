@@ -18,6 +18,16 @@ pub struct ExportState {
     closing: Option<iced::window::Id>,
 }
 
+impl ExportState {
+    /// When the notice of an ended export goes, while it shows.
+    pub(crate) const fn ended_until(&mut self) -> Option<&mut Instant> {
+        match &mut self.ended {
+            Some((_, until)) => Some(until),
+            None => None,
+        }
+    }
+}
+
 /// Least time the notice of an ended export shows.
 const ENDED_TIME: Duration = Duration::from_millis(3000);
 

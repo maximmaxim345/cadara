@@ -130,7 +130,7 @@ fn create_document_requires_an_explicit_kind_and_write_authority() {
         ("kind", json!(0)),
         ("kind", json!({"part":null})),
         ("document", json!(Uuid::new_v4())),
-        ("branch", json!(Uuid::new_v4())),
+        ("branch", json!("main")),
         ("path", json!("/Other")),
         ("overwrite", json!(true)),
         ("open", json!(true)),
@@ -309,7 +309,7 @@ fn batches_accept_only_complete_typed_operations_and_scoped_picks() {
         ("document", json!(Uuid::new_v4())),
         ("kind", json!("face")),
         ("path", json!([doc])),
-        ("branch", json!(doc)),
+        ("branch", json!("main")),
     ] {
         let mut bad = args.clone();
         bad["operations"][0]["step"][field] = value;
@@ -477,4 +477,126 @@ fn a_geometry_filter_takes_what_its_query_lists() {
     }
     let unknown = parse("faces", json!({"kind":"plane"}));
     assert_eq!(unknown.unwrap_err().code(), "invalid");
+}
+
+#[test]
+fn a_call_can_name_its_branch_and_only_a_new_branch_takes_an_idea() {
+    let (grant, branch) = (Uuid::new_v4(), Uuid::new_v4());
+    let read = Call::parse("documents", json!({"grant":grant,"branch":branch})).unwrap();
+    assert_eq!(read.branch(), Some(branch));
+    let read = Call::parse("documents", json!({"grant":grant})).unwrap();
+    assert_eq!(read.branch(), None);
+    assert_eq!(read.on(branch).branch(), Some(branch));
+    // The original main branch has the nil UUID, which status reports.
+    assert!(Call::parse("documents", json!({"grant":grant,"branch":Uuid::nil()})).is_ok());
+
+    let create = |mut args: Value| {
+        args["grant"] = json!(grant);
+        Call::parse("create_branch", args)
+    };
+    let started = create(json!({"name":"Écrou, round base","from":branch})).unwrap();
+    assert!(!started.tool().writes());
+    assert!(create(json!({"name":"é".repeat(60)})).is_ok());
+    for bad in [
+        json!({"name":"base","from":"main"}),
+        json!({"name":"base","from":null}),
+        json!({"name":"base","branch":branch}),
+        json!({"name":"base","parent":branch}),
+        json!({"name":"base","revision":Uuid::new_v4(),"request_id":Uuid::new_v4()}),
+    ] {
+        assert_eq!(create(bad.clone()), Err(Error::Invalid), "{bad}");
+    }
+
+    assert!(Call::parse("switch_branch", json!({"grant":grant,"branch":branch})).is_ok());
+    for bad in [
+        json!({"grant":grant}),
+        json!({"grant":grant,"branch":branch,"force":true}),
+        json!({"grant":grant,"branch":branch,"revision":Uuid::new_v4()}),
+    ] {
+        assert_eq!(Call::parse("switch_branch", bad), Err(Error::Invalid));
+    }
+    for args in [json!({"grant":grant}), json!({"grant":grant,"with":branch})] {
+        assert!(Call::parse("compare_branches", args).is_ok());
+    }
+    for name in ["delete_branch", "rename_branch", "merge_branches"] {
+        let args = json!({"grant":grant,"branch":branch});
+        assert_eq!(Call::parse(name, args), Err(Error::Invalid));
+    }
+}
+
+#[test]
+fn an_idea_is_named_by_what_everyone_can_read() {
+    let named = |name: &str| {
+        let args = json!({"grant":Uuid::new_v4(),"name":name});
+        Call::parse("create_branch", args).map(|call| match call.tool() {
+            Tool::CreateBranch { name, .. } => name.clone(),
+            tool => panic!("{tool:?}"),
+        })
+    };
+    let sixty = "é".repeat(60);
+    for name in [
+        "round base",
+        "3 legs, 40 × 25 mm (60%) & 1/2 + O'Brien #2: a_b-c",
+        "Écrou à six pans",
+        "Основание круглое",
+        "丸い台座",
+        "둥근 받침",
+        "قاعدة مستديرة",
+        "בסיס עגול",
+        // These languages write marks of their own after a letter.
+        "गोल स्क्रू",
+        "ฐานกลมที่มั่นคง",
+        "Ẹ\u{301}rọ",
+        &sixty,
+    ] {
+        assert_eq!(named(name).as_deref(), Ok(name));
+    }
+    // One letter typed as two characters is the same name.
+    assert_eq!(named("E\u{301}crou").as_deref(), Ok("Écrou"));
+
+    let long = "e".repeat(61);
+    let stacked = format!("e{}", "\u{301}".repeat(9));
+    for name in [
+        "",
+        " ",
+        " round",
+        "round ",
+        "round  base",
+        "...",
+        "-round",
+        "\u{301}round",
+        &long,
+        &stacked,
+        // Marks of the connections box and of a name cut short.
+        "round · working here",
+        "round \u{2022} working here",
+        "round \u{a78f} working here",
+        "round \u{318d} working here",
+        "round \u{1427} working here",
+        "Main\u{2026}",
+        "round\nbase",
+        "<b>round</b>",
+        // Nobody sees these.
+        "round\u{a0}base",
+        "round\u{ad} base",
+        "round\u{200b}base",
+        "round\u{200d}base",
+        "round\u{202e}base",
+        "round\u{2060}base",
+        "round base\u{34f}",
+        "round base\u{fe0f}",
+        "round base\u{e0041}",
+        "round base\u{e0100}",
+        "round\u{3000}base",
+        "\u{115f}",
+        "\u{3164}",
+        "\u{ffa0}",
+        "\u{2800}",
+    ] {
+        let Err(Error::Design(reason)) = named(name) else {
+            panic!("{name:?} was taken")
+        };
+        assert!(reason.contains("Letters of any language"), "{reason}");
+        assert!(name.trim().is_empty() || !reason.contains(name));
+    }
 }

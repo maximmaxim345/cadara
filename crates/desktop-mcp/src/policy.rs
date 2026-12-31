@@ -34,6 +34,11 @@ impl From<design_commands::PlanError> for Error {
 }
 const MAX_OFFSET: usize = 1_000_000;
 const MAX_TEXT: usize = 1024;
+/// The branches a grant for Own branch can have at a time.
+pub const MAX_BRANCHES: usize = 8;
+pub const MAX_IDEA: usize = 60;
+/// What the name of an idea may hold, for the schema and a refusal.
+pub const IDEA: &str = untranslated("Name the idea in up to 60 characters. Letters of any language, digits, single spaces and - _ . , : + / ' ( ) & # % × ° are allowed. Start with a letter or digit and leave out what the app says about a branch, such as working here.");
 const MAX_VALUE: f64 = 1_000_000.0;
 
 /// The role is set in the window. It is never a request parameter.
@@ -85,6 +90,11 @@ pub enum Error {
     Reused,
     #[error("{}", untranslated("The project is busy. Read it again and retry."))]
     Busy,
+    #[error(
+        "{}",
+        untranslated("The user has not answered the export request of another branch yet.")
+    )]
+    ExportWaiting,
     #[error(
         "{}",
         untranslated("The operation could not be completed. Inspect the design and try again.")
@@ -270,6 +280,17 @@ pub enum Tool {
         #[serde(default)]
         offset: usize,
     },
+    /// Starts a branch of this grant from `from`, one of its own, or from what the owner shared.
+    CreateBranch {
+        name: String,
+        from: Option<Uuid>,
+    },
+    /// Calls without a branch use the named one from now on.
+    SwitchBranch,
+    /// Compares with another branch of this grant, or with what the owner shared.
+    CompareBranches {
+        with: Option<Uuid>,
+    },
     History {
         #[serde(default)]
         offset: usize,
@@ -358,8 +379,58 @@ fn schema(fits: bool) -> Result<(), Error> {
     fits.then_some(()).ok_or(Error::Invalid)
 }
 
+/// The words after the label in the name of a branch. The window adds the label. People pick what
+/// to merge and delete by it, so two names never look the same through what nobody sees, and none
+/// holds the dot the connections box marks the current branch with.
+fn idea(name: &str) -> Result<String, Error> {
+    use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+    // Marks without a shape of their own.
+    let bare = |c| matches!(c, '\u{34f}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}');
+    // Letters that are blank or look like the dot.
+    let odd = |c| {
+        matches!(
+            c,
+            '\u{115f}'
+                | '\u{1160}'
+                | '\u{3164}'
+                | '\u{ffa0}'
+                | '\u{1427}'
+                | '\u{318d}'
+                | '\u{a78f}'
+        )
+    };
+    // A letter with its accent is one character, however it was typed.
+    let name: String = name.nfc().take(MAX_IDEA + 1).collect();
+    let mut before = ' ';
+    let mut marks = 0;
+    let allowed = name.chars().all(|c| {
+        let mark = is_combining_mark(c);
+        let fits = if mark {
+            // A few on one letter, never enough to cover the lines around it.
+            (before.is_alphanumeric() || marks > 0) && marks < 4 && !bare(c)
+        } else {
+            c.is_alphanumeric() && !odd(c)
+                || "-_.,:+/'()&#%×°".contains(c)
+                || c == ' ' && before != ' '
+        };
+        marks = if mark { marks + 1 } else { 0 };
+        before = c;
+        fits
+    });
+    if allowed
+        && before != ' '
+        && name.starts_with(char::is_alphanumeric)
+        && name.chars().count() <= MAX_IDEA
+    {
+        Ok(name)
+    } else {
+        Err(Error::Design(IDEA.into()))
+    }
+}
+
 impl Tool {
-    /// Changes the project log. File delivery needs its own one-use permission.
+    /// Changes the project log through a worker. File delivery needs its own one-use permission,
+    /// and the window itself makes a branch.
     #[must_use]
     pub const fn writes(&self) -> bool {
         match self {
@@ -374,6 +445,9 @@ impl Tool {
             | Self::ExportFile { .. }
             | Self::Documents { .. }
             | Self::Branches { .. }
+            | Self::CreateBranch { .. }
+            | Self::SwitchBranch
+            | Self::CompareBranches { .. }
             | Self::History { .. }
             | Self::Inspect { .. }
             | Self::CheckDesign { .. }
@@ -480,6 +554,7 @@ impl Tool {
             Self::JobStatus { job } | Self::CancelJob { job } | Self::JobResult { job } => {
                 !job.is_nil()
             }
+            Self::CreateBranch { .. } | Self::SwitchBranch | Self::CompareBranches { .. } => true,
             Self::Documents { offset } | Self::Branches { offset } | Self::History { offset } => {
                 *offset <= MAX_OFFSET
             }
@@ -541,6 +616,7 @@ impl Tool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
     grant: Uuid,
+    branch: Option<Uuid>,
     tool: Tool,
     edit: Option<(Uuid, Uuid)>,
 }
@@ -566,13 +642,29 @@ impl Call {
             return Err(Error::Invalid);
         }
         let grant = id(fields.remove("grant"))?;
+        // The original main branch has the nil UUID.
+        let branch = match fields.remove("branch") {
+            Some(Value::String(branch)) => Some(branch.parse().map_err(|_| Error::Invalid)?),
+            Some(_) => return Err(Error::Invalid),
+            None => None,
+        };
+        // A new branch says what it starts from. A switch has to say where to and nothing else,
+        // which a variant without fields would not refuse.
+        if (name == "create_branch" && branch.is_some())
+            || (name == "switch_branch" && (branch.is_none() || fields.len() > 1))
+        {
+            return Err(Error::Invalid);
+        }
         let revision = if name == "request_export" {
             None // Part of the file request, never a project edit.
         } else {
             fields.remove("revision")
         };
         let request = fields.remove("request_id");
-        let tool: Tool = serde_json::from_value(arguments).map_err(|_| Error::Invalid)?;
+        let mut tool: Tool = serde_json::from_value(arguments).map_err(|_| Error::Invalid)?;
+        if let Tool::CreateBranch { name, .. } = &mut tool {
+            *name = idea(name)?;
+        }
         tool.check()?;
         let edit = if tool.writes()
             || matches!(
@@ -585,7 +677,25 @@ impl Call {
         } else {
             None
         };
-        Ok(Self { grant, tool, edit })
+        Ok(Self {
+            grant,
+            branch,
+            tool,
+            edit,
+        })
+    }
+
+    /// The branch this call names, or the one the window fixed for it.
+    #[must_use]
+    pub const fn branch(&self) -> Option<Uuid> {
+        self.branch
+    }
+
+    /// Fixes the branch before the call starts, so a later switch cannot move it.
+    #[must_use]
+    pub const fn on(mut self, branch: Uuid) -> Self {
+        self.branch = Some(branch);
+        self
     }
 
     #[must_use]
@@ -652,7 +762,9 @@ impl Error {
             Self::Reused => {
                 texts::untranslated("Look up the original request before choosing a new ID.")
             }
-            Self::Busy => texts::untranslated("Wait for pending work to finish and try again."),
+            Self::Busy | Self::ExportWaiting => {
+                texts::untranslated("Wait for pending work to finish and try again.")
+            }
             Self::Failed | Self::Design(_) => {
                 texts::untranslated("Inspect the design and its issues before retrying.")
             }
@@ -670,7 +782,7 @@ impl Error {
             Self::ReadOnly => "read_only",
             Self::Stale | Self::Outdated(_) => "stale",
             Self::Reused => "reused",
-            Self::Busy => "busy",
+            Self::Busy | Self::ExportWaiting => "busy",
             Self::Failed => "failed",
             Self::Design(_) => "design",
             Self::TooLarge => "too_large",

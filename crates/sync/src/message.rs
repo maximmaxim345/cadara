@@ -8,9 +8,10 @@ use crate::keys::Keys;
 use crate::unsaved::{Update, MAX_VALUE};
 use crate::versions::{VersionMismatch, Versions};
 use project::format::{deflate, inflate_within};
-use project::{AttachmentId, Denial, Grant, LogEntry, ModuleRegistry, SessionId};
+use project::{AttachmentId, Denial, Grant, LogEntry, LogKey, ModuleRegistry, SessionId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The most bytes of JSON one message holds.
 pub const MAX_JSON: usize = 32 << 20;
@@ -160,11 +161,30 @@ pub struct Status {
     #[serde(default, skip_serializing_if = "Keys::is_empty")]
     pub refused: Keys,
     /// Why a host refused those of a guest, among `refused`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub denied: Vec<(project::LogKey, Denial)>,
+    #[serde(default, with = "pairs", skip_serializing_if = "BTreeMap::is_empty")]
+    pub denied: BTreeMap<LogKey, Denial>,
     /// Entries it no longer has, since too many wait for their history: they have to come again.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub gone: Vec<project::LogKey>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub gone: BTreeSet<LogKey>,
+}
+
+/// A map as a list of pairs, since a key of JSON is a text.
+mod pairs {
+    use super::{BTreeMap, Denial, LogKey};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(
+        denied: &BTreeMap<LogKey, Denial>,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        to.collect_seq(denied)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<BTreeMap<LogKey, Denial>, D::Error> {
+        Vec::deserialize(from).map(|pairs: Vec<_>| pairs.into_iter().collect())
+    }
 }
 
 impl Status {

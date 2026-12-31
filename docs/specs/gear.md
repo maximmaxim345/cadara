@@ -153,6 +153,9 @@ most 0.00002 mm off at Module 2, the root of a gear one of 9 and at most
   face or the edge.
 - "A ring needs 20 teeth or more. Enter more teeth." when a gear with
   fewer becomes a Ring or a parameter goes below.
+- "Enter 200 teeth or fewer." when a saved gear asks for more than 1000
+  (`MOST_BUILT_TEETH`), which Teeth itself never takes. One of 201 to 1000
+  teeth still builds.
 - "The play leaves the teeth no tip. Enter less play or a larger module."
   when the tip would be narrower than a tenth of a Module.
 - "The gear could not be built. Try other sizes." when the kernel fails.

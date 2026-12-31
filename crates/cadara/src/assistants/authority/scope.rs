@@ -305,6 +305,20 @@ impl Scope {
         Ok(*self.snapshot.get_or_insert_with(Uuid::new_v4))
     }
 
+    /// The page a paged read goes on with, or a new one.
+    pub fn page(&mut self, tool: &Tool) -> Result<(Option<Uuid>, Option<Geometry>), Error> {
+        Ok(match tool {
+            Tool::Snapshot { snapshot, .. } | Tool::DrawingItems { snapshot, .. } => {
+                (Some(self.token(*snapshot)?), None)
+            }
+            Tool::Geometry { snapshot, .. } => {
+                let (token, query) = self.geometry(*snapshot, tool)?;
+                (Some(token), Some(query))
+            }
+            _ => (None, None),
+        })
+    }
+
     pub fn publish(
         &mut self,
         mut picks: Vec<(Selection, Evidence)>,
