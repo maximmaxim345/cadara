@@ -53,8 +53,21 @@ impl module::Module for RenderSetupModule {
     }
 }
 
-/// Registers the render setup module in `reg` with its field writes.
+/// A copy in another project holds the views that are not deleted.
+impl project::WritesState for RenderSetupModule {
+    fn settle(data: &mut RenderSetup) -> Result<(), String> {
+        data.forget_deleted();
+        Ok(())
+    }
+
+    fn writes(data: &RenderSetup) -> Vec<RenderSetupChange> {
+        data.writes()
+    }
+}
+
+/// Registers the render setup module in `reg` with its field writes and what a copy holds.
 pub fn register(reg: &mut project::ModuleRegistry) {
     reg.register::<RenderSetupModule>();
     reg.register_field_writes::<RenderSetupModule>();
+    reg.register_writes_state::<RenderSetupModule>();
 }

@@ -291,7 +291,7 @@ impl DeletedStep {
 }
 
 /// The transactions that add `step` before `before`, or at the end.
-fn create(step: &Step, before: Option<Uuid>) -> Vec<ModelingTransaction> {
+pub(crate) fn create(step: &Step, before: Option<Uuid>) -> Vec<ModelingTransaction> {
     let suppress = step.suppressed.then_some(ModelingTransaction::Suppress {
         step_id: step.id,
         suppressed: true,

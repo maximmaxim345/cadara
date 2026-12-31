@@ -237,6 +237,7 @@ pub use branches::{
     DeleteBranchError, NoBranchState, OpenBranch, OpenBranchArgs, RenameBranchError,
 };
 pub use checkpoint::CheckpointId;
+pub use copying::{PlanDocumentsError, PlannedCopy, TakeDocumentsError, TakenDocuments, MAX_COPY};
 pub use data::DataId;
 pub use data::DataView;
 pub use data::MoveDataError;
@@ -258,6 +259,7 @@ pub use history::{
 pub use hooks::{
     Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
     SolvesParts, StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
+    WritesState,
 };
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};

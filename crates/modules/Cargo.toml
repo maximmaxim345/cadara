@@ -21,6 +21,7 @@ materials.workspace = true
 render-setup.workspace = true
 annotations.workspace = true
 model-cache.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

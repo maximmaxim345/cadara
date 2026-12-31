@@ -78,7 +78,7 @@ pub fn library(view: &ProjectView, id: DataId) -> Option<&Library> {
 }
 
 /// Plans creating the library at `id` when `view` lacks it.
-fn plan_library(view: &ProjectView, id: DataId, cb: &mut ChangeBuilder) {
+pub fn plan_library(view: &ProjectView, id: DataId, cb: &mut ChangeBuilder) {
     if view.module_of(id).is_none() {
         cb.push(Change::EnsureData {
             id,

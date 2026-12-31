@@ -1,12 +1,13 @@
 //! Optional module hooks the history rules read: field writes, the objects an edit needs,
-//! histories taken by args, the remap of references in a copy, and project wide data.
+//! histories taken by args, the remap of references in a copy, what writes a state into another
+//! project, and project wide data.
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
 use crate::module_data::{
     DataTransactionArgs, ErasedData, ErasedDataTransactionArgs, ModuleId, ModuleRegistry,
 };
-use crate::DataId;
+use crate::{AttachmentId, DataId};
 use module::{DataSection, Module};
 use serde_json::Value;
 use std::any::TypeId;
@@ -339,6 +340,25 @@ pub trait RemapReferences: Module {
     fn remap(data: &mut Self::PersistentData, map: &HashMap<DataId, DataId>);
 }
 
+/// Modules whose persistent data a copy in another project is written from, by the transactions a
+/// user could have made it with. What another project can't hold is left out before.
+pub trait WritesState: Module {
+    /// Changes `data` to what a copy holds of it, such as without what was deleted.
+    ///
+    /// # Errors
+    /// Returns the name of an object of `data` that no transaction can write as it is.
+    fn settle(_data: &mut Self::PersistentData) -> Result<(), String> {
+        Ok(())
+    }
+    /// The files `data` names.
+    #[must_use]
+    fn files(_data: &Self::PersistentData) -> Vec<AttachmentId> {
+        Vec::new()
+    }
+    /// The transactions that make `data` of the default.
+    fn writes(data: &Self::PersistentData) -> Vec<<Self::PersistentData as DataSection>::Args>;
+}
+
 /// The hooks of [`FieldWrites`].
 #[derive(Clone, Copy, Debug)]
 pub struct FieldHooks {
@@ -408,6 +428,14 @@ pub struct SolveHooks {
     pub solves_again: fn(&ErasedData, &Value) -> bool,
 }
 
+/// The hooks of [`WritesState`].
+#[derive(Clone, Copy, Debug)]
+pub struct StateHooks {
+    pub settle: fn(&mut ErasedData) -> Result<(), String>,
+    pub files: fn(&ErasedData) -> Vec<AttachmentId>,
+    pub writes: fn(&ErasedData) -> Vec<ErasedDataTransactionArgs>,
+}
+
 /// The hooks a module was registered with.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hooks {
@@ -417,6 +445,7 @@ pub struct Hooks {
     pub solves: Option<SolveHooks>,
     pub taken: Option<TakenFn>,
     pub remap: Option<RemapFn>,
+    pub state: Option<StateHooks>,
 }
 
 /// The hooks of a module that replay reads, to tell whether two registries replay alike.
@@ -655,6 +684,32 @@ impl ModuleRegistry {
             if let Some(data) = data.downcast_mut::<M>() {
                 M::remap(&mut data.persistent, map);
             }
+        });
+    }
+
+    /// Registers `M` with the transactions that write its data into another project.
+    pub fn register_writes_state<M: WritesState>(&mut self)
+    where
+        M::PersistentData: for<'de> serde::Deserialize<'de>,
+    {
+        self.hooks_mut::<M>().state = Some(StateHooks {
+            settle: |data| {
+                data.downcast_mut::<M>()
+                    .map_or(Ok(()), |data| M::settle(&mut data.persistent))
+            },
+            files: |data| {
+                data.downcast_ref::<M>()
+                    .map_or_else(Vec::new, |data| M::files(&data.persistent))
+            },
+            writes: |data| {
+                let Some(data) = data.downcast_ref::<M>() else {
+                    return Vec::new();
+                };
+                let writes = M::writes(&data.persistent).into_iter();
+                writes
+                    .map(|args| DataTransactionArgs::<M>(args).into())
+                    .collect()
+            },
         });
     }
 

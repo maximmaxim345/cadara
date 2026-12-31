@@ -399,6 +399,11 @@ impl PersistentData {
         entry_of(&self.flat_patterns, model, id).map(|(body, pattern)| (body, pattern))
     }
 
+    /// How bodies are laid flat that are not laid flat by default, by the id each had then.
+    pub(crate) fn flat_patterns(&self) -> &[(BodyId, FlatPattern)] {
+        &self.flat_patterns
+    }
+
     /// The flat pattern stored under exactly `id`.
     pub(crate) fn stored_flat_pattern(&self, id: &BodyId) -> Option<&FlatPattern> {
         let stored = self.flat_patterns.iter().find(|(body, _)| body == id);
@@ -460,6 +465,13 @@ impl PersistentData {
     #[must_use]
     pub fn body_materials(&self) -> &[(BodyId, Option<Uuid>)] {
         &self.body_materials
+    }
+
+    /// Puts the material `now` gives for the one of each body entry in its place.
+    pub fn replace_materials(&mut self, now: impl Fn(Uuid) -> Uuid) {
+        for (_, material) in &mut self.body_materials {
+            *material = material.map(&now);
+        }
     }
 
     /// Whether a body entry names `material`.

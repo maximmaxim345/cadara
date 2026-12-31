@@ -3676,6 +3676,7 @@ dependencies = [
  "serde_json",
  "sketch-solver",
  "storage",
+ "thiserror 2.0.21",
  "uuid",
  "zip",
 ]
@@ -4778,6 +4779,7 @@ dependencies = [
  "paste",
  "serde",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",
