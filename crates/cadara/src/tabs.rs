@@ -552,7 +552,7 @@ impl App {
         }
         let closed = self.tabs.remove(index);
         if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
-            cache.release_hosting(host.at.around, host.at.way[0]);
+            cache.release_hosting(host.at.around, &host.at.way);
         }
         let home = closed.home();
         drop(closed);

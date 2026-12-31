@@ -67,7 +67,7 @@ fn hosting_on(
 ) -> Arc<BuiltModel> {
     let (tracked, _) = TrackedProjectView::new(view);
     let (shown, settled) = cache
-        .hosting_tracked(&tracked, table, Uuid::from_u128(1), leg)
+        .hosting_tracked(&tracked, table, &[Uuid::from_u128(1)], leg)
         .unwrap();
     assert!(settled, "a cache building where asked never stands in");
     Arc::clone(shown.model())
@@ -175,7 +175,7 @@ fn releasing_a_host_drops_its_build_and_the_drafted_part_it_placed() {
     let host = Arc::downgrade(&built);
     drop(built);
     assert!(host.upgrade().is_some(), "the cache keeps the host");
-    cache.release_hosting(table, Uuid::from_u128(1));
+    cache.release_hosting(table, &[Uuid::from_u128(1)]);
     assert!(host.upgrade().is_none(), "the host's build is gone");
     assert!(drafted.upgrade().is_none(), "the drafted leg is gone");
     assert!(
@@ -291,12 +291,12 @@ fn the_host_says_where_it_placed_the_edited_instance() {
     let (f, leg, table) = table_with_a_drafted_leg();
     let cache = Arc::new(ModelCache::new(modules::kinds()));
     assert!(cache
-        .hosted_placement(table, Uuid::from_u128(2), leg)
+        .hosted_placement(table, &[Uuid::from_u128(2)], leg)
         .is_none());
     let (tracked, _) = TrackedProjectView::new(f.view());
-    let _ = cache.hosting_tracked(&tracked, table, Uuid::from_u128(2), leg);
+    let _ = cache.hosting_tracked(&tracked, table, &[Uuid::from_u128(2)], leg);
     let placement = cache
-        .hosted_placement(table, Uuid::from_u128(2), leg)
+        .hosted_placement(table, &[Uuid::from_u128(2)], leg)
         .expect("the host built");
     assert!((placement.translation.vector.x - 2.0).abs() < 1e-9);
 }
@@ -314,7 +314,7 @@ fn releasing_a_host_drops_the_part_built_with_the_instance_s_overrides() {
     let kept = Arc::downgrade(shown.model());
     drop(shown);
     assert!(kept.upgrade().is_some(), "the cache keeps the build");
-    cache.release_hosting(table, Uuid::from_u128(3));
+    cache.release_hosting(table, &[Uuid::from_u128(3)]);
     assert!(kept.upgrade().is_none(), "releasing the host drops it");
 }
 
@@ -335,14 +335,16 @@ fn the_host_lists_the_builds_to_the_end_it_ran_with_the_draft() {
     let cache = Arc::new(ModelCache::new(modules::kinds()));
     let _ = hosting(&cache, &f, table, leg);
     assert!(
-        cache.hosted_runs(table, Uuid::from_u128(1), leg).is_empty(),
+        cache
+            .hosted_runs(table, &[Uuid::from_u128(1)], leg)
+            .is_empty(),
         "without a draft nothing builds with it"
     );
     f.open_depth_draft(leg, EXTRUDE, 1.0);
     type_depth_expression(&mut f, leg, "depth * 2");
     let _ = hosting(&cache, &f, table, leg);
     let mut runs: Vec<(Option<Uuid>, f64)> = cache
-        .hosted_runs(table, Uuid::from_u128(1), leg)
+        .hosted_runs(table, &[Uuid::from_u128(1)], leg)
         .into_iter()
         .map(|run| (run.overrides, height(&run.value.unwrap())))
         .collect();

@@ -238,6 +238,39 @@ fn a_door_farther_down_opens_unless_an_instance_on_the_way_is_rigid() {
 }
 
 #[test]
+fn a_flexible_door_keeps_its_angle_while_its_leaf_is_edited_in_place() {
+    let mut f = Fixture::new();
+    let leaf = f.part(1.0).1;
+    let door = door_of(&mut f, leaf);
+    let cabinet = f.assembly();
+    f.place(cabinet, 1, door, 0.0);
+    f.place(cabinet, 2, door, 10.0);
+    flex(&mut f, cabinet, 1, Some(at(&[], 90.0)));
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let way = [1, LEAF].map(Uuid::from_u128);
+    let hosting = |f: &Fixture| {
+        let (tracked, _) = project::TrackedProjectView::new(f.view());
+        let (shown, _) = (cache.hosting_tracked(&tracked, cabinet, &way, leaf)).unwrap();
+        let doors = &shown.model().occurrences;
+        let height = |door: &BuiltModel| {
+            let (min, max) = door.occurrences[1].source.shape.bounding_box().unwrap();
+            (max[2] - min[2]).round()
+        };
+        let doors = doors.iter();
+        doors
+            .map(|door| (angle(&door.source).round(), height(&door.source)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hosting(&f), [(90.0, 1.0), (0.0, 1.0)]);
+    f.open_depth_draft(leaf, Uuid::from_u128(2), 3.0);
+    assert_eq!(hosting(&f), [(90.0, 3.0), (0.0, 3.0)]);
+
+    let placement = cache.hosted_placement(cabinet, &way, leaf).unwrap();
+    let x = placement * nalgebra::Vector3::x();
+    assert!((x.y - 1.0).abs() < 1e-9, "the leaf stands open: {x:?}");
+}
+
+#[test]
 fn a_flexible_instance_hands_out_the_joints_it_places() {
     let mut f = Fixture::new();
     let door = door(&mut f);

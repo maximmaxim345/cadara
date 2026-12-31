@@ -625,7 +625,7 @@ impl App {
             let (document, data) = tab.home();
             let viewport = tab.host.as_ref().map_or(&tab.viewport, |h| &h.viewport);
             if let Some(host) = &tab.host {
-                cache.release_hosting(host.at.around, host.at.way[0]);
+                cache.release_hosting(host.at.around, &host.at.way);
             }
             let kept = viewport
                 .state

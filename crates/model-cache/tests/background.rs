@@ -1239,7 +1239,7 @@ fn a_host_whose_placements_all_override_builds_the_part_s_own_values_with_the_dr
     let (queue, cache) = queued();
     let (tracked, _) = project::TrackedProjectView::new(f.view());
     let (shown, _) = cache
-        .hosting_tracked(&tracked, table, uuid::Uuid::from_u128(1), leg)
+        .hosting_tracked(&tracked, table, &[uuid::Uuid::from_u128(1)], leg)
         .unwrap();
     assert_eq!(shown.model().occurrences.len(), 2);
 

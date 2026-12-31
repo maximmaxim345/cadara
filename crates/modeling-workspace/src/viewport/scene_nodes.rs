@@ -120,7 +120,7 @@ fn run(&self, project: &ProjectState) -> SharedModel {
         (Some(hosting), _) => {
             self.cache
                 .0
-                .hosting_tracked(project, self.data_uuid, hosting.way[0], hosting.source)
+                .hosting_tracked(project, self.data_uuid, &hosting.way, hosting.source)
         }
         (None, Some(in_place)) => {
             self.cache

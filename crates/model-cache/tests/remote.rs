@@ -1225,7 +1225,7 @@ fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_aft
     let second_height = |cache: &Arc<ModelCache>, f: &Fixture| {
         let (tracked, _) = project::TrackedProjectView::new(f.view());
         let (shown, settled) = cache
-            .hosting_tracked(&tracked, table, uuid::Uuid::from_u128(1), leg)
+            .hosting_tracked(&tracked, table, &[uuid::Uuid::from_u128(1)], leg)
             .unwrap();
         let occurrences = &shown.model().occurrences;
         assert!(!occurrences[0].shown);
@@ -1238,6 +1238,40 @@ fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_aft
     assert_eq!(second_height(&cache, &f), (1.0, false));
     assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
     assert_eq!(second_height(&cache, &f), (4.0, true));
+}
+
+#[test]
+fn a_replica_leaves_out_a_part_edited_in_place_inside_a_placed_assembly_and_shows_its_draft() {
+    let mut f = Fixture::new();
+    let leg = f.part(0.0).1;
+    let (table, room) = (f.assembly(), f.assembly());
+    f.place(table, 1, leg, 0.0);
+    f.place(room, 11, table, 0.0);
+    f.place(room, 12, table, 5.0);
+    let (wire, cache) = remote();
+    let way = [11, 1].map(uuid::Uuid::from_u128);
+    let hosting = |f: &Fixture| {
+        let (tracked, _) = project::TrackedProjectView::new(f.view());
+        cache.hosting_tracked(&tracked, room, &way, leg)
+    };
+    let _ = hosting(&f);
+    f.open_depth_draft(leg, uuid::Uuid::from_u128(2), 4.0);
+    let _ = hosting(&f);
+    assert_eq!(
+        serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache),
+        1
+    );
+    let (shown, settled) = hosting(&f).unwrap();
+    assert!(settled);
+    let model = shown.model();
+    let legs: Vec<(bool, f64)> = (model.occurrences.iter())
+        .flat_map(modeling_module::occurrence::Occurrence::leaves)
+        .map(|leaf| {
+            let (min, max) = leaf.occurrence().source.shape.bounding_box().unwrap();
+            (leaf.shown, (max[2] - min[2]).round())
+        })
+        .collect();
+    assert_eq!(legs, [(false, 4.0), (true, 4.0)]);
 }
 
 /// A page that shows `part` with the draft somebody else has open in it, which the replica builds.

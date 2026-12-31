@@ -170,7 +170,7 @@ impl App {
         tab.doc_rename = None;
         let path = tab.path.clone();
         if let Some(cache) = self.model_cache_of(&path) {
-            cache.release_hosting(host.at.around, host.at.way[0]);
+            cache.release_hosting(host.at.around, &host.at.way);
         }
         if shown {
             self.with_workspace(WorkspaceState::enter);
@@ -220,8 +220,8 @@ impl App {
                 host.camera = None;
             }
         }
-        let placed = cache
-            .and_then(|cache| cache.hosted_placement(host.at.around, host.at.way[0], tab.data));
+        let placed =
+            cache.and_then(|cache| cache.hosted_placement(host.at.around, &host.at.way, tab.data));
         if let Some(placement) = placed.filter(|placed| moved(&host.placement, placed)) {
             // The part's view moves with the instance, so the Assembly around it stays put.
             let (rotation, translation) = glam_of(&(placement.inverse() * host.placement));

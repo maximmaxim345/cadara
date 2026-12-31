@@ -656,7 +656,9 @@ impl ModelCache {
         let data = key.0;
         // A host's own builds still show the instance edited in front of it, so none stands in.
         let other = match key.1 {
-            Build::Shown | Build::Drafted | Build::DraftedOverridden(_) => Some(Build::Built),
+            Build::Shown | Build::Drafted | Build::DraftedOverridden(_) | Build::Around { .. } => {
+                Some(Build::Built)
+            }
             Build::Hosting { .. } | Build::Others(_) => None,
             // The part's own values stand in until the instance's land.
             Build::InPlace { .. } => Some(shown),
