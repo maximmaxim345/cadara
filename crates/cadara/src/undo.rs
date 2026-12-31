@@ -136,7 +136,9 @@ impl App {
                 });
                 notice_panel(icara::focus::alert(notice_text(text)), buttons, shielded)
             });
-        above_each_other(text, self.running_notice(shielded, stops))
+        let running = self.running_notice(shielded, stops);
+        // It stays until the user closes it, so taps don't go through it.
+        above_each_other(self.lost_text(true), above_each_other(text, running))
     }
 
     /// The notices of the export, the file reads and the build that run, for [`Self::export_notice`].

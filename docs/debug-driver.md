@@ -917,6 +917,8 @@ screen with its kind (`Part`, `Assembly`, or `none` for a document that lost
 its content), the assembly holding it when it is an inline part, and the
 tab's label.
 
+`msg renamerow:<n>` starts renaming the n-th document of the shown project
+in its row, and `msg draft:<name>` types the name, `_` for a space.
 `msg duplicaterow:<n>` duplicates the n-th document of the shown project,
 counted as `msg opendoc:<n>` counts, like `Duplicate` in its row menu, and
 `msg duplicate` duplicates the document of the tab on screen from its
@@ -1497,6 +1499,10 @@ and requests count from 0 as `dump` lists them.
   a lock of its own took. While another window holds it that does nothing.
 - `msg hidedraft:<n>` hides the n-th draft of somebody else in the shown
   tab, or shows it again.
+
+- `msg losttext:copy` and `msg losttext:close` press the buttons of the notice
+  about a text typed for something another person deleted. `dump` logs it as
+  `debug dump lost text: “Extrude 1” was deleted by Robin. typed="Riser" more=0`.
 
 `dump` logs the open box, the request on screen with the role chosen for it,
 whether its buttons take presses (`ready`) and whether it is folded,

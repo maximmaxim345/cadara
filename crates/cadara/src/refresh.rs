@@ -37,6 +37,7 @@ impl App {
         self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
         let refreshed = self.with_workspace(WorkspaceState::refresh);
+        self.drop_stale_names();
         self.poll_export();
         self.sync_lesson();
         self.sync_goal();

@@ -66,6 +66,7 @@ mod title;
 pub mod tool_places;
 mod tool_search;
 mod toolbar;
+mod typed_text;
 mod undo;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -138,6 +139,7 @@ struct App {
     sessions: sessions::Sessions,
     others_drafts: others_drafts::OthersDrafts,
     boxes: session_boxes::Boxes,
+    typed_texts: typed_text::TypedTexts,
     /// The settings of the app while their box is open.
     settings: Option<settings::SettingsBox>,
     /// Attachments requested from storage that have not arrived yet.
@@ -369,6 +371,7 @@ enum Message {
     /// Hides the draft of somebody else in the tab on screen, or shows it again.
     ToggleOthersDraft(uuid::Uuid),
     SessionBox(session_boxes::BoxMessage),
+    TypedText(typed_text::TypedMessage),
     Settings(settings::SettingsMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
@@ -483,6 +486,7 @@ impl App {
             sessions: sessions::Sessions::default(),
             others_drafts: others_drafts::OthersDrafts::default(),
             boxes: session_boxes::Boxes::default(),
+            typed_texts: typed_text::TypedTexts::default(),
             settings: None,
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
@@ -786,6 +790,7 @@ impl App {
             Message::Session(message) => return self.update_sessions(message),
             Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
             Message::SessionBox(message) => return self.update_session_boxes(message),
+            Message::TypedText(message) => return self.update_typed_text(message),
             Message::Settings(message) => self.update_settings(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {

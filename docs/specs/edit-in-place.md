@@ -278,7 +278,8 @@ takes the draft with it.
 - When Leg 2 is removed while it is edited in place (an Undo of its
   insert on the project page, a merge, another person's change), the tab
   goes back to the assembly with "Leg 2 was removed, so editing in place
-  ended.". A tab that is not on screen then says it once it shows again. An
+  ended.". A tab that is not on screen then says it once it shows again. A
+  name being typed there stays in a notice (`sessions.md` section 4). An
   export of the part that runs goes on (`export.md`). An open draft stays with Leg as a kept draft, and editing in
   place at another placement or Leg's own tab takes it up again. An
   inline part whose last placement goes stays in the assembly unplaced

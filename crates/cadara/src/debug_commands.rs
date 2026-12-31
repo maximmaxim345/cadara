@@ -579,6 +579,7 @@ impl App {
                     log::error!("debug dump settings: {settings}");
                 }
                 self.debug_dump_page_undo();
+                self.debug_dump_lost_text();
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
                 }
@@ -969,6 +970,13 @@ impl App {
         );
     }
 
+    /// Logs what the notice about a text typed for something deleted says and keeps.
+    fn debug_dump_lost_text(&self) {
+        if let Some(lost) = self.lost_text_dump() {
+            log::error!("debug dump lost text: {lost}");
+        }
+    }
+
     /// Logs where the last orbit of the tab on screen turned.
     fn debug_dump_pivot(&self) {
         let Some(state) = self
@@ -1262,6 +1270,7 @@ impl App {
     fn debug_row_message(&self, head: &str, arg: &str) -> Option<Message> {
         Some(match head {
             "duplicate" => Message::Title(TitleMessage::Duplicate),
+            "renamerow" => explorer(ExplorerMessage::StartRename(self.debug_document_item(arg)?)),
             "duplicaterow" => explorer(ExplorerMessage::Duplicate(self.debug_document(arg)?)),
             "docmenu" => Message::Home(HomeMessage::OpenMenu(crate::home::MenuTarget::Item(
                 crate::explorer::Item::Document(self.debug_document(arg)?),
@@ -1282,6 +1291,11 @@ impl App {
             return Some(message);
         }
         Some(match head {
+            "losttext" => Message::TypedText(match arg {
+                "copy" => crate::typed_text::TypedMessage::Copy,
+                "close" => crate::typed_text::TypedMessage::Close,
+                _ => return None,
+            }),
             "title_menu" => Message::OpenMenu(crate::tabs::ShellMenu::Title, self.title_menu_at()),
             "toolmenu" => self.debug_tool_menu(arg)?,
             "docrename" => Message::Title(TitleMessage::StartDocRename),

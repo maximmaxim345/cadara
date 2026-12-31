@@ -373,6 +373,41 @@ connected, with `Disconnect` and `Connect`.
   says so: "Block was deleted by another person." With a dialog open in it
   that also says "Your open dialog comes back if they undo that before you
   close Hinagata."
+- When another person deletes a thing while this person types something for
+  it, its field goes with it and a notice keeps the text: "“Extrude 1” was
+  deleted by Robin.", then "What you typed for it:" with the text, and
+  `Copy` and `Close`.
+  - It covers the new name of a step, a folder of the Design tree, a body, a
+    placed part, a joint, a pattern, a motion link, an exploded view, a saved
+    view, a document, an inline part, a folder of the project or a branch, a
+    comment or an answer that is not posted, a changed comment, the texts of a
+    note or a title block, and a parameter row in a document that is deleted.
+  - A dialog of a drawing in which something other than a text was changed
+    says "Its dialog closed, and what you changed there was not saved.", without
+    `Copy`.
+  - Where it names the document itself, it takes the place of the banner above,
+    and of the one about another window.
+  - The notice stays at the bottom of every page until `Close`, and a tap on it
+    never reaches what lies under it. A long text scrolls and is copied whole.
+    Several show one after the other, with "1 more" beside the buttons. In a
+    window under 300 px high, as on a phone on its side with the keyboard open,
+    it shows the sentence and the buttons in one row, without the text. Closing
+    Hinagata drops them.
+  - It names a person only when nobody else can have deleted the thing. When
+    several people changed the document at that moment, or the person has no name
+    or one that could not join a session, it says "by another person". When the
+    same person did it in another window, it says "in another window". When the
+    deletion came with a merge, it says "“Extrude 1” was deleted." alone.
+  - What this window deleted itself needs no notice, and neither does a field
+    nothing was changed in or one closed with Esc.
+  - A name of a thing longer than 40 letters is cut.
+  - A text typed while editing a part in place is also kept when another person
+    removes the placed part or deletes its Assembly, and the notice names that.
+  - A folder of the project another person renames or moves keeps the name being
+    typed for it, also when they undo that. What they do to it on another branch
+    changes nothing here.
+  - A step dialog, a sketch and the dialogs of an Assembly need none, since
+    they stay open and Accept adds the thing again.
 
 ## 5. Sync status
 

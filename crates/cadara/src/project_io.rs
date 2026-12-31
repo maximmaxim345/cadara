@@ -6,6 +6,13 @@ use std::sync::Arc;
 use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::ui;
 
+/// What a project held before it takes in what another window saved.
+struct BeforeJoin {
+    /// Its deleted branches.
+    gone: Vec<project::BranchId>,
+    typed: crate::typed_text::TypedBefore,
+}
+
 /// Where a file error shows and what ends it. Another page showing ends the ones of a page too:
 /// `Shell`, `Tab` and `Notice` (`page_message.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -252,7 +259,7 @@ impl App {
             .collect();
         let reg = self.reg.clone();
         for path in paths {
-            let gone = self.gone_branches(&path);
+            let before = self.before_join(&path);
             let Some((project, _, autosave)) = self.open_project_mut(&path) else {
                 continue;
             };
@@ -260,7 +267,7 @@ impl App {
             let grew = joined.grew;
             autosave.note_aside(joined);
             if grew {
-                self.show_joined(&path, &gone);
+                self.show_joined(&path, before);
             }
         }
     }
@@ -683,7 +690,7 @@ impl App {
         stored: &[u8],
     ) -> Result<Option<String>, String> {
         let reg = self.reg.clone();
-        let gone = self.gone_branches(path);
+        let before = self.before_join(path);
         let Some((project, _, autosave)) = self.open_project_mut(path) else {
             return Ok(None);
         };
@@ -713,15 +720,24 @@ impl App {
             }
         };
         autosave.rebase(stored, upgraded);
-        self.show_joined(path, &gone);
+        self.show_joined(path, before);
         Ok(None)
     }
 
+    /// What [`Self::show_joined`] compares the open project at `path` with.
+    fn before_join(&self, path: &std::path::Path) -> BeforeJoin {
+        BeforeJoin {
+            gone: self.gone_branches(path),
+            typed: self.typed_before(path),
+        }
+    }
+
     /// Shows what was joined into the open project at `path` from another window, and says so,
-    /// also of the branches among those `gone` before that are back.
-    fn show_joined(&mut self, path: &std::path::Path, gone: &[project::BranchId]) {
+    /// also of the branches gone `before` that are back.
+    fn show_joined(&mut self, path: &std::path::Path, before: BeforeJoin) {
+        let BeforeJoin { gone, typed } = before;
         let reg = self.reg.clone();
-        let shown = self.shown_of(path);
+        let mut shown = self.shown_of(path);
         let Some((project, view, _)) = self.open_project_mut(path) else {
             return;
         };
@@ -733,20 +749,27 @@ impl App {
         );
         let missing = project.missing_attachments();
         self.request_attachments(missing);
+        let told = self.tell_lost_texts(path, typed);
+        shown.retain(|(data, _)| !told.contains(data));
         self.close_vanished_tabs();
         self.refresh_outdated(path, &before);
         self.look_for_session(path);
-        let mut told = vec![self.deleted_of(path, shown).map_or_else(
-            || {
+        let joined = match self.deleted_of(path, shown) {
+            Some(deleted) => Some(format!("{deleted} in another window.")),
+            // The notice of a typed text says it.
+            None if !told.is_empty() => None,
+            None => Some(
                 "This project was also saved from another window. Its changes and yours are both kept."
-                    .to_string()
-            },
-            |deleted| format!("{deleted} in another window."),
-        )];
-        told.extend(self.tell_returned_branches(path, gone));
-        told.extend(self.follow_deleted_branches(path));
+                    .to_string(),
+            ),
+        };
+        let mut says: Vec<_> = joined.into_iter().collect();
+        says.extend(self.tell_returned_branches(path, &gone));
+        says.extend(self.follow_deleted_branches(path));
         self.rescan();
-        self.report_error_on(told.join(" "), ErrorOn::Notice);
+        if !says.is_empty() {
+            self.report_error_on(says.join(" "), ErrorOn::Notice);
+        }
     }
 
     /// What each tab of the project at `path` shows, with its name.

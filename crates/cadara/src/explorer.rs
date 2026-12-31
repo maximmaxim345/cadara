@@ -26,6 +26,17 @@ pub enum Item {
     Part(project::DataId),
 }
 
+impl Item {
+    /// Whether `view` still holds it.
+    pub fn is_in(&self, view: &project::ProjectView) -> bool {
+        match self {
+            Self::Document(document) => view.open_document(*document).is_some(),
+            Self::Part(part) => view.owner_of(*part).is_some(),
+            Self::Folder(folder) => view.folders().contains(folder),
+        }
+    }
+}
+
 /// Interactions with the explorer tree.
 #[derive(Debug, Clone)]
 pub enum ExplorerMessage {
