@@ -31,6 +31,8 @@ mod explosions;
 mod forged;
 #[path = "assistant_typed_access/geometry.rs"]
 mod geometry;
+#[path = "assistant_typed_access/inline_parts.rs"]
+mod inline_parts;
 #[path = "assistant_typed_access/part_tree.rs"]
 mod part_tree;
 #[path = "assistant_typed_access/patterns.rs"]
@@ -124,7 +126,7 @@ pub mod design {
                 |view, op, output, group| {
                     if super::super::forged::asked(op) {
                         // None of these passes, and then the plan itself does.
-                        for (what, forged) in super::super::forged::assembly(view, group) {
+                        for (what, forged) in super::super::forged::plans(view, op, group) {
                             let result = check(view, op, output, &forged);
                             assert_eq!(result, Err(Error::Denied), "{op:?} passes with {what}");
                         }

@@ -603,13 +603,22 @@ fn a_marked_rename_writes_just_the_new_name_into_the_parts_inside() {
         w.project.apply_changes(cb, &registry).unwrap();
         (w, request)
     };
-    let (w, request) = written(&[&own_new, &depth_new]);
-    assert!(revert::committed(&w.project, request));
+    // Once they are all there, the next command of the batch may edit the part itself.
+    let more = set(Parameter::new("more", "1 mm"));
+    for writes in [
+        vec![&own_new, &depth_new],
+        vec![&own_new, &depth_new, &more],
+        vec![&own_new, &depth_new, &depth("play * 3")],
+    ] {
+        let (w, request) = written(&writes);
+        assert!(revert::committed(&w.project, request));
+    }
     for writes in [
         vec![&set(own("play + 2 mm")), &depth_new],
         vec![&own_new, &depth("play * 3")],
-        vec![&own_new, &depth_new, &depth_new],
-        vec![&own_new, &depth_new, &set(Parameter::new("more", "1 mm"))],
+        vec![&own_new, &more],
+        vec![&own_new, &more, &depth_new],
+        vec![&more, &own_new, &depth_new],
         vec![&depth_new],
     ] {
         let (mut w, request) = written(&writes);

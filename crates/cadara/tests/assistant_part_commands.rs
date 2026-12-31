@@ -244,6 +244,7 @@ fn batch_checks_the_pick_at_its_turn_and_rebuilds_the_result() {
     let keys = BTreeMap::from([(edge.id, key)]);
     let fillet = |radius_mm| Operation::PartEdit {
         document: doc.uuid(),
+        inline_part: None,
         output: None,
         edit: Edit::Fillet {
             name: "Round".into(),

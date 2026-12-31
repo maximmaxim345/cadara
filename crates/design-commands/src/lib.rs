@@ -20,7 +20,7 @@ mod names;
 pub mod part_edit;
 pub mod sketch_edit;
 
-pub use batch::{Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS};
+pub use batch::{Operation, Place, Selection, SelectionKind, StepTarget, MAX_OPERATIONS};
 pub use exposure::Exposure;
 pub use geometry::{GeometryFilter, GeometryType};
 pub use names::{quoted, sentence};
@@ -102,7 +102,7 @@ pub const NO_DRAWING: &str =
 /// Refusals of the names a batch gives its outputs.
 pub const NAME_TAKEN: &str =
     texts::untranslated("Two operations name their output the same. Give each its own as.");
-pub const NAME_UNKNOWN: &str = texts::untranslated("The operation refers to a name no earlier operation of this batch in the same document gives. Set it there with as, and refer to it with ref.");
+pub const NAME_UNKNOWN: &str = texts::untranslated("The operation refers to a name no earlier operation of this batch on the same document and inline_part gives. Set it there with as, and refer to it with ref.");
 
 /// A failure to prepare a design change or inspect its inputs.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

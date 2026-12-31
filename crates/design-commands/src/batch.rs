@@ -91,12 +91,18 @@ pub enum Operation {
     },
     PartEdit {
         document: Uuid,
+        /// A part modeled in the assembly of `document`, edited in place of the assembly.
+        #[serde(default, deserialize_with = "present")]
+        inline_part: Option<Uuid>,
         edit: super::part_edit::Edit,
         #[serde(rename = "as", default, deserialize_with = "alias")]
         output: Option<String>,
     },
     SketchEdit {
         document: Uuid,
+        /// A part modeled in the assembly of `document`, edited in place of the assembly.
+        #[serde(default, deserialize_with = "present")]
+        inline_part: Option<Uuid>,
         edit: super::sketch_edit::Edit,
         #[serde(rename = "as", default, deserialize_with = "alias")]
         output: Option<String>,
@@ -114,26 +120,67 @@ pub enum Operation {
 fn alias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     String::deserialize(d).map(Some)
 }
+
+/// A present value, so null does not read like a field that was left out.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
+    Uuid::deserialize(d).map(Some)
+}
+
 pub fn name(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && value
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
+/// The data a command edits: a document, or a part modeled in its assembly.
+pub type Place = (Uuid, Option<Uuid>);
+
 impl Operation {
+    /// Where the command edits. Its names and those of earlier commands stand for items there.
+    #[must_use]
+    pub const fn place(&self) -> Place {
+        match self {
+            Self::PartEdit {
+                document,
+                inline_part,
+                ..
+            }
+            | Self::SketchEdit {
+                document,
+                inline_part,
+                ..
+            } => (*document, *inline_part),
+            Self::AssemblyEdit { document, .. }
+            | Self::DrawingEdit { document, .. }
+            | Self::ChangeExtrude { document, .. } => (*document, None),
+        }
+    }
+
     #[must_use]
     pub fn valid(&self) -> bool {
         match self {
             Self::SketchEdit {
                 document,
+                inline_part,
                 edit,
                 output,
-            } => !document.is_nil() && edit.valid() && output.as_deref().is_none_or(name),
+            } => {
+                !document.is_nil()
+                    && inline_part.is_none_or(|part| !part.is_nil())
+                    && edit.valid()
+                    && output.as_deref().is_none_or(name)
+            }
             Self::PartEdit {
                 document,
+                inline_part,
                 edit,
                 output,
-            } => !document.is_nil() && edit.valid() && output.as_deref().is_none_or(name),
+            } => {
+                !document.is_nil()
+                    && inline_part.is_none_or(|part| !part.is_nil())
+                    && edit.valid()
+                    && output.as_deref().is_none_or(name)
+            }
             Self::AssemblyEdit {
                 document,
                 edit,

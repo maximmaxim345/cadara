@@ -162,12 +162,14 @@ pub(in super::super) fn check_restored_budget(
             let original = before
                 .open_data_by_id::<ModelingModule>(data)
                 .ok_or(Error::Stale)?;
-            if original.persistent != part.persistent {
-                design_tools::part_edit::check_budget_with_host(
-                    original.persistent,
-                    part.persistent,
-                    &model_cache::outer_parameters(restored, data),
-                )?;
+            let host = model_cache::outer_parameters(restored, data);
+            if original.persistent != part.persistent
+                || model_cache::outer_parameters(before, data) != host
+            {
+                // The parameters around the part may have changed since.
+                let live = current.open_data_by_id::<ModelingModule>(data);
+                let live = live.ok_or(Error::Stale)?.persistent;
+                design_tools::part_edit::check_budget_with_host(live, part.persistent, &host)?;
             }
         } else if let Some(assembly) = restored.open_data_by_id::<AssemblyModule>(data) {
             let live = current.open_data_by_id::<AssemblyModule>(data);

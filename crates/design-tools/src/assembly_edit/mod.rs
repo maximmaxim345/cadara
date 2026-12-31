@@ -33,7 +33,7 @@ use module::{
     DataSection,
 };
 pub use overrides::override_unit_conflict;
-pub use parameters::{check_inline_budget, inline_part, number_of};
+pub use parameters::{check_inline_budget, hosted, inline_part, number_of};
 use patterns::pattern_edit;
 use project::{ChangeBuilder, DataId, DataView, DocumentId, ModuleRegistry, Project, ProjectView};
 use serde_json::Value;

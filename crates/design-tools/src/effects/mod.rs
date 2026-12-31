@@ -20,7 +20,7 @@ pub use state::State;
 
 use crate::edited::{edited, primary};
 use assembly_module::AssemblyModule;
-use design_commands::{sketch_edit::Target as Named, Operation};
+use design_commands::{part_edit::Edit as PartEdit, sketch_edit::Target as Named, Operation};
 #[cfg(not(target_arch = "wasm32"))]
 use drawing_module::DrawingModule;
 use drawing_module::{Cut, DimensionText, Finite, GivenTolerance, TitleField, Tolerance};
@@ -44,8 +44,9 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Effects {
     pub document: Uuid,
-    /// The primary data of the document first, then the parts modeled in an Assembly that the
-    /// command reaches, those that live in this same document. Any other data stays as it is.
+    /// The data the command edits: the primary data of the document, or the one part modeled in it
+    /// that a command on a Part names. An edit of an Assembly has the parts modeled in it that it
+    /// reaches after it, those that live in this same document. Any other data stays as it is.
     pub data: Vec<DataEffects>,
     /// In the material library, which the first material a command adds also makes. Without any,
     /// the library stays as it is.
@@ -422,8 +423,17 @@ const fn id(target: &Named) -> Option<Uuid> {
 #[must_use]
 pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
     let (document, data) = match operation {
-        Operation::PartEdit { document, edit, .. } => {
-            let data = edited(view, *document, None)?;
+        Operation::PartEdit {
+            document,
+            inline_part,
+            edit,
+            ..
+        } => {
+            // A part modeled in an Assembly shows the units of the Assembly.
+            if inline_part.is_some() && matches!(edit, PartEdit::SetUnits { .. }) {
+                return None;
+            }
+            let data = edited(view, *document, *inline_part)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             if edit.writes_library() {
                 return library::effects(view, *document, edit, seed);
@@ -434,8 +444,13 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
                 vec![DataEffects::new::<ModelingModule>(data, allowed)],
             )
         }
-        Operation::SketchEdit { document, edit, .. } => {
-            let data = edited(view, *document, None)?;
+        Operation::SketchEdit {
+            document,
+            inline_part,
+            edit,
+            ..
+        } => {
+            let data = edited(view, *document, *inline_part)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             let allowed = sketch::effects(part, edit, seed)?;
             (

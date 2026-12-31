@@ -97,7 +97,7 @@ impl<'a> Drawing<'a> {
 
     fn read(&self) -> Sketch {
         let view = self.bench.view();
-        let data = view.open_document(self.document).unwrap().primary();
+        let data = self.bench.data(self.document);
         let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
         let mut steps = part.persistent.steps().iter();
         let step = steps.find(|step| step.id == self.sketch).unwrap();
@@ -109,8 +109,7 @@ impl<'a> Drawing<'a> {
 
     /// Writes what only a window of the app does.
     fn write(&mut self, change: SketchChange) {
-        let view = self.bench.view();
-        let data = view.open_document(self.document).unwrap().primary();
+        let data = self.bench.data(self.document);
         self.bench.write::<ModelingModule>(
             data,
             Tx::Edit {
@@ -168,7 +167,7 @@ fn projections(bench: &mut Bench, document: DocumentId) {
     let flat = |bench: &mut Bench, kind, sides: usize| {
         let picks = bench.picks(document, &[], kind);
         let view = bench.view();
-        let data = view.open_document(document).unwrap().primary();
+        let data = bench.data(document);
         let source = Source::Definition(data);
         let shown = Inspection::open(&view, &bench.cache, document, source).unwrap();
         let level = |pick: &Selection| {

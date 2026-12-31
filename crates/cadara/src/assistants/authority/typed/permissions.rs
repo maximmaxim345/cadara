@@ -158,10 +158,12 @@ fn matches_parameter(
         expression::{parameter_literal, Expression, Parameter, Units},
         tool::parameters::ParameterTool,
     };
+    use module::DataSection;
 
     let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
         return false;
     };
+    let outer = model_cache::outer_parameters(view, data);
     let parameters = part.persistent.parameters();
     let stored = |id, name: &str, expression: &str| {
         let given = Parameter {
@@ -169,7 +171,7 @@ fn matches_parameter(
             name: name.to_owned(),
             expression: Expression::new(expression, Units::default()),
         };
-        let fitted = ParameterTool::new(part.persistent, &[], None).fitted(&given);
+        let fitted = ParameterTool::new(part.persistent, &outer, None).fitted(&given);
         Part::SetParameter(Parameter {
             expression: fitted.expression,
             ..given
@@ -190,7 +192,8 @@ fn matches_parameter(
                     to: name.clone(),
                 },
                 PartEdit::RemoveParameter { .. } => {
-                    let Some(literal) = parameter_literal(&old.name, parameters) else {
+                    let Some(literal) = parameter_literal(&old.name, &parameters.scoped(&outer))
+                    else {
                         return false;
                     };
                     Part::DeleteParameter {
@@ -205,6 +208,14 @@ fn matches_parameter(
         _ => return false,
     };
     let expected = part.persistent.settled(vec![direct]);
+    let mut after = part.persistent.clone();
+    for tx in &expected {
+        after.apply(tx.clone());
+    }
+    // The planner refuses one with a reason.
+    if design_tools::part_edit::hidden_name(part.persistent, &after, &outer).is_some() {
+        return false;
+    }
     expected.len() == group.len()
         && expected
             .iter()
@@ -347,15 +358,12 @@ pub(super) fn check_group(
     group: &[Change],
 ) -> Result<(), Error> {
     let view = before.view;
-    let (Operation::SketchEdit { document, .. }
-    | Operation::PartEdit { document, .. }
-    | Operation::AssemblyEdit { document, .. }
-    | Operation::DrawingEdit { document, .. }) = op
-    else {
+    if matches!(op, Operation::ChangeExtrude { .. }) {
         return Err(Error::Invalid);
-    };
-    let data = design_tools::edited(view, *document, None).ok_or(Error::Stale)?;
-    let document = DocumentId::from_uuid(*document);
+    }
+    let (document, inline_part) = op.place();
+    let data = design_tools::edited(view, document, inline_part).ok_or(Error::Stale)?;
+    let document = DocumentId::from_uuid(document);
     let library = BranchLibrary::of(before.project);
     if !allowed(library, group) {
         return Err(Error::Denied);

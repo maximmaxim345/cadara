@@ -4,13 +4,16 @@ use super::{
     Step,
 };
 use crate::inspection::build;
-use assembly_module::AssemblyModule;
+use assembly_module::{host_of, names::instance_name, AssemblyModule};
+use design_commands::quoted;
 use model_cache::ModelCache;
-use modeling_module::expression::Parameter;
+use modeling_module::expression::{names, Parameter};
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use texts::untranslated;
+use uuid::Uuid;
 
 /// Check resolved pattern counts, extents, coil turns and profile inputs before rebuilding a changed Part.
 /// An unrelated edit may leave an existing large desktop pattern in place.
@@ -99,6 +102,42 @@ pub fn check_placed_budget(
                     &host,
                 )?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// Refuses `next` for the `part` that `data` holds when a name leaves it that a value reads which a
+/// placement in the Assembly around it sets.
+///
+/// This does not ask whether the Assembly has a parameter of that name, which the value would read
+/// from then on, as a later command of the batch can still give it one.
+///
+/// # Errors
+/// Names the placement and the parameter.
+pub(super) fn check_names_read(
+    view: &ProjectView,
+    data: DataId,
+    part: &PersistentData,
+    next: &PersistentData,
+) -> Result<(), Error> {
+    let Some((_, assembly)) = host_of(view, data) else {
+        return Ok(());
+    };
+    let has = |part: &PersistentData, name: &str| part.parameters().iter().any(|p| p.name == name);
+    for item in assembly.instances().iter().filter(|i| i.source == data) {
+        let stays = |id: &Uuid| next.parameters().iter().any(|p| p.id == *id);
+        let values = item.overrides.iter().filter(|(id, _)| stays(id));
+        let mut read = values.flat_map(|(_, value)| names(&value.text));
+        if let Some(name) = read.find(|name| has(part, name) && !has(next, name)) {
+            return Err(Error::Design(format!(
+                "{} {} {} {}. {}",
+                untranslated("The placement"),
+                quoted(&instance_name(view, assembly.instances(), item.id)),
+                untranslated("sets a value for this part that reads its parameter"),
+                quoted(&name),
+                untranslated("Without that name the value would fail or read another parameter. First give the placement a value that does not read it with set_override, then send this edit again."),
+            )));
         }
     }
     Ok(())

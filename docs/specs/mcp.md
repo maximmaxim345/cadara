@@ -608,6 +608,29 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | `assembly` | `assembly_edit` | Place whole documents and again the Parts modeled in the Assembly, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
+To model a part that an Assembly models itself, give `sketch_edit` and
+`part_edit` its `inline_part` ID beside the `document` of the Assembly. All
+their actions work there but `set_units`, as the part shows its sizes in the
+units of the Assembly. An operation on such a part writes nothing else, but
+for the materials all documents share, and without `inline_part` a
+`part_edit` on an Assembly is refused. An alias of the part is known in the
+part only, and one of a material everywhere.
+
+- Its formulas read its own parameters and those of the Assembly. It takes
+  no parameter with a name the Assembly has, which would hide that one from
+  its formulas. Revert is refused too when it would give the part a name the
+  Assembly got since.
+- A name leaves the part by a rename or a removal only when no value that a
+  placement sets for the part reads it. The value would fail, or read a
+  parameter of the Assembly with that name, which the same batch could still
+  add. The refusal names the placement. First give it a value that does not
+  read the name with `set_override`, also earlier in the same batch.
+- `placements` in the result counts the placements that show the part. They
+  all change with it and keep their overrides.
+- Read picks with `geometry` and the `inline_part`. An edit of the Assembly
+  earlier in the same batch puts them out of date, as the part can read what
+  it changed. Read them again after it for the next batch.
+
 A `datum` makes a plane, an axis or a point from the ordered `inputs` of its
 `kind`. An input is an origin plane or axis, an earlier datum, a line or
 point of a sketch, or a pick from `geometry`. A new plane faces up and a new
@@ -632,8 +655,9 @@ a body cut off or copied from one that has a material. Revert puts back what a
 body had, also when it had no name or material of its own.
 
 Four commands change the materials all documents of the branch share, through
-the draft the Material dialog edits. Each names a Part, but writes nothing in it
-beyond a material taken off its bodies.
+the draft the Material dialog edits. Each names a Part, or with `inline_part` a
+part modeled in an Assembly, but writes nothing in it beyond a material taken off
+its bodies.
 
 | Command | What it does |
 | --- | --- |
@@ -645,7 +669,7 @@ beyond a material taken off its bodies.
 Metalness and roughness go from 0 to 1 and a density up to 50,000 kg/m³, with 0
 for unknown. A name follows the rules of the dialog, and a project lists at most
 256 materials. The name an operation gives its material with `as` holds in every
-document of the batch. Each answer has the values and, under `documents`, every
+document and part of the batch. Each answer has the values and, under `documents`, every
 document in which a body has or had the material. A part left without a document,
 which a merge can leave behind, loses a deleted material without being named.
 With View only these commands are refused as a preview too. Nothing is transparent yet, so

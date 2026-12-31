@@ -226,8 +226,8 @@ fn on_others(sketch: &Sketch, edit: &Edit, named: &Named) -> Vec<(&'static str, 
     changes
 }
 
-pub fn run() -> Bench {
-    let (mut bench, doc, _) = part::fixture();
+pub fn run(inside: bool) -> Bench {
+    let (mut bench, doc, _) = part::fixture(inside);
     let b = &mut bench;
     let sketch = b.run(
         "sketch_edit",

@@ -101,6 +101,7 @@ fn removing_a_snapped_face_cannot_replace_a_grounding_error() {
     );
     let remove = Operation::PartEdit {
         document: doc.uuid(),
+        inline_part: None,
         edit: Edit::Remove {
             step: Target::Id(id(4)),
         },
@@ -189,6 +190,7 @@ fn losing_the_other_snapped_face_is_a_new_failure_even_with_the_same_error() {
     assert_eq!(built(&f).joint_errors, lost);
     let remove = Operation::PartEdit {
         document: doc.uuid(),
+        inline_part: None,
         edit: Edit::Remove {
             step: Target::Id(id(4)),
         },

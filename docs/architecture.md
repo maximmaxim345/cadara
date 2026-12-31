@@ -3371,8 +3371,9 @@ These descriptions never read a project or identify a connection. Only
    transactions into one change and compares dependent diagnostics.
    The worker checks the exact delta. The host checks the entire reply
    size and tries delivery on a replica before its final live check.
-7. For editor operations `design/batch/planner.rs` resolves aliases in
-   document scope and runs the four planners in `design-tools`
+7. For editor operations `design/batch/planner.rs` resolves aliases in the
+   scope of a document, or of a part modeled in it, and runs the four
+   planners in `design-tools`
    on successive views of a private replica. It replays their transactions
    together and compares the resulting data and dependent diagnostics.
    `authority/typed.rs` checks the ordered groups before delivery.
@@ -3393,7 +3394,18 @@ These descriptions never read a project or identify a connection. Only
    and those Parts take nothing but that. `part_edit::plan_library` plans
    the four through `materials::MaterialDraft`, the draft of the Material
    dialog, and the window plans them again and compares every write.
-   The planner has no part in that comparison and a
+   For any other command `design_tools::edited` finds the one data it
+   writes, for the planner, the declaration and the reads: the primary data
+   of the document or the part its Assembly lists under `inline_part`. So
+   one operation never writes an Assembly and models in its part, while a
+   batch can do both in turn. History sees no operations, only the writes
+   in a row. `typed/permissions/receipts.rs` therefore takes a model step
+   in such a part only when the last parameter edit of the Assembly has
+   written all its texts, and checks it with the parameters around the part
+   at that point. Which texts a part gets, or that the edit is refused for
+   it, says `written_into` (`crates/assembly-module/src/tool/parameters.rs`)
+   to the tool and to History alike. The planner has no part in the
+   comparison with the declaration and a
    transaction nobody declared is refused. The checks after it take only
    the `Declared` group it hands out. They plan sketch commands, most solid
    steps, parameters, new sheets and edited views again and compare every

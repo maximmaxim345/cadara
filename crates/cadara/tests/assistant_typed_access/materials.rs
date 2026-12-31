@@ -56,10 +56,12 @@ impl Lamp {
             .iter()
             .map(|(document, edit)| {
                 let mut edit = edit.clone();
-                let name = edit.as_object_mut().unwrap().remove("as");
+                // These stand beside the edit.
+                let mut own = |key| Some((key, edit.as_object_mut()?.remove(key)?));
+                let beside = [own("as"), own("inline_part")];
                 let mut op = json!({"op":"part_edit","document":document,"edit":edit});
-                if let Some(name) = name {
-                    op["as"] = name;
+                for (key, value) in beside.into_iter().flatten() {
+                    op[key] = value;
                 }
                 op
             })
@@ -112,11 +114,13 @@ impl Lamp {
     fn give_by_hand(&mut self, part: DataId, material: Uuid) {
         let view = self.window.view();
         let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
-        let id = BodyId {
+        // The body a command gave a material to is named after one of its faces too.
+        let entry = part.persistent.body_materials().first();
+        let id = entry.map(|(id, _)| id.clone()).unwrap_or(BodyId {
             step: CUBE,
             seed: None,
             index: 0,
-        };
+        });
         let material = Some(material);
         let set = Tx::SetBodyMaterial(SetBodyMaterial { id, material });
         self.window.manual(&part, set);
@@ -144,15 +148,17 @@ fn all_frosted() -> (Lamp, Uuid) {
     let mut lamp = Lamp::new();
     let (shade, base) = (lamp.shade.0, lamp.base.0);
     let named = json!({"ref":"frosted"});
+    let mut foot = give(&named);
+    foot["inline_part"] = json!(lamp.inside.1);
     let (_, reply) = lamp
         .run(&[
             (shade, frosted()),
             (shade, give(&named)),
             (base, give(&named)),
+            (lamp.inside.0, foot),
         ])
         .unwrap();
     let id = serde_json::from_value(reply["aliases"]["frosted"]["id"].clone()).unwrap();
-    lamp.give_by_hand(lamp.inside.1, id);
     assert_eq!(lamp.given(), lamp.all(&[Some(id)]));
     (lamp, id)
 }

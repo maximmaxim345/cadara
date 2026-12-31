@@ -653,6 +653,21 @@ pub fn plan(
     plan_with(new, edit, RegionSelection::All)
 }
 
+/// A name in `outer`, the parameters of the assembly around a part, that `after` gives to a
+/// parameter of the part and `before` did not. Formulas of the part would read that one instead.
+#[must_use]
+pub fn hidden_name(
+    before: &PersistentData,
+    after: &PersistentData,
+    outer: &[Parameter],
+) -> Option<String> {
+    let has = |part: &PersistentData, name: &str| part.parameters().iter().any(|p| p.name == name);
+    let mut names = outer.iter().map(|p| &p.name);
+    names
+        .find(|name| has(after, name) && !has(before, name))
+        .cloned()
+}
+
 /// The writes of one edit with its object and reply, once they keep to what a Part may hold.
 fn checked(
     (part, outer): (&PersistentData, &[Parameter]),
@@ -662,6 +677,16 @@ fn checked(
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
+    }
+    if let Some(name) = hidden_name(part, &next, outer) {
+        return Err(Error::Design(format!(
+            "{} {}. {}",
+            texts::untranslated("The assembly around this part has a parameter named"),
+            design_commands::quoted(&name),
+            texts::untranslated(
+                "One of the part would hide it from the formulas of the part. Choose another name."
+            ),
+        )));
     }
     placements::check(part, &next, outer, Some(model))?;
     if next == *part {

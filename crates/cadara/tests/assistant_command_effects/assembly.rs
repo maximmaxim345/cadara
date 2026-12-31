@@ -22,10 +22,16 @@ use assembly_module::{
 };
 use desktop_mcp::policy::assembly_edit::Edit;
 use modeling_module::{
+    body::BodyId,
     expression::{AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units},
     number::{Input, Number as PartNumber},
-    operation::{extrude::ExtrudeMode, pattern::WorldAxis},
-    persistent_data::ModelingTransaction,
+    operation::{
+        extrude::{ExtrudeChange, ExtrudeMode},
+        pattern::WorldAxis,
+        sketch::{Plane, SketchChange, SketchPlane},
+        ModelingChange,
+    },
+    persistent_data::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder, Step},
     ModelingModule,
 };
 
@@ -101,6 +107,19 @@ pub const SMUGGLED: &[&str] = &[
     "another model",
     "another name",
     "the opposite switch",
+];
+
+/// What only a command on the part itself does.
+pub const MODELED: &[&str] = &[
+    "a step in a part inside",
+    "a deleted step in a part inside",
+    "a renamed step in a part inside",
+    "a moved step in a part inside",
+    "an edited step in a part inside",
+    "an edited sketch in a part inside",
+    "a folder in a part inside",
+    "a body name in a part inside",
+    "units of a part inside",
 ];
 
 fn assembly(view: &ProjectView, data: DataId) -> &Assembly {
@@ -417,8 +436,68 @@ fn inside(view: &ProjectView, data: DataId) -> Vec<Extra> {
         ];
         let writes = writes.map(|tx| Change::new_transaction::<ModelingModule>(inline.data, tx));
         extras.extend(writes.map(|change| (what, change)));
+        extras.extend(modeled(part.persistent.steps()).map(|(what, tx)| {
+            let change = Change::new_transaction::<ModelingModule>(inline.data, tx);
+            (what, change)
+        }));
     }
     extras
+}
+
+/// Writes of [`MODELED`] into a part of `steps`, a sketch and its extrusion.
+fn modeled(steps: &[Step]) -> [(&'static str, ModelingTransaction); 9] {
+    use ModelingTransaction as Part;
+    let (sketch, block) = (&steps[0], &steps[1]);
+    let new = Uuid::new_v4();
+    let name = || String::from("Smuggled");
+    let writes = [
+        Part::Create(Create {
+            id: new,
+            before: None,
+            name: name(),
+            operation: sketch.operation.clone(),
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        }),
+        Part::Delete(Delete {
+            id: block.id,
+            name: String::new(),
+        }),
+        Part::Rename(Rename {
+            id: block.id,
+            new_name: name(),
+        }),
+        Part::Reorder(Reorder {
+            id: sketch.id,
+            before: None,
+            folder: None,
+        }),
+        Part::Edit {
+            step_id: block.id,
+            change: ModelingChange::Extrude(ExtrudeChange::SetTaper(0.1)),
+        },
+        Part::Edit {
+            step_id: sketch.id,
+            change: ModelingChange::Sketch(SketchChange::SetBase(SketchPlane::World(Plane::XZ))),
+        },
+        Part::Group {
+            id: new,
+            name: name(),
+            steps: vec![block.id],
+        },
+        Part::RenameBody(RenameBody {
+            id: BodyId {
+                step: block.id,
+                seed: None,
+                index: 0,
+            },
+            new_name: name(),
+        }),
+        Part::SetUnits(Units::default()),
+    ];
+    let mut names = MODELED.iter();
+    writes.map(|write| (*names.next().unwrap(), write))
 }
 
 /// The texts a parameter writes into a part reading it, with something else in their place.

@@ -4,6 +4,7 @@
 //! that can't be inferred from Rust types are added at the fields or variants.
 use schemars::{generate::SchemaSettings, JsonSchema, Schema, SchemaGenerator};
 use serde_json::{json, Value};
+use texts::untranslated;
 
 use crate::{assembly_edit, drawing_edit, part_edit, sketch_edit};
 
@@ -42,6 +43,13 @@ fn operation<T: JsonSchema>(op: &str, reserved: &[String]) -> Value {
     json!({"type":"object","additionalProperties":false,"required":["op","document","edit"],
         "properties":{"op":{"const":op},"document":{"type":"string","format":"uuid"},
         "as":{"type":"string","pattern":"^[a-zA-Z0-9_]{1,64}$"},"edit":edit}})
+}
+
+/// A Part is a document or modeled in an Assembly.
+fn of_a_part(mut operation: Value) -> Value {
+    operation["properties"]["inline_part"] = json!({"type":"string","format":"uuid",
+        "description":untranslated("A part modeled in this Assembly, from inspect assembly.")});
+    operation
 }
 
 /// Leave the named actions out of the schema of an edit.
@@ -139,12 +147,18 @@ macro_rules! reserved {
 
 #[must_use]
 pub fn sketch() -> Value {
-    operation::<sketch_edit::Edit>("sketch_edit", &reserved!(sketch_edit))
+    of_a_part(operation::<sketch_edit::Edit>(
+        "sketch_edit",
+        &reserved!(sketch_edit),
+    ))
 }
 
 #[must_use]
 pub fn part() -> Value {
-    operation::<part_edit::Edit>("part_edit", &reserved!(part_edit))
+    of_a_part(operation::<part_edit::Edit>(
+        "part_edit",
+        &reserved!(part_edit),
+    ))
 }
 
 #[must_use]

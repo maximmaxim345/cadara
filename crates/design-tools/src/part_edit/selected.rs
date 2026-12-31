@@ -26,6 +26,7 @@ use modeling_module::{
     topo::name::{RefSelector, SubshapeKind, TopoRef},
     ModelingModule,
 };
+use module::DataSection;
 use project::{Attachment, AttachmentId, DataId, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -196,6 +197,11 @@ pub fn plan_in(
     if !edit.selections().is_empty() {
         return plan_selected(view, cache, data, edit, seed, keys);
     }
+    if matches!(edit, Edit::SetUnits { .. }) && assembly_module::host_of(view, data).is_some() {
+        return Err(super::problem(texts::untranslated(
+            "A part modeled in an assembly shows its sizes in the units of the assembly. It has none of its own to set.",
+        )));
+    }
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .ok_or_else(|| input(crate::commands::NO_PART))?
@@ -215,7 +221,18 @@ pub fn plan_in(
         inputs: &inputs,
         outer: &inputs.outer,
     };
-    plan_with(new, edit, RegionSelection::All)
+    let planned = plan_with(new, edit, RegionSelection::All)?;
+    if matches!(
+        edit,
+        Edit::RenameParameter { .. } | Edit::RemoveParameter { .. }
+    ) {
+        let mut next = part.clone();
+        for tx in &planned.0 {
+            next.apply(tx.clone());
+        }
+        super::placements::check_names_read(view, data, part, &next)?;
+    }
+    Ok(planned)
 }
 
 /// Prepare a new feature from handles bound to this grant by the host.

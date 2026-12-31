@@ -11,7 +11,9 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction as Tx, InlinePart,
 use assembly_module::number::Number as Place;
 use assembly_module::pattern::InstancePatternKind;
 use model_cache::ModelCache;
-use modeling_module::expression::{parameter_value, Expression, Parameter, Units};
+use modeling_module::expression::{
+    parameter_value, Expression, Parameter, ParameterOverrides, Units,
+};
 use modeling_module::number::{Input, Number as PartNumber};
 use modeling_module::operation::extrude::ExtrudeMode;
 use modeling_module::operation::sketch::{DistanceAxis, SketchChange, SketchConstraint};
@@ -23,7 +25,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn assembly(w: &Window, data: DataId) -> Assembly {
+pub(super) fn assembly(w: &Window, data: DataId) -> Assembly {
     w.view()
         .open_data_by_id::<AssemblyModule>(data)
         .unwrap()
@@ -289,22 +291,22 @@ fn revert_keeps_a_pattern_the_designer_goes_on_with() {
 
 /// A project of a Part placed twice in an Assembly, which has a part of its own reading its
 /// parameter `gap`, also through an override of one placement.
-struct Parameters {
-    document: DocumentId,
-    data: DataId,
-    inside: DataId,
-    gap: Uuid,
-    w: Window,
+pub(super) struct Parameters {
+    pub document: DocumentId,
+    pub data: DataId,
+    pub inside: DataId,
+    pub gap: Uuid,
+    pub w: Window,
 }
 
-const PLATE: Uuid = Uuid::from_u128(10);
-const LEG: Uuid = Uuid::from_u128(11);
+pub(super) const PLATE: Uuid = Uuid::from_u128(10);
+pub(super) const LEG: Uuid = Uuid::from_u128(11);
 /// The extrude of the part inside.
-const CUBE: Uuid = Uuid::from_u128(2);
+pub(super) const CUBE: Uuid = Uuid::from_u128(2);
 /// The sketch it extrudes.
-const SKETCH: Uuid = Uuid::from_u128(1);
+pub(super) const SKETCH: Uuid = Uuid::from_u128(1);
 
-fn parameters() -> Parameters {
+pub(super) fn parameters() -> Parameters {
     let mut f = Fixture::new();
     let (_, part) = f.part(0.);
     let (document, data) = f.document::<AssemblyModule>();
@@ -358,10 +360,23 @@ fn parameters() -> Parameters {
 }
 
 impl Parameters {
-    fn part(&self) -> PersistentData {
+    pub fn part(&self) -> PersistentData {
         let view = self.w.view();
         let part = view.open_data_by_id::<ModelingModule>(self.inside);
         part.unwrap().persistent.clone()
+    }
+
+    /// Changes the Assembly like its panels do.
+    pub fn around(&mut self, change: Tx) {
+        let view = self.w.view();
+        let stored = view.open_data_by_id::<AssemblyModule>(self.data).unwrap();
+        self.w.manual(&stored, change);
+    }
+
+    /// Sets what [`LEG`] gives the parameters of its part.
+    pub fn set_overrides(&mut self, values: ParameterOverrides) {
+        let change = InstanceChange::SetOverrides(values);
+        self.around(Tx::EditInstance { id: LEG, change });
     }
 
     /// Runs `edits` and takes them back, also in the part of the Assembly. Returns what they made.
@@ -381,7 +396,7 @@ impl Parameters {
 }
 
 /// The texts of `part`: its parameters, then its numbers.
-fn texts(part: &PersistentData) -> Vec<&str> {
+pub(super) fn texts(part: &PersistentData) -> Vec<&str> {
     let parameters = part.parameters().iter().map(|p| &p.expression);
     let numbers = part.steps().iter().flat_map(|step| &step.expressions);
     let texts = parameters.chain(numbers.map(|(_, expression)| expression));
@@ -909,7 +924,7 @@ fn revert_leaves_what_the_designer_did_since() {
 }
 
 /// Runs each of `edits` as a preview whose plan [`super::forged::assembly`] forges first.
-fn forged(w: &mut Window, document: DocumentId, edits: &[Value]) {
+pub(super) fn forged(w: &mut Window, document: DocumentId, edits: &[Value]) {
     for edit in edits {
         let ops = json!([{"op":"assembly_edit","document":document,"edit":edit}]);
         super::forged::ask(document.uuid());
@@ -1066,6 +1081,37 @@ fn with_a_deleted_dimension() -> (Parameters, ModelingTransaction) {
 
 const GONE: Uuid = Uuid::from_u128(900);
 
+/// [`parameters`] whose part inside reads `gap` only in the formula kept of a deleted dimension and
+/// has a parameter `space` of its own.
+pub(super) fn with_a_kept_formula() -> Parameters {
+    let (mut p, _) = with_a_deleted_dimension();
+    let part = p.part();
+    let own = Parameter {
+        expression: Expression::new("1 mm", Units::default()),
+        ..part.parameters().iter().next().unwrap().clone()
+    };
+    let depth = ModelingTransaction::SetExpression {
+        step_id: CUBE,
+        input: Input::Number(PartNumber::Depth),
+        expression: None,
+        settled: None,
+    };
+    let mine = ModelingTransaction::SetParameter(Parameter::new("space", "9 mm"));
+    let changes = [ModelingTransaction::SetParameter(own), depth, mine];
+    typed_by_hand(&mut p.w, p.inside, changes);
+    p.set_overrides(ParameterOverrides::new());
+    assert_eq!(texts(&p.part()), ["1 mm", "9 mm", "gap / 4"]);
+    p
+}
+
+#[test]
+fn a_rename_leaves_a_kept_formula_that_would_find_a_parameter_of_the_part() {
+    let mut p = with_a_kept_formula();
+    let rename = json!({"action":"rename_parameter","parameter":p.gap,"name":"space"});
+    let (_, part) = p.reverted(&[rename]);
+    assert_eq!(part, p.part(), "the part keeps its formula");
+}
+
 #[test]
 fn the_formula_of_a_deleted_dimension_follows_its_parameter() {
     let (mut p, back) = with_a_deleted_dimension();
@@ -1127,7 +1173,7 @@ fn a_part_with_nothing_but_the_formula_of_a_deleted_dimension_follows_too() {
 }
 
 /// Applies `changes` to the part `data` as the designer does.
-fn typed_by_hand(
+pub(super) fn typed_by_hand(
     w: &mut Window,
     data: DataId,
     changes: impl IntoIterator<Item = ModelingTransaction>,

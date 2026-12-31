@@ -21,7 +21,9 @@ use drawing_module::DrawingModule;
 use materials::MaterialsModule;
 use model_cache::ModelCache;
 use modeling_module::{
-    expression::ParameterOverrides, persistent_data::ModelingTransaction as Part, ModelingModule,
+    expression::{Parameter, ParameterOverrides},
+    persistent_data::ModelingTransaction as Part,
+    ModelingModule,
 };
 use project::{
     ApplyError, Change, ChangeBuilder, DataId, DocumentId, LogEntry, LogPayload, ModuleRegistry,
@@ -227,6 +229,29 @@ fn targets(library: BranchLibrary, changes: &[Change]) -> Result<BTreeSet<DataId
         .collect()
 }
 
+/// Whether the part `id` hides a parameter of its Assembly in `restored` that it hides neither
+/// `current`ly nor `before` the batch.
+fn hides_again(
+    id: DataId,
+    before: &ProjectView,
+    current: &ProjectView,
+    restored: &ProjectView,
+) -> bool {
+    let parts = [before, current, restored].map(|view| {
+        let part = view.open_data_by_id::<ModelingModule>(id)?;
+        Some((part.persistent, model_cache::outer_parameters(view, id)))
+    });
+    let [Some((was, around)), Some((now, _)), Some((next, outer))] = parts else {
+        return false;
+    };
+    let has = |rows: &[Parameter], name: &str| rows.iter().any(|p| p.name == name);
+    outer.iter().any(|p| {
+        has(next.parameters(), &p.name)
+            && !has(now.parameters(), &p.name)
+            && !(has(was.parameters(), &p.name) && has(&around, &p.name))
+    })
+}
+
 fn reverse(
     project: &mut Project,
     reg: &ModuleRegistry,
@@ -251,10 +276,7 @@ fn reverse(
         for v in views.into_iter().filter(|_| !loose) {
             let doc = before.owner_of(*id).ok_or(Error::Denied)?;
             let primary = v.open_document(doc).ok_or(Error::Stale)?.primary();
-            // A part modeled in an Assembly only goes with the parameters of it, or with a
-            // deleted material.
-            let inline = (ids.contains(&primary) || permissions::only_materials(*id, edits))
-                && permissions::is_inline(v, primary, *id);
+            let inline = permissions::is_inline(v, primary, *id);
             if v.owner_of(*id) != Some(doc) || (primary != *id && !inline) {
                 return Err(Error::Stale);
             }
@@ -273,6 +295,13 @@ fn reverse(
     if !ids
         .iter()
         .all(|id| restore::equal(*id, before, &restored, later))
+    {
+        return Err(Error::Stale);
+    }
+    // A name this gives back to a part may be one of the Assembly around it by now.
+    if ids
+        .iter()
+        .any(|id| hides_again(*id, before, &current, &restored))
     {
         return Err(Error::Stale);
     }

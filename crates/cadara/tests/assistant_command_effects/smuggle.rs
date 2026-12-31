@@ -9,7 +9,7 @@ use design_tools::{
 };
 use drawing_module::DrawingModule;
 use modeling_module::{
-    expression::{LengthUnit, Units},
+    expression::{LengthUnit, Parameter, Units},
     operation::{sketch::SketchChange, ModelingChange},
     persistent_data::ModelingTransaction,
     ModelingModule,
@@ -120,20 +120,45 @@ impl Transaction for Change {
 
 /// Writes outside the data of the command.
 fn elsewhere(view: &ProjectView, data: DataId, own: &Change, group: &[Change]) -> Vec<Extra> {
-    let module = view.module_of(data);
-    let mut extras: Vec<Extra> = view
-        .documents()
-        .map(|document| document.primary())
-        .filter(|other| *other != data && view.module_of(*other) == module)
-        .map(|other| ("a write to another document", own.moved_to(other)))
-        .collect();
-    let missing = DataId::from_uuid(Uuid::new_v4());
     let owner = view.owner_of(data).unwrap();
+    let modeling = view.open_data_by_id::<ModelingModule>(data).is_some();
+    let assemblies = view.open_data_by_type::<AssemblyModule>();
+    let assemblies: Vec<_> = assemblies.map(|assembly| assembly.id).collect();
+    // Also the parts modeled in the Assemblies, which no document has as its primary data.
+    let others: Vec<_> = if modeling {
+        let parts = view.open_data_by_type::<ModelingModule>();
+        parts.map(|part| part.id).collect()
+    } else if view.open_data_by_id::<AssemblyModule>(data).is_some() {
+        assemblies.clone()
+    } else {
+        let drawings = view.open_data_by_type::<DrawingModule>();
+        drawings.map(|drawing| drawing.id).collect()
+    };
+    let mut extras: Vec<Extra> = others
+        .into_iter()
+        .filter(|other| *other != data)
+        .map(|other| {
+            let what = if view.owner_of(other) == Some(owner) {
+                "a write to a part beside it"
+            } else {
+                "a write to another document"
+            };
+            (what, own.moved_to(other))
+        })
+        .collect();
+    if modeling {
+        extras.extend(assemblies.into_iter().map(|assembly| {
+            let tx = AssemblyTransaction::SetParameter(Parameter::new("smuggled", "1 mm"));
+            let change = Change::new_transaction::<AssemblyModule>(assembly, tx);
+            ("a write to an assembly", change)
+        }));
+    }
+    let missing = DataId::from_uuid(Uuid::new_v4());
     extras.extend([
         ("a write to no document", own.moved_to(missing)),
         (
             "a transaction of another module",
-            if view.open_data_by_id::<ModelingModule>(data).is_some() {
+            if modeling {
                 Change::new_transaction::<AssemblyModule>(
                     data,
                     AssemblyTransaction::SetLengthUnit(LengthUnit::Inch),

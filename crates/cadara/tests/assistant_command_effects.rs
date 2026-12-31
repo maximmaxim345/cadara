@@ -46,6 +46,8 @@ struct Bench {
     project: Project,
     cache: ModelCache,
     keys: BTreeMap<Uuid, GeometryKey>,
+    /// The part modeled in the Assembly of the document that the commands of a Part name, if any.
+    inside: Option<DataId>,
     /// What the last command answered.
     report: Value,
     /// The commands that passed, by the names clients use.
@@ -60,6 +62,7 @@ impl Bench {
             project: project.fork_replica(UserId::new()),
             cache: ModelCache::new(modules::kinds()),
             keys: BTreeMap::new(),
+            inside: None,
             report: Value::Null,
             ran: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -88,6 +91,12 @@ impl Bench {
         self.push([Change::new_transaction::<M>(data, args)]);
     }
 
+    /// The data the commands on `document` edit.
+    fn data(&self, document: DocumentId) -> DataId {
+        let primary = || self.view().open_document(document).unwrap().primary();
+        self.inside.unwrap_or_else(primary)
+    }
+
     /// Runs one command and returns the ID its new item gets.
     fn run(&mut self, op: &str, document: DocumentId, edit: Value) -> Uuid {
         let (op, seed, plan) = self.check(op, document, &edit);
@@ -112,9 +121,12 @@ impl Bench {
         // Another replica gives the next command other IDs.
         self.project = self.project.fork_replica(UserId::new());
         let name = format!("{op}.{}", edit["action"].as_str().unwrap());
+        let mut command = json!({"op":op,"document":document,"edit":edit});
+        if let Some(part) = self.inside {
+            command["inline_part"] = json!(part);
+        }
         let ops: Vec<Operation> =
-            serde_json::from_value(json!([{"op":op,"document":document,"edit":edit}]))
-                .unwrap_or_else(|e| panic!("{edit}: {e}"));
+            serde_json::from_value(json!([command])).unwrap_or_else(|e| panic!("{edit}: {e}"));
         let seed = batch::seed(&self.project, 0).unwrap();
         let refused = &mut self.refused;
         let library = BranchLibrary::of(&self.project);
@@ -152,7 +164,7 @@ impl Bench {
         at.map(|(kind, at)| {
             let picks = self.picks(document, &[], kind);
             let view = self.view();
-            let part = Source::Definition(view.open_document(document).unwrap().primary());
+            let part = Source::Definition(self.data(document));
             let inspected = Inspection::open(&view, &self.cache, document, part).unwrap();
             let apart = |pick: &Selection| {
                 let middle = inspected.geometry(&self.keys[&pick.id]).unwrap().centroid;
@@ -171,7 +183,7 @@ impl Bench {
     fn picks(&mut self, document: DocumentId, path: &[Uuid], kind: SubshapeKind) -> Vec<Selection> {
         let view = self.view();
         let source = match path {
-            [] => Source::Definition(view.open_document(document).unwrap().primary()),
+            [] => Source::Definition(self.data(document)),
             path => Source::Occurrence(path),
         };
         let inspected = Inspection::open(&view, &self.cache, document, source).unwrap();
@@ -213,7 +225,7 @@ impl Bench {
 
 #[test]
 fn a_part_command_writes_no_more_than_it_declares() {
-    let bench = part::run();
+    let bench = part::run(false);
     let names = part_edit::Action::ALL.iter().map(|a| a.name());
     bench.finish(
         "part_edit",
@@ -222,9 +234,37 @@ fn a_part_command_writes_no_more_than_it_declares() {
     );
 }
 
+/// Of the Assembly around the part, of a part beside it or of another document.
+const BESIDE: &[&str] = &[
+    "a write to another document",
+    "a write to a part beside it",
+    "a write to an assembly",
+];
+
+#[test]
+fn a_command_on_an_inline_part_writes_nothing_beside_it() {
+    let bench = part::run(true);
+    let names = part_edit::Action::ALL.iter().map(|a| a.name());
+    // The part shows the units of the Assembly.
+    let names = names.filter(|name| name != "set_units");
+    let smuggled = part::SMUGGLED.iter().filter(|w| **w != "another unit");
+    let smuggled = smuggled.chain(material::SMUGGLED).chain(BESIDE);
+    let smuggled: Vec<_> = smuggled.copied().collect();
+    bench.finish("part_edit", names, &smuggled);
+    let bench = sketch::run(true);
+    let names = sketch_edit::Action::ALL.iter().map(|a| a.name());
+    bench.finish("sketch_edit", names, &[sketch::SMUGGLED, BESIDE].concat());
+}
+
+#[test]
+fn an_assembly_command_models_nothing_in_an_inline_part() {
+    let bench = assembly::run();
+    bench.finish("assembly_edit", [], assembly::MODELED);
+}
+
 #[test]
 fn a_sketch_command_writes_no_more_than_it_declares() {
-    let bench = sketch::run();
+    let bench = sketch::run(false);
     let names = sketch_edit::Action::ALL.iter().map(|a| a.name());
     bench.finish("sketch_edit", names, sketch::SMUGGLED);
 }

@@ -280,7 +280,10 @@ pub(super) fn append(
                 writes
                     .iter()
                     .filter(|w| matches!(w, P::Delete(_) | P::DeleteParameter { .. })),
-                |a, b, tx| later::part(a, b, tx, std::iter::empty()),
+                |a, b, tx| {
+                    let [a, b] = [a, b].map(|part| later::around(after, id, part));
+                    later::part(&a, &b, tx, std::iter::empty())
+                },
             )?;
             writes
         };

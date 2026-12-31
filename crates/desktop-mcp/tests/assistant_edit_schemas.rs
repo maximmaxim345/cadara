@@ -71,6 +71,47 @@ fn check_operation(operation: &Value, valid: bool) {
     }
 }
 
+/// The commands of a Part take one modeled in an Assembly, all others only a document.
+#[test]
+fn only_commands_on_a_part_name_one_modeled_in_an_assembly() {
+    let id = Uuid::new_v4();
+    let edits = [
+        (
+            schema::sketch(),
+            json!({"action":"point","sketch":id,"xy_mm":[1,2]}),
+            true,
+        ),
+        (
+            schema::part(),
+            json!({"action":"rename","step":id,"name":"Rib"}),
+            true,
+        ),
+        (
+            schema::assembly(),
+            json!({"action":"rename_instance","instance":id,"name":"Rib"}),
+            false,
+        ),
+        (
+            schema::drawing(),
+            json!({"action":"delete_note","sheet":id,"note":id}),
+            false,
+        ),
+    ];
+    for (schema, edit, takes) in edits {
+        let part = &schema["properties"]["inline_part"];
+        assert_eq!(part.is_object(), takes);
+        let op = schema["properties"]["op"]["const"].clone();
+        let mut command = json!({"op":op,"document":id,"edit":edit});
+        check_operation(&command, true);
+        command["inline_part"] = json!(Uuid::new_v4());
+        check_operation(&command, takes);
+        for wrong in [json!(null), json!(Uuid::nil()), json!("Leg"), json!([id])] {
+            command["inline_part"] = wrong;
+            check_operation(&command, false);
+        }
+    }
+}
+
 #[test]
 fn operation_and_action_names_do_not_depend_on_enum_order() {
     let command = json!({"op":"sketch_edit", "document":Uuid::new_v4(),

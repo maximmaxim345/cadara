@@ -197,7 +197,8 @@ fn parameter_writes(
 }
 
 /// `part` with the parameters around it as its own, so it can be compared with another host.
-fn hosted(part: &PersistentData, outer: &[Parameter]) -> PersistentData {
+#[must_use]
+pub fn hosted(part: &PersistentData, outer: &[Parameter]) -> PersistentData {
     let mut hosted = part.clone();
     for parameter in outer {
         if part.parameters().iter().all(|p| p.name != parameter.name) {

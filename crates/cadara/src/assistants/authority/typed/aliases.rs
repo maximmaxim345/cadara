@@ -1,6 +1,7 @@
 //! An ID can occur in two sketches, sheets or exploded views in one document.
 //! Keep the originating object alongside each alias for scoped operations.
 use super::{batch, Error, Operation, Uuid};
+use design_tools::commands::Place;
 use desktop_mcp::policy::{
     assembly_edit::{Edit as A, NumberField},
     datum::DatumInput,
@@ -335,7 +336,7 @@ pub(super) fn output_id(op: &Operation, seed: Uuid) -> Option<Uuid> {
 
 #[derive(Default)]
 pub(super) struct Aliases {
-    names: BTreeMap<String, (Uuid, Uuid)>,
+    names: BTreeMap<String, (Place, Uuid)>,
     kinds: BTreeMap<String, Kind>,
 }
 
@@ -662,7 +663,7 @@ impl Aliases {
         actual: Uuid,
     ) -> Result<(), Error> {
         let mut requested = raw.clone();
-        let (document, name) = batch::resolve(&self.names, &mut requested)?;
+        let (_, name) = batch::resolve(&self.names, &mut requested)?;
         let (id, kind) = output(&requested, seed).ok_or(Error::Denied)?;
         if requested != *op || id != actual {
             return Err(Error::Denied);
@@ -672,7 +673,7 @@ impl Aliases {
         }
         if let Some(name) = name {
             self.kinds.insert(name.clone(), kind);
-            self.names.insert(name, (batch::scope(op, document), id));
+            self.names.insert(name, (batch::scope(op), id));
         }
         Ok(())
     }

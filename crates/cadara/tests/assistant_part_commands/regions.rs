@@ -96,6 +96,7 @@ fn the_selected_ring_stays_hollow_after_reopen_and_omitting_regions_still_fills_
         };
         let op = Operation::PartEdit {
             document: doc.uuid(),
+            inline_part: None,
             output: None,
             edit,
         };
@@ -158,6 +159,7 @@ fn an_identical_outline_elsewhere_or_a_second_handle_cannot_redirect_a_pick() {
     let keys = BTreeMap::from([(pick.id, key.clone()), (second.id, key)]);
     let plan = |sketch, regions| Operation::PartEdit {
         document: doc.uuid(),
+        inline_part: None,
         output: None,
         edit: {
             let mut input = collar(false);
@@ -211,6 +213,7 @@ fn returning_to_the_previous_shape_does_not_refresh_a_pick() {
     let keys = BTreeMap::from([(pick.id, key)]);
     let op = |document: DocumentId, edit| Operation::PartEdit {
         document: document.uuid(),
+        inline_part: None,
         output: None,
         edit: serde_json::from_value(edit).unwrap(),
     };

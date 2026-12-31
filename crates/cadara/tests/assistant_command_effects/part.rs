@@ -5,6 +5,10 @@ use super::{
     smuggle::{Extra, Named},
     Bench, Change, DataId, DocumentId, Operation, ProjectView, SubshapeKind, Uuid, Value,
 };
+use assembly_module::{
+    assembly::{AssemblyTransaction as Assembly, InlinePart},
+    AssemblyModule,
+};
 use modeling_module::{
     body::BodyId,
     expression::{Expression, LengthUnit, Parameter, Units},
@@ -484,11 +488,12 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
     tampered
 }
 
-/// A cube beside the guards, which stand far away.
-pub fn fixture() -> (Bench, DocumentId, DataId) {
+/// A cube beside the guards, which stand far away, in a Part document or, if `inside`, in a part
+/// modeled in an Assembly.
+pub fn fixture(inside: bool) -> (Bench, DocumentId, DataId) {
     let mut f = Fixture::new();
     f.part(0.);
-    let (doc, data) = f.part(5.);
+    let (doc, data) = if inside { inline(&mut f) } else { f.part(5.) };
     f.bar(data, [500., 501.], 900, ExtrudeMode::NewBody);
     f.modeling(data, Tx::SetParameter(Parameter::new(GUARD, "7 mm")));
     f.modeling(
@@ -499,12 +504,39 @@ pub fn fixture() -> (Bench, DocumentId, DataId) {
             steps: vec![SKETCH, BAR],
         },
     );
-    (Bench::new(f.project()), doc, data)
+    let mut bench = Bench::new(f.project());
+    bench.inside = inside.then_some(data);
+    (bench, doc, data)
+}
+
+/// A part with the cube of a Part document, placed in an Assembly beside another one.
+fn inline(f: &mut Fixture) -> (DocumentId, DataId) {
+    let (doc, assembly) = f.document::<AssemblyModule>();
+    let [beside, data] = [0, 1].map(|_| f.inline_part(doc));
+    for (id, part) in [(10, beside), (11, data)] {
+        let name = "Inside".into();
+        f.change(
+            assembly,
+            Assembly::AddInlinePart(InlinePart { data: part, name }),
+        );
+        f.place(assembly, id, part, 0.);
+    }
+    let around = Parameter::new("around", "4 mm");
+    f.change(assembly, Assembly::SetParameter(around));
+    let corners = [[5., 0.], [6., 0.], [6., 1.], [5., 1.]];
+    for (id, [x, y]) in (100..).zip(corners) {
+        let id = Uuid::from_u128(id);
+        let pos = Point2D::new(x, y);
+        let change = ModelingChange::Sketch(SketchChange::MovePoint { id, pos });
+        let step_id = Uuid::from_u128(1);
+        f.modeling(data, Tx::Edit { step_id, change });
+    }
+    (doc, data)
 }
 
 /// Moves on to another fixture, keeping what was seen so far.
 fn next(from: &mut Bench) -> DocumentId {
-    let (mut bench, doc, _) = fixture();
+    let (mut bench, doc, _) = fixture(from.inside.is_some());
     bench.ran = std::mem::take(&mut from.ran);
     bench.refused = std::mem::take(&mut from.refused);
     *from = bench;
@@ -535,8 +567,8 @@ fn body(bench: &mut Bench, doc: DocumentId, at: [f64; 2]) -> Uuid {
     )
 }
 
-pub fn run() -> Bench {
-    let (mut bench, doc, _) = fixture();
+pub fn run(inside: bool) -> Bench {
+    let (mut bench, doc, _) = fixture(inside);
     let b = &mut bench;
     let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
 
@@ -991,7 +1023,10 @@ fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
         json!({"action":"set_units","length":"in","angle":"rad"}),
         json!({"action":"remove","step":block}),
     ] {
-        b.run("part_edit", doc, edit);
+        // A part modeled in an Assembly shows the units of the Assembly.
+        if b.inside.is_none() || edit["action"] != "set_units" {
+            b.run("part_edit", doc, edit);
+        }
     }
 }
 

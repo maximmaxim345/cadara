@@ -10,7 +10,7 @@ use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::joint::{JointChange, Snap};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
 use assembly_module::view_state::AssemblyViewState;
-use design_tools::{BranchLibrary, LibraryWrite};
+use design_tools::{assembly_edit::hosted, BranchLibrary, LibraryWrite};
 use drawing_module::{Dimension, DimensionChange, NoteChange, PartsTableChange, Shows, ViewChange};
 use materials::LibraryChange;
 use modeling_module::body::BodyId;
@@ -236,8 +236,8 @@ impl Later {
                 .filter_map(Change::transaction::<ModelingModule>)
                 .filter_map(|(target, tx)| (target == id).then_some(tx));
             part(
-                data::<ModelingModule>(before, id)?,
-                data::<ModelingModule>(after, id)?,
+                &around(before, id, data::<ModelingModule>(before, id)?),
+                &around(after, id, data::<ModelingModule>(after, id)?),
                 tx,
                 edited,
             )
@@ -354,8 +354,8 @@ impl Later {
                     .filter_map(|&(data, step)| (data == id).then_some(step))
                     .collect();
                 picks::check(
-                    part.persistent,
-                    data::<ModelingModule>(after, id)?,
+                    &around(before, id, part.persistent),
+                    &around(after, id, data::<ModelingModule>(after, id)?),
                     &later,
                     &added,
                 )?;
@@ -453,6 +453,20 @@ impl Later {
         }
         Ok(result)
     }
+}
+
+/// A part modeled in an Assembly with the parameters around it as its own, for what its formulas
+/// come to.
+pub(super) fn around<'a>(
+    view: &ProjectView,
+    id: DataId,
+    part: &'a PersistentData,
+) -> Cow<'a, PersistentData> {
+    let outer = model_cache::outer_parameters(view, id);
+    if outer.is_empty() {
+        return Cow::Borrowed(part);
+    }
+    Cow::Owned(hosted(part, &outer))
 }
 
 const fn profile_sketch(operation: &ModelingOperation) -> Option<Uuid> {

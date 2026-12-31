@@ -6,7 +6,11 @@ use super::{
     DrawingModule, Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project,
     ProjectView,
 };
-use design_tools::{commands::part_edit::Edit, BranchLibrary, PlanError};
+use assembly_module::host_of;
+use design_tools::{
+    commands::{part_edit::Edit, Place},
+    BranchLibrary, PlanError,
+};
 use modeling_module::persistent_data::ModelingTransaction;
 use project::DataId;
 use serde_json::{json, Value};
@@ -28,8 +32,9 @@ struct Trial<'a> {
     registry: &'a ModuleRegistry,
     cache: &'a ModelCache,
     keys: &'a BTreeMap<Uuid, GeometryKey>,
-    aliases: BTreeMap<String, (Uuid, Uuid)>,
-    edited_parts: BTreeSet<DataId>,
+    aliases: BTreeMap<String, (Place, Uuid)>,
+    /// The Parts and Assemblies edited so far.
+    edited: BTreeSet<DataId>,
     /// The steps made, per Part, each with its operation.
     made: BTreeMap<DataId, BTreeMap<Uuid, usize>>,
     /// The last operation that changed each item.
@@ -41,33 +46,29 @@ pub fn seed(project: &Project, index: usize) -> Result<Uuid, Error> {
     Ok(Uuid::new_v5(&project.user().uuid(), &ordinal.to_be_bytes()))
 }
 
-/// The document in which later operations can use the name of the output, nil for all of them.
-pub const fn scope(op: &Operation, document: Uuid) -> Uuid {
+/// The place of a name every later operation can use, wherever it works.
+const ANYWHERE: Place = (Uuid::nil(), None);
+
+/// Where later operations can use the name of the output.
+pub const fn scope(op: &Operation) -> Place {
     let shared = matches!(op, Operation::PartEdit { edit, .. } if edit.writes_library());
     if shared {
-        Uuid::nil()
+        ANYWHERE
     } else {
-        document
+        op.place()
     }
 }
 
 pub fn resolve(
-    aliases: &BTreeMap<String, (Uuid, Uuid)>,
+    aliases: &BTreeMap<String, (Place, Uuid)>,
     op: &mut Operation,
-) -> Result<(Uuid, Option<String>), Error> {
-    let (doc, name) = match &*op {
-        Operation::PartEdit {
-            document, output, ..
-        }
-        | Operation::SketchEdit {
-            document, output, ..
-        }
-        | Operation::AssemblyEdit {
-            document, output, ..
-        }
-        | Operation::DrawingEdit {
-            document, output, ..
-        } => (*document, output.clone()),
+) -> Result<(Place, Option<String>), Error> {
+    let place = op.place();
+    let name = match &*op {
+        Operation::PartEdit { output, .. }
+        | Operation::SketchEdit { output, .. }
+        | Operation::AssemblyEdit { output, .. }
+        | Operation::DrawingEdit { output, .. } => output.clone(),
         Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
     };
     if name
@@ -79,7 +80,7 @@ pub fn resolve(
     let resolve = |alias: &str| {
         aliases
             .get(alias)
-            .filter(|(root, _)| *root == doc || root.is_nil())
+            .filter(|(at, _)| *at == place || *at == ANYWHERE)
             .map(|(_, id)| *id)
     };
     let resolved = match op {
@@ -92,7 +93,7 @@ pub fn resolve(
     if !resolved {
         return Err(Error::input(design_tools::commands::NAME_UNKNOWN));
     }
-    Ok((doc, name))
+    Ok((place, name))
 }
 
 /// Whether an edit of a Part names faces, edges or regions of its model.
@@ -117,12 +118,7 @@ impl Trial<'_> {
     // A later operation may hide a broken feature. Check its first
     // rebuild while the inputs and the affected body are still available.
     fn check_feature(&self, op: &Operation, id: Uuid) -> Result<(), Error> {
-        let Operation::PartEdit {
-            document: doc,
-            edit,
-            ..
-        } = op
-        else {
+        let Operation::PartEdit { edit, .. } = op else {
             return Ok(());
         };
         let count = edit.pattern_count();
@@ -144,7 +140,8 @@ impl Trial<'_> {
                 .create_view(self.registry)
                 .map_err(|_| Error::Failed)?,
         );
-        let data = edited(&view, *doc, None)?;
+        let (doc, inline_part) = op.place();
+        let data = edited(&view, doc, inline_part)?;
         let model = inspect::build(self.cache, &view, data)?;
         let part = view
             .open_data_by_id::<ModelingModule>(data)
@@ -185,12 +182,56 @@ impl Trial<'_> {
             let document = after.owner_of(*data).ok_or(Error::Denied)?;
             let steps = made.keys().copied().collect();
             for (step, message) in part_edit::without_effect(self.cache, after, *data, &steps)? {
-                let row = json!({"document":document,"step":step,"operation":made[&step],"message":message});
+                let mut row = json!({"document":document,"step":step,"operation":made[&step],"message":message});
+                if host_of(after, *data).is_some() {
+                    row["inline_part"] = json!(data.uuid());
+                }
                 rows.push((made[&step], row));
             }
         }
         rows.sort_by_key(|(index, _)| *index);
         Ok(rows.into_iter().map(|(_, row)| row).collect())
+    }
+
+    /// Refuses picks in the Part `data`, modeled in the Assembly `host` if it is, once an earlier
+    /// operation edited either.
+    ///
+    /// An edit and its inverse can restore the original content hash. A pick still belongs to the
+    /// revision before both edits.
+    fn check_picks(&self, data: DataId, host: Option<DataId>) -> Result<(), Error> {
+        let why = if self.edited.contains(&data) {
+            untranslated("An earlier operation of this batch already changed the Part, so its picks no longer count. Put the operation with the picks first, or send it in a batch of its own after a new look with geometry.")
+        } else if host.is_some_and(|host| self.edited.contains(&host)) {
+            untranslated("An earlier operation of this batch edits the assembly, whose parameters this part can read. Picks in the part are out of date then. Run the assembly edit first, read the picks again after the assembly edit, and use them in a new batch.")
+        } else {
+            return Ok(());
+        };
+        Err(Error::Outdated(why.to_owned()))
+    }
+
+    /// Plans one command on the materials all documents share, which names the part at `place`.
+    fn plan_library(
+        &mut self,
+        view: &ProjectView,
+        (doc, inline_part): Place,
+        edit: &Edit,
+        seed: Uuid,
+    ) -> Result<Step, Error> {
+        let part = edited(view, doc, inline_part)?;
+        if view.open_data_by_id::<ModelingModule>(part).is_none() {
+            return Err(no_part());
+        }
+        let library = BranchLibrary::of(&self.project);
+        let plan = part_edit::plan_library(view, library, edit, seed)?;
+        let parts = plan.writes.iter();
+        let parts = parts.filter_map(Change::transaction::<ModelingModule>);
+        self.edited.extend(parts.map(|(part, _)| part));
+        Ok(Step {
+            writes: plan.writes,
+            id: plan.id,
+            changed: BTreeSet::from([plan.id]),
+            result: plan.result,
+        })
     }
 
     /// Plans one edit of the Part `data`, or of one of its sketches.
@@ -228,7 +269,8 @@ impl Trial<'_> {
         index: usize,
         check: &mut impl FnMut(&ProjectView, &Operation, Uuid, &[Change]) -> Result<(), Error>,
     ) -> Result<Step, Error> {
-        let (doc, name) = resolve(&self.aliases, &mut op)?;
+        let (place, name) = resolve(&self.aliases, &mut op)?;
+        let (doc, inline_part) = place;
         let current = Arc::new(
             self.project
                 .create_view(self.registry)
@@ -237,30 +279,22 @@ impl Trial<'_> {
         let seed = seed(&self.project, index)?;
         let next = match &op {
             Operation::PartEdit { edit, .. } if edit.writes_library() => {
-                let part = edited(&current, doc, None)?;
-                if current.open_data_by_id::<ModelingModule>(part).is_none() {
-                    return Err(no_part());
-                }
-                let library = BranchLibrary::of(&self.project);
-                let plan = part_edit::plan_library(&current, library, edit, seed)?;
-                let parts = plan.writes.iter();
-                let parts = parts.filter_map(Change::transaction::<ModelingModule>);
-                self.edited_parts.extend(parts.map(|(part, _)| part));
-                Step {
-                    writes: plan.writes,
-                    id: plan.id,
-                    changed: BTreeSet::from([plan.id]),
-                    result: plan.result,
-                }
+                self.plan_library(&current, place, edit, seed)?
             }
             Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
-                let data = edited(&current, doc, None)?;
-                // An edit and its inverse can restore the original content hash.
-                // A pick still belongs to the revision before both edits.
-                if !self.edited_parts.insert(data) && takes_picks(&op) {
-                    return Err(Error::Outdated(untranslated("An earlier operation of this batch already changed the Part, so its picks no longer count. Put the operation with the picks first, or send it in a batch of its own after a new look with geometry.").to_owned()));
+                let data = edited(&current, doc, inline_part)?;
+                let host = host_of(&current, data);
+                if takes_picks(&op) {
+                    self.check_picks(data, host.map(|(host, _)| host))?;
                 }
-                let (writes, id, result) = self.plan_part(&current, data, &op, seed)?;
+                self.edited.insert(data);
+                let (writes, id, mut result) = self.plan_part(&current, data, &op, seed)?;
+                if let Some((_, assembly)) = host {
+                    // Every one of them shows the part as it is now, with its own overrides.
+                    let placed = assembly.instances().iter();
+                    let placed = placed.filter(|item| item.source == data).count();
+                    result["placements"] = json!(placed);
+                }
                 // A setting of the Part has no item of its own.
                 let id = if id.is_nil() { doc } else { id };
                 let changed = steps_changed(&writes, id);
@@ -288,6 +322,7 @@ impl Trial<'_> {
                         self.keys,
                     )?
                 };
+                self.edited.insert(plan.data);
                 let own = |tx| Change::new_transaction::<AssemblyModule>(plan.data, tx);
                 let inside = |(part, tx)| Change::new_transaction::<ModelingModule>(part, tx);
                 let parts = plan.parts.into_iter().map(inside);
@@ -325,7 +360,7 @@ impl Trial<'_> {
         self.check_feature(&op, next.id)?;
         self.record(index, &next);
         if let Some(name) = name {
-            self.aliases.insert(name, (scope(&op, doc), next.id));
+            self.aliases.insert(name, (scope(&op), next.id));
         }
         Ok(next)
     }
@@ -368,7 +403,7 @@ pub fn plan_checked(
         cache,
         keys,
         aliases: BTreeMap::new(),
-        edited_parts: BTreeSet::new(),
+        edited: BTreeSet::new(),
         made: BTreeMap::new(),
         authors: BTreeMap::new(),
     };
@@ -408,16 +443,15 @@ pub fn plan_checked(
     let aliases = trial
         .aliases
         .into_iter()
-        .map(|(name, (doc, id))| {
-            let found = json!({"document":doc,"id":id});
-            (
-                name,
-                if doc.is_nil() {
-                    json!({"id":id})
-                } else {
-                    found
-                },
-            )
+        .map(|(name, (place, id))| {
+            let mut item = json!({"id":id});
+            if place != ANYWHERE {
+                item["document"] = json!(place.0);
+            }
+            if let Some(part) = place.1 {
+                item["inline_part"] = json!(part);
+            }
+            (name, item)
         })
         .collect::<BTreeMap<_, _>>();
     let mut report = json!({"preview":preview,"aliases":aliases,"operations":results,"affected_documents":affected,"changed_ids":changed,"diagnostics":diagnostics});
