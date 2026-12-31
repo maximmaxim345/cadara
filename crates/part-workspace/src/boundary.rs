@@ -16,8 +16,8 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{
-    replace_parameter, DeletedStep, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool,
-    TransformDraft,
+    replace_in_sketch_dialogs, replace_parameter, DeletedStep, Draft, FilletDraft, PatternDraft,
+    SessionChange, SketchTool, TransformDraft,
 };
 use modeling_module::{shared_data, ModelingModule};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -78,7 +78,11 @@ impl KeptDraft {
         let texts = checkpoints
             .flat_map(|checkpoint| &checkpoint.snapshot.expressions)
             .chain(&self.draft.item.expressions)
-            .map(|(_, expression)| expression.text.as_str());
+            .map(|(_, expression)| &expression.text)
+            .chain(self.pattern.iter().flat_map(|edit| edit.texts.values()))
+            .chain(self.fillet.iter().flat_map(|edit| edit.texts.values()))
+            .chain(self.transform.iter().flat_map(|edit| edit.texts.values()))
+            .map(String::as_str);
         self.parameters = workspace_kit::parameters::kept_with(texts, scope);
         self
     }
@@ -883,6 +887,13 @@ impl Workspace for PartWorkspace {
         // Before the draft is put on the step as it is now, which reads the new names already.
         for (from, to) in workspace_kit::parameters::recovered_replacements(was, &now) {
             replace_parameter(&mut kept.draft, &from, &to);
+            replace_in_sketch_dialogs(
+                kept.pattern.as_mut(),
+                kept.fillet.as_mut(),
+                kept.transform.as_mut(),
+                &from,
+                &to,
+            );
         }
         kept.reopen(&part, held, cb);
         Ok(())

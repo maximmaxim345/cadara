@@ -791,6 +791,24 @@ pub struct TransformDraft {
     pub history: usize,
 }
 
+/// Updates typed formulas that the open sketch dialog holds separately from the step.
+pub fn replace_in_sketch_dialogs(
+    pattern: Option<&mut PatternDraft>,
+    fillet: Option<&mut FilletDraft>,
+    transform: Option<&mut TransformDraft>,
+    from: &str,
+    to: &str,
+) {
+    let pattern = pattern.into_iter().flat_map(|edit| edit.texts.values_mut());
+    let fillet = fillet.into_iter().flat_map(|edit| edit.texts.values_mut());
+    let transform = transform
+        .into_iter()
+        .flat_map(|edit| edit.texts.values_mut());
+    for text in pattern.chain(fillet).chain(transform) {
+        *text = crate::expression::replace_name(text, from, to);
+    }
+}
+
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -861,6 +879,13 @@ impl SessionData {
         if let Some(draft) = &mut self.draft {
             replace_parameter(draft, from, to);
         }
+        replace_in_sketch_dialogs(
+            self.sketch_pattern.as_mut(),
+            self.sketch_fillet.as_mut(),
+            self.sketch_transform.as_mut(),
+            from,
+            to,
+        );
         if let Some(text) = self
             .sketch_text
             .as_mut()

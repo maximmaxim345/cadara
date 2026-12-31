@@ -91,6 +91,110 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(debug_driver)]
+fn sketch_with_pitch() -> cadara_lib::harness::WorkspaceHarness {
+    let mut part = cadara_lib::harness::WorkspaceHarness::part();
+    part.msg("addparam:pitch=3 mm");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part
+}
+
+#[cfg(debug_driver)]
+fn check_sketch_rename(mut part: cadara_lib::harness::WorkspaceHarness, expected: &str) {
+    use modeling_module::persistent_data::ModelingTransaction;
+    use part_workspace::PartWorkspace;
+    use workspace::Workspace;
+
+    let data = part.data();
+    let kept = PartWorkspace::kept_draft(part.view(), data)
+        .unwrap()
+        .unwrap();
+    part.change_elsewhere::<ModelingModule>(
+        data,
+        [ModelingTransaction::RenameParameter {
+            from: "pitch".into(),
+            to: "spacing".into(),
+        }],
+    );
+    let fields = part.ui_field_texts();
+    assert!(fields.iter().any(|text| text == expected), "{fields:?}");
+
+    let mut cb = project::ChangeBuilder::from(part.view().as_ref());
+    part.view()
+        .open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .apply_session(SessionChange::CloseDraft, &mut cb);
+    PartWorkspace::restore_draft(
+        part.view(),
+        data,
+        serde_json::from_str(&kept).unwrap(),
+        false,
+        &mut cb,
+    )
+    .unwrap();
+    part.apply_elsewhere(cb);
+    part.reopen();
+    let fields = part.ui_field_texts();
+    assert!(fields.iter().any(|text| text == expected), "{fields:?}");
+    part.msg("accept");
+    let session = part
+        .view()
+        .open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .session_data;
+    assert!(session.active_sketch.is_some());
+    assert!(session.sketch_pattern.is_none());
+    assert!(session.sketch_fillet.is_none());
+    assert!(session.sketch_transform.is_none());
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn sketch_move_recovers_a_name_used_only_in_its_typed_distance() {
+    let mut part = sketch_with_pitch();
+    part.msg("tool:circle");
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(20.0, 10.0);
+    part.msg("tool:select");
+    part.msg("smove");
+    part.msg("smcurve:0");
+    part.msg("smvalue:x=pitch");
+    check_sketch_rename(part, "spacing");
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn sketch_fillet_recovers_a_renamed_radius() {
+    let mut part = sketch_with_pitch();
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("tool:select");
+    part.msg("sfillet:fillet");
+    part.msg("sfcorner:1");
+    part.msg("sfvalue:radius=pitch");
+    check_sketch_rename(part, "spacing");
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn sketch_pattern_recovers_a_renamed_spacing() {
+    let mut part = sketch_with_pitch();
+    part.msg("tool:circle");
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(13.0, 10.0);
+    part.msg("tool:select");
+    part.msg("spattern:linear");
+    part.wait(600);
+    part.click_sketch(13.0, 10.0);
+    part.msg("spfield:direction");
+    part.click_sketch(-20.0, 0.0);
+    part.msg("value:count=2");
+    part.msg("value:spacing=pitch * 5");
+    check_sketch_rename(part, "spacing * 5");
+}
+
 #[test]
 fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     use modeling_module::operation::sketch_pattern::{PatternKind, SketchPattern};

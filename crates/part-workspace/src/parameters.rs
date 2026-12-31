@@ -301,6 +301,23 @@ impl PartWorkspace {
         for text in self.numbers.values_mut() {
             *text = expression::replace_name(text, from, to);
         }
+        // Esc restores the fields as they were when typing or dragging started.
+        for edit in self
+            .pattern_edit
+            .iter_mut()
+            .chain(&mut self.pattern_drag_start)
+        {
+            if let Some(text) = &mut edit.text {
+                *text = expression::replace_name(text, from, to);
+            }
+        }
+        modeling_module::session_data::replace_in_sketch_dialogs(
+            None,
+            self.fillet_typing.as_mut().map(|(_, edit)| edit),
+            self.transform_typing.as_mut().map(|(_, edit)| edit),
+            from,
+            to,
+        );
         if let Some((_, Some(text))) = &mut self.text_typing {
             *text = expression::replace_name(text, from, to);
         }
