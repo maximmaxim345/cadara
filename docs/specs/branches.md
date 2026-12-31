@@ -168,6 +168,11 @@ keeps the source frozen while the review is open (section 5).
   deleted, `Main` or another: its `Delete` is greyed with "Switch to
   another branch first." Where the window has no room for every branch the
   list scrolls, and the entries below it stay.
+- A name too long for its row or button is cut at its end, and resting on the
+  row shows all of it. A name that begins with the name of who made the branch
+  and a colon, as the ideas of an assistant do (`mcp.md`), loses that part
+  first: `Assistant D6D4-0EB8: round base` reads `…round base`. The buttons
+  show a short idea in full, and scroll sideways where that needs more room.
 - `Rename` opens a dialog like that of `Create branch from here` with the name
   selected for typing and follows its rule for names (section 4): not
   empty, and none another branch has, ignoring case. It is no step of

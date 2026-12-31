@@ -3312,6 +3312,13 @@ These descriptions never read a project or identify a connection. Only
    start from the chosen branch. Main requires confirmation of the original
    main branch by its current name. The grant and read revision live in this
    window only. A tab change never retargets them.
+   `authority/branches.rs` holds the `Approval`, one `Grant` per branch. Own
+   branch can add branches, which the window makes itself from the shared state
+   or from a branch of the same approval. Its `Grant` is made on a replica
+   first, so no branch reaches the project without one. All that was issued (revision, picks,
+   request IDs, job, export, last write) lives in the `Grant` of its branch, so
+   none of it can be found from another. `begin` writes the branch into the
+   call, and `finish` uses that one, whatever is current by then.
 3. `policy` decodes the limited operation again in the window. A counted
    kernel worker runs `design` on a disposable `Project::fork_with_files`
    with an assistant author. Only referenced attachments added by
@@ -3350,8 +3357,9 @@ These descriptions never read a project or identify a connection. Only
    write can return its result without adding entries. The replies of a batch
    follow it in a session of the assistant itself (`authority/replies.rs`),
    part of the same delivery. `authority/unread.rs` counts the open threads
-   with something the assistant has not read. `authority/start.rs` counts the
-   comments people add to the branch an own branch started from, the only
+   with something the assistant has not read, per branch, and what it read on
+   one branch counts on all of the `Approval`. `authority/start.rs` counts the
+   comments people add to the shared branch since the approval, the only
    thing a grant tells of a branch it does not cover.
 5. The window uses `Project::receive` to preserve the host's session and Undo.
    It refreshes outdated views and lets autosave pick up the new log entries,
@@ -3362,7 +3370,7 @@ These descriptions never read a project or identify a connection. Only
    the concurrency limit and safe kernel shutdown until it finishes.
 
 6. `authority/scope.rs` retains issued selection tuples and evidence per
-   grant. Branch History, build stops and changes to committed file
+   branch of a grant. Branch History, build stops and changes to committed file
    availability expire reads, selections and staged jobs. The window
    also checks buffered replies before flushing more bytes.
    `authority/jobs.rs` binds ordered chunks and cancellation to one
