@@ -37,8 +37,8 @@ cargo make lint               # Run clippy with -D warnings
 cargo make docs               # Generate docs with warnings as errors
 cargo make spell-check        # Run typos checker
 # Single tests
-cargo nextest run -p <crate-name> <test-name>
-cargo nextest run -p computegraph test_basic_node
+cargo nextest run --all-features -p <crate-name> <test-name>
+cargo nextest run --all-features -p computegraph test_basic_node
 # Native development
 cargo run -p cadara --all-features  # Run the main application (opens GUI window)
 cargo build --release         # Build release version
@@ -284,7 +284,7 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
   ```
 - **Errors**: use `thiserror` with one error enum *per fallible operation* (e.g. `ComputeError`, `ConnectError`, `AddError`), not a single crate-wide error. `#[error("…")]` messages are full, capitalized sentences. `anyhow` is only for internal dynamic-node code, never the public library surface.
 - **`expect()` messages** state the invariant being relied on (`.expect("already checked above")`), not "should never happen"
-- **Tests** live in `tests/` integration directories, split by concern (`caching.rs`, `thread_safety.rs`, `undo_redo.rs`). Do **not** add inline `#[cfg(test)] mod tests`: `ci/check-inline-tests.sh` fails on a test in `src/`. Shared fixtures go in `tests/common/`. Every test program links the whole kernel, so a larger crate joins its test files into a few: name a new file in one of its `tests/suites/*.rs` (the same script fails on a file no suite names). To run one file, find its suite with `rg -F '../align.rs' crates/cadara/tests/suites`, then select the suite before filtering by module with `cargo nextest run -p cadara --test suite_1 align::`. This avoids linking the other suites. Still run `cargo make verify` before committing. Runnable doctests in crate-level `//!` docs are encouraged.
+- **Tests** live in `tests/` integration directories, split by concern (`caching.rs`, `thread_safety.rs`, `undo_redo.rs`). Do **not** add inline `#[cfg(test)] mod tests`: `ci/check-inline-tests.sh` fails on a test in `src/`. Shared fixtures go in `tests/common/`. Every test program links the whole kernel, so a larger crate joins its test files into a few: name a new file in one of its `tests/suites/*.rs` (the same script fails on a file no suite names). To run one file, find its suite with `rg -F '../align.rs' crates/cadara/tests/suites`, then select the suite before filtering by module with `cargo nextest run --all-features -p cadara --test suite_1 align::`. This avoids linking the other suites, and `--all-features` reuses the crates `cargo make verify` and the debug build compiled. Still run `cargo make verify` before committing. Runnable doctests in crate-level `//!` docs are encouraged.
 - **Part and Assembly workspace tests** drive `cadara_lib::harness::WorkspaceHarness` in `crates/cadara/tests/part_workspace.rs` and `assembly_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
 - **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `workspace-kit`, `part-workspace`, `assembly-workspace`, `drawing-workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates and `web-check`, whose tests run the app, so a new front end, view or workspace crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
 - **The clock**: code of the web build reads the time with `web_time` or, in a UI crate, `iced::time`. `std::time::Instant::now` and `SystemTime::now` compile there and panic in the browser. `cargo make check-web-clock` runs clippy on the web build to refuse them, and CI runs it too. Native only code and tests may use `std::time`.
@@ -506,7 +506,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 ### Before you open a pull request
 
 - `cargo make verify` passes on the tip, and every commit compiles
-- A change to sketching, dragging or the solver also passes the drag scenarios, 29 recorded drags that run in seconds: `cargo nextest run -p cadara --test drag_scenarios`
+- A change to sketching, dragging or the solver also passes the drag scenarios, 29 recorded drags that run in seconds: `cargo nextest run --all-features -p cadara --test drag_scenarios`
 - A change to code that is part of the web build also builds for the web (`cargo make build-wasm-dev`) and passes `cargo make check-web-clock`, and `cargo make test-wasm` passes when it touches what replays or saves a project. `cargo make bundle-web` builds the release web app as one HTML file in `target/web-bundle`, to try it in a browser or on a phone
 - A change to what the view draws is compared picture by picture with the base: shoot the states of `crates/shots/scripts` twice with a build of the base and once with the tip, then `cargo make shots compare TIP BASE1 BASE2` (`docs/debug-driver.md`, Picture comparison). Every shot matches a base run, or the description says which differ and why
 - A change that may cost frame time is measured with the driver's `timing start` and `timing stop PATH` on the base and on the tip (`docs/debug-driver.md`, Frame timing), and the description gives both numbers
