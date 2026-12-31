@@ -24,6 +24,7 @@ use modeling_module::operation::{
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{BodyEntry, Step};
+use modeling_module::topo::name::TopoName;
 use module::{DataSection, Module};
 use project::{LogKey, ModuleRegistry, Project};
 use render_setup::{RenderSetupChange, RenderSetupModule, ViewField};
@@ -175,13 +176,17 @@ impl Later {
                 } => new(source),
                 _ => false,
             });
+        let there = |id: &Uuid| self.created_placements.contains(id);
         let on_new = |pin: &Pin| {
-            let instance = match &pin.on {
-                PinTarget::Whole => None,
-                PinTarget::Placement(id) => Some(id),
-                PinTarget::Item { instance, .. } => instance.as_ref(),
-            };
-            new(&pin.data) || instance.is_some_and(|id| self.created_placements.contains(id))
+            new(&pin.data)
+                || match &pin.on {
+                    PinTarget::Whole => false,
+                    PinTarget::Placement(id) => there(id),
+                    // A pin of an outer assembly has the placements further in only in the name.
+                    PinTarget::Item { instance, on, .. } => {
+                        instance.as_ref().is_some_and(there) || names(&on.name, &there)
+                    }
+                }
         };
         let pinned = change
             .transaction::<AnnotationsModule>()
@@ -1002,4 +1007,9 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
             old.dimension(*id) == written.dimension(*id)
         }
     }
+}
+
+/// Whether `name` or one it comes from is of a step or placement that `is` accepts.
+fn names(name: &TopoName, is: &impl Fn(&Uuid) -> bool) -> bool {
+    is(&name.step) || name.parents.iter().any(|parent| names(parent, is))
 }

@@ -11,14 +11,20 @@ use annotations::{AnnotationsChange, Comment, Pin};
 use assembly_module::assembly::{AssemblyTransaction as Tx, InlinePart, Instance, InstanceChange};
 use desktop_mcp::policy::assembly_edit::{first_placement, MAX_INLINE_PARTS};
 use drawing_module::{Direction, DrawingTransaction, Finite, Paper, Scale, Sheet, Shows, View};
+use model_cache::ModelCache;
 use modeling_module::{
     expression::Parameter,
     persistent_data::{ModelingTransaction as Part, PersistentData},
     placement::Placement,
 };
 use module::Module;
+use occara::{
+    geom::Point,
+    shape::{Shape, Vertex},
+};
 use project::{Change, ChangeBuilder, DataId, DocumentId, LogKey, ModuleId};
 use serde_json::{json, Value};
+use std::sync::Arc;
 use uuid::Uuid;
 
 const NAME: &str = "Peg";
@@ -508,6 +514,54 @@ fn revert_keeps_a_part_that_a_later_edit_builds_on() {
         assert_eq!(p.w.undo_batch(key), Err(Error::Stale), "{what}");
         assert_eq!(assembly(&p.w, p.data), around, "{what}");
         assert_eq!(part(&p.w, peg), kept, "{what}");
+    }
+}
+
+/// Comments in the Assembly `at` on the face at the point `on`, as a click there does.
+fn comment_on_face(p: &mut Parameters, at: (DocumentId, DataId), on: [f64; 3]) {
+    let view = Arc::new(p.w.view());
+    let model = ModelCache::new(modules::kinds())
+        .built(&view, at.1)
+        .unwrap();
+    let point = Shape::from_vertex(&Vertex::from_point(&Point::new(on[0], on[1], on[2])));
+    let mut faces = model.shape.faces().map(|face| Shape::from_face(&face));
+    let face = faces.find(|face| face.distance(&point).is_some_and(|d| d.value < 1e-6));
+    let named = model.names.reference(&face.unwrap(), &model.shape).unwrap();
+    let pin = annotations::pin_on_part(&view, at.1, &model, &named, on).unwrap();
+    assert_eq!(pin.data, at.1);
+    let change = AnnotationsChange::AddThread {
+        thread: Uuid::new_v4(),
+        pin,
+        comment: Comment::new(p.w.project.user(), 1, "Too thin".into()),
+    };
+    let reg = modules::registry();
+    annotations::write_change(&mut p.w.project, &reg, at.0, change).unwrap();
+}
+
+/// A comment written in an Assembly further out is on the part as well.
+#[test]
+fn revert_keeps_a_part_with_a_comment_from_an_outer_assembly() {
+    for depth in [1, 2] {
+        // The top of the first peg, and that of the part placed by hand.
+        for (on, kept) in [([0., 80., 12.], true), ([50.5, 8.5, 2.], false)] {
+            let mut p = parameters();
+            let mut at = (p.document, p.data);
+            for level in 0..depth {
+                at = outer(&mut p, &format!("/outer {level}"), at.1);
+            }
+            let ops = whole(&p);
+            let (answer, key) = deliver(&mut p, &ops);
+            let peg = made(&answer);
+            let further = 200. * f64::from(depth);
+            comment_on_face(&mut p, at, [on[0] + further, on[1], on[2]]);
+            let revert = p.w.undo_batch(key);
+            if kept {
+                assert_eq!(revert, Err(Error::Stale), "depth {depth}");
+            } else {
+                revert.unwrap();
+            }
+            assert_eq!(part(&p.w, peg).is_some(), kept, "depth {depth}");
+        }
     }
 }
 
