@@ -614,7 +614,7 @@ impl PartWorkspace {
         let (_, value_box) = self.value_box_of(cx, &shown);
         let width = value_box.width();
         let center = Self::value_box_center(cx, &state, &shown, width)?;
-        Some(placed(cx, center, width, value_box))
+        Some(placed(cx, &[], center, width, value_box))
     }
 
     /// Ends typing once the draft closes or its number reloads, like after an undo.
@@ -678,15 +678,31 @@ impl PartWorkspace {
     }
 }
 
-/// A value box `content` `width` wide centered on `center` in the view.
+/// A value box `content` `width` wide centered on `center` in the view, beside the boxes of other
+/// values, each with its center and its width.
 pub fn placed<'a>(
     cx: &ViewCx<'_>,
+    others: &[(glam::Vec2, f32)],
     center: glam::Vec2,
     width: f32,
     content: impl Into<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
     let bounds = cx.viewport.bounds();
-    workspace_kit::value_box::placed(center + glam::Vec2::new(bounds.x, bounds.y), width, content)
+    let origin = glam::Vec2::new(bounds.x, bounds.y);
+    let covers =
+        workspace_kit::view_frame::box_covers(cx.viewport, &cx.layout, cx.shared.dialog_height);
+    let others = others.iter().map(|&(center, width)| {
+        let half = workspace_kit::value_box::half(width);
+        (origin + center - half, origin + center + half)
+    });
+    workspace_kit::value_box::placed(
+        cx.viewport,
+        covers,
+        others.collect(),
+        origin + center,
+        width,
+        content,
+    )
 }
 
 /// Takes the focus from the focused text field.
