@@ -1542,8 +1542,11 @@ async fn a_full_store_keeps_the_old_key_until_the_new_one_fits() {
     assert!(told().is_empty());
     assert_eq!((aside(&old), aside(&new)), (1, 0));
 
+    // Room for the longer key, but not for a second copy of the log.
+    leave_room(200);
     fs::store().find_aside();
     stored_or_told().await;
+    free_room();
     assert_eq!(told(), [FolderChange::Aside(new.clone())]);
     assert_eq!((aside(&old), aside(&new)), (0, 1));
     let mut reopened = Writer::open(&new, data, registry(false));

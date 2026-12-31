@@ -1549,14 +1549,22 @@ fn move_aside(from: &Path, to: &Path, name: &str) -> bool {
     let Ok(Some(kept)) = storage.get_item(&old) else {
         return false;
     };
-    // This may be the only copy. Even restoring the old key could fail if another
-    // tab took its space, so keep it until the new one fits.
-    if let Err(e) = storage.set_item(&aside_key(to, name), &kept) {
-        log::error!("moving what a tab set aside failed: {}", describe(&e));
-        return false;
+    let new = aside_key(to, name);
+    if from == to {
+        return true;
     }
-    if from != to && storage.get_item(&old).ok().flatten().as_ref() == Some(&kept) {
-        let _ = storage.remove_item(&old);
+    // It may be the only copy, so it stays until the new key holds it. A long log
+    // only fits once its own room is free, and goes back there should the longer key not fit.
+    let copied = storage.set_item(&new, &kept).is_ok();
+    let _ = storage.remove_item(&old);
+    if !copied {
+        if let Err(e) = storage.set_item(&new, &kept) {
+            log::error!("moving what a tab set aside failed: {}", describe(&e));
+            if let Err(e) = storage.set_item(&old, &kept) {
+                log::error!("putting it back failed: {}", describe(&e));
+            }
+            return false;
+        }
     }
     true
 }
