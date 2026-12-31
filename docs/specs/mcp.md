@@ -960,7 +960,28 @@ Both examples show the `operations` array. The window checks the proposed
 changes in order and rebuilds affected models and drawings before accepting
 one change across all documents. Inspect the aliases, operation results,
 affected documents and diagnostics. Use `inspect` to check the resulting
-geometry. New build errors or broken dimensions prevent delivery. The
+geometry.
+
+Read `no_effect` first. The reply has it only when a new step left its Part
+as it was, such as a hole beside the body, a cut that misses or an added
+block inside another one. Each row gives the `operation` by its zero-based
+index, the `document`, the `step` and the reason as `message`. Such a step
+is saved like any other. Change its inputs or remove it. The rows are about
+the Part as the whole batch leaves it, so a later operation can give a step
+an effect or take it away.
+
+`diagnostics` lists what the affected documents report after the batch. For a
+Part the batch edits, the row of a step has the `message` its dialog shows.
+Its `severity` is `error`, `warning` or, for a step the batch made, `note`:
+something the step did that needs no change, such as a coil that touches no
+body and becomes a separate part. A document that only uses the edited Part
+gets a row without a message, and so do further rows once all messages
+together pass 16 KiB.
+
+New build errors or broken dimensions prevent delivery. When a step of an
+edited Part fails, the refusal is the message of that step, at the
+operation that made or changed it. For any other step the message starts
+with the name of the step. The
 finished model and its placements must still make each swept cut and
 keep neighboring spline points distinct, including the closing pair.
 A repair can leave existing issues. Each missing joint snap counts separately.

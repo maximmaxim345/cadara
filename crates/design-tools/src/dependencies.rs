@@ -12,6 +12,7 @@ use crate::{
     PlanError,
 };
 use assembly_module::{build::BuiltAssembly, AssemblyModule};
+use design_commands::text;
 use drawing_module::{Drawing, DrawingModule};
 use model_cache::ModelCache;
 use model_io::dimension::{Looking, Trust, Writing};
@@ -24,6 +25,9 @@ use texts::untranslated;
 use uuid::Uuid;
 
 const MAX_DIAGNOSTICS: usize = 256;
+/// The most bytes the messages of all rows take, so they never make a reply too long. Rows after
+/// that come without one.
+const MAX_WORDS: usize = 16 * 1024;
 
 fn exact_bounds(model: &BuiltModel) -> Option<Value> {
     if model.shape.is_null() {
@@ -50,10 +54,11 @@ pub fn geometry(model: &BuiltModel) -> Value {
 
 // Keep evidence separate from the public summary. A different failure on the
 // same item must still block the edit, even when both summaries are identical.
-#[derive(PartialEq)]
 struct Issue {
     summary: Value,
     evidence: Value,
+    /// What the model says about it, only for a step of the Part the edit itself changes.
+    message: Option<String>,
 }
 
 impl Issue {
@@ -61,20 +66,26 @@ impl Issue {
         Self {
             summary,
             evidence: Value::Null,
+            message: None,
         }
+    }
+
+    fn saying(self, message: Option<String>) -> Self {
+        Self { message, ..self }
     }
 
     fn item(kind: &'static str, id: Uuid, evidence: Value) -> Self {
         Self {
             summary: json!({"severity":"error","kind":kind,"id":id}),
             evidence,
+            message: None,
         }
     }
 
     fn allows(&self, current: &Self) -> bool {
         // A repaired dimension still exports with a warning. Losing it
         // omits it entirely. Allow the improvement in the other direction.
-        self == current
+        (&self.summary, &self.evidence) == (&current.summary, &current.evidence)
             || (self.summary["trust"] == "lost"
                 && current.summary["trust"] == "repaired"
                 && self.summary["dimension"] == current.summary["dimension"])
@@ -262,14 +273,23 @@ fn issues(
         ));
     }
     let built = build(cache, view, data)?;
+    let edited = edits_part(view, other, data);
     let mut issues = Vec::new();
     for error in &built.errors {
         issues.push(Issue {
             summary: json!({"severity":"error","step":error.step}),
             evidence: json!(error),
+            message: edited.then(|| text(&error.to_string())),
         });
     }
     profiles::collect(view, other, data, baseline, &built, &mut issues)?;
+    if edited {
+        notes(view, other, data, &built, &mut issues)?;
+    } else {
+        for issue in &mut issues {
+            issue.message = None;
+        }
+    }
     for copy in crate::part_edit::missing_copies(view, other, data, &built) {
         let evidence = json!([copy.source, copy.step, copy.index]);
         issues.push(match copy.instance {
@@ -277,6 +297,7 @@ fn issues(
             None => Issue {
                 summary: json!({"severity":"error","kind":"pattern_copy","step":copy.step}),
                 evidence,
+                message: None,
             },
         });
     }
@@ -287,6 +308,7 @@ fn issues(
             None => Issue {
                 summary: json!({"severity":"error","kind":"combine_cutter","step":cut.step}),
                 evidence,
+                message: None,
             },
         });
     }
@@ -312,6 +334,42 @@ fn issues(
         }
     }
     Ok((issues, failures))
+}
+
+/// Whether the edit from `other` to `view`, or back, changes the Part `data` itself, not only what
+/// it reads of others. Only then the caller names its steps, so the model may speak about them.
+fn edits_part(view: &ProjectView, other: &ProjectView, data: DataId) -> bool {
+    let part = view.open_data_by_id::<ModelingModule>(data);
+    let old = other.open_data_by_id::<ModelingModule>(data);
+    part.zip(old)
+        .is_some_and(|(part, old)| part.persistent != old.persistent)
+}
+
+/// What the model notes about the steps `other` lacks.
+fn notes(
+    view: &ProjectView,
+    other: &ProjectView,
+    data: DataId,
+    built: &BuiltModel,
+    issues: &mut Vec<Issue>,
+) -> Result<(), PlanError> {
+    let steps = |view: &ProjectView| {
+        let part = view.open_data_by_id::<ModelingModule>(data);
+        let steps = part.into_iter().flat_map(|part| part.persistent.steps());
+        steps.map(|step| step.id).collect::<BTreeSet<_>>()
+    };
+    let (new, old) = (steps(view), steps(other));
+    for note in &built.notes {
+        if !new.contains(&note.step) || old.contains(&note.step) {
+            continue;
+        }
+        if issues.len() >= MAX_DIAGNOSTICS {
+            return Err(PlanError::TooLarge);
+        }
+        let summary = json!({"severity":"note","step":note.step});
+        issues.push(Issue::visible(summary).saying(Some(text(&note.message))));
+    }
+    Ok(())
 }
 
 #[derive(PartialEq, Eq)]
@@ -379,12 +437,19 @@ pub enum DependencyError {
     /// An edit to data without a document cannot be authorized by a document grant.
     #[error("{}", untranslated("The changed data has no owning document."))]
     MissingOwner,
+    /// A step of an edited Part fails now, with what the model says about it.
+    #[error("{message}")]
+    Step {
+        data: DataId,
+        step: Uuid,
+        message: String,
+    },
     #[error(transparent)]
     Plan(#[from] PlanError),
 }
 
-/// Results of a trial rebuild. Project messages and private comparison evidence
-/// stay inside the checker.
+/// Results of a trial rebuild. Private comparison evidence and what the model
+/// says about anything but the steps of an edited Part stay inside the checker.
 #[derive(Debug)]
 pub struct Report {
     /// Documents that may build differently, including those directly edited.
@@ -398,54 +463,74 @@ pub struct Report {
 enum Regression<'a> {
     Assembly,
     Override,
-    Issue(&'a Value),
+    Issue(&'a Issue),
 }
 
 impl Regression<'_> {
-    fn rejection(self) -> PlanError {
+    fn rejection(self, data: DataId) -> DependencyError {
+        if let Self::Issue(Issue {
+            summary,
+            message: Some(message),
+            ..
+        }) = self
+        {
+            let step = summary["step"].as_str().and_then(|id| id.parse().ok());
+            return step.map_or_else(
+                || PlanError::Design(message.clone()).into(),
+                |step| DependencyError::Step {
+                    data,
+                    step,
+                    message: message.clone(),
+                },
+            );
+        }
+        let kind = match self {
+            Self::Issue(issue) => issue.summary["kind"].as_str(),
+            Self::Assembly | Self::Override => None,
+        };
         let message = match self {
             Self::Override => untranslated(
                 "A placement override became invalid. Check its source parameters, units and circular references.",
             ),
-            Self::Issue(issue) if issue["kind"] == "spline" => untranslated(
+            _ if kind == Some("spline") => untranslated(
                 "Two spline fit points now coincide. Check the dimensions that position them.",
             ),
-            Self::Issue(issue) if issue["kind"] == "profile" => untranslated(
+            _ if kind == Some("profile") => untranslated(
                 "An Extrude or Revolve lost a selected profile or made no change. Check the sketch and affected body.",
             ),
-            Self::Issue(issue) if issue["kind"] == "sweep" => untranslated(
+            _ if kind == Some("sweep") => untranslated(
                 "A Sweep no longer builds as requested. Check its path, profile and affected body.",
             ),
-            Self::Issue(issue) if issue["kind"] == "combine_cutter" => untranslated(
+            _ if kind == Some("combine_cutter") => untranslated(
                 "A cutting body no longer removes material. Check its position and size.",
             ),
-            Self::Issue(issue) if issue["kind"] == "empty_source" => untranslated(
+            _ if kind == Some("empty_source") => untranslated(
                 "A drawing view has no bodies to show. Check its source model.",
             ),
-            Self::Issue(issue) if issue["kind"] == "incomplete_source" => untranslated(
+            _ if kind == Some("incomplete_source") => untranslated(
                 "A new sheet needs a complete source model. Check its steps and placements.",
             ),
-            Self::Issue(issue) if issue["kind"] == "pattern_copy" => untranslated(
+            _ if kind == Some("pattern_copy") => untranslated(
                 "A pattern copy made no change. Check the pattern source and positions.",
             ),
-            Self::Assembly | Self::Issue(_) => untranslated(
+            _ => untranslated(
                 "A dependent model failed to rebuild. Inspect its inputs.",
             ),
         };
-        PlanError::Design(message.to_owned())
+        PlanError::Design(message.to_owned()).into()
     }
 
     fn summary(self, owner: DocumentId) -> Value {
         let kind = match self {
             Self::Assembly => "assembly",
             Self::Override => "override",
-            Self::Issue(issue) => {
-                if let Some(step) = issue.get("step") {
+            Self::Issue(Issue { summary, .. }) => {
+                if let Some(step) = summary.get("step") {
                     // A missing pattern copy has its own public kind even on a step.
-                    let kind = issue["kind"].as_str().unwrap_or("step");
+                    let kind = summary["kind"].as_str().unwrap_or("step");
                     return json!({"document":owner,"kind":kind,"step":step});
                 }
-                issue["kind"]
+                summary["kind"]
                     .as_str()
                     .expect("every non-step error has a kind")
             }
@@ -468,9 +553,13 @@ enum Check<'a> {
 }
 
 impl Check<'_> {
-    fn regression(&mut self, owner: DocumentId, issue: Regression<'_>) -> Result<(), PlanError> {
+    fn regression(
+        &mut self,
+        (owner, data): (DocumentId, DataId),
+        issue: Regression<'_>,
+    ) -> Result<(), DependencyError> {
         match self {
-            Self::Strict => Err(issue.rejection()),
+            Self::Strict => Err(issue.rejection(data)),
             Self::Trial { introduced } => {
                 // Distinct causes can map to the same public diagnosis. Keep
                 // comparing each cause, but spend the response budget only once.
@@ -478,7 +567,7 @@ impl Check<'_> {
                 if introduced.contains(&summary) {
                     return Ok(());
                 }
-                append(introduced, summary)
+                Ok(append(introduced, summary)?)
             }
         }
     }
@@ -542,9 +631,13 @@ fn compare(
 ) -> Result<(BTreeSet<DocumentId>, Vec<Value>), DependencyError> {
     let mut affected = BTreeSet::new();
     let mut diagnostics = Vec::new();
+    let mut words = 0;
     #[cfg(not(target_arch = "wasm32"))]
     let mut layout = LayoutWarnings::new(cache, after);
-    for data in after.outdated_since(before) {
+    // A failure in an edited Part explains those of its readers, so it is the one to report.
+    let mut outdated: Vec<_> = after.outdated_since(before).into_iter().collect();
+    outdated.sort_by_key(|&data| !edits_part(after, before, data));
+    for data in outdated {
         let owner = after.owner_of(data).ok_or(DependencyError::MissingOwner)?;
         affected.insert(owner);
         // An intermediate operation can leave a profile open. Check the
@@ -553,7 +646,10 @@ fn compare(
             if matches!(check, Check::Strict) || !matches!(error, PlanError::Design(_)) {
                 return Err(error.into());
             }
-            check.regression(owner, Regression::Issue(&json!({"kind":"sweep"})))?;
+            check.regression(
+                (owner, data),
+                Regression::Issue(&Issue::visible(json!({"kind":"sweep"}))),
+            )?;
         }
         let views = view_count(after, data);
         if views > design_commands::drawing_edit::MAX_VIEWS && views > view_count(before, data) {
@@ -578,7 +674,7 @@ fn compare(
             Some((&mut layout, owner)),
         )?;
         if failures.check(&previous).is_err() {
-            check.regression(owner, Regression::Assembly)?;
+            check.regression((owner, data), Regression::Assembly)?;
         }
         let invalid = invalid_overrides(after, data);
         if !invalid.is_empty() {
@@ -587,20 +683,23 @@ fn compare(
                 .iter()
                 .any(|(key, error)| old.get(key) != Some(error))
             {
-                check.regression(owner, Regression::Override)?;
+                check.regression((owner, data), Regression::Override)?;
             }
         }
         for issue in current {
             if let Some(index) = baseline.iter().position(|old| old.allows(&issue)) {
                 baseline.swap_remove(index);
             } else if issue.summary["severity"] == "error" {
-                check.regression(owner, Regression::Issue(&issue.summary))?;
+                check.regression((owner, data), Regression::Issue(&issue))?;
             }
             let mut summary = issue.summary;
-            summary
-                .as_object_mut()
-                .ok_or(PlanError::Failed)?
-                .insert("document".to_owned(), json!(owner));
+            let row = summary.as_object_mut().ok_or(PlanError::Failed)?;
+            row.insert("document".to_owned(), json!(owner));
+            let fits = |message: &String| words + message.len() <= MAX_WORDS;
+            if let Some(message) = issue.message.filter(fits) {
+                words += message.len();
+                row.insert("message".to_owned(), json!(message));
+            }
             append(&mut diagnostics, summary)?;
         }
         // A trial also explains invalid formulas that no step reads. A batch

@@ -215,7 +215,9 @@ fn losing_the_other_snapped_face_is_a_new_failure_even_with_the_same_error() {
     assert_eq!(built(&f).joint_errors, lost);
     assert!(design::batch::dependents(&cache, &one, &other).is_err());
     for repaired in [&one, &other] {
-        let (_, remaining) = design::batch::dependents(&cache, &both, repaired).unwrap();
+        let (_, mut remaining) = design::batch::dependents(&cache, &both, repaired).unwrap();
+        // The step that comes back has a note of its own.
+        remaining.retain(|row| row["severity"] != "note");
         assert_eq!(
             remaining,
             [json!({"document":owner,"severity":"error","kind":"joint","id":id(12)})]

@@ -1,16 +1,18 @@
 //! How the cache builds a part: through the walk cache of the part, up to
 //! an open draft, and with the parameter overrides of an instance.
 
+use crate::inputs::{Chain, Inputs};
 use crate::kind::{Kind, KindBuild};
-use crate::{Build, OthersDraft, Shown};
+use crate::{Build, ModelCache, OthersDraft, Shown};
 use assembly_module::build::SourceError;
 use assembly_module::AssemblyModule;
-use modeling_module::persistent_data::{PersistentData, WALKED};
-use modeling_module::session_data::{Rollback, ShownSession};
+use modeling_module::persistent_data::{BuiltModel, PersistentData, WALKED};
+use modeling_module::session_data::{BeforeDraft, Rollback, ShownSession, Splice};
 use modeling_module::ModelingModule;
 use project::{DataId, ModuleId, ProjectView, TrackedProjectView};
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use uuid::Uuid;
 
 /// The kind of Part documents, whose data the modeling module holds.
 #[derive(Debug, Clone, Copy, Default)]
@@ -136,6 +138,34 @@ impl Kind for PartKind {
 
     fn empty(&self) -> Shown {
         Shown::new(Arc::new(PersistentData::default().build()))
+    }
+}
+
+impl ModelCache {
+    /// The part `data` of `view` as it stands before its step `step`, on the steps its last build
+    /// here walked alike. Keeps nothing, so call it right after [`Self::built`] of the part.
+    #[must_use]
+    pub fn before_step(
+        &self,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        step: Uuid,
+    ) -> Option<BuiltModel> {
+        let part = view.open_data_by_id::<ModelingModule>(data)?;
+        let (tracked, _) = TrackedProjectView::new(Arc::clone(view));
+        let chain = Chain::default();
+        let inputs = Inputs::new(self, data, None, false, view, &tracked, &chain);
+        let before = BeforeDraft {
+            step,
+            splice: Splice::Replace,
+            hidden_parts: &BTreeSet::new(),
+        };
+        let walk = self.walk_of(data);
+        let walking = walk.beside();
+        Some(
+            part.persistent
+                .build_before_draft(before, &inputs, Some(&walking)),
+        )
     }
 }
 

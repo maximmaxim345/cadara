@@ -2,11 +2,11 @@
 //! delivers the exact groups together, without replaying the editing commands.
 use super::super::{assembly_edit, drawing_edit, inspection::GeometryKey, part_edit, sketch_edit};
 use super::{
-    dependents, document, inspect, problem, unproven, AssemblyModule, Change, ChangeBuilder,
+    dependents_by, document, inspect, problem, unproven, AssemblyModule, Change, ChangeBuilder,
     DrawingModule, Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project,
     ProjectView,
 };
-use design_tools::commands::part_edit::Edit;
+use design_tools::{commands::part_edit::Edit, PlanError};
 use modeling_module::persistent_data::ModelingTransaction;
 use project::DataId;
 use serde_json::{json, Value};
@@ -30,6 +30,10 @@ struct Trial<'a> {
     keys: &'a BTreeMap<Uuid, GeometryKey>,
     aliases: BTreeMap<String, (Uuid, Uuid)>,
     edited_parts: BTreeSet<DataId>,
+    /// The steps made, per Part, each with its operation.
+    made: BTreeMap<DataId, BTreeMap<Uuid, usize>>,
+    /// The last operation that changed each item.
+    authors: BTreeMap<Uuid, usize>,
 }
 
 pub fn seed(project: &Project, index: usize) -> Result<Uuid, Error> {
@@ -123,18 +127,50 @@ impl Trial<'_> {
         );
         let data = document(&view, *doc)?.primary();
         let model = inspect::build(self.cache, &view, data)?;
-        if let Some(count) = count {
-            part_edit::check_result(&model, id, count)?;
-            let part = view
-                .open_data_by_id::<ModelingModule>(data)
-                .ok_or(Error::Invalid)?;
-            part_edit::check_source_regions(part.persistent, &model, id)?;
-        } else if selected {
-            part_edit::check_profile_result(&view, data, &model, id)?;
-        } else {
-            part_edit::check_sweep_result(&model, id)?;
+        let part = view
+            .open_data_by_id::<ModelingModule>(data)
+            .ok_or(Error::Invalid)?
+            .persistent;
+        let checked = match count {
+            Some(count) => part_edit::check_result(&model, id, count)
+                .and_then(|()| part_edit::check_source_regions(part, &model, id)),
+            None if selected => part_edit::check_profile_result(&view, data, &model, id),
+            None => part_edit::check_sweep_result(&model, id),
+        };
+        checked.map_err(|error| match error {
+            PlanError::Failed | PlanError::Design(_) => {
+                part_edit::complaint(part, &model, id).map_or_else(|| error.into(), Error::Design)
+            }
+            error => error.into(),
+        })
+    }
+
+    /// Keeps which operation made or changed a step.
+    fn record(&mut self, index: usize, next: &Step) {
+        for write in &next.writes {
+            if let Some((data, ModelingTransaction::Create(made))) =
+                write.transaction::<ModelingModule>()
+            {
+                self.made.entry(data).or_default().insert(made.id, index);
+            }
         }
-        Ok(())
+        self.authors
+            .extend(next.changed.iter().map(|id| (*id, index)));
+    }
+
+    /// The new steps that leave their Part as it was in `after`, in the order they were made.
+    fn without_effect(&self, after: &Arc<ProjectView>) -> Result<Vec<Value>, Error> {
+        let mut rows = Vec::new();
+        for (data, made) in &self.made {
+            let document = after.owner_of(*data).ok_or(Error::Denied)?;
+            let steps = made.keys().copied().collect();
+            for (step, message) in part_edit::without_effect(self.cache, after, *data, &steps)? {
+                let row = json!({"document":document,"step":step,"operation":made[&step],"message":message});
+                rows.push((made[&step], row));
+            }
+        }
+        rows.sort_by_key(|(index, _)| *index);
+        Ok(rows.into_iter().map(|(_, row)| row).collect())
     }
 
     /// Plans one edit of the Part `data` of the document `doc`, or of one of its sketches.
@@ -253,6 +289,7 @@ impl Trial<'_> {
         check(&current, &op, next.id, &next.writes)?;
         self.apply(&current, &next.writes)?;
         self.check_feature(&op, next.id)?;
+        self.record(index, &next);
         if let Some(name) = name {
             self.aliases.insert(name, (doc, next.id));
         }
@@ -288,6 +325,8 @@ pub fn plan_checked(
         keys,
         aliases: BTreeMap::new(),
         edited_parts: BTreeSet::new(),
+        made: BTreeMap::new(),
+        authors: BTreeMap::new(),
     };
     let mut changed = BTreeSet::new();
     let mut results = Vec::new();
@@ -316,7 +355,8 @@ pub fn plan_checked(
     if !after.outdated_since(&staged).is_empty() || !staged.outdated_since(&after).is_empty() {
         return Err(Error::Failed);
     }
-    let (affected, diagnostics) = dependents(cache, &original, &after)?;
+    let no_effect = trial.without_effect(&after)?;
+    let (affected, diagnostics) = dependents_by(cache, &original, &after, &trial.authors)?;
     if affected.is_empty() {
         return Err(problem(untranslated("The batch made no change.")));
     }
@@ -325,8 +365,9 @@ pub fn plan_checked(
         .into_iter()
         .map(|(name, (doc, id))| (name, json!({"document":doc,"id":id})))
         .collect::<BTreeMap<_, _>>();
-    Ok((
-        json!({"preview":preview,"aliases":aliases,"operations":results,"affected_documents":affected,"changed_ids":changed,"diagnostics":diagnostics}),
-        groups,
-    ))
+    let mut report = json!({"preview":preview,"aliases":aliases,"operations":results,"affected_documents":affected,"changed_ids":changed,"diagnostics":diagnostics});
+    if !no_effect.is_empty() {
+        report["no_effect"] = no_effect.into();
+    }
+    Ok((report, groups))
 }

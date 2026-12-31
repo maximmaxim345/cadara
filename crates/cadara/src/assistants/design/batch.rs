@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use texts::untranslated;
+use uuid::Uuid;
 
 /// Who may use the command of `op`. The authority asks here, where its tests
 /// can reserve one.
@@ -130,7 +131,17 @@ pub fn apply(
     if !after.outdated_since(&actual).is_empty() || !actual.outdated_since(&after).is_empty() {
         return Err(Error::Failed);
     }
-    let (affected, diagnostics) = dependents(cache, &before, &after)?;
+    let authors = operations
+        .iter()
+        .enumerate()
+        .filter_map(|(index, op)| match op {
+            Operation::ChangeExtrude {
+                step: StepTarget::Id(step),
+                ..
+            } => Some((*step, index)),
+            _ => None,
+        });
+    let (affected, diagnostics) = dependents_by(cache, &before, &after, &authors.collect())?;
     if affected.is_empty() {
         return Err(problem(untranslated("The batch made no change.")));
     }
@@ -139,14 +150,37 @@ pub fn apply(
     )
 }
 
+/// The documents a change reaches and what their builds say. A step that fails now is reported
+/// under its name.
 pub fn dependents(
     cache: &ModelCache,
     before: &Arc<ProjectView>,
     after: &Arc<ProjectView>,
 ) -> Result<(BTreeSet<project::DocumentId>, Vec<Value>), Error> {
+    dependents_by(cache, before, after, &BTreeMap::new())
+}
+
+/// Like [`dependents`], with a step that fails now at the operation of `authors` that changed it.
+fn dependents_by(
+    cache: &ModelCache,
+    before: &Arc<ProjectView>,
+    after: &Arc<ProjectView>,
+    authors: &BTreeMap<Uuid, usize>,
+) -> Result<(BTreeSet<project::DocumentId>, Vec<Value>), Error> {
     dependencies::dependents(cache, before, after).map_err(|error| match error {
         DependencyError::MissingOwner => Error::Denied,
         DependencyError::Plan(error) => error.into(),
+        DependencyError::Step {
+            data,
+            step,
+            message,
+        } => match authors.get(&step) {
+            Some(index) => Error::Design(message).at(*index),
+            None => Error::Design(match after.open_data_by_id::<ModelingModule>(data) {
+                Some(part) => super::part_edit::named(part.persistent, step, &message),
+                None => message,
+            }),
+        },
     })
 }
 

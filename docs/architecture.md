@@ -3400,10 +3400,13 @@ in two independent replicas and rebuild. `dependencies` compares the
 affected models, placement overrides and drawing dimensions. It checks
 affected patterns and cuts at their own steps, before later features
 can obscure missing copies or consumed tools. It keeps the evidence for
-each failure separate from the compact diagnosis given to a caller.
-The edit
-path refuses a new failure. A trial instead lists it and retains the
-other sample. No temporary edit enters the original project log.
+each failure separate from the compact diagnosis given to a caller. Only
+for a Part the edit itself changes does the diagnosis carry what the model
+says about a step. After the last operation `part_edit::without_effect`
+compares the bodies before and after each new step
+(`ModelCache::before_step`), so a batch can report one that does nothing.
+The edit path refuses a new failure. A trial instead lists it and retains
+the other sample. No temporary edit enters the original project log.
 
 `design_tools::sketch_edit::image` prepares strokes in the committed
 sketch's own plane. The desktop's `design/sketch_image.rs` maps them to

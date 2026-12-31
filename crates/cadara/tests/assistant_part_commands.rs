@@ -8,6 +8,8 @@ mod common;
 pub mod design;
 #[path = "assistant_part_commands/regions.rs"]
 mod regions;
+#[path = "assistant_part_commands/words.rs"]
+mod words;
 
 use common::Fixture;
 use design::{
@@ -264,7 +266,10 @@ fn batch_checks_the_pick_at_its_turn_and_rebuilds_the_result() {
         plan(&[fillet(0.1), fillet(0.1)]).unwrap_err(),
         Error::Stale.at(1)
     );
-    assert!(matches!(plan(&[fillet(10.)]), Err(Error::Design(_))));
+    assert!(matches!(
+        plan(&[fillet(10.)]),
+        Err(Error::Operation { index: 0, source }) if matches!(*source, Error::Design(_))
+    ));
     assert_eq!(
         f.view()
             .open_data_by_id::<ModelingModule>(data)

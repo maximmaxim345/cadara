@@ -171,7 +171,12 @@ fn rebuilt(
         let reason = untranslated(
             "Part rebuild failed. Nothing was saved. Check this step or try a different value.",
         );
-        return Err(Error::Design(format!("{reason} {}", first.step)));
+        let says = first.to_string();
+        let says = view.open_data_by_id::<ModelingModule>(data).map_or_else(
+            || super::text(&says),
+            |part| super::part_edit::named(part.persistent, first.step, &says),
+        );
+        return Err(Error::Design(format!("{reason} {} {says}", first.step)));
     }
     Ok(model)
 }
