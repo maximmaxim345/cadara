@@ -275,6 +275,10 @@ impl Workspace for PostWorkspace {
         }
     }
 
+    fn typed(&self, _cx: &ViewContext<'_, PostShared>) -> Vec<workspace::Typed> {
+        Vec::new()
+    }
+
     fn update(
         &mut self,
         cx: &mut Context<'_, PostShared>,

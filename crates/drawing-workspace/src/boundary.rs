@@ -702,6 +702,15 @@ impl Workspace for DrawingWorkspace {
         reached.map(|change| reached_notice(!redo, &change.name))
     }
 
+    fn typed(&self, cx: &ViewCx<'_>) -> Vec<workspace::Typed> {
+        let drawing = Self::drawing(cx.view, self.data);
+        let dialog = self.dialog.as_ref();
+        (dialog
+            .and_then(|dialog| dialog.typed(drawing, self.data))
+            .into_iter())
+        .collect()
+    }
+
     fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
         if self.export.as_mut().is_some_and(ExportDialog::close_list) {
             return true;

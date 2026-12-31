@@ -56,6 +56,23 @@ impl ParamEdit {
         self.expression = text;
         self.refused = false;
     }
+
+    /// The row as typed so far, `None` while it says what is saved. A parameter that is deleted
+    /// meanwhile keeps its row, so only the document takes it along.
+    #[must_use]
+    pub fn typed(&self) -> Option<workspace::Typed> {
+        let saved = self.original.as_deref().unwrap_or_default();
+        if self.name == saved && self.expression == self.opened {
+            return None;
+        }
+        let filled = [&self.name, &self.expression];
+        let filled: Vec<_> = filled
+            .iter()
+            .map(|t| t.trim())
+            .filter(|t| !t.is_empty())
+            .collect();
+        workspace::Typed::of_document(&filled.join(" = "))
+    }
 }
 
 /// The field of a parameter row an [`EditError`] is about.

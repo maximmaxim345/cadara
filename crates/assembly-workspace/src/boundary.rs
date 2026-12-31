@@ -10,7 +10,7 @@ use crate::positions::PositionMessage;
 use crate::slide::SlideMessage;
 use crate::tool_help;
 use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
-use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::shared_data::{OthersDraft, SharedChange};
@@ -35,6 +35,7 @@ use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::look_up::LookUp;
+use workspace_kit::parameters::ParamEdit;
 use workspace_kit::pick_list::PickListMessage;
 use workspace_kit::ui::recovery::preview_held;
 use workspace_kit::view_frame::Framing;
@@ -1760,17 +1761,23 @@ impl AssemblyWorkspace {
     }
 
     fn row_exists(cx: &ViewCx<'_>, target: &RowTarget) -> bool {
-        let assembly = Self::assembly(cx);
+        match target {
+            RowTarget::Step(id) => Self::draft_explosion(cx)
+                .is_some_and(|explosion| explosion.steps.iter().any(|step| step.id == *id)),
+            _ => Self::row_in(Self::assembly(cx), target),
+        }
+    }
+
+    /// Whether `assembly` holds what the row `target` names.
+    pub(crate) fn row_in(assembly: &Assembly, target: &RowTarget) -> bool {
         match *target {
             RowTarget::Instance(id) => assembly.instance(id).is_some(),
             RowTarget::Joint(id) => assembly.joint(id).is_some(),
             RowTarget::MotionLink(id) => assembly.motion_link(id).is_some(),
             RowTarget::Pattern(id) => assembly.pattern(id).is_some(),
-            RowTarget::Copy(_) | RowTarget::Inside(_) => false,
+            RowTarget::Copy(_) | RowTarget::Inside(_) | RowTarget::Step(_) => false,
             RowTarget::Part(data) => assembly.parts().iter().any(|p| p.data == data),
             RowTarget::Explosion(id) => assembly.explosion(id).is_some(),
-            RowTarget::Step(id) => Self::draft_explosion(cx)
-                .is_some_and(|explosion| explosion.steps.iter().any(|step| step.id == id)),
         }
     }
 }
@@ -1944,6 +1951,14 @@ impl Workspace for AssemblyWorkspace {
             Key::Character("m") if plain => Some(Message::Move),
             _ => None,
         }
+    }
+
+    fn typed(&self, cx: &ViewCx<'_>) -> Vec<workspace::Typed> {
+        let mut typed = workspace_kit::comments::Comments::typed(cx);
+        typed.extend(self.typed_name(cx));
+        typed.extend(self.views.typed(cx.view, cx.document));
+        typed.extend(self.params.edit.as_ref().and_then(ParamEdit::typed));
+        typed
     }
 
     fn facts(&self, cx: &ViewCx<'_>) -> workspace::Facts {

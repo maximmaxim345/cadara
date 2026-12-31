@@ -32,6 +32,18 @@ pub enum RenameTarget {
     Part(PartId),
 }
 
+impl RenameTarget {
+    /// Whether `part` still has it: the step, the folder, or the step that makes the body.
+    pub(crate) fn is_in(&self, part: &modeling_module::persistent_data::PersistentData) -> bool {
+        let step = |id| part.steps().iter().any(|step| step.id == id);
+        match self {
+            Self::Step(id) => step(*id),
+            Self::Folder(id) => part.folder(*id).is_some(),
+            Self::Part(PartId::Body(body)) => step(body.step),
+        }
+    }
+}
+
 /// An inline rename in progress.
 #[derive(Debug, Clone)]
 pub struct Renaming {
@@ -509,25 +521,43 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         target: RenameTarget,
     ) -> iced::Task<Message> {
-        let text = match &target {
-            RenameTarget::Step(id) => {
-                let Some(step) = Self::steps(cx).into_iter().find(|s| s.id == *id) else {
-                    return iced::Task::none();
-                };
-                step.name
-            }
-            RenameTarget::Folder(id) => {
-                let Some(folder) = Self::persistent(cx).folder(*id) else {
-                    return iced::Task::none();
-                };
-                folder.name.clone()
-            }
-            RenameTarget::Part(part) => Self::part_title(cx, part),
+        let Some(text) = Self::name_of(cx, &target) else {
+            return iced::Task::none();
         };
         self.renaming = Some(Renaming { target, text });
         icara::system_keyboard::focus(RENAME_FIELD)
             .chain(iced::widget::operation::select_all(RENAME_FIELD))
             .chain(icara::show_field(DESIGN_SCROLL, RENAME_FIELD))
+    }
+
+    /// What `target` is called now, `None` once its step or folder is gone.
+    fn name_of(cx: &ViewCx<'_>, target: &RenameTarget) -> Option<String> {
+        let persistent = Self::persistent(cx);
+        match target {
+            RenameTarget::Step(id) => {
+                let step = persistent.steps().iter().find(|step| step.id == *id)?;
+                Some(step.name.clone())
+            }
+            RenameTarget::Folder(id) => Some(persistent.folder(*id)?.name.clone()),
+            RenameTarget::Part(part) => Some(Self::part_title(cx, part)),
+        }
+    }
+
+    /// Ends an inline rename of something the part has no more.
+    pub(crate) fn drop_stale_rename(&mut self, cx: &ViewCx<'_>) {
+        let part = Self::persistent(cx);
+        self.renaming
+            .take_if(|renaming| !renaming.target.is_in(part));
+    }
+
+    /// The name being typed for a step, a folder or a body.
+    pub(crate) fn typed_name(&self, cx: &ViewCx<'_>) -> Option<workspace::Typed> {
+        let Renaming { target, text } = self.renaming.clone()?;
+        let (name, data) = (Self::name_of(cx, &target)?, cx.data);
+        workspace::Typed::name(name, &text, move |_, view| {
+            view.open_data_by_id::<modeling_module::ModelingModule>(data)
+                .is_some_and(|part| target.is_in(part.persistent))
+        })
     }
 
     /// Commits the inline rename. Empty and unchanged names revert.

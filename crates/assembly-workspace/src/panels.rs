@@ -1022,23 +1022,8 @@ impl AssemblyWorkspace {
             RowMessage::StartRename(target) if editable => {
                 // A hold opens the other row's menu without finishing the current name.
                 self.commit_rename(cx);
-                let text = match &target {
-                    RowTarget::Instance(id) | RowTarget::Copy(id) => {
-                        Self::instance_name(&cx.read(), *id)
-                    }
-                    RowTarget::Inside(path) => Self::placed_name(&cx.read(), path),
-                    RowTarget::Pattern(id) => Self::pattern_name(&cx.read(), *id),
-                    RowTarget::Joint(id) => Self::assembly(&cx.read())
-                        .joint(*id)
-                        .map_or_default(|j| j.name.clone()),
-                    RowTarget::MotionLink(id) => Self::assembly(&cx.read())
-                        .motion_link(*id)
-                        .map_or_default(|link| link.name.clone()),
-                    RowTarget::Part(part) => Self::source_name(&cx.read(), *part),
-                    RowTarget::Explosion(id) => Self::assembly(&cx.read())
-                        .explosion(*id)
-                        .map_or_default(|e| e.name.clone()),
-                    RowTarget::Step(_) => return iced::Task::none(),
+                let Some(text) = Self::row_name(&cx.read(), &target) else {
+                    return iced::Task::none();
                 };
                 if matches!(target, RowTarget::Explosion(_)) {
                     cx.shared.look_ups.open(LookUp::Views);
@@ -1080,6 +1065,37 @@ impl AssemblyWorkspace {
             | RowMessage::StartRename(_) => {}
         }
         iced::Task::none()
+    }
+
+    /// What the row `target` is called, `None` for a step of the open Explode dialog.
+    fn row_name(cx: &ViewCx<'_>, target: &RowTarget) -> Option<String> {
+        let assembly = Self::assembly(cx);
+        Some(match target {
+            RowTarget::Instance(id) | RowTarget::Copy(id) => Self::instance_name(cx, *id),
+            RowTarget::Inside(path) => Self::placed_name(cx, path),
+            RowTarget::Pattern(id) => Self::pattern_name(cx, *id),
+            RowTarget::Joint(id) => assembly.joint(*id).map_or_default(|j| j.name.clone()),
+            RowTarget::MotionLink(id) => {
+                let link = assembly.motion_link(*id);
+                link.map_or_default(|link| link.name.clone())
+            }
+            RowTarget::Part(part) => Self::source_name(cx, *part),
+            RowTarget::Explosion(id) => {
+                let explosion = assembly.explosion(*id);
+                explosion.map_or_default(|explosion| explosion.name.clone())
+            }
+            RowTarget::Step(_) => return None,
+        })
+    }
+
+    /// The name being typed for a row.
+    pub(crate) fn typed_name(&self, cx: &ViewCx<'_>) -> Option<workspace::Typed> {
+        let (target, text) = self.renaming.clone()?;
+        let (name, data) = (Self::row_name(cx, &target)?, cx.data);
+        workspace::Typed::name(name, &text, move |_, view| {
+            view.open_data_by_id::<assembly_module::AssemblyModule>(data)
+                .is_some_and(|assembly| Self::row_in(assembly.persistent, &target))
+        })
     }
 
     /// Commits the inline rename. Empty and unchanged names revert.

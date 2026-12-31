@@ -65,6 +65,17 @@ impl TitleDialog {
             .collect()
     }
 
+    /// The changed texts, one on each line.
+    pub fn typed(&self) -> String {
+        let Steps { now, opened, .. } = &self.choices;
+        let changed = FIELDS.map(|(_, field)| field);
+        let changed = changed
+            .iter()
+            .filter(|field| now[**field] != opened[**field]);
+        let texts: Vec<_> = changed.map(|field| now[*field].as_str()).collect();
+        texts.join("\n")
+    }
+
     fn is_full(&self, field: TitleField) -> bool {
         self.choices.now[field].chars().count() >= LONGEST
     }
