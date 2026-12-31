@@ -1400,6 +1400,12 @@ n-th dimension, counted from 0 over all sheets. `msg note` opens the dialog of a
 new note, `msg typenote:<line>=<text>` types a line of it, counted from 1, and
 `msg selectnote:<n>`, `msg editnote:<n>` and `msg deletenote:<n>` act on the n-th.
 
+`msg partslist` opens the dialog of a new parts list, `msg balloons:<on|off>` sets whether the view
+shows its numbers, and `msg listtoblock` and `msg arrangeballoons` press its buttons.
+`msg selectpartslist:<n>`, `msg editpartslist:<n>` and `msg deletepartslist:<n>` act on the n-th list.
+`dump` prints a line for each list on the sheet, with its texts, columns, rows without room and
+area, and one for each number on a view (`balloon 1 at=(..) to=(..) screen=(..)`).
+
 `msg export` opens the Export dialog of a drawing and `msg cancel` closes it.
 `msg exportformat:<pdf|dxf>`, `msg exportsheets:<all|shown>` (what a PDF holds),
 `msg exportlist` (toggles the list of contents),

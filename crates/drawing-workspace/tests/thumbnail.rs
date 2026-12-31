@@ -44,6 +44,7 @@ fn sheet(hidden: bool) -> Sheet {
             label: None,
             dimensions: Vec::new(),
             cuts: Vec::new(),
+            balloons: Vec::new(),
             misfit: None,
             gone: false,
             failed: false,

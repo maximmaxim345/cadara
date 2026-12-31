@@ -3,7 +3,7 @@
 Scope: Drawing documents, sheets of paper with views of the parts and
 assemblies of a project (#224). Built are the data
 (`crates/drawing-module`), a workspace that shows a sheet, lays out base
-views, side views and sections, adds dimensions and notes and fills in the title block
+views, side views and sections, adds dimensions, notes and parts lists and fills in the title block
 (`crates/drawing-workspace`), and PDF and DXF files of the sheet. "Not built
 yet" lists the rest.
 
@@ -70,6 +70,9 @@ yet" lists the rest.
 - The line a section is cut along is a thin chain line that ends 8 mm past the view in two
   thick strokes, with an arrow and the letter of the section at each, 5 mm high
   ("Sections"). Cut faces are hatched with thin lines 2.5 mm apart.
+- A parts list is as wide as the title block, in rows of 7 mm with texts 3.5 mm high. Its
+  numbers on the view stand in circles of 9 mm, each with a thin line and an arrow to its part
+  ("Parts list").
 - A center line is a thin chain line along the axis of a hole or a round part seen from
   the side, drawn like a trail and 2 mm past it at both ends. It runs over what lies
   before it, so a hole shows its middle also without hidden lines. All round faces of one
@@ -141,14 +144,14 @@ yet" lists the rest.
 | Drag with one finger on a view that isn't selected | Pans |
 | Wheel, pinch | Zooms at the pointer |
 | Swipe with two fingers on a touchpad | Pans |
-| Double click a view, a number or a note | Opens its dialog |
+| Double click a view, a number, a note or a parts list | Opens its dialog |
 | Click a number or a note, or a line of a dimension | Selects it |
-| Drag a number or a note | Moves it, a finger only the selected one |
+| Drag a number, a note, a parts list or one of its numbers | Moves it, a finger only the selected one |
 | Double click the title block | Opens its dialog |
 | Double click paper, F | Fits the sheet |
 | B, D, N | Base view, Dimension, Note |
 | S, Space | The tool search, as in every document |
-| Delete, Backspace | Deletes the selected view, dimension or note |
+| Delete, Backspace | Deletes the selected view, dimension, note or parts list |
 | Esc | Drops a drag, closes the menu or the dialog, clears the selection |
 | Tap with two fingers | Undo, with a notice naming what it undid or "Nothing to undo" |
 
@@ -181,7 +184,7 @@ yet" lists the rest.
   a view opens `Edit`, `Open what it shows` and `Delete`, one on a sheet `Edit`
   and `Delete` ("Several sheets"). The suggestion bar offers `Edit`,
   `Side view`, `Open` and `Delete` for the selected view, `Edit` and `Delete` for a
-  dimension or a note, and `Base view` and `Dimension` when nothing is selected.
+  dimension, a note or a parts list, and `Base view` and `Dimension` when nothing is selected.
 - Deleting a Part or Assembly that a drawing shows, directly or in an
   assembly, asks first and names the drawing. The view stays and can show
   something else. So does deleting a part modeled inside an assembly that a
@@ -505,6 +508,55 @@ follows the part, and moving the part in its assembly changes nothing.
 - On other paper a note keeps its share of the room above the title block, like
   the views.
 
+## Parts list
+
+A parts list names the parts of the Assembly a view shows, how many of each it takes and what
+they are made of, with a number for each that stands at the part in the view too.
+
+- `Parts list` in the toolbar opens the dialog. It is of the view the selected one belongs to, else
+  of the first view of an Assembly on the sheet. Without one the tool is greyed with "Pick a
+  view of an assembly with parts.", and with "This view has a parts list already." when each of
+  them has one. A drawing can have one list for each view of a model, on the sheet of that view.
+- The columns are `No.`, `Qty`, `Name` and `Material`. The rows are the ones the Parts list of the
+  Assembly counts (`assembly.md`): every placed part, also in the assemblies it places, one row for all
+  that are alike, and a row of its own for a part placed with other parameters ("Post (length =
+  60 mm)").
+  A part of several materials names each once. Hidden parts count, and so do those the view
+  leaves out, since the list is about the Assembly.
+- The list stands on the title block with its heads at the bottom and grows up, as ISO 7573 has it.
+  Where a new one would cover a view there, it goes to the highest place that covers none, the one
+  farthest left, clear of dimensions and notes where it can be. Without such a place it stays on the
+  title block and says so. A list that is on the sheet never moves by itself.
+  When it reaches the border it goes on in a column to its left. A drag puts it anywhere within
+  the border, and `Move above the title block` puts it back. On other paper a moved list keeps its
+  share of the room, like a note.
+- Rows without room are left out. The dialog and the sheet say how many ("2 parts have no room on the
+  sheet. Choose a larger sheet."), and an export warns. The same three say so when the list lies on
+  a view ("The parts list lies on Front. Drag it, or choose a larger sheet."), both when both are so.
+- A part keeps its number when others come or go, and no other part ever gets it, so the number on
+  a printed sheet stays right. For that an export of the sheet saves the numbers it shows, only when
+  one isn't saved yet. That is no step of Undo, since the print keeps them, and leaves Redo as it is.
+  Someone who can't edit the project exports without saving them, and so does an assistant. When two
+  people each export with another new part before their changes meet, both prints show the same number
+  for it. The later part then gets the next free one, and its print is wrong. A part whose parameters
+  changed keeps the number too. Another model for the view starts the numbers over.
+- `Numbers on the view`, on for a new list, puts each number in a circle beside the view with an
+  arrow to its part. The circles stand in one row around the view, in several only where one has no
+  room for all, clear of views, lists, dimensions, notes and the title block where there is room, and
+  no two arrows cross. A drag puts one elsewhere, and
+  `Arrange the numbers` lets all of them find their places again. Both buttons are there only
+  once something was moved.
+- A part with no visible line in the view has no number there, and the dialog says how many.
+  Every part has its row all the same.
+- A click selects the list or one of its circles, and a double click on either opens the dialog.
+  Deleting the list takes its circles along, and one circle can't be deleted alone. Moving either
+  is one undo entry.
+- While the Assembly is built after a change, the list keeps its rows. When it can't be counted,
+  because a step failed or a part is missing, the list says so in place of its rows, and an export
+  waits, as for a view without lines. Deleting the view deletes its list.
+- The texts are in the PDF and the DXF as on the sheet. In the DXF the list lies on the layers of the
+  border and the title block and the circles on that of the dimensions.
+
 ## The Sheet dialog
 
 - `Sheet` in the toolbar opens it. `Paper` offers A4 to A0, ANSI A to E and
@@ -593,7 +645,7 @@ follows the part, and moving the part in its assembly changes nothing.
 - It stores what each view shows and where it lies, never a line of it, so
   a view always follows its part.
 - A sheet has a name, a paper, a scale, the texts of its title block, its
-  views, its dimensions and its notes. The paper is A4 to A0, ANSI A to E, or a width and a height.
+  views, its dimensions, its notes and its parts lists. The paper is A4 to A0, ANSI A to E, or a width and a height.
   A named paper lies upright or landscape, a typed one as its sizes say.
 - Places on a sheet are millimeters of paper from its lower left corner, X
   to the right and Y up, also when lengths are written in inches.
@@ -676,29 +728,52 @@ follows the part, and moving the part in its assembly changes nothing.
 - A note stores its text, with a line break between two lines, and where its first
   line starts on the sheet.
 
+### Parts lists
+
+- A parts list stores its view, a view of a model, its lower right corner as `at`, left out while
+  it stands on the title block, whether the view shows the numbers (`balloons`), the middle of
+  each circle someone moved (`placed`, by number, in millimeters of paper from the middle of the
+  view) and the number each part got (`numbers`). Quantities, names and materials come from
+  the Assembly.
+- A part is the data a placement shows with the parameters that placement sets (`overrides`), as
+  far as they change the part. Two placements with the same ones are one part.
+- `numbers` holds a part the Assembly lost too, so it gets its number back when it returns. A new
+  part has the next number after the highest one ever given, as soon as it shows. The number is
+  saved with the next change of the list, and until then it depends only on the order of the parts in the
+  Assembly. An export of the sheet saves it as well. When the overrides of a part changed, it takes the
+  number of its old self. Once the highest number there can be is taken, a new part has the lowest free one.
+- Of two people who give one number to two parts, the later part gets the next free one.
+- When two people number two variants of one part at once, the same part with other parameters, the
+  later one keeps the number and the first gets the next free one.
+
 ### Changes
 
 `DrawingTransaction` sets the angle or the unit, and adds, edits and removes
-sheets, views, dimensions and notes. An edit sets one field, so two people who edit different
+sheets, views, dimensions, notes and parts lists. An edit sets one field, so two people who edit different
 fields of one view both keep what they set, and of two edits of one field the
 later one counts.
 
-- Removing a view removes its sides, its sections and theirs, each with its dimensions.
+- Removing a view removes its sides, its sections and theirs, each with its dimensions
+  and its parts list.
   Removing a sheet removes everything on it.
 - A new sheet lies last. `MoveSheet` puts one right before another one, or last,
   and does nothing when either is gone. So the order comes out the same for
   everyone, whatever else happened to the sheets meanwhile.
 - A dimension is added to the sheet of its view, and does nothing without that
   view.
-- Adding a sheet, view, dimension or note under an id the drawing holds does nothing, nor
+- A parts list is added to the sheet of its view, and does nothing without that view or when the view
+  has one already. `GiveNumbers` gives numbers only to parts without one.
+- Adding a sheet, view, dimension, note or parts list under an id the drawing holds does nothing, nor
   does adding a side or a section of a view its sheet does not hold. So a side added while
   someone else deleted its view goes with it.
-- A change to a missing sheet, view, dimension or note does nothing, nor does a place for a
+- A change to a missing sheet, view, dimension, note or parts list does nothing, nor does a place for a
   side view, an exploded view or parts to leave out for one, a gap for a view of a model or a paper without a size.
 - No number is written unless it is finite, which `Finite` makes sure of.
 - Applying a change checks what no dialog or command writes. A section whose line has no length or goes
   farther than 1e9 mm from the origin of the model, or that lies farther than 1e6 mm from the corner of
-  the paper, is not added, and a change to such a line or place does nothing.
+  the paper, is not added, and a change to such a line or place does nothing. The same bound of the
+  paper holds for a parts list and its circles. A list that brings one number twice or one part twice is
+  read as if its numbers were given one after the other.
 
 A drawing names the models of its views as its references
 (`project::DataReferences`), so deleting a part can name the drawings that
@@ -718,6 +793,10 @@ show it.
     {"EditDimension":{"id":"D1","change":{"SetTolerance":{"on":"Size","off":{"Limits":{"upper":0.2,"lower":-0.1}}}}}}
     {"EditDimension":{"id":"D1","change":{"SetText":{"Around":{"before":"4x ","after":""}}}}}
     {"AddNote":{"sheet":"S1","note":{"id":"N1","at":[25.0,60.0],"text":"Deburr all edges"}}}
+    {"AddPartsTable":{"id":"P1","view":"V1","numbers":[{"part":{"source":"E2"},"number":1},{"part":{"source":"E3"},"number":2}],"balloons":true}}
+    {"EditPartsTable":{"id":"P1","change":{"SetPlace":[200.0,120.25]}}}
+    {"EditPartsTable":{"id":"P1","change":{"PlaceBalloon":{"number":2,"at":[-42.5,30.0]}}}}
+    {"EditPartsTable":{"id":"P1","change":{"GiveNumbers":[{"part":{"source":"E4"},"number":3}]}}}
     {"MoveSheet":{"id":"S2","before":"S1"}}
     {"RemoveView":"V1"}
 
@@ -731,6 +810,7 @@ project with a drawing, and opens every other one.
 - Geometric tolerances, and the limits a fit stands for.
 - Sections along a line with steps, half sections and details, and a section line that follows
   the hole it goes through.
+- Other columns of a parts list, like a part number, and own texts in it.
 
 Some of the approved form of the data waits for what uses it, each added
 later without a migration:

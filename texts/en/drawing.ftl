@@ -287,3 +287,69 @@ drawing-not-cut-short = The line cuts nothing
 # Error for a section on the sheet whose line passes beside the model, since that changed.
 # $name: the name of the part or the assembly, for example Bracket.
 drawing-not-cut = The line of this section passes beside { $name }. Edit it and draw the line again.
+
+# Label of the tool that puts a list of the parts of an assembly on the sheet of a drawing, title of
+# its dialog and name of the list in panels.
+drawing-parts-list = Parts list
+
+# Heading of the column of a parts list on a sheet with the number that names a part, the same as in
+# the circles around the view. Very short.
+drawing-list-number = No.
+
+# Heading of the column of a parts list on a sheet that says how many of a part it takes. Very short.
+drawing-list-quantity = Qty
+
+# Heading of the column of a parts list on a sheet with the names of the parts.
+drawing-list-name = Name
+
+# Heading of the column of a parts list on a sheet with the materials of the parts.
+drawing-list-material = Material
+
+# Name of a part in a parts list that stands for one with other parameters than its document has.
+# $name: name of the part, for example Rod.
+# $settings: the parameters that differ with their values, for example length = 200 mm.
+drawing-list-variant = { $name } ({ $settings })
+
+# Error on the tool Parts list, and for an assistant, when the parts of the view are listed already.
+drawing-has-parts-list = This view has a parts list already.
+
+# Error on the tool Parts list, and for an assistant. An assembly is a document of placed parts.
+drawing-no-parts = Pick a view of an assembly with parts.
+
+# Label of the checkbox in the dialog of a parts list that shows the numbers of the list in circles
+# around the view, each with a line to its part.
+drawing-balloons = Numbers on the view
+
+# Button in the dialog of a parts list that moves the list to its usual place, right above the title
+# block in the corner of the sheet.
+drawing-list-to-block = Move above the title block
+
+# Button in the dialog of a parts list that lets every number find its place around the view again,
+# also those someone dragged.
+drawing-balloons-arrange = Arrange the numbers
+
+# Label in the dialog of a parts list that says whose parts it lists.
+# $view: the name of the view on the sheet, for example Front.
+drawing-list-of = Parts of { $view }
+
+# Hint in the dialog of a parts list. The list and the circles with the numbers move by dragging.
+drawing-list-hint = Drag the list or a number to move it. Parts keep their numbers when others come or go.
+
+# Hint in the dialog of a parts list. Such a part lies behind others or is left out of the view.
+# $count (number): how many parts, at least 1, for example 2.
+drawing-list-unseen = { $count ->
+    [one] 1 part does not show in this view, so it has no number there.
+   *[other] { $count } parts do not show in this view, so they have no number there.
+}
+
+# Error in place of rows and in the dialog of a parts list with more rows than the sheet has room for.
+# $count (number): how many rows are missing, at least 1, for example 12.
+drawing-list-left-over = { $count ->
+    [one] 1 part has no room on the sheet. Choose a larger sheet.
+   *[other] { $count } parts have no room on the sheet. Choose a larger sheet.
+}
+
+# Sentence in the dialog of a parts list that covers a part of a view, below that list on the sheet
+# and in the Export dialog.
+# $view: the name of that view, for example Front.
+drawing-list-on-view = The parts list lies on { $view }. Drag it, or choose a larger sheet.

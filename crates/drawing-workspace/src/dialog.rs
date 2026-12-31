@@ -3,12 +3,13 @@
 
 use crate::boundary::DialogMessage;
 use crate::dimension_dialog::DimensionDialog;
+use crate::list_dialog::ListDialog;
 use crate::note_dialog::NoteDialog;
 use crate::panels::note;
 use crate::sheet_dialog::SheetDialog;
 use crate::title_dialog::TitleDialog;
 use crate::view_dialog::{self, ViewDialog, ViewMessage};
-use crate::{Cx, DrawingWorkspace, Message, ViewCx};
+use crate::{says, Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::tool::{self, DrawingTool, Refusal, Writes};
 use drawing_module::{Drawing, Scale};
 use iced::widget::{column, container, row};
@@ -127,6 +128,7 @@ pub enum Dialog {
     Title(TitleDialog),
     Dimension(Box<DimensionDialog>),
     Note(NoteDialog),
+    List(ListDialog),
 }
 
 impl Dialog {
@@ -137,6 +139,7 @@ impl Dialog {
             Self::Title(dialog) => dialog.choices.can_step(redo),
             Self::Dimension(dialog) => dialog.choices.can_step(redo),
             Self::Note(dialog) => dialog.choices.can_step(redo),
+            Self::List(dialog) => dialog.choices.can_step(redo),
         }
     }
 
@@ -153,6 +156,7 @@ impl Dialog {
                 dialog.choices.step(redo)
             }
             Self::Note(dialog) => dialog.step(redo),
+            Self::List(dialog) => dialog.choices.step(redo),
         }
     }
 
@@ -163,6 +167,7 @@ impl Dialog {
             Self::Title(_) => "Title block".into(),
             Self::Dimension(_) => "Dimension".into(),
             Self::Note(_) => "Note".into(),
+            Self::List(_) => says::drawing_parts_list().into(),
         }
     }
 
@@ -174,12 +179,13 @@ impl Dialog {
         }
     }
 
-    /// The view, dimension or note it edits.
+    /// The view, dimension, note or parts list it edits.
     pub const fn item(&self) -> Option<uuid::Uuid> {
         match self {
             Self::View(dialog) => Some(dialog.id),
             Self::Dimension(dialog) => Some(dialog.id),
             Self::Note(dialog) => Some(dialog.id),
+            Self::List(dialog) => Some(dialog.id),
             Self::Sheet(_) | Self::Title(_) => None,
         }
     }
@@ -193,6 +199,7 @@ impl Dialog {
             Self::Dimension(dialog) => dialog.applies_to(drawing),
             Self::Note(dialog) if dialog.new => drawing.sheet(dialog.sheet()).is_some(),
             Self::Note(dialog) => drawing.note(dialog.id).is_some(),
+            Self::List(dialog) => dialog.applies_to(drawing),
         }
     }
 
@@ -220,6 +227,7 @@ impl Dialog {
             Self::Title(dialog) => dialog.choices.changed(),
             Self::Dimension(dialog) => dialog.choices.changed(),
             Self::Note(dialog) => dialog.choices.changed(),
+            Self::List(dialog) => dialog.choices.changed(),
         }
     }
 
@@ -227,7 +235,7 @@ impl Dialog {
         match self {
             Self::View(dialog) => Some(&mut dialog.dropped),
             Self::Sheet(dialog) => Some(&mut dialog.dropped),
-            Self::Title(_) | Self::Dimension(_) | Self::Note(_) => None,
+            Self::Title(_) | Self::Dimension(_) | Self::Note(_) | Self::List(_) => None,
         }
     }
 
@@ -246,7 +254,7 @@ impl Dialog {
         let dropped = match self {
             Self::View(dialog) => &dialog.dropped,
             Self::Sheet(dialog) => &dialog.dropped,
-            Self::Title(_) | Self::Dimension(_) | Self::Note(_) => return false,
+            Self::Title(_) | Self::Dimension(_) | Self::Note(_) | Self::List(_) => return false,
         };
         dropped.list == Some(List::Scales) && refused(&dropped.typed)
     }
@@ -267,7 +275,7 @@ impl Dialog {
                     choice
                 }));
             }
-            Self::Title(_) | Self::Dimension(_) | Self::Note(_) => {}
+            Self::Title(_) | Self::Dimension(_) | Self::Note(_) | Self::List(_) => {}
         }
         if let Some(dropped) = self.dropped() {
             dropped.typed = typed;
@@ -281,7 +289,7 @@ impl Dialog {
             (Self::View(dialog), false) => dialog.choices.drop_typing(),
             (Self::Sheet(dialog), true) => dialog.choices.end_typing(),
             (Self::Sheet(dialog), false) => dialog.choices.drop_typing(),
-            (Self::Title(_) | Self::Dimension(_) | Self::Note(_), _) => {}
+            (Self::Title(_) | Self::Dimension(_) | Self::Note(_) | Self::List(_), _) => {}
         }
     }
 
@@ -297,7 +305,7 @@ impl Dialog {
                 choice.paper.scale = scale.unwrap_or(choice.paper.scale);
                 dialog.choices.set(choice);
             }
-            Self::Title(_) | Self::Dimension(_) | Self::Note(_) => {}
+            Self::Title(_) | Self::Dimension(_) | Self::Note(_) | Self::List(_) => {}
         }
     }
 }
@@ -372,6 +380,11 @@ impl DrawingWorkspace {
                     dialog.type_in(line, &text);
                 }
             }
+            DialogMessage::PartsList(message) => {
+                if let Dialog::List(dialog) = dialog {
+                    dialog.update(message);
+                }
+            }
             DialogMessage::Dimension(_) => {}
             DialogMessage::Cancel => self.dialog = None,
             DialogMessage::Accept => self.accept(cx),
@@ -420,6 +433,7 @@ impl DrawingWorkspace {
             Some(Dialog::Title(dialog)) => dialog.changes(tool),
             Some(Dialog::Dimension(dialog)) => self.dimension_changes(cx, tool, dialog),
             Some(Dialog::Note(dialog)) => dialog.changes(tool),
+            Some(Dialog::List(dialog)) => self.list_changes(cx, tool, dialog),
             Some(Dialog::Sheet(dialog)) => dialog.changes(tool),
             None => Ok(Writes::new()),
         }
@@ -440,6 +454,7 @@ impl DrawingWorkspace {
                 return false;
             }
             Some(Dialog::Note(dialog)) if dialog.is_empty() => return false,
+            Some(Dialog::List(dialog)) if self.lists_nothing(cx, dialog) => return false,
             _ => {}
         }
         self.blocker(cx).is_none()
@@ -477,6 +492,7 @@ impl DrawingWorkspace {
             // The view a new side view belongs to stays selected, so the next one is its side too.
             Dialog::View(view) => Self::select(cx, view.new_side_of().or(Some(view.id))),
             Dialog::Dimension(dimension) if dimension.new => self.next_dimension(dimension),
+            Dialog::List(list) => Self::select(cx, Some(list.id)),
             _ => {}
         }
     }
@@ -505,6 +521,10 @@ impl DrawingWorkspace {
             }
             Dialog::Note(dialog) => {
                 let (body, below) = Self::note_body(dialog);
+                (dialog.id, body, below)
+            }
+            Dialog::List(dialog) => {
+                let (body, below) = self.list_body(cx, dialog);
                 (dialog.id, body, below)
             }
             Dialog::Title(dialog) => (

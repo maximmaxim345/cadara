@@ -106,6 +106,15 @@ pub enum BasePlace {
     Auto(Auto),
 }
 
+/// Where the circle of a number of a parts list goes on the sheet.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BalloonPlace {
+    pub number: u32,
+    pub at_mm: BasePlace,
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -321,6 +330,39 @@ pub enum Edit {
         sheet: Target,
         note: Target,
     },
+    /// Lists the parts of the Assembly a view shows, with their numbers at them on the view.
+    AddPartsList {
+        sheet: Target,
+        view: Target,
+        /// The lower right corner of the list, without it on the title block or, where that would
+        /// cover a view, at a place that covers none.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
+        at_mm: Option<[f64; 2]>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        balloons: Option<bool>,
+    },
+    EditPartsList {
+        sheet: Target,
+        parts_list: Target,
+        /// `auto` puts it back on the title block.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "BasePlace", default))]
+        at_mm: Option<BasePlace>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        balloons: Option<bool>,
+        /// The middle of the circle of one number, `auto` for the place it finds itself.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "BalloonPlace", default))]
+        balloon: Option<BalloonPlace>,
+    },
+    DeletePartsList {
+        sheet: Target,
+        parts_list: Target,
+    },
     #[cfg_attr(feature = "schema", schemars(transform = crate::schema::dimension))]
     AddDimension {
         sheet: Target,
@@ -428,7 +470,7 @@ pub enum Edit {
         sheet: Target,
         parent: Target,
         /// Two places on the parent, in millimeters of the model along the right and up of its
-        /// frame from the origin of the model. The cut goes on past both.
+        /// frame from the origin of the model, rounded to 0.01. The cut goes on past both.
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::cut_line))]
         line_mm: [[f64; 2]; 2],
         /// Looks to the right of the line, going from its first place to the second, and not to
@@ -530,6 +572,9 @@ impl Action {
             | Self::AddNote
             | Self::EditNote
             | Self::DeleteNote
+            | Self::AddPartsList
+            | Self::EditPartsList
+            | Self::DeletePartsList
             | Self::AddDimension
             | Self::RepickDimension
             | Self::EditDimension
@@ -545,6 +590,15 @@ impl Action {
             | Self::DeleteView
             | Self::RenameSheet
             | Self::MoveSheet => Exposure::Open,
+        }
+    }
+}
+
+impl BasePlace {
+    fn valid(self) -> bool {
+        match self {
+            Self::Point(at) => paper_point(at),
+            Self::Auto(_) => true,
         }
     }
 }
@@ -646,6 +700,9 @@ impl Edit {
             | Self::AddNote { sheet, .. }
             | Self::EditNote { sheet, .. }
             | Self::DeleteNote { sheet, .. }
+            | Self::AddPartsList { sheet, .. }
+            | Self::EditPartsList { sheet, .. }
+            | Self::DeletePartsList { sheet, .. }
             | Self::EditDimension { sheet, .. }
             | Self::AddDimension { sheet, .. }
             | Self::RepickDimension { sheet, .. }
@@ -674,6 +731,18 @@ impl Edit {
                 sheet, note: item, ..
             }
             | Self::DeleteNote { sheet, note: item }
+            | Self::AddPartsList {
+                sheet, view: item, ..
+            }
+            | Self::EditPartsList {
+                sheet,
+                parts_list: item,
+                ..
+            }
+            | Self::DeletePartsList {
+                sheet,
+                parts_list: item,
+            }
             | Self::AddDimension {
                 sheet, view: item, ..
             }
@@ -752,6 +821,20 @@ impl Edit {
                     && at_mm.is_none_or(paper_point)
             }
             Self::DeleteNote { note, .. } => note.valid(),
+            Self::AddPartsList { view, at_mm, .. } => view.valid() && at_mm.is_none_or(paper_point),
+            Self::EditPartsList {
+                parts_list,
+                at_mm,
+                balloons,
+                balloon,
+                ..
+            } => {
+                parts_list.valid()
+                    && (at_mm.is_some() || balloons.is_some() || balloon.is_some())
+                    && at_mm.is_none_or(BasePlace::valid)
+                    && balloon.is_none_or(|balloon| balloon.number > 0 && balloon.at_mm.valid())
+            }
+            Self::DeletePartsList { parts_list, .. } => parts_list.valid(),
             Self::AddDimension { .. }
             | Self::RepickDimension { .. }
             | Self::EditDimension { .. } => self.valid_dimension(),
@@ -772,13 +855,7 @@ impl Edit {
                 source_document,
                 at_mm,
                 ..
-            } => {
-                !source_document.is_nil()
-                    && match at_mm {
-                        BasePlace::Point(at) => paper_point(*at),
-                        BasePlace::Auto(_) => true,
-                    }
-            }
+            } => !source_document.is_nil() && at_mm.valid(),
             Self::AddSide { parent, gap_mm, .. } => {
                 parent.valid() && gap_mm.is_none_or(|v| (0.0..=5000.0).contains(&v))
             }

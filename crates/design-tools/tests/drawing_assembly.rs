@@ -885,3 +885,103 @@ fn a_section_cuts_what_its_view_shows_and_leaves_parts_whole() {
         "{direction:?}"
     );
 }
+
+#[test]
+fn a_parts_list_counts_the_assembly_and_keeps_its_numbers() {
+    let mut f = Fixture::new();
+    let (_, block) = f.part(0.);
+    let (_, pin) = f.part(0.);
+    let (source, assembly) = f.document::<AssemblyModule>();
+    let source = source.uuid();
+    f.place(assembly, 11, block, 0.);
+    f.place(assembly, 12, pin, 3.);
+    f.place(assembly, 13, block, 6.);
+    let mut book = Book::new(&mut f);
+    let (sheet, base) = book.start(source);
+    let add = json!({"action":"add_parts_list","sheet":sheet,"view":base});
+    let made = book.apply(add.clone());
+    let list = made.id;
+    let row = |book: &Book| {
+        let rows = book.rows();
+        let mut rows = rows.as_array().unwrap().iter();
+        rows.find(|row| row["parts_list"] == json!(list))
+            .unwrap_or_else(|| panic!("the list: {rows:?}"))
+            .clone()
+    };
+    let counts = |row: &Value| -> Vec<[u64; 2]> {
+        let parts = row["parts"].as_array().unwrap().iter();
+        parts
+            .map(|part| ["number", "quantity"].map(|key| part[key].as_u64().unwrap()))
+            .collect()
+    };
+    let read = row(&book);
+    assert_eq!(read["status"], "listed", "{read:#}");
+    assert_eq!(read["at_mm"], "auto");
+    assert_eq!(counts(&read), [[1, 2], [2, 1]]);
+    assert_eq!(counts(&made.result), [[1, 2], [2, 1]]);
+    assert_eq!(read["balloon_places"].as_array().unwrap().len(), 2);
+    assert!(read["bounds_mm"][0][1].as_f64().unwrap() > 0.0, "{read:#}");
+
+    let refused = |book: &Book, edit| book.plan(edit, Uuid::new_v4()).err().unwrap();
+    assert!(
+        matches!(refused(&book, add), Error::Design(_)),
+        "it has one"
+    );
+    let edit = |fields: Value| {
+        let mut edit = json!({"action":"edit_parts_list","sheet":sheet,"parts_list":list});
+        let all = edit.as_object_mut().unwrap();
+        all.extend(fields.as_object().unwrap().clone());
+        edit
+    };
+    let nine = refused(&book, edit(json!({"balloon":{"number":9,"at_mm":[50,50]}})));
+    assert!(matches!(nine, Error::Stale | Error::Design(_)), "{nine:?}");
+
+    // The blocks go, another pin comes, and then a block again.
+    let change = |change| Change::new_transaction::<AssemblyModule>(assembly, change);
+    book.write([11, 13].map(|id| change(AssemblyTx::RemoveInstance(Uuid::from_u128(id)))));
+    assert_eq!(counts(&row(&book)), [[2, 1]], "the pin stays number 2");
+    book.write([change(AssemblyTx::AddInstance(common::instance(
+        14, pin, 9.,
+    )))]);
+    assert_eq!(counts(&row(&book)), [[2, 2]]);
+    book.write([change(AssemblyTx::AddInstance(common::instance(
+        15, block, 12.,
+    )))]);
+    assert_eq!(
+        counts(&row(&book)),
+        [[1, 1], [2, 2]],
+        "back with its number"
+    );
+
+    book.apply(edit(
+        json!({"at_mm":[180.0,120.0],"balloon":{"number":2,"at_mm":[40.0,190.0]}}),
+    ));
+    let read = row(&book);
+    assert_eq!(read["at_mm"], json!([180.0, 120.0]));
+    let places = read["balloon_places"].as_array().unwrap();
+    let two = places.iter().find(|place| place["number"] == 2).unwrap();
+    let at = [0, 1].map(|axis| two["at_mm"][axis].as_f64().unwrap());
+    assert!((at[0] - 40.0).abs() < 1e-3 && (at[1] - 190.0).abs() < 1e-3);
+    book.apply(edit(
+        json!({"at_mm":"auto","balloons":false,"balloon":{"number":2,"at_mm":"auto"}}),
+    ));
+    let read = row(&book);
+    assert_eq!(
+        (&read["at_mm"], &read["balloons"]),
+        (&json!("auto"), &json!(false))
+    );
+    assert_eq!(read["balloon_places"], json!([]));
+    book.apply(json!({"action":"delete_parts_list","sheet":sheet,"parts_list":list}));
+    assert!(book.drawing().sheets()[0].parts_tables().is_empty());
+}
+
+#[test]
+fn only_a_view_of_an_assembly_has_a_parts_list() {
+    let mut f = Fixture::new();
+    let (part, _) = f.part(0.);
+    let mut book = Book::new(&mut f);
+    let (sheet, base) = book.start(part.uuid());
+    let add = json!({"action":"add_parts_list","sheet":sheet,"view":base});
+    let why = book.plan(add, Uuid::new_v4()).err().unwrap();
+    assert!(matches!(why, Error::Design(_)), "{why:?}");
+}

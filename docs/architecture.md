@@ -54,7 +54,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
 | `annotations` | A document's comments: threads pinned to a face, an edge, a placed part or the document, and the look-up of a pin in the finished model |
-| `drawing-module` | Drawing data: sheets with their views, dimensions and notes, and the tool with every edit of them (section 3.8) |
+| `drawing-module` | Drawing data: sheets with their views, dimensions, notes and parts lists, and the tool with every edit of them (section 3.8) |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the documents a STEP or STL file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -2218,6 +2218,22 @@ nothing. `Dimensions` (`measured.rs`) keeps what each dimension read from the
 model whose lines are on the sheet, and the old number while new lines are
 worked out. `Item` and `Source` of `view-lines` say which edge or face a line on
 the sheet is of, which is how a click finds what to measure.
+
+`Drawing::apply` replays entries of other people, so it checks the numbers and
+the letter of a section and the numbers of a parts list itself. `DrawingTool`
+refuses the same earlier, with a reason.
+
+A parts list takes three steps, none of which stores what it counts. `ModelCache::parts_list`
+counts the placements the build of an Assembly made, the same count its Parts list shows, and
+`count_parts` does so for a model at hand. `design_tools::layout::parts` turns that into rows with the
+numbers `PartsTable::numbers_of` (`drawing-module`) gives, and says which number each solid in the
+lines of a view has. `model-io` lays them out, `parts_table.rs` as lines and texts within the
+border and `balloons.rs` as circles around the view that keep clear of what is there and whose
+arrows don't cross. `Lists` (`lists.rs`) keeps each step in the workspace until what it is
+made of changes. `Table::free_place` says where a new list covers no view. An export of the
+sheet writes the numbers it shows and no change saved yet, so a printed number stays with its
+part. `design-tools` runs the same functions for a command, a PDF of an assistant
+and the free place of a new view.
 
 `Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
 of what a view shows, kept by its `Subject` (`design-tools`, `layout/lines.rs`: the data,

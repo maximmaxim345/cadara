@@ -975,6 +975,8 @@ fn every_refusal_says_why() {
         R::NoCut,
         R::NoLine,
         R::CutsNothing,
+        R::HasPartsTable,
+        R::NoParts,
     ];
     let mut said = std::collections::BTreeSet::new();
     for refusal in all {

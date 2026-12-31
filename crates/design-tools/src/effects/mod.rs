@@ -128,6 +128,7 @@ pub enum Item {
     View,
     Note,
     Dimension,
+    PartsList,
 }
 
 /// The group of fields an edit writes.
@@ -226,6 +227,10 @@ pub enum Field {
     Measures,
     Decimals,
     Tolerance,
+    /// The numbers its parts have.
+    Numbers,
+    Balloons,
+    BalloonPlace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,6 +288,16 @@ pub enum Value {
     PartWhole {
         part: Uuid,
         whole: bool,
+    },
+    /// The view a new parts list is of, and whether that shows the numbers.
+    PartsList {
+        view: Uuid,
+        balloons: bool,
+    },
+    /// The number of a parts list whose circle moves, and whether it finds its place itself.
+    Balloon {
+        number: u32,
+        free: bool,
     },
     /// Where a section goes across a view.
     CutLine([[Finite; 2]; 2]),

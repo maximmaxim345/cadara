@@ -187,7 +187,8 @@ impl DrawingWorkspace {
             .collect()
     }
 
-    /// What the sheet says below a view it warns about: the selected one, else the first. In a window
+    /// What the sheet says below a view it warns about: the selected one, else the first, else below
+    /// a parts list without room or on a view. In a window
     /// as narrow as a phone, where it would cover the views, it stands above the suggestion bar. An
     /// open dialog says it itself.
     fn warning_note<'a>(
@@ -199,14 +200,34 @@ impl DrawingWorkspace {
             return None;
         }
         let warned = || state.sheet.views.iter().filter(|view| view.warns());
-        let view =
-            (warned().find(|view| state.selected == Some(view.id))).or_else(|| warned().next())?;
-        let words = warning_text(Self::drawing(cx.view, self.data), view)?;
-        let note = container(icara::status_block([icara::StatusLine::warning(words)]))
-            .style(icara::theme::panel_style)
-            .padding(iced::Padding::from([8, 10]).bottom(0))
-            .width(WARNING_SIZE[0]);
-        let below = state.on_screen([view.at[0], view.at[1] - view.size[1] / 2.0]);
+        let view = (warned().find(|view| state.selected == Some(view.id)))
+            .or_else(|| warned().next())
+            .and_then(|view| {
+                let words = warning_text(Self::drawing(cx.view, self.data), view)?;
+                Some((vec![words], [view.at[0], view.at[1] - view.size[1] / 2.0]))
+            });
+        let drawing = Self::drawing(cx.view, self.data);
+        let list = || {
+            let mut lists = state.sheet.lists.iter();
+            lists.find_map(|list| {
+                let left_over = list.table.left_over;
+                // Rows that are missing say nothing themselves.
+                let left_over = (left_over > 0).then(|| says::drawing_list_left_over(left_over));
+                let covered = (state.sheet.covered(list.id))
+                    .map(|view| says::drawing_list_on_view(name_of(drawing, view)));
+                let words: Vec<_> = left_over.into_iter().chain(covered).collect();
+                let area = list.table.area().filter(|_| !words.is_empty())?;
+                Some((words, [area.middle()[0], area.low[1]]))
+            })
+        };
+        let (words, below) = view.or_else(list)?;
+        let note = container(icara::status_block(
+            words.into_iter().map(icara::StatusLine::warning),
+        ))
+        .style(icara::theme::panel_style)
+        .padding(iced::Padding::from([8, 10]).bottom(0))
+        .width(WARNING_SIZE[0]);
+        let below = state.on_screen(below);
         let free = state.free;
         if matches!(cx.layout.dialog, DialogPlace::Bottom { .. }) {
             let above_bar = container(note)
@@ -399,6 +420,13 @@ impl DrawingWorkspace {
                     "Note".to_owned(),
                     edit(icara::Icon::Note, Message::EditNote(id), id),
                 ));
+            }
+            if let Some((list, number)) = Self::listed(cx, id) {
+                let icon = icara::Icon::PartsList;
+                let mut tiles = edit(icon, Message::EditPartsList(list), list);
+                // A number goes with its list, not alone.
+                tiles.truncate(if number.is_some() { 1 } else { 2 });
+                return Some((says::drawing_parts_list().to_owned(), tiles));
             }
             let written = drawing.dimension(id)?;
             let mut tiles = edit(icara::Icon::Dimension, Message::EditDimension(id), id);

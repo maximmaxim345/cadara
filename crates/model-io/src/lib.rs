@@ -8,6 +8,7 @@
 //! and DXF files of the sheets of a drawing, the quantities Measure shows and STEP files imported as
 //! documents, made without a UI crate.
 
+pub mod balloons;
 pub mod dimension;
 pub mod dxf;
 pub mod flat;
@@ -16,6 +17,7 @@ pub mod interlock;
 pub mod measure;
 pub mod mesh_export;
 pub mod page;
+pub mod parts_table;
 pub mod path2;
 pub mod print;
 pub mod sheet;

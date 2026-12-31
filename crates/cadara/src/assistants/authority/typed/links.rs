@@ -14,6 +14,9 @@ fn drawing_cost(tx: &D) -> usize {
         D::AddNote { .. }
         | D::EditNote { .. }
         | D::RemoveNote(_)
+        | D::AddPartsTable(_)
+        | D::EditPartsTable { .. }
+        | D::RemovePartsTable(_)
         | D::EditSheet { .. }
         | D::MoveSheet { .. }
         | D::SetAngle(_)

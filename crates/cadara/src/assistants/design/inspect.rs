@@ -136,7 +136,8 @@ fn drawing_items(view: &ProjectView, drawing: &drawing_module::Drawing, offset: 
         let summary = json!({
             "sheet": sheet.id, "name": text(&sheet.name), "paper_mm": sheet.size(),
             "scale": [sheet.scale.paper, sheet.scale.model],
-            "dimensions": sheet.dimensions().len(), "notes": sheet.notes().len()
+            "dimensions": sheet.dimensions().len(), "notes": sheet.notes().len(),
+            "parts_lists": sheet.parts_tables().len()
         });
         let views = sheet.views().iter().map(|item| match &item.shows {
             Shows::Model {

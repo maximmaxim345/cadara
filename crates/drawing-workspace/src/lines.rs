@@ -478,6 +478,15 @@ impl Picture {
         Self::around_bounded(page, usize::MAX).expect("the stroke count fits the address space")
     }
 
+    /// `lines` from the corner of the sheet.
+    pub(crate) fn of_lines(lines: &[Line]) -> Self {
+        Self {
+            strokes: strokes(lines.iter().map(|line| (None, line)), usize::MAX)
+                .expect("the stroke count fits the address space"),
+            size: [0.0; 2],
+        }
+    }
+
     /// Like [`Self::around`], refusing a page before its strokes exceed `limit`.
     #[must_use]
     pub fn around_bounded(page: &model_io::page::Page, limit: usize) -> Option<Self> {

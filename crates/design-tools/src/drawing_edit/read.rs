@@ -6,13 +6,16 @@ use super::{
         SheetText, MAX_ANNOTATIONS, MAX_CHARACTERS, MAX_SEGMENTS, MAX_TEXT_CHECKS,
         PROJECTION_BUDGET,
     },
+    parts::Listed,
     Drawing, DrawingModule, Editor, Error, Finite, LengthUnit, ModelCache, ProjectView,
     ProjectionAngle, Sheet,
 };
 use crate::layout::place::{over, Over};
 use assembly_module::AssemblyModule;
 use design_commands::{text, PAGE_SIZE};
-use drawing_module::{Area, Dimension, DimensionText, Note, Scale, Seen, Shows, Tolerance, View};
+use drawing_module::{
+    Area, Dimension, DimensionText, Note, PartsTable, Scale, Seen, Shows, Tolerance, View,
+};
 use model_io::dimension::{self, Kind, Measured, Trust, Unmeasured};
 use project::DocumentId;
 use serde_json::{json, Value};
@@ -26,6 +29,7 @@ enum Row<'a> {
     View(&'a View),
     Note(&'a Note),
     Dimension(&'a Dimension),
+    List(&'a PartsTable),
 }
 
 fn rows(sheet: &Sheet) -> impl Iterator<Item = Row<'_>> {
@@ -33,6 +37,7 @@ fn rows(sheet: &Sheet) -> impl Iterator<Item = Row<'_>> {
         .chain(sheet.views().iter().map(Row::View))
         .chain(sheet.dimensions().iter().map(Row::Dimension))
         .chain(sheet.notes().iter().map(Row::Note))
+        .chain(sheet.parts_tables().iter().map(Row::List))
 }
 
 pub(super) const fn unit(length: LengthUnit) -> &'static str {
@@ -112,6 +117,43 @@ fn note_row(sheet: &Sheet, note: &Note, area: Option<Area>) -> Value {
         "missing_glyphs":missing.into_iter().take(32).collect::<String>()});
     if let Some(area) = area {
         bounds(&mut row, sheet, area);
+    }
+    row
+}
+
+/// How many rows of a parts list one row of the inspection holds.
+const MAX_LISTED: usize = 64;
+
+/// What a parts list shows, in the order of its numbers.
+pub(super) fn list_fields(row: &mut Value, listed: &Listed) {
+    let parts = listed.rows.iter().take(MAX_LISTED).map(|part| {
+        json!({"number":part.number,"quantity":part.quantity,"name":text(&part.name),
+            "material":text(&part.material)})
+    });
+    row["view"] = json!(listed.view);
+    row["parts"] = json!(parts.collect::<Vec<_>>());
+    row["part_count"] = json!(listed.rows.len());
+    // Those the sheet has no room for.
+    row["left_over"] = json!(listed.table.left_over);
+    row["bounds_mm"] = json!(listed.table.area().map(area));
+    let balloons = listed.balloons.iter().take(MAX_LISTED).map(|balloon| {
+        let at = [0, 1].map(|axis| balloon.at[axis] + listed.at[axis]);
+        json!({"number":balloon.number,"at_mm":at})
+    });
+    row["balloon_places"] = json!(balloons.collect::<Vec<_>>());
+}
+
+fn list_row(editor: &Editor<'_>, sheet: &Sheet, list: &PartsTable) -> Value {
+    let mut row = json!({"type":"parts_list","parts_list":list.id,"view":list.view,
+        "at_mm":list.at.map_or_else(||json!("auto"),|at|json!(at.map(Finite::get))),
+        "balloons":list.balloons,"status":"unavailable"});
+    match editor.listed(sheet, list) {
+        Ok(listed) => {
+            row["status"] = json!("listed");
+            list_fields(&mut row, &listed);
+        }
+        Err(Error::Design(why)) => row["reason"] = json!(text(&why)),
+        Err(_) => {}
     }
     row
 }
@@ -501,6 +543,7 @@ pub fn read(
                         placed(&editor, sheet, d.view, &mut known, project),
                     )
                 }
+                Row::List(list) => list_row(&editor, sheet, list),
                 Row::View(v) => view_row(
                     &editor,
                     sheet,

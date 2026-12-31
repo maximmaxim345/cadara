@@ -4,8 +4,8 @@
 use super::place::fine;
 use super::{written, DrawingTool, Refusal, Writes};
 use crate::{
-    Drawing, DrawingTransaction, Finite, LengthUnit, NoteChange, Paper, ProjectionAngle, Scale,
-    Sheet, SheetChange, Shows, TitleBlock, TitleField, View, ViewChange,
+    Drawing, DrawingTransaction, Finite, LengthUnit, NoteChange, Paper, PartsTableChange,
+    ProjectionAngle, Scale, Sheet, SheetChange, Shows, TitleBlock, TitleField, View, ViewChange,
 };
 use uuid::Uuid;
 
@@ -143,7 +143,7 @@ impl SheetChoice {
     }
 }
 
-/// The views and notes of `sheet` in the same place of the room on the paper of `choice`.
+/// The views, notes and parts lists of `sheet` in the same place of the room on the paper of `choice`.
 fn moved(sheet: &Sheet, choice: &SheetChoice) -> Vec<DrawingTransaction> {
     let (from, to) = (sheet.room(), choice.sheet().room());
     let place = |at: [Finite; 2]| {
@@ -170,6 +170,14 @@ fn moved(sheet: &Sheet, choice: &SheetChoice) -> Vec<DrawingTransaction> {
             Shows::Side { .. } => None,
         })
         .chain(notes)
+        .chain(sheet.parts_tables().iter().filter_map(|table| {
+            let at = Some(place(table.at?));
+            let change = PartsTableChange::SetPlace(at);
+            Some(DrawingTransaction::EditPartsTable {
+                id: table.id,
+                change,
+            })
+        }))
         .collect()
 }
 

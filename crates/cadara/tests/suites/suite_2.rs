@@ -55,6 +55,8 @@ mod drawer_closes;
 mod drawing_dimensions;
 #[path = "../drawing_edits_agree.rs"]
 mod drawing_edits_agree;
+#[path = "../drawing_parts_list.rs"]
+mod drawing_parts_list;
 #[path = "../drawing_saved_before.rs"]
 mod drawing_saved_before;
 #[path = "../drawing_sections.rs"]

@@ -336,7 +336,7 @@ impl DrawingWorkspace {
             0 => says::drawing_parts_all().to_owned(),
             count => says::drawing_cut_parts_whole(count),
         };
-        let any = !cut.whole.is_empty();
+        let any = parts.iter().any(|part| is_whole(&part));
         let foot = column![
             container(note(says::drawing_cut_parts_hint())).padding([2, 6]),
             icara::pill_button(

@@ -43,6 +43,13 @@ pub const DIMENSION: ToolHelp = ToolHelp {
            where the number goes.",
 };
 
+/// What Parts list does.
+pub const PARTS_LIST: ToolHelp = ToolHelp {
+    frames: &[d::PARTS_LIST],
+    text: "Lists the parts of an assembly on the sheet, how many of each and what they are made \
+           of, and numbers them on the view.",
+};
+
 /// What Note does.
 pub const NOTE: ToolHelp = ToolHelp {
     frames: &[d::NOTE],

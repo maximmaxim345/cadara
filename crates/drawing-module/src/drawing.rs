@@ -2,7 +2,8 @@
 
 use crate::number::is_near_paper;
 use crate::{
-    Dimension, Direction, DrawingTransaction, Note, Scale, Sheet, Shows, View, ViewChange,
+    Dimension, Direction, DrawingTransaction, Note, PartsTable, Scale, Sheet, Shows, View,
+    ViewChange,
 };
 use module::DataSection;
 use project::DataId;
@@ -76,6 +77,19 @@ impl Drawing {
     pub fn note(&self, id: Uuid) -> Option<&Note> {
         let mut notes = self.sheets.iter().flat_map(|sheet| &sheet.notes);
         notes.find(|note| note.id == id)
+    }
+
+    #[must_use]
+    pub fn parts_table(&self, id: Uuid) -> Option<&PartsTable> {
+        let mut tables = self.sheets.iter().flat_map(|sheet| &sheet.parts_tables);
+        tables.find(|table| table.id == id)
+    }
+
+    /// The parts list of the view `view` itself, not of one it belongs to.
+    #[must_use]
+    pub fn parts_table_of(&self, view: Uuid) -> Option<&PartsTable> {
+        let mut tables = self.sheets.iter().flat_map(|sheet| &sheet.parts_tables);
+        tables.find(|table| table.view == view)
     }
 
     /// The scale the view `id` is drawn at.
@@ -175,6 +189,7 @@ impl Drawing {
         let views = std::mem::take(&mut sheet.views);
         let dimensions = std::mem::take(&mut sheet.dimensions);
         let notes = std::mem::take(&mut sheet.notes);
+        let tables = std::mem::take(&mut sheet.parts_tables);
         self.sheets.push(sheet);
         for view in views {
             self.add_view(id, view);
@@ -184,6 +199,9 @@ impl Drawing {
         }
         for note in notes {
             self.add_note(id, note);
+        }
+        for table in tables {
+            self.add_parts_table(table);
         }
     }
 
@@ -207,6 +225,22 @@ impl Drawing {
         let holds = |sheet: &&mut Sheet| sheet.views.iter().any(|view| view.id == dimension.view);
         if let Some(sheet) = self.sheets.iter_mut().find(holds) {
             sheet.dimensions.push(dimension);
+        }
+    }
+
+    fn add_parts_table(&mut self, table: PartsTable) {
+        if self.parts_table(table.id).is_some() || self.parts_table_of(table.view).is_some() {
+            return;
+        }
+        let Some(table) = table.checked() else {
+            return;
+        };
+        let holds = |sheet: &&mut Sheet| {
+            let mut views = sheet.views.iter();
+            views.any(|view| view.id == table.view && view.parent().is_none())
+        };
+        if let Some(sheet) = self.sheets.iter_mut().find(holds) {
+            sheet.parts_tables.push(table);
         }
     }
 
@@ -251,9 +285,23 @@ impl Drawing {
         if to_iso && views.any(|v| v.parent() == Some(id)) {
             return;
         }
-        let mut views = self.sheets.iter_mut().flat_map(|s| &mut s.views);
-        if let Some(view) = views.find(|v| v.id == id) {
-            change.apply(view);
+        let Some(sheet) = (self.sheets.iter_mut()).find(|s| s.views.iter().any(|v| v.id == id))
+        else {
+            return;
+        };
+        let Some(view) = sheet.views.iter_mut().find(|v| v.id == id) else {
+            return;
+        };
+        let source = |view: &View| match view.shows {
+            Shows::Model { source, .. } => Some(source),
+            Shows::Side { .. } | Shows::Section { .. } => None,
+        };
+        let old = source(view);
+        change.apply(view);
+        if source(view) != old {
+            for table in sheet.parts_tables.iter_mut().filter(|t| t.view == id) {
+                table.start_over();
+            }
         }
     }
 
@@ -269,6 +317,7 @@ impl Drawing {
                 !goes
             });
             (sheet.dimensions).retain(|dimension| !gone.contains(&dimension.view));
+            (sheet.parts_tables).retain(|table| !gone.contains(&table.view));
         }
     }
 }
@@ -313,6 +362,18 @@ impl DataSection for Drawing {
             DrawingTransaction::RemoveNote(id) => {
                 for sheet in &mut self.sheets {
                     sheet.notes.retain(|note| note.id != id);
+                }
+            }
+            DrawingTransaction::AddPartsTable(table) => self.add_parts_table(*table),
+            DrawingTransaction::EditPartsTable { id, change } => {
+                let mut tables = self.sheets.iter_mut().flat_map(|s| &mut s.parts_tables);
+                if let Some(table) = tables.find(|table| table.id == id) {
+                    table.apply(change);
+                }
+            }
+            DrawingTransaction::RemovePartsTable(id) => {
+                for sheet in &mut self.sheets {
+                    sheet.parts_tables.retain(|table| table.id != id);
                 }
             }
         }

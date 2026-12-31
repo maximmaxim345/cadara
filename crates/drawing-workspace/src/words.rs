@@ -100,6 +100,17 @@ impl<Message> canvas::Program<Message> for Words {
                 self.write(&mut frame, letter, ink);
             }
         }
+        for (placed, middle) in self.0.balloons() {
+            let ink = self.0.ink(placed.id, Trust::Sure);
+            let (_, arrow, number) = placed.balloon.drawn(middle);
+            self.point(&mut frame, arrow.as_slice(), ink);
+            self.write(&mut frame, &number, ink);
+        }
+        for (list, by) in self.0.lists() {
+            for text in &list.table.texts {
+                self.write(&mut frame, &text.clone().moved(by), Color::BLACK);
+            }
+        }
         for (note, lines) in self.0.notes() {
             let ink = self.0.ink(note.id, Trust::Sure);
             for line in lines {

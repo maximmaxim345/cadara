@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 
 /// The types a change is built from. The workspace names none of them, under no alias either,
 /// since an alias, an import or a call of a trait names one first.
-const BUILDS: [&str; 7] = [
+const BUILDS: [&str; 8] = [
     "DrawingTransaction",
     "SheetChange",
     "ViewChange",
     "DimensionChange",
     "NoteChange",
+    "PartsTableChange",
     "DataSection",
     "new_transaction",
 ];

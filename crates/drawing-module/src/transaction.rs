@@ -4,13 +4,14 @@
 use crate::number::is_near_paper;
 use crate::{
     Cut, Dimension, DimensionText, Direction, Finite, GivenTolerance, LengthUnit, Measures, Note,
-    Paper, ProjectionAngle, Scale, Sheet, Shows, Side, TitleField, View,
+    Paper, PartNumber, PartsTable, ProjectionAngle, Scale, Sheet, Shows, Side, TitleField, View,
 };
 use project::DataId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A change of a drawing. One to a sheet, view, dimension or note that is gone does nothing.
+/// A change of a drawing. One to a sheet, view, dimension, note or parts list that is gone does
+/// nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DrawingTransaction {
     SetAngle(ProjectionAngle),
@@ -62,6 +63,14 @@ pub enum DrawingTransaction {
         change: NoteChange,
     },
     RemoveNote(Uuid),
+    /// Adds a parts list to the sheet of its view. Does nothing without that view, when it shows no
+    /// model of its own or has a list, or when a list of the drawing has its id.
+    AddPartsTable(Box<PartsTable>),
+    EditPartsTable {
+        id: Uuid,
+        change: PartsTableChange,
+    },
+    RemovePartsTable(Uuid),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -80,7 +89,8 @@ pub enum SheetChange {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ViewChange {
     /// Does nothing to a side view and a section, like the next one. Another source ends the exploded view and
-    /// brings back what was left out, which belong to the old one.
+    /// brings back what was left out, which belong to the old one, and a parts list starts to count
+    /// anew.
     SetSource(DataId),
     /// [`Direction::Iso`] does nothing to a view that has sides or sections either.
     SetDirection(Direction),
@@ -128,6 +138,22 @@ pub enum NoteChange {
     SetPlace([Finite; 2]),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PartsTableChange {
+    /// `None` puts it on the title block. A place far off the paper does nothing, as for
+    /// [`Self::PlaceBalloon`].
+    SetPlace(Option<[Finite; 2]>),
+    /// Gives parts their numbers. One that has a number keeps it, a number another part has goes to
+    /// the next free one, and a number of the same part with other parameters goes to the new ones.
+    GiveNumbers(Vec<PartNumber>),
+    SetBalloons(bool),
+    /// Puts the circle of a number from the middle of the view, `None` lets it find a place.
+    PlaceBalloon {
+        number: u32,
+        at: Option<[Finite; 2]>,
+    },
+}
+
 impl DrawingTransaction {
     /// The one of the `changes` of an edit that names it: its first view, which brings the first
     /// sheet along, else the first change.
@@ -172,6 +198,13 @@ impl DrawingTransaction {
                 NoteChange::SetText(_) => "Edit note",
             },
             Self::RemoveNote(_) => "Delete note",
+            Self::AddPartsTable(_) => "Add parts list",
+            Self::EditPartsTable { change, .. } => match change {
+                PartsTableChange::SetPlace(_) => "Move parts list",
+                PartsTableChange::PlaceBalloon { .. } => "Move balloon",
+                _ => "Edit parts list",
+            },
+            Self::RemovePartsTable(_) => "Delete parts list",
         }
     }
 }

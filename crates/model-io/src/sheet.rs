@@ -795,7 +795,7 @@ const ROW: f64 = TITLE_BLOCK[1] / 2.0;
 
 /// `words` with the height at which they take at most `width`: the first of `heights` that does,
 /// else a smaller one, else as many of them as fit.
-fn fitting(words: &str, width: f64, heights: &[f64]) -> (String, f64) {
+pub(crate) fn fitting(words: &str, width: f64, heights: &[f64]) -> (String, f64) {
     if let Some(height) = heights.iter().find(|height| fits(words, width, **height)) {
         return (words.to_owned(), *height);
     }

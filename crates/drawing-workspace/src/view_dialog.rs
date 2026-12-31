@@ -718,8 +718,21 @@ impl DrawingWorkspace {
         clear_place(sheet, &taken, &marks, size).map(fine)
     }
 
-    /// What the notes, the dimensions and the scales below the views of `sheet` take of it.
+    /// What the notes, the dimensions, the scales below the views and the parts lists of `sheet`
+    /// take of it.
     pub(crate) fn marks(
+        &self,
+        drawing: &Drawing,
+        sheet: &Sheet,
+        areas: &[(Uuid, Area)],
+    ) -> Vec<Area> {
+        let mut marks = self.fixed_marks(drawing, sheet, areas);
+        marks.extend(self.lists.taken(sheet.id));
+        marks
+    }
+
+    /// [`Self::marks`] without the parts lists and their numbers.
+    pub(crate) fn fixed_marks(
         &self,
         drawing: &Drawing,
         sheet: &Sheet,

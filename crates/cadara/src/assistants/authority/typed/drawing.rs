@@ -1,9 +1,48 @@
 //! Restore individual drawing objects. Replacing a whole sheet would copy
 //! later notes into the compensation, defeating the designer's own Undo.
 use super::{Change, DataId, Drawing, DrawingModule, D};
-use drawing_module::{DimensionChange, NoteChange, SheetChange, Shows, ViewChange};
+use drawing_module::{
+    Dimension, DimensionChange, NoteChange, PartsTable, PartsTableChange, SheetChange, Shows,
+    ViewChange,
+};
 use module::DataSection;
 use std::iter::once;
+
+/// Adds `more` to `writes`, and applies them to `trial`.
+fn also(trial: &mut Drawing, writes: &mut Vec<D>, more: impl IntoIterator<Item = D>) {
+    for write in more {
+        trial.apply(write.clone());
+        writes.push(write);
+    }
+}
+
+/// Gives `list` its numbers and their places again.
+fn given(list: &PartsTable) -> impl Iterator<Item = D> + '_ {
+    let numbers = PartsTableChange::GiveNumbers(list.numbers.clone());
+    let placed = list.placed.iter();
+    let placed = placed.map(|(number, at)| PartsTableChange::PlaceBalloon {
+        number: *number,
+        at: Some(*at),
+    });
+    let changes = once(numbers).chain(placed);
+    changes.map(|change| D::EditPartsTable {
+        id: list.id,
+        change,
+    })
+}
+
+/// What sets the field `change` sets back to that of `d`.
+fn dimension_field(d: &Dimension, change: &DimensionChange) -> DimensionChange {
+    match change {
+        DimensionChange::SetMeasures(_) => {
+            DimensionChange::SetMeasures(Box::new(d.measures.clone()))
+        }
+        DimensionChange::SetPlace(_) => DimensionChange::SetPlace(d.at),
+        DimensionChange::SetDecimals(_) => DimensionChange::SetDecimals(d.decimals),
+        DimensionChange::SetTolerance(_) => DimensionChange::SetTolerance(d.tolerance.clone()),
+        DimensionChange::SetText(_) => DimensionChange::SetText(d.text.clone()),
+    }
+}
 
 pub(super) fn inverse(
     id: DataId,
@@ -27,6 +66,7 @@ pub(super) fn inverse(
             D::AddSheet(ref sheet) => D::RemoveSheet(sheet.id),
             D::AddView { ref view, .. } => D::RemoveView(view.id),
             D::AddNote { ref note, .. } => D::RemoveNote(note.id),
+            D::AddPartsTable(ref list) => D::RemovePartsTable(list.id),
             D::AddDimension(ref d) => D::RemoveDimension(d.id),
             D::EditSheet { id, ref change } => {
                 let Some(sheet) = old.sheet(id) else { continue };
@@ -37,7 +77,12 @@ pub(super) fn inverse(
                 let Some((_, view)) = old.view(id) else {
                     continue;
                 };
+                let numbered = matches!(change, ViewChange::SetSource(_));
                 let change = view_field(view, change, &mut trial, &mut writes)?;
+                // The list of the view forgot the parts of the model it shows again.
+                if let Some(list) = old.parts_table_of(id).filter(|_| numbered) {
+                    also(&mut trial, &mut writes, given(list));
+                }
                 D::EditView { id, change }
             }
             D::EditNote { id, ref change } => {
@@ -48,22 +93,40 @@ pub(super) fn inverse(
                 };
                 D::EditNote { id, change }
             }
+            D::EditPartsTable { id, ref change } => {
+                let Some(list) = old.parts_table(id) else {
+                    continue;
+                };
+                let change = match change {
+                    PartsTableChange::SetPlace(_) => PartsTableChange::SetPlace(list.at),
+                    PartsTableChange::SetBalloons(_) => {
+                        PartsTableChange::SetBalloons(list.balloons)
+                    }
+                    PartsTableChange::PlaceBalloon { number, .. } => {
+                        PartsTableChange::PlaceBalloon {
+                            number: *number,
+                            at: list.placed.get(number).copied(),
+                        }
+                    }
+                    // A number stays given, so the list comes back without it.
+                    PartsTableChange::GiveNumbers(_) => {
+                        let numbers = list.numbers.clone();
+                        let mut list = trial.parts_table(id)?.clone();
+                        list.numbers = numbers;
+                        let anew = [D::RemovePartsTable(id), D::AddPartsTable(Box::new(list))];
+                        also(&mut trial, &mut writes, anew);
+                        continue;
+                    }
+                };
+                D::EditPartsTable { id, change }
+            }
             D::EditDimension { id, ref change } => {
                 let Some(d) = old.dimension(id) else { continue };
-                let change = match change {
-                    DimensionChange::SetMeasures(_) => {
-                        DimensionChange::SetMeasures(Box::new(d.measures.clone()))
-                    }
-                    DimensionChange::SetPlace(_) => DimensionChange::SetPlace(d.at),
-                    DimensionChange::SetDecimals(_) => DimensionChange::SetDecimals(d.decimals),
-                    DimensionChange::SetTolerance(_) => {
-                        DimensionChange::SetTolerance(d.tolerance.clone())
-                    }
-                    DimensionChange::SetText(_) => DimensionChange::SetText(d.text.clone()),
-                };
+                let change = dimension_field(d, change);
                 D::EditDimension { id, change }
             }
             D::RemoveDimension(id) => D::AddDimension(Box::new(old.dimension(id)?.clone())),
+            D::RemovePartsTable(id) => D::AddPartsTable(Box::new(old.parts_table(id)?.clone())),
             D::RemoveNote(id) => {
                 let note = old.note(id)?.clone();
                 let sheet = old.sheets().iter().find(|s| s.notes().contains(&note))?.id;

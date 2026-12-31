@@ -52,7 +52,7 @@ pub fn cut(line: [[f64; 2]; 2], flip: Option<bool>, whole: Option<&Vec<Uuid>>) -
 }
 
 /// How each view shows its model.
-type Projections = BTreeMap<Uuid, Projection>;
+pub(super) type Projections = BTreeMap<Uuid, Projection>;
 
 impl Editor<'_> {
     fn primary(&self, document: Uuid) -> Result<DataId, Error> {
@@ -336,7 +336,8 @@ impl Editor<'_> {
             let projections: Projections = views
                 .filter_map(|view| Some((view.id, self.project(view).ok()?)))
                 .collect();
-            let marks = self.marks(sheet, &self.areas(sheet, &projections), &projections);
+            let mut marks = self.marks(sheet, &self.areas(sheet, &projections), &projections);
+            marks.extend(self.lists_taken(sheet));
             let size_of = |_: &Drawing, view: &View| {
                 let known = projections.get(&view.id);
                 known.map_or(if view.id == new_id { new } else { [0.; 2] }, |p| p.size)
@@ -392,7 +393,8 @@ impl Editor<'_> {
             return Err(Error::Stale);
         }
         let taken: Vec<_> = areas.iter().map(|(_, area)| *area).collect();
-        let marks = self.marks(sheet, &areas, &projections);
+        let mut marks = self.marks(sheet, &areas, &projections);
+        marks.extend(self.lists_taken(sheet));
         let at = clear_place(sheet, &taken, &marks, size).map(fine);
         let bounds = Area::around(at.map(Finite::get), size);
         if over(sheet, &bounds).is_some() || taken.iter().chain(&marks).any(|a| a.overlaps(&bounds))
@@ -408,13 +410,18 @@ impl Editor<'_> {
     }
 
     /// What the views of `sheet` take of it, one without a projection only a point.
-    fn areas(&self, sheet: &Sheet, projections: &Projections) -> Vec<(Uuid, Area)> {
+    pub(super) fn areas(&self, sheet: &Sheet, projections: &Projections) -> Vec<(Uuid, Area)> {
         self.tool().areas(sheet.id, &|_, view| {
             (projections.get(&view.id)).map_or([0.; 2], |projection| projection.size)
         })
     }
 
-    fn marks(&self, sheet: &Sheet, areas: &[(Uuid, Area)], projections: &Projections) -> Vec<Area> {
+    pub(super) fn marks(
+        &self,
+        sheet: &Sheet,
+        areas: &[(Uuid, Area)],
+        projections: &Projections,
+    ) -> Vec<Area> {
         let middle = |view| Some(projections.get(&view)?.looking.middle);
         model_io::sheet::marks(self.drawing, sheet, areas, middle, |d| {
             let Projection { model, looking, .. } = projections.get(&d.view)?;
@@ -423,16 +430,22 @@ impl Editor<'_> {
         })
     }
 
+    /// Those of the views of `sheet` whose model is there.
+    pub(super) fn projections(&self, sheet: &Sheet) -> Projections {
+        (sheet.views().iter())
+            .filter_map(|view| Some((view.id, self.project(view).ok()?)))
+            .collect()
+    }
+
     /// What the number of a new dimension of the view `own` keeps clear of on `sheet`. A view
     /// whose model is missing takes nothing.
     pub(super) fn taken(&self, sheet: &Sheet, own: Uuid) -> Vec<Area> {
-        let projections = (sheet.views().iter())
-            .filter_map(|view| Some((view.id, self.project(view).ok()?)))
-            .collect();
+        let projections = self.projections(sheet);
         let areas = self.areas(sheet, &projections);
         let mut taken = self.marks(sheet, &areas, &projections);
         let others = areas.into_iter().filter(|(id, _)| *id != own);
         taken.extend(others.map(|(_, area)| area));
+        taken.extend(self.lists_taken(sheet));
         taken
     }
 

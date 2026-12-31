@@ -1,6 +1,7 @@
 //! A sheet of a drawing laid out with the lines there are, the same on screen and in a thumbnail.
 
 use crate::lines::{Lines, Picture, Subject, Trouble};
+use crate::lists::Lists;
 use crate::measured::Dimensions;
 use crate::place::misfit;
 use crate::sheet_view::{PlacedDimension, PlacedNote, PlacedView, Sheet, Shown, UNKNOWN};
@@ -72,12 +73,13 @@ impl Lines {
             .unwrap_or(UNKNOWN)
     }
 
-    /// `sheet` of `drawing` with the newest lines there are and what its dimensions read by them.
+    /// `sheet` of `drawing` with the newest lines there are, and what its dimensions read and its
+    /// parts lists number by them.
     /// The border and the title block come from [`Framed`].
     pub(crate) fn lay_out(
         &mut self,
-        dimensions: &mut Dimensions,
-        project: &ProjectView,
+        (dimensions, lists): (&mut Dimensions, &mut Lists),
+        project: &Arc<ProjectView>,
         drawing: &Drawing,
         sheet: &drawing_module::Sheet,
     ) -> (Sheet, Troubles) {
@@ -120,6 +122,7 @@ impl Lines {
                 cuts: cuts.unwrap_or_default(),
                 picture: Shown(drawn.picture),
                 dimensions: read,
+                balloons: Vec::new(),
                 failed: drawn.trouble.is_some(),
                 misfit: None,
                 gone: view.parent().is_none()
@@ -132,6 +135,7 @@ impl Lines {
         for (view, misfit) in views.iter_mut().zip(misfits) {
             view.misfit = misfit;
         }
+        let lists = lists.lay(project, drawing, sheet, self, &mut views);
         let notes = sheet.notes().iter().map(|note| PlacedNote {
             id: note.id,
             at: note.at.map(Finite::get),
@@ -143,6 +147,7 @@ impl Lines {
             title: Some(sheet.title_block()),
             views,
             notes: notes.collect(),
+            lists,
             ..Sheet::default()
         };
         (sheet, troubles)

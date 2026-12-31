@@ -923,6 +923,18 @@ give its `letter`, with `line_mm`, `flip` and `whole` in the rows. `edit_view` t
 same three on a section, and `whole` there replaces the list before. A line
 that cuts nothing is refused.
 
+Use `add_parts_list` with a view of an Assembly for the list of its parts, their
+quantities and materials. A side view or a section stands for the view it belongs to, and
+each view has one list at most. The list stands above the title block unless `at_mm` gives its
+lower right corner, and it numbers the parts on the view unless `balloons` is false. The receipt
+and the row `parts_list` give `parts` with their `number`, `quantity`, `name` and `material`, up to 64
+of them, `part_count` for all, `bounds_mm`, `balloon_places` and `left_over`, the rows
+without room on the sheet. Numbers stay with their parts when the Assembly changes. `edit_parts_list`
+takes `at_mm`, `balloons` and `balloon` with a `number` and `at_mm` for the middle of its
+circle. `"auto"` puts either back where it finds its own place. `delete_parts_list`
+removes the list with its numbers. The image of a sheet and PDF export refuse a
+list with rows left over.
+
 #### Picks and examples
 
 For features that depend on existing geometry, read the current selections

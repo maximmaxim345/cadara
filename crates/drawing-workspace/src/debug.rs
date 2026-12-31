@@ -6,13 +6,14 @@ use crate::dimension_dialog::{DimensionMessage, DECIMALS, KINDS};
 use crate::dimension_text::{Off, Part, WrittenMessage};
 use crate::explosion::{explosion_of, explosions_of};
 use crate::export::{ExportMessage, Format};
+use crate::list_dialog::ListMessage;
 use crate::panels::{misfit_text, view_name};
 use crate::sheet_dialog::{SheetMessage, PAPERS};
-use crate::sheet_view::{PlacedNote, SheetState};
+use crate::sheet_view::{Place, PlacedBalloon, PlacedList, PlacedNote, SheetState};
 use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Drawing, Finite, LengthUnit, ProjectionAngle, Scale, TitleField};
+use drawing_module::{Area, Drawing, Finite, LengthUnit, ProjectionAngle, Scale, TitleField};
 use model_io::page::{Pen, Text, TextAs};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
@@ -37,6 +38,56 @@ fn note_lines(state: &SheetState) -> Vec<String> {
         )
     };
     state.notes().map(line).collect()
+}
+
+/// A line per parts list of the sheet on screen, and one per number on a view.
+fn list_lines(state: &SheetState) -> Vec<String> {
+    let mark = |id| {
+        if state.selected == Some(id) {
+            " selected"
+        } else {
+            ""
+        }
+    };
+    let list = |(list, by): (&PlacedList, Place)| {
+        let words: Vec<_> = list.table.texts.iter().map(Text::words).collect();
+        let area = list.table.area().unwrap_or(Area {
+            low: [0.0; 2],
+            high: [0.0; 2],
+        });
+        let at = state.on_screen([0, 1].map(|axis| area.middle()[axis] + by[axis]));
+        format!(
+            "parts list {words:?} columns={} left over={} from=({:.2}, {:.2}) to=({:.2}, {:.2}) screen=({:.1}, {:.1}){}",
+            list.table.areas.len(),
+            list.table.left_over,
+            area.low[0] + by[0],
+            area.low[1] + by[1],
+            area.high[0] + by[0],
+            area.high[1] + by[1],
+            at.x,
+            at.y,
+            mark(list.id),
+        )
+    };
+    let balloon = |(placed, middle): (PlacedBalloon, Place)| {
+        let on = |at: Place| [0, 1].map(|axis| at[axis] + middle[axis]);
+        let (at, tip) = (on(placed.balloon.at), on(placed.balloon.tip));
+        let screen = state.on_screen(at);
+        format!(
+            "balloon {} at=({:.2}, {:.2}) to=({:.2}, {:.2}) screen=({:.1}, {:.1}){}",
+            placed.balloon.number,
+            at[0],
+            at[1],
+            tip[0],
+            tip[1],
+            screen.x,
+            screen.y,
+            mark(placed.id),
+        )
+    };
+    (state.lists().map(list))
+        .chain(state.balloons().map(balloon))
+        .collect()
 }
 
 impl DrawingWorkspace {
@@ -205,6 +256,11 @@ impl DrawingWorkspace {
             let mut all = sheets().flat_map(drawing_module::Sheet::notes);
             Some(all.nth(index()?)?.id)
         };
+        let list = || {
+            let mut all = sheets().flat_map(drawing_module::Sheet::parts_tables);
+            Some(all.nth(index()?)?.id)
+        };
+        let listed = |message| Message::Dialog(DialogMessage::PartsList(message));
         let measure = |message| Message::Dialog(DialogMessage::Dimension(message));
         let named = |name: &str| name.eq_ignore_ascii_case(arg);
         Some(match name {
@@ -264,6 +320,17 @@ impl DrawingWorkspace {
                 let line = line.parse::<usize>().ok()?.checked_sub(1)?;
                 Message::Dialog(DialogMessage::Note(line, text.into()))
             }
+            "partslist" => Message::AddPartsList,
+            "selectpartslist" => Message::Select(list()?),
+            "editpartslist" => Message::EditPartsList(list()?),
+            "deletepartslist" => Message::Delete(list()?),
+            "balloons" => listed(ListMessage::Balloons(match arg {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            })),
+            "listtoblock" => listed(ListMessage::ToBlock),
+            "arrangeballoons" => listed(ListMessage::Arrange),
             "selectnote" => Message::Select(note()?),
             "editnote" => Message::EditNote(note()?),
             "deletenote" => Message::Delete(note()?),
@@ -389,6 +456,7 @@ impl DrawingWorkspace {
             ));
         }
         out.extend(note_lines(&state));
+        out.extend(list_lines(&state));
         out
     }
 }

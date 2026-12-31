@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
+texts::area!(drawing_words, "drawing");
+
 const MAX_VIEWS: usize = 128;
 pub(super) const MAX_SEGMENTS: usize = 262_144;
 pub(super) const MAX_CHARACTERS: usize = 16_384;
@@ -31,7 +33,8 @@ impl Budget {
 
     /// Check the source text before normalizing, splitting or fitting it.
     fn sheet(&mut self, sheet: &Sheet) -> Result<(), Error> {
-        for count in [sheet.notes().len(), sheet.dimensions().len()] {
+        let lists = sheet.parts_tables().len();
+        for count in [sheet.notes().len(), sheet.dimensions().len(), lists] {
             self.annotations = self.annotations.checked_sub(count).ok_or(Error::TooLarge)?;
         }
         let title = &sheet.title;
@@ -149,6 +152,21 @@ impl<'a> Pages<'a> {
             written
                 .notes
                 .extend(model_io::sheet::note(note, note.at.map(Finite::get)));
+        }
+        // Its views fit the budget by now, and each part has one row.
+        for listed in drawing_edit::parts_lists(self.view, self.cache, self.document, sheet.id)? {
+            for text in &listed.table.texts {
+                self.budget.text(text.words())?;
+            }
+            if listed.table.left_over > 0 {
+                let why = drawing_words::drawing_list_left_over(listed.table.left_over);
+                return Err(Error::Design(why));
+            }
+            written.tables.push(listed.table);
+            let view = listed.view;
+            written
+                .balloons
+                .extend(listed.balloons.into_iter().map(|balloon| (view, balloon)));
         }
         Ok(page_of(drawing, sheet, &views, written, &self.name, |v| {
             projections[&v.id].size

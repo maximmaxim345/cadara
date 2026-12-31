@@ -4,7 +4,9 @@ pub(crate) mod dimensions;
 mod layout;
 pub(crate) use layout::LayoutWarnings;
 mod overall;
+mod parts;
 pub use dimensions::Projection;
+pub use parts::{gives_free_numbers, parts_lists, Listed};
 mod picks;
 pub use picks::{candidates, overall_source, validate_picks};
 mod read;
@@ -98,7 +100,9 @@ fn refused(why: Refusal) -> Error {
         | Refusal::NoText
         | Refusal::LongOwnText => Error::Invalid,
         // What no schema tells.
-        Refusal::Deviation
+        Refusal::HasPartsTable
+        | Refusal::NoParts
+        | Refusal::Deviation
         | Refusal::DeviationDigits
         | Refusal::Limits
         | Refusal::Fit
@@ -253,6 +257,9 @@ impl<'a> Editor<'a> {
                 };
                 Ok((id, writes.map_err(refused)?))
             }
+            Edit::AddPartsList { .. }
+            | Edit::EditPartsList { .. }
+            | Edit::DeletePartsList { .. } => self.parts_list_changes(sheet, edit, new_id),
             Edit::AddDimension { .. } | Edit::RepickDimension { .. } => {
                 if let Some(source) = overall_source(self.view, self.document, edit)? {
                     crate::inspection::complete(self.cache, self.view, source)?;
@@ -304,7 +311,9 @@ fn apply_changes(
             continue;
         }
         let touched = match &change {
-            Tx::EditNote { id, .. } | Tx::EditView { id, .. } => *id,
+            Tx::EditNote { id, .. } | Tx::EditView { id, .. } | Tx::EditPartsTable { id, .. } => {
+                *id
+            }
             Tx::AddView { view, .. } => view.id,
             Tx::AddSheet(sheet) => sheet.id,
             _ => target,
@@ -324,12 +333,14 @@ fn apply_changes(
     Ok((after, writes, changed_ids))
 }
 
-/// The views and dimensions of `old` that `after` lacks.
+/// The views, dimensions and parts lists of `old` that `after` lacks.
 fn removed(old: &Sheet, after: &Drawing) -> Vec<Uuid> {
     let views = old.views().iter().map(|view| view.id);
     let dimensions = old.dimensions().iter().map(|dimension| dimension.id);
+    let lists = old.parts_tables().iter().map(|list| list.id);
     (views.filter(|id| after.view(*id).is_none()))
         .chain(dimensions.filter(|id| after.dimension(*id).is_none()))
+        .chain(lists.filter(|id| after.parts_table(*id).is_none()))
         .collect()
 }
 
@@ -404,6 +415,10 @@ fn receipt(
         }
         Edit::EditNote { .. } | Edit::AddNote { .. } => {
             result["at_mm"] = json!(after.note(target).ok_or(Error::Failed)?.at.map(Finite::get));
+        }
+        Edit::AddPartsList { .. } | Edit::EditPartsList { .. } => {
+            let list = after.parts_table(target).ok_or(Error::Failed)?;
+            read::list_fields(result, &current.listed(updated, list)?);
         }
         Edit::StartSheet { .. } => {
             result["view"] = json!(updated.views().first().ok_or(Error::Failed)?.id);

@@ -1,6 +1,6 @@
 //! A sheet of paper and what is printed on it beside its views.
 
-use crate::{Dimension, Finite, Note, View};
+use crate::{Dimension, Finite, Note, PartsTable, View};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 use uuid::Uuid;
@@ -25,6 +25,9 @@ pub struct Sheet {
     /// In the order they were added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) notes: Vec<Note>,
+    /// In the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) parts_tables: Vec<PartsTable>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -98,6 +101,7 @@ impl Sheet {
             views: Vec::new(),
             dimensions: Vec::new(),
             notes: Vec::new(),
+            parts_tables: Vec::new(),
         }
     }
 
@@ -115,6 +119,12 @@ impl Sheet {
     #[must_use]
     pub fn notes(&self) -> &[Note] {
         &self.notes
+    }
+
+    /// The parts lists of its views.
+    #[must_use]
+    pub fn parts_tables(&self) -> &[PartsTable] {
+        &self.parts_tables
     }
 
     /// Width and height as the sheet lies, in millimeters.

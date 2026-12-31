@@ -49,8 +49,51 @@ fn set_sheet(edit: &Edit) -> Option<Vec<Allowed>> {
         .filter_map(|(given, write)| given.then(|| write.once()))
         .collect();
     if resized {
-        allowed.extend([moved(Item::Note), moved(Item::View)]);
+        allowed.extend([moved(Item::Note), moved(Item::View), moved(Item::PartsList)]);
     }
+    Some(allowed)
+}
+
+/// The view a new parts list is of. A side and a section have the list of the view they belong to.
+fn add_parts_list(drawing: &Drawing, edit: &Edit, page: Uuid, seed: Uuid) -> Option<Vec<Allowed>> {
+    let Edit::AddPartsList { view, balloons, .. } = edit else {
+        return None;
+    };
+    let view = DrawingTool::new(drawing).listed_view(id(view)?).ok()?;
+    let stated = Value::PartsList {
+        view,
+        balloons: balloons.unwrap_or(true),
+    };
+    let new = Allowed::create(Item::PartsList, Target::Id(seed)).within(page);
+    Some(vec![new.value(stated).once()])
+}
+
+/// The fields a parts list edit gives. Parts that came since get their numbers with it.
+fn edit_parts_list(edit: &Edit, page: Uuid) -> Option<Vec<Allowed>> {
+    let Edit::EditPartsList {
+        sheet: _,
+        parts_list,
+        at_mm,
+        balloons,
+        balloon,
+    } = edit
+    else {
+        return None;
+    };
+    let list = id(parts_list)?;
+    let own = |field| {
+        let own = Allowed::edit(Item::PartsList, field, Target::Id(list));
+        own.within(page).once()
+    };
+    let mut allowed = vec![own(Field::Numbers)];
+    allowed.extend(at_mm.map(|_| own(Field::Place)));
+    allowed.extend(balloons.map(|on| own(Field::Balloons).value(Value::Flag(on))));
+    allowed.extend(balloon.map(|balloon| {
+        own(Field::BalloonPlace).value(Value::Balloon {
+            number: balloon.number,
+            free: matches!(balloon.at_mm, input::BasePlace::Auto(_)),
+        })
+    }));
     Some(allowed)
 }
 
@@ -310,6 +353,9 @@ pub(super) fn effects(
             .once()]),
         Edit::EditNote { .. } => edit_note(edit, page),
         Edit::DeleteNote { note, .. } => delete(Item::Note, note),
+        Edit::AddPartsList { .. } => add_parts_list(drawing, edit, page, seed),
+        Edit::EditPartsList { .. } => edit_parts_list(edit, page),
+        Edit::DeletePartsList { parts_list, .. } => delete(Item::PartsList, parts_list),
         Edit::AddDimension { .. } => add_dimension(edit, page, new),
         Edit::RepickDimension { dimension, .. } => Some(vec![
             on_page(Item::Dimension, Field::Measures, dimension)?.once(),

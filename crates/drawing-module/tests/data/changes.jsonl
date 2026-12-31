@@ -85,3 +85,13 @@
 {"EditView":{"id":"00000000-0000-0000-0000-000000000016","change":{"SetPartWhole":{"part":"00000000-0000-0000-0002-000000000003","whole":true}}}}
 {"EditView":{"id":"00000000-0000-0000-0000-000000000016","change":{"SetPartWhole":{"part":"00000000-0000-0000-0002-000000000002","whole":false}}}}
 {"EditView":{"id":"00000000-0000-0000-0000-000000000016","change":{"SetPlace":[125.5,180.0]}}}
+{"AddPartsTable":{"id":"00000000-0000-0000-0000-000000000131","view":"00000000-0000-0000-0000-000000000020","at":[190.5,90.0],"numbers":[{"part":{"source":"00000000-0000-0000-0000-000000000003"},"number":1}],"balloons":false,"placed":{"1":[10.0,20.0]}}}
+{"RemovePartsTable":"00000000-0000-0000-0000-000000000131"}
+{"AddPartsTable":{"id":"00000000-0000-0000-0000-000000000130","view":"00000000-0000-0000-0000-000000000010","numbers":[{"part":{"source":"00000000-0000-0000-0000-000000000003"},"number":1},{"part":{"source":"00000000-0000-0000-0000-000000000005","overrides":{"00000000-0000-0000-0000-000000000070":{"text":"12 mm","units":{"length":"Millimeter","angle":"Degree"}}}},"number":2}],"balloons":true}}
+{"EditPartsTable":{"id":"00000000-0000-0000-0000-000000000130","change":{"GiveNumbers":[{"part":{"source":"00000000-0000-0000-0000-000000000006"},"number":3},{"part":{"source":"00000000-0000-0000-0000-000000000005","overrides":{"00000000-0000-0000-0000-000000000070":{"text":"15 mm","units":{"length":"Millimeter","angle":"Degree"}}}},"number":2}]}}}
+{"EditPartsTable":{"id":"00000000-0000-0000-0000-000000000130","change":{"PlaceBalloon":{"number":2,"at":[-42.5,30.0]}}}}
+{"EditPartsTable":{"id":"00000000-0000-0000-0000-000000000130","change":{"PlaceBalloon":{"number":1,"at":[42.5,30.0]}}}}
+{"EditPartsTable":{"id":"00000000-0000-0000-0000-000000000130","change":{"PlaceBalloon":{"number":1,"at":null}}}}
+{"EditPartsTable":{"id":"00000000-0000-0000-0000-000000000130","change":{"SetPlace":null}}}
+{"EditPartsTable":{"id":"00000000-0000-0000-0000-000000000130","change":{"SetPlace":[200.0,120.25]}}}
+{"EditPartsTable":{"id":"00000000-0000-0000-0000-000000000130","change":{"SetBalloons":false}}}

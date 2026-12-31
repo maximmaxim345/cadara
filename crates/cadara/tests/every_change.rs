@@ -322,8 +322,16 @@ impl<'de> Deserializer<'de> for Tracer<'_> {
         })
     }
 
+    /// The key of a map is text, also for a number.
+    fn deserialize_u32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        match self.value.as_str().and_then(|key| key.parse().ok()) {
+            Some(number) => visitor.visit_u32(number),
+            None => self.deserialize_any(visitor),
+        }
+    }
+
     forward_to_deserialize_any! {
-        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bool i8 i16 i32 i64 i128 u8 u16 u64 u128 f32 f64 char str string
         bytes byte_buf unit unit_struct seq tuple tuple_struct map struct
         identifier ignored_any
     }
@@ -955,6 +963,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let note = named(Target::Drawing, "AddNote", Some("note"))
         .first()
         .map(|note| note["id"].clone());
+    let list = named(Target::Drawing, "AddPartsTable", Some("id"))
+        .first()
+        .cloned();
     for (target, value) in found.iter_mut() {
         let variant = kind(value).to_owned();
         let inner = &mut value[&variant];
@@ -1005,6 +1016,8 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Drawing, "EditDimension") => set(&mut inner["id"], dimension.as_ref()),
             (Target::Drawing, "AddNote") => set(&mut inner["sheet"], sheet.as_ref()),
             (Target::Drawing, "EditNote") => set(&mut inner["id"], note.as_ref()),
+            (Target::Drawing, "AddPartsTable") => set(&mut inner["view"], shown.as_ref()),
+            (Target::Drawing, "EditPartsTable") => set(&mut inner["id"], list.as_ref()),
             _ => {}
         }
     }

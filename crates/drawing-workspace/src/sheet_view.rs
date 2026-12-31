@@ -8,8 +8,10 @@ use crate::place::Misfit;
 use computegraph::{node, ComputeGraph};
 use drawing_module::{Area, Rail};
 use iced::{mouse, Point, Rectangle, Size, Vector};
+use model_io::balloons::Balloon;
 use model_io::dimension::{nearest, Mark, Measured, Trust};
 use model_io::page::{Pen, Text};
+use model_io::parts_table::Table;
 use model_io::sheet::CutMark;
 use paint::SheetPrimitive;
 use std::sync::Arc;
@@ -64,6 +66,18 @@ pub struct Sheet {
     /// Bottom to top.
     pub views: Vec<PlacedView>,
     pub notes: Vec<PlacedNote>,
+    pub lists: Vec<PlacedList>,
+}
+
+impl Sheet {
+    /// The view the parts list `list` covers a part of.
+    #[must_use]
+    pub fn covered(&self, list: Uuid) -> Option<Uuid> {
+        let list = self.lists.iter().find(|placed| placed.id == list)?;
+        let covers = |area: &Area| list.table.areas.iter().any(|own| own.overlaps(area));
+        let mut views = self.views.iter();
+        views.find(|view| covers(&view.area())).map(|view| view.id)
+    }
 }
 
 /// A dimension with what it reads.
@@ -84,6 +98,47 @@ pub struct PlacedNote {
     pub lines: Vec<Text>,
 }
 
+/// A parts list as it lies on the sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedList {
+    pub id: Uuid,
+    /// The view it is of.
+    pub view: Uuid,
+    pub table: Table,
+    /// Its lines.
+    pub picture: Shown,
+    /// How far a drag moved it that the drawing does not have yet.
+    pub by: Place,
+    /// Why it has no rows.
+    pub why: Option<String>,
+}
+
+impl PlacedList {
+    /// Its lower right corner.
+    fn corner(&self) -> Place {
+        let corner = self.table.corner().unwrap_or_default();
+        [0, 1].map(|axis| corner[axis] + self.by[axis])
+    }
+}
+
+/// A number of a parts list in its circle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlacedBalloon {
+    /// One of its own to hover and drag it by, which no file keeps.
+    pub id: Uuid,
+    pub list: Uuid,
+    /// Placed from the middle of its view.
+    pub balloon: Balloon,
+}
+
+impl PlacedBalloon {
+    pub(crate) fn new(list: Uuid, balloon: Balloon) -> Self {
+        // Numbers count from 1, so none has the id of the list.
+        let id = Uuid::from_u128(list.as_u128() ^ u128::from(balloon.number));
+        Self { id, list, balloon }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedView {
     pub id: Uuid,
@@ -100,6 +155,8 @@ pub struct PlacedView {
     /// Where its sections cut it, each with the id of the section and placed from its middle.
     pub cuts: Vec<(Uuid, CutMark)>,
     pub dimensions: Vec<PlacedDimension>,
+    /// The numbers of its parts list around it.
+    pub balloons: Vec<PlacedBalloon>,
     /// Something in what it shows failed, or keeps it from showing its lines.
     pub failed: bool,
     /// Why the sheet does not show all of it, or shows it over the view it belongs to.
@@ -351,7 +408,41 @@ impl SheetState {
         })
     }
 
-    /// The color of the dimension, note or line of a section `id`, whose number can be trusted that
+    /// The numbers around the views, each with where the middle of its view lies now.
+    pub fn balloons(&self) -> impl Iterator<Item = (PlacedBalloon, Place)> + '_ {
+        self.sheet.views.iter().flat_map(move |view| {
+            let middle = self.place_of(view);
+            view.balloons.iter().map(move |placed| {
+                let mut placed = *placed;
+                placed.balloon.at = self.dragged(placed.id, placed.balloon.at);
+                (placed, middle)
+            })
+        })
+    }
+
+    /// The parts lists of the sheet, each with how far a drag moved it.
+    pub fn lists(&self) -> impl Iterator<Item = (&PlacedList, Place)> {
+        self.sheet.lists.iter().map(|list| {
+            let corner = list.corner();
+            let at = self.dragged(list.id, corner);
+            (
+                list,
+                [0, 1].map(|axis| at[axis] - corner[axis] + list.by[axis]),
+            )
+        })
+    }
+
+    /// The parts list `id`, or the one whose number that is.
+    #[must_use]
+    pub fn list_of(&self, id: Uuid) -> Option<Uuid> {
+        let mut balloons = self.sheet.views.iter().flat_map(|view| &view.balloons);
+        let of = balloons.find(|placed| placed.id == id);
+        let of = of.map_or(id, |placed| placed.list);
+        let mut lists = self.sheet.lists.iter();
+        lists.find(|list| list.id == of).map(|list| list.id)
+    }
+
+    /// The color of the dimension, note, number or line of a section `id`, whose number can be trusted that
     /// far.
     #[must_use]
     pub fn ink(&self, id: Uuid, trust: Trust) -> iced::Color {
@@ -374,7 +465,13 @@ impl SheetState {
         if let Some(note) = self.sheet.notes.iter().find(|note| note.id == id) {
             return Some([note.at, [0.0; 2]]);
         }
+        if let Some(list) = self.sheet.lists.iter().find(|list| list.id == id) {
+            return Some([list.corner(), [0.0; 2]]);
+        }
         self.sheet.views.iter().find_map(|view| {
+            if let Some(placed) = view.balloons.iter().find(|placed| placed.id == id) {
+                return Some([placed.balloon.at, view.at]);
+            }
             let dimension = view.dimensions.iter().find(|d| d.id == id)?;
             let anchor = dimension.measured.anchor;
             Some([
@@ -384,13 +481,13 @@ impl SheetState {
         })
     }
 
-    /// Whether `id` is a view, dimension or note of the sheet.
+    /// Whether `id` is a view, a dimension, a note, a parts list or one of its numbers on the sheet.
     #[must_use]
     pub fn holds(&self, id: Uuid) -> bool {
         self.anchored(id).is_some()
     }
 
-    /// The nearest dimension or note at `at` of the view, else the topmost view.
+    /// The nearest dimension, note, number or parts list at `at` of the view, else the topmost view.
     fn hit(&self, at: Point, pointer: PointerKind) -> Option<Uuid> {
         let place = self.under(at);
         let reach = match pointer {
@@ -402,8 +499,27 @@ impl SheetState {
             let far = move |line: Text| (note.id, line.distance(place));
             lines.into_iter().map(far)
         });
+        let balloons = self.balloons().map(|(placed, middle)| {
+            let from = [0, 1].map(|axis| place[axis] - middle[axis]);
+            (placed.id, placed.balloon.distance(from))
+        });
+        let under = Area::around(place, [0.0; 2]);
+        let on = move |area: &Area, by: Place| {
+            let moved = |at: Place| [0, 1].map(|axis| at[axis] + by[axis]);
+            let area = Area {
+                low: moved(area.low),
+                high: moved(area.high),
+            };
+            area.holds(&under)
+        };
+        let lists = self.lists().filter_map(|(list, by)| {
+            let mut areas = list.table.areas.iter();
+            areas.any(|area| on(area, by)).then_some((list.id, 0.0))
+        });
         marks
             .chain(notes)
+            .chain(balloons)
+            .chain(lists)
             .filter(|(_, far)| *far <= reach / self.looking().zoom)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id)
@@ -518,7 +634,9 @@ impl SheetState {
         }
         let item = self.hit(from, pointer)?;
         let refused = pointer == PointerKind::Touch && self.selected != Some(item);
-        if refused || self.only.is_some_and(|only| only != item) {
+        // The numbers of a list move with its dialog open.
+        let own = |only: Uuid| only == item || self.list_of(item) == Some(only);
+        if refused || self.only.is_some_and(|only| !own(only)) {
             return None;
         }
         let [start, _] = self.anchored(item)?;
@@ -638,6 +756,14 @@ impl SheetState {
             if let Some(dimension) = dimension {
                 dimension.at = drag.at;
             }
+            let balloon = view.balloons.iter_mut().find(|b| b.id == drag.item);
+            if let Some(placed) = balloon {
+                placed.balloon.at = drag.at;
+            }
+        }
+        let lists = &mut self.sheet.lists;
+        if let Some(list) = lists.iter_mut().find(|list| list.id == drag.item) {
+            list.by = [0, 1].map(|axis| list.by[axis] + drag.at[axis] - drag.start[axis]);
         }
         let notes = &mut self.sheet.notes;
         if let Some(note) = notes.iter_mut().find(|note| note.id == drag.item) {
