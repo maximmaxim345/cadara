@@ -904,7 +904,6 @@ fn empty_search_puts_the_current_document_first_and_leaves_history_alone() {
 
 #[test]
 fn a_name_in_the_card_stays_where_it_was_pressed() {
-    const MISSING: &str = "isn't on the screen now";
     let _serial = serial();
     for size in [DESKTOP, PHONE] {
         let mut part = open(size, "newdoc");
@@ -914,12 +913,17 @@ fn a_name_in_the_card_stays_where_it_was_pressed() {
         let before = places(&part);
         assert!(before.iter().all(Option::is_some), "{before:?}");
 
-        for at in before {
-            part.page_click(at.expect("checked above").center());
+        for (name, at) in names.into_iter().zip(before) {
+            let at = at.expect("checked above").center();
+            if size == PHONE {
+                part.page_tap(at);
+            } else {
+                part.page_click(at);
+            }
+            let goal = part.goal();
             assert!(
-                part.texts().iter().any(|text| text.contains(MISSING)),
-                "{:#?}",
-                part.texts()
+                goal.contains(&format!("{name} is not on the page")),
+                "{goal}"
             );
             assert_eq!(places(&part), before, "in {size:?}");
         }

@@ -44,7 +44,7 @@ fn a_drawing_waits_for_something_to_draw() {
         shell.msg("newproject:Personal");
 
         let button = shell.text_bounds("New drawing").expect("the offer shows");
-        assert!(!shell.tips_after_tap(button.center()).is_empty(), "why");
+        assert!(!shell.tips_at(button.center()).is_empty(), "it says why");
         shell.click_text("New drawing");
         assert_eq!(documents(&shell), 0, "the button makes no drawing");
 

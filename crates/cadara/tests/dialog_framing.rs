@@ -173,6 +173,10 @@ fn a_part_closed_with_a_dialog_open_comes_back_framed_beside_it() {
         let corner = shell.world_point([-13.0, -44.0, 1.5]);
         shell.page_click(corner);
         rests(&mut shell);
+        // The framing a document opens with, which is not saved.
+        shell.workspace_msg("fit");
+        rests(&mut shell);
+        let before = width(&shell);
 
         shell.quit();
         shell.restart();
@@ -184,11 +188,13 @@ fn a_part_closed_with_a_dialog_open_comes_back_framed_beside_it() {
         assert!(shell.shows_text("Fillet 1"), "the dialog is back");
         let free = shell.free_area().expect("the view has a free area");
         let scene = shell.scene_on_screen().expect("the scene is drawn");
-        let free = free.expand(1.0);
-        assert!(scene.is_within(&free), "{scene:?} in {free:?} of {size:?}");
         assert!(
-            scene.width > free.width / 2.0 || scene.height > free.height / 2.0,
-            "{scene:?} fills {free:?} of {size:?}"
+            scene.is_within(&free.expand(1.0)),
+            "{scene:?} in {free:?} of {size:?}"
+        );
+        assert!(
+            (scene.width - before).abs() < 1.0,
+            "{scene:?}, {before} wide before in {size:?}"
         );
     }
 }
