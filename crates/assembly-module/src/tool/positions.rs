@@ -15,8 +15,7 @@ use project::{DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 
-/// How far off, in degrees and millimeters, a joint still counts as standing at its value.
-pub const FOLLOWED: f64 = 1e-6;
+pub use crate::held::FOLLOWED;
 
 /// A number of a joint inside a flexible instance.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

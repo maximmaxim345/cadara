@@ -2,7 +2,6 @@
 
 use crate::assembly::AssemblyTransaction;
 use crate::session::SessionChange;
-use crate::tool::Writes;
 use crate::AssemblyModule;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange as PartSessionChange;
@@ -69,12 +68,6 @@ impl HostWrites {
                 }
             }
         }
-    }
-}
-
-impl From<Writes> for HostWrites {
-    fn from(writes: Writes) -> Self {
-        Self(writes.into_iter().map(HostWrite::Assembly).collect())
     }
 }
 

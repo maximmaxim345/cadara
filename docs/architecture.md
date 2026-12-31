@@ -1428,8 +1428,15 @@ Every other edit of an assembly is a tool too, so the Assembly workspace and
 `src/tool/overrides.rs` (`OverrideTool`, the parameters an instance sets for
 itself), `src/tool/positions.rs` (the joints inside a flexible instance) and
 `src/tool/parameters.rs` (`ParameterTool`, which also reaches the parts made
-in the assembly). `crates/assembly-workspace/tests/no_own_transactions.rs`
-reads the sources of the workspace and fails on a transaction built there,
+in the assembly). Four rules stand elsewhere: where a drag leaves a part or a
+joint is worked out in `crates/assembly-workspace/src/drag.rs`, that a placement
+without moving joints stays rigid in its `src/positions.rs`, whether a typed
+parameter name is free and valid in `workspace_kit::parameters::edit_error`, and
+grounding, units, Solve together and the switch of a flexible instance are
+methods of `Assembly` and `BuiltAssembly`.
+`crates/assembly-workspace/tests/no_own_transactions.rs`
+reads the sources of the workspace and fails on a transaction built there
+(only `src/undo_names.rs` names them, to say what Undo does),
 `tests/edit_tools.rs` drives the tools, and
 `crates/cadara/tests/assembly_edits_match.rs` makes the same edit in the
 workspace and from a command and compares what they write. The bounds of a

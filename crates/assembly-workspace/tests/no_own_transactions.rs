@@ -2,7 +2,7 @@
 //! (`docs/architecture.md` section 3.4). This reads its sources and stops at each change of an
 //! assembly or of a part named there.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The changes the log keeps.
@@ -16,15 +16,11 @@ const CHANGES: [&str; 7] = [
     "ModelingTransaction",
 ];
 
-/// How often a file may name a change, and why it does. The names are only read there.
-const ALLOWED: [(&str, usize, &str); 1] = [(
-    "document.rs",
-    53,
-    "names what Undo and Redo do from the log",
-)];
+/// The file that names what Undo and Redo do from the log. It only reads the changes there.
+const READS: &str = "undo_names.rs";
 
 /// Recording a change directly, which `ItemTool`'s `record` and `HostWrites` do for the workspace.
-const RECORD: &str = ".apply_persistent(";
+const RECORD: [&str; 2] = [".apply_persistent(", "::apply_persistent("];
 
 /// `source` without its comments.
 fn code(source: &str) -> String {
@@ -41,7 +37,8 @@ fn is_word(code: &str, at: usize, word: &str) -> bool {
     !code[..at].ends_with(part) && !code[at + word.len()..].starts_with(part)
 }
 
-/// The names `code` gives a type of changes: its own and those of `use ... as ...`.
+/// The names `code` gives a type of changes: its own and those of `use ... as ...` and
+/// `type ... = ...`.
 fn names(code: &str) -> Vec<String> {
     let mut names: Vec<String> = CHANGES.iter().map(|&name| name.to_owned()).collect();
     for change in CHANGES {
@@ -49,6 +46,14 @@ fn names(code: &str) -> Vec<String> {
         for (at, _) in code.match_indices(&alias) {
             let rest = code[at + alias.len()..].chars();
             names.push(rest.take_while(|c| c.is_alphanumeric()).collect());
+        }
+        for (at, _) in code.match_indices(&format!("{change};")) {
+            // A path can lead up to the type.
+            let line = code[..at].rsplit(['\n', ';']).next().unwrap_or_default();
+            let named = line
+                .split_once("type ")
+                .and_then(|(_, rest)| rest.split_once(" ="));
+            names.extend(named.map(|(name, _)| name.to_owned()));
         }
     }
     names
@@ -71,7 +76,7 @@ fn changes_in(code: &str) -> usize {
 fn no_change_is_built_outside_a_tool() {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let files = std::fs::read_dir(&sources).expect("the crate has sources");
-    let mut found = BTreeMap::new();
+    let mut found = BTreeSet::new();
     for file in files {
         let path = file.expect("a source can be listed").path();
         assert!(
@@ -81,20 +86,21 @@ fn no_change_is_built_outside_a_tool() {
         let name = path.file_name().expect("a file has a name");
         let source = std::fs::read_to_string(&path).expect("a source can be read");
         let code = code(&source);
-        let count = changes_in(&code) + code.matches(RECORD).count();
-        if count > 0 {
-            found.insert(name.to_string_lossy().into_owned(), count);
+        let records = RECORD.iter().any(|call| code.contains(call));
+        assert!(
+            name != READS || !records,
+            "{READS} only reads changes and records none"
+        );
+        if changes_in(&code) > 0 || records {
+            found.insert(name.to_string_lossy().into_owned());
         }
     }
-    let allowed: BTreeMap<String, usize> = ALLOWED
-        .iter()
-        .map(|(file, count, _)| ((*file).to_owned(), *count))
-        .collect();
     assert_eq!(
-        found, allowed,
-        "A change of an assembly is built in the workspace (left) beside those allowed (right). \
-         Move the edit into a tool of `assembly-module` (docs/architecture.md section 3.4), or, \
-         where the workspace only reads a change, set the count in ALLOWED."
+        found,
+        BTreeSet::from([READS.to_owned()]),
+        "A change of an assembly is built in the workspace (left) outside the file that reads \
+         them (right). Move the edit into a tool of `assembly-module` \
+         (docs/architecture.md section 3.4)."
     );
 }
 
@@ -104,6 +110,8 @@ fn a_change_is_found_however_it_is_written() {
     assert_eq!(changes_in(&code(one)), 1);
     let renamed = "use AssemblyTransaction as T;\nlet tx = T::RemoveJoint(id);";
     assert_eq!(changes_in(&code(renamed)), 1);
+    let aliased = "pub type Tx = assembly::AssemblyTransaction;\nlet tx = Tx::RemoveJoint(id);";
+    assert_eq!(changes_in(&code(aliased)), 1);
     assert_eq!(changes_in(&code("use a::JointChange::*;")), 1);
     assert_eq!(
         changes_in(&code("// AssemblyTransaction::RemoveJoint(id)")),

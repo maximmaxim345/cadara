@@ -5,8 +5,8 @@ use crate::linkage::Bodies;
 use crate::number::Number;
 use uuid::Uuid;
 
-/// The largest difference, in degrees and millimeters, at which a joint follows its expression.
-const FOLLOWED: f64 = 1e-6;
+/// How far off, in degrees and millimeters, a joint still counts as standing at its value.
+pub const FOLLOWED: f64 = 1e-6;
 
 /// The number of a joint that does not stand where its expression puts it.
 #[derive(Debug, Clone, Copy, PartialEq)]
