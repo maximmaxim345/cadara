@@ -174,9 +174,6 @@ impl PickField {
                     .collect(),
                 Some(RegionSelection::All) | None => Vec::new(),
             },
-            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
-                c.bends.iter().map(subshape).collect()
-            }
             (Self::Features, ModelingOperation::Pattern(p)) => steps(p.source_steps()),
             (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
                 PatternSource::Bodies { bodies, .. } => {
@@ -237,7 +234,6 @@ impl PickField {
                     list.retain(|r| holds(&picks, &ListPick::Region(Box::new(r.clone()))));
                 }
             }
-            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends = subshapes(picks),
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 *p.source_mut() = PatternSource::Features(ids(picks));
             }

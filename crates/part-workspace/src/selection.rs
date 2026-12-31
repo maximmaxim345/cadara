@@ -44,7 +44,7 @@ use modeling_module::tool::{
     coil::{self, CoilInput},
     combine::{self, CombineInput},
     contour_flange,
-    convert_to_sheet::size_to_walls,
+    convert_to_sheet::{self, ConvertInput},
     datum::{self, DatumInput},
     draft::DraftInput,
     extrude::{self, ExtrudeInput},
@@ -158,9 +158,10 @@ impl PickField {
             StepInput::Extrude(ExtrudeInput::EndFace) | StepInput::Hole(HoleInput::EndFace) => {
                 Self::EndFace
             }
-            StepInput::Fillet(FilletInput::Edges) | StepInput::Chamfer | StepInput::Flange => {
-                Self::Edges
-            }
+            StepInput::Fillet(FilletInput::Edges)
+            | StepInput::Chamfer
+            | StepInput::Flange
+            | StepInput::ConvertToSheet(ConvertInput::Edges) => Self::Edges,
             StepInput::Fillet(FilletInput::SetEdges(id)) => Self::SetEdges(id),
             StepInput::Hole(HoleInput::Centers) => Self::Centers,
             StepInput::Hole(HoleInput::References) => Self::References,
@@ -203,6 +204,7 @@ impl PickField {
             StepInput::Rib | StepInput::ContourFlange => Self::Curve,
             StepInput::Gear => Self::Center,
             StepInput::Lid => Self::Rim,
+            StepInput::ConvertToSheet(ConvertInput::Face) => Self::Face,
         }
     }
 
@@ -774,14 +776,7 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     const fn single_hint(self, operation: &ModelingOperation) -> &'static str {
         match self {
-            Self::Edges | Self::SetEdges(_) => match operation {
-                ModelingOperation::ConvertToSheet(_) => {
-                    "Pick the edges to bend, the others are ripped open."
-                }
-                _ => "Pick the edges to round, or faces for all their edges.",
-            },
             Self::Plane => "Pick the plane.",
-            Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
             _ => "",
         }
     }
@@ -828,7 +823,6 @@ impl PickField {
         }
         match operation {
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
-            ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
             _ => vec![],
         }
     }
@@ -1032,12 +1026,6 @@ impl PickField {
             return;
         }
         match (self, operation) {
-            // The edges came with the face, and another one brings its own.
-            (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
-                c.face = None;
-                c.bends.clear();
-            }
-            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
@@ -1059,6 +1047,10 @@ impl PickField {
         inputs: &dyn ProjectInputs,
         built: &dyn Fn() -> &'a BuiltModel,
     ) {
+        if let (Self::Edges, ModelingOperation::ConvertToSheet(c)) = (self, operation) {
+            show_edges(state, &c.bends);
+            return;
+        }
         if let Some((input, kind)) = self.list_input(operation) {
             let held = input.held(operation).iter();
             state.view.selected.extend(held.map(|r| to_pick(r, kind)));
@@ -1093,7 +1085,6 @@ impl PickField {
                 let face = c.face.iter().map(|r| to_pick(r, SubshapeKind::Face));
                 state.view.selected.extend(face);
             }
-            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => show_edges(state, &c.bends),
             (Self::Rim, ModelingOperation::Lid(l)) => {
                 let picks = l.rim.iter().map(|rim| to_pick(rim, rim.name.kind));
                 state.view.selected.extend(picks);
@@ -1735,14 +1726,8 @@ impl PickField {
             (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
                 let current = c.face.as_ref().map(|face| &face.name);
                 if let Some(pick) = read_newest_pick(state, current) {
-                    // The held reference stays while its face is picked again.
-                    if current != Some(&pick.name) {
-                        c.face = Some(pick.reference());
-                    }
+                    convert_to_sheet::take_face(c, pick.reference());
                 }
-            }
-            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
-                c.bends = refs(state, SubshapeKind::Edge, &c.bends);
             }
             (Self::Rim, ModelingOperation::Lid(l)) => {
                 let current = l.rim.as_ref().map(|rim| &rim.name);
@@ -4706,7 +4691,8 @@ impl PartWorkspace {
                     .as_ref()
                     .and_then(|face| built.hollow_sheet(face));
                 if let Some(sheet) = sheet {
-                    size_to_walls(convert, sheet.thickness(), Self::last_sheet(cx), rounding);
+                    let last = Self::last_sheet(cx);
+                    convert_to_sheet::size_to_walls(convert, sheet.thickness(), last, rounding);
                 }
             }
             ModelingOperation::Extrude(e) => {
@@ -4768,12 +4754,6 @@ impl PartWorkspace {
         let ModelingOperation::ConvertToSheet(convert) = operation else {
             return;
         };
-        let (held, bends) = match before {
-            Some(ModelingOperation::ConvertToSheet(before)) => {
-                (before.face.as_ref(), before.bends.as_slice())
-            }
-            _ => (None, [].as_slice()),
-        };
         let Some(face) = &convert.face else {
             return;
         };
@@ -4791,18 +4771,11 @@ impl PartWorkspace {
         let Some(sheet) = model.as_ref().and_then(|model| model.hollow_sheet(face)) else {
             return;
         };
-        // Edges picked before any face are the ones to bend.
-        let picked_first = held.is_none() && !convert.bends.is_empty();
-        if held.map(|held| &held.name) != Some(&face.name) && !picked_first {
-            convert.bends = sheet.proposed(convert);
-            return;
-        }
-        let bends = if picked_first { [].as_slice() } else { bends };
-        let (settled, missed) = sheet.settled(bends, &convert.bends);
-        // A face clicked for its edges brings those at the rim too, which nobody meant.
-        let is_unchanged = settled == bends;
-        convert.bends = settled;
-        if missed && is_unchanged {
+        let before = match before {
+            Some(ModelingOperation::ConvertToSheet(before)) => Some(before),
+            _ => None,
+        };
+        if convert_to_sheet::settle(convert, before, &sheet) {
             cx.request(workspace::Request::Notice(
                 "Pick an edge where two walls meet.".into(),
             ));

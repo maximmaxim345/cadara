@@ -1903,7 +1903,6 @@ impl PartWorkspace {
             return Some(PickField::of(input));
         }
         match operation {
-            ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),
             _ => None,
         }
     }

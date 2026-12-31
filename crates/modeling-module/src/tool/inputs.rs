@@ -3,6 +3,7 @@
 
 use super::coil::CoilInput;
 use super::combine::CombineInput;
+use super::convert_to_sheet::ConvertInput;
 use super::datum::DatumInput;
 use super::draft::DraftInput;
 use super::extrude::ExtrudeInput;
@@ -17,8 +18,8 @@ use super::scale::ScaleInput;
 use super::split::SplitInput;
 use super::sweep::SweepInput;
 use super::{
-    chamfer, coil, combine, datum, draft, extrude, fillet, hole, loft, move_body, move_face,
-    pattern, revolve, scale, split, sweep, StepDialog,
+    chamfer, coil, combine, convert_to_sheet, datum, draft, extrude, fillet, hole, loft, move_body,
+    move_face, pattern, revolve, scale, split, sweep, StepDialog,
 };
 use crate::body::Body;
 use crate::built_model::BuiltModel;
@@ -60,6 +61,7 @@ pub enum StepInput {
     DeleteFace,
     Flange,
     ContourFlange,
+    ConvertToSheet(ConvertInput),
     Datum(DatumInput),
 }
 
@@ -88,6 +90,7 @@ impl StepInput {
             ModelingOperation::Draft(_) => all(&DraftInput::ALL, Self::Draft),
             ModelingOperation::Coil(c) => all(coil::inputs(c), Self::Coil),
             ModelingOperation::MoveFace(_) => all(&MoveFaceInput::ALL, Self::MoveFace),
+            ModelingOperation::ConvertToSheet(_) => all(&ConvertInput::ALL, Self::ConvertToSheet),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -122,6 +125,7 @@ impl StepInput {
             (Self::Draft(input), _) => input.hint(),
             (Self::Coil(input), _) => input.hint(),
             (Self::MoveFace(input), ModelingOperation::MoveFace(m)) => input.hint(m),
+            (Self::ConvertToSheet(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -185,6 +189,9 @@ impl StepInput {
             (Self::MoveFace(input), ModelingOperation::MoveFace(m)) => {
                 move_face::clear(m, input);
             }
+            (Self::ConvertToSheet(input), ModelingOperation::ConvertToSheet(c)) => {
+                convert_to_sheet::clear(c, input);
+            }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
             }
@@ -210,7 +217,10 @@ impl StepInput {
     #[must_use]
     pub const fn lists(self) -> Option<SubshapeKind> {
         match self {
-            Self::Fillet(_) | Self::Chamfer | Self::Flange => Some(SubshapeKind::Edge),
+            Self::Fillet(_)
+            | Self::Chamfer
+            | Self::Flange
+            | Self::ConvertToSheet(ConvertInput::Edges) => Some(SubshapeKind::Edge),
             Self::Shell
             | Self::Draft(DraftInput::Faces)
             | Self::Thread
@@ -236,6 +246,9 @@ impl StepInput {
             (Self::MoveFace(MoveFaceInput::Faces), ModelingOperation::MoveFace(m)) => &m.faces,
             (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => &d.faces,
             (Self::Flange, ModelingOperation::Flange(f)) => &f.edges,
+            (Self::ConvertToSheet(ConvertInput::Edges), ModelingOperation::ConvertToSheet(c)) => {
+                &c.bends
+            }
             _ => &[],
         }
     }
@@ -259,6 +272,9 @@ impl StepInput {
             }
             (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => d.faces = refs,
             (Self::Flange, ModelingOperation::Flange(f)) => f.edges = refs,
+            (Self::ConvertToSheet(ConvertInput::Edges), ModelingOperation::ConvertToSheet(c)) => {
+                c.bends = refs;
+            }
             _ => {}
         }
     }
@@ -352,6 +368,9 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Draft(d) => draft::missing(d).map(StepInput::Draft),
         ModelingOperation::Coil(c) => coil::missing(c).map(StepInput::Coil),
         ModelingOperation::MoveFace(m) => move_face::missing(m).map(StepInput::MoveFace),
+        ModelingOperation::ConvertToSheet(c) => {
+            convert_to_sheet::missing(c).map(StepInput::ConvertToSheet)
+        }
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),
