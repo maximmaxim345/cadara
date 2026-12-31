@@ -212,6 +212,9 @@ pub enum WalkError {
     /// Every feature a pattern copies failed or changed nothing, so it has nothing to copy.
     #[error("{feature} failed, so {step} can't build.")]
     FeatureFailed { feature: String, step: String },
+    /// The features a pattern copies changed nothing, `feature` the first of them that cuts.
+    #[error("{feature} removes nothing, so {step} has nothing to copy. Edit {feature} so that it reaches the body.")]
+    FeatureCutsNothing { feature: String, step: String },
     #[error(transparent)]
     Draft(#[from] DraftFacesError),
 }
@@ -366,7 +369,8 @@ impl WalkError {
             | Self::Input(_)
             | Self::Halted(_)
             | Self::InputFailed { .. }
-            | Self::FeatureFailed { .. } => false,
+            | Self::FeatureFailed { .. }
+            | Self::FeatureCutsNothing { .. } => false,
         }
     }
 

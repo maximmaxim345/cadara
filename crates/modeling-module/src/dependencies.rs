@@ -951,6 +951,11 @@ impl ModelingOperation {
         }
     }
 
+    /// Whether this operation only removes material: a hole or a Subtract.
+    pub(crate) fn is_cut(&self) -> bool {
+        matches!(self, Self::Hole(_)) || self.material_mode() == Some(ExtrudeMode::Subtract)
+    }
+
     const fn material_mode(&self) -> Option<ExtrudeMode> {
         match self {
             Self::Extrude(extrude) => Some(extrude.mode()),

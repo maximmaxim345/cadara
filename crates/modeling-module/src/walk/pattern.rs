@@ -346,18 +346,22 @@ impl WalkState<'_> {
         let named = failed.map(|feature| (name(feature), name(step)));
         let (add, sub) = &changes.sides;
         if body_is_empty(add) && body_is_empty(sub) {
-            match named {
-                Some((feature, name)) => {
-                    self.fail(
-                        step,
-                        WalkError::FeatureFailed {
-                            feature,
-                            step: name,
-                        },
-                    );
+            let error = if let Some((feature, name)) = named {
+                WalkError::FeatureFailed {
+                    feature,
+                    step: name,
                 }
-                None => self.fail(step, PatternError::NoMaterial),
-            }
+            } else {
+                let sources = indices.iter().map(|&i| self.snapshots[i].0);
+                self.first_cut(sources).map_or_else(
+                    || PatternError::NoMaterial.into(),
+                    |cut| WalkError::FeatureCutsNothing {
+                        feature: name(cut),
+                        step: name(step),
+                    },
+                )
+            };
+            self.fail(step, error);
             return None;
         }
         if let Some((feature, name)) = named {
@@ -369,6 +373,14 @@ impl WalkState<'_> {
             });
         }
         Some(changes)
+    }
+
+    /// The first of `sources` in the timeline that only removes material.
+    fn first_cut(&self, sources: impl Iterator<Item = Uuid>) -> Option<Uuid> {
+        let sources: Vec<Uuid> = sources.collect();
+        let mut steps = self.steps.iter();
+        let cut = steps.find(|step| sources.contains(&step.id) && step.operation.is_cut())?;
+        Some(cut.id)
     }
 
     /// Whether `source` is a hole on a cylinder, which proves its cut so that its copies do too, or a

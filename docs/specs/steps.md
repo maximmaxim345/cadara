@@ -1126,6 +1126,10 @@ in whole millimeters or twentieths of an inch.
   needs the repair. When another picked step still gives something to
   copy, it copies that and warns "Hole 1 failed, so Pattern 1 copies only
   the other steps.".
+- A Pattern whose picked steps change nothing names the first Hole or cut
+  among them: "Hole 1 removes nothing, so Pattern 1 has nothing to copy.
+  Edit Hole 1 so that it reaches the body." Without one it says "The picked
+  steps add or remove nothing to copy. Pick other steps."
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
 - A Pattern copy that lies wholly inside the body adds nothing, without a
