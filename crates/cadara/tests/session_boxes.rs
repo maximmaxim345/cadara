@@ -806,6 +806,16 @@ fn a_host_with_the_service_of_the_build_names_none() {
     assert!(shell.shows_text("Copy code"), "{:#?}", shell.texts());
     assert!(!shell.shows_text("Session server"));
     assert_eq!(shell.session_invitation(), shell.session_code());
+    shell.click_text("Copy code");
+    let first = shell.delay_code_copy();
+    shell.click_text("Replace code");
+    first(&mut shell, true);
+    assert!(shell.shows_text("Copy code"));
+    assert!(!shell.shows_text("Copied"));
+    shell.click_text("Copy code");
+    let current = shell.delay_code_copy();
+    current(&mut shell, true);
+    assert!(shell.shows_text("Copied"));
 }
 
 #[test]

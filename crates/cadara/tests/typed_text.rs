@@ -312,8 +312,18 @@ fn two_lost_texts_show_one_after_the_other() {
     let change = delete_document(&shell);
     robin.writes(&mut shell, change);
     assert_says(&shell, "“Untitled 1” was deleted by Robin.", "Too thin");
+    shell.click_text("Copy");
+    let first = shell.delay_text_copy();
     shell.click_text("Close");
+    first(&mut shell, true);
     assert_says(&shell, "“Untitled 1” was deleted by Robin.", "Foot");
+    assert!(shell.shows_text("Copy"));
+    assert!(!shell.shows_text("Copied"));
+    shell.click_text("Copy");
+    let earlier = shell.delay_text_copy();
+    shell.click_text("Copy");
+    earlier(&mut shell, false);
+    assert!(shell.shows_text("Copied"));
     shell.click_text("Close");
     assert!(!tells(&shell));
 }

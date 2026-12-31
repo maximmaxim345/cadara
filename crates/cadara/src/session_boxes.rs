@@ -100,8 +100,7 @@ pub enum BoxMessage {
     /// Shows the field for the signaling service of the host.
     OtherService,
     /// Whether the browser put the code on the clipboard.
-    #[cfg(target_arch = "wasm32")]
-    Copied(bool),
+    Copied(u64, bool),
     /// The browser has checked the settings and committed any changes.
     #[cfg(target_arch = "wasm32")]
     Stored(Result<Settings, &'static str>),
@@ -248,7 +247,7 @@ pub struct Boxes {
     /// Why the last thing the user did in the box did not happen.
     error: Option<String>,
     /// Whether the code reached the clipboard, once the user copied it.
-    copied: Option<bool>,
+    pub(crate) copy: crate::clipboard::CopyStatus,
     /// Whose roles show in the list of people.
     changing: Option<ParticipantId>,
     asked: Option<Asked>,
@@ -314,7 +313,7 @@ impl Boxes {
         self.shown = None;
         self.settings = false;
         self.error = None;
-        self.copied = None;
+        self.copy.clear();
         self.changing = None;
         // The next person at this device joins another session.
         self.form.code.clear();
@@ -330,7 +329,7 @@ impl Boxes {
     /// Forgets what the box said of the last action.
     pub fn act(&mut self) {
         self.error = None;
-        self.copied = None;
+        self.copy.clear();
         self.changing = None;
     }
 
@@ -652,12 +651,8 @@ impl App {
             }
             BoxMessage::LocalNetwork(on) => self.boxes.form.local_network = on,
             BoxMessage::Submit => return self.submit_session_box(),
-            BoxMessage::CopyCode => {
-                self.boxes.copied = cfg!(not(target_arch = "wasm32")).then_some(true);
-                return self.copy_session_code();
-            }
-            #[cfg(target_arch = "wasm32")]
-            BoxMessage::Copied(done) => self.boxes.copied = Some(done),
+            BoxMessage::CopyCode => return self.copy_session_code(),
+            BoxMessage::Copied(request, done) => self.boxes.copy.finish(request, done),
             BoxMessage::ChangeAccess(who) => {
                 let shown = self.boxes.changing.take_if(|shown| *shown == who);
                 if shown.is_none() {
@@ -966,18 +961,16 @@ impl App {
             .then(|| said(words::sessions_keep_open()).into())
     }
 
-    fn copy_session_code(&self) -> iced::Task<Message> {
+    fn copy_session_code(&mut self) -> iced::Task<Message> {
         let Some(Shown::Session(path)) = &self.boxes.shown else {
             return iced::Task::none();
         };
         let Some(code) = self.invitation(path) else {
             return iced::Task::none();
         };
-        #[cfg(target_arch = "wasm32")]
-        return iced::Task::future(crate::web::copy(code))
-            .map(|done| boxed(BoxMessage::Copied(done)));
-        #[cfg(not(target_arch = "wasm32"))]
-        iced::clipboard::write(code)
+        self.boxes.copy.write(code, |request, done| {
+            boxed(BoxMessage::Copied(request, done))
+        })
     }
 
     /// Shows the first request once the one on screen is answered or gone. A new one opens a
@@ -1118,7 +1111,7 @@ impl App {
         let settings = self.sessions.settings();
         let service = settings.own_service().filter(|_| shown.is_some());
         let copy = shown.map(|_| {
-            let label = match self.boxes.copied {
+            let label = match self.boxes.copy.result {
                 Some(true) => words::sessions_code_copied(),
                 _ if service.is_some() => words::sessions_copy_both(),
                 _ => words::sessions_copy_code(),
@@ -1141,7 +1134,7 @@ impl App {
         if host.code().is_none() {
             lines.push(StatusLine::warning(words::sessions_code_closed()));
         }
-        if self.boxes.copied == Some(false) {
+        if self.boxes.copy.result == Some(false) {
             lines.push(StatusLine::warning(words::sessions_copy_refused()));
         }
         let nearby = self.boxes.finds_nearby(&settings);

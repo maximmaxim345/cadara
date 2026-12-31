@@ -14,6 +14,7 @@ mod branch_switch;
 mod build_notice;
 mod builds;
 mod card_facts;
+mod clipboard;
 mod copy_to_project;
 #[cfg(debug_driver)]
 mod debug_commands;
