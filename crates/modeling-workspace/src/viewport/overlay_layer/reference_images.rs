@@ -308,6 +308,11 @@ impl ImageRenderer {
         })
     }
 
+    /// Whether an image with a texture is drawn.
+    pub(super) const fn shown(&self) -> bool {
+        self.quads.is_some()
+    }
+
     /// Draws the images with a texture, binding `camera` as group 0.
     pub(super) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>, camera: &wgpu::BindGroup) {
         let Some(quads) = &self.quads else {

@@ -3,10 +3,18 @@
 @group(0) @binding(3) var color: texture_2d<f32>;
 @group(0) @binding(4) var coverage: texture_2d<f32>;
 
+// Two of the variants of `surface::Layer`, the third is the model alone.
+const WHOLE: u32 = 0u;
+const GROUND: u32 = 1u;
+
+struct Screen { @builtin(position) pos: vec4f, @location(0) @interpolate(flat, either) layer: u32 }
+
+// A triangle over the view, whose first vertex tells the layer.
 @vertex
-fn vs_display(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+fn vs_display(@builtin(vertex_index) vertex: u32) -> Screen {
+    let i = vertex % 3u;
     let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4f(uv * 2.0 - 1.0, 0.0, 1.0);
+    return Screen(vec4f(uv * 2.0 - 1.0, 0.0, 1.0), vertex / 3u);
 }
 
 fn screen_uv(pos: vec2f) -> vec2f {
@@ -70,14 +78,32 @@ fn opposite(at: vec2i, model: bool) -> vec2i {
     return at;
 }
 
+// The studio behind the model, also where the model covers it.
+fn ground_color(at: vec2i, uv: vec2f) -> vec3f {
+    if textureLoad(depth, at, 0) == 1.0 { return studio_color(at, uv); }
+    let beside = opposite(at, true);
+    if all(beside == at) { return backdrop(uv); }
+    return studio_color(beside, uv);
+}
+
+fn encoded(rgb: vec3f) -> vec3f {
+    if srgb { return rgb; }
+    return select(1.055 * pow(rgb, vec3f(1.0 / 2.4)) - 0.055, 12.92 * rgb, rgb < vec3f(0.0031308));
+}
+
 @fragment
-fn fs_display(@builtin(position) pos: vec4f) -> Display {
+fn fs_display(in: Screen) -> Display {
+    let pos = in.pos;
     let at = vec2i(pos.xy);
+    if in.layer == GROUND {
+        if frame.ground.w <= 0.0 { discard; }
+        return Display(vec4f(encoded(ground_color(at, screen_uv(pos.xy))), 1.0), 1.0);
+    }
     let packed = textureLoad(normals, at, 0).xy;
     let z = textureLoad(depth, at, 0);
     if packed.x == 0u && packed.y != 0u { return Display(unpack4x8unorm(packed.y), z); }
     let model = z < 1.0;
-    let studio = frame.ground.w > 0.0;
+    let studio = frame.ground.w > 0.0 && in.layer == WHOLE;
     let uv = screen_uv(pos.xy);
     let mask = textureLoad(coverage, at, 0).x;
     var alpha = 1.0;
@@ -96,8 +122,5 @@ fn fs_display(@builtin(position) pos: vec4f) -> Display {
     } else if model { rgb = surface_color(at); }
     else if studio { rgb = studio_color(at, uv); }
     else { discard; }
-    if !srgb {
-        rgb = select(1.055 * pow(rgb, vec3f(1.0 / 2.4)) - 0.055, 12.92 * rgb, rgb < vec3f(0.0031308));
-    }
-    return Display(vec4f(rgb, alpha), z);
+    return Display(vec4f(encoded(rgb), alpha), z);
 }

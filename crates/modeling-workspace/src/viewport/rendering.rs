@@ -14,11 +14,14 @@ mod tracer;
 
 use gpu::create_depth_texture;
 use rasterizer::Rasterizer;
-use surface::Surface;
+use surface::{Layer, Surface};
 use tracer::Tracer;
 
 /// The modules the rasterizer hands to wgpu, by label.
-pub(super) const SHADERS: [(&str, &str); 1] = [("faces", rasterizer::SHADER)];
+pub(super) const SHADERS: [(&str, &str); 2] = [
+    ("faces", rasterizer::SHADER),
+    ("surroundings", rasterizer::surroundings::SHADER),
+];
 
 /// The modules the tracer hands to wgpu, by label, only on a device it supports.
 pub(super) const TRACED_SHADERS: [(&str, &str); 6] = tracer::SHADERS;
@@ -115,6 +118,49 @@ impl ErasedPrimitive for RenderPrimitive {
     }
 }
 
+/// A pass over `target` as it is, with `depth` cleared, and kept after it as `keep` says, and the
+/// viewport set to the view.
+fn begin_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    viewport: iced::Rectangle<u32>,
+    keep: wgpu::StoreOp,
+) -> wgpu::RenderPass<'a> {
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: None,
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+            view: depth,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: keep,
+            }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    });
+    #[allow(clippy::cast_precision_loss)]
+    pass.set_viewport(
+        viewport.x as f32,
+        viewport.y as f32,
+        viewport.width as f32,
+        viewport.height as f32,
+        0.0,
+        1.0,
+    );
+    pass
+}
+
 /// Where a frame draws: the view's bounds in logical pixels and the target's size in physical pixels.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Frame {
@@ -138,7 +184,8 @@ impl Frame {
 /// How many meshes besides the one drawn keep their buffers.
 pub(super) const KEPT_MESHES: usize = 4;
 
-/// Draws a frame: the surface stage first, then the overlay layer over it in the same pass.
+/// Draws a frame: the surface stage first, then the overlay layer over it in the same pass. What
+/// lies around a part edited in place draws in a pass before.
 #[derive(Debug)]
 struct RenderPipeline {
     /// Draws the surface of the scene and its depth, which is all the overlays read of it.
@@ -285,40 +332,21 @@ impl RenderPipeline {
             _ => "rasterizer",
         });
         surface.encode(encoder, &self.depth_texture_view, viewport);
-        let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                view: &self.depth_texture_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
+        // The surroundings of a part draw first and the part over them, each against its own depth.
+        let depth = &self.depth_texture_view;
+        let layer = if self.rasterizer.has_backdrop() {
+            let mut pass = begin_pass(encoder, target, depth, viewport, wgpu::StoreOp::Discard);
+            surface.draw(&mut pass, Layer::Ground);
+            self.rasterizer.draw_backdrop(&mut pass);
+            Layer::Model
+        } else {
+            Layer::Whole
+        };
+        let mut render_pass = begin_pass(encoder, target, depth, viewport, wgpu::StoreOp::Store);
+        surface.draw(&mut render_pass, layer);
+        self.overlays.draw(&mut render_pass, &|pass| {
+            self.rasterizer.draw_backdrop_lines(pass);
         });
-        #[allow(clippy::cast_precision_loss)]
-        render_pass.set_viewport(
-            viewport.x as f32,
-            viewport.y as f32,
-            viewport.width as f32,
-            viewport.height as f32,
-            0.0,
-            1.0,
-        );
-        surface.draw(&mut render_pass);
-        self.rasterizer.draw_backdrop(&mut render_pass);
-        self.overlays.draw(&mut render_pass);
         self.overlays.draw_view_cube(&mut render_pass);
     }
 }

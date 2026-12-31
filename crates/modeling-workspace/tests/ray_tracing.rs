@@ -987,9 +987,8 @@ fn settled_pixels(gpu: &mut Gpu, primitive: &RenderPrimitive) -> RgbaImage {
     gpu.pixels(primitive)
 }
 
-/// Checks the plate's backdrop, a second plate 6 mm to the right: where the backdrop lies in
-/// front it hides the plate faded, where it lies behind the plate shows as without it, and
-/// beside the plate the backdrop shows faded on its own. At 12 pixels per mm, the row at y 100
+/// Checks the plate's backdrop, a second plate 6 mm to the right: in front of the plate or behind
+/// it, the plate shows as without it, and beside the plate the backdrop shows faded on its own. At 12 pixels per mm, the row at y 100
 /// crosses the plate at x 2 mm (pixel 88), both at x 8 mm (160) and the backdrop alone at x
 /// 14 mm (232), away from edges, holes and the view cube.
 fn check_backdrop(gpu: &mut Gpu, ray_traced: bool) {
@@ -999,7 +998,11 @@ fn check_backdrop(gpu: &mut Gpu, ray_traced: bool) {
     let above = settled_pixels(gpu, &hosted_plate(6.0, 1.0, ray_traced));
     let below = settled_pixels(gpu, &hosted_plate(6.0, -1.0, ray_traced));
     let at = |image: &RgbaImage, x: u32| *image.get_pixel(x, 100);
-    let lightness = |p: image::Rgba<u8>| p.0[..3].iter().map(|&c| u32::from(c)).sum::<u32>();
+    // As over the paper the app draws under the view.
+    let lightness = |p: image::Rgba<u8>| {
+        let color: u32 = p.0[..3].iter().map(|&c| u32::from(c)).sum();
+        color + 3 * (255 - u32::from(p[3]))
+    };
     let faded = at(&above, 232);
     assert_ne!(
         faded,
@@ -1010,17 +1013,12 @@ fn check_backdrop(gpu: &mut Gpu, ray_traced: bool) {
         lightness(faded) > lightness(at(&alone, 160)),
         "the backdrop is lighter than the plate: {faded:?}"
     );
-    assert_eq!(
-        at(&above, 160),
-        faded,
-        "the backdrop in front hides the plate"
-    );
-    assert_eq!(
-        at(&below, 160),
-        at(&alone, 160),
-        "the plate in front hides the backdrop"
-    );
     for image in [&above, &below] {
+        assert_eq!(
+            at(image, 160),
+            at(&alone, 160),
+            "the plate shows whether it lies in front of the backdrop or behind it"
+        );
         assert_eq!(
             at(image, 88),
             at(&alone, 88),
@@ -1030,7 +1028,7 @@ fn check_backdrop(gpu: &mut Gpu, ray_traced: bool) {
 }
 
 #[test]
-fn a_backdrop_draws_faded_around_the_model_against_its_depth() {
+fn a_backdrop_draws_see_through_around_the_model() {
     let Some(mut gpu) = Gpu::rasterizer() else {
         return;
     };
@@ -1038,9 +1036,24 @@ fn a_backdrop_draws_faded_around_the_model_against_its_depth() {
 }
 
 #[test]
-fn the_traced_view_draws_the_backdrop_against_the_traced_depth() {
+fn the_traced_view_draws_the_backdrop_around_the_traced_model() {
     let Some(mut gpu) = Gpu::new() else { return };
     check_backdrop(&mut gpu, true);
+}
+
+#[test]
+fn the_studio_lies_behind_the_backdrop_and_the_model() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let mut studio = hosted_plate(6.0, 1.0, true);
+    studio.appearance.studio = true;
+    let hosted = settled_pixels(&mut gpu, &studio);
+    studio.scene.backdrop = None;
+    let alone = settled_pixels(&mut gpu, &studio);
+    // Beside both plates, on the plate and on the backdrop alone, at the places of `check_backdrop`.
+    for x in [20, 88, 160] {
+        assert_eq!(hosted.get_pixel(x, 100), alone.get_pixel(x, 100), "at {x}");
+    }
+    assert_ne!(hosted.get_pixel(232, 100), alone.get_pixel(232, 100));
 }
 
 #[test]

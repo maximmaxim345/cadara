@@ -90,10 +90,11 @@
 //!
 //! While a part is edited in place, [`Scene::backdrop`] holds the surface of the assembly
 //! around it, in its own world and placed into the scene's by [`Backdrop::transform`], since
-//! the scene's world is then the part's own frame. A renderer draws it dimmed in its own look,
-//! depth tested against the scene's geometry and clipped by [`Scene::clip`]. Picking and the
-//! overlay layer never read it, so the depth image the overlay layer draws against holds the
-//! backdrop where it lies in front.
+//! the scene's world is then the part's own frame. A renderer draws it in its own look, clipped
+//! by [`Scene::clip`], and the scene's geometry over it even where the backdrop lies in front,
+//! with at most faint lines across. Picking and the overlay layer never read it, and the depth
+//! image the overlay layer draws against holds the scene's geometry alone, so what the overlay
+//! layer draws on the edited part shows whatever lies in front.
 //!
 //! A renderer reads [`Scene::clip`] and nothing else of [`clip`]: [`clip::section_clip`] and
 //! [`ClipPlane::slice`] are how the view resolves a section or a sketch to a plane.

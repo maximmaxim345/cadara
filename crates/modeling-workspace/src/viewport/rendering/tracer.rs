@@ -11,7 +11,7 @@ mod rays;
 use iced::wgpu;
 
 use super::rasterizer::Rasterizer;
-use super::surface::Surface;
+use super::surface::{Layer, Surface};
 use super::Frame;
 use crate::viewport::appearance::{refine, Appearance, RenderStatus};
 
@@ -519,7 +519,7 @@ impl Surface for Tracer {
         // The visibility and ray passes have already been submitted during preparation.
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, layer: Layer) {
         pass.set_pipeline(&self.passes.display);
         pass.set_bind_group(
             0,
@@ -528,6 +528,7 @@ impl Surface for Tracer {
                 .expect("the active renderer prepared a frame"),
             &[],
         );
-        pass.draw(0..3, 0..1);
+        let first = 3 * layer as u32;
+        pass.draw(first..first + 3, 0..1);
     }
 }
