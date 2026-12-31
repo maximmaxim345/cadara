@@ -97,6 +97,8 @@ pub enum About {
     Loop,
     /// A sketch whose constraints do not solve.
     Unsolved,
+    /// A material one branch deleted while the other one changed, added or used it.
+    MaterialDeleted,
 }
 
 /// A field with competing inputs.

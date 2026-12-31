@@ -233,6 +233,7 @@ fn told(states: &States, reg: &ModuleRegistry) -> Result<(Vec<Item>, Vec<Item>),
     let (numbered, mut folders) = lost::reported(states, reg);
     items.extend(numbered);
     items.extend(places::documents(states));
+    items.extend(materials::deleted(states));
     folders.extend(places::folders(states));
     Ok((items, folders))
 }

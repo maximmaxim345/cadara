@@ -266,5 +266,6 @@ const fn kind(about: &About) -> &'static str {
         About::Folder => "folder",
         About::Loop => "loop",
         About::Unsolved => "unsolved",
+        About::MaterialDeleted => "material deleted",
     }
 }

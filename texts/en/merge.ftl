@@ -209,3 +209,33 @@ merge-settled = Applied your choice for { $field }. Undo it in { $document }.
 # $part: the inline part where Undo reverses this choice, for example Leg.
 # $assembly: the assembly that contains the part, for example Table.
 merge-settled-inline = Applied your choice for { $field }. Undo it in { $part } (in { $assembly }).
+
+## A material one branch deleted while the other branch worked with it
+
+# Notice in a merge review. The other branch gave the material to bodies. They keep it, and lists show it with the word deleted behind its name.
+# $material: the name of the material, for example PLA.
+# $branch: the branch that deleted it, for example Main.
+# $other: the other branch, for example Tall.
+# $count (number): how many bodies got it, for example 2.
+merge-material-in-use = { $count ->
+    [one] { $material } was deleted on { $branch } and given to a body on { $other }. The body keeps it as { $material } (deleted).
+   *[other] { $material } was deleted on { $branch } and given to { $count } bodies on { $other }. The bodies keep it as { $material } (deleted).
+}
+
+# Notice in a merge review. The other branch changed the material, for example its density.
+# $material: the name of the material, for example PLA.
+# $branch: the branch that deleted it, for example Main.
+# $other: the other branch, for example Tall.
+merge-material-changed = { $material } was deleted on { $branch } and changed on { $other }. It stays deleted.
+
+# Notice in a merge review. The other branch added the same built in material to the project.
+# $material: the name of the material, for example PLA.
+# $branch: the branch that deleted it, for example Main.
+# $other: the other branch, for example Tall.
+merge-material-added = { $material } was deleted on { $branch } and added on { $other }. It stays deleted.
+
+# Notice in a merge review. The other branch added the same built in material to the project later, so the lists show it.
+# $material: the name of the material, for example PLA.
+# $branch: the branch that deleted it, for example Main.
+# $other: the other branch, for example Tall.
+merge-material-back = { $material } was deleted on { $branch } and added on { $other }. The result has it.

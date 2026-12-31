@@ -8,8 +8,8 @@ mod peers;
 #[path = "common/workshop.rs"]
 mod workshop;
 
-use materials::Material;
-use merge_review::{review_left, Session};
+use materials::{Material, MaterialChange};
+use merge_review::{review_left, About, Session};
 use modeling_module::body::BodyId;
 use modeling_module::persistent_data::{ModelingTransaction, SetBodyMaterial};
 use modeling_module::ModelingModule;
@@ -76,6 +76,37 @@ impl Workshop {
         let material = Some(material);
         let set = SetBodyMaterial { id: BODY, material };
         self.part(ModelingTransaction::SetBodyMaterial(set));
+    }
+
+    /// Commits `plan` in the scope of the part, as the Material dialog does with edits and deletes.
+    fn commit_in_part(&mut self, plan: impl FnOnce(&ProjectView, DataId, &mut ChangeBuilder)) {
+        let view = self.view();
+        let project = &mut self.peer.project;
+        let mut cb = ChangeBuilder::from(&*view);
+        plan(&view, materials::library_id(project), &mut cb);
+        project
+            .apply_changes_in(cb, self.peer.part, &self.reg)
+            .unwrap();
+    }
+
+    fn use_material(&mut self, material: Uuid) {
+        self.commit_library(|_, view, library, cb| {
+            materials::plan_use(view, library, material, cb).unwrap();
+        });
+    }
+
+    fn set_density(&mut self, material: Uuid, density: f64) {
+        self.commit_in_part(|view, library, cb| {
+            let change = MaterialChange::SetDensity(Some(density));
+            materials::plan_edit(view, library, material, change, cb).unwrap();
+        });
+    }
+
+    fn delete(&mut self, material: Uuid) {
+        self.commit_in_part(|view, library, cb| {
+            materials::plan_delete(view, library, material, cb).unwrap();
+            modeling_module::fields::plan_clear_material(view, material, cb);
+        });
     }
 
     /// The review of a merge of `from` into the open branch.
@@ -172,4 +203,136 @@ fn a_choice_of_a_material_the_branch_keeps_anyway_writes_the_choice_alone() {
     let entries = shop.peer.project.log().len();
     session.accept(&mut shop.peer.project, &shop.reg).unwrap();
     assert_eq!(shop.peer.project.log().len(), entries + 2);
+}
+
+/// The one thing the review of a merge lists, in both directions and with the work of `main` and
+/// that of `tall` in either order, after `start` on both. Undoing the merge gives the same review
+/// again, also once the project is loaded again.
+fn told(
+    start: impl Fn(&mut Workshop),
+    main: impl Fn(&mut Workshop),
+    tall: impl Fn(&mut Workshop),
+) -> [String; 2] {
+    let of = |main_first: bool| {
+        let texts = [true, false].map(|into_main| {
+            let mut shop = Workshop::new();
+            start(&mut shop);
+            shop.bring_to_tall();
+            let [into, from] = shop.sides(into_main);
+            let on_tall = shop.tall;
+            if !main_first {
+                shop.on(on_tall, &tall);
+            }
+            shop.on(BranchId::main(), &main);
+            if main_first {
+                shop.on(on_tall, &tall);
+            }
+            shop.peer.project.open_branch(into);
+            let session = shop.review_of(from);
+            let item = only(session.review());
+            assert_eq!(item.about, About::MaterialDeleted);
+            assert_eq!(item.name.as_deref(), Some("PLA"));
+            assert!(!item.needs_choice());
+
+            session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+            shop.peer.project.undo();
+            assert_eq!(shop.review_of(from).review(), session.review());
+            let proposal = shop.reloaded().propose_merge(&shop.reg, from).unwrap();
+            let again = Session::new(proposal, &shop.reg).unwrap();
+            assert_eq!(again.review(), session.review());
+            item.text
+        });
+        assert_eq!(texts[0], texts[1], "both directions tell the same");
+        texts[0].clone()
+    };
+    [of(true), of(false)]
+}
+
+#[test]
+fn a_material_deleted_on_one_branch_and_changed_on_the_other_shows_once() {
+    let pla = built_in("PLA");
+    let text = "PLA was deleted on Main and changed on Tall. It stays deleted.";
+    let changed = told(
+        |shop| shop.give(pla),
+        |shop| shop.delete(pla),
+        |shop| {
+            shop.set_density(pla, 1300.0);
+            shop.set_density(pla, 1310.0);
+        },
+    );
+    assert_eq!(changed, [text, text]);
+}
+
+#[test]
+fn a_material_deleted_on_one_branch_and_given_to_a_body_on_the_other_shows_once() {
+    let pla = built_in("PLA");
+    let text = "PLA was deleted on Main and given to a body on Tall. \
+                The body keeps it as PLA (deleted).";
+    let given = told(
+        // Tall has it of its own, so giving it there adds it no second time.
+        |shop| {
+            shop.on_tall(|shop| shop.use_material(pla));
+            let (tall, main) = (shop.tall, BranchId::main());
+            shop.peer.project.merge_branch(tall, main);
+        },
+        |shop| shop.delete(pla),
+        |shop| {
+            shop.set_density(pla, 1300.0);
+            shop.give(pla);
+        },
+    );
+    assert_eq!(given, [text, text]);
+}
+
+#[test]
+fn a_material_deleted_on_one_branch_and_added_on_the_other_tells_what_the_later_one_left() {
+    let pla = built_in("PLA");
+    let added = told(
+        |_| {},
+        |shop| {
+            shop.use_material(pla);
+            shop.delete(pla);
+        },
+        |shop| shop.use_material(pla),
+    );
+    assert_eq!(
+        added,
+        [
+            "PLA was deleted on Main and added on Tall. The result has it.",
+            "PLA was deleted on Main and added on Tall. It stays deleted.",
+        ]
+    );
+}
+
+#[test]
+fn a_material_deleted_with_everything_done_to_it_in_sight_is_no_item() {
+    let pla = built_in("PLA");
+    let mut shop = Workshop::new();
+    shop.give(pla);
+    shop.bring_to_tall();
+    shop.on(shop.tall, |shop| {
+        shop.set_density(pla, 1300.0);
+        shop.add_red();
+    });
+    shop.on(BranchId::main(), |shop| {
+        let project = &mut shop.peer.project;
+        project.merge_branch(shop.tall, BranchId::main());
+        shop.delete(pla);
+    });
+    for into_main in [true, false] {
+        let [into, from] = shop.sides(into_main);
+        shop.peer.project.open_branch(into);
+        assert_eq!(shop.review_of(from).review().groups, []);
+    }
+
+    // Both deleted it, one after a change.
+    let mut shop = Workshop::new();
+    shop.give(pla);
+    shop.bring_to_tall();
+    shop.on(shop.tall, |shop| {
+        shop.set_density(pla, 1300.0);
+        shop.delete(pla);
+    });
+    shop.on(BranchId::main(), |shop| shop.delete(pla));
+    assert_eq!(shop.review_of(shop.tall).review().groups, []);
 }

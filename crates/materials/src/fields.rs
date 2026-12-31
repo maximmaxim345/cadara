@@ -45,7 +45,7 @@ fn change_of(field: &str, value: &Value) -> Option<MaterialChange> {
 }
 
 /// An `Edit` writes its one field. An `Add` and a `Delete` write no field: two peers adding one
-/// built in agree, and a delete against an edit or an add is a repair of plan step 22.
+/// built in agree, and the review of a merge compares a delete with what the other branch did.
 impl FieldWrites for MaterialsModule {
     fn field_writes(args: &LibraryChange) -> Vec<FieldWrite> {
         match args {
