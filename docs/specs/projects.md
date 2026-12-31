@@ -469,14 +469,15 @@ What the ring is and how menus work is in `steps.md`, Keyboard and Menus, how
 Tab and F6 go from part to part in `ux-core.md` 6.5.
 
 - The parts of a page are its header, the `Collection` or `Project` panel, the
-  heading with its buttons and filter, the cards or rows (recent projects and
-  collections apart on the home page), on Compact and Phone the floating
+  heading with its buttons and filter, the cards or rows (recent projects,
+  collections and lessons apart on the home page), on Compact and Phone the floating
   buttons, and the document tabs. Each is one stop of Tab, and the arrow keys
   move inside.
 - Cards: all four arrows move through the grid. Enter opens the card, Space,
   Shift+F10 or the Menu key opens its menu, F2 renames it and Delete asks as
   its menu does. `+ New project` and `+ New collection` start on Enter or Space.
-  Personal can't be renamed or deleted.
+  Personal can't be renamed or deleted. Enter or Space on the card of a lesson
+  starts it or goes on with it.
 - Rows of a project: Up and Down move and select, Right opens a folder or the
   parts of an assembly, Left closes it. Enter opens the document or folder,
   Space its menu, F2 and Delete work on the selected row, also after a click.

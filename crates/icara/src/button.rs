@@ -220,6 +220,7 @@ pub fn steady_pill_button<'a, Message: Clone + 'a>(
     let widths = labels.iter().map(|l| crate::text_width(l, TEXT_BODY));
     let width = widths.fold(0.0, f32::max).ceil();
     button(text(label).size(TEXT_BODY).width(width).center())
+        .name(label)
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)

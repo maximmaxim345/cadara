@@ -281,7 +281,8 @@ proposal: where the text below depends on one, it names the open point.
   2), `›` on the newest mark goes on to `Present` and `‹` from `Present`
   comes back to it.
 - The Left and Right arrow keys step like `‹` and `›`, Home goes to the
-  first change and End to `Present`, while no field takes typing.
+  first change and End to `Present`, while no field takes typing. Tab reaches
+  the button that leaves History too.
 - Over the timeline the wheel and a touchpad's sideways swipe scroll it
   sideways, and Ctrl or Cmd with the wheel and a pinch zoom it around
   the pointer. Dragging the selection past either end of what shows
