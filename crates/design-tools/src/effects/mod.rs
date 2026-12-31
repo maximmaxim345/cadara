@@ -20,7 +20,10 @@ pub use state::State;
 
 use crate::edited::{edited, primary};
 use assembly_module::AssemblyModule;
-use design_commands::{part_edit::Edit as PartEdit, sketch_edit::Target as Named, Operation};
+use design_commands::{
+    assembly_edit::Edit as AssemblyEdit, part_edit::Edit as PartEdit, sketch_edit::Target as Named,
+    Operation,
+};
 #[cfg(not(target_arch = "wasm32"))]
 use drawing_module::DrawingModule;
 use drawing_module::{Cut, DimensionText, Finite, GivenTolerance, TitleField, Tolerance};
@@ -48,6 +51,9 @@ pub struct Effects {
     /// that a command on a Part names. An edit of an Assembly has the parts modeled in it that it
     /// reaches after it, those that live in this same document. Any other data stays as it is.
     pub data: Vec<DataEffects>,
+    /// The part a command makes in the Assembly, of the document's own data and listed there by a
+    /// write of the command. Without one, no data comes to be.
+    pub created: Option<DataId>,
     /// In the material library, which the first material a command adds also makes. Without any,
     /// the library stays as it is.
     pub library: Vec<Allowed>,
@@ -422,6 +428,7 @@ const fn id(target: &Named) -> Option<Uuid> {
 /// a batch. Nothing may be written then.
 #[must_use]
 pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
+    let mut created = None;
     let (document, data) = match operation {
         Operation::PartEdit { document, edit, .. } => {
             let (_, inline_part) = operation.place();
@@ -454,6 +461,8 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
             let data = edited(view, *document, None)?;
             let assembly = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
             let allowed = assembly::effects(view, (data, assembly), edit, seed)?;
+            created =
+                matches!(edit, AssemblyEdit::CreateInline { .. }).then(|| DataId::from_uuid(seed));
             let mut all = vec![DataEffects::new::<AssemblyModule>(data, allowed)];
             // A grant covers a document, so a part that lives in another one is left out.
             let own = assembly::in_parts(view, assembly, edit)
@@ -481,6 +490,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
     Some(Effects {
         document,
         data,
+        created,
         library: Vec::new(),
         cleared: Vec::new(),
     })

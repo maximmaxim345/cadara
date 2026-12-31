@@ -1,6 +1,7 @@
 //! Typed plans are internal worker output. Only the exact ordered transactions
 //! for the approved documents may cross into the proposal. No client-supplied
-//! transaction, new data, history choice, attachment or user state is accepted.
+//! transaction, history choice, attachment or user state is accepted. New data
+//! is only a part a command makes in an Assembly.
 #[path = "typed/aliases.rs"]
 mod aliases;
 #[path = "typed/permissions.rs"]
@@ -70,6 +71,20 @@ pub(super) fn operations(tool: &Tool) -> Option<(&[Operation], bool)> {
 }
 
 fn same(a: &Change, b: &Change) -> bool {
+    if let (
+        Change::CreateData { id, module, owner },
+        Change::CreateData {
+            id: other,
+            module: of,
+            owner: with,
+        },
+    ) = (a, b)
+    {
+        return (id, module, owner) == (other, of, with);
+    }
+    if let (Change::DeleteData(id), Change::DeleteData(other)) = (a, b) {
+        return id == other;
+    }
     if let (
         Change::EnsureData {
             id,
@@ -217,16 +232,49 @@ pub(super) fn apply(
     Ok(result)
 }
 
-/// The data of documents `changes` write.
+/// The parts `changes` make in their Assemblies, which are gone again without them.
+fn created(changes: &[Change]) -> BTreeSet<DataId> {
+    let made = changes.iter().filter_map(|change| match change {
+        Change::CreateData { id, .. } => Some(*id),
+        _ => None,
+    });
+    made.collect()
+}
+
+/// The data of documents `changes` write, without the parts they make.
 fn targets(library: BranchLibrary, changes: &[Change]) -> Result<BTreeSet<DataId>, Error> {
-    changes
-        .iter()
-        .filter(|change| library.write(change).is_none())
-        .map(|c| match c {
-            Change::Transaction { id, .. } => Ok(*id),
-            _ => Err(Error::Denied),
-        })
-        .collect()
+    let created = created(changes);
+    let mut targets = BTreeSet::new();
+    for change in changes {
+        match change {
+            _ if library.write(change).is_some() => {}
+            Change::CreateData { .. } => {}
+            Change::Transaction { id, .. } => {
+                if !created.contains(id) {
+                    targets.insert(*id);
+                }
+            }
+            _ => return Err(Error::Denied),
+        }
+    }
+    Ok(targets)
+}
+
+/// Checks that the part `id` a batch made is still where it was put and as it was left, so taking
+/// it away loses nothing of the designer.
+fn untouched(
+    id: DataId,
+    after: &ProjectView,
+    current: &ProjectView,
+    later: &restore::Later,
+) -> Result<(), Error> {
+    let doc = after.owner_of(id).ok_or(Error::Denied)?;
+    let host = after.open_document(doc).ok_or(Error::Denied)?.primary();
+    let kept = current.owner_of(id) == Some(doc) && permissions::is_inline(current, host, id);
+    if !kept || !restore::equal(id, after, current, later) {
+        return Err(Error::Stale);
+    }
+    Ok(())
 }
 
 /// Whether the part `id` hides a parameter of its Assembly in `restored` that it hides neither
@@ -286,6 +334,12 @@ fn reverse(
         }
         restore::append(*id, before, after, &mut undo, edits, later)?;
     }
+    // The Assembly lets go of a part before the part goes.
+    let created = created(edits);
+    for id in &created {
+        untouched(*id, after, &current, later)?;
+        undo.push(Change::DeleteData(*id));
+    }
     // An added material stays, as a body may have it by now.
     if undo.is_empty() {
         return Ok(undo);
@@ -295,6 +349,12 @@ fn reverse(
     if !ids
         .iter()
         .all(|id| restore::equal(*id, before, &restored, later))
+    {
+        return Err(Error::Stale);
+    }
+    // Nothing may be left that places or shows what is gone.
+    if created.iter().any(|id| restored.module_of(*id).is_some())
+        || !restored.readers(created.into_iter().collect()).is_empty()
     {
         return Err(Error::Stale);
     }

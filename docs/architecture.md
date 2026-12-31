@@ -3404,7 +3404,12 @@ These descriptions never read a project or identify a connection. Only
    written all its texts, and checks it with the parameters around the part
    at that point. Which texts a part gets, or that the edit is refused for
    it, says `written_into` (`crates/assembly-module/src/tool/parameters.rs`)
-   to the tool and to History alike. The planner has no part in the
+   to the tool and to History alike. New data comes only with
+   `create_inline`: `Effects::created` names it, and `parts_come_whole`
+   (`typed/permissions.rs`), which History asks too, takes a `CreateData`
+   only with the entry in the list of parts and the placement right after
+   it. Revert deletes that data again when nothing since writes, places,
+   shows or comments on it. The planner has no part in the
    comparison with the declaration and a
    transaction nobody declared is refused. The checks after it take only
    the `Declared` group it hands out. They plan sketch commands, most solid

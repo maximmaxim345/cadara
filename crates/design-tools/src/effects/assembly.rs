@@ -7,7 +7,7 @@ use assembly_module::{
     pattern::InstancePatternKind,
     tool::{explode::next_explosion_name, parameters::ParameterTool},
 };
-use design_commands::assembly_edit::{Edit, SnapSide};
+use design_commands::assembly_edit::{first_placement, Edit, SnapSide};
 use modeling_module::{
     expression::{names, Expression, Parameter},
     number::Input,
@@ -325,6 +325,12 @@ pub(super) fn effects(
             let source = inline(view, assembly, data, id(inline_part)?)?;
             let placed = Allowed::create(Item::Instance, new).value(Value::Source(source));
             Some(vec![placed.once()])
+        }
+        Edit::CreateInline { name: new, .. } => {
+            let part = Allowed::create(Item::InlinePart, Target::Id(seed)).value(name(new));
+            let placed = Allowed::create(Item::Instance, Target::Id(first_placement(seed)))
+                .value(Value::Source(DataId::from_uuid(seed)));
+            Some(vec![part.once(), placed.once()])
         }
         Edit::RenameInline {
             inline_part,

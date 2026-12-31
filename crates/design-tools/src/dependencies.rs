@@ -11,7 +11,10 @@ use crate::{
     layout::lines::{frame_of, Subject},
     BranchLibrary, PlanError,
 };
-use assembly_module::{build::BuiltAssembly, AssemblyModule};
+use assembly_module::{
+    build::{BuiltAssembly, SourceError},
+    AssemblyModule,
+};
 use drawing_module::{Drawing, DrawingModule};
 use model_cache::ModelCache;
 use model_io::dimension::{Looking, Trust};
@@ -323,7 +326,23 @@ fn issues(
     if let Some(owner) = view.open_data_by_id::<AssemblyModule>(data) {
         let assembly = assembly_edit::build(cache, view, data)?;
         failures = Failures::collect(cache, view, owner.persistent, &assembly)?;
-        issues.extend(assembly_errors(&assembly, &failures));
+        failures = failures.without_new_parts(view, other);
+        let errors = assembly.instance_errors.iter();
+        let empty = errors.filter(|(id, error)| {
+            let item = owner.persistent.instance(*id);
+            let new = item.is_some_and(|item| assembly_edit::is_new_part(view, other, item.source));
+            *error == SourceError::Empty && new
+        });
+        let empty: Vec<_> = empty.map(|(id, _)| json!(id)).collect();
+        issues.extend(assembly_errors(&assembly, &failures).map(|issue| {
+            let summary = &issue.summary;
+            if summary["kind"] == "placement" && empty.contains(&summary["id"]) {
+                // A new part starts without a body, which breaks nothing.
+                let id = &summary["id"];
+                return Issue::visible(json!({"severity":"note","kind":"empty_part","id":id}));
+            }
+            issue
+        }));
         for failure in &assembly.failures {
             issues.push(Issue::item("source", failure.instance, json!(failure)));
         }

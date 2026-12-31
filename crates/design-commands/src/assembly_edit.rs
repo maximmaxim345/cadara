@@ -22,6 +22,16 @@ pub const MAX_COPIES: usize = 64;
 /// Flexible placements one inside the other down to a joint.
 pub const MAX_POSITION_PATH: usize = 8;
 
+/// Parts modeled in one Assembly beyond which no command adds another.
+pub const MAX_INLINE_PARTS: usize = 256;
+
+/// A command that makes a part inside an Assembly returns the ID of the part. The one placement it
+/// comes with needs a second stable ID.
+#[must_use]
+pub fn first_placement(part: Uuid) -> Uuid {
+    Uuid::new_v5(&part, b"first_placement")
+}
+
 /// Creating a view returns its ID. Its initial step needs a second stable ID.
 #[must_use]
 pub fn first_explosion_step(explosion: Uuid) -> Uuid {
@@ -508,6 +518,15 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
     },
+    // Adds an empty part modeled in this Assembly and places it once.
+    CreateInline {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        translation_mm: [f64; 3],
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        rotation_deg: [f64; 3],
+    },
 }
 }
 
@@ -573,7 +592,8 @@ impl Action {
             | Self::ReorderStep
             | Self::SuggestExplosion
             | Self::PlaceInline
-            | Self::RenameInline => Exposure::Open,
+            | Self::RenameInline
+            | Self::CreateInline => Exposure::Open,
         }
     }
 }
@@ -649,7 +669,9 @@ impl Edit {
                     && before.as_mut().is_none_or(&mut visit)
                     && before.as_ref() != Some(step)
             }
-            Self::AddParameter { .. } | Self::SuggestExplosion { .. } => true,
+            Self::AddParameter { .. }
+            | Self::SuggestExplosion { .. }
+            | Self::CreateInline { .. } => true,
             Self::PlaceInline { inline_part, .. } | Self::RenameInline { inline_part, .. } => {
                 visit(inline_part)
             }
@@ -755,6 +777,11 @@ impl Edit {
                 rotation_deg,
                 ..
             } => translation_mm.iter().chain(rotation_deg).copied().all(size),
+            Self::CreateInline {
+                name,
+                translation_mm,
+                rotation_deg,
+            } => text(name) && translation_mm.iter().chain(rotation_deg).copied().all(size),
             Self::Move {
                 translation_mm,
                 rotation_deg,

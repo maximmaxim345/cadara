@@ -331,9 +331,11 @@ impl Trial<'_> {
                 self.edited.insert(plan.data);
                 let own = |tx| Change::new_transaction::<AssemblyModule>(plan.data, tx);
                 let inside = |(part, tx)| Change::new_transaction::<ModelingModule>(part, tx);
+                let created = assembly_edit::creation(doc, &plan.writes).into_iter();
                 let parts = plan.parts.into_iter().map(inside);
+                let writes = created.chain(plan.writes.into_iter().map(own));
                 Step {
-                    writes: plan.writes.into_iter().map(own).chain(parts).collect(),
+                    writes: writes.chain(parts).collect(),
                     id: plan.id,
                     changed: plan.changed_ids,
                     result: plan.result,
@@ -392,6 +394,31 @@ fn unchanged() -> Error {
     ))
 }
 
+/// What the project was before `groups`, with the parts they make as they start: without a step.
+/// So a new part compares like one that was there.
+fn with_new_parts(
+    project: &Project,
+    registry: &ModuleRegistry,
+    original: &Arc<ProjectView>,
+    groups: &[Vec<Change>],
+) -> Result<Arc<ProjectView>, Error> {
+    let made = |change: &&Change| matches!(change, Change::CreateData { .. });
+    let mut made = groups.iter().flatten().filter(made).peekable();
+    if made.peek().is_none() {
+        return Ok(original.clone());
+    }
+    let mut cb = ChangeBuilder::from(original.as_ref());
+    for change in made {
+        cb.push(change.clone());
+    }
+    let mut start = project.fork_replica(project.user());
+    start
+        .apply_changes(cb, registry)
+        .map_err(|_| Error::Failed)?;
+    let view = start.create_view(registry).map_err(|_| Error::Failed)?;
+    Ok(Arc::new(view))
+}
+
 pub fn plan_checked(
     project: &Project,
     registry: &ModuleRegistry,
@@ -441,7 +468,8 @@ pub fn plan_checked(
         return Err(Error::Failed);
     }
     let no_effect = trial.without_effect(&after)?;
-    let (affected, diagnostics) = dependents_by(cache, &original, &after, &trial.authors)?;
+    let start = with_new_parts(project, registry, &original, &groups)?;
+    let (affected, diagnostics) = dependents_by(cache, &start, &after, &trial.authors)?;
     let library = BranchLibrary::of(project);
     if affected.is_empty() && library.read(&original) == library.read(&after) {
         return Err(problem(untranslated("The batch made no change.")));

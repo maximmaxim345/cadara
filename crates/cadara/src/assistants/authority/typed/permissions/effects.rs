@@ -7,6 +7,7 @@ use design_tools::{
     BranchLibrary, LibraryWrite,
 };
 use materials::LibraryChange;
+use modeling_module::ModelingModule;
 use project::{Change, DocumentId, ModuleId, ProjectView};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -111,14 +112,23 @@ pub fn declared<'a>(
         let write = library.write(change);
         matches!(write, Some(LibraryWrite::Change(LibraryChange::Add(_))))
     };
+    let creates = |change: &Change| matches!(change, Change::CreateData { .. });
     let covered = !group.is_empty()
-        && group.iter().all(|change| {
+        && effects.created.is_some() == group.first().is_some_and(creates)
+        && group.iter().enumerate().all(|(index, change)| {
             match library.write(change) {
                 Some(LibraryWrite::Create) => {
                     return !std::mem::replace(&mut exists, true) && group.iter().any(adds)
                 }
                 Some(LibraryWrite::Change(_)) => return exists && shelf.takes(change),
                 None => {}
+            }
+            if let Change::CreateData { id, module, owner } = change {
+                return index == 0
+                    && effects.created == Some(*id)
+                    && *module == ModuleId::from_module::<ModelingModule>()
+                    && *owner == Some(document)
+                    && view.module_of(*id).is_none();
             }
             let Change::Transaction { id, .. } = change else {
                 return false;

@@ -14,7 +14,7 @@ use modeling_module::{
     persistent_data::ModelingTransaction,
     ModelingModule,
 };
-use project::fixed;
+use project::{fixed, ModuleId};
 use std::collections::BTreeMap;
 
 pub type Extra = (&'static str, Change);
@@ -43,12 +43,15 @@ pub fn judge(
     assert!(std::ptr::eq(plan.changes(), group));
     assert!(!declared(&[]), "{op:?} may do nothing");
     let shared = material::named_by(view, op);
-    let data = shared.unwrap_or_else(|| group[0].transaction_target());
+    let mut writes = group.iter();
+    let first = writes.find(|change| matches!(change, Change::Transaction { .. }));
+    let first = first.expect("a command writes into data");
+    let data = shared.unwrap_or_else(|| first.transaction_target());
     let named = Named(format!("{op:?}"));
     // A command on the library writes nothing in the Part it names.
     let units = ModelingTransaction::SetUnits(Units::default());
     let own = shared.map(|data| Change::new_transaction::<ModelingModule>(data, units));
-    let mut extras = elsewhere(view, data, own.as_ref().unwrap_or(&group[0]), group);
+    let mut extras = elsewhere(view, data, own.as_ref().unwrap_or(first), group);
     extras.extend(repeated(view, library, op, seed, group));
     extras.extend(in_the_library(view, library));
     let tampered = match op {
@@ -172,6 +175,14 @@ fn elsewhere(view: &ProjectView, data: DataId, own: &Change, group: &[Change]) -
         ),
         ("a deleted document", Change::DeleteDocument(owner)),
         ("deleted data", Change::DeleteData(data)),
+        (
+            "new data",
+            Change::CreateData {
+                id: missing,
+                module: ModuleId::from_module::<ModelingModule>(),
+                owner: Some(owner),
+            },
+        ),
         (
             "a renamed document",
             Change::RenameDocument {
@@ -305,6 +316,9 @@ pub fn creates(change: &Change) -> bool {
     use drawing_module::DrawingTransaction as Drawing;
     use AssemblyTransaction as Assembly;
     use ModelingTransaction as Part;
+    if matches!(change, Change::CreateData { .. }) {
+        return true;
+    }
     if let Some((_, tx)) = change.transaction::<ModelingModule>() {
         return match tx {
             Part::Create(_) | Part::Group { .. } => true,
@@ -330,6 +344,7 @@ pub fn creates(change: &Change) -> bool {
                 | Assembly::AddMotionLink(_)
                 | Assembly::AddExplosion(_)
                 | Assembly::AddPattern(_)
+                | Assembly::AddInlinePart(_)
         );
     }
     change

@@ -124,6 +124,7 @@ const fn numbered(field: NumberField) -> &'static [Kind] {
 fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
         A::Insert { .. } | A::PlaceInline { .. } => (seed, Kind::Instance),
+        A::CreateInline { .. } => (seed, Kind::InlinePart),
         A::RenameInline { inline_part, .. } => (inline_part.id()?, Kind::InlinePart),
         A::CreateJoint { .. } => (seed, Kind::Joint),
         A::CreateLink { .. } => (seed, Kind::Link),
@@ -477,7 +478,7 @@ impl Aliases {
             | A::ResetPosition { instance, .. }
             | A::Ground { instance, .. }
             | A::RemoveInstance { instance } => placement(instance),
-            A::AddParameter { .. } | A::SuggestExplosion { .. } => true,
+            A::AddParameter { .. } | A::SuggestExplosion { .. } | A::CreateInline { .. } => true,
             A::PlaceInline { inline_part, .. } | A::RenameInline { inline_part, .. } => {
                 self.id(inline_part, Kind::InlinePart).is_some()
             }

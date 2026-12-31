@@ -52,6 +52,7 @@ pub(super) fn effects(
         document,
         data: Vec::new(),
         library: library.into_iter().map(Allowed::once).collect(),
+        created: None,
         cleared,
     })
 }

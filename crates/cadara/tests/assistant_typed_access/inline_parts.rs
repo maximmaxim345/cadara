@@ -28,12 +28,12 @@ fn ops(p: &Parameters, edits: &[(&str, Value)]) -> Vec<Value> {
     ops.collect()
 }
 
-fn on_assembly(p: &Parameters, edit: &Value) -> Value {
+pub(super) fn on_assembly(p: &Parameters, edit: &Value) -> Value {
     json!({"op":"assembly_edit","document":p.document,"edit":edit})
 }
 
 /// Runs `ops` as one request, which stays known after reopening.
-fn deliver(p: &mut Parameters, ops: &[Value]) -> (Value, LogKey) {
+pub(super) fn deliver(p: &mut Parameters, ops: &[Value]) -> (Value, LogKey) {
     let request = Uuid::new_v4();
     let answer = p.w.batch(p.document.uuid(), &json!(ops), false, request);
     let answer = answer.unwrap_or_else(|e| panic!("{ops:?}: {e:?}"));
@@ -63,7 +63,7 @@ fn reverted(p: &mut Parameters, edits: &[(&str, Value)]) -> PersistentData {
 }
 
 /// Why `ops` are refused, which write nothing.
-fn refused(p: &mut Parameters, ops: &[Value]) -> Error {
+pub(super) fn refused(p: &mut Parameters, ops: &[Value]) -> Error {
     let before = p.w.project.log_len();
     let refused =
         p.w.batch(p.document.uuid(), &json!(ops), false, Uuid::new_v4());
@@ -695,7 +695,7 @@ fn a_forged_plan_never_reaches_an_assembly_and_its_part() {
 }
 
 /// Whether History takes `writes` for those of a request, and what Revert says to them.
-fn marked(p: &Parameters, writes: &[Change]) -> (bool, Result<(), Error>) {
+pub(super) fn marked(p: &Parameters, writes: &[Change]) -> (bool, Result<(), Error>) {
     let request = Uuid::new_v4();
     let project = &p.w.project;
     let author = revert::typed_author(project.uuid(), project.current_branch(), request);

@@ -33,6 +33,8 @@ mod forged;
 mod geometry;
 #[path = "assistant_typed_access/inline_parts.rs"]
 mod inline_parts;
+#[path = "assistant_typed_access/new_parts.rs"]
+mod new_parts;
 #[path = "assistant_typed_access/part_tree.rs"]
 mod part_tree;
 #[path = "assistant_typed_access/patterns.rs"]

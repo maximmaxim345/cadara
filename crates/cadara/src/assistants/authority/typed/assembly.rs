@@ -7,7 +7,7 @@ use assembly_module::{
     number::Number,
     pattern::InstancePatternChange,
 };
-use design_tools::assembly_edit::{number_of, writes};
+use design_tools::assembly_edit::{creation, number_of, writes};
 use desktop_mcp::policy::{
     assembly_edit::{Edit, Target},
     Selection, SelectionKind,
@@ -185,12 +185,22 @@ fn formula_matches(edit: &Edit, number: Number, formula: Option<&Expression>) ->
 fn planned(before: &Before<'_>, document: Uuid, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
     let reg = modules::registry();
     let (project, cache, keys) = (before.project, before.cache, before.keys);
-    let Ok((primary, (own, parts))) = writes(project, &reg, cache, document, edit, seed, keys)
+    let Ok((primary, (own_writes, parts))) =
+        writes(project, &reg, cache, document, edit, seed, keys)
     else {
         return false;
     };
-    let own = own.iter().map(|tx| (primary, Written::Assembly(tx)));
+    let own = own_writes.iter().map(|tx| (primary, Written::Assembly(tx)));
     let parts = parts.iter().map(|(part, tx)| (*part, Written::Part(tx)));
+    let (created, group) = match group {
+        [created @ Change::CreateData { .. }, rest @ ..] => (Some(created), rest),
+        _ => (None, group),
+    };
+    let made = match (creation(document, &own_writes), created) {
+        (Some(planned), Some(created)) => super::same(&planned, created),
+        (None, None) => true,
+        _ => false,
+    };
     let written = group.iter().map(|change| {
         let assembly = change.transaction::<AssemblyModule>();
         let part = || change.transaction::<ModelingModule>();
@@ -198,7 +208,7 @@ fn planned(before: &Before<'_>, document: Uuid, edit: &Edit, seed: Uuid, group: 
             .map(|(data, tx)| (data, Written::Assembly(tx)))
             .or_else(|| part().map(|(data, tx)| (data, Written::Part(tx))))
     });
-    own.chain(parts).map(Some).eq(written)
+    made && own.chain(parts).map(Some).eq(written)
 }
 
 /// Whether `group` is the plan of the command. What the command itself states is compared once

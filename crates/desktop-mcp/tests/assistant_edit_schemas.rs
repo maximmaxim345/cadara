@@ -20,7 +20,7 @@ fn editor_schemas_are_closed_and_tagged() {
         ("sketch_edit", schema::sketch(), 37),
         ("part_edit", schema::part(), 56),
         ("drawing_edit", schema::drawing(), 23),
-        ("assembly_edit", schema::assembly(), 58),
+        ("assembly_edit", schema::assembly(), 59),
     ] {
         assert_eq!(schema["properties"]["op"]["const"], op);
         assert_eq!(schema["additionalProperties"], false);
