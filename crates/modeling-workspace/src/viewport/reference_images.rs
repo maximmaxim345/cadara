@@ -8,6 +8,7 @@ use viewport::ProjectState;
 
 #[cfg(debug_driver)]
 pub use super::overlay_layer::image_decoding;
+pub use super::overlay_layer::KeptImage;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ImageDrawData {

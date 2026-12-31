@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::Vertex;
 use crate::viewport::reference_images::{ImageDrawData, ImageQuad};
+pub use decode::KeptImage;
 use decode::{Decode, Levels};
 
 mod decode;

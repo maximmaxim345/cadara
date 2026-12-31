@@ -77,6 +77,7 @@ impl Drop for Decode {
     }
 }
 
+/// Decodes the image file `bytes` with no side longer than `max_size`.
 fn levels(bytes: &[u8], max_size: u32) -> Result<Levels, String> {
     let mut base = image::load_from_memory(bytes)
         .map_err(|e| e.to_string())?
@@ -92,15 +93,31 @@ fn levels(bytes: &[u8], max_size: u32) -> Result<Levels, String> {
         let size = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
         base = resize(&base, size(w), size(h), FilterType::Triangle);
     }
-    let mut levels = vec![base];
-    loop {
-        let last = levels.last().expect("starts with the base level");
-        if last.dimensions() == (1, 1) {
-            return Ok(levels);
-        }
-        let (w, h) = half(last.dimensions());
-        let next = resize(last, w, h, FilterType::Triangle);
-        levels.push(next);
+    let mut levels = Vec::new();
+    while base.dimensions() != (1, 1) {
+        let (w, h) = half(base.dimensions());
+        let next = resize(&base, w, h, FilterType::Triangle);
+        levels.push(std::mem::replace(&mut base, next));
+    }
+    levels.push(base);
+    Ok(levels)
+}
+
+/// A decoded image file or why it is none, for pictures drawn without a view.
+#[derive(Debug)]
+pub struct KeptImage(pub Result<Vec<RgbaImage>, String>);
+
+impl KeptImage {
+    /// The longest side kept. A phone takes 4000 pixels, and a picture is up to 1536 wide.
+    const MAX_SIDE: u32 = 2048;
+
+    /// Decodes `file` unless that happened before, as the file keeps the image.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while decoding it.
+    #[must_use]
+    pub fn of(file: &Attachment) -> Arc<Self> {
+        file.memo(|bytes| Self(levels(bytes, Self::MAX_SIDE)))
     }
 }
 
