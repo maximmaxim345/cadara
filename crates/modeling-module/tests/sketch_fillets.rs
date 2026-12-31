@@ -1,6 +1,8 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+mod common;
+
 use modeling_module::operation::sketch::{
     DistanceAxis, OwnedShape, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
     SketchPoint, ORIGIN, X_AXIS,
@@ -1087,4 +1089,46 @@ fn a_new_radius_gives_a_saved_arc_without_a_center_its_center() {
     edited(&mut sketch, &[1, 2], CornerSize::Radius(4.0));
     assert_eq!(centers(&sketch), centers(&fillet));
     assert_eq!(positions(&sketch), positions(&fillet));
+}
+
+#[test]
+fn trimming_the_first_arc_keeps_the_radius_formula_on_both_remaining_corners() {
+    use modeling_module::expression::{Expression, Parameter, Units};
+    use modeling_module::number::Input;
+    use modeling_module::operation::sketch_edit::trim_changes;
+    use modeling_module::operation::ModelingOperation;
+    use modeling_module::persistent_data::PersistentData;
+
+    let sketch = filleted(CornerSize::Radius(5.0), &[2, 3, 4]);
+    let first = &sketch.fillet(FILLET).unwrap().corners[0];
+    let radius = sketch
+        .constraints
+        .iter()
+        .find_map(|(id, c)| matches!(c, SketchConstraint::Radius { .. }).then_some(*id))
+        .unwrap();
+    let at = Point2D::new(38.5, 1.5);
+    let changes = trim_changes(&sketch, first.curve, at, Uuid::new_v4).unwrap();
+    let formula = (
+        Input::Dimension(radius),
+        Expression::new("R", Units::default()),
+    );
+    let step = common::dialog::sketch_edit(&sketch, changes, vec![formula.clone()]);
+    assert_eq!(step.expressions, [formula]);
+    let resized = PersistentData::default()
+        .resolve(&step, &[Parameter::new("R", "3 mm")])
+        .unwrap();
+    let ModelingOperation::Sketch(mut after) = resized.operation else {
+        panic!("the step stays a sketch");
+    };
+    apply(&mut after, vec![]);
+    let corners = &after.fillet(FILLET).unwrap().corners;
+    assert_eq!(corners.len(), 2);
+    assert!(corners[0].constraints.contains(&radius));
+    for corner in corners {
+        let Some(SketchEntity::Arc { center, start, .. }) = after.entity(corner.curve) else {
+            panic!("the corner stays round");
+        };
+        let size = pos(&after, center).distance(pos(&after, start));
+        assert!((size - 3.0).abs() < 1e-7, "radius {size}");
+    }
 }

@@ -567,9 +567,12 @@ pub fn trimmed_piece(sketch: &Sketch, entity: Uuid, at: Point2D) -> Option<Fragm
 /// Changes deleting `entity` with its points no other entity uses.
 fn whole_deletion(sketch: &Sketch, entity: Uuid, definition: &SketchEntity) -> Vec<SketchChange> {
     let own = definition.points();
-    let mut changes = vec![SketchChange::DeleteEntity { id: entity }];
+    let mut changes = sketch.before_trimming_arc(entity);
+    changes.push(SketchChange::DeleteEntity { id: entity });
     let mut after = sketch.clone();
-    after.apply_change(changes[0].clone());
+    for change in &changes {
+        after.apply_change(change.clone());
+    }
     for point in own.iter().filter(|p| !used_elsewhere(sketch, entity, **p)) {
         let more = removed_point(&after, &own, *point);
         for change in &more {
