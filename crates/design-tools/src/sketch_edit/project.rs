@@ -13,7 +13,7 @@ use modeling_module::{
     tool::sketch_projection,
 };
 use module::DataSection;
-use project::ProjectView;
+use project::{DataId, ProjectView};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -64,14 +64,14 @@ pub(super) fn kept_projections(shown: &Sketch, edited: &Sketch) -> Sketch {
     out
 }
 
-/// Plans a sketch edit with picks of the model, from handles the host bound to this grant.
+/// Plans an edit of a sketch in the Part `data` with picks of the model, from handles the host bound to this grant.
 ///
 /// # Errors
 /// Rejects missing, stale or repeated picks, those of another document and what the edit refuses.
 pub fn plan_selected(
     view: &Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    data: DataId,
     edit: &Edit,
     seed: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
@@ -82,7 +82,7 @@ pub fn plan_selected(
     if !edit.valid() {
         return Err(Error::Invalid);
     }
-    let found = part_edit::picked(view, cache, document, picks, keys)?;
+    let found = part_edit::picked(view, cache, data, picks, keys)?;
     let mut placed = Vec::with_capacity(picks.len());
     for (pick, key) in picks.iter().zip(found.keys) {
         let kind = match pick.kind {

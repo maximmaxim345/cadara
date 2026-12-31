@@ -29,10 +29,11 @@ pub fn render(view: &Arc<ProjectView>, cache: &ModelCache, request: &RenderSketc
         width_px: width,
         height_px: height,
     } = *request;
-    if !valid_dimensions(width, height) {
+    if document.is_nil() || !valid_dimensions(width, height) {
         return Err(Error::Invalid);
     }
-    let geometry = prepare(view, cache, document, sketch)?;
+    let data = design_tools::edited(view, document).ok_or(Error::Stale)?;
+    let geometry = prepare(view, cache, data, sketch)?;
     let curves = curves(&geometry)?;
     let points = geometry
         .sketch

@@ -93,9 +93,8 @@ fn features_keep_the_exact_pick_through_resize_and_reopen() {
         }))
         .unwrap();
         let seed = Uuid::new_v4();
-        let plan = || {
-            part_edit::plan_selected(&f.view(), &cache(), doc.uuid(), &edit, seed, &keys).unwrap()
-        };
+        let plan =
+            || part_edit::plan_selected(&f.view(), &cache(), data, &edit, seed, &keys).unwrap();
         let (writes, id, result) = plan();
         assert_eq!(id, seed);
         assert_eq!(result, json!({"object":seed}));
@@ -190,9 +189,8 @@ fn each_distinct_edge_in_one_chamfer_is_cut_once() {
         second: None,
         flip: false,
     };
-    let plan = |keys: &_| {
-        part_edit::plan_selected(&view, &cache(), doc.uuid(), &edit, Uuid::new_v4(), keys)
-    };
+    let plan =
+        |keys: &_| part_edit::plan_selected(&view, &cache(), data, &edit, Uuid::new_v4(), keys);
     let (writes, _, _) = plan(&keys).unwrap();
     keys.insert(edges[1].id, keys[&edges[0].id].clone());
     assert_eq!(
@@ -222,7 +220,7 @@ fn evidence_must_match_the_kind_document_and_current_part() {
         more_sets: Vec::new(),
     };
     let plan = |f: &Fixture, keys: &_| {
-        part_edit::plan_selected(&f.view(), &cache(), doc.uuid(), &edit, Uuid::new_v4(), keys)
+        part_edit::plan_selected(&f.view(), &cache(), data, &edit, Uuid::new_v4(), keys)
     };
     assert_eq!(plan(&f, &BTreeMap::new()).unwrap_err(), PlanError::Stale);
     for wrong in [face, other_edge] {

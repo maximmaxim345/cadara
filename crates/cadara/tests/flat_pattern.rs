@@ -988,7 +988,7 @@ fn commanded(
             "document":document,"kind":"face","id":id,"path":[]}});
         keys.insert(id, key);
         let edit: Edit = serde_json::from_value(edit).unwrap();
-        part_edit::plan_selected(view, &cache, document.uuid(), &edit, Uuid::new_v4(), &keys)
+        part_edit::plan_selected(view, &cache, part.data(), &edit, Uuid::new_v4(), &keys)
     } else {
         let edit: Edit = serde_json::from_value(edit).unwrap();
         let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();

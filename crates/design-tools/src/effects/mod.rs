@@ -18,6 +18,7 @@ mod state;
 pub use part::StepKind;
 pub use state::State;
 
+use crate::edited::{edited, primary};
 use assembly_module::AssemblyModule;
 use design_commands::{sketch_edit::Target as Named, Operation};
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,7 +35,7 @@ use modeling_module::{
     ModelingModule,
 };
 use module::Module;
-use project::{DataId, DocumentId, ModuleId, ProjectView};
+use project::{DataId, ModuleId, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -412,12 +413,6 @@ const fn id(target: &Named) -> Option<Uuid> {
     target.id()
 }
 
-fn primary(view: &ProjectView, document: Uuid) -> Option<DataId> {
-    let document = view.open_document(DocumentId::from_uuid(document))?;
-    let data = document.primary();
-    (view.owner_of(data) == Some(document.id)).then_some(data)
-}
-
 /// The effects of a resolved command run on `view`, where `seed` is the ID its
 /// new item gets.
 ///
@@ -428,7 +423,7 @@ fn primary(view: &ProjectView, document: Uuid) -> Option<DataId> {
 pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
     let (document, data) = match operation {
         Operation::PartEdit { document, edit, .. } => {
-            let data = primary(view, *document)?;
+            let data = edited(view, *document)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             if edit.writes_library() {
                 return library::effects(view, *document, edit, seed);
@@ -440,7 +435,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
             )
         }
         Operation::SketchEdit { document, edit, .. } => {
-            let data = primary(view, *document)?;
+            let data = edited(view, *document)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             let allowed = sketch::effects(part, edit, seed)?;
             (
@@ -449,7 +444,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
             )
         }
         Operation::AssemblyEdit { document, edit, .. } => {
-            let data = primary(view, *document)?;
+            let data = edited(view, *document)?;
             let assembly = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
             let allowed = assembly::effects(view, (data, assembly), edit, seed)?;
             let mut all = vec![DataEffects::new::<AssemblyModule>(data, allowed)];
@@ -464,7 +459,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         }
         #[cfg(not(target_arch = "wasm32"))]
         Operation::DrawingEdit { document, edit, .. } => {
-            let data = primary(view, *document)?;
+            let data = edited(view, *document)?;
             let drawing = view.open_data_by_id::<DrawingModule>(data)?.persistent;
             let allowed = drawing::effects(view, drawing, edit, seed)?;
             (

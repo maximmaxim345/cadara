@@ -19,6 +19,8 @@ pub mod assembly_edit;
 pub mod dependencies;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod drawing_edit;
+mod edited;
+pub use edited::edited;
 pub mod effects;
 mod formula;
 pub mod health;

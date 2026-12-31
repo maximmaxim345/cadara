@@ -22,7 +22,7 @@ use modeling_module::{
     topo::name::{RefSelector, SubshapeKind, TopoRef},
     ModelingModule,
 };
-use project::{Attachment, AttachmentId, DataId, DocumentId, ProjectView};
+use project::{Attachment, AttachmentId, DataId, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -83,25 +83,23 @@ pub fn check_region_picks(
 
 /// The Part a command edits, with what its picks were in it.
 pub struct Picked<'a> {
-    pub data: DataId,
     pub part: &'a PersistentData,
     pub inspection: Inspection<'a>,
     pub keys: Vec<&'a GeometryKey>,
 }
 
-/// Look up the handles of `picks` that the host bound to this grant.
+/// Look up the handles of `picks` in the Part `data` that the host bound to this grant.
 ///
 /// # Errors
 /// Reject picks of another document and those the host did not bind.
 pub fn picked<'a, 'b>(
     view: &'a Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    data: DataId,
     picks: impl IntoIterator<Item = &'b Selection>,
     keys: &'a BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Picked<'a>, Error> {
-    let root = DocumentId::from_uuid(document);
-    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let document = view.owner_of(data).ok_or(Error::Stale)?;
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .ok_or_else(|| input(crate::commands::NO_PART))?
@@ -109,16 +107,15 @@ pub fn picked<'a, 'b>(
     let keys = picks
         .into_iter()
         .map(|pick| {
-            if pick.document != document {
+            if pick.document != document.uuid() {
                 return Err(Error::Stale);
             }
             keys.get(&pick.id).ok_or(Error::Stale)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let inspection =
-        Inspection::open(view, cache, root, Source::Definition(data)).map_err(|_| Error::Stale)?;
+    let inspection = Inspection::open(view, cache, document, Source::Definition(data))
+        .map_err(|_| Error::Stale)?;
     Ok(Picked {
-        data,
         part,
         inspection,
         keys,
@@ -143,15 +140,14 @@ impl ProjectInputs for Around<'_> {
     }
 }
 
-/// The Part as the datum `step` finds it, `None` when no later step can have changed that.
+/// The Part `part` as the datum `step` finds it, `None` when no later step can have changed that.
 fn found_by<'a>(
     view: &'a Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    part: DataId,
     step: Uuid,
 ) -> Result<Option<Inspection<'a>>, Error> {
-    let root = DocumentId::from_uuid(document);
-    let part = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let document = view.owner_of(part).ok_or(Error::Stale)?;
     let data = view.open_data_by_id::<ModelingModule>(part);
     let steps = data.ok_or(Error::Stale)?.persistent.steps();
     let mut later = steps.iter().skip_while(|s| s.id != step).skip(1);
@@ -160,12 +156,12 @@ fn found_by<'a>(
     }
     let halts = cache.halt_snapshot();
     let around = Around { view, part, halts };
-    let earlier = Inspection::open(view, cache, root, Source::Definition(part))
+    let earlier = Inspection::open(view, cache, document, Source::Definition(part))
         .and_then(|end| end.before(step, &around));
     earlier.map(Some).map_err(|_| Error::Stale)
 }
 
-/// Plan `edit` for the Part of `document` as it stands in `view`.
+/// Plan `edit` for the Part `data` as it stands in `view`.
 ///
 /// `keys` holds the handles the host bound to its picks. The edit may also take something from the
 /// project around the Part, such as a material.
@@ -175,16 +171,14 @@ fn found_by<'a>(
 pub fn plan_in(
     view: &Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    data: DataId,
     edit: &Edit,
     seed: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if !edit.selections().is_empty() {
-        return plan_selected(view, cache, document, edit, seed, keys);
+        return plan_selected(view, cache, data, edit, seed, keys);
     }
-    let root = DocumentId::from_uuid(document);
-    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .ok_or_else(|| input(crate::commands::NO_PART))?
@@ -207,7 +201,7 @@ pub fn plan_in(
 pub fn plan_selected(
     view: &Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    data: DataId,
     edit: &Edit,
     seed: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
@@ -217,11 +211,10 @@ pub fn plan_selected(
     }
     let picks = edit.selections();
     let Picked {
-        data,
         part,
         inspection,
         keys: found,
-    } = picked(view, cache, document, picks.iter().copied(), keys)?;
+    } = picked(view, cache, data, picks.iter().copied(), keys)?;
     if found.is_empty() {
         return Err(Error::Invalid);
     }
@@ -270,7 +263,7 @@ pub fn plan_selected(
         let shown = inspection.model();
         // A changed datum reads the Part before the steps after it, but the picks are of the end.
         let earlier = match edit {
-            Edit::EditDatum { step, .. } => found_by(view, cache, document, id(step)?)?,
+            Edit::EditDatum { step, .. } => found_by(view, cache, data, id(step)?)?,
             _ => None,
         };
         let inputs = datum::Inputs {

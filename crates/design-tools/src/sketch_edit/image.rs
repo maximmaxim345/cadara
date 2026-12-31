@@ -20,7 +20,7 @@ use modeling_module::{
     topo::name::{RefSelector, TopoRef},
     ModelingModule,
 };
-use project::{DocumentId, ProjectView};
+use project::{DataId, ProjectView};
 use sketch_solver::{ConstraintState, SolveStatus};
 use std::{borrow::Cow, collections::HashSet, sync::Arc};
 use texts::untranslated;
@@ -45,17 +45,13 @@ pub struct Geometry {
 pub fn prepare(
     view: &Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    data: DataId,
     id: Uuid,
 ) -> Result<Geometry, Error> {
-    if document.is_nil() || id.is_nil() {
+    if id.is_nil() {
         return Err(Error::Invalid);
     }
-    let doc = view
-        .open_document(DocumentId::from_uuid(document))
-        .ok_or(Error::Stale)?;
-    let data = doc.primary();
-    let part = doc
+    let part = view
         .open_data_by_id::<ModelingModule>(data)
         .ok_or(Error::Invalid)?;
     let step = crate::part_edit::step(part.persistent, id)?;

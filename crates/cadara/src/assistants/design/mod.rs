@@ -25,7 +25,7 @@ use drawing_module::DrawingModule;
 use model_cache::ModelCache;
 use modeling_module::{expression::LengthUnit, ModelingModule};
 use project::{
-    DocumentId, DocumentView, EntryKind, ModuleId, ModuleRegistry, Project, ProjectView,
+    DataId, DocumentId, DocumentView, EntryKind, ModuleId, ModuleRegistry, Project, ProjectView,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -52,6 +52,12 @@ fn document(view: &ProjectView, id: Uuid) -> Result<DocumentView<'_>, Error> {
                 "Document not found. Call documents on this branch.",
             ))
         })
+}
+
+/// The data a command on the document `id` edits.
+fn edited(view: &ProjectView, id: Uuid) -> Result<DataId, Error> {
+    let doc = document(view, id)?;
+    design_tools::edited(view, doc.id.uuid()).ok_or(Error::Stale)
 }
 
 fn kind(doc: &DocumentView<'_>) -> &'static str {
@@ -114,7 +120,7 @@ fn inspect_sketch(
     sketch: Uuid,
     offset: usize,
 ) -> Answer {
-    let data = document(view, id)?.primary();
+    let data = edited(view, id)?;
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .ok_or_else(|| Error::input(design_tools::commands::NO_PART))?;

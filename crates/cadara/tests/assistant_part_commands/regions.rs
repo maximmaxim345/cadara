@@ -90,7 +90,7 @@ fn the_selected_ring_stays_hollow_after_reopen_and_omitting_regions_still_fills_
         let simple = part_edit::plan(part, &part.build(), &edit, seed);
         let (writes, _, _) = if selected {
             assert_eq!(simple.unwrap_err(), PlanError::Invalid);
-            part_edit::plan_selected(&view, &cache(), doc.uuid(), &edit, seed, &keys).unwrap()
+            part_edit::plan_selected(&view, &cache(), data, &edit, seed, &keys).unwrap()
         } else {
             simple.unwrap()
         };
@@ -260,7 +260,7 @@ fn the_profile_budget_is_checked_even_for_a_sketch_with_only_two_regions() {
         let result = part_edit::plan_selected(
             &f.view(),
             &cache(),
-            doc.uuid(),
+            data,
             &serde_json::from_value(create).unwrap(),
             Uuid::new_v4(),
             &BTreeMap::from([(pick.id, key)]),

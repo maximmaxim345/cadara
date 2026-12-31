@@ -1,7 +1,7 @@
 //! Typed plans. A trial can have many intermediate views, but the project
 //! receives one Changes entry with exactly the ordered writes checked here.
 use super::{
-    document, edit, extrusion, inspect, problem, Answer, AssemblyModule, DrawingModule, Error,
+    edit, edited, extrusion, inspect, problem, Answer, AssemblyModule, DrawingModule, Error,
     ModelingModule,
 };
 use design_tools::commands::Exposure;
@@ -47,7 +47,7 @@ pub fn expected(
                 else {
                     return Err(Error::Invalid);
                 };
-                let data = document(view, *root)?.primary();
+                let data = edited(view, *root)?;
                 let part = view
                     .open_data_by_id::<ModelingModule>(data)
                     .ok_or_else(|| Error::input(design_tools::commands::NO_PART))?;

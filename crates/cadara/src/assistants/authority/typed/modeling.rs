@@ -49,11 +49,11 @@ pub(in super::super) fn needs_budget(part: &PersistentData) -> bool {
 // if the unmodified Part remains within bounds.
 pub(super) fn check_budget(
     view: &ProjectView,
-    primary: DataId,
+    data: DataId,
     group: &[Change],
 ) -> Result<(), Error> {
     let before = view
-        .open_data_by_id::<ModelingModule>(primary)
+        .open_data_by_id::<ModelingModule>(data)
         .ok_or(Error::Denied)?
         .persistent;
     let introduces = |tx: &Part| match tx {
@@ -79,7 +79,7 @@ pub(super) fn check_budget(
             .ok_or(Error::Denied)?;
         after.apply(tx.clone());
     }
-    design_tools::part_edit::check_placed_budget(view, primary, before, &after)?;
+    design_tools::part_edit::check_placed_budget(view, data, before, &after)?;
     Ok(())
 }
 
@@ -435,13 +435,13 @@ pub(super) fn solid(c: &Create) -> bool {
 pub(super) fn matches(
     view: &ProjectView,
     cache: &ModelCache,
-    primary: DataId,
+    data: DataId,
     op: &Operation,
     seed: Uuid,
     group: &[Change],
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> bool {
-    let Some(part) = view.open_data_by_id::<ModelingModule>(primary) else {
+    let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
         return false;
     };
     let view = Arc::new(view.clone());
@@ -450,14 +450,14 @@ pub(super) fn matches(
         // All into a subset or substitute a different valid pick or probe.
         // Even editing a single number of a pattern writes back its entire
         // definition, including the source, axis and optional second row.
-        Operation::PartEdit { document, edit, .. } => {
-            design_tools::part_edit::plan_in(&view, cache, *document, edit, seed, keys)
+        Operation::PartEdit { edit, .. } => {
+            design_tools::part_edit::plan_in(&view, cache, data, edit, seed, keys)
         }
-        Operation::SketchEdit { document, edit, .. } if !edit.selections().is_empty() => {
-            design_tools::sketch_edit::plan_selected(&view, cache, *document, edit, seed, keys)
+        Operation::SketchEdit { edit, .. } if !edit.selections().is_empty() => {
+            design_tools::sketch_edit::plan_selected(&view, cache, data, edit, seed, keys)
         }
         Operation::SketchEdit { edit, .. } => {
-            let Ok(model) = cache.built(&view, primary) else {
+            let Ok(model) = cache.built(&view, data) else {
                 return false;
             };
             design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
@@ -469,6 +469,6 @@ pub(super) fn matches(
             && group
                 .iter()
                 .map(Change::transaction::<ModelingModule>)
-                .eq(writes.iter().map(|tx| Some((primary, tx))))
+                .eq(writes.iter().map(|tx| Some((data, tx))))
     })
 }

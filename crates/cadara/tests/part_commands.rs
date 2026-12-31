@@ -121,10 +121,9 @@ fn made(part: &mut WorkspaceHarness, act: impl FnOnce(&mut WorkspaceHarness)) ->
 fn planned(part: &WorkspaceHarness, edit: Value, new: Uuid) -> Result<Vec<T>, PlanError> {
     let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
     let view = part.view();
-    let document = view.owner_of(part.data()).expect("the part is open");
     let cache = ModelCache::new(modules::kinds());
-    let (document, keys) = (document.uuid(), BTreeMap::new());
-    let planned = part_edit::plan_in(view, &cache, document, &edit, new, &keys);
+    let keys = BTreeMap::new();
+    let planned = part_edit::plan_in(view, &cache, part.data(), &edit, new, &keys);
     planned.map(|(writes, _, _)| writes)
 }
 

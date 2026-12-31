@@ -2,7 +2,7 @@
 //! delivers the exact groups together, without replaying the editing commands.
 use super::super::{assembly_edit, drawing_edit, inspection::GeometryKey, part_edit, sketch_edit};
 use super::{
-    dependents_by, document, inspect, problem, unproven, AssemblyModule, Change, ChangeBuilder,
+    dependents_by, edited, inspect, problem, unproven, AssemblyModule, Change, ChangeBuilder,
     DrawingModule, Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project,
     ProjectView,
 };
@@ -144,7 +144,7 @@ impl Trial<'_> {
                 .create_view(self.registry)
                 .map_err(|_| Error::Failed)?,
         );
-        let data = document(&view, *doc)?.primary();
+        let data = edited(&view, *doc)?;
         let model = inspect::build(self.cache, &view, data)?;
         let part = view
             .open_data_by_id::<ModelingModule>(data)
@@ -193,11 +193,11 @@ impl Trial<'_> {
         Ok(rows.into_iter().map(|(_, row)| row).collect())
     }
 
-    /// Plans one edit of the Part `data` of the document `doc`, or of one of its sketches.
+    /// Plans one edit of the Part `data`, or of one of its sketches.
     fn plan_part(
         &self,
         view: &Arc<ProjectView>,
-        (doc, data): (Uuid, DataId),
+        data: DataId,
         op: &Operation,
         seed: Uuid,
     ) -> Result<(Vec<ModelingTransaction>, Uuid, Value), Error> {
@@ -207,14 +207,14 @@ impl Trial<'_> {
             .persistent;
         let planned = match op {
             Operation::SketchEdit { edit, .. } if !edit.selections().is_empty() => {
-                sketch_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
+                sketch_edit::plan_selected(view, self.cache, data, edit, seed, self.keys)
             }
             Operation::SketchEdit { edit, .. } => {
                 let model = inspect::build(self.cache, view, data)?;
                 sketch_edit::plan(part, &model, edit, seed)
             }
             Operation::PartEdit { edit, .. } => {
-                part_edit::plan_in(view, self.cache, doc, edit, seed, self.keys)
+                part_edit::plan_in(view, self.cache, data, edit, seed, self.keys)
             }
             _ => return Err(Error::Invalid),
         };
@@ -241,7 +241,7 @@ impl Trial<'_> {
         let seed = seed(&self.project, index)?;
         let next = match &op {
             Operation::PartEdit { edit, .. } if edit.writes_library() => {
-                let part = document(&current, doc)?.primary();
+                let part = edited(&current, doc)?;
                 if current.open_data_by_id::<ModelingModule>(part).is_none() {
                     return Err(no_part());
                 }
@@ -258,13 +258,13 @@ impl Trial<'_> {
                 }
             }
             Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
-                let data = document(&current, doc)?.primary();
+                let data = edited(&current, doc)?;
                 // An edit and its inverse can restore the original content hash.
                 // A pick still belongs to the revision before both edits.
                 if !self.edited_parts.insert(data) && takes_picks(&op) {
                     return Err(Error::Outdated(untranslated("An earlier operation of this batch already changed the Part, so its picks no longer count. Put the operation with the picks first, or send it in a batch of its own after a new look with geometry.").to_owned()));
                 }
-                let (writes, id, result) = self.plan_part(&current, (doc, data), &op, seed)?;
+                let (writes, id, result) = self.plan_part(&current, data, &op, seed)?;
                 // A setting of the Part has no item of its own.
                 let id = if id.is_nil() { doc } else { id };
                 let changed = steps_changed(&writes, id);

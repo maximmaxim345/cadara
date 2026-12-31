@@ -1,4 +1,4 @@
-//! Validate each planned group against its operation and primary data.
+//! Validate each planned group against its operation and the data it edits.
 use super::{
     same, Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, GeometryKey,
     ModelCache, ModelingModule, Operation, Part, Project, ProjectView, MAX_WRITES,
@@ -149,7 +149,7 @@ pub(in super::super) fn allowed(library: BranchLibrary, changes: &[Change]) -> b
 // a parameter edit general permission to write sketches.
 fn matches_parameter(
     view: &ProjectView,
-    primary: project::DataId,
+    data: project::DataId,
     edit: &PartEdit,
     seed: Uuid,
     group: &[Change],
@@ -159,17 +159,17 @@ fn matches_parameter(
         tool::parameters::ParameterTool,
     };
 
-    let Some(data) = view.open_data_by_id::<ModelingModule>(primary) else {
+    let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
         return false;
     };
-    let parameters = data.persistent.parameters();
+    let parameters = part.persistent.parameters();
     let stored = |id, name: &str, expression: &str| {
         let given = Parameter {
             id,
             name: name.to_owned(),
             expression: Expression::new(expression, Units::default()),
         };
-        let fitted = ParameterTool::new(data.persistent, &[], None).fitted(&given);
+        let fitted = ParameterTool::new(part.persistent, &[], None).fitted(&given);
         Part::SetParameter(Parameter {
             expression: fitted.expression,
             ..given
@@ -204,12 +204,12 @@ fn matches_parameter(
         }
         _ => return false,
     };
-    let expected = data.persistent.settled(vec![direct]);
+    let expected = part.persistent.settled(vec![direct]);
     expected.len() == group.len()
         && expected
             .iter()
             .zip(group)
-            .all(|(tx, change)| change.transaction::<ModelingModule>() == Some((primary, tx)))
+            .all(|(tx, change)| change.transaction::<ModelingModule>() == Some((data, tx)))
 }
 
 /// What a group is checked against: the project with the groups before it.
@@ -226,7 +226,7 @@ pub(super) struct Before<'a> {
 #[allow(clippy::too_many_lines, reason = "one arm per command")]
 fn proven(
     before: &Before<'_>,
-    (document, primary): (DocumentId, project::DataId),
+    (document, data): (DocumentId, project::DataId),
     op: &Operation,
     seed: Uuid,
     group: &Declared,
@@ -237,9 +237,7 @@ fn proven(
         Operation::AssemblyEdit { edit, .. } => {
             assembly::matches(before, document.uuid(), edit, seed, group)
         }
-        Operation::SketchEdit { .. } => {
-            modeling::matches(view, cache, primary, op, seed, group, keys)
-        }
+        Operation::SketchEdit { .. } => modeling::matches(view, cache, data, op, seed, group, keys),
         Operation::PartEdit { edit, .. } => match edit {
             PartEdit::Extrude { .. }
             | PartEdit::Revolve { .. }
@@ -276,9 +274,7 @@ fn proven(
             | PartEdit::ConvertToSheet { .. }
             | PartEdit::Fillet { .. }
             | PartEdit::Chamfer { .. }
-            | PartEdit::Shell { .. } => {
-                modeling::matches(view, cache, primary, op, seed, group, keys)
-            }
+            | PartEdit::Shell { .. } => modeling::matches(view, cache, data, op, seed, group, keys),
             PartEdit::AddMaterial { .. }
             | PartEdit::UseMaterial { .. }
             | PartEdit::EditMaterial { .. }
@@ -292,9 +288,7 @@ fn proven(
             PartEdit::AddParameter { .. }
             | PartEdit::EditParameter { .. }
             | PartEdit::RemoveParameter { .. }
-            | PartEdit::RenameParameter { .. } => {
-                matches_parameter(view, primary, edit, seed, group)
-            }
+            | PartEdit::RenameParameter { .. } => matches_parameter(view, data, edit, seed, group),
             // The declaration says everything these write, but for the plane
             // and the size of a hole, which are the planner's word.
             PartEdit::ThroughHole { .. }
@@ -360,20 +354,20 @@ pub(super) fn check_group(
     else {
         return Err(Error::Invalid);
     };
+    let data = design_tools::edited(view, *document).ok_or(Error::Stale)?;
     let document = DocumentId::from_uuid(*document);
-    let primary = view.open_document(document).ok_or(Error::Stale)?.primary();
     let library = BranchLibrary::of(before.project);
     if !allowed(library, group) {
         return Err(Error::Denied);
     }
     let declared = effects::declared(view, library, op, seed, group).ok_or(Error::Denied)?;
-    if !proven(before, (document, primary), op, seed, &declared) {
+    if !proven(before, (document, data), op, seed, &declared) {
         return Err(Error::Denied);
     }
     // A material changes nothing a model is built from.
     let material = matches!(op, Operation::PartEdit { edit, .. } if edit.writes_library());
-    if !material && view.open_data_by_id::<ModelingModule>(primary).is_some() {
-        modeling::check_budget(view, primary, group)?;
+    if !material && view.open_data_by_id::<ModelingModule>(data).is_some() {
+        modeling::check_budget(view, data, group)?;
     }
     Ok(())
 }

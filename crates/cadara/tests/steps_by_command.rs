@@ -210,8 +210,7 @@ impl Shapes {
         seed: Uuid,
         keys: &BTreeMap<Uuid, GeometryKey>,
     ) -> Result<Vec<ModelingTransaction>, PlanError> {
-        let document = self.document.uuid();
-        let planned = part_edit::plan_in(view, &self.cache, document, edit, seed, keys);
+        let planned = part_edit::plan_in(view, &self.cache, self.data, edit, seed, keys);
         planned.map(|(writes, _, _)| writes)
     }
 }
