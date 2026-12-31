@@ -270,8 +270,10 @@ since. The files of the host don't count, and neither do those from before the
 session. An entry that would pass it is refused as soon as the
 lengths of its files are told, before they arrive, and the work moves into its
 writer's offline copy (`sessions.md` section 6). Changes without files go on.
-The host is told once. Removing a guest frees nothing, since what they added
-stays in the project. Ending the session and starting a new one does: it takes as
+Room is made by dropping files that stopped coming, but only when that is enough
+for the new one. The host is told once, when an entry is refused and its
+guests gave nine tenths of the total: files rarely add up to the last byte.
+Removing a guest frees nothing, since what they added stays in the project. Ending the session and starting a new one does: it takes as
 much again.
 
 An entry above 32 MiB, or one adding more than 4,096 files or 1 GiB of them,
@@ -527,7 +529,8 @@ With several peers in memory, natively and on the web
     and when the files come long after the entries that name them. The
     connections go on, and so does the work without files. A file somebody
     announced and never sends holds nobody up, one that comes slowly still
-    arrives, the host is told once, and a new session takes more.
+    arrives, the host is told once, and a new session takes more. One that
+    can't fit at all takes nobody's place, and the host isn't told.
 17. A viewer who reads nothing sends one entry over and over, refused or known,
     or makes the host ask for a file again and again (`memory.rs`): the host
     grows by nothing. One who sends ever new entries is let go.

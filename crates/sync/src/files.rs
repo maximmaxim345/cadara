@@ -278,12 +278,12 @@ impl Fetching {
             .get(&id)
             .and_then(|tried| tried.links.get(&source.link));
         let total = turn.map_or(0, |turn| turn.total);
-        let full = total > 0 && !self.fits(total, source.link, now);
+        let over = bytes > 0 && bytes + total > MAX_HELD;
+        if over || total > 0 && !self.fits(total, source.link, now) {
+            return Ask::Waits;
+        }
         if let Some(tried) = self.tried.get_mut(&id) {
             let turn = tried.turn(source.link);
-            if bytes > 0 && bytes + turn.total > MAX_HELD || full {
-                return Ask::Waits;
-            }
             if turn.vain {
                 // Everybody was asked in vain, so it goes around once more.
                 tried.turns += 1;
@@ -414,31 +414,43 @@ impl Fetching {
 
     /// Whether this host takes `bytes` more from the guest on `link`, beside all that came so far.
     /// What others only said they will send takes no room from them. Files of others that stand
-    /// still go when there is no room otherwise, and are asked for again once there is.
+    /// still go when that makes the room it takes, and are asked for again once there is some.
     fn fits(&mut self, bytes: u64, link: LinkId, now: u64) -> bool {
         let Some(most) = self.most else {
             return true;
         };
-        let fits = |files: &Self| files.used().saturating_add(bytes) <= most;
-        if fits(self) {
+        let mut over = self.used().saturating_add(bytes).saturating_sub(most);
+        if over == 0 {
             return true;
         }
         let still = self.arriving.iter().filter_map(|(id, file)| {
             let from = file.from.filter(|from| *from != link)?;
             let stands = now.saturating_sub(file.moved) >= PATIENCE && !file.bytes.is_empty();
-            stands.then_some((*id, from))
+            stands.then_some((*id, from, file.bytes.len() as u64))
         });
         let still: Vec<_> = still.collect();
-        for (id, from) in still {
+        // They stay when all of them together are not enough.
+        if still.iter().map(|(_, _, came)| came).sum::<u64>() < over {
+            return false;
+        }
+        for (id, from, came) in still {
             let total = self.told(id, from);
             self.arriving.remove(&id);
             self.no_room(id, from, total, now);
             self.stalled.push((id, from));
-            if fits(self) {
-                return true;
+            over = over.saturating_sub(came);
+            if over == 0 {
+                break;
             }
         }
-        false
+        true
+    }
+
+    /// Whether what came from the guests fills what this host takes, but for a tenth: files rarely
+    /// add up to the last byte. What they only said they will send counts for nothing.
+    pub fn is_full(&self) -> bool {
+        self.most
+            .is_some_and(|most| self.used() >= most - most / 10)
     }
 
     /// The bytes of guests this host took, and those of their files that came and are not stored
@@ -512,8 +524,8 @@ impl Fetching {
             self.held(Some(link))
         };
         // With each piece, since others may have sent theirs meanwhile.
-        let fits = self.most.is_none() || self.fits(self.rest(link), link, now);
-        if files > MAX_FILES || bytes > MAX_HELD || !fits {
+        let over = files > MAX_FILES || bytes > MAX_HELD;
+        if over || !self.fits(self.rest(link), link, now) {
             self.arriving.remove(&piece.id);
             self.no_room(piece.id, link, piece.total, now);
             return Taken::NoRoom;

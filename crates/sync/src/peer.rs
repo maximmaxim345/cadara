@@ -76,8 +76,8 @@ pub enum Event {
     UnsavedChanged,
     /// A file that arrived could not be stored. Its entry waits, and the next pump tries again.
     FileNotStored(AttachmentId, std::io::Error),
-    /// This host refused changes of a guest since all of them together added as many files as it
-    /// takes. Told once.
+    /// This host refused a change of a guest for the files it adds, and all of them together gave
+    /// about as many as it takes. Told once.
     FilesFull,
     /// The connection ended, always the last event of it.
     Ended(LinkError),
@@ -158,7 +158,8 @@ pub struct Peer {
     /// Everybody this device wrote the project as.
     users: BTreeSet<UserId>,
     said: Said,
-    /// Whether it refused entries for the files they add, and whether the caller was told.
+    /// Whether it refused entries since its guests gave as many files as it takes, and whether the
+    /// caller was told.
     files_full: (bool, bool),
 }
 
@@ -873,7 +874,7 @@ impl Peer {
             };
             let new: Vec<AttachmentId> = files.iter().copied().filter(ungiven).collect();
             if link.is_guest() && self.files.is_too_much(&new, id, self.now) {
-                self.files_full.0 = true;
+                self.files_full.0 |= self.files.is_full();
                 for file in new {
                     if self.files.stop(file, id) {
                         link.call_off(file);

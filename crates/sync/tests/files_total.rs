@@ -188,6 +188,32 @@ fn a_file_that_never_comes_holds_up_nobody() {
     }
 }
 
+/// Room is only made for what fits then, and nobody hears that the host has all the files it takes.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_file_that_can_not_fit_takes_no_other_ones_place() {
+    // More than the host takes at all, and more than a peer may have on its way.
+    for total in [1 << 20, 1 << 30] {
+        let mut world = hosted();
+        let (file, request, bytes) = announce(&mut world, 63_000);
+        world.now += 20_500;
+        let large = AttachmentId::of(b"large");
+        world.put(1, 0, frames(ENTRIES, &json!(world.naming(2, &[large]))));
+        world.pump(1, 0);
+        let (_, asked, _) = world.wants(1, 0)[0];
+        world.put(1, 0, vec![piece(large, asked, 0, total, b"a")]);
+        world.pump(1, 0);
+        world.pump(0, 0);
+
+        let rest = bytes[63_000..].chunks(9_000).zip((63_000..).step_by(9_000));
+        let pieces = rest.map(|(part, at)| piece(file, request, at, 90_000, part));
+        world.put(0, 0, pieces.collect());
+        world.pump(0, 0);
+        assert!(world.devices[0].project().attachment(file).is_some());
+        let events = &world.devices[0].events;
+        assert!(!events.iter().any(|event| matches!(event, Event::FilesFull)));
+    }
+}
+
 /// One that is only slow keeps its place, however long it takes.
 #[wasm_bindgen_test(unsupported = test)]
 fn a_slow_file_arrives_beside_those_of_others() {
