@@ -607,6 +607,7 @@ const fn view_field(change: &ViewChange) -> Field {
         ViewChange::SetHidden(_) => Field::HiddenLines,
         ViewChange::SetSmooth(_) => Field::TangentEdges,
         ViewChange::SetCenters(_) => Field::CenterMarks,
+        ViewChange::SetAxes(_) => Field::CenterLines,
         ViewChange::SetExplosion(_) => Field::Explosion,
         ViewChange::SetPartShown { .. } => Field::HiddenParts,
     }

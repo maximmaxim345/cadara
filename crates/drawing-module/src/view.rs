@@ -7,6 +7,10 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each says whether some of the lines are drawn"
+)]
 pub struct View {
     pub id: Uuid,
     pub shows: Shows,
@@ -19,6 +23,9 @@ pub struct View {
     /// Whether the middles of circles seen face on are marked.
     #[serde(default)]
     pub centers: bool,
+    /// Whether the axes of holes and round bodies seen from the side are drawn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub axes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -72,8 +79,8 @@ pub enum Side {
 }
 
 impl View {
-    /// A view at the scale of its sheet, with center marks and without hidden and smooth lines,
-    /// under a new id.
+    /// A view at the scale of its sheet, with center marks and without hidden and smooth lines
+    /// and axes, under a new id.
     #[must_use]
     pub fn new(shows: Shows) -> Self {
         Self {
@@ -83,6 +90,7 @@ impl View {
             hidden: false,
             smooth: false,
             centers: true,
+            axes: false,
         }
     }
 

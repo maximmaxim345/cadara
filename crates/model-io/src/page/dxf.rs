@@ -27,6 +27,7 @@ impl Pen {
             Self::Hidden => HIDDEN,
             Self::Smooth => "TANGENT",
             Self::Center => "CENTER",
+            Self::Axis => "AXIS",
             Self::Trail => TRAIL,
             Self::Visible => VISIBLE,
             Self::Dimension => DIMENSIONS,
@@ -94,7 +95,7 @@ impl Page {
                 },
                 line: match pen {
                     Pen::Hidden => LineType::Dashed,
-                    Pen::Trail => LineType::Chain,
+                    Pen::Axis | Pen::Trail => LineType::Chain,
                     _ => LineType::Full,
                 },
                 paths,

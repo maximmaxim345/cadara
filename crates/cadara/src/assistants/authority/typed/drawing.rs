@@ -120,6 +120,7 @@ fn view_field(
         (ViewChange::SetHidden(_), _) => ViewChange::SetHidden(view.hidden),
         (ViewChange::SetSmooth(_), _) => ViewChange::SetSmooth(view.smooth),
         (ViewChange::SetCenters(_), _) => ViewChange::SetCenters(view.centers),
+        (ViewChange::SetAxes(_), _) => ViewChange::SetAxes(view.axes),
         (ViewChange::SetSide(_), Shows::Side { side, .. }) => ViewChange::SetSide(*side),
         (ViewChange::SetGap(_), Shows::Side { gap, .. }) => ViewChange::SetGap(*gap),
         (ViewChange::SetPlace(_), Shows::Model { at, .. }) => ViewChange::SetPlace(*at),

@@ -471,6 +471,10 @@ pub enum Edit {
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
         centers: Option<bool>,
+        /// Chain lines along the axes of holes and round bodies seen from the side.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        center_lines: Option<bool>,
     },
     DeleteView {
         sheet: Target,
@@ -800,6 +804,7 @@ impl Edit {
             hidden,
             tangent,
             centers,
+            center_lines,
             ..
         } = self
         else {
@@ -818,7 +823,8 @@ impl Edit {
                 || scale.is_some()
                 || hidden.is_some()
                 || tangent.is_some()
-                || centers.is_some())
+                || centers.is_some()
+                || center_lines.is_some())
             && !source_document.is_some_and(|id| id.is_nil())
             && !matches!(explosion,Some(Explosion::Id(id)) if id.is_nil())
             && left_out

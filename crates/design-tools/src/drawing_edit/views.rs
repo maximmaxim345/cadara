@@ -370,6 +370,7 @@ impl Editor<'_> {
             hidden,
             tangent,
             centers,
+            center_lines,
             ..
         } = edit
         else {
@@ -421,6 +422,7 @@ impl Editor<'_> {
             hidden: *hidden,
             smooth: *tangent,
             centers: *centers,
+            axes: *center_lines,
         })
     }
 }

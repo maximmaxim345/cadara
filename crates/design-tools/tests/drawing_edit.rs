@@ -212,12 +212,13 @@ fn first_sheet_uses_the_editor_defaults_and_replays_identical_writes() {
     };
     assert_eq!(at.map(Finite::get), [153.5, 116.0]);
     let side = f.apply(json!({"action":"add_side","parent":base.id,"side":"right"}));
-    f.apply(json!({"action":"edit_view","view":base.id,"hidden":true,"tangent":true,"centers":false,"scale":[1,2]}));
+    f.apply(json!({"action":"edit_view","view":base.id,"hidden":true,"tangent":true,"centers":false,"center_lines":true,"scale":[1,2]}));
     f.reopen();
     let drawing = f.read();
     assert_eq!(drawing.scale_of(side.id), Scale::new(1, 2));
     let child = drawing.view(side.id).unwrap().1;
-    assert!(!child.hidden && !child.smooth && child.centers);
+    assert!(!child.hidden && !child.smooth && child.centers && !child.axes);
+    assert!(drawing.view(base.id).unwrap().1.axes);
     let Shows::Side { of, gap, .. } = child.shows else {
         panic!()
     };

@@ -39,6 +39,7 @@ pub struct ViewEdit {
     pub hidden: Option<bool>,
     pub smooth: Option<bool>,
     pub centers: Option<bool>,
+    pub axes: Option<bool>,
 }
 
 impl ViewEdit {
@@ -53,6 +54,7 @@ impl ViewEdit {
             hidden: new(&opened.hidden, now.hidden),
             smooth: new(&opened.smooth, now.smooth),
             centers: new(&opened.centers, now.centers),
+            axes: new(&opened.axes, now.axes),
             ..Self::default()
         };
         match (&opened.shows, &now.shows) {
@@ -128,6 +130,7 @@ impl ViewEdit {
             self.hidden.map(ViewChange::SetHidden),
             self.smooth.map(ViewChange::SetSmooth),
             self.centers.map(ViewChange::SetCenters),
+            self.axes.map(ViewChange::SetAxes),
         ];
         (of_model.into_iter().flatten())
             .chain(parts)
@@ -241,6 +244,7 @@ impl DrawingTool<'_> {
             hidden: parent.hidden,
             smooth: parent.smooth,
             centers: parent.centers,
+            axes: parent.axes,
         })
     }
 

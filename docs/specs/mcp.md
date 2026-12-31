@@ -942,6 +942,8 @@ before the batch.
   orthographic view with visible straight edges spanning the requested
   extent. Exploded views are excluded. The dimension stays attached to
   the chosen edges. Repick it if a different feature becomes the extreme.
+- `edit_view` takes `center_lines` beside `hidden`, `tangent` and `centers`. `true` draws the
+  axes of holes and round parts the view sees from the side.
 - `add_dimension` and `edit_dimension` take a `tolerance` and a `text`. The
   tolerance is `{"symmetric_mm":0.1}`, `{"upper_mm":0.2,"lower_mm":-0.1}` or
   `{"fit":"H7"}`, in `_deg` for an angle, and `"none"` takes it away. The text is

@@ -292,7 +292,7 @@ struct Question {
     build: Build,
     parts: ViewParts,
     from: Frame,
-    smooth: bool,
+    extras: Extras,
     /// The steps the build leaves out, which a new replica has not heard of.
     halts: Vec<(PartStep, Halt)>,
 }
@@ -348,14 +348,17 @@ impl ModelCache {
         let task = LinesTask {
             scene: Some(parts.scene(&shown, view, data)),
             from,
-            smooth,
+            extras: Extras {
+                smooth,
+                axes: false,
+            },
         };
         let budget = (*budget != ProjectionBudget::UNLIMITED).then_some(budget);
         now(task.run_with(async || true, budget)).ok_or(LinesError::CutOff)?
     }
 
     /// Works out the visible and hidden lines of `parts` of `data` seen from `from` as `view`
-    /// builds it, with the edges between tangent faces when they are to be `smooth`.
+    /// builds it, with the `extras`.
     ///
     /// `None` when `data` is of no kind of the cache.
     ///
@@ -367,7 +370,7 @@ impl ModelCache {
         data: DataId,
         parts: ViewParts,
         from: Frame,
-        smooth: bool,
+        extras: Extras,
     ) -> Option<Soon<AskedLines>> {
         let build = parts.build(self, view, data)?;
         let shown = match self.soon(view, (data, build), Duration::ZERO) {
@@ -383,7 +386,7 @@ impl ModelCache {
                 build,
                 parts,
                 from,
-                smooth,
+                extras,
                 halts: self.listed_halts(),
             };
             let question = serde_json::to_vec(&question).expect("ids serialize to JSON");
@@ -399,7 +402,7 @@ impl ModelCache {
         let task = LinesTask {
             scene: Some(parts.scene(&shown, view, data)),
             from,
-            smooth,
+            extras,
         };
         match self.background.clone() {
             Some(background) => {
@@ -467,13 +470,22 @@ impl ModelCache {
     }
 }
 
+/// Which lines a view has beside the edges and outlines of what it shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Extras {
+    /// The edges between tangent faces.
+    pub smooth: bool,
+    /// The axes of holes and round bodies seen from the side.
+    pub axes: bool,
+}
+
 /// The lines of a view to be worked out.
 #[derive(Debug)]
 pub struct LinesTask {
     /// `None` when the model did not build.
     scene: Option<Scene>,
     from: Frame,
-    smooth: bool,
+    extras: Extras,
 }
 
 impl LinesTask {
@@ -523,8 +535,9 @@ impl LinesTask {
         });
         // Hidden lines are cheap to have, and showing them then asks for nothing again.
         let options = Options {
-            smooth: self.smooth,
+            smooth: self.extras.smooth,
             hidden: true,
+            axes: self.extras.axes,
         };
         let mut work = Work::new(placed, self.from, options).with_trails(&trails);
         loop {
@@ -582,7 +595,7 @@ impl Replica {
         Ok(LinesTask {
             scene: shown.map(|shown| question.parts.scene(&shown, &view, question.data)),
             from: question.from,
-            smooth: question.smooth,
+            extras: question.extras,
         })
     }
 }

@@ -2885,3 +2885,78 @@ fn only_an_assembly_has_parts_to_leave_out() {
     shell.settle();
     assert_eq!(size(&shell, "Front"), [40.0, 4.0]);
 }
+
+#[test]
+fn center_lines_run_through_the_holes_seen_from_the_side() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let strokes = |shell: &ShellHarness, name: &str| number(&line(shell, name), "strokes=");
+    let layers = |shell: &mut ShellHarness| {
+        let dxf = Written::new("dxf");
+        dxf.export(shell);
+        (dxf.read().matches("\n  8\nAXIS\n").count(), dxf.read())
+    };
+    let (plain, shown) = (strokes(&shell, "Front"), size(&shell, "Front"));
+    let (none, before) = layers(&mut shell);
+    assert_eq!(none, 0);
+
+    shell.workspace_msg("editview:0");
+    assert!(shell.shows_text("Center lines"), "{:#?}", shell.texts());
+    shell.workspace_msg("axes:on");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    // Two of the four holes lie behind the others.
+    assert_eq!(strokes(&shell, "Front"), plain + 2.0);
+    assert_eq!(size(&shell, "Front"), shown, "the view stays where it was");
+    assert_eq!(layers(&mut shell).0, 2);
+
+    add_side(&mut shell, 0, "right");
+    assert!(drawing(&shell).sheets()[0].views()[1].axes, "a side too");
+    assert_eq!(layers(&mut shell).0, 4);
+    shell.msg("undo");
+    shell.settle();
+
+    // From above the holes are circles and have their marks instead.
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewfrom:top");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(layers(&mut shell).0, 0);
+    shell.msg("undo");
+    shell.settle();
+
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("axes:off");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(layers(&mut shell).1, before);
+}
+
+#[test]
+fn a_view_at_full_size_leaves_its_center_lines_out() {
+    let _serial = serial();
+    let mut shell = at_half();
+    let export = |shell: &mut ShellHarness| {
+        let dxf = Written::new("dxf");
+        shell.workspace_msg("export");
+        shell.workspace_msg("exportformat:dxf");
+        shell.workspace_msg("exportcontents:0");
+        dxf.export(shell);
+        dxf.read()
+    };
+    let before = export(&mut shell);
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("axes:on");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    let after = export(&mut shell);
+    let cuts = |dxf: &str| dxf.matches("\n  8\nVISIBLE\n").count();
+    assert!(cuts(&before) > 0);
+    assert_eq!(cuts(&before), cuts(&after), "a cutter would follow them");
+}

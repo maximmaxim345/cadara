@@ -633,3 +633,58 @@ fn the_projection_budget_counts_hidden_segments_and_is_shared_between_views() {
     };
     assert_eq!(sheet::seen_bounded(&[edge(arc, false)], &mut short), None);
 }
+
+#[test]
+fn axes_pass_what_is_around_them_and_join_in_line() {
+    let axis = |from: [f64; 2], to: [f64; 2]| ViewLine {
+        kind: LineKind::Axis,
+        ..edge(Curve2::Line([from, to]), false)
+    };
+    let edges = [
+        edge(Curve2::Line([[0.0, 0.0], [100.0, 0.0]]), false),
+        edge(Curve2::Line([[0.0, 40.0], [100.0, 40.0]]), false),
+    ];
+    // A bolt in its hole, the same hole behind it, a hole in line farther up and one beside them.
+    let mut lines = edges.to_vec();
+    lines.extend([
+        axis([20.0, 0.0], [20.0, 10.0]),
+        axis([20.0, 10.0], [20.0, 0.0]),
+        axis([20.0, 12.0], [20.0, 4.0]),
+        axis([20.0, 40.0], [20.0, 30.0]),
+        axis([80.0, 0.0], [80.0, 40.0]),
+    ]);
+    let ends: Vec<_> = sheet::axes(&lines, 0.5, [100.0, 80.0])
+        .into_iter()
+        .map(|line| {
+            assert_eq!(line.pen, Pen::Axis);
+            let Curve2::Line(ends) = line.curve else {
+                panic!("an axis is straight: {:?}", line.curve)
+            };
+            ends.map(|end| end.map(|at| (at * 1e6).round() / 1e6))
+        })
+        .collect();
+    let upright = |x: f64, from: f64, to: f64| [[x, from], [x, to]];
+    assert_eq!(
+        ends,
+        [
+            upright(85.0, 68.0, 78.0),
+            upright(85.0, 83.0, 92.0),
+            upright(115.0, 68.0, 92.0),
+        ]
+    );
+    // They change neither the box of the view nor its own lines.
+    assert_eq!(sheet::seen(&lines), sheet::seen(&edges));
+    assert_eq!(placed(&lines, 0.5, true).count(), 2);
+
+    let drawing = drawing(Paper::A4, &[]);
+    let mut page = sheet::blank(&drawing.sheets()[0]);
+    page.lines.extend(sheet::axes(&lines, 0.5, [100.0, 80.0]));
+    let file = page.dxf(TextAs::Text).unwrap();
+    assert!(file.contains("AcDbLayerTableRecord\n  2\nAXIS\n"));
+    assert!(file.contains("AcDbLinetypeTableRecord\n  2\nCHAIN\n"));
+    let operators = operators(&pdf(std::slice::from_ref(&page), "Bracket").unwrap());
+    assert!(
+        operators.contains(&"[6 1 1 1] 0 d".to_owned()),
+        "{operators:?}"
+    );
+}

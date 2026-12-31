@@ -1,5 +1,5 @@
 use model_cache::{
-    Background, Lines, LinesError, LinesTask, ModelCache, PartStep, Remote, Replica, Soon,
+    Background, Extras, Lines, LinesError, LinesTask, ModelCache, PartStep, Remote, Replica, Soon,
     ViewParts,
 };
 use project::{DataId, ProjectView};
@@ -15,8 +15,18 @@ use assembly_module::explosion::{Exploded, Extent};
 use assembly_module::session::SessionChange;
 use assembly_module::AssemblyModule;
 
+use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::hole::Hole;
+use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::ModelingOperation;
+
 mod common;
 use common::{walked, Fixture};
+
+const SMOOTH: Extras = Extras {
+    smooth: true,
+    axes: false,
+};
 
 type Work = Box<dyn FnOnce() + Send>;
 
@@ -127,7 +137,7 @@ fn ask_from(
     parts: ViewParts,
     from: Direction,
 ) -> model_cache::AskedLines {
-    match cache.view_lines(view, data, parts, from.frame(), true) {
+    match cache.view_lines(view, data, parts, from.frame(), SMOOTH) {
         Some(Soon::Built(Ok(asked))) => asked,
         other => panic!("the model is built, not {other:?}"),
     }
@@ -555,4 +565,45 @@ fn the_projection_budget_counts_overlapping_placements_before_dropping_duplicate
         cache.drawing_projection(&view, part, &ViewParts::All, from, true),
         Ok(single)
     );
+}
+
+#[test]
+fn the_axes_of_holes_come_only_when_asked_for_and_alike_from_a_replica() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let hole = Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(0.5, 0.5)],
+        extent: ExtrudeExtent::ThroughAll,
+        drill: None,
+        ..Hole::new(0.4)
+    };
+    f.step(part, 5, ModelingOperation::Hole(hole));
+    let view = f.view();
+    let here = Arc::new(ModelCache::new(modules::kinds()));
+    let (wire, cache) = remote();
+    here.built_ready(&view, part).unwrap();
+    cache.built_ready(&view, part).unwrap();
+    let ask = |cache: &Arc<ModelCache>, axes| {
+        let extras = Extras { axes, ..SMOOTH };
+        let frame = Direction::Front.frame();
+        match cache.view_lines(&view, part, ViewParts::All, frame, extras) {
+            Some(Soon::Built(Ok(asked))) => asked,
+            other => panic!("the model is built, not {other:?}"),
+        }
+    };
+    let own = ask(&here, true).get().unwrap();
+    let asked = ask(&cache, true);
+    let (id, request) = take(&wire.drawn);
+    let mut replica = Replica::new(modules::kinds());
+    let task = replica.lines(&request, f.registry()).unwrap();
+    let lines = run(task, || true).unwrap();
+    cache.land_lines(id, &LinesTask::reply(Some(&lines)));
+    assert_eq!(asked.get().as_ref(), Some(&own));
+
+    let mut rest = own.unwrap().to_vec();
+    let all = rest.len();
+    rest.retain(|line| line.kind != LineKind::Axis);
+    assert_eq!(all - rest.len(), 1);
+    assert_eq!(ask(&here, false).get(), Some(Ok(Arc::new(rest))));
 }

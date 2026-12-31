@@ -53,6 +53,10 @@ const HELP: &[icara::OptionHelp] = &[
         "Center marks",
         "Small crosses in the middle of the circles, to measure from.",
     ),
+    icara::OptionHelp::new(
+        "Center lines",
+        "Chain lines through the middle of holes and round parts seen from the side. Those inside a part show without its hidden lines too.",
+    ),
 ];
 
 #[must_use]
@@ -95,6 +99,10 @@ pub enum Showing {
 
 /// The inputs of the dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each says whether some of the lines are drawn"
+)]
 pub struct Choice {
     pub showing: Showing,
     /// What moves for a new side view.
@@ -103,9 +111,10 @@ pub struct Choice {
     pub hidden: bool,
     pub smooth: bool,
     pub centers: bool,
-    /// Whether the last three were set in the dialog, so a new side view keeps them when it goes to
+    pub axes: bool,
+    /// Whether the last four were set in the dialog, so a new side view keeps them when it goes to
     /// another view.
-    pub lines_set: [bool; 3],
+    pub lines_set: [bool; 4],
 }
 
 impl Choice {
@@ -118,7 +127,8 @@ impl Choice {
             hidden: false,
             smooth: false,
             centers: true,
-            lines_set: [false; 3],
+            axes: false,
+            lines_set: [false; 4],
         }
     }
 
@@ -147,7 +157,8 @@ impl Choice {
             hidden: view.hidden,
             smooth: view.smooth,
             centers: view.centers,
-            lines_set: [false; 3],
+            axes: view.axes,
+            lines_set: [false; 4],
         }
     }
 
@@ -177,12 +188,13 @@ impl Choice {
             hidden: self.hidden,
             smooth: self.smooth,
             centers: self.centers,
+            axes: self.axes,
         })
     }
 
-    /// With the hidden and smooth lines and center marks of `parent` where the dialog set none.
-    fn taking_after(mut self, parent: &View) -> Self {
-        let [hidden, smooth, centers] = self.lines_set;
+    /// With the hidden and smooth lines, center marks and center lines of `parent` where the dialog set none.
+    const fn taking_after(mut self, parent: &View) -> Self {
+        let [hidden, smooth, centers, axes] = self.lines_set;
         self.hidden = if hidden { self.hidden } else { parent.hidden };
         self.smooth = if smooth { self.smooth } else { parent.smooth };
         self.centers = if centers {
@@ -190,6 +202,7 @@ impl Choice {
         } else {
             parent.centers
         };
+        self.axes = if axes { self.axes } else { parent.axes };
         self
     }
 }
@@ -210,6 +223,7 @@ pub enum ViewMessage {
     Hidden(bool),
     Smooth(bool),
     Centers(bool),
+    Axes(bool),
 }
 
 #[derive(Debug)]
@@ -302,6 +316,10 @@ impl ViewDialog {
             (ViewMessage::Centers(centers), _) if centers != choice.centers => {
                 choice.centers = centers;
                 choice.lines_set[2] = true;
+            }
+            (ViewMessage::Axes(axes), _) if axes != choice.axes => {
+                choice.axes = axes;
+                choice.lines_set[3] = true;
             }
             _ => {}
         }
@@ -587,6 +605,7 @@ impl DrawingWorkspace {
             source,
             seen: direction.into(),
             smooth: choice.smooth,
+            axes: choice.axes,
             explosion,
             left_out: left_out.clone(),
         };
@@ -703,6 +722,9 @@ impl DrawingWorkspace {
             }),
             icara::checkbox("Center marks", choice.centers, |on| {
                 Message::Dialog(DialogMessage::View(ViewMessage::Centers(on)))
+            }),
+            icara::checkbox("Center lines", choice.axes, |on| {
+                Message::Dialog(DialogMessage::View(ViewMessage::Axes(on)))
             }),
         ]
         .spacing(8);

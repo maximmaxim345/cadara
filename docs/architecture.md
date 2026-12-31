@@ -3166,7 +3166,8 @@ lines, arcs, ellipses and polylines in millimeters, each visible or hidden,
 an edge, a smooth edge or an outline, and with the one edge or face it
 shows. `Work::with_trails` adds lines through points in space, the trails of an
 exploded view, which the solids hide and which hide nothing. The DXF export of a
-view and the views of a drawing use it.
+view and the views of a drawing use it. `Options::axes` adds the axes of what is round and
+seen from the side (`src/axes.rs`), which nothing hides.
 
 `ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
 lines of bodies, of placed instances, of all of a built model or of an

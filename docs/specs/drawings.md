@@ -67,6 +67,12 @@ yet" lists the rest.
 - Dimensions and notes are 3.5 mm high, after ISO 3098, with thin lines and
   filled arrows of 3 mm. A center mark is a thin cross in the middle of a circle
   with a line past the circle by 2 mm on each side.
+- A center line is a thin chain line along the axis of a hole or a round part seen from
+  the side, drawn like a trail and 2 mm past it at both ends. It runs over what lies
+  before it, so a hole shows its middle also without hidden lines. All round faces of one
+  body on one axis share one line, also across a gap between them, and so do those of
+  parts in line that reach each other. A shaft with a large flat along it can lose its
+  line, since too little of it is round.
 - A long title takes smaller letters, then two lines. Any other text that is too
   long gets smaller down to 1.8 mm and is then cut off with "…".
 - Text is in Fira Sans, 1.8 mm high for the names of the fields, 2.5 mm for their
@@ -233,6 +239,9 @@ yet" lists the rest.
   (`ux-core.md` 2.4.1).
 - `Center marks` is a checkbox that starts on. It marks each whole circle the view draws face on,
   of circles around one middle the largest, and no rounded corner.
+- `Center lines` is a checkbox that starts off. It draws the axes of holes, cylinders and
+  cones that go all the way round, where the view looks at them exactly from the side, so none
+  in an Iso view, and none for a rounded edge or the end of a slot.
 - `Hidden lines` and `Tangent edges` are checkboxes and start off.
   Tangent edges are those between faces that run into each other smoothly, drawn
   thin and never behind material.
@@ -272,7 +281,7 @@ yet" lists the rest.
   Iso when none is selected. An Iso view has no sides, so the tool is greyed for
   it, and says to add a base view while there is none.
 - `Side of` names that view and can pick another one until Accept. The new view
-  then takes a free side of that one, and its hidden lines and tangent edges
+  then takes a free side of that one, and its hidden lines, tangent edges and center lines
   unless they were changed in the dialog. The dialog closes when someone deletes
   that view or turns it to Iso.
 - `Seen from` is Right, Above, Left or Below, as the view it belongs to lies on
@@ -490,14 +499,14 @@ follows the part, and moving the part in its assembly changes nothing.
   document, also in its title.
 - `DXF` has `Contents`: the sheet on screen in millimeters of paper, or one of its views at
   full size, whatever its scale, for a laser cutter or another CAD tool.
-- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `CENTER`, `TRAIL`,
+- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `CENTER`, `AXIS`, `TRAIL`,
   `DIMENSIONS`, `BORDER`, `TITLE` and `TEXT` with their pen widths, each only when
   something lies on it. Dimensions and notes are lines, filled arrows and text, no DXF
   dimensions. `Text` is written `As text`, which the program
   opening the file draws in a font of its own, or `As lines`, the outlines of its
   letters.
 - A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
-  the trails of an exploded view. Tangent edges, center marks and dimensions are left
+  the trails of an exploded view. Tangent edges, center marks, center lines and dimensions are left
   out, since a cutter would follow them.
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.", for
   several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
@@ -552,7 +561,7 @@ follows the part, and moving the part in its assembly changes nothing.
 - The middle of a view is the middle of the box around its visible lines, as
   they lie on the paper, trails too. Hidden lines don't count, so showing them moves
   nothing, and neither do the edges between smooth faces, which never reach
-  past the others. The gap to a side view lies between two such boxes.
+  past the others, nor center lines. The gap to a side view lies between two such boxes.
 - Or it shows a side of another view of its sheet: left, right, above or
   below. The view on the right shows what someone standing right of the first
   view sees, whatever that view shows. It stores the gap between the two in
@@ -567,9 +576,9 @@ follows the part, and moving the part in its assembly changes nothing.
 - A view without a scale of its own takes that of the view it is a side of,
   then that of its sheet.
 - Each view says whether it draws hidden lines, the edges between faces that run
-  into each other smoothly, and center marks. The first two start off. Version 1
-  had no center marks, so a view saved by it reads without them and looks as it
-  did.
+  into each other smoothly, center marks, and as `axes` center lines, which is written
+  only when on. Only center marks start on. Version 1 had no center marks and no version
+  before 4 center lines, so a view saved by one reads without them and looks as it did.
 
 ### Dimensions and notes
 
@@ -651,7 +660,6 @@ project with a drawing, and opens every other one.
 
 ## Not built yet
 
-- Center lines of holes seen from the side.
 - Geometric tolerances, and the limits a fit stands for.
 
 Some of the approved form of the data waits for what uses it, each added

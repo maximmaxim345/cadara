@@ -226,7 +226,7 @@ fn view_row(
     let drawing = editor.drawing;
     let scale = drawing.scale_of(view.id);
     let mut row = json!({"type":"view","view":view.id,"hidden":view.hidden,"tangent":view.smooth,
-        "centers":view.centers,"scale":view.scale.map_or_else(||json!("inherit"),|s|json!(ratio(s))),
+        "centers":view.centers,"center_lines":view.axes,"scale":view.scale.map_or_else(||json!("inherit"),|s|json!(ratio(s))),
         "effective_scale":scale.map(ratio),"status":"unavailable"});
     if let Some((source, seen)) = drawing.seen(view.id) {
         row["source_document"] = json!(editor

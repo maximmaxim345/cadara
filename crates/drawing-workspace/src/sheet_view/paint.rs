@@ -512,7 +512,7 @@ fn strokes_of(picture: &Picture, paper: [f64; 2]) -> impl Iterator<Item = Stroke
                 run: line.run,
                 ..Stroke::line(line.ends, width, HIDDEN_INK)
             },
-            Pen::Trail => Stroke {
+            Pen::Axis | Pen::Trail => Stroke {
                 run: line.run,
                 chain: 1.0,
                 ..Stroke::line(line.ends, width, INK)

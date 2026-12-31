@@ -92,6 +92,7 @@ impl DrawingWorkspace {
             "hidden" => view(ViewMessage::Hidden(on()?)),
             "tangent" => view(ViewMessage::Smooth(on()?)),
             "centers" => view(ViewMessage::Centers(on()?)),
+            "axes" => view(ViewMessage::Axes(on()?)),
             "scale" if arg.is_empty() => Message::Dialog(DialogMessage::Scale(None)),
             "scale" => {
                 let (paper, model) = arg.split_once(':')?;

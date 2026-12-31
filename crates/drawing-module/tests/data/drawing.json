@@ -268,7 +268,8 @@
           "scale": null,
           "hidden": true,
           "smooth": true,
-          "centers": true
+          "centers": true,
+          "axes": true
         },
         {
           "id": "00000000-0000-0000-0000-000000000012",

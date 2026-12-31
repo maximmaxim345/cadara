@@ -523,7 +523,7 @@ async def drawing_workflow(call, doc, part):
     await call("batch", revision=updated["revision"], operations=[
         change("edit_view", view=top["view"], source_document=part,
                direction="back", at_mm=[101, 305], scale=[1, 2],
-               hidden=True, tangent=True, centers=False),
+               hidden=True, tangent=True, centers=False, center_lines=True),
         change("edit_view", view=side["view"], side="above", gap_mm=25),
     ])
     revised = await read()
@@ -532,6 +532,7 @@ async def drawing_workflow(call, doc, part):
     assert moved["source_document"] == part and moved["direction"] == "back"
     assert moved["effective_scale"] == [1, 2] and moved["at_mm"] == [101, 305]
     assert moved["hidden"] and moved["tangent"] and not moved["centers"]
+    assert moved["center_lines"] and not front["center_lines"]
     shifted, = [r for r in rows if r.get("view") == side["view"]]
     assert shifted["side"] == "above" and shifted["gap_mm"] == 25
     assert shifted["at_mm"][1] > front["at_mm"][1]

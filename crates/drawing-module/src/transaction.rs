@@ -89,6 +89,7 @@ pub enum ViewChange {
     SetHidden(bool),
     SetSmooth(bool),
     SetCenters(bool),
+    SetAxes(bool),
     /// Does nothing to a side view, which shows that of the view it is a side of.
     SetExplosion(Option<Uuid>),
     /// Leaves an instance out or shows it again, one at a time, so that two people can each leave
@@ -209,6 +210,7 @@ impl ViewChange {
             (Self::SetHidden(hidden), _) => view.hidden = hidden,
             (Self::SetSmooth(smooth), _) => view.smooth = smooth,
             (Self::SetCenters(centers), _) => view.centers = centers,
+            (Self::SetAxes(axes), _) => view.axes = axes,
             (
                 Self::SetSource(_)
                 | Self::SetDirection(_)

@@ -350,6 +350,7 @@ fn edits_of_a_view_are_the_same() {
         "hidden:on",
         "tangent:on",
         "centers:off",
+        "axes:on",
         "scale:2:1",
         "accept",
     ];
@@ -360,6 +361,7 @@ fn edits_of_a_view_are_the_same() {
         "hidden": true,
         "tangent": true,
         "centers": false,
+        "center_lines": true,
         "scale": [2, 1],
     }));
 

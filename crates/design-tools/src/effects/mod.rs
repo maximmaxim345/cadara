@@ -216,6 +216,7 @@ pub enum Field {
     HiddenLines,
     TangentEdges,
     CenterMarks,
+    CenterLines,
     Explosion,
     /// The parts of an Assembly a view leaves out.
     HiddenParts,

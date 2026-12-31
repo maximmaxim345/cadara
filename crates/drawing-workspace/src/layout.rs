@@ -22,6 +22,7 @@ pub fn subject(drawing: &Drawing, view: &View) -> Option<Subject> {
         source,
         seen,
         smooth: view.smooth,
+        axes: view.axes,
         explosion: drawing.explosion(view.id),
         left_out: drawing.left_out(view.id).clone(),
     })

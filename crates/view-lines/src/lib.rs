@@ -32,6 +32,7 @@
     reason = "wasm has no instruction for `mul_add` and calls a slow function instead"
 )]
 
+mod axes;
 mod candidates;
 mod curve;
 mod cut;
@@ -70,6 +71,8 @@ pub enum LineKind {
     Smooth,
     /// The way a part took from where it stands, which hides nothing.
     Trail,
+    /// The axis of a hole or a round body seen from the side, as long as its faces. Nothing hides it.
+    Axis,
 }
 
 /// What a line shows.
@@ -109,14 +112,18 @@ pub struct Options {
     /// solid runs along one, that shows either way.
     pub smooth: bool,
     pub hidden: bool,
+    /// Whether it has the axes of what is round all the way and lies along the sheet, as
+    /// [`LineKind::Axis`].
+    pub axes: bool,
 }
 
 impl Default for Options {
-    /// Everything on.
+    /// Every line of the solids themselves.
     fn default() -> Self {
         Self {
             smooth: true,
             hidden: true,
+            axes: false,
         }
     }
 }

@@ -42,6 +42,7 @@ pub const SMUGGLED: &[&str] = &[
     "another tolerance",
     "another own text",
     "another left out part",
+    "other center lines",
     "another moved sheet",
     "another projection",
     "another unit",
@@ -152,6 +153,7 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
                         shown: false,
                     }),
                 ),
+                ("other center lines", own(ViewChange::SetAxes(true))),
             ]);
         }
         for note in sheet.notes() {
@@ -384,7 +386,7 @@ pub fn run() -> Bench {
         // The tolerance stays with a text around the number.
         json!({"action":"edit_dimension","sheet":sheet,"dimension":width,"text":{"after":" typ. "}}),
         json!({"action":"delete_dimension","sheet":sheet,"dimension":width}),
-        json!({"action":"edit_view","sheet":sheet,"view":side,"hidden":true,"gap_mm":12}),
+        json!({"action":"edit_view","sheet":sheet,"view":side,"hidden":true,"gap_mm":12,"center_lines":true}),
         json!({"action":"delete_view","sheet":sheet,"view":side}),
     ] {
         run(edit);

@@ -34,7 +34,7 @@ pub use content::{Content, Contents};
 pub use copies::{Copies, Held};
 pub use drawing::DrawingKind;
 pub use kind::{Kind, KindBuild, Kinds};
-pub use lines::{AskedLines, Lines, LinesError, LinesTask, ProjectionBudget, ViewParts};
+pub use lines::{AskedLines, Extras, Lines, LinesError, LinesTask, ProjectionBudget, ViewParts};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use notes::Notes;
 pub use part::PartKind;

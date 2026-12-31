@@ -46,6 +46,8 @@ pub enum Pen {
     Smooth,
     /// Marks the middles of circles.
     Center,
+    /// The axis of something round seen from the side, a chain line.
+    Axis,
     /// The way a part took in an exploded view, a chain line.
     Trail,
     Visible,
@@ -77,15 +79,16 @@ impl Pen {
     pub const fn dashes(self) -> Option<&'static [f64]> {
         match self {
             Self::Hidden => Some(&DASHES),
-            Self::Trail => Some(&CHAIN),
+            Self::Axis | Self::Trail => Some(&CHAIN),
             _ => None,
         }
     }
 
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Hidden,
         Self::Smooth,
         Self::Center,
+        Self::Axis,
         Self::Trail,
         Self::Visible,
         Self::Dimension,

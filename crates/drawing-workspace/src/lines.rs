@@ -7,10 +7,10 @@ use crate::says;
 use crate::sizes::Sizes;
 use assembly_module::explosion::{Explosion, Extent};
 use drawing_module::{Scale, Seen, View};
-use model_cache::{AskedLines, Awaited, ModelCache, Soon, ViewParts};
+use model_cache::{AskedLines, Awaited, Extras, ModelCache, Soon, ViewParts};
 use model_io::dimension::Looking;
 use model_io::page::{Line, Pen};
-use model_io::sheet::{centers, seen, view};
+use model_io::sheet::{axes, centers, seen, view};
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
 use std::borrow::Borrow;
@@ -31,6 +31,8 @@ pub struct Subject {
     pub seen: Seen,
     /// With the edges between faces that run into each other smoothly.
     pub smooth: bool,
+    /// With the axes of what is round and seen from the side.
+    pub axes: bool,
     /// The exploded view it shows its assembly as.
     pub explosion: Option<Uuid>,
     /// The instances of its assembly it leaves out.
@@ -329,6 +331,7 @@ impl Held {
             source,
             seen: from,
             smooth,
+            axes,
             explosion,
             ref left_out,
         } = subject;
@@ -357,7 +360,13 @@ impl Held {
         {
             // The lines of the old model stop before the new ones start.
             self.asked = None;
-            match cache.view_lines(view, source, subject.parts(), frame_of(from), smooth) {
+            match cache.view_lines(
+                view,
+                source,
+                subject.parts(),
+                frame_of(from),
+                Extras { smooth, axes },
+            ) {
                 Some(Soon::Built(Ok(lines))) => {
                     if models.awaited.is_some() {
                         self.kept = Some(Arc::clone(&model));
@@ -445,7 +454,8 @@ impl Held {
 impl Picture {
     /// `lines` with `factor` millimeters of paper for one of the model.
     ///
-    /// It has hidden lines when they are to be `hidden`, and center marks when `marked`. Its middle
+    /// It has hidden lines when they are to be `hidden`, and center marks when `marked`,
+    /// and the axes that `lines` have. Its middle
     /// is that of the visible lines, whatever else is drawn, so a view and its side
     /// views stay in line.
     ///
@@ -454,7 +464,9 @@ impl Picture {
     #[must_use]
     pub fn of(lines: &[ViewLine], factor: f64, hidden: bool, marked: bool) -> Self {
         let marks = marked.then(|| centers(lines, factor, [0.0; 2], hidden));
-        let marks = marks.into_iter().flatten().map(|mark| (None, mark));
+        let marks = marks.into_iter().flatten();
+        let marks = marks.chain(axes(lines, factor, [0.0; 2]));
+        let marks = marks.map(|mark| (None, mark));
         let shown = view(lines, factor, [0.0; 2], hidden);
         let shown = shown.map(|(line, drawn)| {
             // Nothing can be measured of a trail.

@@ -161,6 +161,7 @@ fn edit_view(project: &ProjectView, drawing: &Drawing, edit: &Edit) -> Option<Ve
         tangent,
         centers,
         left_out,
+        center_lines,
     } = edit
     else {
         return None;
@@ -178,6 +179,7 @@ fn edit_view(project: &ProjectView, drawing: &Drawing, edit: &Edit) -> Option<Ve
         (hidden.is_some(), Field::HiddenLines),
         (tangent.is_some(), Field::TangentEdges),
         (centers.is_some(), Field::CenterMarks),
+        (center_lines.is_some(), Field::CenterLines),
     ];
     let given = given.into_iter().filter(|(given, _)| *given);
     let own = |field| Allowed::edit(Item::View, field, Target::Id(view)).within(sheet);

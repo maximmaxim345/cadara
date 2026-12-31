@@ -417,6 +417,7 @@ fn a_new_side_view_takes_after_its_view_and_what_makes_room_moves_first() {
         let lines = ViewEdit {
             hidden: Some(true),
             centers: Some(false),
+            axes: Some(true),
             ..ViewEdit::default()
         };
         tool.edit_view(FRONT, lines)
@@ -424,7 +425,8 @@ fn a_new_side_view_takes_after_its_view_and_what_makes_room_moves_first() {
     let tool = DrawingTool::new(&drawing);
     let view = tool.side_view(OTHER, FRONT, Side::Below, finite(20.0));
     let view = view.unwrap();
-    assert!(view.hidden && !view.smooth && !view.centers && view.scale.is_none());
+    assert!(view.hidden && !view.smooth && !view.centers && view.axes);
+    assert!(view.scale.is_none());
     let at = [100.0, 150.0].map(finite);
     let moved = Some(Moved { view: FRONT, at });
     let writes: Vec<_> = changes(tool.add_view(SHEET, view, moved).unwrap()).collect();

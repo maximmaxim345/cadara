@@ -269,6 +269,7 @@ fn drawing_record(
                     source,
                     seen,
                     smooth: shown.smooth,
+                    axes: shown.axes,
                     explosion: drawing.explosion(shown.id),
                     left_out: drawing.left_out(shown.id).clone(),
                 };

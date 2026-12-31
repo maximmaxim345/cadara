@@ -33,7 +33,7 @@ fn the_schema_and_parser_accept_the_same_action_names() {
         json!({"action":"add_side","parent":key,"side":"above"}),
         json!({"action":"set_explosion","view":key,"source_document":key,"explosion":key}),
         json!({"action":"edit_view","view":key,"scale":"inherit","explosion":"assembled",
-            "left_out":[key]}),
+            "left_out":[key],"center_lines":true}),
         json!({"action":"delete_view","view":key}),
     ];
     assert_eq!(samples.len(), actions.len());
