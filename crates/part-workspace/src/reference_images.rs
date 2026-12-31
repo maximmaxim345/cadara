@@ -228,11 +228,7 @@ impl PartWorkspace {
         self.dialog.batch.end();
         self.edit_draft(cx, |op| {
             if let ModelingOperation::ReferenceImage(image) = op {
-                image.width *= scale;
-                image.center = [0, 1].map(|i| {
-                    let anchor = [first.x, first.y][i];
-                    (image.center[i] - anchor).mul_add(scale, anchor)
-                });
+                image.scale_about([first.x, first.y], scale);
             }
         });
         if let Some(step) = Self::draft(&cx.read()).map(|d| d.item.id) {

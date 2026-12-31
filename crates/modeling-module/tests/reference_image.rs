@@ -71,6 +71,32 @@ fn placement_turns_and_mirrors_the_image_in_its_plane() {
 }
 
 #[test]
+fn pixels_of_the_file_lie_where_the_image_shows_them() {
+    let mut turned = ReferenceImage {
+        center: [5.0, 0.0],
+        rotation_deg: 90.0,
+        flipped: true,
+        ..image(SketchPlane::World(Plane::XY))
+    };
+    let near = |at: [f64; 2], wanted: [f64; 2]| {
+        assert!(
+            (at[0] - wanted[0]).abs() < 1e-9 && (at[1] - wanted[1]).abs() < 1e-9,
+            "{at:?}"
+        );
+    };
+    // The corners of the test above, from the top left one of the file.
+    near(turned.at_pixel([0.0, 0.0]), [4.5, 1.0]);
+    near(turned.at_pixel([400.0, 0.0]), [4.5, -1.0]);
+    near(turned.at_pixel([0.0, 200.0]), [5.5, 1.0]);
+    near(turned.at_pixel([200.0, 100.0]), [5.0, 0.0]);
+
+    let kept = turned.at_pixel([30.0, 40.0]);
+    turned.scale_about(kept, 2.5);
+    near(turned.at_pixel([30.0, 40.0]), kept);
+    assert!((turned.width - 5.0).abs() < 1e-12);
+}
+
+#[test]
 fn image_on_a_face_follows_the_face() {
     let mut pd = PersistentData::default();
     cube(&mut pd, 0.0, 1);

@@ -4,6 +4,7 @@ use super::sketch::SketchPlane;
 use crate::placement::{differs, keep_last};
 use project::AttachmentId;
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::hash::{Hash, Hasher};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +33,34 @@ impl ReferenceImage {
     pub fn height(&self) -> f64 {
         let [w, h] = self.pixels;
         self.width * f64::from(h) / f64::from(w.max(1))
+    }
+
+    /// Where a point of the image file lies in the plane's frame, `px` counted right and down
+    /// from the file's top left corner.
+    #[must_use]
+    pub fn at_pixel(&self, px: [f64; 2]) -> [f64; 2] {
+        let [w, h] = self.pixels.map(|side| f64::from(side.max(1)));
+        let across = (px[0] / w - 0.5)
+            * if self.flipped {
+                -self.width
+            } else {
+                self.width
+            };
+        let up = (0.5 - px[1] / h) * self.height();
+        let (sin, cos) = math::sin_cos(self.rotation_deg.to_radians());
+        [
+            math::mul_add(across, cos, math::mul_add(-up, sin, self.center[0])),
+            math::mul_add(across, sin, math::mul_add(up, cos, self.center[1])),
+        ]
+    }
+
+    /// Makes the image `factor` times as large and keeps the point `anchor` of the plane's frame
+    /// where it lies.
+    pub fn scale_about(&mut self, anchor: [f64; 2], factor: f64) {
+        self.width *= factor;
+        for (at, anchor) in self.center.iter_mut().zip(anchor) {
+            *at = math::mul_add(*at - anchor, factor, anchor);
+        }
     }
 }
 
