@@ -1256,6 +1256,46 @@ mod sketches {
     }
 
     #[test]
+    fn copied_ellipses_cut_once_and_retraced_splines_stay_open() {
+        use modeling_module::operation::sketch_spline::SplinePoint;
+
+        let ellipse = |center, major| SketchEntity::Ellipse {
+            center: id(center),
+            major: id(major),
+            minor: 10.,
+        };
+        let sketch = sketch(
+            &[
+                [0., 0.],
+                [20., 0.],
+                [0., 0.],
+                [-20., 0.],
+                [50., 0.],
+                [60., 10.],
+                [70., 0.],
+            ],
+            vec![
+                ellipse(0, 1),
+                ellipse(0, 1),
+                ellipse(2, 3),
+                SketchEntity::Spline {
+                    through: [4, 5, 6].map(|i| SplinePoint::new(id(i))).to_vec(),
+                    closed: false,
+                },
+                SketchEntity::Spline {
+                    through: [6, 5, 4].map(|i| SplinePoint::new(id(i))).to_vec(),
+                    closed: false,
+                },
+            ],
+        );
+        let flat = Flat::of_sketch(&sketch, &NoProject);
+        assert_eq!(flat.cut.len(), 2);
+        assert_eq!(flat.sampled(), 2);
+        assert_eq!(flat.cut.iter().filter(|path| path.closed()).count(), 1);
+        assert_eq!(flat.notes, [FlatNote::Open(1)]);
+    }
+
+    #[test]
     fn curves_drawn_in_any_order_and_direction_join_into_one_outline() {
         // A slot: two lines and two arcs around its ends, and a circle in it.
         let points = [

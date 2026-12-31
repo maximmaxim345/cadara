@@ -383,7 +383,8 @@ What the file of a face or sketch holds:
   written as its own part has it, however the Assembly turns it, so both
   files are the same.
 - A sketch in its own coordinates, without construction geometry. A curve
-  drawn twice is written once. Two lines that lie on each other only in part
+  drawn twice is written once, also an ellipse or a spline traced in reverse.
+  Two lines that lie on each other only in part
   are both written, so a machine runs along that stretch twice.
 - A text of a sketch is written as the outlines of its letters.
 - Open curves of a sketch are written too, with a warning ("1 line or outline
