@@ -11,10 +11,13 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction as Tx, InlinePart,
 use assembly_module::number::Number as Place;
 use assembly_module::pattern::InstancePatternKind;
 use model_cache::ModelCache;
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{parameter_value, Expression, Parameter, Units};
 use modeling_module::number::{Input, Number as PartNumber};
 use modeling_module::operation::extrude::ExtrudeMode;
+use modeling_module::operation::sketch::{DistanceAxis, SketchChange, SketchConstraint};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::PersistentData;
+use module::DataSection;
 use project::{DataId, DocumentId, LogKey};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -298,6 +301,8 @@ const PLATE: Uuid = Uuid::from_u128(10);
 const LEG: Uuid = Uuid::from_u128(11);
 /// The extrude of the part inside.
 const CUBE: Uuid = Uuid::from_u128(2);
+/// The sketch it extrudes.
+const SKETCH: Uuid = Uuid::from_u128(1);
 
 fn parameters() -> Parameters {
     let mut f = Fixture::new();
@@ -507,16 +512,18 @@ fn revert_of_a_rename_sees_a_part_that_reads_the_name_since() {
     let key = deliver(&mut p.w, p.document, &[rename]);
     let view = p.w.view();
     let part = view.open_data_by_id::<ModelingModule>(p.inside).unwrap();
-    let high = ModelingTransaction::SetExpression {
-        step_id: CUBE,
-        input: Input::Number(PartNumber::Depth),
-        expression: Some(Expression::new("high", Units::default())),
-        settled: None,
+    // No step uses it yet, so no build fails when it loses what it reads.
+    let late = ModelingTransaction::SetParameter(Parameter::new("late", "high"));
+    p.w.manual(&part, late);
+    let late = |p: &Parameters| {
+        let outer = model_cache::outer_parameters(&p.w.view(), p.inside);
+        let part = p.part();
+        let value = parameter_value("late", &part.parameters().scoped(&outer));
+        value.map(|value| value.value)
     };
-    p.w.manual(&part, high);
-    assert!((volume(&p) - 3.).abs() < 1e-9);
+    assert_eq!(late(&p), Ok(3.));
     assert_eq!(p.w.undo_batch(key), Err(Error::Stale));
-    assert!((volume(&p) - 3.).abs() < 1e-9);
+    assert_eq!(late(&p), Ok(3.));
 }
 
 #[test]
@@ -899,4 +906,501 @@ fn revert_leaves_what_the_designer_did_since() {
     m.w.undo_batch(key).unwrap();
     assert_eq!(m.stored().instances(), before.instances());
     assert_eq!(m.stored().parameters().iter().count(), 1);
+}
+
+/// Runs each of `edits` as a preview whose plan [`super::forged::assembly`] forges first.
+fn forged(w: &mut Window, document: DocumentId, edits: &[Value]) {
+    for edit in edits {
+        let ops = json!([{"op":"assembly_edit","document":document,"edit":edit}]);
+        super::forged::ask(document.uuid());
+        w.batch(document.uuid(), &ops, true, Uuid::new_v4())
+            .unwrap_or_else(|e| panic!("{edit}: {e:?}"));
+    }
+}
+
+#[test]
+fn only_the_exact_plan_of_a_command_on_moving_parts_passes() {
+    let mut m = moving();
+    let document = m.machine.document;
+    let edits = [
+        flexible(true),
+        json!({"action":"edit_link","link":LINK,"side":"second","per":2.5}),
+        json!({"action":"use_teeth","link":LINK}),
+        json!({"action":"other_face","joint":SEAT,"side":"first"}),
+        json!({"action":"move","instance":DOOR,"translation_mm":[200,20,0],"rotation_deg":[0,0,0]}),
+        json!({"action":"place_inline","inline_part":m.machine.leg.uuid(),"translation_mm":[0,60,0],"rotation_deg":[0,0,0]}),
+    ];
+    forged(&mut m.w, document, &edits);
+    m.run(&[flexible(true)]);
+    forged(&mut m.w, document, &[swung(75.), flexible(false)]);
+}
+
+#[test]
+fn only_the_exact_plan_of_a_command_on_a_pattern_passes() {
+    let mut p = pinned();
+    let create = json!({"action":"create_linear_pattern","items":[LOOSE],"axis":"x","count":3,"spacing_mm":4});
+    forged(&mut p.w, p.document, &[create]);
+    let (row, copies) = p.row();
+    let edits = [
+        json!({"action":"edit_pattern","pattern":row,"count":6,"spacing_mm":7}),
+        json!({"action":"leave_out_copies","pattern":row,"copies":[copies[1]]}),
+        json!({"action":"take_out_copy","pattern":row,"copy":copies[0]}),
+        json!({"action":"break_up_pattern","pattern":row}),
+        json!({"action":"remove_pattern","pattern":row}),
+        json!({"action":"set_expression","item":row,"field":"count","expression":"many"}),
+    ];
+    forged(&mut p.w, p.document, &edits);
+}
+
+#[test]
+fn only_the_exact_plan_of_a_command_on_a_formula_passes() {
+    let mut p = parameters();
+    let edits = [
+        json!({"action":"set_expression","item":PLATE,"field":"z_mm","expression":"gap"}),
+        json!({"action":"clear_expression","item":LEG,"field":"y_mm"}),
+        json!({"action":"add_parameter","name":"depth","expression":"gap / 2"}),
+        json!({"action":"edit_parameter","parameter":p.gap,"expression":"6 mm"}),
+        json!({"action":"rename_parameter","parameter":p.gap,"name":"space"}),
+        json!({"action":"remove_parameter","parameter":p.gap}),
+    ];
+    forged(&mut p.w, p.document, &edits);
+}
+
+#[test]
+fn a_parameter_raises_no_count_past_what_a_command_sets() {
+    let mut p = pinned();
+    let (row, _) = p.row();
+    let many = assembly(&p.w, p.data)
+        .parameters()
+        .iter()
+        .next()
+        .unwrap()
+        .id;
+    let formula = json!({"action":"set_expression","item":row,"field":"count","expression":"many"});
+    deliver(&mut p.w, p.document, &[formula]);
+    let edit = |value: &str| json!({"action":"edit_parameter","parameter":many,"expression":value});
+    let ops = json!([{"op":"assembly_edit","document":p.document,"edit":edit("101")}]);
+    let refused = p.w.batch(p.document.uuid(), &ops, false, Uuid::new_v4());
+    let refused = format!("{:?}", refused.unwrap_err());
+    assert!(refused.contains("more than 100 places"), "{refused}");
+    let made = p.reverted(edit("6"));
+    assert_eq!(made.copies_of(row).unwrap().len(), 5);
+}
+
+#[test]
+fn a_refused_parameter_says_why() {
+    let mut p = parameters();
+    for (edit, reason) in [
+        (
+            json!({"action":"add_parameter","name":"twice","expression":"1 mm"}),
+            "already has",
+        ),
+        (
+            json!({"action":"rename_parameter","parameter":p.gap,"name":"twice"}),
+            "already has",
+        ),
+        (
+            json!({"action":"add_parameter","name":"a b","expression":"1 mm"}),
+            "starts with a letter",
+        ),
+        (
+            json!({"action":"add_parameter","name":"mm","expression":"1 mm"}),
+            "starts with a letter",
+        ),
+        (
+            json!({"action":"edit_parameter","parameter":p.gap,"expression":"4 deg"}),
+            "kind of value",
+        ),
+    ] {
+        let ops = json!([{"op":"assembly_edit","document":p.document,"edit":edit}]);
+        let refused = p.w.batch(p.document.uuid(), &ops, false, Uuid::new_v4());
+        let refused = format!("{:?}", refused.unwrap_err());
+        assert!(refused.contains(reason), "{edit}: {refused}");
+    }
+}
+
+/// [`parameters`] with a dimension in the sketch of the part inside that read `gap` and is gone.
+/// Returns what brings it back.
+fn with_a_deleted_dimension() -> (Parameters, ModelingTransaction) {
+    let mut p = parameters();
+    let view = p.w.view();
+    let part = view.open_data_by_id::<ModelingModule>(p.inside).unwrap();
+    let step = part
+        .persistent
+        .steps()
+        .iter()
+        .find(|step| step.id == SKETCH);
+    let step = step.unwrap();
+    let ModelingOperation::Sketch(sketch) = &step.operation else {
+        unreachable!("the cube starts with a sketch");
+    };
+    let constraint = SketchConstraint::Distance {
+        a: sketch.points[0].0,
+        b: sketch.points[1].0,
+        value: 1.,
+        axis: DistanceAxis::Aligned,
+    };
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: step.id,
+        change: ModelingChange::Sketch(change),
+    };
+    let back = edit(SketchChange::AddConstraint {
+        id: GONE,
+        constraint,
+    });
+    let reads = ModelingTransaction::SetExpression {
+        step_id: step.id,
+        input: Input::Dimension(GONE),
+        expression: Some(Expression::new("gap / 4", Units::default())),
+        settled: None,
+    };
+    let delete = edit(SketchChange::DeleteConstraint { id: GONE });
+    for change in [back.clone(), reads, delete] {
+        let view = p.w.view();
+        let part = view.open_data_by_id::<ModelingModule>(p.inside).unwrap();
+        p.w.manual(&part, change);
+    }
+    assert_eq!(texts(&p.part()), ["gap / 4", "gap / 4", "gap / 2"]);
+    (p, back)
+}
+
+const GONE: Uuid = Uuid::from_u128(900);
+
+#[test]
+fn the_formula_of_a_deleted_dimension_follows_its_parameter() {
+    let (mut p, back) = with_a_deleted_dimension();
+    let edit = json!({"action":"edit_parameter","parameter":p.gap,"expression":"6 mm"});
+    p.reverted(&[edit]);
+    let remove = json!({"action":"remove_parameter","parameter":p.gap});
+    let (_, part) = p.reverted(std::slice::from_ref(&remove));
+    assert!(texts(&part).iter().all(|text| !text.contains("gap")));
+    let rename = json!({"action":"rename_parameter","parameter":p.gap,"name":"space"});
+    let (_, part) = p.reverted(std::slice::from_ref(&rename));
+    assert_eq!(texts(&part), ["space / 4", "space / 4", "space / 2"]);
+    forged(&mut p.w, p.document, &[rename.clone(), remove]);
+
+    // The dimension comes back and reads the parameter by its new name.
+    deliver(&mut p.w, p.document, &[rename]);
+    let view = p.w.view();
+    let part = view.open_data_by_id::<ModelingModule>(p.inside).unwrap();
+    p.w.manual(&part, back);
+    let part = p.part();
+    let sketch = part.steps().iter().find(|step| step.id == SKETCH);
+    assert_eq!(
+        sketch
+            .unwrap()
+            .formula(&Input::Dimension(GONE))
+            .unwrap()
+            .text,
+        "space / 4"
+    );
+    assert!((volume(&p) - 2.).abs() < 1e-9);
+}
+
+#[test]
+fn a_part_with_nothing_but_the_formula_of_a_deleted_dimension_follows_too() {
+    let (mut p, _) = with_a_deleted_dimension();
+    let view = p.w.view();
+    let part = view.open_data_by_id::<ModelingModule>(p.inside).unwrap();
+    let own = part.persistent.parameters().iter().next().unwrap();
+    let own = Parameter {
+        expression: Expression::new("1 mm", Units::default()),
+        ..own.clone()
+    };
+    let depth = ModelingTransaction::SetExpression {
+        step_id: CUBE,
+        input: Input::Number(PartNumber::Depth),
+        expression: None,
+        settled: None,
+    };
+    for change in [ModelingTransaction::SetParameter(own), depth] {
+        let view = p.w.view();
+        let part = view.open_data_by_id::<ModelingModule>(p.inside).unwrap();
+        p.w.manual(&part, change);
+    }
+    assert_eq!(texts(&p.part()), ["1 mm", "gap / 4"]);
+    let rename = json!({"action":"rename_parameter","parameter":p.gap,"name":"space"});
+    let (_, part) = p.reverted(&[rename]);
+    assert_eq!(texts(&part), ["1 mm", "space / 4"]);
+    let remove = json!({"action":"remove_parameter","parameter":p.gap});
+    p.reverted(&[remove]);
+}
+
+/// Applies `changes` to the part `data` as the designer does.
+fn typed_by_hand(
+    w: &mut Window,
+    data: DataId,
+    changes: impl IntoIterator<Item = ModelingTransaction>,
+) {
+    for change in changes {
+        let view = w.view();
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        w.manual(&part, change);
+    }
+}
+
+/// The dimension [`GONE`] on the first side of the square [`SKETCH`] of the part `data`: what adds
+/// it, what makes it read `text` and what deletes it.
+fn side(w: &Window, data: DataId, text: &str) -> [ModelingTransaction; 3] {
+    let view = w.view();
+    let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+    let mut steps = part.persistent.steps().iter();
+    let step = steps.find(|step| step.id == SKETCH).unwrap();
+    let ModelingOperation::Sketch(sketch) = &step.operation else {
+        unreachable!("the cube starts with a sketch");
+    };
+    let constraint = SketchConstraint::Distance {
+        a: sketch.points[0].0,
+        b: sketch.points[1].0,
+        value: 1.,
+        axis: DistanceAxis::Aligned,
+    };
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: SKETCH,
+        change: ModelingChange::Sketch(change),
+    };
+    [
+        edit(SketchChange::AddConstraint {
+            id: GONE,
+            constraint,
+        }),
+        ModelingTransaction::SetExpression {
+            step_id: SKETCH,
+            input: Input::Dimension(GONE),
+            expression: Some(Expression::new(text, Units::default())),
+            settled: None,
+        },
+        edit(SketchChange::DeleteConstraint { id: GONE }),
+    ]
+}
+
+/// The volume of the part `data` built on its own with the parameters around it, and the errors.
+fn built(w: &Window, data: DataId) -> (f64, Vec<String>) {
+    let outer = model_cache::outer_parameters(&w.view(), data);
+    let view = w.view();
+    let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+    let mut part = part.persistent.clone();
+    for parameter in outer.iter() {
+        if part.parameters().iter().all(|p| p.name != parameter.name) {
+            part.apply(ModelingTransaction::SetParameter(parameter.clone()));
+        }
+    }
+    let model = part.build();
+    let errors = model.errors.iter().map(|e| format!("{e:?}")).collect();
+    (model.shape.volume(), errors)
+}
+
+#[test]
+fn a_removed_parameter_keeps_the_body_whichever_dimension_went_before() {
+    let second = Uuid::from_u128(901);
+    for gone in [GONE, second] {
+        let mut p = parameters();
+        let first = side(&p.w, p.inside, "gap / 2");
+        let other = first.clone().map(|change| match change {
+            ModelingTransaction::Edit {
+                step_id,
+                change: ModelingChange::Sketch(SketchChange::AddConstraint { constraint, .. }),
+            } => {
+                let SketchConstraint::Distance { b, value, axis, .. } = constraint else {
+                    unreachable!("it is a distance");
+                };
+                let constraint = SketchConstraint::Distance {
+                    a: b,
+                    b: Uuid::from_u128(102),
+                    value,
+                    axis,
+                };
+                ModelingTransaction::Edit {
+                    step_id,
+                    change: ModelingChange::Sketch(SketchChange::AddConstraint {
+                        id: second,
+                        constraint,
+                    }),
+                }
+            }
+            ModelingTransaction::SetExpression {
+                step_id,
+                expression,
+                settled,
+                ..
+            } => ModelingTransaction::SetExpression {
+                step_id,
+                input: Input::Dimension(second),
+                expression,
+                settled,
+            },
+            _ => ModelingTransaction::Edit {
+                step_id: SKETCH,
+                change: ModelingChange::Sketch(SketchChange::DeleteConstraint { id: second }),
+            },
+        });
+        let [add, reads, delete] = first;
+        let [add_other, reads_other, delete_other] = other;
+        let delete = if gone == GONE { delete } else { delete_other };
+        typed_by_hand(
+            &mut p.w,
+            p.inside,
+            [add, reads, add_other, reads_other, delete],
+        );
+        let before = volume(&p);
+        assert!((before - 2.).abs() > 0.1, "a side follows the parameter");
+        let rename = json!({"action":"rename_parameter","parameter":p.gap,"name":"space"});
+        p.reverted(std::slice::from_ref(&rename));
+        assert!((volume(&p) - before).abs() < 1e-6);
+        let remove = json!({"action":"remove_parameter","parameter":p.gap});
+        p.reverted(std::slice::from_ref(&remove));
+        assert!((volume(&p) - before).abs() < 1e-6);
+        deliver(&mut p.w, p.document, &[rename, remove]);
+        let after = volume(&p);
+        assert!((after - before).abs() < 1e-6, "{after} is no {before}");
+    }
+}
+
+#[test]
+fn a_deleted_dimension_keeps_no_parameter_from_going_back() {
+    let add = json!({"action":"add_parameter","name":"depth","expression":"1 mm"});
+    for renamed in [false, true] {
+        let mut p = parameters();
+        let (edit, reads) = if renamed {
+            let rename = json!({"action":"rename_parameter","parameter":p.gap,"name":"space"});
+            (rename, "space / 4")
+        } else {
+            (add.clone(), "depth")
+        };
+        let key = deliver(&mut p.w, p.document, &[edit]);
+        let changes = side(&p.w, p.inside, reads);
+        let back = changes[0].clone();
+        typed_by_hand(&mut p.w, p.inside, changes);
+        let before = built(&p.w, p.inside);
+        assert_eq!(before.1, [""; 0]);
+        p.w.undo_batch(key).unwrap();
+        assert_eq!(built(&p.w, p.inside), before, "{reads}");
+        // The dimension comes back with its size and says that it finds no parameter.
+        typed_by_hand(&mut p.w, p.inside, [back]);
+        let (size, errors) = built(&p.w, p.inside);
+        assert!((size - before.0).abs() < 1e-9, "{reads}: {size}");
+        assert_eq!(errors.len(), 1, "{reads}: {errors:?}");
+    }
+
+    // One that a sketch builds with still keeps its parameter.
+    let mut p = parameters();
+    let key = deliver(&mut p.w, p.document, &[add]);
+    let [new, reads, _] = side(&p.w, p.inside, "depth");
+    typed_by_hand(&mut p.w, p.inside, [new, reads]);
+    assert_eq!(p.w.undo_batch(key), Err(Error::Stale));
+}
+
+#[test]
+fn a_deleted_dimension_never_finds_another_parameter() {
+    let (mut p, _) = with_a_deleted_dimension();
+    // Only the formula of the deleted dimension reads `gap`.
+    let part = p.part();
+    let own = part.parameters().iter().next().unwrap();
+    let own = Parameter {
+        expression: Expression::new("1 mm", Units::default()),
+        ..own.clone()
+    };
+    let depth = ModelingTransaction::SetExpression {
+        step_id: CUBE,
+        input: Input::Number(PartNumber::Depth),
+        expression: None,
+        settled: None,
+    };
+    let changes = [ModelingTransaction::SetParameter(own), depth];
+    typed_by_hand(&mut p.w, p.inside, changes);
+    let rename = json!({"action":"rename_parameter","parameter":p.gap,"name":"space"});
+    let key = deliver(&mut p.w, p.document, &[rename]);
+    let mine = ModelingTransaction::SetParameter(Parameter::new("gap", "9 mm"));
+    typed_by_hand(&mut p.w, p.inside, [mine]);
+    assert_eq!(p.w.undo_batch(key), Err(Error::Stale));
+}
+
+#[test]
+fn a_part_takes_its_parameters_back_beside_a_deleted_dimension() {
+    let part = || {
+        let mut f = Fixture::new();
+        let (document, data) = f.part(0.);
+        let gap = Parameter::new("gap", "1 mm");
+        f.modeling(data, ModelingTransaction::SetParameter(gap.clone()));
+        let depth = ModelingTransaction::SetExpression {
+            step_id: CUBE,
+            input: Input::Number(PartNumber::Depth),
+            expression: Some(Expression::new("gap * 2", Units::default())),
+            settled: None,
+        };
+        f.modeling(data, depth);
+        let w = Window::new(f.project().fork_replica(UserId::new()));
+        (document, data, gap.id, w)
+    };
+    let deliver = |w: &mut Window, document: DocumentId, edit: Value| {
+        let ops = json!([{"op":"part_edit","document":document,"edit":edit}]);
+        w.batch(document.uuid(), &ops, false, Uuid::new_v4())
+            .unwrap();
+        w.project.log().last().unwrap().key()
+    };
+    let add = json!({"action":"add_parameter","name":"late","expression":"1 mm"});
+    let rename = |gap: Uuid| json!({"action":"rename_parameter","parameter":gap,"name":"space"});
+    let remove = |gap: Uuid| json!({"action":"remove_parameter","parameter":gap});
+
+    // The designer deletes a dimension that read the parameter, before or after the edit.
+    for (edit, reads, first) in [
+        (add.clone(), "late", false),
+        (rename(Uuid::nil()), "space", false),
+        (rename(Uuid::nil()), "gap", true),
+        (remove(Uuid::nil()), "gap", true),
+    ] {
+        let (document, data, gap, mut w) = part();
+        let mut edit = edit;
+        if edit.get("parameter").is_some() {
+            edit["parameter"] = json!(gap);
+        }
+        let shown = format!("{edit} {reads}");
+        let changes = side(&w, data, reads);
+        let back = changes[0].clone();
+        if first {
+            typed_by_hand(&mut w, data, changes.clone());
+        }
+        let key = deliver(&mut w, document, edit);
+        if !first {
+            typed_by_hand(&mut w, data, changes);
+        }
+        let before = built(&w, data);
+        assert_eq!(before.1, [""; 0], "{shown}");
+        w.undo_batch(key)
+            .unwrap_or_else(|e| panic!("{shown}: {e:?}"));
+        assert_eq!(built(&w, data), before, "{shown}");
+        typed_by_hand(&mut w, data, [back]);
+        let (size, errors) = built(&w, data);
+        assert!((size - before.0).abs() < 1e-9, "{shown}: {size}");
+        assert!(errors.len() <= 1, "{shown}: {errors:?}");
+        assert_eq!(errors.is_empty(), first, "{shown}: {errors:?}");
+    }
+
+    // A dimension that is still there keeps the new parameter.
+    let (document, data, _, mut w) = part();
+    let key = deliver(&mut w, document, add);
+    let [new, reads, _] = side(&w, data, "late");
+    typed_by_hand(&mut w, data, [new, reads]);
+    assert_eq!(w.undo_batch(key), Err(Error::Stale));
+}
+
+#[test]
+fn a_parameter_a_sketch_without_a_solution_reads_names_its_part() {
+    let mut p = parameters();
+    let [add, reads, _] = side(&p.w, p.inside, "gap / 2");
+    let fixed = [100, 101].map(|point| ModelingTransaction::Edit {
+        step_id: SKETCH,
+        change: ModelingChange::Sketch(SketchChange::SetPointFixed {
+            id: Uuid::from_u128(point),
+            fixed: true,
+        }),
+    });
+    typed_by_hand(&mut p.w, p.inside, fixed.into_iter().chain([add, reads]));
+    let edit = json!({"action":"remove_parameter","parameter":p.gap});
+    let ops = json!([{"op":"assembly_edit","document":p.document,"edit":edit}]);
+    let refused = p.w.batch(p.document.uuid(), &ops, false, Uuid::new_v4());
+    let refused = format!("{:?}", refused.unwrap_err());
+    let said =
+        "A sketch in Leg reads this parameter and its sizes contradict each other. Ask the user";
+    assert!(refused.contains(said), "{refused}");
 }

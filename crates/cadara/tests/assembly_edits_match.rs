@@ -2,12 +2,15 @@
 //! same changes, or differ in what the test names.
 #![cfg(debug_driver)]
 
-use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, InlinePart, InstanceChange};
 use assembly_module::joint::JointChange;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::commands::assembly_edit::Edit;
 use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::number::Input;
+use modeling_module::operation::sketch::{DistanceAxis, SketchChange, SketchConstraint};
+use modeling_module::operation::ModelingChange;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
 use module::DataSection as _;
@@ -678,6 +681,72 @@ fn parameters_of_the_assembly_and_what_reads_them() {
     let mut parameters = stored.parameters().iter();
     let twice = parameters.find(|p| p.name == "twice").unwrap();
     assert_eq!(twice.expression.text, "(20 mm) * 2");
+}
+
+/// An Assembly with `gap` = 4 mm and a part modeled in it, whose square of 1 mm has two sides that
+/// read `gap / 2`. The dimension `gone` of the two is deleted.
+fn beside_a_deleted_dimension(gone: Uuid) -> WorkspaceHarness {
+    let mut f = Fixture::new();
+    let (document, data) = f.document::<AssemblyModule>();
+    let part = f.inline_part(document);
+    let inline = InlinePart {
+        data: part,
+        name: "Leg".into(),
+    };
+    f.change(data, AssemblyTransaction::AddInlinePart(inline));
+    let gap = Parameter::new("gap", "4 mm");
+    f.change(data, AssemblyTransaction::SetParameter(gap));
+    f.place(data, 10, part, 0.);
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(1),
+        change: ModelingChange::Sketch(change),
+    };
+    for (side, id) in SIDES.into_iter().enumerate() {
+        let constraint = SketchConstraint::Distance {
+            a: Uuid::from_u128(100 + side as u128),
+            b: Uuid::from_u128(101 + side as u128),
+            value: 1.,
+            axis: DistanceAxis::Aligned,
+        };
+        f.modeling(part, edit(SketchChange::AddConstraint { id, constraint }));
+        let reads = ModelingTransaction::SetExpression {
+            step_id: Uuid::from_u128(1),
+            input: Input::Dimension(id),
+            expression: Some(Expression::new("gap / 2", Units::default())),
+            settled: None,
+        };
+        f.modeling(part, reads);
+    }
+    f.modeling(part, edit(SketchChange::DeleteConstraint { id: gone }));
+    let log = (f.project().to_bytes(f.registry())).expect("the fixture serializes");
+    opened(&log, data)
+}
+
+const SIDES: [Uuid; 2] = [Uuid::from_u128(901), Uuid::from_u128(902)];
+
+#[test]
+fn a_deleted_parameter_keeps_the_body_whichever_dimension_went_before() {
+    for gone in SIDES {
+        let mut h = beside_a_deleted_dimension(gone);
+        let volume = |h: &WorkspaceHarness| {
+            let cache = model_cache::ModelCache::new(modules::kinds());
+            let built = design_tools::assembly_edit::build(&cache, h.view(), h.data());
+            let model = &built.expect("the assembly builds").model;
+            assert!(model.errors.is_empty());
+            model.shape.volume()
+        };
+        let before = volume(&h);
+        assert!((before - 1.).abs() > 0.1, "the side follows the parameter");
+        let gap = assembly(&h).parameters().iter().next().unwrap().id;
+        same_with_parts(
+            &mut h,
+            &["delparam:gap", "confirmdelparam"],
+            json!({"action":"remove_parameter","parameter":gap}),
+            2,
+        );
+        let after = volume(&h);
+        assert!((after - before).abs() < 1e-6, "{after} is no {before}");
+    }
 }
 
 #[test]

@@ -114,6 +114,13 @@ pub mod design {
                 preview,
                 keys,
                 |view, op, output, group| {
+                    if super::super::forged::asked(op) {
+                        // None of these passes, and then the plan itself does.
+                        for (what, forged) in super::super::forged::assembly(view, group) {
+                            let result = check(view, op, output, &forged);
+                            assert_eq!(result, Err(Error::Denied), "{op:?} passes with {what}");
+                        }
+                    }
                     if let Some(tampered) = super::super::forged::alter(op, group) {
                         let result = check(view, op, output, &tampered);
                         assert_eq!(result, Err(Error::Denied));
