@@ -468,7 +468,18 @@ fn sketch_write(part: &PersistentData, step: Uuid, change: &SketchChange) -> Opt
         }
         S::PlaceDimension { id, .. } => relation(Field::Label, id),
         S::SetPattern { id, .. } => set(Item::Pattern, id),
-        S::DeletePattern { id } => remove(Item::Pattern, id),
+        S::DeletePattern { id } => {
+            let deletion = remove(Item::Pattern, id);
+            let current = sketch(part, step)?;
+            if current
+                .pattern(*id)
+                .is_some_and(|p| !p.kind.has_references(current))
+            {
+                deletion.value(Value::MissingReference)
+            } else {
+                deletion
+            }
+        }
         S::SetPolygon { id, .. } => set(Item::Polygon, id),
         S::DeletePolygon { id } => remove(Item::Polygon, id),
         S::SetFillet { id, .. } => set(Item::Fillet, id),

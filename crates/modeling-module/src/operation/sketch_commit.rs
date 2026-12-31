@@ -86,30 +86,47 @@ pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
     }
 }
 
-/// `changes` to `sketch` with the deletes of the polygons whose center goes with them, as one on a dropped copy does.
+/// Adds the deletes of polygons and patterns that lose their center or line on a dropped copy.
 ///
-/// Replaying a change keeps such a polygon's sides until the next one, which saved projects rely on, so an edit deletes it itself.
+/// Saved changes can leave those shapes until the next structural change. New edits
+/// record the deletes themselves, so replay keeps its order of removing copies.
 #[must_use]
 pub fn with_lost_polygons(sketch: &Sketch, mut changes: Vec<SketchChange>) -> Vec<SketchChange> {
-    if sketch.polygons.is_empty() || sketch.patterns.is_empty() {
+    if sketch.patterns.is_empty() || (sketch.polygons.is_empty() && sketch.patterns.len() == 1) {
         return changes;
     }
     let mut after = sketch.clone();
     for change in &changes {
         after.apply_change(change.clone());
     }
-    // Deleting one can drop a pattern of it, and with that the center of another.
-    while let Some(id) = after.polygons.iter().find_map(|(id, polygon)| {
-        let had = sketch
-            .polygon(*id)
-            .is_some_and(|p| sketch.has_point(p.center));
-        (had && !after.has_point(polygon.center)).then_some(*id)
-    }) {
-        let delete = SketchChange::DeletePolygon { id };
+    // A delete can take another pattern's copies with it.
+    while let Some(delete) = lost_shape(sketch, &after) {
         after.apply_change(delete.clone());
         changes.push(delete);
     }
     changes
+}
+
+fn lost_shape(before: &Sketch, after: &Sketch) -> Option<SketchChange> {
+    for (id, polygon) in &after.polygons {
+        if !after.has_point(polygon.center)
+            && before
+                .polygon(*id)
+                .is_some_and(|p| before.has_point(p.center))
+        {
+            return Some(SketchChange::DeletePolygon { id: *id });
+        }
+    }
+    for (id, pattern) in &after.patterns {
+        if !pattern.kind.has_references(after)
+            && before
+                .pattern(*id)
+                .is_some_and(|p| p.kind.has_references(before))
+        {
+            return Some(SketchChange::DeletePattern { id: *id });
+        }
+    }
+    None
 }
 
 /// What committing `changes` to the stored `sketch` writes, the solver's moves and [`with_lost_polygons`] included.
