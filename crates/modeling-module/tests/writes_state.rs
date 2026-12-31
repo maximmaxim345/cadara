@@ -5,7 +5,7 @@
 mod filled;
 
 use filled::{filled, variants_of};
-use modeling_module::expression::{Expression, Units};
+use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::{ModelingOperation, Operation};
@@ -79,11 +79,14 @@ fn steps_are_written(kind: &str) {
         };
         // What is typed has to fit the step, so it is typed below.
         step.expressions.clear();
-        let data = part_of(step);
+        let mut data = part_of(step);
         assert_written(&data);
+        data.apply(ModelingTransaction::SetParameter(Parameter::new("w", "7")));
         for number in &numbers {
             typed_is_written(&data, *number, "7");
             typed_is_written(&data, *number, "3 + 4");
+            // Only what reads a parameter pins the mode of an extrude or drops a hole's screw.
+            typed_is_written(&data, *number, "w");
         }
         checked += 1;
     }
