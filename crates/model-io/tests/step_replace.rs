@@ -30,14 +30,19 @@ const fn at(x: f64) -> Location {
 }
 
 fn part(name: &str) -> OutlineProduct {
-    product(name, OutlineContent::Part { solids: 1 })
+    product(
+        name,
+        OutlineContent::Part {
+            solids: 1,
+            damaged: 0,
+        },
+    )
 }
 
 fn product(name: &str, content: OutlineContent) -> OutlineProduct {
     OutlineProduct {
         name: name.into(),
         nth: 0,
-        damaged: false,
         content,
     }
 }
@@ -71,6 +76,7 @@ fn file(products: Vec<OutlineProduct>) -> Outline {
         misplaced: Vec::new(),
         damaged: Vec::new(),
         format: FileFormat::Step,
+        bodies: 1,
         faces: 0,
     }
 }

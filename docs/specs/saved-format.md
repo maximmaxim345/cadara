@@ -1040,17 +1040,17 @@ promise covers more than the bytes:
   warns to import the file again. A step saved before loses the bodies that lay
   in another file and warns, as only the picked file is kept. New steps set the
   flag (`attachments-and-step-import.md`).
-- Damaged parts of an imported file, an exception to the promise: a product of a
-  STEP file comes in without any of its solids when one of them holds a value
-  that is not finite or larger than 1e11 (lengths in mm), and so does each
-  placement that adds up to such a value with those around it. One that holds
+- Damaged bodies of an imported file, an exception to the promise: a solid of a
+  STEP file is left out when it holds a value that is not finite or larger than
+  1e11 (lengths in mm), and so is what a
+  placement puts beyond such a value together with those around it. One that holds
   such a value itself puts its product at the origin of its parent. This also
   holds for a project saved before, since such a shape can end the app or keep
-  it busy for good. A step that imports the whole file warns and keeps the other
-  products, with the ids of their bodies, faces and edges. Bodies without a name
-  in the file may get another number in `Part N`. The step fails when nothing
-  whole is left, and so does a step that imports only that product. Later steps
-  on it fail. The project opens, and the file and all steps stay saved.
+  it busy for good. The step warns and keeps the other bodies, with their ids and
+  those of their faces and edges, by position as by saved names. Bodies without a
+  name in the file may get another number in `Part N`. The step fails when nothing
+  whole is left. Later steps on a body that was left out fail. The project opens, and the file and all steps stay
+  saved.
 - The limit of 1e11 (`LARGEST` in `crates/occara/cpp/step.cpp`): above it the
   kernel hangs, crashes or takes all memory on some shapes, and below it lie the
   largest map coordinates in mm, 6.1e10 for an east value with the zone number

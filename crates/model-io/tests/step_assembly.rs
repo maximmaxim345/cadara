@@ -8,7 +8,7 @@ use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
 use model_io::step_import::{add_assembly, counts, Counts};
 use modeling_module::operation::import::{
-    read_ahead, Outline, OutlineContent, OutlineProduct, PlacedProduct, Scale,
+    read_ahead, Damage, Outline, OutlineContent, OutlineProduct, PlacedProduct, Scale,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
@@ -179,9 +179,9 @@ fn a_part_placed_twice_is_one_document_and_a_second_import_numbers_its_names() {
             parts: 2,
             placed: 3,
             assemblies: 1,
-            bodies: 3,
         }
     );
+    assert_eq!(outline.bodies, 3);
     import(&mut project, "bracket.step", BRACKET);
     let second = import(&mut project, "bracket.step", BRACKET);
     let view = project.create_view(&modules::registry()).unwrap();
@@ -260,7 +260,6 @@ fn product(name: &str, content: OutlineContent) -> OutlineProduct {
     OutlineProduct {
         name: name.into(),
         nth: 0,
-        damaged: false,
         content,
     }
 }
@@ -301,7 +300,13 @@ fn a_mirrored_and_a_scaled_placement_become_parts_of_their_own() {
                 placed(2, "Inner", shifted(300.0), 2.0),
             ]),
         ),
-        product("Cube", OutlineContent::Part { solids: 1 }),
+        product(
+            "Cube",
+            OutlineContent::Part {
+                solids: 1,
+                damaged: 0,
+            },
+        ),
         product(
             "Inner",
             OutlineContent::Assembly(vec![placed(1, "Cube", shifted(10.0), 1.0)]),
@@ -357,13 +362,31 @@ fn a_part_without_solids_makes_no_document_and_names_are_made_up_where_none_are_
                 placed(4, "", IDENTITY, 1.0),
             ]),
         ),
-        product("Skin", OutlineContent::Part { solids: 0 }),
-        product("", OutlineContent::Part { solids: 1 }),
+        product(
+            "Skin",
+            OutlineContent::Part {
+                solids: 0,
+                damaged: 0,
+            },
+        ),
+        product(
+            "",
+            OutlineContent::Part {
+                solids: 1,
+                damaged: 0,
+            },
+        ),
         product(
             "",
             OutlineContent::Assembly(vec![placed(1, "Skin", IDENTITY, 1.0)]),
         ),
-        product("A/B", OutlineContent::Part { solids: 1 }),
+        product(
+            "A/B",
+            OutlineContent::Part {
+                solids: 1,
+                damaged: 0,
+            },
+        ),
     ]);
     assert_eq!(
         counts(&outline),
@@ -371,7 +394,6 @@ fn a_part_without_solids_makes_no_document_and_names_are_made_up_where_none_are_
             parts: 2,
             placed: 2,
             assemblies: 1,
-            bodies: 2,
         }
     );
     let mut project = Project::new();
@@ -386,8 +408,20 @@ fn a_part_without_solids_makes_no_document_and_names_are_made_up_where_none_are_
 fn several_products_outside_of_any_assembly_are_placed_in_one_named_after_the_file() {
     wasm_libc::init();
     let (contents, mut outline) = cube_file(vec![
-        product("Cube", OutlineContent::Part { solids: 1 }),
-        product("Block", OutlineContent::Part { solids: 1 }),
+        product(
+            "Cube",
+            OutlineContent::Part {
+                solids: 1,
+                damaged: 0,
+            },
+        ),
+        product(
+            "Block",
+            OutlineContent::Part {
+                solids: 1,
+                damaged: 0,
+            },
+        ),
     ]);
     outline.roots = vec![
         placed(0, "Cube", IDENTITY, 1.0),
@@ -444,9 +478,14 @@ fn a_damaged_part_becomes_a_document_whose_step_says_so_beside_the_others() {
     let file = String::from_utf8(occara::step::write(&file).unwrap()).unwrap();
     assert!(file.contains("7.5,"));
     let (contents, outline) = read(file.replacen("7.5,", "1E400,", 1).as_bytes());
-    assert_eq!(outline.damaged, ["Bad"]);
+    let damage = Damage {
+        part: "Bad".into(),
+        missing: 1,
+        bodies: 1,
+    };
+    assert_eq!(outline.damaged, [damage]);
     let made = counts(&outline);
-    assert_eq!((made.parts, made.bodies), (2, 1));
+    assert_eq!((made.parts, outline.bodies), (2, 1));
 
     let mut project = Project::new();
     let top = import_as(&mut project, "pair.step", contents, &outline);

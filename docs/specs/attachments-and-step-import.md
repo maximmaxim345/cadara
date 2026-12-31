@@ -326,13 +326,14 @@ thumbnail and an export, and also for a file the app wrote itself.
   number in front, reach 6.1e10. The limit is part of what saved projects rely
   on (`saved-format.md` section 11). The child looks at every number a solid
   holds: its points, curves and surfaces of every kind, curves on surfaces,
-  triangles and placements. A part of the file with such a number is damaged. It
-  comes in without its shape, and the other parts as usual. The import and the
-  step say which: "Parts of the file come in without a shape, as a number in
-  them is broken or beyond 100,000 km: Wheel, Axle. Move them closer to the
-  origin or export the file again in the program it comes from." In an Assembly
-  the damaged part is a Part document whose step fails with "Nothing can be
-  imported, as a number in the shape is broken or beyond 100,000 km. …". So does
+  triangles and placements. A body with such a number is damaged and left out
+  alone, the others of its part come in as usual. The import and the step say
+  which part lacks how many: "Bodies of the file were left out, as a number in
+  them is broken or beyond 100,000 km: Wheel, Gearbox (1 of 3 bodies). Move them
+  closer to the origin or export the file again in the program it comes from." A
+  part without a count lacks all its bodies. In an Assembly it is a Part document
+  whose step fails with "Nothing can be imported, as a number in the shape is
+  broken or beyond 100,000 km. …". So does
   the import of a file all of whose parts are damaged. The kernel's own check of
   a shape (`BRepCheck`) refuses no part, since shapes that work well can fail
   it.
@@ -607,10 +608,11 @@ row menu in the Design tree. It asks for a STEP file, reads it like Part 2 with
 - A part that was damaged in the old file ("A damaged file" in Part 2) keeps no
   new file out. It has no faces to compare, so the dialog says "Damaged in the
   file before, so not compared: Wheel. Steps and joints that use their faces or
-  edges say so and need a new pick." The body stays the same one when its part
-  name pairs it (below).
-- When the part is damaged in the new file, that one "can't be used", with the
-  reason.
+  edges say so and need a new pick." A part that lacked only some of its bodies
+  is named with their number, as in the warning. The body stays the same one when
+  its place or its part name pairs it (below).
+- A new file that would leave the step without any body "can't be used", with
+  the reason. One that lacks some of the bodies can, and the step says so.
 - When someone else replaces the file while the dialog is open, it compares
   again with what they left.
 - Two people replacing at once: the later change wins as a whole
@@ -637,8 +639,9 @@ part are compared once, when the file is replaced, and saved
 - Everything else gets a number the step doesn't have: they start at a random
   one from 2^31 on, above every position, drawn again while they would meet
   one the step has.
-- Bodies pair by the most kept faces, then by a part name only one of each file
-  has. A body keeps its `BodyId`, and with it its name and part number, also
+- Bodies pair by the most kept faces, then, for one that is damaged in either
+  file, by their place among the others when both files list bodies of the same
+  names, then by a part name only one of each file has. A body keeps its `BodyId`, and with it its name and part number, also
   when the face it was known by is gone (`BodyNames::seed`). So a body that was
   damaged in the old file is itself again in the repaired one. When several
   bodies left over have the same part name, as those of one part do, or none,

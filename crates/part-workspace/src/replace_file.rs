@@ -235,13 +235,12 @@ impl PartWorkspace {
                 } else if let Comparison::Running(comparing) = &read.comparison {
                     if let Some(mut outcomes) = comparing.take_outcome() {
                         let outcome = outcomes.pop().expect("one import was compared");
-                        let part = replacement.and_then(|replacement| replacement.part.as_ref());
                         // An Assembly takes such a part among others, but here it is all there is.
-                        let damaged = part.is_some_and(|part| read.file.outline.is_damaged(part));
-                        read.comparison = Comparison::Done(if damaged {
-                            Err(ImportError::Numbers.to_string())
-                        } else {
-                            outcome
+                        read.comparison = Comparison::Done(match outcome {
+                            Ok(revision) if revision.faces.after == 0 => {
+                                Err(ImportError::Numbers.to_string())
+                            }
+                            outcome => outcome,
                         });
                     }
                 }

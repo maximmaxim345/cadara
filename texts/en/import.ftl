@@ -6,11 +6,19 @@
 # gearbox.step failed." The program most often crashes on a file that is damaged.
 import-damaged = The imported file can't be read and is probably damaged. Export it again from the program it comes from.
 
-# Notice on the step that imports a STEP file, and in the dialog that asks how to import it. Some of
-# its parts have a coordinate that is no number or too large to work with, the others come in as
-# usual. Those parts keep their name and place but show nothing.
-# $parts: names of the parts, for example Wheel, Axle.
-import-damaged-parts = Parts of the file come in without a shape, as a number in them is broken or beyond 100,000 km: { $parts }. Move them closer to the origin or export the file again in the program it comes from.
+# Notice on the step that imports a STEP file, and in the dialog that asks how to import it. A part
+# holds one or more bodies, its separate pieces. Some of them have a coordinate that is no number or
+# too large to work with, the others come in as usual.
+# $parts: the parts those bodies belong to, for example "Wheel, Gearbox (1 of 3 bodies)". One without
+# a count lacks all its bodies.
+import-damaged-parts = Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: { $parts }. Move them closer to the origin or export the file again in the program it comes from.
+
+# Name in the lists of parts for one that lacks some of its bodies, for example "Wheel, Gearbox (1 of
+# 3 bodies)".
+# $part: name of the part, for example Gearbox.
+# $missing (number): how many bodies are left out, for example 1.
+# $bodies (number): how many bodies the part has in the file, more than are left out, for example 3.
+import-damaged-bodies = { $part } ({ $missing } of { $bodies } bodies)
 
 # Notice in the same places as the one before. The file says where in an assembly each part lies.
 # For some that place has a number that is broken or too large, so they lie at the zero point of

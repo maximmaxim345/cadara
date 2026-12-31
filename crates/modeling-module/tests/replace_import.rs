@@ -21,7 +21,7 @@ use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_module::ModelingModule;
 use module::DataSection;
 use occara::geom::{Direction, Point, Vector};
-use occara::shape::{AddableToWire, Edge, Shape, Wire};
+use occara::shape::{AddableToWire, Compound, Edge, Shape, Wire};
 use occara::step::{Content, Product, IDENTITY};
 use project::{Attachment, AttachmentId, ProjectView};
 use std::collections::BTreeSet;
@@ -896,4 +896,57 @@ fn an_old_part_without_a_solid_keeps_no_new_one_out() {
     let faces = part.replace(healthy.into_bytes());
     assert_eq!((faces.before, faces.kept, faces.after), (0, 0, 6));
     assert_eq!(part.assert_silent(), 6);
+}
+
+/// A part of three rods in a row, those at `broken` damaged.
+fn row(broken: &[&str]) -> Vec<u8> {
+    let mut rods = Compound::builder();
+    for (x, radius) in [(0.0, 1.25), (20.0, 7.5), (40.0, 3.0)] {
+        let axis = Point::new(x, 0.0, 0.0).plane_axis_with(&Direction::z());
+        rods.add(&Shape::cylinder(&axis, radius, 5.0).unwrap());
+    }
+    let mut file = String::from_utf8(step("Gearbox", rods.build())).unwrap();
+    for number in broken {
+        assert!(file.contains(number));
+        file = file.replacen(number, "(2E11,", 1);
+    }
+    file.into_bytes()
+}
+
+/// The names were saved as the file was replaced, before a damaged body was left out.
+#[test]
+fn saved_names_keep_their_bodies_when_a_body_of_the_file_is_damaged() {
+    let mut saved = Part::new(row(&[]), None);
+    saved.fillet(|built| edge_at(built, [40.0, 0.0, 5.0]));
+    let mut again = row(&[]);
+    again.push(b'\n');
+    saved.replace(again);
+    let healthy = ids(&saved.built());
+    let import = Import {
+        attachment: saved.attach(row(&["(27.5,"])),
+        ..saved.import()
+    };
+    assert!(import.names.is_some());
+    saved.steps.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(IMPORT),
+        change: ModelingChange::Import(ImportChange::ReplaceFile(import)),
+    });
+    let built = saved.built();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(ids(&built), [healthy[0].clone(), healthy[2].clone()]);
+    assert_eq!(
+        built.shape.faces().count(),
+        3 + 4,
+        "the last one is rounded"
+    );
+}
+
+#[test]
+fn several_damaged_bodies_of_one_part_come_back_as_themselves() {
+    let mut saved = Part::new(row(&[]), None);
+    let healthy = ids(&saved.built());
+    saved.replace(row(&["(27.5,", "(1.25,"]));
+    assert_eq!(ids(&saved.built()), healthy[2..]);
+    saved.replace(row(&[]));
+    assert_eq!(ids(&saved.built()), healthy);
 }

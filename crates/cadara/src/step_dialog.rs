@@ -395,7 +395,7 @@ impl App {
             Place::Document(_) | Place::Replace(_) => ", placed here once",
         };
         if !as_assembly {
-            let bodies = counted(counts.bodies, "body", "bodies");
+            let bodies = counted(import.file.outline.bodies, "body", "bodies");
             if self.goes_into_part(&import.target) {
                 return format!("Adds {bodies} to this Part.");
             }

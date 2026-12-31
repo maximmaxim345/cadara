@@ -1,7 +1,7 @@
 use super::{body_is_empty, WalkState};
 use crate::body::{FileColor, Given};
 use crate::operation::import::names::{BodyNames, FileName};
-use crate::operation::import::{self, Import, ImportNames};
+use crate::operation::import::{self, Damage, Import, ImportNames};
 use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
@@ -31,7 +31,7 @@ impl WalkState<'_> {
             }
         };
         let tree = contents.as_ref().as_ref().ok();
-        for message in tree.map_or_default(|tree| warnings(import, tree)) {
+        for message in tree.map_or_default(|tree| warnings(import, tree, &solids)) {
             self.warnings.push(StepWarning {
                 step,
                 message,
@@ -94,8 +94,8 @@ impl WalkState<'_> {
     }
 }
 
-/// What `import` lacks of its file or reads wrong.
-fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
+/// What `import` lacks of its file or reads wrong, `solids` being those it brings in.
+fn warnings(import: &Import, tree: &StepTree, solids: &import::Solids) -> Vec<String> {
     let mut messages = Vec::new();
     if tree.distorts && !import.placed_as_written {
         messages.push(
@@ -122,9 +122,10 @@ fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
             tree.missing_files.join(", ")
         ));
     }
-    if import.part.is_none() {
-        messages.extend(import::damages(&tree.damaged, &tree.misplaced));
-    }
+    // Neither does a part tell where the file places it.
+    let misplaced = import.part.is_none().then_some(&tree.misplaced[..]);
+    let damaged = Damage::of(solids);
+    messages.extend(import::damages(&damaged, misplaced.unwrap_or_default()));
     messages
 }
 

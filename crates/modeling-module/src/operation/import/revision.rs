@@ -1,7 +1,7 @@
 //! Comparing an imported part with the same part of a new file.
 
 use super::names::{BodyNames, FileName, ImportNames, Names};
-use super::{all_solids, listed, words, FileFormat, FilePart, Import, ImportChange, Solids};
+use super::{all_solids, words, Damage, FileFormat, FilePart, Import, ImportChange, Solids};
 use crate::operation::ModelingChange;
 use crate::persistent_data::{ModelingTransaction, Rename};
 use crate::step_error::ImportError;
@@ -11,6 +11,7 @@ use occara::shape::Shape;
 use occara::step::StepSolid;
 use project::{Attachment, AttachmentId, ChangeBuilder, DataView, ProjectView};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -23,15 +24,15 @@ pub struct Revision {
     /// The names of the new part, those of the old one where it is unchanged.
     pub names: ImportNames,
     pub faces: FaceCounts,
-    /// Names of the old parts that are damaged, so nothing tells which faces the new ones share with
-    /// them. Empty for those without one.
+    /// The old parts that are damaged, as [`Damage`] shows them, so nothing tells which faces the
+    /// new ones share with them.
     pub not_compared: Vec<String>,
 }
 
-/// Says that the old parts of these names could not be compared, `None` without any.
+/// Says that these old parts could not be compared, `None` without any.
 #[must_use]
-pub fn not_compared(names: &[String]) -> Option<String> {
-    (!names.is_empty()).then(|| words::import_not_compared(listed(names)))
+pub fn not_compared(parts: &[String]) -> Option<String> {
+    (!parts.is_empty()).then(|| words::import_not_compared(parts.join(", ")))
 }
 
 /// Faces of a part before and after its file is replaced.
@@ -133,8 +134,7 @@ pub fn compare(
     let mut not_compared = BTreeSet::new();
     let before = match all_solids(&old, import.part.as_ref()) {
         Ok(before) => {
-            let damaged = before.iter().filter(|solid| solid.is_damaged());
-            not_compared.extend(damaged.map(|solid| solid.name.clone().unwrap_or_default()));
+            not_compared.extend(Damage::of(&before).iter().map(ToString::to_string));
             Some(before)
         }
         Err(error) if error.may_pass() => return Err(error),
@@ -259,7 +259,8 @@ fn revise(before: &Solids, names: &ImportNames, after: &Solids, mut fresh: Fresh
 }
 
 /// For each solid of `after` the one of `before` it is a revision of: the one it has most faces
-/// in common with, else the only one of the same name that is left.
+/// in common with, else the one in its place when either is damaged and the names of all are the
+/// same, else the only one of the same name that is left.
 fn pair_bodies(before: &Solids, after: &Solids) -> Vec<Option<(usize, Matches)>> {
     let boxes = |solids: &Solids| -> Vec<_> {
         solids
@@ -267,6 +268,11 @@ fn pair_bodies(before: &Solids, after: &Solids) -> Vec<Option<(usize, Matches)>>
             .map(|solid| solid.shape.bounding_box())
             .collect()
     };
+    let named_alike = before.len() == after.len()
+        && (before.iter().zip(after)).all(|(before, after)| before.name == after.name);
+    // Nothing but its place among the others tells what a damaged one is.
+    let mut solids = before.iter().chain(after);
+    let by_place = named_alike && solids.any(StepSolid::is_damaged);
     let (old_boxes, new_boxes) = (boxes(before), boxes(after));
     let mut candidates: Vec<(usize, usize, Matches)> = Vec::new();
     for (new, StepSolid { shape: solid, .. }) in after.iter().enumerate() {
@@ -279,14 +285,23 @@ fn pair_bodies(before: &Solids, after: &Solids) -> Vec<Option<(usize, Matches)>>
             }
         }
     }
-    candidates
-        .sort_by_key(|(old, new, matches)| (std::cmp::Reverse(matches.faces.len()), *old, *new));
+    candidates.sort_by_key(|(old, new, matches)| {
+        let elsewhere = by_place && old != new;
+        (Reverse(matches.faces.len()), elsewhere, *old, *new)
+    });
     let mut taken = vec![false; before.len()];
     let mut pairs: Vec<Option<(usize, Matches)>> = vec![None; after.len()];
     for (old, new, matches) in candidates {
         if !taken[old] && pairs[new].is_none() {
             taken[old] = true;
             pairs[new] = Some((old, matches));
+        }
+    }
+    for place in (0..after.len()).filter(|_| by_place) {
+        let damaged = before[place].is_damaged() || after[place].is_damaged();
+        if damaged && !taken[place] && pairs[place].is_none() {
+            taken[place] = true;
+            pairs[place] = Some((place, Matches::default()));
         }
     }
     let left: Vec<usize> = (0..after.len()).filter(|n| pairs[*n].is_none()).collect();

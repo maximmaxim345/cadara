@@ -19,7 +19,8 @@ fn srgb(codes: &[u8]) -> Option<Srgb> {
 /// The solids of a STEP file, flattened out of its assemblies in file order.
 #[derive(Debug, Clone)]
 pub struct StepModel {
-    /// Those that are damaged have no faces, so the others keep their position in the file.
+    /// Those that are damaged have no faces, so the others keep their position in the file. The
+    /// kernel hangs or crashes on shapes with numbers that are none or too large.
     pub solids: Vec<StepSolid>,
     /// Shells and faces outside any solid, which are left out.
     pub skipped: usize,
@@ -65,9 +66,6 @@ pub struct StepTree {
     pub flat: StepModel,
     /// Names of the other files parts of this one lie in, without their folders. Their parts are left out.
     pub missing_files: Vec<String>,
-    /// Names of the damaged parts, empty for those without one. Their solids have no faces, as the
-    /// kernel hangs or crashes on shapes with numbers that are none or too large.
-    pub damaged: Vec<String>,
     /// Names of the products that lie at the origin of what places them, as a number of their
     /// placement is none or too large. Empty for those without one.
     pub misplaced: Vec<String>,
@@ -105,7 +103,7 @@ pub struct TreeProduct {
 #[derive(Debug, Clone)]
 pub enum TreeContent {
     Part {
-        /// Without faces when the part is damaged.
+        /// Those that are damaged have no faces.
         solids: Vec<TreeSolid>,
         /// Shells and faces outside any solid.
         skipped: usize,
@@ -119,6 +117,14 @@ pub struct TreeSolid {
     pub shape: Shape,
     /// Its own color, else that of the part, else the one most of its surface has.
     pub color: Option<Srgb>,
+}
+
+impl TreeSolid {
+    /// Whether it only stands for a damaged solid of the file.
+    #[must_use]
+    pub fn is_damaged(&self) -> bool {
+        self.shape.faces().next().is_none()
+    }
 }
 
 /// A product placed once.
@@ -278,7 +284,6 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
             skipped: ffi::StepModel_skipped(&model),
         },
         distorts: ffi::StepTree_distorts(&tree),
-        damaged: given_names(ffi::StepModel_damaged(&model)),
         misplaced: given_names(ffi::StepModel_misplaced(&model)),
         missing_files: ffi::StepTree_missing_files(&tree)
             .iter()

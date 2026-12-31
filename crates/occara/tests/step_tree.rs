@@ -2,10 +2,10 @@
 //! edited here, since it writes no mirror, no scale, no inches and no part of another file.
 
 use occara::geom::{Direction, Point};
-use occara::shape::Shape;
+use occara::shape::{Compound, Shape};
 use occara::step::{
     read_tree, read_tree_as_kernel, Content, Location, Occurrence, Product, ReadWatch,
-    StepReadError, StepTree, TreeContent, IDENTITY,
+    StepReadError, StepTree, TreeContent, TreeSolid, IDENTITY,
 };
 use std::sync::{Mutex, OnceLock};
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -486,6 +486,56 @@ fn faces(tree: &StepTree) -> Vec<usize> {
     solids.map(|solid| solid.shape.faces().count()).collect()
 }
 
+/// The part name of each damaged solid of the whole file.
+fn damaged(tree: &StepTree) -> Vec<&str> {
+    let solids = tree.flat.solids.iter().filter(|solid| solid.is_damaged());
+    solids.filter_map(|solid| solid.name.as_deref()).collect()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_damaged_solid_leaves_the_others_of_its_part_whole() {
+    wasm_libc::init();
+    let rods = [(1.0, 0.0), (7.5, 20.0), (3.0, 40.0)].map(|(radius, x)| {
+        let base = Point::new(x, 0.0, 0.0).plane_axis_with(&Direction::z());
+        Shape::cylinder(&base, radius, 2.0).unwrap()
+    });
+    let mut bodies = Compound::builder();
+    for rod in &rods {
+        bodies.add(rod);
+    }
+    let gearbox = Product {
+        name: "Gearbox".into(),
+        content: Content::Part(bodies.build(), None),
+    };
+    let mut file = Edited::new(&assembly("Car", vec![(IDENTITY, gearbox)]));
+    let point = file.text.find("CARTESIAN_POINT('',(27.5,").unwrap() + 20;
+    file.text.replace_range(point..point + 4, "1E400");
+    let tree = file.read();
+    assert_eq!(damaged(&tree), ["Gearbox"]);
+    assert_eq!(faces(&tree), [3, 0, 3]);
+    let TreeContent::Part { solids, .. } = &tree.products[1].content else {
+        panic!("the assembly places a part");
+    };
+    let damaged: Vec<_> = solids.iter().map(TreeSolid::is_damaged).collect();
+    assert_eq!(damaged, [false, true, false]);
+}
+
+/// Each number of the file is fine, but not where two placements together put the part.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_that_placements_move_too_far_is_damaged_there_alone() {
+    wasm_libc::init();
+    let mut far = IDENTITY;
+    far[0][3] = 6e10;
+    let inner = assembly("Inner", vec![(far, part("Wheel", 7.5))]);
+    let tree = Edited::new(&assembly("Car", vec![(far, inner)])).read();
+    assert_eq!(damaged(&tree), ["Wheel"]);
+    let wheel = tree.product("Wheel", 0).unwrap();
+    let TreeContent::Part { solids, .. } = &wheel.content else {
+        panic!("a wheel is a part");
+    };
+    assert!(!solids[0].is_damaged());
+}
+
 #[wasm_bindgen_test(unsupported = test)]
 fn a_part_with_a_number_too_large_to_work_with_comes_in_without_its_shape_alone() {
     wasm_libc::init();
@@ -494,7 +544,7 @@ fn a_part_with_a_number_too_large_to_work_with_comes_in_without_its_shape_alone(
         let point = file.text.find("CARTESIAN_POINT('',(7.5,").unwrap() + 20;
         file.text.replace_range(point..point + 3, odd);
         let tree = file.read();
-        assert_eq!(tree.damaged, ["Middle"], "{odd}");
+        assert_eq!(damaged(&tree), ["Middle"], "{odd}");
         assert_eq!(faces(&tree), [3, 0, 3], "{odd}");
         assert!(tree.flat.solids[1].is_damaged());
         assert_eq!(tree.flat.solids[1].name.as_deref(), Some("Middle"));
@@ -514,10 +564,10 @@ fn a_spline_with_a_number_too_large_to_work_with_is_damaged() {
     let pole = "#173 = CARTESIAN_POINT('',(-4.641487365217,-18.95281618857,0.));";
     assert!(disc.contains(pole));
     let read = |disc: &str| read_tree(disc.as_bytes(), &ReadWatch::new()).unwrap();
-    assert!(read(disc).damaged.is_empty());
+    assert!(damaged(&read(disc)).is_empty());
     for odd in ["-4.641487365217,1.1E11", "1.1E11,-18.95281618857"] {
         let odd = format!("#173 = CARTESIAN_POINT('',({odd},0.));");
-        assert_eq!(read(&disc.replace(pole, &odd)).damaged, ["Wavy disc"]);
+        assert_eq!(damaged(&read(&disc.replace(pole, &odd))), ["Wavy disc"]);
     }
 }
 
@@ -530,7 +580,7 @@ fn a_part_whose_placement_has_no_usable_number_lies_at_the_origin_of_its_assembl
         file.text.replace_range(y + 5..y + 10, odd);
         let tree = file.read();
         assert_eq!(tree.misplaced, ["Middle"], "{odd}");
-        assert!(tree.damaged.is_empty(), "{odd}: {:?}", tree.damaged);
+        assert!(damaged(&tree).is_empty(), "{odd}: {:?}", damaged(&tree));
         assert_eq!(faces(&tree), [3, 3, 3], "{odd}");
         let (min, max) = tree.flat.solids[1].shape.bounding_box().unwrap();
         assert!((min[0] + max[0]).abs() < 1e-6 && (min[1] + max[1]).abs() < 1e-6);
@@ -549,7 +599,7 @@ fn a_file_with_nothing_but_a_damaged_part_still_names_it() {
     let point = file.text.find("CARTESIAN_POINT('',(7.5,").unwrap() + 20;
     file.text.replace_range(point..point + 3, "1E400");
     let tree = file.read();
-    assert_eq!(tree.damaged, ["Wheel"]);
+    assert_eq!(damaged(&tree), ["Wheel"]);
     assert_eq!(faces(&tree), [0]);
 }
 
@@ -571,7 +621,7 @@ fn a_part_as_far_away_as_a_map_puts_it_can_be_worked_with() {
         let mut file = Edited::new(&assembly("Site", vec![(far, part)]));
         for exported in [false, true] {
             let tree = file.read();
-            assert!(tree.damaged.is_empty() && tree.misplaced.is_empty());
+            assert!(damaged(&tree).is_empty() && tree.misplaced.is_empty());
             assert_eq!(faces(&tree), [3], "{east}, exported: {exported}");
             let part = &tree.flat.solids[0].shape;
             let (min, max) = part.bounding_box().unwrap();

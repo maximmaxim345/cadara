@@ -26,8 +26,6 @@ struct StepModel {
   std::vector<StepColor> colors;
   // Shells and faces outside any solid, which are not imported.
   std::size_t skipped = 0;
-  // Part names of the damaged solids, each once.
-  std::vector<std::string> damaged;
   // Names of the products at the origin of what places them, as the file doesn't say where they
   // lie, each once.
   std::vector<std::string> misplaced;
@@ -48,9 +46,8 @@ struct StepOccurrence {
 struct StepTreeProduct {
   std::string name;
   bool assembly = false;
-  // Whether a number of its solids is none or too large to work with. None has faces then.
-  bool damaged = false;
-  // Solids of a part, where the part has them.
+  // Solids of a part, where the part has them. One with a number that is none or too large to work
+  // with has no faces.
   std::vector<occara::shape::Shape> solids;
   // Color of each solid: its own, else that of the part, else the one most of its surface has.
   std::vector<StepColor> colors;

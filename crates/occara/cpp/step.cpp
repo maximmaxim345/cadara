@@ -555,10 +555,7 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     const StepColor whole = surface_color(part);
     const ShapeColors inner = inner_colors(part);
     for (TopExp_Explorer solid(shape, TopAbs_SOLID); solid.More(); solid.Next()) {
-      product.damaged = product.damaged || !is_usable(solid.Current());
-    }
-    for (TopExp_Explorer solid(shape, TopAbs_SOLID); solid.More(); solid.Next()) {
-      if (product.damaged) {
+      if (!is_usable(solid.Current())) {
         product.colors.push_back(std::nullopt);
         product.solids.push_back(no_shape());
         continue;
@@ -606,17 +603,17 @@ void place(const StepTree &tree, const StepOccurrence &occurrence,
   for (const StepOccurrence &inner : product.occurrences) {
     place(tree, inner, placed, color, whole, model);
   }
-  whole = whole && !product.damaged;
   for (std::size_t i = 0; i < product.solids.size(); ++i) {
-    occara::shape::Shape solid = whole ? moved(product.solids[i].shape, placed, tree.as_kernel)
-                                       : no_shape();
-    // A scale made new numbers.
-    const bool scaled = whole && solid.shape.TShape() != product.solids[i].shape.TShape();
-    const bool lost = !whole || (scaled && !is_usable(solid.shape));
-    if (lost) {
-      add_once(model.damaged, product.name);
+    const TopoDS_Shape &own = product.solids[i].shape;
+    occara::shape::Shape solid = no_shape();
+    if (whole && TopExp_Explorer(own, TopAbs_FACE).More()) {
+      solid = moved(own, placed, tree.as_kernel);
+      // A scale made new numbers.
+      if (solid.shape.TShape() != own.TShape() && !is_usable(solid.shape)) {
+        solid = no_shape();
+      }
     }
-    model.solids.push_back(lost ? no_shape() : solid);
+    model.solids.push_back(solid);
     model.names.push_back(product.name);
     model.colors.push_back(color ? color : product.colors[i]);
   }

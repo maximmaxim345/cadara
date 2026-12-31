@@ -635,7 +635,7 @@ fn the_other_parts_of_a_file_keep_their_names_beside_a_damaged_one() {
     let messages: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(
         messages,
-        ["Parts of the file come in without a shape, as a number in them is broken or beyond 100,000 km: Middle. Move them closer to the origin or export the file again in the program it comes from."]
+        ["Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: Middle. Move them closer to the origin or export the file again in the program it comes from."]
     );
     let ids = |built: &BuiltModel| -> Vec<_> {
         let bodies = built.bodies.iter();
@@ -681,6 +681,67 @@ fn a_step_that_imports_the_damaged_part_of_a_file_says_so_and_the_others_build()
     };
     assert_eq!(errors("Middle"), [WalkError::Import(ImportError::Numbers)]);
     assert_eq!(errors("Right"), []);
+}
+
+/// One part of rods with these radii, 20 mm from each other from `x` on.
+fn rods_of_one_part(x: f64, radii: &[f64]) -> Vec<u8> {
+    let mut rods = Compound::builder();
+    for (rod, radius) in (0u32..).zip(radii) {
+        let at = Point::new(x + f64::from(20 * rod), 0.0, 0.0);
+        let base = at.plane_axis_with(&Direction::z());
+        rods.add(&Shape::cylinder(&base, *radius, 200.0).unwrap());
+    }
+    let part = Product {
+        name: "Gearbox".into(),
+        content: Content::Part(rods.build(), None),
+    };
+    occara::step::write(&part).unwrap()
+}
+
+fn gearbox(attachment: project::AttachmentId, scale: Option<f64>) -> PersistentData {
+    let mut pd = PersistentData::default();
+    let import = Import {
+        attachment,
+        file_name: "gearbox.step".into(),
+        placed_as_written: true,
+        part: scale.map(|scale| FilePart {
+            product: "Gearbox".into(),
+            nth: 0,
+            scale: Scale::new(scale),
+        }),
+        names: None,
+        format: FileFormat::Step,
+    };
+    add(&mut pd, IMPORT, ModelingOperation::Import(import));
+    pd
+}
+
+const ONE_LEFT_OUT: &str = "Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: Gearbox (1 of 3 bodies). Move them closer to the origin or export the file again in the program it comes from.";
+
+#[test]
+fn a_damaged_body_leaves_the_others_of_its_part_and_the_step_says_how_many_are_missing() {
+    let whole = String::from_utf8(rods_of_one_part(0.0, &[1.0, 7.5, 3.0])).unwrap();
+    assert!(whole.contains("('',(27.5,"));
+    let broken = whole.replacen("('',(27.5,", "('',(1E400,", 1);
+    for scale in [None, Some(1.0), Some(2.0)] {
+        let build = |file: &str| {
+            let (files, id) = attached(file.as_bytes().to_vec());
+            gearbox(id, scale).build_with(&files)
+        };
+        let (healthy, built) = (build(&whole), build(&broken));
+        assert!(built.errors.is_empty(), "{scale:?}: {:?}", built.errors);
+        let messages: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(messages, [ONE_LEFT_OUT], "{scale:?}");
+        let ids = |built: &BuiltModel| -> Vec<_> {
+            let bodies = built.bodies.iter();
+            bodies
+                .map(|body| (body.id.clone(), body.default_name()))
+                .collect()
+        };
+        let mut expected = ids(&healthy);
+        assert_eq!(expected.remove(1).1, "Gearbox");
+        assert_eq!(ids(&built), expected, "{scale:?}");
+    }
 }
 
 /// A part placed once, where a number of its placement is none.

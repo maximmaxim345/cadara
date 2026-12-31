@@ -9,7 +9,7 @@ use occara::step::{
 };
 use project::{Attachment, AttachmentId};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -140,7 +140,6 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
             },
         }],
         missing_files: Vec::new(),
-        damaged: Vec::new(),
         misplaced: Vec::new(),
         distorts: false,
     }
@@ -269,13 +268,15 @@ pub struct Outline {
     pub skipped: usize,
     /// Names of the other files parts of this one lie in.
     pub missing_files: Vec<String>,
-    /// Names of the damaged parts, empty for those without one. They come in without a shape.
-    pub damaged: Vec<String>,
+    /// What comes in without a shape, by the names of the parts.
+    pub damaged: Vec<Damage>,
     /// Names of the products at the origin of what places them, as the file is damaged where it
     /// says their place. Empty for those without one.
     pub misplaced: Vec<String>,
     /// How the file was read. One without a unit was read in millimeters, as `size` and `corner` are.
     pub format: FileFormat,
+    /// How many of the solids have a shape, counted where the file places them.
+    pub bodies: usize,
     /// How many faces all solids have.
     pub faces: usize,
 }
@@ -286,16 +287,15 @@ pub struct OutlineProduct {
     pub name: String,
     /// How many products of the same name come before it.
     pub nth: u32,
-    /// Whether it is a part whose solids have no shape, since the file is damaged there.
-    pub damaged: bool,
     pub content: OutlineContent,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum OutlineContent {
-    /// A part and how many solids it has.
+    /// A part, how many solids it has and how many of them are damaged.
     Part {
         solids: usize,
+        damaged: usize,
     },
     Assembly(Vec<PlacedProduct>),
 }
@@ -331,10 +331,10 @@ impl Outline {
             OutlineProduct {
                 name: name.to_owned(),
                 nth: count(nth),
-                damaged: is_damaged(product),
                 content: match &product.content {
                     TreeContent::Part { solids, .. } => OutlineContent::Part {
                         solids: solids.len(),
+                        damaged: solids.iter().filter(|solid| solid.is_damaged()).count(),
                     },
                     TreeContent::Assembly(occurrences) => {
                         OutlineContent::Assembly(placed(occurrences))
@@ -361,9 +361,10 @@ impl Outline {
             corner: low.map(|least| if least.is_finite() { least } else { 0.0 }),
             skipped: tree.flat.skipped,
             missing_files: tree.missing_files.clone(),
-            damaged: tree.damaged.clone(),
+            damaged: Damage::of(&tree.flat.solids),
             misplaced: tree.misplaced.clone(),
             format,
+            bodies: usable(&tree.flat.solids).count(),
             faces: tree
                 .flat
                 .solids
@@ -378,7 +379,8 @@ impl Outline {
     /// # Errors
     /// Returns [`ImportError::Numbers`] when all its parts are damaged.
     pub fn for_import(self) -> Result<Self, ImportError> {
-        if self.parts().next().is_some() && self.parts().all(|part| part.damaged) {
+        let damaged = |part: &OutlineProduct| matches!(part.content, OutlineContent::Part { solids, damaged } if solids == damaged);
+        if self.parts().next().is_some() && self.parts().all(damaged) {
             return Err(ImportError::Numbers);
         }
         Ok(self)
@@ -388,15 +390,6 @@ impl Outline {
     #[must_use]
     pub fn warnings(&self) -> Vec<String> {
         damages(&self.damaged, &self.misplaced)
-    }
-
-    /// Whether `part` of this file has no shape.
-    #[must_use]
-    pub fn is_damaged(&self, part: &FilePart) -> bool {
-        let mut parts = self.parts();
-        parts.any(|own| {
-            own.damaged && (own.name.as_str(), own.nth) == (part.product.as_str(), part.nth)
-        })
     }
 
     /// This outline of a file without a unit, when its lengths are in `unit`.
@@ -436,7 +429,7 @@ impl Outline {
     /// The parts of the file a step can import.
     pub fn parts(&self) -> impl Iterator<Item = &OutlineProduct> {
         self.products.iter().filter(
-            |product| matches!(product.content, OutlineContent::Part { solids } if solids > 0),
+            |product| matches!(product.content, OutlineContent::Part { solids, .. } if solids > 0),
         )
     }
 }
@@ -606,25 +599,67 @@ fn listed(names: &[String]) -> String {
     names.collect::<Vec<_>>().join(", ")
 }
 
-/// Says which parts come in without a shape and which away from their place.
-pub(crate) fn damages(damaged: &[String], misplaced: &[String]) -> Vec<String> {
+/// Bodies of the parts of one name that come in without a shape, as the file is damaged there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Damage {
+    /// Empty for parts without a name.
+    pub part: String,
+    pub missing: usize,
+    /// How many bodies the parts have, the missing ones included.
+    pub bodies: usize,
+}
+
+impl Damage {
+    /// The damage in `solids`, sorted by name.
+    pub(crate) fn of(solids: &Solids) -> Vec<Self> {
+        let mut parts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        for solid in solids {
+            let name = solid.name.as_deref().unwrap_or_default();
+            let (missing, bodies) = parts.entry(name).or_default();
+            *missing += usize::from(solid.is_damaged());
+            *bodies += 1;
+        }
+        let damaged = parts.into_iter().filter(|(_, (missing, _))| *missing > 0);
+        damaged
+            .map(|(part, (missing, bodies))| Self {
+                part: part.to_owned(),
+                missing,
+                bodies,
+            })
+            .collect()
+    }
+}
+
+impl std::fmt::Display for Damage {
+    /// The name of the part, with how many bodies are missing unless all are.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let part = match self.part.as_str() {
+            "" => words::import_unnamed_parts(),
+            part => part,
+        };
+        if self.missing == self.bodies {
+            f.write_str(part)
+        } else {
+            f.write_str(&words::import_damaged_bodies(
+                part,
+                self.missing,
+                self.bodies,
+            ))
+        }
+    }
+}
+
+/// Says which bodies come in without a shape and which parts away from their place.
+pub(crate) fn damages(damaged: &[Damage], misplaced: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     if !damaged.is_empty() {
-        lines.push(words::import_damaged_parts(listed(damaged)));
+        let damaged: Vec<_> = damaged.iter().map(ToString::to_string).collect();
+        lines.push(words::import_damaged_parts(damaged.join(", ")));
     }
     if !misplaced.is_empty() {
         lines.push(words::import_misplaced_parts(listed(misplaced)));
     }
     lines
-}
-
-/// Whether `product` is a part whose solids have no shape, since the file is damaged there.
-fn is_damaged(product: &TreeProduct) -> bool {
-    let TreeContent::Part { solids, .. } = &product.content else {
-        return false;
-    };
-    let faceless = |solid: &TreeSolid| solid.shape.faces().next().is_none();
-    !solids.is_empty() && solids.iter().all(faceless)
 }
 
 /// The solids an import brings in with the names of their parts and their colors.
@@ -636,10 +671,15 @@ pub(crate) fn solids(
     part: Option<&FilePart>,
 ) -> Result<Vec<StepSolid>, ImportError> {
     let solids = all_solids(contents, part)?;
-    if solids.iter().all(StepSolid::is_damaged) {
+    if usable(&solids).next().is_none() {
         return Err(ImportError::Numbers);
     }
     Ok(solids)
+}
+
+/// Those of `solids` that are not damaged.
+fn usable(solids: &Solids) -> impl Iterator<Item = &StepSolid> {
+    solids.iter().filter(|solid| !solid.is_damaged())
 }
 
 /// The solids of `part` where the part has them, or with `None` every one where the file places it,
@@ -659,11 +699,10 @@ fn all_solids(
     if solids.is_empty() {
         return Err(ImportError::NoSolids);
     }
-    let damaged = is_damaged(product);
     solids
         .iter()
         .map(|solid| {
-            let shape = if damaged || part.scale.is_one() {
+            let shape = if solid.is_damaged() || part.scale.is_one() {
                 solid.shape.clone()
             } else {
                 let scaling =

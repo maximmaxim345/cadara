@@ -3,6 +3,7 @@
 use modeling_module::operation::import::{contents, read_ahead, unkept, KEPT_FROM};
 use occara::step::{ReadWatch, StepTree, TreeContent};
 use project::Attachment;
+use std::collections::BTreeSet;
 
 const FILES: [&[u8]; 4] = [
     include_bytes!("../../occara/tests/data/bracket.step"),
@@ -45,11 +46,7 @@ fn described(tree: &StepTree) -> String {
         .collect();
     format!(
         "{products:#?} {:?} {solids:#?} {} {:?} {:?} {}",
-        tree.roots,
-        tree.flat.skipped,
-        tree.missing_files,
-        (&tree.damaged, &tree.misplaced),
-        tree.distorts
+        tree.roots, tree.flat.skipped, tree.missing_files, tree.misplaced, tree.distorts
     )
 }
 
@@ -94,7 +91,11 @@ fn a_kept_read_holds_which_parts_are_damaged_or_misplaced_and_their_place_among_
     let damaged = damaged.as_bytes();
     let read = contents(&large(damaged));
     let read = read.as_ref().as_ref().unwrap();
-    assert_eq!((read.damaged.len(), read.misplaced.len()), (1, 1));
+    let solids = read.flat.solids.iter();
+    let parts: BTreeSet<_> = (solids.filter(|solid| solid.is_damaged()))
+        .map(|solid| &solid.name)
+        .collect();
+    assert_eq!((parts.len(), read.misplaced.len()), (1, 1));
     let later = large(damaged);
     later.keep_read(kept_of(damaged));
     let loaded = contents(&later);
