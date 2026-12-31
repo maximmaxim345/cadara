@@ -335,6 +335,7 @@ happens instead:
 | A parameter's name, and the value left where a deleted one was used | 1 KiB, since each use repeats it, and 32 bytes for the number a merge puts behind a name that is taken |
 | A number | finite |
 | The time it was written | before the year 10000 |
+| How deep its data nests, as the name of a face on a chain of Extrudes does | 1,000 levels (`saved-format.md` section 4) |
 
 The bounds on receipt read the entry alone, so every peer refuses the same
 entries in every order of arrival. The ones on replay read what the entries
