@@ -356,6 +356,11 @@ pub trait WritesState: Module {
     fn files(_data: &Self::PersistentData) -> Vec<AttachmentId> {
         Vec::new()
     }
+    /// Other data `data` still names without reading it, which stays behind.
+    #[must_use]
+    fn left_behind(_data: &Self::PersistentData) -> Vec<DataId> {
+        Vec::new()
+    }
     /// The transactions that make `data` of the default.
     fn writes(data: &Self::PersistentData) -> Vec<<Self::PersistentData as DataSection>::Args>;
 }
@@ -434,6 +439,7 @@ pub struct SolveHooks {
 pub struct StateHooks {
     pub settle: fn(&mut ErasedData, &[DataId]) -> Result<(), String>,
     pub files: fn(&ErasedData) -> Vec<AttachmentId>,
+    pub left_behind: fn(&ErasedData) -> Vec<DataId>,
     pub writes: fn(&ErasedData) -> Vec<ErasedDataTransactionArgs>,
 }
 
@@ -701,6 +707,10 @@ impl ModuleRegistry {
             files: |data| {
                 data.downcast_ref::<M>()
                     .map_or_else(Vec::new, |data| M::files(&data.persistent))
+            },
+            left_behind: |data| {
+                data.downcast_ref::<M>()
+                    .map_or_else(Vec::new, |data| M::left_behind(&data.persistent))
             },
             writes: |data| {
                 let Some(data) = data.downcast_ref::<M>() else {

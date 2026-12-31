@@ -426,10 +426,13 @@ fn a_part_keeps_its_number_in_the_parts_list_of_a_copied_drawing() {
         source,
         overrides: std::collections::BTreeMap::default(),
     };
-    list.numbers = vec![PartNumber {
-        part: numbered(peer.part),
-        number: 7,
-    }];
+    let lost = DataId::new_v4();
+    let number = |source, number| PartNumber {
+        part: numbered(source),
+        number,
+    };
+    // The assembly no longer places the second one, whose number stays taken.
+    list.numbers = vec![number(peer.part, 7), number(lost, 8)];
     let drawing = new_document::<DrawingModule>(
         &mut peer,
         &reg,
@@ -456,6 +459,8 @@ fn a_part_keeps_its_number_in_the_parts_list_of_a_copied_drawing() {
         .parts_table(Uuid::from_u128(980))
         .unwrap();
     assert_eq!(list.numbers_of(&[part]), [7]);
+    assert_eq!(list.numbers.len(), 2);
+    assert!(list.numbers.iter().all(|given| given.part.source != lost));
 }
 
 /// An assembly that lists a part of another document or project as its own could delete it.

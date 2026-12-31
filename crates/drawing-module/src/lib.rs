@@ -102,6 +102,14 @@ impl project::RemapReferences for DrawingModule {
 }
 
 impl project::WritesState for DrawingModule {
+    /// The parts a parts list has a number for, also those the assembly lost since.
+    fn left_behind(data: &Drawing) -> Vec<DataId> {
+        let sheets = data.sheets().iter();
+        let numbers = sheets.flat_map(|sheet| &sheet.parts_tables);
+        let numbers = numbers.flat_map(|table| &table.numbers);
+        numbers.map(|given| given.part.source).collect()
+    }
+
     fn writes(data: &Drawing) -> Vec<DrawingTransaction> {
         data.writes()
     }

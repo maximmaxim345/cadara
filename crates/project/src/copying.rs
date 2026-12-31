@@ -331,7 +331,9 @@ impl Project {
         // An id the source lost could name something here, where the copy would then show it.
         for (_, data) in taken.documents.iter().flat_map(|document| &document.data) {
             let read = reg.0.get(&data.module).and_then(|entry| entry.references);
-            for lost in read.map_or_else(Vec::new, |read| read(data)) {
+            let read = read.map_or_else(Vec::new, |read| read(data));
+            let named = state_hooks(data, reg).map(|hooks| (hooks.left_behind)(data));
+            for lost in read.into_iter().chain(named.into_iter().flatten()) {
                 ids.entry(lost).or_insert_with(DataId::new_v4);
             }
         }
