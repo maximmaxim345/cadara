@@ -16,6 +16,10 @@ pub trait Notes: Send + Sync + std::fmt::Debug {
     fn building(&self, steps: &[(PartStep, web_time::Instant)]);
     /// Hears that a step of a part builds again, so the next start no longer leaves it out.
     fn build_again(&self, part: DataId, step: Uuid);
+    /// Those of one more cache, whose steps come on top of the ones this one hears.
+    fn beside(&self) -> Option<Arc<dyn Notes>> {
+        None
+    }
 }
 
 impl ModelCache {
@@ -212,7 +216,7 @@ fn closed_steps(built: &Built) -> Vec<Uuid> {
 }
 
 /// The steps of its own `built` leaves out for a reason in `of`.
-fn halted_steps(built: &Built, of: fn(Halt) -> bool) -> Vec<Uuid> {
+pub fn halted_steps(built: &Built, of: fn(Halt) -> bool) -> Vec<Uuid> {
     built.as_ref().map_or_default(|shown| {
         let errors = shown.model().errors.iter();
         errors

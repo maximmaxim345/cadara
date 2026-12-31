@@ -12,4 +12,7 @@ fn test_send_sync() {
     assert_send_sync::<AskedLines>();
     assert_send_sync::<LinesTask>();
     assert_send_sync::<Copies>();
+    assert_send_sync::<model_cache::Shelf>();
+    assert_send_sync::<model_cache::Trials>();
+    assert_send_sync::<model_cache::Work>();
 }

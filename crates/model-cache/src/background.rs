@@ -34,6 +34,10 @@ const OTHERS_WAIT: Duration = Duration::from_secs(1);
 pub trait Background: Send + Sync + std::fmt::Debug {
     /// Runs `build` on another thread.
     fn spawn(&self, build: Box<dyn FnOnce() + Send>);
+    /// Runs `walk`, which nobody waits for yet, on another thread behind those of [`Self::spawn`].
+    fn spawn_behind(&self, walk: Box<dyn FnOnce() + Send>) {
+        self.spawn(walk);
+    }
     /// Readies `model` further on the thread that built it, once the cache triangulated it and before anyone can take it.
     fn prepare(&self, _model: &BuiltModel) {}
     /// Says a build landed, on the thread that built it.
@@ -657,7 +661,7 @@ impl ModelCache {
         // A host's own builds still show the instance edited in front of it, so none stands in.
         let other = match key.1 {
             Build::Shown | Build::Drafted | Build::DraftedOverridden(_) => Some(Build::Built),
-            Build::Hosting { .. } | Build::Others(_) => None,
+            Build::Hosting { .. } | Build::Others(_) | Build::Between => None,
             // The part's own values stand in until the instance's land.
             Build::InPlace { .. } => Some(shown),
             Build::Built | Build::BeforeDraft | Build::RolledBack | Build::Overridden(_) => {

@@ -86,6 +86,19 @@ impl Fixture {
         Arc::new(self.project.create_view(&self.reg).unwrap())
     }
 
+    /// Goes on writing on a new branch of the one written so far, returning that one.
+    pub fn fork(&mut self) -> project::BranchId {
+        let before = self.project.current_branch();
+        self.project
+            .create_branch(project::BranchId::new(), "Aside", &self.reg)
+            .unwrap();
+        before
+    }
+
+    pub fn switch(&mut self, branch: project::BranchId) {
+        self.project.switch_branch(branch);
+    }
+
     pub fn attach(&mut self, file: Arc<project::Attachment>) -> project::AttachmentId {
         let mut cb = ChangeBuilder::from(&*self.view());
         let id = cb.add_shared_attachment(file);
