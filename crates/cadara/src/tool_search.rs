@@ -68,15 +68,21 @@ impl Found {
 }
 
 impl App {
-    /// The rows the search lists for its text, the tools before the goals.
+    /// The rows the search lists for its text: the tools before the goals, except that a goal whose
+    /// title says the text comes before the tools the text doesn't name.
     pub(crate) fn found(&self, text: &str) -> Vec<Found> {
         let mut tools = icara::find_tools(&self.listed_groups(), text);
         let mut goals = self.found_goals(text);
         tools.truncate(MOST_ROWS - goals.len().min(KEPT_GOALS));
         goals.truncate(MOST_GOALS.min(MOST_ROWS - tools.len()));
-        let goals = goals.into_iter().map(Found::Goal);
-        let tools = tools.into_iter().map(|tool| Found::Tool(Box::new(tool)));
-        tools.chain(goals).collect()
+        let titled = goals.iter().any(|goal| goals::names(text, goal));
+        let (first, last): (Vec<_>, Vec<_>) =
+            (tools.into_iter()).partition(|tool| tool.named || !titled);
+        let row = |tool| Found::Tool(Box::new(tool));
+        (first.into_iter().map(row))
+            .chain(goals.into_iter().map(Found::Goal))
+            .chain(last.into_iter().map(row))
+            .collect()
     }
 
     /// The rows of the open `search`.
@@ -315,12 +321,17 @@ impl App {
         if search.text.trim().is_empty() && (search.in_gallery || self.shown_history().is_some()) {
             return None;
         }
-        let (mut tools, mut goals) = (Vec::new(), Vec::new());
+        let (mut tools, mut goals, mut others) = (Vec::new(), Vec::new(), Vec::new());
         for (row, found) in self.rows(search).into_iter().enumerate() {
             let run = send(ToolSearchMessage::Run(Some(row)));
             let highlighted = row == search.highlight;
             match found {
-                Found::Tool(tool) => tools.push(icara::SearchResult {
+                Found::Tool(tool) => if goals.is_empty() {
+                    &mut tools
+                } else {
+                    &mut others
+                }
+                .push(icara::SearchResult {
                     preview: if tool.on_press.is_some() {
                         icara::inline_icon(tool.icon, icara::theme::TOOL_ICON)
                     } else {
@@ -346,7 +357,11 @@ impl App {
         }
         let texts = goals::texts();
         Some(icara::results_list(
-            vec![("", tools), (&texts.heading, goals)],
+            vec![
+                ("", tools),
+                (&texts.heading, goals),
+                (words::tools_others(), others),
+            ],
             &texts.nothing,
         ))
     }

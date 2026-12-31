@@ -167,8 +167,9 @@ fn enter_runs_the_tool_with_the_typed_name_above_the_goals() {
     let rows = part.search_rows();
     let goal = |row: &(String, bool, bool)| row.1;
     assert_eq!(rows[0].0, "Hole", "{rows:?}");
-    assert!(rows.is_sorted_by_key(goal), "{rows:?}");
-    assert!(rows.iter().any(goal), "{rows:?}");
+    let place = |name: &str| rows.iter().position(|(row, ..)| row == name).unwrap();
+    assert!(goal(&rows[1]), "{rows:?}");
+    assert!(place("Drill a hole for a screw") < place("Offset face"));
     // Without a solid no Hole can run, so Enter opens the first goal.
     ask(&mut part, &["toolsearch:run"]);
     assert!(part.goal().contains("hole"), "{}", part.goal());
@@ -180,6 +181,41 @@ fn enter_runs_the_tool_with_the_typed_name_above_the_goals() {
     ask(&mut part, &["toolsearch:run"]);
     assert_eq!(part.goal(), "none");
     assert!(part.shows_text("Countersink"));
+}
+
+#[test]
+fn a_tool_or_guide_called_like_the_text_comes_before_tools_with_the_text_in_a_search_word() {
+    let _serial = serial();
+    let mut part = open(DESKTOP, "newdoc");
+    let type_text = |part: &mut ShellHarness, text: &str| {
+        part.page_key("Space");
+        part.page_type(text);
+        part.search_rows()
+    };
+    let rows = type_text(&mut part, "text");
+    assert_eq!(rows[0].0, "Put text on a part", "{rows:?}");
+    assert!(rows[0].2, "{rows:?}");
+    assert!(rows.iter().any(|row| row.0 == "App settings"), "{rows:?}");
+    assert!(part.shows_text("Other tools"));
+    part.page_key("Enter");
+    let open = part.goal();
+    assert!(open.starts_with("\"Put text on a part\""), "{open}");
+    ask(&mut part, &["goal:close"]);
+
+    // People who know the tools find them by the name another program has.
+    add_box(&mut part);
+    ask(&mut part, &["escape"]);
+    for (typed, tool) in [("round", "Fillet"), ("rou", "Fillet"), ("drill", "Hole")] {
+        let rows = type_text(&mut part, typed);
+        assert_eq!(rows[0], (tool.to_owned(), false, true), "{typed}: {rows:?}");
+        part.page_key("Escape");
+    }
+
+    play(&mut part, &["add:sketch", "plane:xy"]);
+    let rows = type_text(&mut part, "text");
+    let names: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
+    assert_eq!(names[..2], ["Text", "Put text on a part"], "{rows:?}");
+    assert!(rows[0].2, "{rows:?}");
 }
 
 /// Takes the names out of `wanted` that get a ring on the page.

@@ -1098,7 +1098,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   types, ignoring case. A name that starts with the text comes first, then
   one with a later word starting with it, then a search name doing the
   same, then a name and last a search name holding it inside a word, each
-  in gallery order. The search names are:
+  in gallery order. A text names a tool when the tool's name has a word
+  starting with it, or a search name starts with it and holds no further
+  whole word, so "rou" and "round" name Fillet and "text" doesn't name App
+  settings by its "text size". Of two tools found alike, one the text names
+  comes first. Guides called like the text come right after the tools it
+  names (`goals.md` 2). The search names are:
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
     Sweep by swept. Hole by drill, counterbore, countersink, clearance,
     tap, screw, thread, nut, insert, heat-set insert, hexagon, D shaft,

@@ -702,3 +702,7 @@ tools-guides = Guides
 
 # Placeholder in the search field beside Guides in All tools. Keep it short for a narrow phone.
 tools-find = Find a tool or guide
+
+# Heading in the list the tool search shows, above tools that only have to do with the typed text,
+# below the guides called like it.
+tools-others = Other tools

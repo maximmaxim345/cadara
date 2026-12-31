@@ -323,14 +323,17 @@ pub struct FoundTool<Message> {
     pub key: Option<&'static str>,
     /// Disabled when `None`.
     pub on_press: Option<Message>,
+    /// Whether the text names the tool: a word of its name starts with it, or a search name does
+    /// and the text reaches its last word. `text` names nothing whose search name is `text size`.
+    pub named: bool,
 }
 
 /// The tiles [`tool_gallery`] shows for `groups` and the tools' search entries whose name holds `query`, ignoring case.
 ///
 /// Names starting with `query` come first, then names with a later word
-/// starting with it, then search names doing the same, then names and
-/// last search names holding it inside a word, each in gallery order. An
-/// empty `query` finds nothing.
+/// starting with it, then the search names it names ([`FoundTool::named`]),
+/// then the others doing the same, then names and last search names holding
+/// it inside a word, each in gallery order. An empty `query` finds nothing.
 #[must_use]
 pub fn find_tools<Message: Clone>(
     groups: &[ToolGroup<Message>],
@@ -352,6 +355,7 @@ pub fn find_tools<Message: Clone>(
                         reason: tool.tip.clone().filter(|_| shown.on_press.is_none()),
                         key: shown.key.filter(|_| shown.on_press.is_some()),
                         on_press: shown.on_press,
+                        named: false,
                     };
                     (found, [&[][..], tool.search_names])
                 });
@@ -368,24 +372,33 @@ pub fn find_tools<Message: Clone>(
                         reason: tip.clone().filter(|_| on_press.is_none()),
                         key: None,
                         on_press,
+                        named: false,
                     };
                     (found, [entry.own_names, entry.names])
                 });
                 tiles.chain(entries)
             })
         })
-        .filter_map(|(tool, others)| {
-            let key =
-                |name: &str, other| match_rank(name, &query).map(|rank| (rank == 2, other, rank));
-            let rank = std::iter::once(key(&tool.label, false))
-                .chain(others.iter().copied().flatten().map(|name| key(name, true)))
-                .flatten()
-                .min()?;
+        .filter_map(|(mut tool, others)| {
+            let by_name = match_rank(&tool.label, &query).map(|rank| (rank == 2, false, 0, rank));
+            let by_others = others.iter().copied().flatten().filter_map(|name| {
+                let rank = match_rank(name, &query)?;
+                Some((rank == 2, true, u8::from(!reaches_end(name, &query)), rank))
+            });
+            let rank = by_name.into_iter().chain(by_others).min()?;
+            tool.named = !rank.0 && rank.2 == 0;
             Some((rank, tool))
         })
         .collect();
     found.sort_by_key(|(rank, _)| *rank);
     found.into_iter().map(|(_, tool)| tool).collect()
+}
+
+/// Whether `name` starts with the lowercase `query`, which leaves out no whole word of it.
+fn reaches_end(name: &str, query: &str) -> bool {
+    let name = name.to_lowercase();
+    name.strip_prefix(query)
+        .is_some_and(|rest| !rest.contains(char::is_whitespace))
 }
 
 /// 0 when `label` starts with the lowercase `query`, 1 when a later word does, 2 when only the inside of a word holds it.

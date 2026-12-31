@@ -310,13 +310,26 @@ fn fits(typed: &str, of: &str) -> bool {
             .is_some_and(|ending| ending.len() <= ENDING)
 }
 
+/// The words of `query` that say something about a goal.
+fn telling_words(query: &str) -> Vec<String> {
+    let small = &texts().small_words;
+    words_of(query)
+        .filter(|word| !small.contains(word))
+        .collect()
+}
+
+/// Whether the title of `goal` holds every word of `query` that says something.
+pub fn names(query: &str, goal: &Goal) -> bool {
+    let typed = telling_words(query);
+    let words: Vec<&str> = typed.iter().map(String::as_str).collect();
+    !words.is_empty() && goal.fits(&words).1 == words.len()
+}
+
 /// The goals `query` finds, those that start in a document of `kind` first.
 pub fn find(query: &str, kind: Kind) -> Vec<&'static Goal> {
-    let texts = texts();
-    let typed: Vec<String> = words_of(query).collect();
-    let telling = |word: &&String| !texts.small_words.contains(*word);
-    let words: Vec<&str> = typed.iter().filter(telling).map(String::as_str).collect();
-    let mut found: Vec<_> = texts
+    let typed = telling_words(query);
+    let words: Vec<&str> = typed.iter().map(String::as_str).collect();
+    let mut found: Vec<_> = texts()
         .goals
         .iter()
         .map(|goal| (goal.fits(&words), goal))

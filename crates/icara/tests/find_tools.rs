@@ -55,6 +55,41 @@ fn a_search_name_comes_after_a_word_of_a_tool_name_and_before_the_inside_of_a_wo
 }
 
 #[test]
+fn a_text_names_a_tool_whose_name_it_starts_or_whose_search_name_it_reaches_the_end_of() {
+    let tool = |label: &str| Tool::new(Icon::Check, label, false, Some(()));
+    let groups = [ToolGroup::new(
+        "All",
+        vec![
+            tool("App settings").search_names(&["text size", "display name"]),
+            tool("Emboss").search_names(&["texture"]),
+            tool("Context"),
+            tool("Text"),
+        ],
+    )];
+    let found = |query| {
+        icara::find_tools(&groups, query)
+            .into_iter()
+            .map(|tool| (tool.label, tool.named))
+            .collect::<Vec<_>>()
+    };
+    let row = |label: &str, named| (label.to_owned(), named);
+    for query in ["tex", "text"] {
+        assert_eq!(
+            found(query),
+            [
+                row("Text", true),
+                row("Emboss", true),
+                row("App settings", false),
+                row("Context", false),
+            ],
+            "{query}"
+        );
+    }
+    assert_eq!(found("text s"), [row("App settings", true)]);
+    assert_eq!(found("name"), [row("App settings", false)]);
+}
+
+#[test]
 fn a_search_entry_is_found_by_its_own_names_which_find_no_other_entry() {
     let entries = vec![
         icara::SearchEntry::new("Offset datum", &["plane"], Some("offset")),
