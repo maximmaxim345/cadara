@@ -11,7 +11,12 @@ use assembly_module::session::AssemblySession;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use iced::Point;
+use modeling_module::expression::{Expression, Units};
+use modeling_module::number::{Input, Number};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Delete, ModelingTransaction};
 use modeling_module::section_view::SectionPlane;
+use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::PickMode;
 use modeling_workspace::viewport::value_handle::HandleTarget;
 use project::DataId;
@@ -893,24 +898,64 @@ fn a_part_measures_the_same_apart_and_together_and_reads_where_it_stands() {
     assert_measures(&assembly, &together);
 }
 
+fn free_plate_bounds(assembly: &WorkspaceHarness) -> ([f64; 3], [f64; 3]) {
+    let state = assembly.view_state();
+    let model = &state
+        .view
+        .model
+        .as_ref()
+        .expect("the view shows the plates")
+        .0;
+    let shape = model.occurrences[2]
+        .placed_shape()
+        .expect("the plate builds");
+    shape.bounding_box().expect("the plate has a size")
+}
+
+#[test]
+fn measure_drops_a_corner_when_its_source_changes_or_disappears() {
+    for delete in [false, true] {
+        let mut assembly = apart();
+        assembly.msg("measure");
+        let (low, high) = free_plate_bounds(&assembly);
+        assembly.click_world([high[0], low[1], high[2]]);
+        assert_eq!(measured(&assembly).2, ["Position"]);
+        let source = placed(&assembly, 2).source;
+        let step = assembly
+            .view()
+            .open_data_by_id::<ModelingModule>(source)
+            .expect("the plate is a Part")
+            .persistent
+            .steps()
+            .iter()
+            .find(|step| matches!(step.operation, ModelingOperation::Extrude(_)))
+            .expect("the plate is extruded")
+            .clone();
+        let change = if delete {
+            ModelingTransaction::Delete(Delete {
+                id: step.id,
+                name: step.name,
+            })
+        } else {
+            ModelingTransaction::SetExpression {
+                step_id: step.id,
+                input: Input::Number(Number::Depth),
+                expression: Some(Expression::new("30 mm", Units::default())),
+                settled: None,
+            }
+        };
+        assembly.change_elsewhere::<ModelingModule>(source, [change]);
+        assert_eq!(measured(&assembly).0, 0);
+        assert!(assembly.view_state().view.picked_snaps.is_empty());
+    }
+}
+
 #[test]
 fn picks_on_a_part_shown_apart_stay_when_it_goes_together() {
     let mut assembly = apart();
     assembly.msg("measure");
     assert!(session(&assembly).exploded.is_some());
-    let (low, high) = {
-        let state = assembly.view_state();
-        let model = &state
-            .view
-            .model
-            .as_ref()
-            .expect("the view shows the plates")
-            .0;
-        let shape = model.occurrences[2]
-            .placed_shape()
-            .expect("the plate builds");
-        shape.bounding_box().expect("the plate has a size")
-    };
+    let (low, high) = free_plate_bounds(&assembly);
     let corner = [high[0], low[1], high[2]];
     assembly.click_world(corner);
     let point = measured(&assembly);

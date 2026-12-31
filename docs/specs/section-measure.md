@@ -59,6 +59,8 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - Picks on a placed part go along when the part moves, by a joint, a drag
   or an exploded view. While an exploded view shows two picks apart from
   each other nothing is measured between them (`assembly.md` section 12).
+- Measure drops a snap point when its source edge or face changes shape,
+  moves within the part or disappears.
 - A pick after two starts a new measurement, like Fusion.
 - Esc drops Measure's picks, the next Esc closes it.
 

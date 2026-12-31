@@ -535,7 +535,17 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
         built.names.beside(&pick.name).live_of(sub) == Some((&pick.name, pick.fingerprint))
     };
     match pick {
-        Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
+        Pick::Point(snap) => {
+            // A rigid move has already updated both the point and its source fingerprint.
+            let source = &snap.pick;
+            built
+                .names
+                .beside(&source.name)
+                .resolve(&source.name)
+                .iter()
+                .any(|live| live.fingerprint == source.fingerprint)
+                .then(|| Target::Point(snap.point.at.as_dvec3().into()))
+        }
         Pick::Part(path) => built
             .placed_at(path)
             .filter(|p| p.shown)?
