@@ -22,7 +22,6 @@ impl WebShell {
     /// Starts the shell on what the browser stores, as the page does.
     pub async fn start() -> Self {
         wasm_libc::init();
-        crate::web::install();
         let store = storage::fs::platform();
         store.load().await;
         crate::install_store(store);
@@ -30,6 +29,14 @@ impl WebShell {
             app: App::new(false),
         };
         shell.run(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+        shell
+    }
+
+    /// Like [`Self::start`], and listens to the page as the app does. From then on the page has the
+    /// phone keyboard of the app, which takes the focus from any other one.
+    pub async fn start_listening() -> Self {
+        let shell = Self::start().await;
+        crate::web::install();
         shell
     }
 

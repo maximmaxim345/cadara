@@ -8,7 +8,7 @@ wasm_bindgen_test_configure!(run_in_browser);
 
 #[wasm_bindgen_test]
 async fn the_canvas_leaves_the_zoom_keys_to_the_browser() {
-    let shell = WebShell::start().await;
+    let shell = WebShell::start_listening().await;
     for key in ["+", "=", "-", "_", "0"] {
         let ctrl = shell.canvas_gets(|press| {
             press.set_key(key);
@@ -32,7 +32,7 @@ async fn the_canvas_leaves_the_zoom_keys_to_the_browser() {
 
 #[wasm_bindgen_test]
 async fn the_canvas_gets_every_other_key() {
-    let shell = WebShell::start().await;
+    let shell = WebShell::start_listening().await;
     let undo = shell.canvas_gets(|press| {
         press.set_key("z");
         press.set_ctrl_key(true);
