@@ -9,6 +9,8 @@ use crate::design_panel::MenuTarget;
 use crate::numbers::{Field, Unit};
 use crate::parts_panel::PanelMessage;
 
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::parameters::Parameters;
@@ -126,8 +128,8 @@ impl PartWorkspace {
             ParamMessage::Commit => self.commit_parameter(cx),
             ParamMessage::AskDelete(name) => {
                 self.menu = None;
-                if Self::parameter_uses(&cx.read(), &name).is_empty() {
-                    self.delete_parameter(cx, name);
+                if Self::parameter_users(&cx.read(), &name).is_empty() {
+                    self.delete_parameter(cx, &name);
                 } else {
                     self.params.confirm_delete = Some(name);
                     cx.request(workspace::Request::ShowView);
@@ -135,7 +137,7 @@ impl PartWorkspace {
             }
             ParamMessage::ConfirmDelete => {
                 if let Some(name) = self.params.confirm_delete.take() {
-                    self.delete_parameter(cx, name);
+                    self.delete_parameter(cx, &name);
                 }
             }
             ParamMessage::CancelDelete => self.params.confirm_delete = None,
@@ -179,33 +181,92 @@ impl PartWorkspace {
         Self::persistent(cx).parameter_uses(name, Self::draft(cx).map(|d| &d.item))
     }
 
+    /// The steps using parameter `name`, then the placements of an inline part whose value reads it.
+    fn parameter_users(cx: &ViewCx<'_>, name: &str) -> Vec<String> {
+        let steps = Self::parameter_uses(cx, name).into_iter();
+        let steps = steps.filter_map(|id| Some(Self::step(cx, id)?.name));
+        let placed = Self::placements_naming(cx, name).into_iter();
+        steps
+            .chain(placed.map(|i| Self::placement_name(cx, i)))
+            .collect()
+    }
+
+    /// The placements of an inline part with a value for one of its parameters that names `name`.
+    fn placements_naming<'v>(cx: &ViewCx<'v>, name: &str) -> Vec<&'v Instance> {
+        let own = Self::persistent(cx).parameters();
+        assembly_module::host_of(cx.view, cx.data)
+            .map_or_default(|(_, assembly)| assembly.overrides_naming(cx.data, own, name).collect())
+    }
+
+    fn placement_name(cx: &ViewCx<'_>, placed: &Instance) -> String {
+        let host = assembly_module::host_of(cx.view, cx.data);
+        let instances = host.map_or_default(|(_, assembly)| assembly.instances());
+        workspace_kit::documents::instance_name(cx.view, instances, placed.id)
+    }
+
+    /// Commits `changes`, which give parameter `from` the name `to` or without one delete it, and
+    /// has the values set for placements of an inline part follow in the same undo step.
+    fn commit_replacing(
+        cx: &mut Cx<'_>,
+        changes: Vec<ModelingTransaction>,
+        from: &str,
+        to: Option<&str>,
+    ) {
+        let read = cx.read();
+        let (part, outer) = (Self::persistent(&read), Self::outer_parameters(&read));
+        let follow: Vec<AssemblyTransaction> = Self::placements_naming(&read, from)
+            .into_iter()
+            .filter_map(|placed| {
+                let to = to.map(str::to_owned).or_else(|| {
+                    let part = part.overridden(&placed.overrides);
+                    expression::parameter_literal(from, &part.parameters().scoped(&outer))
+                })?;
+                let mut overrides = placed.overrides.clone();
+                for value in overrides.values_mut() {
+                    value.text = expression::replace_name(&value.text, from, &to);
+                }
+                let change = InstanceChange::SetOverrides(overrides);
+                Some(AssemblyTransaction::EditInstance {
+                    id: placed.id,
+                    change,
+                })
+            })
+            .collect();
+        let view = cx.view.clone();
+        Self::commit(cx, |data, cb| {
+            crate::draft::record_persistent(data, cb, changes);
+            let host = assembly_module::host_of(&view, data.id);
+            let host = host.and_then(|(id, _)| view.open_data_by_id::<AssemblyModule>(id));
+            if let Some(host) = host {
+                for change in follow {
+                    host.apply_persistent(change, cb);
+                }
+            }
+        });
+    }
+
     pub(crate) fn clear_parameter_selection(&mut self) {
         self.params.selected = None;
         self.params.shown_uses.clear();
     }
 
     /// Removes parameter `name`, putting its value where it was used.
-    fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: String) {
-        let value = expression::parameter_literal(&name, &Self::scope_parameters(&cx.read()));
+    fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: &str) {
+        let value = expression::parameter_literal(name, &Self::scope_parameters(&cx.read()));
         if let Some(value) = &value {
-            if !Self::may_replace(&cx.read(), &name, value) {
+            if !Self::may_replace(&cx.read(), name, value) {
                 cx.request(workspace::Request::Notice(
-                    workspace_kit::parameters::kept_notice(&name),
+                    workspace_kit::parameters::kept_notice(name),
                 ));
                 return;
             }
         }
-        Self::commit(cx, |data, cb| {
-            crate::draft::record_persistent(
-                data,
-                cb,
-                vec![ModelingTransaction::DeleteParameter {
-                    name,
-                    value,
-                    settled: None,
-                }],
-            );
-        });
+        let delete = ModelingTransaction::DeleteParameter {
+            name: name.to_string(),
+            value,
+            settled: None,
+        };
+        Self::commit_replacing(cx, vec![delete], name, None);
         self.follow_parameters(cx);
         self.clear_parameter_selection();
     }
@@ -320,11 +381,30 @@ impl PartWorkspace {
                     Self::units(cx),
                 )
             })
+            .or_else(|| Self::name_taken(cx, edit.name.trim()))
     }
 
-    /// Whether the part and the open dialog may take `to` in place of parameter `from`.
+    /// Why the part takes no parameter `name`: a placement reads the assembly's parameter of that
+    /// name and would read the part's from then on.
+    fn name_taken(cx: &ViewCx<'_>, name: &str) -> Option<EditError> {
+        let has = |table: &[Parameter]| table.iter().any(|p| p.name == name);
+        if has(Self::persistent(cx).parameters()) || !has(&Self::outer_parameters(cx)) {
+            return None;
+        }
+        let placed = *Self::placements_naming(cx, name).first()?;
+        Some(workspace_kit::parameters::read_by_placement(
+            &Self::placement_name(cx, placed),
+            name,
+        ))
+    }
+
+    /// Whether the part, the values set for its placements and the open dialog may take `to` in
+    /// place of parameter `from`.
     fn may_replace(cx: &ViewCx<'_>, from: &str, to: &str) -> bool {
+        let placed = Self::placements_naming(cx, from).into_iter();
+        let values = placed.flat_map(|i| i.overrides.values().map(|e| e.text.as_str()));
         Self::persistent(cx).may_replace_parameter(from, to)
+            && expression::may_replace(values, from, to)
             && Self::draft(cx).is_none_or(|draft| draft.item.may_replace_parameter(from, to))
     }
 
@@ -396,13 +476,15 @@ impl PartWorkspace {
             .collect();
         if let Some(from) = renamed {
             transactions.push(ModelingTransaction::RenameParameter {
-                from,
+                from: from.clone(),
                 to: name.clone(),
             });
+            Self::commit_replacing(cx, transactions, &from, Some(&name));
+        } else {
+            Self::commit(cx, |data, cb| {
+                crate::draft::record_persistent(data, cb, transactions);
+            });
         }
-        Self::commit(cx, |data, cb| {
-            crate::draft::record_persistent(data, cb, transactions);
-        });
         self.drop_vanished_picks(&cx.read());
         self.follow_parameters(cx);
         self.apply_typed_numbers(cx);
@@ -563,10 +645,7 @@ impl PartWorkspace {
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
         let name = self.params.confirm_delete.as_ref()?;
-        let names: Vec<String> = Self::parameter_uses(cx, name)
-            .into_iter()
-            .filter_map(|id| Some(Self::step(cx, id)?.name))
-            .collect();
+        let names = Self::parameter_users(cx, name);
         Some(workspace_kit::parameters::delete_dialog(
             name,
             &names,

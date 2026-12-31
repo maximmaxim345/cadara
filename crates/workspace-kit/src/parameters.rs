@@ -481,6 +481,17 @@ pub fn rename_too_long(
     })
 }
 
+/// Why a part takes no parameter `name`, which the value set for `placement` reads from the assembly
+/// around the part and would read from the part then.
+#[must_use]
+pub fn read_by_placement(placement: &str, name: &str) -> EditError {
+    EditError {
+        field: EditField::Name,
+        message: crate::words::kit_parameter_read_by_placement(placement, name),
+        unfinished: true,
+    }
+}
+
 /// The notice when parameter `name` stays, since putting its value where it is used makes the expressions too long.
 #[must_use]
 pub fn kept_notice(name: &str) -> String {

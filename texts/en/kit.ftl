@@ -537,6 +537,15 @@ kit-draw-inscribed-polygon = Inscribed polygon
 # Name of the tool that draws a polygon with equal sides, whose sides touch a circle from outside.
 kit-draw-circumscribed-polygon = Circumscribed polygon
 
+## Parameters, numbers of a document with a name, which its formulas use. A panel lists them.
+
+# Error below the row of a parameter the user adds or renames in a part that is modeled inside an
+# assembly. One placement of the part has a value of its own, a formula with the typed name, which so far
+# means the parameter of the assembly. It would mean the part's from then on, so the part can't take it.
+# $placement: the name of the placed part, for example "Leg 2".
+# $name: the typed name, for example "gap".
+kit-parameter-read-by-placement = { $placement } reads the parameter “{ $name }” of the assembly.
+
 ## Files that could not be written, read or opened again
 
 # Error after an export or another file the user saves.
