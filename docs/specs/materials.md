@@ -246,8 +246,9 @@ nothing is selected, once the part has a body.
   So an Undo anywhere never removes a definition a body might use (plan
   Concept, "Materials, mass and saved views"). When only a merge brought
   the chosen material, Accept adds it again with the values it has, so it
-  stays after the Undo of that merge too. Someone who can only edit their
-  own branch can't write the library, so for them Accept only sets the
+  stays after the Undo of that merge too. `set_material` of an assistant
+  does the same (`mcp.md`). Someone who can only edit their own branch
+  can't write the library, so for them Accept only sets the
   material of the body. Undoing a merge into another branch leaves it on
   theirs. After Undo of a merge into their own branch, or once their
   branch is merged into one where that merge was undone, the body names a

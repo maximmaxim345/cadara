@@ -584,3 +584,44 @@ fn undo_and_revert_of_materials_reach_no_other_branch() {
     assert_eq!(state(&mut lamp, main), after);
     assert_eq!(state(&mut lamp, other), before);
 }
+
+/// A body keeps the material an assistant gave it when the merge that brought the material is
+/// undone, as with the Material dialog.
+#[test]
+fn a_material_a_merge_brought_stays_with_the_bodies_an_assistant_gave_it() {
+    let reg = modules::registry();
+    let mut lamp = Lamp::new();
+    let project = &mut lamp.window.project;
+    let (main, idea) = (project.current_branch(), BranchId::new());
+    project.create_branch(idea, "Idea", &reg).unwrap();
+    let (id, brass) = (library_id(project), built_in("Brass"));
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    materials::plan_use(&view, id, brass, &mut cb).unwrap();
+    project.apply_changes_in(cb, id, &reg).unwrap();
+    let taken = project.heads();
+    project.switch_branch(main);
+    project.merge_branch_at(idea, main, taken).unwrap();
+    let before = lamp.library();
+
+    let (shade, base) = (lamp.shade, lamp.base);
+    let (key, _) = lamp
+        .run(&[(shade.0, give(brass)), (base.0, give(brass))])
+        .unwrap();
+    let entry = lamp.window.project.log().last().unwrap();
+    let project::LogPayload::Changes(changes) = entry.payload() else {
+        panic!("an edit is a change: {entry:?}");
+    };
+    assert_eq!(
+        changes.len(),
+        4,
+        "the library once and two bodies: {changes:?}"
+    );
+    assert_eq!(lamp.library(), before, "it is there already");
+
+    lamp.window.project.undo();
+    assert_eq!(lamp.library(), before);
+    assert_eq!(lamp.given()[&shade.1], [Some(brass)]);
+    lamp.window.undo_batch(key).unwrap();
+    assert_eq!(lamp.given()[&shade.1], [None; 0]);
+}

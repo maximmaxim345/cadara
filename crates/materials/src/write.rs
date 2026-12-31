@@ -15,7 +15,7 @@ use modeling_module::persistent_data::{
     BodyMaterial, BuiltModel, ModelingTransaction, PersistentData, SetBodyMaterial,
 };
 use modeling_module::ModelingModule;
-use project::{fixed, Access, Change, ChangeBuilder, DataId, Project, ProjectView};
+use project::{fixed, Change, ChangeBuilder, DataId, Project, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -139,7 +139,7 @@ pub fn plan_keep(
     material: Uuid,
     cb: &mut ChangeBuilder,
 ) {
-    if project.access() != Access::Edit {
+    if !project.writes_material_library() {
         return;
     }
     let adds = |change: &Change| {

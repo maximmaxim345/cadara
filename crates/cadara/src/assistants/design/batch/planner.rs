@@ -7,6 +7,7 @@ use super::{
     ProjectView,
 };
 use design_tools::{commands::part_edit::Edit, BranchLibrary, PlanError};
+use materials::{LibraryChange, Material};
 use modeling_module::persistent_data::ModelingTransaction;
 use project::DataId;
 use serde_json::{json, Value};
@@ -32,6 +33,8 @@ struct Trial<'a> {
     edited_parts: BTreeSet<DataId>,
     /// The steps made, per Part, each with its operation.
     made: BTreeMap<DataId, BTreeMap<Uuid, usize>>,
+    /// The materials given to bodies that were there before.
+    kept: BTreeSet<Uuid>,
     /// The last operation that changed each item.
     authors: BTreeMap<Uuid, usize>,
 }
@@ -222,6 +225,28 @@ impl Trial<'_> {
         Ok(planned)
     }
 
+    /// Adds the material the bodies get to the library again when only a merge brought it, as the
+    /// Material dialog does. One this batch put there needs no second time.
+    fn keep_material(&mut self, view: &ProjectView, op: &Operation) -> Vec<Change> {
+        let library = BranchLibrary::of(&self.project);
+        let mut cb = ChangeBuilder::from(view);
+        if let Operation::PartEdit {
+            edit: Edit::SetMaterial { material, .. },
+            ..
+        } = op
+        {
+            let before = library.read(&self.original).unwrap_or_default();
+            // One no command could write, as a damaged file can hold, is left as it is.
+            let whole = |m: &&Material| LibraryChange::Add((*m).clone()).check().is_ok();
+            let mut listed = before.listed().filter(whole).map(|m| m.id);
+            let material = material.id().filter(|id| listed.any(|other| other == *id));
+            if let Some(material) = material.filter(|id| self.kept.insert(*id)) {
+                materials::plan_keep(&self.project, view, library.id(), material, &mut cb);
+            }
+        }
+        cb.changes().cloned().collect()
+    }
+
     fn step(
         &mut self,
         mut op: Operation,
@@ -264,11 +289,11 @@ impl Trial<'_> {
                 // A setting of the Part has no item of its own.
                 let id = if id.is_nil() { doc } else { id };
                 let changed = steps_changed(&writes, id);
+                let kept = self.keep_material(&current, &op);
+                let part = writes.into_iter();
+                let part = part.map(|tx| Change::new_transaction::<ModelingModule>(data, tx));
                 Step {
-                    writes: writes
-                        .into_iter()
-                        .map(|tx| Change::new_transaction::<ModelingModule>(data, tx))
-                        .collect(),
+                    writes: kept.into_iter().chain(part).collect(),
                     id,
                     changed,
                     result,
@@ -370,6 +395,7 @@ pub fn plan_checked(
         aliases: BTreeMap::new(),
         edited_parts: BTreeSet::new(),
         made: BTreeMap::new(),
+        kept: BTreeSet::new(),
         authors: BTreeMap::new(),
     };
     let mut changed = BTreeSet::new();

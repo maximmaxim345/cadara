@@ -620,7 +620,9 @@ stands in for it, as the Flat pattern dialog says too.
 
 `rename_body` names one body. `set_material` gives 1 to 16 bodies a material
 the project has, and `remove_material` leaves them without one on purpose, also
-a body cut off or copied from one that has a material. Revert puts back what a
+a body cut off or copied from one that has a material. When only a merge brought
+the material, `set_material` also adds it to the project again as it is, so it
+stays with the bodies when that merge is undone. Revert puts back what a
 body had, also when it had no name or material of its own.
 
 Four commands change the materials all documents of the branch share, through
