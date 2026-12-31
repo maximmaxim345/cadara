@@ -1189,7 +1189,7 @@ impl AssemblyWorkspace {
                 container(
                     text("No copies")
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 )
                 .padding(iced::Padding {
                     left: icara::timeline::GUTTER + ROW_INDENT + 6.0,

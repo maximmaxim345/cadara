@@ -267,7 +267,7 @@ impl AssemblyWorkspace {
             || {
                 text("Select a document to see it here.")
                     .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DISABLED_INK)
+                    .color(icara::theme::DIMMED_INK)
                     .into()
             },
             |data| {
@@ -392,7 +392,7 @@ impl AssemblyWorkspace {
             container(
                 text(label)
                     .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DISABLED_INK),
+                    .color(icara::theme::DIMMED_INK),
             )
             .padding([4, 8])
             .into()
@@ -497,11 +497,7 @@ impl AssemblyWorkspace {
         meta: String,
     ) -> iced::Element<'static, Message> {
         let blocked = Self::insertable(cx, data).err();
-        let color = if blocked.is_some() {
-            icara::theme::DISABLED_INK
-        } else {
-            icara::theme::INK
-        };
+        let color = icara::theme::ink(blocked.is_none());
         let label = name.clone();
         let name = iced::widget::container(icara::ellipsized(
             name,

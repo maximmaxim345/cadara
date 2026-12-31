@@ -195,7 +195,7 @@ pub enum SketchChange {
 - The flag survives reload and Finish, so editing the sketch next week
   behaves like editing it now. A constraint stays automatic until the user
   keeps it (section 4) or a drag breaks it.
-- Glyphs of automatic constraints draw their symbol in `DISABLED_INK`
+- Glyphs of automatic constraints draw their symbol in `DIMMED_INK`
   instead of `INK`, with the same visibility rules (`sketch.md` section 5).
   The tooltip adds a line: "Automatic: a drag can pull it off. Click to
   keep or remove it." Hovering or selecting a curve also shows the
@@ -420,7 +420,7 @@ Created:
 - Constraints other than dimensions keep rule 16 and 17: refused with the
   conflict flash, or "Already ...".
 
-Shown: the value in parentheses, "(7.07 mm)", in `DISABLED_INK`, with the
+Shown: the value in parentheses, "(7.07 mm)", in `DIMMED_INK`, with the
 same extension lines and placement as a driving dimension. The tooltip says
 "Driven dimension: shows the measured value". It updates whenever the
 geometry moves, during drags too, because its value is measured from the

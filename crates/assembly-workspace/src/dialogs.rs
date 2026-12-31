@@ -1415,7 +1415,7 @@ impl AssemblyWorkspace {
                 reason.map(|reason| {
                     text(reason)
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK)
+                        .color(icara::theme::DIMMED_INK)
                 })
             }))
         });
@@ -1526,7 +1526,7 @@ impl AssemblyWorkspace {
         let small = |line: String| {
             text(line)
                 .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK)
+                .color(icara::theme::DIMMED_INK)
         };
         let mut fields = column![].spacing(4);
         if new && instance.grounded {
@@ -1599,7 +1599,7 @@ impl AssemblyWorkspace {
                     row![
                         text(format!("On {face}"))
                             .size(icara::theme::TEXT_SMALL)
-                            .color(icara::theme::DISABLED_INK)
+                            .color(icara::theme::DIMMED_INK)
                             .width(iced::Length::Fill),
                         icara::link_button(
                             "Use the other face",

@@ -705,7 +705,7 @@ impl PartWorkspace {
                 "The font is saved in this project and goes to everyone you share it with.",
             )
             .size(icara::theme::TEXT_SMALL)
-            .color(icara::theme::DISABLED_INK)
+            .color(icara::theme::DIMMED_INK)
         }))
         .spacing(4)
         .into()

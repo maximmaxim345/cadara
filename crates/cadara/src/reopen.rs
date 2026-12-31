@@ -178,7 +178,7 @@ impl App {
                 let style = icara::theme::button_style(status, false, 0.0, icara::theme::RADIUS_SM);
                 if greyed {
                     iced::widget::button::Style {
-                        text_color: icara::theme::DISABLED_INK,
+                        text_color: icara::theme::ink(false),
                         ..style
                     }
                 } else {

@@ -10,7 +10,7 @@ use crate::branch_dialog::DialogMessage;
 use crate::layout::{Page, SizeClass};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
-use icara::theme::{ACCENT, CANVAS, DIMMED_INK, INK, TEXT_BODY, TEXT_LARGE, TEXT_SMALL};
+use icara::theme::{ACCENT_INK, CANVAS, DIMMED_INK, INK, TEXT_BODY, TEXT_LARGE, TEXT_SMALL};
 use iced::advanced::widget::{operation, Operation};
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::Length::Fill;
@@ -116,7 +116,7 @@ pub fn names(history: &HistoryMode, width: f32, line_y: f32) -> iced::Element<'_
     let picked = history.row().branch;
     let name = |row: &Row| {
         let ink = if row.branch == history.open {
-            ACCENT
+            ACCENT_INK
         } else if row.branch == picked {
             INK
         } else {

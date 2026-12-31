@@ -556,7 +556,7 @@ Two search surfaces, as the mockups draw both:
   on. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
   `Folders`, `Documents`, max 5 per group, each with thumbnail and its
-  breadcrumb path in `DISABLED_INK`. Up/Down move, Enter opens the highlighted
+  breadcrumb path in `DIMMED_INK`. Up/Down move, Enter opens the highlighted
   result (documents open in a tab, others navigate), Esc clears the text and
   closes the dropdown, leaving the page clears it too. Ctrl/Cmd+F focuses the
   field when the Projects tab is active.

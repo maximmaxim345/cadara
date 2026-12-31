@@ -3,7 +3,7 @@
 use crate::button::{self, button};
 use crate::text_width;
 use crate::theme::{
-    outline, panel_shadow, ACCENT, DISABLED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_ROW,
+    outline, panel_shadow, ACCENT, DIMMED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_ROW,
     TEXT_SMALL,
 };
 use iced::widget::{container, row, text};
@@ -236,7 +236,7 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                         Length::Shrink,
                     ),
                     None => (
-                        text(label).size(TEXT_SMALL).color(DISABLED_INK).into(),
+                        text(label).size(TEXT_SMALL).color(DIMMED_INK).into(),
                         unit.into(),
                         Length::Fixed(VALUE_BOX_HEIGHT),
                     ),
@@ -284,7 +284,7 @@ fn reading<'a, Message: Clone + 'a>(
     width: f32,
 ) -> Element<'a, Message> {
     let line = row![
-        text(label).size(TEXT_SMALL).color(DISABLED_INK),
+        text(label).size(TEXT_SMALL).color(DIMMED_INK),
         text(value)
             .size(TEXT_BODY)
             .font(crate::fonts::SANS_SEMIBOLD),

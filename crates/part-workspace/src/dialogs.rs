@@ -462,7 +462,7 @@ impl PartWorkspace {
             iced::widget::column![icara::status_block(lines)].push(hint.map(|reason| {
                 iced::widget::text(reason)
                     .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DISABLED_INK)
+                    .color(icara::theme::DIMMED_INK)
             }))
         });
         let dialog = icara::Dialog::new(step.name.clone(), self.param_panel(cx))
@@ -621,7 +621,7 @@ impl PartWorkspace {
                         panel = panel.push(
                             text("Follows the drag until you pick one: along the arrow fillets, against it chamfers.")
                                 .size(icara::theme::TEXT_SMALL)
-                                .color(icara::theme::DISABLED_INK),
+                                .color(icara::theme::DIMMED_INK),
                         );
                     }
                 }
@@ -634,7 +634,7 @@ impl PartWorkspace {
                     centers = centers.push(
                         text(ONE_HOLE)
                             .size(icara::theme::TEXT_SMALL)
-                            .color(icara::theme::DISABLED_INK),
+                            .color(icara::theme::DIMMED_INK),
                     );
                 }
                 // Sketch points drop the line, whose place stays so Type keeps its place.
@@ -1654,7 +1654,7 @@ impl PartWorkspace {
             ),
             text(partner)
                 .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK),
+                .color(icara::theme::DIMMED_INK),
         ]
         .spacing(4)
         .into()

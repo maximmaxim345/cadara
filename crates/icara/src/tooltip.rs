@@ -1,7 +1,7 @@
 //! Hover tips.
 
 use crate::icon::{icon, Icon};
-use crate::theme::{panel_style, toolbar_group_style, ACCENT, DISABLED_INK, INK, TEXT_SMALL};
+use crate::theme::{panel_style, toolbar_group_style, ACCENT, DIMMED_INK, INK, TEXT_SMALL};
 use iced::widget::{container, row, text};
 use iced::Element;
 
@@ -112,14 +112,14 @@ pub fn tip_size(label: &str) -> iced::Size {
     iced::Size::new(crate::text_width(label, TEXT_SMALL) + 12.0, line.0 + 4.0)
 }
 
-/// A [`tip`] showing `icons` in a row, such as the constraints a click adds, the muted ones in [`DISABLED_INK`] like automatic glyphs.
+/// A [`tip`] showing `icons` in a row, such as the constraints a click adds, the muted ones in [`DIMMED_INK`] like automatic glyphs.
 pub fn icon_tip<'a, Message: 'a>(
     icons: impl IntoIterator<Item = (Icon, bool)>,
 ) -> container::Container<'a, Message> {
     container::Container::new(
         row(icons
             .into_iter()
-            .map(|(i, muted)| icon(i, TIP_ICON, if muted { DISABLED_INK } else { INK })))
+            .map(|(i, muted)| icon(i, TIP_ICON, if muted { DIMMED_INK } else { INK })))
         .spacing(4),
     )
     .style(toolbar_group_style)

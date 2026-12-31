@@ -2670,7 +2670,8 @@ instances.
 ### 3.10 `icara` (`crates/icara`)
 
 Widgets and theme, depending only on iced and on `sketch-text`, which holds two
-of its fonts. `theme.rs` holds the palette,
+of its fonts. `theme.rs` holds the palette, whose pairs of ink and fill
+`tests/contrast.rs` measures (`docs/specs/ux-core.md` section 6.7),
 the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
 suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,

@@ -387,7 +387,7 @@ impl AssemblyWorkspace {
             Some(icara::focus::said("grounded", icon))
         } else if self.move_blocker(cx, id).is_none() {
             let free = text("free").size(icara::theme::TEXT_SMALL);
-            Some(free.color(icara::theme::DISABLED_INK).into())
+            Some(free.color(icara::theme::DIMMED_INK).into())
         } else {
             None
         };
@@ -458,7 +458,7 @@ impl AssemblyWorkspace {
         if instances.is_empty() && Self::assembly(cx).parts().is_empty() {
             let none = text("No parts yet")
                 .size(icara::theme::TEXT_ROW)
-                .color(icara::theme::DISABLED_INK);
+                .color(icara::theme::DIMMED_INK);
             rows = rows.push(beside_gutter(container(none).padding([6, 6]).into()));
         }
         let comments = annotations::open_counts(cx.view);
@@ -518,7 +518,7 @@ impl AssemblyWorkspace {
                 container(
                     text("Insert a second part to join them")
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 )
                 .padding([2, 6]),
             );
@@ -592,7 +592,7 @@ impl AssemblyWorkspace {
                 container(
                     text("No joints yet")
                         .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 )
                 .padding([6, 6]),
             );

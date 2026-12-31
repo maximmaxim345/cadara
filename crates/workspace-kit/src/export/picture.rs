@@ -24,7 +24,7 @@ const PART: [f32; 3] = [168.0, 176.0, 214.0];
 /// Fill of a part the printer has no room for.
 const TOO_LARGE: [f32; 3] = [226.0, 140.0, 132.0];
 /// What a face under the pointer mixes in.
-const ACCENT: [f32; 3] = [77.0, 140.0, 230.0];
+const ACCENT: [f32; 3] = [66.0, 133.0, 222.0];
 const PLATE: [f32; 3] = [222.0, 222.0, 216.0];
 const GRID: [f32; 3] = [196.0, 196.0, 190.0];
 const RIM: [f32; 3] = [110.0, 110.0, 106.0];

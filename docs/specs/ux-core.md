@@ -1501,6 +1501,22 @@ macOS, on Windows and in the browser it finds nothing yet.
 - The app looks at the page for this only while an assistive tool like a screen
   reader asks for it.
 
+### 6.7 Contrast
+
+- Text on a panel, a row or a button has a contrast of at least 4.5:1 with
+  what it lies on, in every state of the row or button, and an icon, the
+  outline of a field and the ring of the keyboard at least 3:1 (WCAG 2.2 AA).
+- Secondary text (hints, units, shortcuts, placeholders, rows set back like
+  rolled back ones) is `DIMMED_INK`. The lighter `DISABLED_INK` is only for a
+  control that takes no press, never for something to read, like why it takes
+  none.
+- White text lies on `ACCENT_FILL`, blue text is `ACCENT_INK`. `ACCENT` itself
+  is for outlines and marks.
+- `crates/icara/tests/contrast.rs` measures the pairs and fails on a new color
+  of the palette it does not know.
+- Curves and marks in the 3D view lie on a model of any color and are not
+  measured.
+
 ## 7. Debug driver
 
 - New commands listed in 1.6, plus a `layout` line in `dump`: the size class,

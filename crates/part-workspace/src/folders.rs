@@ -406,7 +406,7 @@ impl PartWorkspace {
         };
         let count = iced::widget::text(steps.len().to_string())
             .size(icara::theme::TEXT_SMALL)
-            .color(icara::theme::DISABLED_INK);
+            .color(icara::theme::DIMMED_INK);
         let selected = steps.iter().all(|s| self.rows.contains(s.id))
             || (!folder.open && steps.iter().any(|s| self.params.shown_uses.contains(&s.id)));
         let toggle = Message::Step(StepMessage::ToggleFolder(id));

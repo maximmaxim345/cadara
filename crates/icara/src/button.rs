@@ -5,7 +5,7 @@ use crate::focus::{stop, Role};
 use crate::hit_area::touch_wide;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
-    armed_style, button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
+    armed_style, button_style, ACCENT, ACTIVE_FILL, DANGER, DIMMED_INK, HOVER_FILL, INK, OUTLINE,
     RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
 use iced::widget::{container, text};
@@ -283,13 +283,13 @@ pub fn joined_value<'a, Message: Clone + 'a>(
     crate::hit_area(value)
 }
 
-/// A [`pill_button`] whose label reads as a secondary value, in [`DISABLED_INK`].
+/// A [`pill_button`] whose label reads as a secondary value, in [`DIMMED_INK`].
 pub fn quiet_pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
     pill_button(label, on_press).style(|_theme, status| Style {
-        text_color: DISABLED_INK,
+        text_color: DIMMED_INK,
         ..button_style(status, false, 1.2, RADIUS_MD)
     })
 }
@@ -345,7 +345,7 @@ pub fn valued_link_button<'a, Message: Clone + 'a>(
             .width(Length::Fill),
         text(value)
             .size(crate::theme::TEXT_SMALL)
-            .color(crate::theme::DISABLED_INK)
+            .color(crate::theme::DIMMED_INK)
     ]
     .spacing(8)
     .align_y(iced::Alignment::Center);
@@ -551,7 +551,7 @@ impl<Message> GlyphButton<Message> {
         self
     }
 
-    /// Shows the icon in [`DISABLED_INK`].
+    /// Shows the icon in [`DIMMED_INK`].
     #[must_use]
     pub const fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
@@ -581,7 +581,7 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
                     text_color: if alert {
                         DANGER
                     } else if muted {
-                        DISABLED_INK
+                        DIMMED_INK
                     } else {
                         INK
                     },

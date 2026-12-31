@@ -333,7 +333,7 @@ impl SheetState {
             Trust::Lost(_) => icara::theme::DANGER,
             Trust::Repaired => icara::theme::WARNING_INK,
             Trust::Sure if [self.selected, self.hovered].contains(&Some(id)) => {
-                icara::theme::ACCENT
+                icara::theme::ACCENT_INK
             }
             Trust::Sure => iced::Color::BLACK,
         }

@@ -355,10 +355,11 @@ fn entries<'a, Message: Clone + 'a>(
         }
         let enabled = item.is_enabled();
         let ink = if enabled { INK } else { DISABLED_INK };
+        let secondary = if enabled { DIMMED_INK } else { DISABLED_INK };
         let trailing = row![text(shown_shortcut(item).to_owned())
             .size(TEXT_SMALL)
-            .color(DISABLED_INK)]
-        .push((!item.submenu.is_empty()).then(|| icon(Icon::ChevronRight, CHEVRON, DISABLED_INK)))
+            .color(secondary)]
+        .push((!item.submenu.is_empty()).then(|| icon(Icon::ChevronRight, CHEVRON, secondary)))
         .align_y(iced::Alignment::Center);
         let room = label_room(item, lead);
         let label = label(item, ink, room, detail_room(item, lead));
@@ -480,7 +481,7 @@ fn label<'a, Message: 'a>(
             line,
             text(detail.clone())
                 .size(TEXT_SMALL)
-                .color(DISABLED_INK)
+                .color(DIMMED_INK)
                 .width(detail_room)
         ]
         .spacing(2)

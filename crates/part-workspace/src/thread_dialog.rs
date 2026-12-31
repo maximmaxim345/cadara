@@ -185,7 +185,7 @@ impl PartWorkspace {
         let line = line.map(|line| {
             iced::widget::text(line)
                 .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK)
+                .color(icara::theme::DIMMED_INK)
                 .into()
         });
         std::iter::once(icara::pill_button(label, press).into())
@@ -429,7 +429,7 @@ impl PartWorkspace {
         let small = |line: String| {
             text(line)
                 .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK)
+                .color(icara::theme::DIMMED_INK)
         };
         let screw = thread.kind == ThreadKind::Screw;
         let size = screw.then(|| {

@@ -324,11 +324,7 @@ impl App {
                     preview: if tool.on_press.is_some() {
                         icara::inline_icon(tool.icon, icara::theme::TOOL_ICON)
                     } else {
-                        icara::icon(
-                            tool.icon,
-                            icara::theme::TOOL_ICON,
-                            icara::theme::DISABLED_INK,
-                        )
+                        icara::icon(tool.icon, icara::theme::TOOL_ICON, icara::theme::ink(false))
                     },
                     name: tool.label,
                     kept: false,

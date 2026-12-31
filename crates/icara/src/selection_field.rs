@@ -2,8 +2,8 @@
 
 use crate::button::button;
 use crate::theme::{
-    ghost_button_style, ACCENT, DANGER, DIMMED_INK, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_MD,
-    TEXT_BODY, TEXT_CAPTION, TEXT_SMALL,
+    ghost_button_style, ACCENT, DANGER, DIMMED_INK, INK, OUTLINE, PANEL, RADIUS_MD, TEXT_BODY,
+    TEXT_CAPTION, TEXT_SMALL,
 };
 use iced::widget::{column, container, row, text};
 use iced::{Background, Border, Element, Length};
@@ -146,7 +146,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             || {
                 text(placeholder)
                     .size(TEXT_BODY)
-                    .color(DISABLED_INK)
+                    .color(DIMMED_INK)
                     .wrapping(text::Wrapping::None)
                     .into()
             },

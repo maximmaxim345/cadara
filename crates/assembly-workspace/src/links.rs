@@ -357,7 +357,7 @@ impl AssemblyWorkspace {
             let note = (interlocked == Some(true)).then(|| {
                 text("The teeth interlock.")
                     .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DISABLED_INK)
+                    .color(icara::theme::DIMMED_INK)
             });
             fields = fields.push(
                 row![icara::pill_button(
