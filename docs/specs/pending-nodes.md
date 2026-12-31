@@ -301,6 +301,7 @@ How it works:
 - Stop ends the part builds an assembly's build started at once with it,
   except one another build waits for, which keeps building for that one.
   It names and leaves out the step walked longest by the builds it ends.
+  Placements of the same part with different overrides each time their own step.
   When those walk no step, it names and leaves out the one walked longest
   by a build the stopped one waits for, a thumbnail's, another tab's or a
   kept one, and ends that build too, as it ends a Part's thumbnail build

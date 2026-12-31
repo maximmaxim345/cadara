@@ -358,8 +358,6 @@ pub struct ModelCache {
     closed: Mutex<HashMap<DataId, (Shown, Shown)>>,
     /// The steps walks leave out, since building them was stopped or crashed.
     halts: Mutex<HashMap<PartStep, Halt>>,
-    /// The step each part's walk is on, whichever build walks it, and since when.
-    walking_now: Mutex<HashMap<DataId, (PartStep, web_time::Instant)>>,
     /// The steps that crashed a replica once, halted when they crash it again.
     crashed: Mutex<HashSet<PartStep>>,
     /// Hears the steps in `noted`, `None` where a crash ends no app.
@@ -400,7 +398,6 @@ impl ModelCache {
             failed: Mutex::default(),
             closed: Mutex::default(),
             halts: Mutex::default(),
-            walking_now: Mutex::default(),
             crashed: Mutex::default(),
             notes: None,
             noted: Mutex::default(),
@@ -832,9 +829,17 @@ impl ModelCache {
         }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let named = !build.before_draft() && !build.is_others();
-        let inputs = Inputs::new(self, data, claim.number(), named, view, &tracked, chain)
-            .showing(build.showing())
-            .ending_early(build.is_others());
+        let inputs = Inputs::new(
+            self,
+            data,
+            claim.number(),
+            named.then_some(claim.id()),
+            view,
+            &tracked,
+            chain,
+        )
+        .showing(build.showing())
+        .ending_early(build.is_others());
         let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.build_data(&tracked, data, build, with, &inputs)
         }));
@@ -842,9 +847,6 @@ impl ModelCache {
         let value = match value {
             Ok(value) => value,
             Err(panic) => {
-                if named && claim.number().is_none_or(|n| self.building.holds(n)) {
-                    self.walking_now().remove(&data);
-                }
                 self.note_failed(key, background::Failed::new(view, recorder.freeze()));
                 std::panic::resume_unwind(panic);
             }
@@ -1068,12 +1070,6 @@ impl ModelCache {
             }
         }
         place()
-    }
-
-    fn walking_now(&self) -> MutexGuard<'_, HashMap<DataId, (PartStep, web_time::Instant)>> {
-        self.walking_now
-            .lock()
-            .expect("no build panics while holding the lock")
     }
 
     fn crashed(&self) -> MutexGuard<'_, HashSet<PartStep>> {

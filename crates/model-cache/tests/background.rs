@@ -1,4 +1,4 @@
-use model_cache::{Background, Copies, Held, ModelCache, Notes, PartStep, Soon};
+use model_cache::{Background, Copies, Held, Kind, ModelCache, Notes, PartStep, Soon};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::import::{FileContents, FileFormat, Import};
 use modeling_module::operation::ModelingOperation;
@@ -1204,6 +1204,92 @@ fn a_stop_builds_a_part_again_that_waits_for_the_walk_of_a_closed_draft() {
     let built = cache.built(&plain, part).unwrap();
     assert_eq!(built.bodies.len(), 1, "only the stopped step is left out");
     assert!(cache.is_partial(&plain, part));
+}
+
+/// Pauses the first two placements at different steps, in the order they arrive.
+#[derive(Debug)]
+struct PausedPlacements {
+    steps: Mutex<Vec<PartStep>>,
+    paused: std::sync::mpsc::Sender<std::sync::mpsc::Sender<()>>,
+}
+
+impl Kind for PausedPlacements {
+    fn module(&self) -> project::ModuleId {
+        model_cache::PartKind.module()
+    }
+
+    fn build(
+        &self,
+        build: &model_cache::KindBuild<'_>,
+    ) -> Result<model_cache::Shown, model_cache::SourceError> {
+        use modeling_module::inputs::ProjectInputs;
+        let mut steps = self.steps.lock().unwrap();
+        let wait = steps.pop().map(|step| {
+            build.inputs().walking(step.step);
+            let (resume, wait) = std::sync::mpsc::channel();
+            self.paused.send(resume).unwrap();
+            wait
+        });
+        drop(steps);
+        if let Some(wait) = wait {
+            wait.recv().unwrap();
+        }
+        model_cache::PartKind.build(build)
+    }
+
+    fn plain_session(&self, view: &project::ProjectView, data: DataId) -> Option<bool> {
+        model_cache::PartKind.plain_session(view, data)
+    }
+
+    fn same_session(
+        &self,
+        built: &project::ProjectView,
+        view: &project::ProjectView,
+        data: DataId,
+    ) -> bool {
+        model_cache::PartKind.same_session(built, view, data)
+    }
+
+    fn read(&self, view: &project::TrackedProjectView, data: DataId, session: bool) {
+        model_cache::PartKind.read(view, data, session);
+    }
+
+    fn empty(&self) -> model_cache::Shown {
+        model_cache::PartKind.empty()
+    }
+}
+
+#[test]
+fn the_longer_walk_of_two_overrides_stays_named_when_the_other_finishes() {
+    let (f, leg, table) = table_whose_placements_all_override();
+    let older = common::walked(&f, leg, 1);
+    let younger = common::walked(&f, leg, 2);
+    let (paused, waits) = std::sync::mpsc::channel();
+    let kinds = modules::kinds().with(PausedPlacements {
+        steps: Mutex::new(vec![younger, older]),
+        paused,
+    });
+    let stuck = Arc::new(Stuck::default());
+    stuck.first_away.store(true, Ordering::SeqCst);
+    let cache = Arc::new(ModelCache::in_background(kinds, stuck.clone()));
+    let view = f.view();
+    let _ = cache.shown_ready(&view, table).unwrap();
+    let wait = || {
+        waits
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+    };
+    let first = wait();
+    let second = wait();
+    assert_eq!(cache.progress(&view, table).unwrap().step, Some(older));
+    second.send(()).unwrap();
+    stuck.wait_until_prepared(1);
+    assert_eq!(cache.progress(&view, table).unwrap().step, Some(older));
+
+    cache.stop(table);
+    first.send(()).unwrap();
+    stuck.join();
+    assert!(cache.halt_snapshot().contains_key(&older));
 }
 
 #[test]

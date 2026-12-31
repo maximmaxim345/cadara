@@ -432,7 +432,8 @@ impl ModelCache {
         drop(running);
         // The threads it started and the builds it waits for walk for it too.
         let step = served.unwrap_or_else(|| {
-            self.named_step(key, &view)
+            self.building
+                .named_step(key, &view)
                 .map(|(step, _)| step)
                 .or(walking)
         });
@@ -501,7 +502,7 @@ impl ModelCache {
         // A walk a stopped build holds keeps every later walk from keeping its steps.
         self.walks().retain(|_, walk| walk.is_free());
         for (key, run) in stopped {
-            let named = self.named_step(key, &run.view);
+            let named = self.building.named_step(key, &run.view);
             let step = named.map(|(step, _)| step).or_else(|| run.walking());
             self.building
                 .let_go(key, &run.view, named.and_then(|(_, owner)| owner));
@@ -547,35 +548,6 @@ impl ModelCache {
             .is_some_and(|noted| noted.iter().any(holds))
     }
 
-    /// The step a stop of the build of `key` at `view` leaves out: the one
-    /// walked longest by the builds the stop ends, else by those it waits
-    /// for, with the outermost claim walking it when the stop does not end it.
-    fn named_step(
-        &self,
-        key: (DataId, Build),
-        view: &Arc<ProjectView>,
-    ) -> Option<(PartStep, Option<u64>)> {
-        let builds = self.building.running_for(key, view);
-        let walking_now = self.walking_now();
-        let longest = |ended: bool| {
-            builds
-                .iter()
-                .filter(|(_, _, ends)| *ends == ended)
-                .filter_map(|((data, _), owner, _)| {
-                    walking_now
-                        .get(data)
-                        .map(|&(step, since)| (step, since, *owner))
-                })
-                .min_by_key(|(_, since, _)| *since)
-        };
-        let named = match longest(true) {
-            Some((step, _, _)) => Some((step, None)),
-            None => longest(false).map(|(step, _, owner)| (step, Some(owner))),
-        };
-        drop(walking_now);
-        named
-    }
-
     /// Drops the build of `data` as its session shows it, for a draft closed
     /// unaccepted, without leaving out any step. A build on a thread keeps
     /// running unseen until its kernel call returns, a replica is replaced.
@@ -602,7 +574,6 @@ impl ModelCache {
         self.building.let_go(key, view, None);
         self.drop_notes_let_go();
         self.walks().retain(|_, walk| walk.is_free());
-        self.walking_now().remove(&key.0);
     }
 
     /// Ends the builds of drafts somebody else had open that `view` shows no more. A replica's

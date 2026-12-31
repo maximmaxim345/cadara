@@ -1,12 +1,13 @@
 //! The builds running right now, so a second build of the same data and
 //! view waits for the first and takes its entry instead of building it again.
 
-use crate::Build;
+use crate::{Build, PartStep};
 use project::{DataId, ProjectView};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use web_time::Instant;
 
 thread_local! {
     /// The number of the claim this thread holds, so the builds inside it never wait.
@@ -29,6 +30,8 @@ struct Running {
     parent: Option<u64>,
     /// For an outermost claim, whether its thread only keeps the entries it builds.
     keeps_only: bool,
+    /// The step this claim walks, independent of other placements of the same part.
+    walking: Option<(PartStep, Instant)>,
 }
 
 impl Running {
@@ -265,6 +268,7 @@ impl Building {
             view: Arc::clone(view),
             number,
             inside: own,
+            walking: None,
             parent: own.is_none().then(|| STARTED_BY.get()).flatten(),
             keeps_only: own.is_none() && KEEPS_ONLY.get(),
         });
@@ -344,24 +348,39 @@ impl Building {
         self.done.notify_all();
     }
 
-    /// Each build running for the build of `key` at `view`, its own, those
-    /// of the threads it started and those it waits for, in turn, with the
-    /// outermost claim building it and whether a [`Self::let_go`] ends it.
-    pub fn running_for(
+    /// Notes the step of this claim until it finishes or the claim drops.
+    pub fn walking(&self, number: u64, step: Option<PartStep>) {
+        let mut state = self.lock();
+        if let Some(run) = state.running.iter_mut().find(|r| r.number == number) {
+            if run.walking.map(|(current, _)| current) != step {
+                run.walking = step.map(|step| (step, Instant::now()));
+            }
+        }
+        drop(state);
+    }
+
+    /// The longest running step among claims Stop ends, falling back to those
+    /// it waits for. Only a waited-on step needs its owner stopped separately.
+    pub fn named_step(
         &self,
         key: (DataId, Build),
         view: &Arc<ProjectView>,
-    ) -> Vec<((DataId, Build), u64, bool)> {
+    ) -> Option<(PartStep, Option<u64>)> {
         let state = self.lock();
         let stopping = state.stopping(key, view);
-        let builds = state
+        let named = state
             .running
             .iter()
             .filter(|r| stopping.involved.contains(&r.owner()))
-            .map(|r| (r.key, r.owner(), stopping.ended.contains(&r.owner())))
-            .collect();
+            .filter_map(|r| {
+                let (step, since) = r.walking?;
+                let waited = !stopping.ended.contains(&r.owner());
+                Some((waited, since, step, r.owner()))
+            })
+            .min_by_key(|&(waited, since, _, _)| (waited, since))
+            .map(|(waited, _, step, owner)| (step, waited.then_some(owner)));
         drop(state);
-        builds
+        named
     }
 
     /// Whether a stop let go of the build this thread builds for, or of all.
@@ -402,6 +421,11 @@ pub struct Claim<'a> {
 }
 
 impl Claim<'_> {
+    /// This claim's own number, even inside another claim.
+    pub const fn id(&self) -> u64 {
+        self.number
+    }
+
     /// Whether [`Building::let_go`] let go of the claim this build runs in.
     pub fn abandoned(&self) -> bool {
         self.number()
