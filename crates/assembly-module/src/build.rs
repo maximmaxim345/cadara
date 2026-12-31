@@ -20,6 +20,7 @@ use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
 use crate::shared_data::OthersDraft;
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use crate::together;
+use modeling_module::assembly_fault::AssemblyFault;
 use modeling_module::body::{BodyId, FileColor};
 use modeling_module::expression::Values;
 use modeling_module::holes::ModelHoles;
@@ -2498,6 +2499,7 @@ impl BuildState {
             held: OnceLock::new(),
         };
         built.find_axes();
+        built.tell_faults();
         built
     }
 }
@@ -2545,6 +2547,7 @@ fn placed_model(
         notes: Vec::new(),
         lost_picks: Vec::new(),
         left_out: Vec::new(),
+        faults: Vec::new(),
         next_sides: Vec::new(),
         sketch_frames: Vec::new(),
         sketches: Vec::new(),
@@ -2588,7 +2591,56 @@ impl BuiltAssembly {
             ..self.clone()
         };
         built.find_axes();
+        built.tell_faults();
         built
+    }
+
+    /// Keeps what fails in the assembly on its model, where those that place, draw or export it
+    /// look.
+    fn tell_faults(&mut self) {
+        let faults = self.faults();
+        let model = Arc::get_mut(&mut self.model).expect("it was just built, so nobody shares it");
+        model.faults = faults;
+    }
+
+    /// What fails here, not in the parts and assemblies it places, whose models tell of it.
+    fn faults(&self) -> Vec<AssemblyFault> {
+        let step = |instance: Uuid| {
+            // The step of a part that builds with its own values is not to blame.
+            let overridden = (self.override_failures.iter()).any(|(id, _)| *id == instance);
+            let mut failures = self.failures.iter().filter(|f| f.instance == instance);
+            failures.find_map(|failure| match &failure.reason {
+                FailureReason::Step(error) if !overridden => Some((failure.source, error.step)),
+                FailureReason::Step(_) | FailureReason::Source(_) => None,
+            })
+        };
+        // A part nobody modeled yet has not failed.
+        let unplaced = (self.instance_errors.iter())
+            .filter(|(_, error)| *error != SourceError::Empty)
+            .map(|(instance, _)| AssemblyFault::Unplaced {
+                instance: *instance,
+                step: step(*instance),
+            });
+        let joints = self.joint_errors.iter().map(|(id, _)| *id);
+        let positions = self.position_failures.iter().cloned();
+        // A link of a failed joint fails with it.
+        let links = (self.link_errors.iter())
+            .filter(|(_, error)| !matches!(error, LinkError::FailedJoint(_)))
+            .map(|(id, _)| *id);
+        let patterns = self.pattern_errors.iter().map(|(id, _)| *id);
+        let inputs = self.input_errors.iter().map(|(id, _)| *id);
+        let mut snapped: Vec<Uuid> = self.joint_warnings.iter().map(|(id, _)| *id).collect();
+        snapped.dedup();
+        let axes = self.pattern_warnings.iter().copied();
+        unplaced
+            .chain(joints.map(AssemblyFault::Joint))
+            .chain(positions.map(|(path, joint)| AssemblyFault::Position { path, joint }))
+            .chain(links.map(AssemblyFault::Link))
+            .chain(patterns.map(AssemblyFault::Pattern))
+            .chain(inputs.map(AssemblyFault::Input))
+            .chain(snapped.into_iter().map(AssemblyFault::JointSnap))
+            .chain(axes.map(AssemblyFault::PatternAxis))
+            .collect()
     }
 
     /// Finds the axes of the applied joints where the parts lie.

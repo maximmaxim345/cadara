@@ -12,6 +12,7 @@
 //! message, and one the reader still holds from an earlier answer ([`Held`])
 //! crosses as that id.
 
+use crate::assembly_fault::AssemblyFault;
 use crate::body::{Body, BodyId, FileColor};
 use crate::built_model::{
     BuiltModel, Derived, HandleAnchor, Lookups, ModelBounds, NextSide, PlacedImage, ToolPreview,
@@ -218,6 +219,7 @@ impl Writer {
             notes: model.notes.clone(),
             lost_picks: model.lost_picks.clone(),
             left_out: model.left_out.clone(),
+            faults: model.faults.clone(),
             next_sides: model.next_sides.clone(),
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
@@ -517,6 +519,7 @@ impl Reader {
             notes: model.notes,
             lost_picks: model.lost_picks,
             left_out: model.left_out,
+            faults: model.faults,
             next_sides: model.next_sides,
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
@@ -594,6 +597,7 @@ struct Model {
     notes: Vec<StepNote>,
     lost_picks: Vec<LostPick>,
     left_out: Vec<LeftOut>,
+    faults: Vec<AssemblyFault>,
     next_sides: Vec<NextSide>,
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
@@ -676,6 +680,7 @@ impl Model {
             && self.warnings == built.warnings
             && self.notes == built.notes
             && self.left_out == built.left_out
+            && self.faults == built.faults
             && self.next_sides == built.next_sides
             && bodies(&self.bodies, &built.bodies)
             && match (&self.unpreviewed_bodies, &built.unpreviewed_bodies) {

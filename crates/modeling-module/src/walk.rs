@@ -660,6 +660,7 @@ impl<'a> WalkState<'a> {
             notes: self.notes,
             lost_picks: self.lost_picks,
             left_out: self.left_out,
+            faults: Vec::new(),
             next_sides: self.next_sides,
             sketch_frames: by_step(
                 self.sketch_outputs

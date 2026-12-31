@@ -3,6 +3,7 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
+pub mod assembly_fault;
 pub mod body;
 mod built_model;
 mod connected_faces;
