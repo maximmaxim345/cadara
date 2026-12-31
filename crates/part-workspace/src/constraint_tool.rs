@@ -25,6 +25,8 @@ use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
+texts::area!(pub(crate) words, "sketch");
+
 /// Toolbar order of the Constrain group.
 pub const KINDS: [ConstraintKind; 13] = [
     ConstraintKind::Dimension,
@@ -296,9 +298,7 @@ impl PartWorkspace {
                 ));
             }
             Err(AddError::Already) => self.notify(already(kind)),
-            Err(AddError::Inconsistent) => self.notify(
-                "The sketch is over defined. Remove a conflicting constraint first.".into(),
-            ),
+            Err(AddError::Inconsistent) => self.notify(words::sketch_existing_conflict().into()),
             Err(AddError::TooLarge) => self.notify(TOO_LARGE_TO_SOLVE.into()),
             Err(AddError::Conflicts(conflicts)) => {
                 let names: Vec<String> = conflicts
@@ -306,12 +306,9 @@ impl PartWorkspace {
                     .map(|id| Self::conflict_name(&cx.read(), step_id, &sketch, *id))
                     .collect();
                 let text = if names.is_empty() {
-                    "This would over define the sketch".to_string()
+                    words::sketch_over_defined().to_string()
                 } else {
-                    format!(
-                        "This would over define the sketch (conflicts with {})",
-                        names.join(", ")
-                    )
+                    words::sketch_conflict_with(names.join(", "))
                 };
                 self.notify_conflicts(text, conflicts);
             }

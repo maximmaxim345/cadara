@@ -87,7 +87,7 @@ fn rename_w_too_long(tab: &mut WorkspaceHarness) {
     tab.msg("editparam:w");
     tab.msg(&format!("paramname:{}", "a".repeat(700)));
     tab.msg("paramcommit");
-    let error = "Too many values use “w” for a name this long. Enter a shorter one.";
+    let error = "Renaming “w” would make a formula too long. Try a shorter name.";
     assert!(tab.ui_text(error).is_some());
 }
 

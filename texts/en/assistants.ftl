@@ -38,7 +38,7 @@ assistants-own = Own branch
 assistants-direct = Direct edits
 # Hint about the two ways an assistant can make changes.
 # $branch: current name of the original main branch, for example Main or Production.
-assistants-levels = Choose { assistants-own } to review changes in History before merging. { assistants-direct } change “{ $branch }” immediately.
+assistants-levels = Choose { assistants-own } to review changes in { history-open } before merging. { assistants-direct } change “{ $branch }” immediately.
 # Question before allowing direct changes on Main.
 # $label: connection label, for example A107-80C1.
 # $branch: current name of the original main branch, for example Main or Production.

@@ -21,9 +21,9 @@
       "text": "This works in a sketch. Double click one in the [Design] list, or click [Sketch] to start one.",
       "small": "This works in a sketch. Click [Sketch] to start one. Or click the round button at the bottom left and double click one in the [Design] list."
     },
-    "solid": "This needs a solid. The goal “Turn a drawing into a solid” says how to make one.",
+    "solid": "This needs a solid. The goal “Turn a sketch into a solid” says how to make one.",
     "bodies": "This needs two bodies. Make the second one like the first, and click [New body] before [Accept].",
-    "parts": "This needs two parts. Click [Insert], choose one and confirm with Insert and [Accept], once for each."
+    "parts": "You need two parts. For each missing part, click [Insert], double click the part and click [Accept]."
   },
   "small_words": [
     "how",
@@ -105,11 +105,12 @@
   ],
   "goals": [
     {
-      "title": "Turn a drawing into a solid",
+      "title": "Turn a sketch into a solid",
       "words": [
         "start",
         "begin",
         "first part",
+        "drawing",
         "block",
         "plate",
         "cube",
@@ -167,7 +168,7 @@
       "steps": [
         "Click [Lid], then the rim of the open box.",
         "Set the Gap between the lid and the box: Tight, Sliding or Loose.",
-        "For a lid that clicks into the box, click [Snap fit].",
+        "For a lid that snaps into the box, click [Snap fit].",
         "Click [Accept]."
       ]
     },
@@ -226,7 +227,7 @@
       "steps": [
         "Click [Hole], then the flat face where the screw goes in.",
         "Open the Size list and choose the screw, such as M3. The hole gets a little wider than it.",
-        "Click [Countersink] or [Counterbore] to sink its head in, or [All] to drill right through.",
+        "For a recessed head, choose [Countersink] for a cone or [Counterbore] for a flat bottom. Choose [All] to drill through.",
         "Click [Accept]."
       ]
     },
@@ -502,7 +503,7 @@
           "text": "Click [+ Parameter] and type a name and a value, such as wall and 2 mm.",
           "small": "Click the round button at the bottom left, then [+ Parameter]. Type a name and a value, such as wall and 2 mm."
         },
-        "Type the name in place of a number, in any size or dialog.",
+        "Type the name in a length field, such as Depth or Thickness.",
         {
           "text": "Change the value in the [Parameters] list, and all of them follow.",
           "small": "Change the value in the [Parameters] list behind the same round button, and all of them follow."
@@ -587,7 +588,7 @@
       ],
       "start": "bodies",
       "steps": [
-        "Click [Move] and put the part that goes in where it sits later, inside the other one.",
+        "Click [Move], click a face of the inner body, move it into place and click [Accept].",
         "Click [Combine], then [Subtract]. Click the part that gets the opening, then the one that goes in.",
         "Click [Keep the other bodies too], so both parts stay. Set the Gap: Tight, Sliding or Loose.",
         "Click [Accept]."
@@ -718,7 +719,7 @@
       ],
       "start": "any",
       "steps": [
-        "Click [3D print]. It lays the parts flat on the plate.",
+        "Open a Part or Assembly and click [3D print] to lay the parts flat on the plate.",
         "Pick your printer's size in [Printer]. To lay a part on another side, click that side.",
         "Click the right button at the bottom. Your slicer opens the file, or your browser downloads it.",
         "No printer of your own? Click [Export], pick STL or 3MF in [Format] and send the file to a print service. STL also suits older slicers."
@@ -764,8 +765,8 @@
       ],
       "start": "any",
       "steps": [
-        "Click [Measure].",
-        "Click a face, an edge or a point to read its size.",
+        "Open a Part or Assembly and click [Measure].",
+        "Click a face or edge to measure it, or a point to see its position.",
         "Click a second one to read the distance between them."
       ]
     },
@@ -809,7 +810,7 @@
       ],
       "start": "any",
       "steps": [
-        "Click [Section].",
+        "Open a Part or Assembly and click [Section].",
         "Click a flat face, or [XY], [XZ] or [YZ], and drag the arrow through the part.",
         {
           "text": "[Cancel] shows the part whole again. [Accept] keeps the cut in the Sections list.",

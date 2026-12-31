@@ -237,7 +237,7 @@ yet" lists the rest.
   else under `Shows` shows all parts again. With every part left out the dialog says
   "Every part is left out. Show at least one." and `Accept` waits.
 - `Scale` offers the scale of the sheet and the ones above, or one typed as
-  `3:4`, with whole numbers up to 1000. A decimal is taken as the same scale in
+  `3:4`, with whole numbers from 1 to 1000. A decimal is taken as the same scale in
   whole numbers, `1:2.5` as 2:5.
 - The view follows each key typed there. While the text is no scale it shows at
   the one it had before the typing, the field says why, and Enter and `Accept`

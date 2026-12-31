@@ -14,6 +14,10 @@
     "again": "Start again"
   },
   "skip": "Skip",
+  "incomplete": {
+    "title": "End of lesson",
+    "mouse": "You skipped some steps. Choose [Done] to finish. You can start again in the Learning Center."
+  },
   "show_me": "Show me",
   "done": "Done",
   "hints": {
@@ -410,13 +414,13 @@
           }
         },
         "second": {
-          "title": "Place the other one",
-          "mouse": "The first part is grounded, so it stays where it is. Click [Insert] in the toolbar, double click [Hinge leaf] as before and press Enter.",
-          "touch": "The first part is grounded, so it stays where it is. Tap [Insert], then tap [Hinge leaf] twice as before. Tap [Accept].",
+          "title": "Place two leaves",
+          "mouse": "The first leaf stays fixed. Click [Insert], double click [Hinge leaf] and press Enter. Repeat until you have two leaves.",
+          "touch": "The first leaf stays fixed. Tap [Insert], tap [Hinge leaf] twice and tap [Accept]. Repeat until you have two leaves.",
           "when": {
             "dialog": {
-              "mouse": "It lands beside the first leaf. Press Enter to place it there.",
-              "touch": "It lands beside the first leaf. Tap [Accept] to place it there."
+              "mouse": "Press Enter to place this leaf.",
+              "touch": "Tap [Accept] to place this leaf."
             }
           }
         },

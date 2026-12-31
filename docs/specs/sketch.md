@@ -430,7 +430,7 @@ Both directions:
     produce identical results for the same entities, in any order.
 16. If a new constraint would over define the sketch, nothing is written,
     the conflicting constraints flash in `DANGER` for 4 s and the prompt says
-    "This would over define the sketch (conflicts with Perpendicular 2)".
+    "This conflicts with Perpendicular 2. Change or remove a conflicting constraint first."
 17. Redundant constraints (already implied, like Horizontal on a line that is
     already Horizontal) are not added. The prompt says "Already horizontal",
     unless automatic constraints imply it: they become user constraints and
@@ -494,8 +494,8 @@ the constraints that cause it, so nobody searches the whole sketch.
 20. Their glyphs show in `DANGER` without hover and with `Show all
     constraints` off, their dimension values draw as pills outlined and
     lettered in `DANGER`, and the curves they hold draw in `DANGER`.
-21. The sketch dialog's status block says "These constraints over define
-    the sketch. Remove or change one:" with one `DANGER` pill per
+21. The sketch dialog's status block says "These constraints conflict.
+    Change or remove one." with one `DANGER` pill per
     conflicting constraint, named "Vertical 2" or, for a dimension, by its
     kind and value as its pill shows it ("Distance 20 mm"). Hovering a pill
     highlights its geometry like hovering its glyph. Clicking a constraint
@@ -510,8 +510,9 @@ the constraints that cause it, so nobody searches the whole sketch.
     parameter's value in its place and keeps the walk's error on the step
     until the sketch solves again (`saved-format.md` section 13).
 22. Rule 16 names the constraints a refused one conflicts with by the same
-    rule 19 and the same names: "This would over define the sketch
-    (conflicts with Distance 20 mm, Vertical 2)". Only the geometry the
+    rule 19 and the same names: "This conflicts with Distance 20 mm, Vertical 2.
+    Change or remove a conflicting constraint first."
+    Only the geometry the
     refused constraint joins through constraints is searched, so a repeat
     elsewhere in the sketch (a Horizontal on a line whose ends are also
     Symmetric about the Y axis) is not named. Their glyphs and pills flash

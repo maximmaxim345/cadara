@@ -617,11 +617,11 @@ Rules:
   past which a name ends in an ellipsis and its tip shows it whole.
 - A rename that would make the expressions reading the parameter too long
   (`saved-format.md` section 11) says so under the row and can't be saved:
-  "Too many values use “d” for a name this long. Enter a shorter one."
+  "Renaming “d” would make a formula too long. Try a shorter name."
   Deleting a parameter whose value would do the same keeps it. No question
-  opens, and the notice "“d” stays, too many values use it to write its
-  value into each." shows until its time is over or the next
-  change.
+  opens, and the notice "Couldn’t delete “d”. Replacing it with its value would
+  make a formula too long. Simplify the formulas that use it first." shows
+  until its time is over or the next change.
   The same holds for an assembly, its overrides, the inline parts reading
   its parameters and the open dialog.
 - In an inline part a rename and Delete reach the values its placements set

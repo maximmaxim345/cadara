@@ -208,15 +208,13 @@ impl PartWorkspace {
             .on_exit(Message::Sketch(SketchMessage::LeaveGlyph(*id)))
             .into()
         });
-        let conflict = icara::StatusLine::error(
-            "These constraints over define the sketch. Remove or change one:",
-        )
-        .below(
-            iced::widget::row(pills)
-                .spacing(4)
-                .wrap()
-                .vertical_spacing(4),
-        );
+        let conflict =
+            icara::StatusLine::error(crate::constraint_tool::words::sketch_conflict_list()).below(
+                iced::widget::row(pills)
+                    .spacing(4)
+                    .wrap()
+                    .vertical_spacing(4),
+            );
         let lines = self.status_lines(cx, step, |error| {
             matches!(
                 error,

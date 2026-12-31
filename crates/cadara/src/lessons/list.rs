@@ -34,12 +34,13 @@ impl App {
         let list = &texts().list;
         let said = texts().lessons.get(lesson.id)?;
         let done = self.lessons.state.done.contains_key(lesson.id);
-        let time = if done {
+        let resume = self.left_at(lesson);
+        let time = if done && resume.is_none() {
             list.done.clone()
         } else {
             list.time.replace("{minutes}", &said.minutes.to_string())
         };
-        let action = match self.left_at(lesson) {
+        let action = match resume {
             Some((_, at)) => list
                 .go_on
                 .replace("{step}", &format!("{}/{}", at + 1, lesson.steps.len())),

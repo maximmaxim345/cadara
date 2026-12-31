@@ -7,6 +7,7 @@ use crate::draft::DraftBatch;
 
 use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
+use modeling_module::operation::sketch_fillet::FilletValue;
 use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_module::persistent_data::Step;
 use modeling_module::tool::expressions::is_shown;
@@ -28,7 +29,7 @@ pub enum Field {
     /// A value of the open sketch pattern dialog.
     SketchPattern(modeling_module::operation::sketch_pattern::PatternValue),
     /// A value of the open sketch fillet dialog.
-    SketchFillet(modeling_module::operation::sketch_fillet::FilletValue),
+    SketchFillet(FilletValue),
     /// A value of the open sketch move dialog.
     SketchTransform(TransformValue),
     /// The real distance between the calibration points of a reference image.
@@ -173,9 +174,7 @@ impl PartWorkspace {
             }
             Field::PartnerTeeth => Number::Teeth.accepts(value),
             Field::SketchFillet(fillet) => {
-                value > 0.0
-                    && (fillet != modeling_module::operation::sketch_fillet::FilletValue::Angle
-                        || value < 180.0)
+                value > 0.0 && (fillet != FilletValue::Angle || value < 180.0)
             }
         };
         if accepted {
@@ -239,6 +238,9 @@ impl PartWorkspace {
                 "Enter a factor above 0, like 2 or 0.5."
             }
             Field::TextHeight => modeling_module::operation::sketch_text::TEXT_HEIGHT_HINT,
+            Field::SketchFillet(FilletValue::Angle) => {
+                crate::constraint_tool::words::sketch_chamfer_angle()
+            }
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
             Field::Dimension | Field::Calibration | Field::DrawSize | Field::SketchFillet(_) => {
                 "Enter a length above 0, like 5 or 5 mm."

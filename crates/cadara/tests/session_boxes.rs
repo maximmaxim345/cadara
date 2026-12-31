@@ -11,6 +11,20 @@ use session_shells::common::{App, Here};
 use session_shells::{dumped, is_reached, until, Hosted, Joining};
 use std::time::Duration;
 
+texts::area!(words, "sessions");
+
+#[test]
+fn receiving_counts_read_the_same_for_one_or_many() {
+    for changes in 0_usize..=2 {
+        for files in 0_usize..=2 {
+            assert_eq!(
+                words::sessions_receiving_progress("Shop", 0_usize, changes, 0_usize, files),
+                format!("Receiving Shop · Changes 0/{changes} · Files 0/{files}")
+            );
+        }
+    }
+}
+
 /// Longer than any test runs, also on a busy machine.
 const LONG: Duration = Duration::from_secs(3600);
 const PHONE: Size = Size::new(390.0, 760.0);
@@ -771,11 +785,13 @@ fn the_connection_settings_are_checked_and_kept() {
     shell.msg("connection");
     shell.msg("boxtype:service:example.com");
     shell.click_text("Save");
-    assert!(shell.shows_text("Enter an address that starts with wss://."));
+    assert!(shell.shows_text(
+        "Use a server address like wss://meet.example.com without a username or password."
+    ));
     shell.msg("boxtype:service:wss://meet.example.com");
     shell.msg("boxtype:relay:relay.example.com");
     shell.click_text("Save");
-    assert!(shell.shows_text("Enter an address that starts with turn: or turns:."));
+    assert!(shell.shows_text("Use your relay’s address, like turn:relay.example.com:3478 or turns:relay.example.com:5349. Enter the username and password separately."));
     shell.msg("boxtype:relay:turn:relay.example.com:3478");
     shell.msg("boxtype:relayuser:me");
     shell.msg("boxtype:relaypassword:hidden words");

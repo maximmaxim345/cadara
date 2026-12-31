@@ -175,9 +175,11 @@ project's files.
   already admitted reconnect automatically after the settings are fixed.
 - `Find people on the local network`, on at first, only in the desktop app.
   Off, the app neither looks there nor can be found there.
-- An address the app can't use says so in the box: "Enter an address
-  that starts with wss://." or "Enter an address that starts with turn: or
-  turns:." A browser takes only `wss://`. The desktop app also takes `ws://`,
+- An address the app can't use says so in the box: "Use a server address
+  like wss://meet.example.com without a username or password." or "Use your
+  relay’s address, like turn:relay.example.com:3478 or turns:relay.example.com:5349.
+  Enter the username and password separately." A browser takes only `wss://`.
+  The desktop app also takes `ws://`,
   which is not encrypted, for an address that can only be local: this
   device, a private or link-local address, one of a VPN (`100.64.0.0/10`), a
   name of one word or one ending in `.local`, `.lan`, `.internal`

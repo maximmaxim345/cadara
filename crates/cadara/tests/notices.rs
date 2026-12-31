@@ -35,7 +35,7 @@ fn a_change_ends_the_refusal_before_it_and_no_other_notice() {
     shell.workspace_msg(&format!("addparam:d=1{}", "0".repeat(280)));
     shell.workspace_msg(&format!("addparam:sum={uses}"));
     shell.workspace_msg("delparam:d");
-    let refusal = "“d” stays, too many values use it to write its value into each.";
+    let refusal = "Couldn’t delete “d”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first.";
     assert_eq!(shell.notice().as_deref(), Some(refusal));
     shell.workspace_msg("addparam:a=1");
     assert_eq!(shell.notice(), None);

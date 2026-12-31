@@ -1303,7 +1303,7 @@ fn another_view_to_be_a_side_of_picks_the_side_and_the_lines_again() {
 
 #[test]
 fn a_typed_scale_is_one_step_and_a_refused_one_changes_nothing() {
-    const WRONG: &str = "A scale like 3:4 or 1:2.5, up to 1000 in whole numbers.";
+    const WRONG: &str = "Use whole numbers from 1 to 1000 on each side. Decimals convert to whole numbers, so 1:2.5 becomes 2:5.";
     let _serial = serial();
     let mut shell = showing("Plate drawing");
     let before = drawing(&shell);

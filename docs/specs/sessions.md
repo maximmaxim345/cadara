@@ -284,8 +284,8 @@ word.
 
 ### Receiving the project
 
-- After admission the guest sees the project arrive: "Receiving Workshop:
-  320 of 840 changes, 4 of 12 files". A change counts as received only
+- After admission the guest sees the project arrive: "Receiving Workshop
+  · Changes 320/840 · Files 4/12". A change counts as received only
   once the files it needs are stored and checked. The project opens when
   everything has arrived, in the guest's Personal collection (open
   point 6).
@@ -569,9 +569,11 @@ connected, with `Disconnect` and `Connect`.
   copy), because Robin withdrew your editing access. It did not change the
   shared design.", naming the reason (access withdrawn, removed from the
   session, another branch than their own, a merge into a branch the role
-  doesn't allow, the session ended before the work arrived). The host passes
-  on none of them. Two reasons read "because Robin's project could not take
-  it": all guests together added as many files as one session takes
+  doesn't allow). The host passes on none of the refused edits. If the
+  session or access has ended, the notice instead says, for example,
+  "Robin ended the session. Your work is in Workshop (offline copy).
+  Check with the host before repeating changes that may have synced."
+  Two reasons read "because Robin's project could not take it": all guests together added as many files as one session takes
   (`sync.md` section 6), and the guest writes under another name than the one
   they were let in under. The second happens only to an app from before the
   name was kept, after its user changed their display name. They go back to the

@@ -170,7 +170,21 @@ sketch-collapses-region = That would collapse the region inside { $curves }
 sketch-folds-back = That would fold { $curve } back past { $fillet }
 
 # Hint in a dialog of the sketch while Accept is off. Its relations and dimensions contradict each other.
-sketch-over-defined = This would over define the sketch.
+sketch-over-defined = This conflicts with the sketch’s constraints. Change or remove a conflicting constraint first.
+
+# Error when trying to add a constraint to a sketch that already has conflicts.
+sketch-existing-conflict = Some sketch constraints conflict. Change or remove one first.
+
+# Notice when the sketch can name the constraints that a new one conflicts with.
+# $names: the constraints, for example Distance 20 mm, Vertical 2.
+sketch-conflict-with = This conflicts with { $names }. Change or remove a conflicting constraint first.
+
+# Error above the buttons for the conflicting constraints in the Sketch dialog.
+sketch-conflict-list = These constraints conflict. Change or remove one.
+
+# Error for the angle of a sketch Chamfer with Size + angle. Neither endpoint is allowed.
+sketch-chamfer-angle = Enter more than 0 deg and less than 180 deg, like 30 deg.
+
 # Label of the box in the dialog of a pattern that holds the curves it copies.
 sketch-field-curves = Curves
 
@@ -247,20 +261,20 @@ sketch-radius-fits-nowhere = No radius of this size fits a corner.
 # Hint in the Chamfer dialog of a sketch while Accept is off, since no cut of this size meets both lines.
 sketch-chamfer-fits-nowhere = No chamfer of this size fits a corner.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. Fillet is a tool of the 3D model too.
-sketch-no-spline-corner = A corner with a spline can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
+sketch-no-spline-corner = For a spline, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. Fillet is a tool of the 3D model too.
-sketch-no-ellipse-corner = A corner with an ellipse can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
+sketch-no-ellipse-corner = For an ellipse, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. Fillet is a tool of the 3D model too.
-sketch-no-elliptical-arc-corner = A corner with an elliptical arc can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
+sketch-no-elliptical-arc-corner = For an elliptical arc, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. The curve comes from an edge of the model.
-sketch-no-projected-corner = A corner with a projected curve can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. The curve comes from an edge of the model.
+sketch-no-projected-corner = For a projected curve, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. The curve is a letter of a text.
-sketch-no-text-corner = A corner with a text can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. The curve is a letter of a text.
+sketch-no-text-corner = For text, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
 
 # Notice after a corner was refused, since another fillet or chamfer already made it. Take control is a button.
 # $fillet: the fillet or chamfer, for example Fillet 2.

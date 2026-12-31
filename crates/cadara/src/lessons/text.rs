@@ -22,6 +22,7 @@ pub struct Texts {
     pub offer: Offer,
     pub list: List,
     pub skip: String,
+    pub incomplete: StepText,
     /// The link that points at the control the step names.
     pub show_me: String,
     pub done: String,

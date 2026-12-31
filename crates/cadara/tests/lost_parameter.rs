@@ -177,7 +177,7 @@ fn a_parameter_with_a_value_too_long_for_its_uses_stays_without_a_question() {
     part.msg("delparam:d");
     assert_eq!(
         part.take_notices(),
-        ["“d” stays, too many values use it to write its value into each."]
+        ["Couldn’t delete “d”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first."]
     );
     assert!(part.ui_text("Delete").is_none(), "nothing is asked");
 

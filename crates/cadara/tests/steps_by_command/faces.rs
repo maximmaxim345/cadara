@@ -339,11 +339,14 @@ fn a_face_step_the_dialog_refuses_is_refused_in_its_words() {
             command
         })
     };
-    assert_eq!(
-        of(json!({"action": "draft", "angle_deg": 0,
-            "neutral": {"kind": "origin", "plane": "xy"}})),
-        "Enter an angle from -89 to 89 other than 0, like 3 or -5 deg."
-    );
+    for angle in [0.0, 0.005] {
+        assert_eq!(
+            of(json!({"action": "draft", "angle_deg": angle,
+                "neutral": {"kind": "origin", "plane": "xy"}})),
+            "Enter 0.01 to 89 deg in either direction, like 3 deg or -5 deg."
+        );
+    }
+    assert!(modeling_module::number::Number::DraftAngle.accepts(0.01));
     let wall = |model: &_| near(model, SubshapeKind::Face, [15.0, 12.0, 10.0]);
     let round = refusal(&part, |model, pick| {
         json!({"action": "draft", "angle_deg": 5, "faces": [pick(&right(model))],

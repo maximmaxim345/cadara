@@ -59,7 +59,7 @@ What the other tools say:
 
 | The user tries | They read |
 | --- | --- |
-| sketch Fillet or Chamfer at an arc's end | "A corner with an elliptical arc can't be rounded here. Round the edge of the solid with Fillet." |
+| sketch Fillet or Chamfer at an arc's end | "For an elliptical arc, use Fillet or Chamfer on the solid edge after extruding." |
 | Rib along an elliptical arc | "A rib can't follow a spline or an ellipse yet. Draw its edge with lines and arcs." |
 | Equal | "Equal can't take an ellipse. Dimension its axes instead." |
 

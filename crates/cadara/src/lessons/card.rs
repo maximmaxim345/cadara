@@ -338,14 +338,19 @@ impl Said<'_> {
             }
             Shown::End { lesson: id, done } => {
                 let lesson = written(id)?;
+                let end = if done.iter().all(|done| *done) {
+                    &lesson.end
+                } else {
+                    &texts().incomplete
+                };
                 let words = page
                     .small()
-                    .then(|| lesson.end.when.get("small"))
+                    .then(|| end.when.get("small"))
                     .flatten()
-                    .unwrap_or(&lesson.end.words);
+                    .unwrap_or(&end.words);
                 Some(Said {
                     lesson: &lesson.title,
-                    title: lesson.end.title.clone(),
+                    title: end.title.clone(),
                     marks: done
                         .iter()
                         .map(|done| {

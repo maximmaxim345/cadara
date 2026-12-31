@@ -275,6 +275,12 @@ sessions-host-service = Host's server address
 # Hint below that field, in the box where a guest joins with a code.
 sessions-host-service-hint = This address applies only to this session. Your saved settings won't change.
 
+# Error in Connection settings for an invalid server address. Keep the example as typed.
+sessions-service-address-error = Use a server address like wss://meet.example.com without a username or password.
+
+# Error in Connection settings for an invalid relay address. Keep the examples as typed.
+sessions-relay-address-error = Use your relay’s address, like turn:relay.example.com:3478 or turns:relay.example.com:5349. Enter the username and password separately.
+
 # Error below a field for the address of the signaling service. ws:// and wss:// are typed as they
 # stand here. An address with ws:// is not encrypted.
 sessions-service-unencrypted = An address that starts with ws:// only works on your local network. Enter one that starts with wss://.
@@ -326,7 +332,7 @@ sessions-receiving = Receiving { $project }
 # $all-changes (number): how many changes its history has, for example 300.
 # $files (number): how many attached files are there, for example 1.
 # $all-files (number): how many attached files it has, for example 4.
-sessions-receiving-progress = Receiving { $project }: { $changes } of { $all-changes } changes, { $files } of { $all-files } files
+sessions-receiving-progress = Receiving { $project } · Changes { $changes }/{ $all-changes } · Files { $files }/{ $all-files }
 
 # Hint below "Receiving Desk lamp", while the project comes from the host.
 sessions-receiving-hint = The project will open once the download finishes.

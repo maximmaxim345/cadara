@@ -419,8 +419,8 @@ In the sketch:
   along (`Sketch::follow_polygon_sides`). A side count that drops the
   side a Mirror or Linear pattern uses as its line or direction, or the
   corner a Circular one turns about, removes the pattern with its copies,
-  as deleting that line does: the Polygon dialog warns before Accept ("Changing to 5 sides removes
-   Mirror 1 because its mirror line disappears."), Accept
+  as deleting that line does: the Polygon dialog warns before Accept ("Changing
+  to 5 sides removes Mirror 1 because its mirror line disappears."), Accept
   shows the same words as a notice, and one Undo brings back the pattern
   with the old side count. The copies have no Polygon dialog of their
   own, and a double-click on one opens the pattern. The original keeps

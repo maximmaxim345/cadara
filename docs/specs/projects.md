@@ -75,7 +75,7 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
 ```
 
 - Recent projects: up to 5 most recently opened projects and, always last, a
-  `+ New project` card with the line "Holds parts and assemblies.", which
+  `+ New project` card with the line "Holds parts, assemblies and drawings.", which
   starts the New project flow below for Personal. While there are no projects
   that card stands alone. Card: small
   thumbnail (the most recently edited document that has one, or the outline

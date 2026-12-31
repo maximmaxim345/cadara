@@ -94,7 +94,6 @@ crates/cadara/src/worker.rs
 crates/connection/src/hosting.rs
 crates/connection/src/lib.rs
 crates/connection/src/nearby.rs
-crates/connection/src/settings.rs
 crates/drawing-module/src/lib.rs
 crates/drawing-module/src/number.rs
 crates/drawing-module/src/transaction.rs

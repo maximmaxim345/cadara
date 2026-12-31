@@ -336,7 +336,7 @@ fields-hint-inset = Enter 0 or a length above it, like 5 mm.
 
 # Error about the field for the angle of a bend in sheet metal, when the typed value is out of the range
 # or no number. Both numbers are in degrees.
-fields-hint-bend-angle = Enter an angle from 2 to 170, like 90 or 45 deg.
+fields-hint-bend-angle = Enter 2 to 170 deg, like 90 deg.
 
 # Error about the field Revolutions, when the typed value is out of the range or no number.
 fields-hint-revolutions = Enter a number of turns above 0 and up to 100, like 5 or 2.5.
@@ -347,38 +347,38 @@ fields-hint-factor = Enter a factor from 0.001 to 1000, like 2 or 25.4.
 
 # Error about the fields Countersink angle and Tip angle, when the typed value is out of the range or no
 # number. Both numbers are in degrees.
-fields-hint-cone-angle = Enter an angle from 30 to 170, like 90 or 118 deg.
+fields-hint-cone-angle = Enter 30 to 170 deg, like 118 deg.
 
 # Error about the field for the angle of a cut off edge in the step Chamfer, when the typed value is out
 # of the range or no number. 180 itself is not taken. Both numbers are in degrees.
-fields-hint-chamfer-angle = Enter an angle from 1 to under 180, like 45 or 30 deg.
+fields-hint-chamfer-angle = Enter at least 1 deg and less than 180 deg, like 45 deg.
 
 # Error about the field Opacity, when the typed value is out of the range or no number. The share is in
 # percent.
-fields-hint-opacity = Enter a share from 0 to 100, like 50.
+fields-hint-opacity = Enter opacity from 0 to 100, like 50.
 
 # Error about the field Percent, when the typed value is out of the range or no number.
 fields-hint-percent = Enter a number above 0 and up to 100, like 50.
 
 # Error about the field for the angle of a shape turned around an axis or of a pattern around one, when
 # the typed value is 0, above 360 degrees or no number.
-fields-hint-angle = Enter an angle up to 360, like 90 or 180 deg.
+fields-hint-angle = Enter a nonzero angle from -360 to 360 deg, like 90 deg.
 
 # Error about the field Second angle in the step Revolve, when the typed value is above 360 degrees or no
 # number.
-fields-hint-second-angle = Enter an angle up to 360, like 90 deg.
+fields-hint-second-angle = Enter -360 to 360 deg, like 90 deg.
 
 # Error about a field for how far something is turned either way, when the typed value is out of the
 # range or no number. Both numbers are in degrees.
-fields-hint-turn = Enter an angle from -360 to 360, like 45 or -30 deg.
+fields-hint-turn = Enter -360 to 360 deg, like -30 deg.
 
 # Error about the field Taper angle, when the typed value is out of the range or no number. Both numbers
 # are in degrees.
-fields-hint-taper = Enter an angle from -89 to 89, like 5 or -10 deg.
+fields-hint-taper = Enter -89 to 89 deg, like 5 deg.
 
 # Error about the field for how much faces lean in the step Draft, when the typed value is 0, out of the
 # range or no number. Both numbers are in degrees.
-fields-hint-draft = Enter an angle from -89 to 89 other than 0, like 3 or -5 deg.
+fields-hint-draft = Enter 0.01 to 89 deg in either direction, like 3 deg or -5 deg.
 
 # Error about a field for a position or a distance that takes any length, when the typed value is no
 # number.
@@ -389,7 +389,7 @@ fields-hint-any-angle = Enter an angle, like 90 or -45 deg.
 
 # Error about the field Twist angle, when the typed value is out of the range or no number. Both numbers
 # are in degrees, 100 turns either way.
-fields-hint-twist = Enter an angle from -36000 to 36000, like 90 or -360 deg.
+fields-hint-twist = Enter -36000 to 36000 deg, like -360 deg.
 
 # Error about the fields Start weight and End weight, when the typed value is out of the range or no
 # number. The weight is a factor, not a mass.
@@ -459,7 +459,7 @@ fields-not-a-count = This is not a count.
 
 # Error about a field for a share in percent, when the typed formula gives something else, such as a
 # length.
-fields-not-a-share = This is not a share.
+fields-not-a-share = Enter a percentage without units, like 50.
 
 # Error about the field Revolutions, when the typed formula gives something else, such as a length.
 fields-not-turns = This is not a number of turns.

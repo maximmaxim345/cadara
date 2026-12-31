@@ -73,8 +73,8 @@ Afterwards:
   sides and corners that remain, turning the polygon where a constraint
   on a remaining side asks for it rather than resizing it. Constraints on
   sides or corners that go away go with them, and while the dialog would
-  drop some, a warning names them ("Changing to 4 sides also removes Horizontal 1."), as it does for patterns, other polygons and drawn
-  curves. Accept and Take control show the same words as a notice.
+  drop some, a warning names them ("Changing to 4 sides also removes
+  Horizontal 1."), as it does for patterns, other polygons and drawn curves. Accept and Take control show the same words as a notice.
   Switching On the circle keeps the corners and moves the circle
   in or out.
 - `Take control` (Fusion has no name for it) turns the

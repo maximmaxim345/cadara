@@ -124,6 +124,8 @@ fn a_newcomers_words_find_the_goal_first() {
         titles(&found).first(),
         Some(&"Make a drawing with sizes on paper")
     );
+    let found = part.found_goals("drawing");
+    assert!(titles(&found).contains(&"Turn a sketch into a solid"));
     let found = part.found_goals("planar");
     assert!(!titles(&found).contains(&"Make a drawing with sizes on paper"));
     assert_eq!(part.found_goals("xyzzy"), Vec::<String>::new());
@@ -377,8 +379,8 @@ fn a_sketch_that_waits_for_its_plane_is_no_dialog_to_accept() {
         let mut part = open(size, "newdoc");
         play(&mut part, &["add:sketch"]);
         // The first step of this goal is under way.
-        ask(&mut part, &["goal:open:Turn a drawing into a solid"]);
-        assert_eq!(part.goal(), "\"Turn a drawing into a solid\"");
+        ask(&mut part, &["goal:open:Turn a sketch into a solid"]);
+        assert_eq!(part.goal(), "\"Turn a sketch into a solid\"");
         ask(&mut part, &["goal:open:Set an exact length in a sketch"]);
         assert!(part.goal().ends_with("first PickPlane"), "{}", part.goal());
         ask(&mut part, &["goal:open:Make a spring", "goal:show:Done"]);
@@ -387,6 +389,27 @@ fn a_sketch_that_waits_for_its_plane_is_no_dialog_to_accept() {
         part.page_click(done.center());
         assert_eq!(part.goal(), "\"Make a spring\"");
     }
+}
+
+#[test]
+fn the_fit_guide_closes_move_before_combine() {
+    let _serial = serial();
+    let mut part = open(DESKTOP, "newdoc");
+    add_box(&mut part);
+    play(
+        &mut part,
+        &["add:coil", "axis:z", "emode:newbody", "accept"],
+    );
+    part.settle_builds();
+    ask(&mut part, &["goal:open:Make two parts fit into each other"]);
+    play(&mut part, &["view:top", "fit", "add:move"]);
+    part.page_click(part.world_point([40.0, 25.0, 20.0]));
+    play(&mut part, &["value:x=5", "accept"]);
+    part.settle_builds();
+    ask(&mut part, &["goal:show:Combine"]);
+    let combine = part.goal_ring().expect("the Combine tool");
+    part.page_click(combine.center());
+    assert!(part.shows_text("Subtract"));
 }
 
 #[test]
@@ -467,13 +490,13 @@ fn a_name_that_is_not_on_the_page_says_so() {
     let mut part = open(DESKTOP, "newdoc");
     ask(
         &mut part,
-        &["goal:open:Turn a drawing into a solid", "goal:show:Accept"],
+        &["goal:open:Turn a sketch into a solid", "goal:show:Accept"],
     );
     let goal = part.goal();
     assert!(goal.ends_with("Accept is not on the page"), "{goal}");
     // The line goes once Accept comes up.
     play(&mut part, &["add:coil"]);
-    assert_eq!(part.goal(), "\"Turn a drawing into a solid\"");
+    assert_eq!(part.goal(), "\"Turn a sketch into a solid\"");
 }
 
 #[test]
@@ -738,9 +761,9 @@ fn the_card_leaves_the_hints_of_a_phone_readable() {
 fn the_card_stays_until_closed() {
     let _serial = serial();
     let mut part = open(DESKTOP, "newdoc");
-    ask(&mut part, &["goal:open:Turn a drawing into a solid"]);
+    ask(&mut part, &["goal:open:Turn a sketch into a solid"]);
     add_box(&mut part);
-    assert_eq!(part.goal(), "\"Turn a drawing into a solid\"");
+    assert_eq!(part.goal(), "\"Turn a sketch into a solid\"");
     ask(&mut part, &["goal:close"]);
     assert_eq!(part.goal(), "none");
     assert!(part.lesson_card().is_none());
@@ -770,7 +793,7 @@ fn empty_search_lists_every_guide_and_typing_still_finds_tools() {
             let rows = part.search_rows();
             assert_eq!(rows.len(), ShellHarness::goals().len(), "{size:?}");
             assert!(rows.iter().all(|(_, goal, _)| *goal), "{rows:?}");
-            assert_eq!(rows[0].0, "Turn a drawing into a solid");
+            assert_eq!(rows[0].0, "Turn a sketch into a solid");
             assert!(rows[0].2);
             part.page_type("lid");
             assert_eq!(part.search_rows()[0].0, "Lid", "typing searches as ever");
