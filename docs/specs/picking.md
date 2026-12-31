@@ -406,7 +406,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   faces to extrude.") stays away meanwhile. A sketch that looks like a path
   there, such as one line, has no rings here either and reads "Draw a closed
   shape in it.". When every shown sketch is empty, the block says "Sketch 1
-  is empty. Draw a closed shape in it." with the same button.
+  is empty. Draw a closed shape in it." with the same button. Sketches below
+  the rollback marker and suppressed ones count for neither.
   A Sweep's path is open on purpose, so it marks no ends, offers no sketch
   to edit and says "The profile needs a closed shape. Draw one in another
   sketch, or pick Round."

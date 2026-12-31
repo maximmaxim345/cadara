@@ -55,16 +55,20 @@ impl PartWorkspace {
     }
 
     /// The newest unused sketch while the open step waits for its first profile and every shown
-    /// sketch is empty.
+    /// sketch it can build on is empty.
     fn empty_sketch(&self, cx: &ViewCx<'_>) -> Option<Step> {
         let draft = Self::draft(cx)?;
         if self.missing_field(&draft.item.operation) != Some(PickField::Profiles) {
             return None;
         }
-        let steps = Self::steps(cx);
-        let hidden = Self::session(cx).hidden_steps(&steps);
+        let tool = Self::tool(cx);
+        let hidden = Self::session(cx).hidden_steps(tool.steps());
+        let built: Vec<&Step> = (tool.built_steps().iter())
+            .filter(|step| !step.suppressed)
+            .collect();
+        let used = |id| (built.iter()).any(|step| step.operation.referenced_steps().contains(&id));
         let mut newest = None;
-        for step in steps {
+        for step in &built {
             let ModelingOperation::Sketch(sketch) = &step.operation else {
                 continue;
             };
@@ -74,11 +78,11 @@ impl PartWorkspace {
             if !(sketch.entities.is_empty() && sketch.points.is_empty()) {
                 return None;
             }
-            if !Self::sketch_used(cx, step.id) {
-                newest = Some(step);
+            if !used(step.id) {
+                newest = Some(*step);
             }
         }
-        newest
+        newest.cloned()
     }
 
     /// What the Sketch dialog says about its open outline. A path is open on purpose, so it names no mistake.
