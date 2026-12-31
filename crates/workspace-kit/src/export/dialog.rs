@@ -60,8 +60,7 @@ pub struct ExportDialog<Id> {
     pub choices: Choices,
     /// The user chose the format, so the next dialog opens on it once this one exports.
     chose_format: bool,
-    /// The parts selected before it opened, which alone start picked while the model has one
-    /// of them, else the shown ones do.
+    /// The exportable parts selected at opening. Only an empty list defaults to shown parts.
     selected: Vec<Id>,
     /// The face or sketch selected before it opened, which DXF writes, else what to select.
     picked: Result<Picked, OutlineError>,
@@ -385,7 +384,6 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         if parts.len() == 1 {
             return vec![true];
         }
-        let selected = parts.iter().any(|part| self.selected.contains(&part.id));
         parts
             .iter()
             .map(|part| {
@@ -394,10 +392,10 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                     .find(|(id, _)| *id == part.id)
                     .map_or_else(
                         || {
-                            if selected {
-                                self.selected.contains(&part.id)
-                            } else {
+                            if self.selected.is_empty() {
                                 !part.hidden
+                            } else {
+                                self.selected.contains(&part.id)
                             }
                         },
                         |(_, checked)| *checked,

@@ -598,6 +598,20 @@ fn an_export_while_rolled_back_leaves_out_the_open_step() {
 }
 
 #[test]
+fn undoing_the_initial_selection_keeps_a_cleared_export_empty() {
+    let mut part = boxes(3);
+    part.click_world([70.0, 5.0, 10.0]);
+    part.msg("export");
+    assert!(part.ui_text("Writes Part 3.step.").is_some());
+    // Like the field's cross, remove only what was picked.
+    part.msg("exportpart:2");
+    assert!(part.ui_text("Pick parts").is_some());
+    part.msg("undo");
+    assert!(part.ui_text("Pick at least one part to export.").is_some());
+    assert!(part.ui_text("Add all 2").is_some());
+}
+
+#[test]
 fn an_undone_part_leaves_the_field_and_one_part_shows_none() {
     let folder = Folder::new();
     let mut part = boxes(2);

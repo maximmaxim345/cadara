@@ -246,13 +246,14 @@ impl PartWorkspace {
     /// The parts whose rows show selected, none while a step or Measure takes the picks or the
     /// document has one part.
     fn selected_parts(&self, cx: &ViewCx<'_>) -> Vec<PartId> {
-        if Self::draft(cx).is_some() || self.analysis.measuring() || self.listed(cx).len() == 1 {
+        let listed = self.listed(cx);
+        if Self::draft(cx).is_some() || self.analysis.measuring() || listed.len() == 1 {
             return Vec::new();
         }
         let picked = Self::picked_bodies(cx);
-        Self::parts(cx)
+        listed
             .into_iter()
-            .map(|(part, _)| part)
+            .map(|part| part.id)
             .filter(|part| self.part_row_selected(cx, part, &picked))
             .collect()
     }

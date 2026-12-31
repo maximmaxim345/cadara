@@ -190,8 +190,9 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   greyed and the line above it says "Pick at least one part to export."
 - The parts selected before the dialog opened start picked: every part
   whose row shows selected, also through a face or edge picked in the view.
-  With nothing selected the shown parts start picked. Picks of an open
-  step or of Measure pick no part for an export.
+  With nothing selected the shown parts start picked. Losing the last
+  selected part to Undo does not pick the others while the field is open.
+  Picks of an open step or of Measure pick no part for an export.
 - `Export…` in the menu of a Parts row opens the dialog with only that part
   picked, the short way to one part.
 - A hidden part starts left out unless it is selected. No click in the view

@@ -168,7 +168,8 @@ impl AssemblyWorkspace {
     /// The instances selected directly, through an inner part or by a face or edge, none while
     /// Measure takes the picks or the assembly has one instance.
     fn selected_to_export(&self, cx: &ViewCx<'_>) -> Vec<Uuid> {
-        if self.analysis.measuring() || self.listed(cx).len() == 1 {
+        let listed = self.listed(cx);
+        if self.analysis.measuring() || listed.len() == 1 {
             return Vec::new();
         }
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
@@ -193,6 +194,7 @@ impl AssemblyWorkspace {
                     .filter_map(|path| path.first().copied()),
             )
             .chain(faces)
+            .filter(|id| listed.iter().any(|part| part.id == *id))
             .collect()
     }
 
