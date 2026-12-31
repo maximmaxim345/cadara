@@ -40,7 +40,7 @@ cargo make spell-check        # Run typos checker
 cargo nextest run -p <crate-name> <test-name>
 cargo nextest run -p computegraph test_basic_node
 # Native development
-cargo run -p cadara           # Run the main application (opens GUI window)
+cargo run -p cadara --all-features  # Run the main application (opens GUI window)
 cargo build --release         # Build release version
 # WASM development
 cargo make dev                # Build WASM (dev) and start server on :8080
@@ -60,9 +60,10 @@ without OS-level screen recording or accessibility permissions. This is the
 required way to verify UI changes: launch the app, drive it, screenshot it,
 and **look at the screenshot**.
 
-Native builds with debug assertions compile the driver, so
-`cargo build -p cadara` has it while `cargo build --release` and the web
-builds do not. `--features debug-driver` adds it to a native release build
+Native builds with debug assertions compile the driver. Use
+`cargo build -p cadara --all-features` locally so Cargo can reuse the driver
+dependencies in `cargo make verify`. The web and default release builds omit
+the driver. `--features debug-driver` adds it to a native release build
 for measuring (`cargo build --release -p cadara --features debug-driver`).
 
 Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file the app
@@ -75,7 +76,7 @@ atomically (write a temp file, then `mv` it onto the command path).
 ```bash
 S=/tmp/cadara-debug
 mkdir -p "$S/projects"
-cargo build -p cadara
+cargo build -p cadara --all-features
 CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" CADARA_BACKGROUND=1 ./target/debug/cadara &
 sleep 4
 printf 'msg newproject:Personal\nmsg newdoc\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"

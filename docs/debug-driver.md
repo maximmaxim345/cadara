@@ -15,7 +15,7 @@ Assembly workspace's and `debug_drawing_message` in
 shell asks for every name it does not know. On macOS the driver keeps the
 system from throttling the app while it idles, so commands and shots stay fast with a hidden window.
 
-Only native builds with debug assertions (`cargo build -p cadara`) or the
+Only native builds with debug assertions (`cargo build -p cadara --all-features`) or the
 `debug-driver` feature of the `cadara` crate
 (`cargo build --release -p cadara --features debug-driver`) compile the
 driver. Other builds, the web builds included, ignore `CADARA_DEBUG_DRIVER`
@@ -169,7 +169,7 @@ captures real pixels, and all driver input still works.
 ```bash
 S=/tmp/cadara-debug
 mkdir -p "$S/projects"
-cargo build -p cadara
+cargo build -p cadara --all-features
 CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" CADARA_BACKGROUND=1 ./target/debug/cadara &
 sleep 4
 printf 'msg newproject:Personal\nmsg newdoc\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
@@ -580,7 +580,7 @@ models once, shoot the states twice with the base build and once with the
 tip, and compare:
 
 ```bash
-cargo build -p cadara            # on the base, then copy target/debug/cadara to /tmp/cadara-base
+cargo build -p cadara --all-features  # on the base, then copy target/debug/cadara to /tmp/cadara-base
 cargo make shots run --app /tmp/cadara-base --out /tmp/shots/models crates/shots/scripts/drawing-models.txt
 M=/tmp/shots/models/driver/projects
 S=crates/shots/scripts/drawing-states.txt

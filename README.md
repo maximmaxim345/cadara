@@ -129,7 +129,7 @@ You need a Rust toolchain from [rustup](https://rustup.rs/), [cargo-make](https:
 
 ```bash
 cargo make setup              # use a prebuilt OpenCASCADE, again after ci/occt-prebuilt.sha256 or crates/opencascade-sys changes
-cargo run -p cadara           # run the desktop app
+cargo run -p cadara --all-features  # run the desktop app
 cargo make verify             # run the tests and checks
 ```
 

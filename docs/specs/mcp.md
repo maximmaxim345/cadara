@@ -205,7 +205,7 @@ approve exports to the temporary folder. The second runs five clients
 to test project and branch isolation and stopping one connection.
 
 ```sh
-cargo build -p cadara -p desktop-mcp
+cargo build -p cadara -p desktop-mcp --all-features
 uv run --no-project --with mcp==1.26.0 python crates/desktop-mcp/tests/desktop_client.py
 uv run --no-project --with mcp==1.26.0 python crates/desktop-mcp/tests/concurrent_clients.py
 ```

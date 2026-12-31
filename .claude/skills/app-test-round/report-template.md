@@ -8,7 +8,7 @@ and adds the checker's verdict counts under the header.
 
 # Test round <name> (<tester or "merged">)
 
-Commit `<sha>`, debug build of `cargo build -p cadara`. Started `<date>`,
+Commit `<sha>`, debug build of `cargo build -p cadara --all-features`. Started `<date>`,
 ended `<date>`, `<n>` shots. Window sizes and input: <sizes, mouse or
 fingers>. Driven with one step per command file, 1 px click jitter, `ui*`
 input on widgets. Every claim comes from a screenshot converted to PNG and

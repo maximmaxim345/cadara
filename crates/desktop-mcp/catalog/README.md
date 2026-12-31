@@ -53,7 +53,7 @@ From the repository root on macOS or Linux with Python 3.11 or newer,
 build native debug binaries and run the fixture in an isolated environment.
 
 ```sh
-cargo build --locked -p cadara -p desktop-mcp
+cargo build --locked -p cadara -p desktop-mcp --all-features
 cargo nextest run -p desktop-mcp --test stdio --test discovery_query
 cargo nextest run -p cadara assistant_inventory toolbar_fits
 cargo nextest run -p design-tools
