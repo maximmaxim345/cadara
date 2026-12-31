@@ -59,7 +59,7 @@
     {"id": "assembly.materials", "label": "Materials", "state": "unsupported"},
     {"id": "assembly.edit_in_place", "label": "Edit in place", "state": "unsupported"},
     {"id": "assembly.set_override", "label": "Set override", "state": "partial", "commands": ["set_override"], "inspection": "inspect.assembly", "test": "assembly_workflow", "limit": "One existing parameter ID on a direct Part placement. Use explicit units for lengths and angles."},
-    {"id": "assembly.reset_override", "label": "Reset override", "state": "partial", "commands": ["reset_override"], "inspection": "inspect.assembly", "test": "assembly_workflow", "limit": "One existing parameter ID on a direct Part placement."},
+    {"id": "assembly.reset_override", "label": "Reset override", "state": "partial", "commands": ["reset_override"], "inspection": "inspect.assembly", "test": "assembly_workflow", "limit": "One stored override on a direct Part placement, also of a parameter the Part no longer has."},
     {"id": "assembly.add_parameter", "label": "Add parameter", "state": "unsupported"},
     {"id": "assembly.edit_parameter", "label": "Edit parameter", "state": "unsupported"},
     {"id": "assembly.rename_parameter", "label": "Rename parameter", "state": "unsupported"},

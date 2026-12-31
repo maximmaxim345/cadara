@@ -5,6 +5,8 @@
 pub mod actual;
 #[path = "assistant_typed_access/advanced.rs"]
 mod advanced;
+#[path = "assistant_typed_access/assembly.rs"]
+mod assembly;
 #[path = "common/assistant_work.rs"]
 mod assistant_work;
 #[path = "../src/assistants/authority.rs"]

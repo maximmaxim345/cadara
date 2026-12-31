@@ -10,7 +10,7 @@ use desktop_mcp::policy::{
     Selection, SelectionKind,
 };
 use modeling_module::{
-    expression::{Expression, Parameter, ParameterOverrides, Units},
+    expression::{Expression, ExpressionError, Parameter, ParameterOverrides, Units},
     persistent_data::{PersistentData, TypedNote},
     snap::SnapGeometry,
     ModelingModule,
@@ -47,11 +47,12 @@ pub(super) fn override_effect(
     let mut others = next.clone();
     let changed = others.remove(&source.id);
     let value = changed.as_ref().unwrap_or(&source.expression);
+    // A fault of the Part's own formula is there with or without the reset.
+    let refused = part.check_override(source.id, value, &others, outer);
+    let holds = changed.is_none() && !matches!(refused, Err(ExpressionError::Cycle(_)));
     if source.id.is_nil()
         || changed.is_some() && (value == &source.expression || value.units != Units::default())
-        || part
-            .check_override(source.id, value, &others, outer)
-            .is_err()
+        || refused.is_err() && !holds
     {
         return false;
     }
@@ -87,6 +88,20 @@ pub(super) fn override_effect(
     design_tools::part_edit::check_budget_with_host(before, &after, outer).is_ok()
 }
 
+/// Whether `next` only leaves out the override of a parameter the Part no longer has, which
+/// changes no build.
+pub(super) fn drops_unused(
+    part: &PersistentData,
+    old: &ParameterOverrides,
+    next: &ParameterOverrides,
+    parameter: Uuid,
+) -> bool {
+    let mut rest = old.clone();
+    rest.remove(&parameter).is_some()
+        && rest == *next
+        && part.parameters().iter().all(|p| p.id != parameter)
+}
+
 /// The request states one parameter. Fit it again and compare the whole table.
 fn overrides_match(
     view: &ProjectView,
@@ -109,8 +124,13 @@ fn overrides_match(
     };
     let part = data.persistent;
     let mut matching = part.parameters().iter().filter(|p| p.id == *parameter);
-    let (Some(source), None) = (matching.next(), matching.next()) else {
-        return false;
+    let source = match (matching.next(), matching.next()) {
+        (Some(source), None) => source,
+        (None, _) => {
+            return matches!(edit, Edit::ResetOverride { .. })
+                && drops_unused(part, &item.overrides, next, *parameter);
+        }
+        _ => return false,
     };
     let before = part.overridden(&item.overrides);
     let outer = model_cache::outer_parameters(view, item.source);

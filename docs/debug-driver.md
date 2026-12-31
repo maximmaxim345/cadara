@@ -1156,7 +1156,7 @@ both only while that instance is free (its menu names what holds it).
 document. `msg partparams:<n>` opens the Parameters dialog of the n-th
 instance, and `msg override:<name>=<text>` types into the field of the
 part parameter `name` in the open Insert, Move or Parameters dialog (empty
-text resets it).
+text resets it), and `msg overridereset:<name>` presses its Reset.
 
 `msg partflexible:<n>` makes the n-th instance, a placed assembly, flexible
 or rigid again. `msg partpositions:<n>` opens the Positions dialog of a

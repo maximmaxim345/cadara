@@ -59,34 +59,32 @@ impl Dialog<'_> {
             .ok_or_else(|| problem(untranslated("Only a placed Part has parameter overrides.")))?
             .persistent;
         let mut matches = part.parameters().iter().filter(|p| p.id == parameter);
-        let source = matches.next().ok_or(Error::Stale)?;
+        let source = matches.next();
         if matches.next().is_some() {
             return Err(Error::Invalid);
         }
+        // A parameter the Part no longer has can only lose its override.
+        if source.is_none() && (expression.is_some() || !item.overrides.contains_key(&parameter)) {
+            return Err(Error::Stale);
+        }
         let outer = model_cache::outer_parameters(view, item.source);
         let tool = OverrideTool::new(part, &outer, item);
-        let value = if let Some(text) = expression {
+        let refused = |_| {
+            problem(untranslated(
+                "Check the override's units, parameter names and circular references.",
+            ))
+        };
+        let overrides = if let (Some(source), Some(text)) = (source, expression) {
             let fitted = tool.fitted(source, Expression::new(text.trim(), Units::default()));
             // ReadAs leaves a bare value for older formulas to interpret in
             // their own units. A command has no dialog to show that warning.
             if matches!(fitted.note, Some(TypedNote::ReadAs { .. })) {
                 return Err(unit_conflict());
             }
-            fitted.expression
+            tool.check(parameter, &fitted.expression).map_err(refused)?;
+            tool.with(parameter, fitted.expression)
         } else {
-            source.expression.clone()
-        };
-        // Even a reset can close a cycle through another override.
-        tool.check(parameter, &value).map_err(|_| {
-            problem(untranslated(
-                "Check the override's units, parameter names and circular references.",
-            ))
-        })?;
-        let changed = value != source.expression;
-        let overrides = if changed {
-            tool.with(parameter, value.clone())
-        } else {
-            tool.reset(parameter)
+            tool.reset(parameter).map_err(refused)?
         };
         let before = part.overridden(&item.overrides);
         let next = part.overridden(&overrides);
@@ -105,8 +103,8 @@ impl Dialog<'_> {
         }
         // Resetting one override can also change the value of another.
         crate::part_edit::check_budget_with_host(&before, &next, &outer)?;
-        if changed {
-            let size = tool.check_size(parameter, &value);
+        if let Some(value) = overrides.get(&parameter) {
+            let size = tool.check_size(parameter, value);
             size.map_err(|_| Error::Invalid)?;
         }
         let edits = tool.set(overrides);

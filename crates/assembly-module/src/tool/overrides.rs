@@ -86,30 +86,60 @@ impl<'a> OverrideTool<'a> {
         refusal.map_or(Ok(()), |refusal| Err(OverrideRefusal::TooLarge(refusal)))
     }
 
-    /// The overrides without that of the parameter `id`, which follows the part again.
-    #[must_use]
-    pub fn reset(&self, id: Uuid) -> ParameterOverrides {
+    fn own(&self, id: Uuid) -> Option<&'a Parameter> {
+        self.part.parameters().iter().find(|p| p.id == id)
+    }
+
+    fn without(&self, id: Uuid) -> ParameterOverrides {
         let mut overrides = self.instance.overrides.clone();
         overrides.remove(&id);
         overrides
     }
 
+    /// The overrides without that of the parameter `id`, which follows the part again. The
+    /// override of a parameter the part no longer has always goes.
+    ///
+    /// # Errors
+    /// When the part's own formula would read itself through another override.
+    pub fn reset(&self, id: Uuid) -> Result<ParameterOverrides, OverrideRefusal> {
+        let set = self.instance.overrides.contains_key(&id);
+        if let Some(own) = self.own(id).filter(|_| set) {
+            // Any other fault of the part's own formula is the part's, with or without a reset.
+            if let Err(refusal @ OverrideRefusal::Value(ExpressionError::Cycle(_))) =
+                self.check(id, &own.expression)
+            {
+                return Err(refusal);
+            }
+        }
+        Ok(self.without(id))
+    }
+
     /// The overrides with `expression` for the parameter `id`, which [`Self::check`] and
-    /// [`Self::check_size`] ask about.
+    /// [`Self::check_size`] ask about. The part's own formula is no override, so the parameter
+    /// follows the part, as one the part no longer has.
     #[must_use]
     pub fn with(&self, id: Uuid, expression: Expression) -> ParameterOverrides {
-        let mut overrides = self.instance.overrides.clone();
-        overrides.insert(id, expression);
+        let mut overrides = self.without(id);
+        if self.own(id).is_some_and(|own| own.expression != expression) {
+            overrides.insert(id, expression);
+        }
         overrides
     }
 
+    /// What the field of the parameter `id` shows in `units` for the part's own value.
+    #[must_use]
+    pub fn own_text(&self, id: Uuid, units: Units) -> Option<String> {
+        let part = self.part.overridden(&self.without(id));
+        let reads = part.parameter_reads(self.outer, None).shown_in(units);
+        self.own(id).map(|own| reads.text(own))
+    }
+
     /// The overrides with what `text` typed in `units` into the field of the parameter `id` sets.
-    /// An empty text and the text the field shows for the part's own value follow the part again,
-    /// and the text it shows for the value set keeps that. A parameter the part no longer has
-    /// loses its override.
+    /// An empty text and the text the field shows for the part's own value reset it, and the text
+    /// it shows for the value set keeps that.
     ///
     /// # Errors
-    /// When the text can't stand for the parameter.
+    /// When the text can't stand for the parameter, or it can't be reset.
     pub fn typed(
         &self,
         id: Uuid,
@@ -117,17 +147,11 @@ impl<'a> OverrideTool<'a> {
         units: Units,
     ) -> Result<ParameterOverrides, OverrideRefusal> {
         let text = text.trim();
-        let reset = self.reset(id);
-        let Some(own) = self.part.parameters().iter().find(|p| p.id == id) else {
-            return Ok(reset);
+        let Some(own) = self.own(id).filter(|_| !text.is_empty()) else {
+            return self.reset(id);
         };
-        let shown = |parameter: &Parameter, overrides: &ParameterOverrides| {
-            let part = self.part.overridden(overrides);
-            let reads = part.parameter_reads(self.outer, None).shown_in(units);
-            reads.text(parameter)
-        };
-        if text.is_empty() || shown(own, &reset) == text {
-            return Ok(reset);
+        if self.own_text(id, units).as_deref() == Some(text) {
+            return self.reset(id);
         }
         let set = &self.instance.overrides;
         if let Some(stored) = set.get(&id) {
@@ -135,7 +159,9 @@ impl<'a> OverrideTool<'a> {
                 expression: stored.clone(),
                 ..own.clone()
             };
-            if shown(&stored, set) == text {
+            let part = self.part.overridden(set);
+            let reads = part.parameter_reads(self.outer, None).shown_in(units);
+            if reads.text(&stored) == text {
                 return Ok(set.clone());
             }
         }

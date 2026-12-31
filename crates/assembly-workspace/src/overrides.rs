@@ -6,7 +6,7 @@ use crate::dialogs::Batch;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
-use assembly_module::assembly::Instance;
+use assembly_module::assembly::{AssemblyTransaction, Instance};
 use assembly_module::build::SourceError;
 use assembly_module::session::DraftItem;
 use assembly_module::tool::overrides::OverrideTool;
@@ -137,13 +137,7 @@ impl AssemblyWorkspace {
 
     /// Whether a parameter field of the open dialog holds text that can't be set.
     pub(crate) fn has_invalid_override(&self, cx: &ViewCx<'_>) -> bool {
-        let outer = Self::override_scope(cx);
-        let Some(tool) = Self::override_tool(cx, &outer) else {
-            return false;
-        };
-        let units = Self::units(cx);
-        let mut typed = self.typed_overrides.iter();
-        typed.any(|(id, text)| tool.typed(*id, text, units).is_err())
+        !self.refused_overrides(cx).is_empty()
     }
 
     /// Writes the units `before` out in the texts typed into parameter fields, once the assembly's changed.
@@ -185,19 +179,61 @@ impl AssemblyWorkspace {
         self.typed_overrides.insert(id, text);
         self.typed_override = Some(id);
         if let Ok(overrides) = overrides {
-            self.edit_draft(cx, Some(Batch::Override(id)), tool.set(overrides));
+            self.set_overrides(cx, Some(Batch::Override(id)), tool.set(overrides));
         }
     }
 
-    /// Puts the part's own value back into the field of parameter `id`.
+    /// Applies `edits` as one step with those of the same `batch`, and then the texts of other
+    /// fields they make readable.
+    fn set_overrides(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: Option<Batch>,
+        edits: Vec<AssemblyTransaction>,
+    ) {
+        let refused = self.refused_overrides(&cx.read());
+        self.edit_draft(cx, batch, edits);
+        for (id, text) in refused {
+            let read = cx.read();
+            let outer = Self::override_scope(&read);
+            let edits = Self::override_tool(&read, &outer).and_then(|tool| {
+                let typed = tool.typed(id, &text, Self::units(&read)).ok()?;
+                Some(tool.set(typed))
+            });
+            if let Some(edits) = edits.filter(|edits| !edits.is_empty()) {
+                self.edit_draft(cx, Some(Batch::Override(id)), edits);
+            }
+        }
+    }
+
+    /// The texts in the parameter fields of the open dialog that can't be set.
+    fn refused_overrides(&self, cx: &ViewCx<'_>) -> Vec<(Uuid, String)> {
+        let outer = Self::override_scope(cx);
+        let Some(tool) = Self::override_tool(cx, &outer) else {
+            return Vec::new();
+        };
+        let units = Self::units(cx);
+        self.typed_overrides
+            .iter()
+            .filter(|(id, text)| tool.typed(**id, text, units).is_err())
+            .map(|(id, text)| (*id, text.clone()))
+            .collect()
+    }
+
+    /// Puts the part's own value back into the field of parameter `id`, which says why when it
+    /// can't take it.
     pub(crate) fn reset_override(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         let read = cx.read();
         let outer = Self::override_scope(&read);
         let Some(tool) = Self::override_tool(&read, &outer) else {
             return;
         };
-        self.typed_overrides.remove(&id);
-        self.edit_draft(cx, None, tool.set(tool.reset(id)));
+        if let Ok(overrides) = tool.reset(id) {
+            self.typed_overrides.remove(&id);
+            self.set_overrides(cx, None, tool.set(overrides));
+        } else if let Some(own) = tool.own_text(id, Self::units(&read)) {
+            self.typed_overrides.insert(id, own);
+        }
     }
 
     /// The Parameters group of `instance`'s dialog, `None` when its part has no parameters.

@@ -55,9 +55,23 @@ fn assembly(h: &WorkspaceHarness) -> Assembly {
         .clone()
 }
 
+/// Whether the planner refuses `edit` on the project of `h`.
+fn refused(h: &WorkspaceHarness, edit: Value) -> bool {
+    try_plan(h, edit).is_err()
+}
+
 /// What the planner writes for `edit` on the project of `h`, without writing it.
 fn planned(h: &WorkspaceHarness, edit: Value) -> Vec<AssemblyTransaction> {
     let shown = edit.to_string();
+    try_plan(h, edit)
+        .unwrap_or_else(|e| panic!("{shown}: {e:?}"))
+        .writes
+}
+
+fn try_plan(
+    h: &WorkspaceHarness,
+    edit: Value,
+) -> Result<design_tools::assembly_edit::Plan, design_tools::PlanError> {
     let edit: Edit = serde_json::from_value(edit).expect("the command reads");
     let document = h.view().owner_of(h.data()).expect("a document owns it");
     design_tools::assembly_edit::plan(
@@ -68,8 +82,6 @@ fn planned(h: &WorkspaceHarness, edit: Value) -> Vec<AssemblyTransaction> {
         &edit,
         Uuid::new_v4(),
     )
-    .unwrap_or_else(|e| panic!("{shown}: {e:?}"))
-    .writes
 }
 
 /// What the workspace writes for `messages` as one undo step: the changes of the Assembly and how
@@ -478,6 +490,74 @@ fn parameter_overrides() {
         &["partparams:0", "override:knob_h=", "accept"],
         json!({"action":"reset_override","instance":id,"parameter":parameter}),
     );
+}
+
+#[test]
+fn a_parameter_follows_its_part_by_one_rule() {
+    use modeling_module::expression::{Expression, Parameter, Units};
+    use modeling_module::persistent_data::ModelingTransaction;
+    let mut h = knob();
+    let (id, height) = (instance(&h, 0), knob_height(&h));
+    let source = assembly(&h).instances()[0].source;
+    let lid = Parameter::new("lid_h", "knob_h");
+    h.change_elsewhere::<ModelingModule>(source, [ModelingTransaction::SetParameter(lid.clone())]);
+    let set = |parameter: Uuid, text: &str| json!({"action":"set_override","instance":id,"parameter":parameter,"expression":text});
+    let own = {
+        let view = h.view();
+        let part = view.open_data_by_id::<ModelingModule>(source).unwrap();
+        let mut parameters = part.persistent.parameters().iter();
+        let own = parameters.find(|p| p.id == height).unwrap();
+        own.expression.text.clone()
+    };
+
+    // The formula of the part is no override, however it is set.
+    apply(&mut h, set(height, "14 mm"));
+    same(
+        &mut h,
+        &["partparams:0", &format!("override:knob_h={own}"), "accept"],
+        set(height, &own),
+    );
+    assert!(assembly(&h).instances()[0].overrides.is_empty());
+
+    // A reset that closes a circle leaves everything as it is.
+    apply(&mut h, set(lid.id, "20 mm"));
+    apply(&mut h, set(height, "lid_h"));
+    let before = assembly(&h);
+    let (by_hand, _) = made(
+        &mut h,
+        &["partparams:0", "overridereset:lid_h", "accept", "cancel"],
+    );
+    assert_eq!(by_hand, []);
+    assert_eq!(assembly(&h), before);
+    let reset =
+        |parameter: Uuid| json!({"action":"reset_override","instance":id,"parameter":parameter});
+    assert!(refused(&h, reset(lid.id)));
+
+    // Once the other override is gone, the refused text of the field holds.
+    let known = assembly(&h);
+    let (by_hand, _) = made(
+        &mut h,
+        &[
+            "partparams:0",
+            "overridereset:lid_h",
+            "overridereset:knob_h",
+            "accept",
+        ],
+    );
+    assert!(!by_hand.is_empty());
+    assert!(assembly(&h).instances()[0].overrides.is_empty());
+    assert!(!known.instances()[0].overrides.is_empty());
+
+    // The override of a parameter the part lost goes with a reset.
+    let gone = Uuid::new_v4();
+    let left = [(gone, Expression::new("3 mm", Units::default()))];
+    h.change_assembly(AssemblyTransaction::EditInstance {
+        id,
+        change: InstanceChange::SetOverrides(left.into_iter().collect()),
+    });
+    assert!(refused(&h, set(gone, "4 mm")));
+    apply(&mut h, reset(gone));
+    assert!(assembly(&h).instances()[0].overrides.is_empty());
 }
 
 #[test]

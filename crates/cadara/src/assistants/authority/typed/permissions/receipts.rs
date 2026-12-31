@@ -217,6 +217,9 @@ fn one_override(
     let (Some(&id), None) = (changed.next(), changed.next()) else {
         return false;
     };
+    if super::assembly::drops_unused(part, old, next, id) {
+        return !item.id.is_nil();
+    }
     let mut matching = part.parameters().iter().filter(|p| p.id == id);
     let (Some(source), None) = (matching.next(), matching.next()) else {
         return false;
