@@ -799,7 +799,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 ## 5. Screen sizes
 
 Sizes (`layout::SizeClass`, `layout::Page`) use the window's logical
-width. A window shorter than 560 px counts
+width, divided by the `Size of the interface` (`settings.md` section 5). A window shorter than 560 px counts
 as one class smaller, so a phone held sideways (844 x 390) is Phone, not
 Compact. On Compact and Phone the orientation also counts: a window wider
 than tall is landscape.
@@ -1263,7 +1263,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   framing counts them with the bar (`Layout::with_controls`).
 - In sketch mode the bottom row holds `Finish` between the document
   switcher and Undo (`History::finish`, filled in ink), the switcher's name
-  cut short with an ellipsis to make room.
+  cut short with an ellipsis to make room. A page narrower than 360 px, like
+  a phone at a larger size of the interface, leaves the switcher out there.
 - While a part is edited in place, `‹ Table` sits right of the switcher, which
   then shows no name, since both would name the assembly. A phone held upright
   leaves the switcher out while `Finish` shows. Undo and Redo keep their size

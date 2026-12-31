@@ -3843,9 +3843,21 @@ impl ShellHarness {
 
     /// Lays the shell out in a window of `width` by `height`.
     pub fn resize(&mut self, width: f32, height: f32) {
-        self.event(&iced::Event::Window(iced::window::Event::Resized(
-            iced::Size::new(width, height),
-        )));
+        // As iced tells it, in pixels of the page.
+        let page = iced::Size::new(width, height) * (1.0 / self.app.interface_scale);
+        self.event(&iced::Event::Window(iced::window::Event::Resized(page)));
+    }
+
+    /// The window in pixels of the page, and how many times larger than the system asks it is drawn.
+    #[must_use]
+    pub const fn page_size(&self) -> (iced::Size, f32) {
+        (self.app.window, self.app.interface_scale)
+    }
+
+    /// Lays the page out in `size` as iced does before the shell hears of a resize, and runs what
+    /// that sends.
+    pub fn draw_in(&mut self, size: iced::Size) {
+        self.draw_frames(size, 1, iced_runtime::user_interface::Cache::default());
     }
 
     /// Resizes the visible part of a browser window while the keyboard covers its bottom.
@@ -5203,6 +5215,48 @@ impl ShellHarness {
         self.with_page(|ui, renderer, _| ui.operate(renderer, &mut typed));
         let window = iced::Rectangle::with_size(self.app.window);
         typed.shows.and_then(|shows| shows.intersection(&window))
+    }
+
+    /// The text in the field with the caret, `None` without one.
+    pub fn typed_text(&mut self) -> Option<String> {
+        #[derive(Default)]
+        struct Typed {
+            texts: Vec<(iced::Rectangle, String)>,
+            focused: Option<iced::Rectangle>,
+        }
+        impl iced::advanced::widget::Operation for Typed {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text_input(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                state: &mut dyn iced::advanced::widget::operation::TextInput,
+            ) {
+                self.texts.push((bounds, state.text().to_owned()));
+            }
+
+            fn focusable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                state: &mut dyn iced::advanced::widget::operation::Focusable,
+            ) {
+                if state.is_focused() {
+                    self.focused = Some(bounds);
+                }
+            }
+        }
+        let mut typed = Typed::default();
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut typed));
+        let focused = typed.focused?;
+        let mut texts = typed.texts.into_iter();
+        texts.find_map(|(bounds, text)| (bounds == focused).then_some(text))
     }
 
     /// Whether the header search has the focus.

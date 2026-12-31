@@ -106,6 +106,11 @@ struct App {
     touchpad_seen: bool,
     /// Physical pixels per logical pixel of the window, once known.
     scale_factor: Option<f32>,
+    /// How large the interface is drawn, as chosen in the settings.
+    interface_size: workspace_kit::ui::library::InterfaceSize,
+    /// How many times larger than the system asks for the page is drawn: the size chosen, or the
+    /// largest the window has room for (`docs/specs/settings.md` section 5).
+    interface_scale: f32,
     /// How long a drag along the timeline of History rests on a point before it builds.
     drag_rest: iced::time::Duration,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
@@ -192,7 +197,12 @@ struct App {
     /// The address asked for the lamp of the example project, which opens once the window has a size.
     #[cfg(target_arch = "wasm32")]
     lamp_wanted: bool,
-    /// The window's logical size inside its safe area, zero until the window reports it.
+    /// The window's whole size in pixels of the system, which don't grow with the interface.
+    screen: iced::Size,
+    /// The edges of `screen` the notch and the home indicator cover.
+    screen_edges: iced::Padding,
+    /// The window's size inside its safe area in pixels of the page, like every length below,
+    /// zero until the window reports it.
     window: iced::Size,
     /// Height in the safe area before the on-screen keyboard covers part of it.
     layout_height: f32,
@@ -346,6 +356,8 @@ enum Message {
     Lesson(lessons::LessonMessage),
     Goal(goals::GoalMessage),
     WindowResized(iced::Size),
+    /// The window's size in pixels of the system, where the shell knew another.
+    WindowMeasured(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
     #[cfg(debug_driver)]
     SafeArea(iced::Padding),
@@ -406,6 +418,7 @@ impl Message {
             self,
             Self::Poll
                 | Self::WindowResized(_)
+                | Self::WindowMeasured(_)
                 | Self::HeaderResized(_)
                 | Self::ColumnResized(_)
                 | Self::ViewportChanged
@@ -479,6 +492,8 @@ impl App {
             new_document_length: library_state.new_document_length,
             touchpad_seen: false,
             scale_factor: None,
+            interface_size: library_state.interface_size,
+            interface_scale: 1.0,
             drag_rest: history_mode::REST,
             shell_notice: None,
             export: export_notice::ExportState::default(),
@@ -522,6 +537,8 @@ impl App {
             close_refused: None,
             #[cfg(target_arch = "wasm32")]
             lamp_wanted: web::asks_for_lamp(),
+            screen: iced::Size::ZERO,
+            screen_edges: iced::Padding::ZERO,
             window: iced::Size::ZERO,
             layout_height: 0.0,
             safe_area: iced::Padding::ZERO,
@@ -680,6 +697,7 @@ impl App {
                     self.open_lamp();
                 }
             }
+            Message::WindowMeasured(screen) => self.fit_window(screen),
             #[cfg(debug_driver)]
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
@@ -720,11 +738,11 @@ impl App {
             Message::ScaleFactor(scale_factor) => {
                 self.scale_factor = Some(scale_factor);
                 #[cfg(target_os = "linux")]
-                self.reader.tell(scale_factor);
+                self.reader.tell(self.page_scale());
             }
             #[cfg(target_os = "linux")]
             Message::Reader(message) => {
-                let scale = self.scale_factor.unwrap_or(1.0);
+                let scale = self.page_scale();
                 return self.reader.update(message, scale);
             }
             Message::CloseRequested(window) => return self.close_window(window),
@@ -853,7 +871,14 @@ impl App {
         let page = icara::focus::root(page);
         #[cfg(target_os = "linux")]
         let page = page.on_seen_maybe(self.reader.on_seen());
-        let content = page.into();
+        let page = icara::interface_size(page, self.interface_scale);
+        let content =
+            if self.interface_size == workspace_kit::ui::library::InterfaceSize::default() {
+                page
+            } else {
+                page.on_window(self.screen, Message::WindowMeasured)
+            }
+            .into();
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(
@@ -1044,6 +1069,7 @@ fn run_app() {
             ..iced::window::Settings::default()
         })
         .theme(|_app: &App| icara::theme())
+        .scale_factor(|app: &App| app.interface_scale)
         .subscription(App::subscription)
         .exit_on_close_request(false)
         .run()

@@ -3,10 +3,20 @@
 
 use crate::{App, Message};
 use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_SIZE};
+use workspace_kit::ui::library::InterfaceSize;
 use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// A window shorter than this counts as one size class smaller.
 const SHORT_WINDOW: f32 = 560.0;
+/// The smallest page the interface is made larger in: every dialog of a phone fits it.
+const LEAST_PAGE: iced::Size = iced::Size::new(320.0, 360.0);
+
+/// How many times larger than the system asks for the interface is drawn at `size` in a window
+/// with `room` for the page, never smaller.
+pub fn interface_scale(size: InterfaceSize, room: iced::Size) -> f32 {
+    let fits = (room.width / LEAST_PAGE.width).min(room.height / LEAST_PAGE.height);
+    size.scale().min(fits).max(1.0)
+}
 
 /// Window widths, from the widest class down (`docs/specs/ux-core.md` section 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -598,16 +608,31 @@ impl App {
         }
     }
 
-    /// Keeps the pages clear of `safe_area`, which the debug driver sets in place of a notch.
+    /// Keeps the pages clear of `edges`, which the debug driver sets in place of a notch.
     #[cfg(debug_driver)]
-    pub(crate) fn set_safe_area(&mut self, safe_area: iced::Padding) {
-        let old = self.safe_area;
-        let window = self.window;
-        self.safe_area = safe_area;
-        self.resize_window(iced::Size::new(
-            window.width + old.left + old.right,
-            window.height + old.top + old.bottom,
-        ));
+    pub(crate) fn set_safe_area(&mut self, edges: iced::Padding) {
+        self.screen_edges = edges;
+        self.fit_window(self.screen);
+    }
+
+    /// Physical pixels per pixel of the page.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn page_scale(&self) -> f32 {
+        self.scale_factor.unwrap_or(1.0) * self.interface_scale
+    }
+
+    /// Draws the interface at `size`, or as large as the window has room for.
+    pub(crate) fn set_interface_size(&mut self, size: InterfaceSize) {
+        self.interface_size = size;
+        self.fit_window(self.screen);
+    }
+
+    /// The percent the interface is drawn at where the window has no room for the size chosen.
+    pub(crate) fn capped_interface(&self) -> Option<u16> {
+        // What still fits, so rounded down.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let percent = (self.interface_scale * 100.0) as u16;
+        (percent < self.interface_size.percent()).then_some(percent)
     }
 
     /// `layer` laid out inside the safe area, for the layers placed in the flow of a page.
@@ -620,21 +645,52 @@ impl App {
             .into()
     }
 
-    /// Takes the window's new size, showing the panels by default once it changes between
-    /// the classes with a column and those with a drawer. The pages lay out in its safe area.
+    /// Takes the window's new `size` in pixels of the page.
     pub(crate) fn resize_window(&mut self, size: iced::Size) {
+        self.fit_window(size * self.interface_scale);
+    }
+
+    /// Takes the window's new size in pixels of the system and draws the interface as large as
+    /// chosen, or as fits it. The pages lay out in its safe area.
+    pub(crate) fn fit_window(&mut self, screen: iced::Size) {
         #[cfg(target_arch = "wasm32")]
         {
             crate::web::fit_canvas();
-            self.safe_area = crate::web::safe_area();
+            self.screen_edges = crate::web::safe_area();
         }
+        // The keyboard on the screen never makes the interface smaller.
         #[cfg(target_arch = "wasm32")]
-        let height = crate::web::layout_height(size.height);
+        let height = crate::web::layout_height(screen.height);
         #[cfg(not(target_arch = "wasm32"))]
-        let height = size.height;
-        self.resize_viewport(size, height);
+        let height = screen.height;
+        let edges = self.screen_edges;
+        let room = iced::Size::new(
+            screen.width - edges.left - edges.right,
+            height - edges.top - edges.bottom,
+        );
+        let scale = interface_scale(self.interface_size, room);
+        #[cfg(target_os = "linux")]
+        let rescaled = (scale - self.interface_scale).abs() > f32::EPSILON;
+        self.screen = screen;
+        self.interface_scale = scale;
+        #[cfg(target_arch = "wasm32")]
+        crate::web::set_interface_scale(scale);
+        self.safe_area = iced::Padding {
+            top: edges.top / scale,
+            right: edges.right / scale,
+            bottom: edges.bottom / scale,
+            left: edges.left / scale,
+        };
+        self.resize_viewport(screen * (1.0 / scale), height / scale);
+        #[cfg(target_os = "linux")]
+        if rescaled {
+            self.reader.tell(self.page_scale());
+        }
     }
 
+    /// Takes the window's new size, showing the panels by default once it changes between
+    /// the classes with a column and those with a drawer.
+    ///
     /// The keyboard can leave a portrait window wider than it is tall. Switching to
     /// a side sheet would drop the focused field and close the keyboard again.
     pub(crate) fn resize_viewport(&mut self, size: iced::Size, height: f32) {
@@ -711,10 +767,11 @@ impl App {
             Some(Gallery::Suggestions) => "open from More",
         };
         log::error!(
-            "debug dump layout: {} {orientation} {}x{} touch density {} panels {panels} dialogs as {dialog} gallery {gallery}",
+            "debug dump layout: {} {orientation} {}x{} interface {}% touch density {} panels {panels} dialogs as {dialog} gallery {gallery}",
             self.page().class.label(),
             window.width,
             window.height,
+            (self.interface_scale * 100.0).round(),
             if icara::density::touch() { "on" } else { "off" },
         );
     }

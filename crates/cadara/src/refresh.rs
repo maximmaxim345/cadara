@@ -97,12 +97,14 @@ impl App {
         };
         let (input, touchpad_seen, scale_factor) =
             (self.scroll_input, self.touchpad_seen, self.scale_factor);
+        let interface_scale = self.interface_scale;
         let seen = tab.workspace.pointer(&tab.viewport, |pointer| {
             let recognizer = pointer.recognizer;
             recognizer.set_scroll_input(input, touchpad_seen);
             if let Some(scale_factor) = scale_factor {
                 recognizer.set_scale_factor(scale_factor);
             }
+            recognizer.set_interface_scale(interface_scale);
             recognizer.touchpad_seen()
         });
         if let Some(seen) = seen {
@@ -131,7 +133,8 @@ impl App {
             return;
         };
         let pixels = (1.0 + magnification).max(0.1).ln() / gesture::PIXEL_ZOOM
-            * self.scale_factor.unwrap_or(1.0);
+            * self.scale_factor.unwrap_or(1.0)
+            / self.interface_scale;
         for event in [
             iced::Event::Keyboard(Event::ModifiersChanged(modifiers | Modifiers::CTRL)),
             iced::Event::Mouse(iced::mouse::Event::WheelScrolled {

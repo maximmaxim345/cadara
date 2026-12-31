@@ -548,6 +548,9 @@ impl App {
     }
 }
 
+/// Page width of a small phone or a large interface, where rows drop what they can do without.
+pub const NARROW: f32 = 360.0;
+
 /// The floating button on Phone opening the gallery of the tools History allows, in the place of
 /// Undo and Redo, taking no press under a modal dialog while `history_only`.
 fn tools_button<'a>(history_only: bool) -> iced::Element<'a, Message> {
@@ -745,7 +748,8 @@ impl App {
             shield(button.name("Back to the assembly"))
         });
         // Back, `Finish`, Undo and Redo fill the width of a phone held upright.
-        let crowded = upright && (page.panels || (finishing && back.is_some()));
+        let narrow = self.window.width < NARROW;
+        let crowded = upright && (page.panels || (finishing && (narrow || back.is_some())));
         let waiting = |button| icara::waiting_button(button, live != Live::All);
         let panels = icara::panel_button(
             page.panels,

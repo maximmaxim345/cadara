@@ -43,6 +43,8 @@ mod heading;
 mod help_tip;
 #[path = "../hit_area.rs"]
 mod hit_area;
+#[path = "../interface_size.rs"]
+mod interface_size;
 #[path = "../keep_focus.rs"]
 mod keep_focus;
 #[path = "../long_text.rs"]

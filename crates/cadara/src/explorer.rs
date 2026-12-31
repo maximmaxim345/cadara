@@ -1528,6 +1528,12 @@ impl Tree<'_> {
             .and_then(|d| d.kind())
             .and_then(crate::workspaces::kind_of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
+        let edited = if self.app.window.width < crate::document_page::NARROW {
+            // The name needs the room more.
+            edited.trim_start_matches("edited ").to_owned()
+        } else {
+            edited
+        };
         let listed = location.is_some();
         // The rows of its inline parts mark their own drafts while they show.
         let hides_parts = listed || !self.parts_open(id);

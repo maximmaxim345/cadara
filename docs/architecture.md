@@ -2834,7 +2834,12 @@ suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
 `system_keyboard.rs`). `text_area.rs`
 is the field of several lines with an undo of its own. `modifiers.rs`
 says which key shortcuts hold, Ctrl or Cmd, also in a browser on a Mac.
-`density.rs`
+`interface_size.rs` wraps the page the shell draws larger (`Size of the
+interface`, `docs/specs/settings.md` section 5): iced scales it through
+`scale_factor`, the shell keeps the window in pixels of the system
+(`App::screen`) and works out the scale and the page from it
+(`App::fit_window`), and `web.rs` turns pixels of the page into those of the
+browser. `density.rs`
 holds what decides touch density, the only place that does: a finger
 touched the window this session, the user's setting, a Compact or Phone
 window. The shell sets them (`layout.rs`, `lib.rs`) and widgets read
