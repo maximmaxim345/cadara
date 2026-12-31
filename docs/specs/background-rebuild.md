@@ -108,17 +108,22 @@ Nothing new is saved. Both caches live in memory for the session:
 - The triangles of a model stay within 0.01 mm of it, except on very large
   round shapes, whose number of triangles is bounded so that time and memory
   are (`Shape::triangulate_bounded`, `crates/occara/cpp/bounded_mesh.cpp`).
-  The rule reads only the shape, so every device makes the same triangles:
+  The rule reads no clock and no memory. A face that already has triangles
+  keeps them and still counts, so a part built step by step can show others
+  than the same part after opening it. Nothing saved names a triangle:
   - An edge with more than 5,000 points gets a deflection that grows with the
     square of their number. A full circle reaches it at a radius of 6.3 m.
-  - Where the kernel would make more than 300,000 triangles for all faces of a
-    shape that curve both ways or along a spline, the faces that need the most
-    get rows of points instead, as far apart each way as the face curves that
-    way, still within about 0.01 mm. The other faces keep the triangles they
-    had. 0.8 m of round wire or a ball of 0.6 m reaches it.
-  - Where these rows take more than 300,000 triangles as well, the deflection
-    of these faces grows until they don't. A fillet of 2 m around a part 40 m
-    wide ends up at about 0.1 mm each way.
+  - Where the kernel would make more than about 300,000 triangles for all faces
+    of a shape that curve both ways or along a spline, the faces that need the
+    most get rows of points instead, as far apart each way as the face curves
+    that way. Triangles still far from the surface, as beside the straight
+    edges of a twisted loft, are split until none is or the face has about a
+    quarter more. The rows stray no farther than the kernel's triangles, about
+    0.01 mm and up to 0.03 mm on a twisted loft. The other faces keep the
+    triangles they had. 0.8 m of round wire or a ball of 0.6 m reaches it.
+  - Where these rows take more than about 300,000 triangles as well, the
+    deflection of these faces grows until they don't. A fillet of 2 m around a
+    part 40 m wide ends up at about 0.1 mm each way.
   - What only reads the triangles (the view, picking, Section, thumbnails,
     drawings, the overlaps Interference shows, the layout of a 3D print) reads
     the bounded ones. Files of an export mesh a copy at their own density, and

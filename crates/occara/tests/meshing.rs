@@ -3,9 +3,10 @@ mod common;
 use common::coil_turn;
 use occara::{
     geom::{Direction, Point, Transformation},
-    shape::{MappedMesh, Shape},
+    shape::{AddableToWire, Edge, Loft, MappedMesh, Shape, Wire},
 };
 use std::collections::HashMap;
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, FRAC_PI_6};
 use wasm_bindgen_test::*;
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -235,6 +236,58 @@ fn a_fillet_around_a_very_large_rim_stays_within_the_bounds() {
         let across = middle[0].hypot(middle[1]) - rim;
         let away = across.hypot(middle[2] - rim) - radius;
         assert!(away.abs() < 0.25, "{middle:?} strays {away}");
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_large_twisted_loft_stays_close_to_its_surface_beside_its_straight_edges() {
+    wasm_libc::init();
+    let size = 1900.0;
+    let square = |turn: f64| {
+        [0.0, 1.0, 2.0, 3.0].map(|i: f64| {
+            let (y, x) = i.mul_add(FRAC_PI_2, FRAC_PI_4 + turn).sin_cos();
+            [x * size * FRAC_1_SQRT_2, y * size * FRAC_1_SQRT_2]
+        })
+    };
+    let (foot, top) = (square(0.0), square(FRAC_PI_6));
+    let wire = |corners: [[f64; 2]; 4], z: f64| {
+        let [a, b, c, d] = corners.map(|[x, y]| Point::new(x, y, z));
+        let lines =
+            [(&a, &b), (&b, &c), (&c, &d), (&d, &a)].map(|(p, q)| Edge::line(p, q).unwrap());
+        Wire::new(&lines.each_ref().map(|line| line as &dyn AddableToWire)).unwrap()
+    };
+    let shape = Loft::new_solid()
+        .add_wires(&[&wire(foot, 0.0), &wire(top, size)])
+        .build()
+        .unwrap();
+    let mesh = bounded(&shape);
+    let triangles = mesh.indices().len() / 3;
+    assert!((150_000..260_000).contains(&triangles), "{triangles}");
+    assert!(sides(&mesh).values().all(|&count| count == 2), "no gaps");
+
+    // At each height the loft is the square between the corners there.
+    let away = |[x, y, z]: [f64; 3]| {
+        let corner =
+            |i: usize| [0, 1].map(|k| (top[i][k] - foot[i][k]).mul_add(z / size, foot[i][k]));
+        let from_side = |i: usize| {
+            let ([ax, ay], [bx, by]) = (corner(i), corner((i + 1) % 4));
+            let (dx, dy) = (bx - ax, by - ay);
+            (dx.mul_add(y - ay, -(dy * (x - ax))) / dx.hypot(dy)).abs()
+        };
+        (0..4).map(from_side).fold(f64::INFINITY, f64::min)
+    };
+    let vertices = mesh.vertices();
+    for (span, face) in mesh.face_spans().iter().zip(shape.faces()) {
+        if face.surface().as_plane().is_some() {
+            continue;
+        }
+        let own = &mesh.indices()[span.start..span.start + span.count];
+        for &[a, b, c] in own.as_chunks::<3>().0 {
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                let middle = [0, 1, 2].map(|k| f64::midpoint(vertices[from][k], vertices[to][k]));
+                assert!(away(middle) < 0.03, "{middle:?} strays {}", away(middle));
+            }
+        }
     }
 }
 
