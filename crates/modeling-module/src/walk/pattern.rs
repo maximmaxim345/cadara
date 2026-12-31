@@ -544,6 +544,37 @@ impl WalkState<'_> {
             return;
         }
         self.warn_covered(step, &openings, &points, &placements);
+        // Preview keeps additions beside the body. When every copy lands on
+        // its original there is no extra material to warn about in either place.
+        if self.preview.added.len() > fresh.preview.added.len() || !self.body.is_same(&fresh.body) {
+            self.warn_of_unpicked_steps(step, &indices, first, last);
+        }
+    }
+
+    /// The difference between the two snapshots includes the material changed in between.
+    fn warn_of_unpicked_steps(&mut self, step: Uuid, picked: &[usize], first: usize, last: usize) {
+        for index in first + 1..last {
+            let (id, after) = &self.snapshots[index];
+            if picked.contains(&index)
+                || after.is_same(&self.snapshots[index - 1].1)
+                || self.errors.iter().any(|error| error.step == *id)
+            {
+                continue;
+            }
+            // A Split changes the solids, but neither adds nor removes material.
+            let Some(source) = self.steps.iter().find(|source| source.id == *id) else {
+                continue;
+            };
+            if matches!(source.operation, ModelingOperation::Split(_)) {
+                continue;
+            }
+            self.warnings.push(StepWarning {
+                step,
+                message: super::words::steps_pattern_includes(&source.name),
+                accept: vec![],
+                pick_again: Some(PatternError::MissingSource.into()),
+            });
+        }
     }
 
     /// Applies the copies of `changes` to the body, `proven` when each has to prove its cut and `checked` when the

@@ -1117,6 +1117,10 @@ in whole millimeters or twentieths of an inch.
   "Both counts make over 10000 instances. Enter a smaller count.", and "Enter
   counts that make 10000 instances or less together." on the step. A Pattern of a Pattern can still
   ask for more in total, which Stop ends (`pending-nodes.md`).
+- Pattern copies the change to the body from before the first picked step
+  through the last one in the Design tree. It names each unpicked step in
+  between that also changes the material and suggests separate patterns.
+  A sketch, a failed step or a Split in between gives no such warning.
 - A Pattern whose picked step failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the step is what
   needs the repair. When another picked step still gives something to

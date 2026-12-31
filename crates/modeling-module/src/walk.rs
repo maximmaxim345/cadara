@@ -27,6 +27,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use uuid::Uuid;
 
+texts::area!(words, "steps");
+
 mod cache;
 mod chain_ends;
 mod chamfer_sides;

@@ -1309,3 +1309,81 @@ fn a_circular_pattern_names_the_copies_landing_on_the_original() {
         ["Every copy lands on the original, so this adds nothing."]
     );
 }
+
+fn hole_at_y(y: f64) -> ModelingOperation {
+    ModelingOperation::Hole(Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(0.5, y)],
+        kind: HoleKind::Simple { diameter: 0.2 },
+        extent: ExtrudeExtent::ThroughAll,
+        drill: None,
+        ..Hole::default()
+    })
+}
+
+#[test]
+fn a_pattern_names_the_unpicked_cut_between_its_sources() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(&mut pd, LOST_HOLE, failing_hole());
+    add(&mut pd, 503, ModelingOperation::Sketch(Sketch::default()));
+    add(&mut pd, 502, hole_at_y(0.8));
+    add(&mut pd, PATTERN, row_of_three(&[502, HOLE]));
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].step, Uuid::from_u128(LOST_HOLE));
+    assert!(
+        built
+            .warnings
+            .iter()
+            .all(|w| w.step != Uuid::from_u128(PATTERN)),
+        "{:?}",
+        built.warnings
+    );
+    assert!((built.shape.volume() - (0.6 - 6.0 * hole_volume())).abs() < 1e-6);
+    pd.apply(ModelingTransaction::Suppress {
+        step_id: Uuid::from_u128(LOST_HOLE),
+        suppressed: true,
+    });
+
+    common::split::create(&mut pd, 501, Some(502), hole_at_y(0.2));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // Keep all nine bores, including the two unpicked copies, on replay.
+    assert!((built.shape.volume() - (0.6 - 9.0 * hole_volume())).abs() < 1e-6);
+    let Some(warning) = built
+        .warnings
+        .iter()
+        .find(|w| w.message.contains("Step 501"))
+    else {
+        panic!("expected the extra cut, got {:?}", built.warnings);
+    };
+    assert_eq!(warning.step, Uuid::from_u128(PATTERN));
+    assert_eq!(warning.pick_again, Some(PatternError::MissingSource.into()));
+
+    let ModelingOperation::Pattern(all) = row_of_three(&[HOLE, 501, 502]) else {
+        unreachable!("a row is a pattern")
+    };
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(PATTERN),
+        change: ModelingChange::Pattern(PatternChange::Set(all)),
+    });
+    let picked = pd.build();
+    assert!(picked.errors.is_empty(), "{:?}", picked.errors);
+    assert!(picked.warnings.is_empty(), "{:?}", picked.warnings);
+    assert!((picked.shape.volume() - built.shape.volume()).abs() < 1e-6);
+}
+
+#[test]
+fn a_mirror_preview_that_adds_nothing_does_not_warn_about_an_extra_hole() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+    add(&mut pd, 501, hole_at_y(0.2));
+    add(&mut pd, 502, hole_at_y(0.8));
+    let session = common::drafting(ModelingOperation::Pattern(Pattern::Mirror {
+        source: PatternSource::Features(vec![Uuid::from_u128(HOLE), Uuid::from_u128(502)]),
+        plane: SketchPlane::World(Plane::YZ).with_offset(0.5),
+    }));
+    let built = pd.build_session(&session);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert!((built.shape.volume() - (0.2 - 3.0 * hole_volume())).abs() < 1e-6);
+}
