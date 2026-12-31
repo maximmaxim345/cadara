@@ -56,8 +56,9 @@ pub fn without(edit: &mut Value, actions: &[String]) {
 
 /// Share a definition for the repeated parts of a complete operation schema.
 ///
-/// These are UUID-or-alias fields, lists of picks, the inputs of a step a number goes to, what a
-/// sketch pattern or corner takes when it is made and edited, and the numbers of sketch shapes.
+/// These are UUID-or-alias fields, picks and lists of them, axes, the inputs of a step a number
+/// goes to, what a sketch pattern or corner takes when it is made and edited, and the numbers of
+/// sketch shapes.
 ///
 /// Call this after selecting the desired actions or relations. A part that
 /// stands there only once stays inline, which is shorter for a single edit,
@@ -81,6 +82,7 @@ pub fn share_targets(schema: &mut Value) {
     for (name, part, least) in [
         ("layout", inline::<sketch_edit::Layout>(), 2),
         ("corner", inline::<sketch_edit::Corner>(), 2),
+        ("axis", inline::<part_edit::AxisPick>(), 2),
         ("field", inline::<part_edit::Field>(), 2),
         ("faces", shapes("face"), 2),
         ("edges", shapes("edge"), 2),

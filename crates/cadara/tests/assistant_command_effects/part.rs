@@ -628,6 +628,8 @@ pub fn run() -> Bench {
             "shape":{"kind":"round","diameter_mm":0.2},"end":{"kind":"blind","depth_mm":0.3}}),
     );
 
+    faces(b);
+
     for (action, kind, picks, size) in [
         ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
         ("chamfer", SubshapeKind::Edge, "edges", "distance_mm"),
@@ -665,6 +667,48 @@ pub fn run() -> Bench {
     timeline(b, doc, block);
     parameters(b, doc);
     bench
+}
+
+/// The commands that change picked faces, each on a cube of its own.
+fn faces(b: &mut Bench) {
+    let (side, top) = ([6., 0.5, 0.5], [5.5, 0.5, 1.]);
+    for (at, inputs) in [
+        (top, json!({"action":"offset_face","offset_mm":0.2})),
+        (
+            side,
+            json!({"action":"move_face","movement":{"kind":"along","distance_mm":0.2,
+                "direction":{"kind":"origin","axis":"x"}}}),
+        ),
+        (
+            side,
+            json!({"action":"draft","neutral":{"kind":"origin","plane":"xy"},"angle_deg":5}),
+        ),
+        (
+            top,
+            json!({"action":"thicken","mode":"new_body","thickness_mm":0.1}),
+        ),
+    ] {
+        let doc = next(b);
+        let mut edit = inputs;
+        edit["name"] = json!("Change");
+        edit["faces"] = json!(b.near(doc, [(SubshapeKind::Face, at)]));
+        b.run("part_edit", doc, edit);
+    }
+
+    let doc = next(b);
+    let [face] = b.near(doc, [(SubshapeKind::Face, top)]);
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"hole","name":"Bore","place":{"kind":"face","face":face,"at_mm":top},
+            "shape":{"kind":"round","diameter_mm":0.2},"end":{"kind":"through"}}),
+    );
+    let wall = b.near(doc, [(SubshapeKind::Face, [5.5, 0.5, 0.5])]);
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"delete_face","name":"Close","faces":wall}),
+    );
 }
 
 fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {

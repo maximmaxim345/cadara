@@ -777,14 +777,12 @@ async def datum_workflow(call, doc):
 
 async def step_commands(call, doc):
     """Add each step to the same 40 x 25 x 12 mm Bracket, check its volume and remove it."""
-    top, bore = [20, 12.5, 12], dict(kind="round", diameter_mm=6)
-    cases = [
-        ("hole", lambda face, edge: dict(
-            place=dict(kind="face", face=face(top), at_mm=[10, 10, 12], from_edges=[
-                dict(edge=edge([0, 12.5, 12]), distance_mm=8)]),
-            shape=bore, end=dict(kind="through")), 12000 - math.pi * 9 * 12),
-    ]
-    for action, fields, expected in cases:
+    top, side = [20, 12.5, 12], [40, 12.5, 6]
+
+    def tan(degrees):
+        return math.tan(math.radians(degrees))
+
+    async def add(action, fields):
         page = await call("geometry", document=doc, query="faces")
         edges = await call("geometry", document=doc, query="edges", snapshot=page["snapshot"])
 
@@ -798,14 +796,67 @@ async def step_commands(call, doc):
         edit = dict(action=action, name="Step", **fields(near(page), near(edges)))
         result = await call("batch", revision=page["revision"], operations=[
             dict(op="part_edit", document=doc, edit=edit)])
+        return result["result"]["operations"][0]["object"]
+
+    async def check(action, expected):
         size = await call("inspect", document=doc, section="geometry")
         volume = sum(r["volume_mm3"] for r in size["result"]["items"])
         assert math.isclose(volume, expected, rel_tol=1e-6), (action, volume, expected)
         assert not (await call("inspect", document=doc, section="issues"))["result"]["items"]
-        await call("batch", revision=size["revision"], operations=[
-            dict(op="part_edit", document=doc,
-                 edit=dict(action="remove", step=result["result"]["operations"][0]["object"]))])
-    print("step_commands passed. Added, checked and removed each step.")
+        return size["revision"]
+
+    async def edit_step(revision, *edits):
+        await call("batch", revision=revision, operations=[
+            dict(op="part_edit", document=doc, edit=edit) for edit in edits])
+
+    # The inputs of a step, the volume it leaves, and a number of it with the volume that leaves.
+    cases = [
+        ("offset_face", lambda face, edge: dict(faces=[face(top)], offset_mm=3), 15000,
+         ("offset", "mm", -2, 10000)),
+        ("move_face", lambda face, edge: dict(faces=[face(side)], movement=dict(
+            kind="along", distance_mm=5, direction=dict(kind="origin", axis="x"))), 13500,
+         ("travel", "mm", -4, 10800)),
+        ("draft", lambda face, edge: dict(
+            faces=[face(side)], neutral=dict(kind="origin", plane="xy"), angle_deg=5),
+         12000 - 1800 * tan(5), ("draft_angle", "deg", 10, 12000 - 1800 * tan(10))),
+        ("thicken", lambda face, edge: dict(faces=[face(top)], mode="new_body", thickness_mm=2),
+         14000, ("thickness", "mm", 1, 13000)),
+    ]
+    for action, fields, expected, (field, unit, value, changed) in cases:
+        step = await add(action, fields)
+        revision = await check(action, expected)
+        await edit_step(revision, dict(
+            action="number", step=step, field=field, unit=unit, value=value))
+        revision = await check(action, changed)
+        await edit_step(revision, dict(action="remove", step=step))
+
+    async def rebuild(*edits):
+        page = await call("inspect", document=doc, section="steps")
+        result = await call("batch", revision=page["revision"], operations=[
+            dict(op=op, document=doc, edit=edit, **({"as": alias} if alias else {}))
+            for op, alias, edit in edits])
+        # Creating a sketch reports just the sketch.
+        return [row.get("object", row.get("sketch")) for row in result["result"]["operations"]]
+
+    async def total():
+        size = await call("inspect", document=doc, section="geometry")
+        assert not (await call("inspect", document=doc, section="issues"))["result"]["items"]
+        return sum(r["volume_mm3"] for r in size["result"]["items"])
+
+    async def drop(*steps):
+        await rebuild(*[("part_edit", None, dict(action="remove", step=step)) for step in steps])
+        assert math.isclose(await total(), 12000, rel_tol=1e-9)
+
+    bore = await add("hole", lambda face, edge: dict(
+        place=dict(kind="face", face=face(top), at_mm=[10, 10, 12], from_edges=[
+            dict(edge=edge([0, 12.5, 12]), distance_mm=8)]),
+        shape=dict(kind="round", diameter_mm=6), end=dict(kind="through")))
+    await check("hole", 12000 - math.pi * 9 * 12)
+    closed = await add("delete_face", lambda face, edge: dict(faces=[face([8, 10, 6])]))
+    await check("delete_face", 12000)
+    await drop(closed, bore)
+
+    print("step_commands passed. Added, checked, changed and removed each step.")
 
 
 async def sketch_workflow(call, doc):

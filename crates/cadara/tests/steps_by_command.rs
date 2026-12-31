@@ -2,6 +2,8 @@
 //! numbers. A test names every field the two differ in on purpose.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "steps_by_command/faces.rs"]
+mod faces;
 #[allow(dead_code)]
 #[path = "common/fillets.rs"]
 mod fillets;

@@ -256,6 +256,11 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             }));
             Some(allowed)
         }
+        Edit::DeleteFace { name, .. } => create(StepKind::DeleteFace, name),
+        Edit::OffsetFace { name, .. } => create(StepKind::OffsetFace, name),
+        Edit::MoveFace { name, .. } => create(StepKind::MoveFace, name),
+        Edit::Draft { name, .. } => create(StepKind::Draft, name),
+        Edit::Thicken { name, .. } => create(StepKind::Thicken, name),
         Edit::Number { step, field, .. } => number_input(part, id(step)?, *field, false),
         Edit::Expression { step, field, .. } => number_input(part, id(step)?, *field, true),
         Edit::Rename { step, name } => {

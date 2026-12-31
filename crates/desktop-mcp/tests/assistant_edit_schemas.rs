@@ -18,7 +18,7 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 38),
+        ("part_edit", schema::part(), 43),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 58),
     ] {
@@ -1248,5 +1248,65 @@ fn a_hole_takes_one_place_shape_and_end_with_picks_of_one_reading() {
         ("end", json!({"kind":"datum","step":{"ref":"plane"}}), true),
     ] {
         hole.check_field(field, value, valid);
+    }
+}
+
+#[test]
+fn a_face_step_takes_faces_with_a_plane_or_an_axis() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind| selection(kind, snapshot, document);
+    let moved = Sample::new(
+        &part,
+        json!({"action":"move_face","name":"Shift","faces":[pick("face")],
+            "movement":{"kind":"along","distance_mm":-3}}),
+    );
+    for (field, value, valid) in [
+        ("connected", json!(true), true),
+        ("faces", json!([]), false),
+        ("faces", json!([pick("edge")]), false),
+        (
+            "movement",
+            json!({"kind":"along","distance_mm":1,"direction":{"kind":"edge","edge":pick("edge")}}),
+            true,
+        ),
+        (
+            "movement",
+            json!({"kind":"along","distance_mm":1,"direction":null}),
+            false,
+        ),
+        (
+            "movement",
+            json!({"kind":"along","distance_mm":1,"direction":{"kind":"edge",
+                "edge":selection("edge", Uuid::new_v4(), document)}}),
+            false,
+        ),
+        (
+            "movement",
+            json!({"kind":"turn","angle_deg":10,"axis":{"kind":"line","sketch":{"ref":"a"},"line":{"ref":"b"}}}),
+            true,
+        ),
+        ("movement", json!({"kind":"turn","angle_deg":10}), false),
+        (
+            "movement",
+            json!({"kind":"turn","angle_deg":10,"axis":{"kind":"origin","axis":"w"}}),
+            false,
+        ),
+    ] {
+        moved.check_field(field, value, valid);
+    }
+    let drafted = Sample::new(
+        &part,
+        json!({"action":"draft","name":"Taper","faces":[pick("face")],
+            "neutral":{"kind":"origin","plane":"xy"},"angle_deg":3}),
+    );
+    for (value, valid) in [
+        (json!({"kind":"face","face":pick("face")}), true),
+        (json!({"kind":"face","face":pick("edge")}), false),
+        (json!({"kind":"datum","step":{"ref":"plane"}}), true),
+        (json!({"kind":"datum"}), false),
+        (Value::Null, false),
+    ] {
+        drafted.check_field("neutral", value, valid);
     }
 }

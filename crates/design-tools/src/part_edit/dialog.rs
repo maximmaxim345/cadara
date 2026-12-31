@@ -1,15 +1,24 @@
 //! A new step filled like its dialog fills it: the values it starts with, the picks, the switches
 //! and the numbers, each through the tool the dialog calls.
 use super::super::inspection::{GeometryKey, Inspection};
-use super::super::wire::{Selection, SelectionKind};
-use super::{problem, step, BuiltModel, Error, ModelingOperation, PersistentData, Tx};
+use super::super::wire::{
+    part_edit::{AxisPick, PlanePick},
+    Selection, SelectionKind,
+};
+use super::{
+    id, patterns, problem, profile, step, BuiltModel, Error, ModelingOperation, PersistentData, Tx,
+};
 use modeling_module::{
     inputs::NoProject,
     number::Number,
-    operation::{hole_size::HoleStandard, sketch::SketchPlane},
+    operation::{
+        hole_size::HoleStandard,
+        pattern::{Axis, AxisRef},
+        sketch::SketchPlane,
+    },
     session_data::SessionData,
     tool::{
-        inputs::{self, StepSwitch},
+        inputs::{self, StepInput, StepSwitch},
         kind::{FirstPick, NewStep},
         last_sizes::{Sizes, StartSizes},
         sizes::Rounding,
@@ -116,6 +125,62 @@ impl<'a> New<'a> {
         NewDraft::open(self, name, operation)
     }
 
+    /// Puts what `picks` select into `input` of `operation`, where a face or edge can't be twice.
+    pub(super) fn take(
+        self,
+        operation: &mut ModelingOperation,
+        input: StepInput,
+        picks: &[Selection],
+    ) -> Result<(), Error> {
+        let mut refs: Vec<TopoRef> = Vec::with_capacity(picks.len());
+        for pick in picks {
+            let shape = self.picks.shape(pick)?;
+            if refs.iter().any(|held| self.model.picks_same(held, &shape)) {
+                return Err(Error::Invalid);
+            }
+            refs.push(shape);
+        }
+        input.take(operation, refs);
+        Ok(())
+    }
+
+    /// What `pick` gives an axis input, `None` when it has no direction, which a click leaves
+    /// without effect.
+    fn axis(self, pick: &AxisPick) -> Result<Option<AxisRef>, Error> {
+        let reference = match pick {
+            AxisPick::Origin { axis } => AxisRef::World(patterns::axis(*axis)),
+            AxisPick::Edge { edge } => AxisRef::Edge(Box::new(self.picks.shape(edge)?)),
+            AxisPick::Face { face } => AxisRef::Face(Box::new(self.picks.shape(face)?)),
+            AxisPick::Line { sketch, line } => {
+                let (sketch, _) = profile(self.part, self.model, sketch)?;
+                AxisRef::SketchLine {
+                    sketch: *sketch,
+                    entity: id(line)?,
+                }
+            }
+            AxisPick::Datum { step: datum } => {
+                let datum = id(datum)?;
+                step(self.part, datum)?;
+                self.model.datum_axis(datum)
+            }
+        };
+        let runs = self.model.axis_line(&Axis::picked(reference.clone()));
+        Ok(runs.map(|_| reference))
+    }
+
+    /// The plane `pick` names, `None` for a face that is not flat, which a click leaves without
+    /// effect.
+    pub(super) fn plane(self, pick: &PlanePick) -> Result<Option<SketchPlane>, Error> {
+        Ok(match pick {
+            PlanePick::Origin { plane } => Some(super::super::sketch_edit::base(*plane)),
+            PlanePick::Datum { step } => Some(self.datum(id(step)?)?),
+            PlanePick::Face { face } => {
+                let plane = SketchPlane::on_face(self.picks.shape(face)?);
+                self.model.plane_frame(&plane).map(|_| plane)
+            }
+        })
+    }
+
     /// The plane of the datum step `target`.
     pub(super) fn datum(self, target: Uuid) -> Result<SketchPlane, Error> {
         let datum = step(self.part, target)?;
@@ -205,6 +270,34 @@ impl<'a> NewDraft<'a> {
     /// Changes the step to `operation`, whose new picks the dialog brought by itself.
     pub(super) fn settle(&mut self, operation: &ModelingOperation) -> Result<(), Error> {
         self.edit(self.tool().edits(operation))
+    }
+
+    /// Picks `pick` into the axis or direction `input`.
+    pub(super) fn axis(
+        &mut self,
+        new: New,
+        input: StepInput,
+        pick: &AxisPick,
+    ) -> Result<(), Error> {
+        let reference = new.axis(pick)?;
+        self.change(|operation| match reference {
+            Some(reference) => input.take_axis(operation, reference, new.model),
+            None => input.clear(operation),
+        })
+    }
+
+    /// Picks `pick` into the plane `input`.
+    pub(super) fn plane(
+        &mut self,
+        new: New,
+        input: StepInput,
+        pick: &PlanePick,
+    ) -> Result<(), Error> {
+        let plane = new.plane(pick)?;
+        self.change(|operation| match plane {
+            Some(plane) => input.take_plane(operation, plane, new.model),
+            None => input.clear(operation),
+        })
     }
 
     pub(super) fn switch(&mut self, switch: StepSwitch) -> Result<(), Error> {

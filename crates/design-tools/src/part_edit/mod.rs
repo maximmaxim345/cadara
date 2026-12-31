@@ -3,6 +3,7 @@ mod bodies;
 mod combine_changes;
 mod datum;
 mod dialog;
+mod faces;
 pub(crate) mod field;
 mod flat;
 mod holes;
@@ -593,6 +594,11 @@ fn plan_with(
             (seed, solids::create(part, model, edit, seed)?)
         }
         Edit::Hole { .. } => (seed, holes::create(new, edit)?),
+        Edit::DeleteFace { .. }
+        | Edit::OffsetFace { .. }
+        | Edit::MoveFace { .. }
+        | Edit::Draft { .. }
+        | Edit::Thicken { .. } => (seed, faces::create(new, edit)?),
         Edit::Number {
             step, field, unit, ..
         }

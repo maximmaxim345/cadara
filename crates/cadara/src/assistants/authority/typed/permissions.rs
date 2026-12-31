@@ -296,7 +296,12 @@ fn proven(
             | PartEdit::RenameBody { .. }
             | PartEdit::SetMaterial { .. }
             | PartEdit::RemoveMaterial { .. }
-            | PartEdit::Hole { .. } => {
+            | PartEdit::Hole { .. }
+            | PartEdit::DeleteFace { .. }
+            | PartEdit::OffsetFace { .. }
+            | PartEdit::MoveFace { .. }
+            | PartEdit::Draft { .. }
+            | PartEdit::Thicken { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
             PartEdit::AddParameter { .. }

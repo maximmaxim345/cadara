@@ -49,7 +49,12 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::Chamfer { .. }
         | P::Shell { .. }
         | P::Datum { .. }
-        | P::Hole { .. } => (seed, Kind::Step),
+        | P::Hole { .. }
+        | P::DeleteFace { .. }
+        | P::OffsetFace { .. }
+        | P::MoveFace { .. }
+        | P::Draft { .. }
+        | P::Thicken { .. } => (seed, Kind::Step),
         P::Number { step, .. }
         | P::Expression { step, .. }
         | P::Rename { step, .. }

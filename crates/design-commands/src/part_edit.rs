@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod inputs;
+mod planes;
 pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
+pub use planes::{AxisPick, FaceMovement, PlanePick};
 
 /// Number of instances including the source in one Part pattern.
 pub const MAX_PATTERN_COUNT: u32 = 32;
@@ -30,6 +32,9 @@ pub const MAX_HOLES: usize = 64;
 
 /// Maximum number of Loft sections, Sweep curves, Combine tools or bodies to scale together.
 pub const MAX_SOLID_INPUTS: usize = 16;
+
+/// Maximum number of faces one step may change, with those that come along with the picks.
+pub const MAX_STEP_FACES: usize = 256;
 
 // Aliases can resolve to the same step. Check uniqueness both on the
 // supplied command and after substituting its document's step IDs.
@@ -529,6 +534,61 @@ pub enum Edit {
         #[serde(default)]
         flip: bool,
     },
+    DeleteFace {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Also takes the other faces of the hole, pocket or boss of the pick. Only with one pick.
+        #[serde(default)]
+        connected: bool,
+    },
+    OffsetFace {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// The faces these run smoothly into come along.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Out of the body, negative into it.
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
+        offset_mm: f64,
+    },
+    MoveFace {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Also takes the other faces of the hole, pocket or boss of the pick. Only with one pick.
+        #[serde(default)]
+        connected: bool,
+        movement: FaceMovement,
+    },
+    Draft {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Keeps its outline. The faces narrow the body the way it faces.
+        neutral: PlanePick,
+        /// Negative widens the body.
+        #[cfg_attr(feature = "schema", schemars(range(min = -89, max = 89)))]
+        angle_deg: f64,
+        #[serde(default)]
+        flip: bool,
+    },
+    Thicken {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: Mode,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: f64,
+        /// Grows into the body instead of out of it.
+        #[serde(default)]
+        inside: bool,
+    },
 }
 }
 
@@ -574,7 +634,12 @@ impl Action {
             | Self::RenameBody
             | Self::SetMaterial
             | Self::RemoveMaterial
-            | Self::Hole => Exposure::Open,
+            | Self::Hole
+            | Self::DeleteFace
+            | Self::OffsetFace
+            | Self::MoveFace
+            | Self::Draft
+            | Self::Thicken => Exposure::Open,
         }
     }
 }
@@ -599,7 +664,17 @@ impl Edit {
                 regions.iter().flatten().collect()
             }
             Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges.iter().collect(),
-            Self::Shell { faces, .. } => faces.iter().collect(),
+            Self::Shell { faces, .. }
+            | Self::DeleteFace { faces, .. }
+            | Self::OffsetFace { faces, .. }
+            | Self::Thicken { faces, .. } => faces.iter().collect(),
+            Self::MoveFace {
+                faces, movement, ..
+            } => {
+                let axis = movement.axis().and_then(AxisPick::selection);
+                faces.iter().chain(axis).collect()
+            }
+            Self::Draft { faces, neutral, .. } => faces.iter().chain(neutral.selection()).collect(),
             Self::Datum { .. } | Self::EditDatum { .. } => {
                 self.datum().map_or_default(Datum::selections)
             }
@@ -853,7 +928,12 @@ impl Edit {
             | Self::Group { .. }
             | Self::AddParameter { .. }
             | Self::SetFlatPattern { .. } => self.check_tree(visit),
-            Self::Hole { .. } => self.check_step(visit),
+            Self::Hole { .. }
+            | Self::DeleteFace { .. }
+            | Self::OffsetFace { .. }
+            | Self::MoveFace { .. }
+            | Self::Draft { .. }
+            | Self::Thicken { .. } => self.check_step(visit),
             Self::SetUnits { .. } => true,
             Self::SetMaterial { body_steps, .. } | Self::RemoveMaterial { body_steps } => {
                 solid_inputs(body_steps, 1, visit)
@@ -921,6 +1001,10 @@ impl Edit {
     pub const fn drawn_in(&self) -> Option<&Target> {
         match self {
             Self::Hole { place, .. } => place.drawn_in(),
+            Self::MoveFace { movement, .. } => match movement.axis() {
+                Some(axis) => axis.drawn_in(),
+                None => None,
+            },
             _ => None,
         }
     }
@@ -947,6 +1031,38 @@ impl Edit {
                     && head.as_ref().is_none_or(HoleHead::valid)
                     && end.check(&mut visit)
             }
+            Self::DeleteFace { name, faces, .. } => {
+                text(name) && picks(faces, &[SelectionKind::Face])
+            }
+            Self::OffsetFace {
+                name,
+                faces,
+                offset_mm: value,
+            } => text(name) && picks(faces, &[SelectionKind::Face]) && inputs::size(*value),
+            Self::MoveFace {
+                name,
+                faces,
+                movement,
+                ..
+            } => text(name) && picks(faces, &[SelectionKind::Face]) && movement.check(&mut visit),
+            Self::Draft {
+                name,
+                faces,
+                neutral,
+                angle_deg,
+                ..
+            } => {
+                text(name)
+                    && picks(faces, &[SelectionKind::Face])
+                    && neutral.check(&mut visit)
+                    && inputs::size(*angle_deg)
+            }
+            Self::Thicken {
+                name,
+                faces,
+                thickness_mm,
+                ..
+            } => text(name) && picks(faces, &[SelectionKind::Face]) && inputs::size(*thickness_mm),
             _ => false,
         }
     }

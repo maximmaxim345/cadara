@@ -553,7 +553,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
+| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, change picked faces, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
 | `assembly` | `assembly_edit` | Place whole documents and again the Parts modeled in the Assembly, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
@@ -800,8 +800,16 @@ the app gave one a formula, change it there.
   thread. `head` adds a `counterbore` or a `countersink`, whose sizes follow
   the screw or the diameter when you leave them out. `end` is `through`,
   `blind`, a `face` or a `datum`. `flip` drills out of the face.
-  The step is the one the Hole dialog makes from the same picks and
-  numbers, and it is refused in the dialog's words.
+- `delete_face`, `offset_face`, `move_face`, `draft` and `thicken` take 1 to
+  32 `faces` of any body, also an imported one. `connected` adds the other
+  faces of the hole, pocket or boss the only picked face belongs to when a
+  face is deleted or moved. A `movement` goes `along` the normal of the first
+  face or a `direction`, or it is a `turn` about an `axis`. A draft narrows
+  the body the way its `neutral` plane faces, `flip` the other way.
+- An axis or direction is of kind `origin`, `edge`, `face`, `line` of a
+  sketch or `datum`. A plane is of kind `origin`, `face` or `datum`.
+- These steps, like `hole`, are the ones their dialogs make from the same
+  picks and numbers, and they are refused in the dialogs' words.
 - For `linear_pattern`, `circular_pattern` or `mirror`, pick a `step` in
   the Part. Use `"source":"body"` for separate copies of one whole body.
   Use `"source":"feature"` to repeat material added or cut by an Extrude
