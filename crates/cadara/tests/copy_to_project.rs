@@ -486,3 +486,20 @@ fn a_copy_into_a_closed_project_can_be_undone_after_going_home() {
     shell.command_key("z");
     assert!(shell.document_names().is_empty());
 }
+
+#[test]
+fn tab_reaches_the_destinations_from_an_open_document() {
+    let mut shell = lamps_beside(&["Bench", "Shop"], &["Arm"]);
+    shell.msg("opendoc:0");
+    shell.ui_msg("copyto");
+    shell.ui_key("Tab");
+    assert_eq!(shell.ui_ring().as_deref(), Some("New project…"));
+    shell.ui_key_with("Tab", &["shift"]);
+    assert_eq!(shell.ui_ring().as_deref(), Some("Cancel"));
+    shell.ui_key("Tab");
+    shell.ui_key("ArrowDown");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Bench"));
+    assert!(shell.copy_dialog().unwrap().contains("chosen \"Bench\""));
+    shell.ui_key("Enter");
+    assert_eq!(shell.shown_notice().as_deref(), Some("Copied Arm."));
+}

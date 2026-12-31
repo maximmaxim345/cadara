@@ -26,7 +26,8 @@ reaches the other.
   parts." when a STEP file of any size does, "An imported file of 98 MB comes
   along." when another file of 10 MB or more does, and "Comments stay here."
   when one of the documents has any.
-- A click chooses a project, a double click or Enter on its row copies.
+- Tab reaches the list and the arrow keys move between rows. A click
+  chooses a project, a double click or Enter on its row copies.
   Enter presses `Copy`, Esc presses `Cancel`. The only other project is
   chosen from the start. If another window put another project in place of
   the chosen one, the dialog shows the whole list again and asks for a new
