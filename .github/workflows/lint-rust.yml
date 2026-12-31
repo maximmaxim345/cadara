@@ -75,11 +75,11 @@ jobs:
         uses: giraffate/clippy-action@v1
         with:
           reporter: "github-pr-review"
-          clippy_flags: "--workspace --tests --benches"
+          clippy_flags: "--workspace --lib --bins --tests --benches"
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Warm clippy cache
         if: ${{ github.event_name == 'push' }}
-        run: cargo clippy --workspace --tests --benches
+        run: cargo clippy --workspace --lib --bins --tests --benches
       - name: Prune the cargo cache
         if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
         run: cargo clean --workspace

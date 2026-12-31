@@ -259,6 +259,8 @@ command = "cargo"
 args = [
     "clippy",
     "--workspace",
+    "--lib",
+    "--bins",
     "--tests",
     "--benches",
     "--all-features",

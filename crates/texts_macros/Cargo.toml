@@ -11,6 +11,7 @@ keywords.workspace = true
 publish = false
 
 [lib]
+test = false
 proc-macro = true
 
 [dependencies]
