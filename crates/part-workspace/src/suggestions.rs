@@ -204,6 +204,7 @@ type SuggestionKey = (
     Option<Uuid>,
     bool,
     texts::Language,
+    bool,
 );
 
 impl PartWorkspace {
@@ -226,6 +227,7 @@ impl PartWorkspace {
             state.outbox.closed_sketch,
             cx.layout.chip.is_some(),
             texts::language(),
+            icara::pointer::words_for_finger(),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
