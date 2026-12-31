@@ -267,7 +267,7 @@ impl Writer {
                 label: body.label.clone(),
                 file_color: body.file_color.clone(),
                 shape: self.shape(&body.shape),
-                faces: body.faces.clone(),
+                faces: body.faces.to_vec(),
             })
             .collect()
     }
@@ -475,7 +475,7 @@ impl Reader {
                         label: body.label,
                         file_color: body.file_color,
                         shape: shape(body.shape)?,
-                        faces: body.faces,
+                        faces: body.faces.into(),
                     })
                 })
                 .collect::<Option<Vec<_>>>()
@@ -662,7 +662,7 @@ impl Model {
                         && a.number == b.number
                         && a.label == b.label
                         && a.file_color == b.file_color
-                        && a.faces == b.faces
+                        && *a.faces == *b.faces
                 })
         };
         self.preview.is_none()
@@ -714,7 +714,7 @@ impl Model {
                         && live.len() == own_live.len()
                         && live
                             .iter()
-                            .zip(own_live)
+                            .zip(own_live.iter())
                             .all(|((_, fingerprint), own)| *fingerprint == own.fingerprint)
                 })
     }

@@ -35,6 +35,7 @@ impl Project {
         let missing = other.missing_in(self);
         self.receive_log(&missing, &other.log, reg);
 
+        self.given.join(&other.given);
         for (id, attachment) in other.attachments() {
             if !self.attachments.contains_key(&id) {
                 std::sync::Arc::make_mut(&mut self.attachments).insert(id, attachment.clone());

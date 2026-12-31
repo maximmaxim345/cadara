@@ -182,8 +182,11 @@ separately with `haproxy -c -f deploy/signaling/haproxy.cfg` using HAProxy 3.2.
    | Absent, duplicate, comma-separated, port-suffixed or invalid client IP | 400 |
    | Hold 40 sockets for `192.0.2.1`, varying and duplicating `X-Forwarded-For` | The 41st gets no hello, even if it upgrades. `192.0.2.2` still gets one |
    | Repeat across addresses in `2001:db8:1::/64` | Same shared limit. `2001:db8:2::1` still gets a hello |
+   | Hold 160 sockets across `2001:db8:1:1::1` to `2001:db8:1:4::1` | `2001:db8:1:5::1` gets no hello. `2001:db8:2::1` still gets one |
 
-   The proxy caps concurrent connections at 256 and allows 90 seconds of
+   The proxy caps concurrent connections at 2,048, so that a few networks at
+   their limits don't fill it, and every container may open 8,192 files for
+   them. That takes about 80 MiB of the proxy's 256. It allows 90 seconds of
    inactivity for the service's 30 second pings. It accepts just the
    connector's source, parses one whole address and replaces all forwarded
    addresses. Rust's `--behind-proxy` trusts the last address and otherwise
@@ -302,8 +305,9 @@ HTTPS broker. There is no credential endpoint here.
    per user on demand with an explicit short lifetime, for example 15
    minutes. Return only allowed ICE servers, temporary credentials and
    expiry with caching disabled. Keep them in memory. Respect a user's own
-   TURN first. Today's clients take one relay and save its password in
-   `connection.json`. Never insert managed credentials there.
+   TURN first. The desktop client saves a custom relay password in
+   `connection.json`. The browser keeps it in the current tab's memory.
+   Never insert managed credentials in the settings file.
 3. Recheck authorization before renewal, for example at minute 10.
    Refresh both client implementations, restarting ICE or reconnecting
    if needed. Recheck on wake and reconnect. Discard expired credentials

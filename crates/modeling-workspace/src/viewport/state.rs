@@ -671,11 +671,16 @@ pub struct Inbox {
     pub small_view_cube: bool,
     /// Whether the workspace shows a pick list for held presses, set by the application.
     pub pick_list_offered: bool,
+    /// Whether a double tap on a placed part goes to the application, and a held press or right
+    /// click on one opens its menu around the pick list, set by the application.
+    pub placed_menu: bool,
     /// Where the application asks the pick list to open on the next update.
     pub pick_list_at: Option<iced::Point>,
     /// The application builds its controls at touch density, so the pointer
     /// picks edges and grabs handles from farther away.
     pub touch_density: bool,
+    /// The user asked their system for less motion, so the camera jumps where it would fly.
+    pub reduced_motion: bool,
 }
 
 /// The floating panels over the view when a dialog opens or closes, and the draft it opened.
@@ -1424,7 +1429,11 @@ impl ModelingViewportState {
         let Some(animation) = &mut self.view.view_animation else {
             return;
         };
-        let (camera, done) = animation.camera_at(now);
+        let (camera, done) = if self.inbox.reduced_motion {
+            (animation.end().clone(), true)
+        } else {
+            animation.camera_at(now)
+        };
         self.view.camera = Camera {
             aspect: self.view.camera.aspect,
             ..camera

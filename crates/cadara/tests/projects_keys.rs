@@ -110,6 +110,18 @@ fn arrows_pass_the_cards_of_every_grid() {
     }
 }
 
+#[test]
+fn the_keyboard_starts_a_lesson_from_its_card() {
+    let _serial = serial();
+    let mut shell = home(1400.0);
+    until(&mut shell, "Tab", "Key tag");
+    assert!(cards(&mut shell).len() > 1, "every lesson has a stop");
+    assert_eq!(shell.lesson(), "none");
+    shell.ui_key("Home");
+    shell.ui_key("Enter");
+    assert_ne!(shell.lesson(), "none");
+}
+
 /// The name of the first project card, which the page lists by the last use.
 fn first_project(shell: &mut ShellHarness) -> String {
     let texts = shell.texts();

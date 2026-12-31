@@ -301,6 +301,13 @@ impl DraftItem {
             Self::MotionLink(_) | Self::Explosion(_) => {}
         }
     }
+
+    /// Puts `to` in place of parameter `from` in the parameter overrides of a placed part.
+    pub fn replace_in_overrides(&mut self, from: &str, to: &str) {
+        if let Self::Instance(instance) = self {
+            replace_in_overrides(&mut instance.overrides, from, to);
+        }
+    }
 }
 
 /// `edits`, which lead from `committed` to `item`, without what they did to a number of a placement
@@ -445,10 +452,27 @@ impl AssemblyDraft {
         )
     }
 
+    /// Puts `to` in place of parameter `from` in the overrides of a placed part, its undo steps and
+    /// its recorded edits.
+    pub fn replace_in_overrides(&mut self, from: &str, to: &str) {
+        let draft = &mut self.draft;
+        draft.item.replace_in_overrides(from, to);
+        for checkpoint in draft.history.iter_mut().chain(&mut draft.redo) {
+            checkpoint.snapshot.replace_in_overrides(from, to);
+            replace_in_override_edits(&mut checkpoint.edits, from, to);
+        }
+        if let DraftOrigin::Edit { edits } = &mut draft.origin {
+            replace_in_override_edits(edits, from, to);
+        }
+    }
+
     /// Puts `to` in place of parameter `from` in the item, its undo steps and its recorded edits.
     pub fn replace_parameter(&mut self, from: &str, to: &str, overrides: bool) {
+        if overrides {
+            self.replace_in_overrides(from, to);
+        }
         let draft = &mut self.draft;
-        draft.item.replace_parameter(from, to, overrides);
+        draft.item.replace_parameter(from, to, false);
         let edits = match &mut draft.origin {
             DraftOrigin::New(()) => None,
             DraftOrigin::Edit { edits } => Some(edits),
@@ -456,21 +480,11 @@ impl AssemblyDraft {
         let checkpoints = draft.history.iter_mut().chain(&mut draft.redo);
         for edit in checkpoints
             .flat_map(|c| {
-                c.snapshot.replace_parameter(from, to, overrides);
+                c.snapshot.replace_parameter(from, to, false);
                 c.edits.iter_mut()
             })
             .chain(edits.into_iter().flatten())
         {
-            if let AssemblyTransaction::EditInstance {
-                change: InstanceChange::SetOverrides(set),
-                ..
-            } = edit
-            {
-                if overrides {
-                    replace_in_overrides(set, from, to);
-                }
-                continue;
-            }
             let (AssemblyTransaction::EditInstance {
                 change: InstanceChange::SetExpression(_, Some(expression)),
                 ..
@@ -532,6 +546,11 @@ pub enum SessionChange {
         from: String,
         to: String,
         overrides: bool,
+    },
+    /// Puts `to` in place of parameter `from` of the placed part in the overrides of the open draft.
+    ReplaceInOverrides {
+        from: String,
+        to: String,
     },
     /// Gives the open draft's numbers the values their expressions have in these parameters.
     SyncDraft(Vec<Parameter>),
@@ -612,6 +631,14 @@ impl DataSection for AssemblySession {
                     deleted.replace_parameter(&from, &to, overrides);
                 }
             }
+            SessionChange::ReplaceInOverrides { from, to } => {
+                if let Some(draft) = &mut self.draft {
+                    draft.replace_in_overrides(&from, &to);
+                }
+                if let Some(deleted) = &mut self.draft_deleted {
+                    deleted.replace_in_overrides(&from, &to);
+                }
+            }
             SessionChange::SyncDraft(parameters) => {
                 if let Some(draft) = &mut self.draft {
                     draft.draft.item.sync(&Values::new(&parameters));
@@ -639,10 +666,24 @@ impl DataSection for AssemblySession {
             SessionChange::Drag(_) => "Drag part",
             SessionChange::Animate(_) => "Animate joints",
             SessionChange::Explode(_) => "Show exploded view",
-            SessionChange::ReplaceParameter { .. } => "Replace parameter",
+            SessionChange::ReplaceParameter { .. } | SessionChange::ReplaceInOverrides { .. } => {
+                "Replace parameter"
+            }
             SessionChange::SyncDraft(_) => "Update dialog",
         }
         .into()
+    }
+}
+
+fn replace_in_override_edits(edits: &mut [AssemblyTransaction], from: &str, to: &str) {
+    for edit in edits {
+        if let AssemblyTransaction::EditInstance {
+            change: InstanceChange::SetOverrides(set),
+            ..
+        } = edit
+        {
+            replace_in_overrides(set, from, to);
+        }
     }
 }
 

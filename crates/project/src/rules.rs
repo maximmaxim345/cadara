@@ -179,7 +179,10 @@ impl<'a> Rules<'a> {
         if let Some(h) = self.memo.borrow().reached.get(heads) {
             return Rc::clone(h);
         }
-        let history = History::new(self.index.reached(heads));
+        let counted = self
+            .reach()
+            .and_then(|reach| reach.reached(&self.index, heads));
+        let history = History::new(counted.unwrap_or_else(|| self.index.reached(heads)));
         self.memo
             .borrow_mut()
             .reached
@@ -349,14 +352,8 @@ impl<'a> Rules<'a> {
         routes
     }
 
-    /// The `Changes` and user state entries `branch` applies at `history`. A session counts
-    /// once, at the furthest position any of its routes includes, with the Undo up to there.
-    /// User state counts wherever a route covers it.
-    pub fn effective(&self, branch: BranchId, history: &Rc<History>) -> Rc<BTreeSet<LogKey>> {
-        let memo_key = (branch, history.id);
-        if let Some(e) = self.memo.borrow().effective.get(&memo_key) {
-            return Rc::clone(e);
-        }
+    /// [`Rules::effective`] from the routes into `branch`, which every log has.
+    fn effective_by_routes(&self, branch: BranchId, history: &Rc<History>) -> BTreeSet<LogKey> {
         let mut keys = BTreeSet::new();
         for (s, rs) in self.routes(branch, history) {
             let mut furthest: BTreeSet<u64> = BTreeSet::new();
@@ -387,6 +384,21 @@ impl<'a> Rules<'a> {
                 }
             }
         }
+        keys
+    }
+
+    /// The `Changes` and user state entries `branch` applies at `history`. A session counts
+    /// once, at the furthest position any of its routes includes, with the Undo up to there.
+    /// User state counts wherever a route covers it.
+    pub fn effective(&self, branch: BranchId, history: &Rc<History>) -> Rc<BTreeSet<LogKey>> {
+        let memo_key = (branch, history.id);
+        if let Some(e) = self.memo.borrow().effective.get(&memo_key) {
+            return Rc::clone(e);
+        }
+        let counted = self
+            .reach()
+            .and_then(|reach| reach.effective(&self.index, branch, history));
+        let keys = counted.unwrap_or_else(|| self.effective_by_routes(branch, history));
         let keys = Rc::new(keys);
         self.memo
             .borrow_mut()

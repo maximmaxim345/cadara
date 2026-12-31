@@ -93,6 +93,7 @@ pub enum BoxMessage {
     Close,
     Type(Field, Typed),
     LocalNetwork(bool),
+    PasswordlessRelay(bool),
     /// Does what the button at the bottom right of the box does.
     Submit,
     CopyCode,
@@ -101,6 +102,9 @@ pub enum BoxMessage {
     /// Whether the browser put the code on the clipboard.
     #[cfg(target_arch = "wasm32")]
     Copied(bool),
+    /// The browser has checked the settings and committed any changes.
+    #[cfg(target_arch = "wasm32")]
+    Stored(Result<Settings, &'static str>),
     /// Shows the roles for this person, or hides them.
     ChangeAccess(ParticipantId),
     /// Gives up the project that arrives, to join another session.
@@ -145,10 +149,39 @@ struct Form {
     relay: String,
     relay_user: String,
     relay_password: String,
+    passwordless_relay: bool,
     local_network: bool,
 }
 
 impl Form {
+    fn type_field(&mut self, field: Field, typed: String, in_browser: bool) {
+        if matches!(
+            field,
+            Field::Relay | Field::RelayUser | Field::RelayPassword
+        ) {
+            self.passwordless_relay = false;
+        }
+        let held = match field {
+            Field::Code => {
+                self.type_code(&typed);
+                return;
+            }
+            Field::HostService => self.host_service.get_or_insert_default(),
+            Field::Name => &mut self.name,
+            Field::Service => &mut self.service,
+            Field::Relay => {
+                // Never send the previous relay's password to a new address.
+                if in_browser && self.relay != typed {
+                    self.relay_password.clear();
+                }
+                &mut self.relay
+            }
+            Field::RelayUser => &mut self.relay_user,
+            Field::RelayPassword => &mut self.relay_password,
+        };
+        *held = typed;
+    }
+
     /// Takes the signs of a code out of `typed`, and the address that was copied with it.
     fn type_code(&mut self, typed: &str) {
         let (typed, address) = pasted(typed);
@@ -209,6 +242,8 @@ pub struct Boxes {
     shown: Option<Shown>,
     /// The connection settings show, over the box they were opened from.
     settings: bool,
+    #[cfg(target_arch = "wasm32")]
+    saving: bool,
     form: Form,
     /// Why the last thing the user did in the box did not happen.
     error: Option<String>,
@@ -283,6 +318,7 @@ impl Boxes {
         self.changing = None;
         // The next person at this device joins another session.
         self.form.code.clear();
+        self.form.relay_password.clear();
         self.form.host_service = None;
     }
 
@@ -357,8 +393,12 @@ fn field<'a>(
         move |typed| boxed(BoxMessage::Type(kind, Typed(typed))),
         boxed(BoxMessage::Submit),
     );
-    let input = input.secure(kind == Field::RelayPassword);
-    icara::caption(label, icara::system_keyboard(input, value))
+    let input = if kind == Field::RelayPassword {
+        icara::system_keyboard::password(input.secure(true), value)
+    } else {
+        icara::system_keyboard(input, value)
+    };
+    icara::caption(label, input)
 }
 
 /// A code as it was pasted, and the address of the signaling service that was copied with it.
@@ -367,10 +407,22 @@ fn pasted(text: &str) -> (&str, Option<&str>) {
         .map_or((text, None), |(code, address)| (code, Some(address.trim())))
 }
 
+/// Whether `service` is the one Hinagata runs.
+///
 /// A URL fragment never reaches the server. The proxy accepts only the root without a query.
-fn hinagata_notice(service: &ServiceAddress) -> Option<&'static str> {
+fn is_hinagatas(service: &ServiceAddress) -> bool {
     let endpoint = service.as_str().split('#').next();
-    (endpoint == Some("wss://signal.hinagata.app/")).then(words::sessions_hinagata_notice)
+    endpoint == Some("wss://signal.hinagata.app/")
+}
+
+fn hinagata_notice(service: &ServiceAddress) -> Option<&'static str> {
+    is_hinagatas(service).then(words::sessions_hinagata_notice)
+}
+
+/// That nothing carries the project where devices can't connect directly. Hinagata runs no relay.
+fn direct_notice(service: Option<&ServiceAddress>, settings: &Settings) -> Option<&'static str> {
+    let alone = settings.relay.is_none() && service.is_some_and(is_hinagatas);
+    alone.then(words::sessions_direct)
 }
 
 /// An address as people read it.
@@ -402,11 +454,18 @@ pub fn not_joined(why: NotJoined, guest: &GuestSession, settings: &Settings) -> 
                 |host| words::sessions_no_host_service(host.as_str(), address),
             );
         }
-        NotJoined::NoWay if settings.relay.is_some() => {
+        NotJoined::NoWay { .. } if settings.relay.is_some() => {
             let named = |host: &str| words::sessions_no_way_over_relay(host);
             return about(host, named, words::sessions_no_way_over_relay_unnamed);
         }
-        NotJoined::NoWay => {
+        NotJoined::NoWay { nearby: false } if guest.service().is_some_and(is_hinagatas) => {
+            return about(
+                host,
+                |h| words::sessions_no_way_free(h),
+                words::sessions_no_way_free_unnamed,
+            );
+        }
+        NotJoined::NoWay { .. } => {
             return about(
                 host,
                 |h| words::sessions_no_way(h),
@@ -550,7 +609,13 @@ fn reach(settings: &Settings, nearby: bool) -> Option<&'static str> {
 
 impl App {
     pub(crate) fn update_session_boxes(&mut self, message: BoxMessage) -> iced::Task<Message> {
+        #[cfg(target_arch = "wasm32")]
+        if self.boxes.saving && !matches!(message, BoxMessage::Stored(_)) {
+            return iced::Task::none();
+        }
         match message {
+            #[cfg(target_arch = "wasm32")]
+            BoxMessage::Stored(result) => return self.settings_stored(result),
             BoxMessage::Invite(path) => return self.open_session_box(Shown::Session(path)),
             BoxMessage::Join => return self.open_session_box(Shown::Join),
             BoxMessage::Settings => {
@@ -562,6 +627,7 @@ impl App {
                 form.relay = relay.map_or("", Relay::address).into();
                 form.relay_user = relay.map_or("", Relay::user).into();
                 form.relay_password = relay.map_or("", Relay::password).into();
+                form.passwordless_relay = false;
                 form.local_network = settings.local_network;
                 self.boxes.settings = true;
                 self.boxes.error = None;
@@ -571,25 +637,18 @@ impl App {
             BoxMessage::Close => self.close_session_box(),
             BoxMessage::Type(field, Typed(typed)) => {
                 self.boxes.error = None;
-                let form = &mut self.boxes.form;
-                let held = match field {
-                    Field::Code => {
-                        form.type_code(&typed);
-                        return iced::Task::none();
-                    }
-                    Field::HostService => form.host_service.get_or_insert_default(),
-                    Field::Name => &mut form.name,
-                    Field::Service => &mut form.service,
-                    Field::Relay => &mut form.relay,
-                    Field::RelayUser => &mut form.relay_user,
-                    Field::RelayPassword => &mut form.relay_password,
-                };
-                *held = typed;
+                self.boxes
+                    .form
+                    .type_field(field, typed, self.boxes.in_browser.0);
             }
             BoxMessage::OtherService => {
                 self.boxes.form.host_service.get_or_insert_default();
                 return icara::system_keyboard::focus(HOST_SERVICE_ID)
                     .chain(icara::scrollable::show_focused());
+            }
+            BoxMessage::PasswordlessRelay(on) => {
+                self.boxes.error = None;
+                self.boxes.form.passwordless_relay = on;
             }
             BoxMessage::LocalNetwork(on) => self.boxes.form.local_network = on,
             BoxMessage::Submit => return self.submit_session_box(),
@@ -665,6 +724,7 @@ impl App {
     fn close_session_box(&mut self) {
         if self.boxes.settings && self.boxes.shown.is_some() {
             self.boxes.settings = false;
+            self.boxes.form.relay_password.clear();
             self.boxes.error = None;
             return;
         }
@@ -700,6 +760,10 @@ impl App {
                 direction.map(|to| icara::focus::step(to, None, true).discard())
             }
             Message::Escape | Message::Key(Key::Named(Named::Escape), _) => {
+                #[cfg(target_arch = "wasm32")]
+                if self.boxes.saving {
+                    return Some(iced::Task::none());
+                }
                 if self.boxes.is_open() {
                     self.close_session_box();
                 } else if !self.close_settings_list() {
@@ -723,6 +787,32 @@ impl App {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn settings_stored(&mut self, result: Result<Settings, &'static str>) -> iced::Task<Message> {
+        self.boxes.saving = false;
+        match result {
+            Ok(settings) => {
+                let task = self.update_sessions(SessionMessage::Settings(settings));
+                self.sessions.forget_not_joined();
+                if self.boxes.settings {
+                    self.close_session_box();
+                }
+                task
+            }
+            Err(why) => {
+                // Do not keep connecting with stale settings after a conflict.
+                let paused = Settings {
+                    relay: Some(Relay::invalid()),
+                    ..Settings::default()
+                };
+                let task = self.update_sessions(SessionMessage::Settings(paused));
+                self.boxes.form.relay_password.clear();
+                self.refuse(why.into());
+                task
+            }
+        }
+    }
+
     fn submit_session_box(&mut self) -> iced::Task<Message> {
         self.boxes.error = None;
         let message = if self.boxes.settings {
@@ -731,6 +821,27 @@ impl App {
             self.typed_session()
         };
         match message {
+            #[cfg(target_arch = "wasm32")]
+            Ok(Some(SessionMessage::Settings(settings))) => {
+                self.boxes.saving = true;
+                let passwordless = self.boxes.form.passwordless_relay;
+                return iced::Task::perform(
+                    async move {
+                        match settings
+                            .store_with_relay_choice(
+                                &storage::layout::projects_root(),
+                                passwordless,
+                            )
+                            .await
+                        {
+                            Ok(true) => Ok(settings),
+                            Ok(false) => Err(words::sessions_connection_changed()),
+                            Err(_) => Err(words::sessions_connection_save_failed()),
+                        }
+                    },
+                    |result| boxed(BoxMessage::Stored(result)),
+                );
+            }
             Ok(Some(message)) => {
                 let stores = matches!(message, SessionMessage::Settings(_));
                 let task = self.update_sessions(message);
@@ -747,6 +858,19 @@ impl App {
         iced::Task::none()
     }
 
+    /// A blank field alone cannot remove the password of a protected relay.
+    fn needs_password_choice(&self) -> bool {
+        let form = &self.boxes.form;
+        self.boxes.in_browser.0
+            && !form.relay.trim().is_empty()
+            && form.relay_password.is_empty()
+            && self
+                .sessions
+                .settings()
+                .relay
+                .is_some_and(|relay| relay.needs_password() || !relay.password().is_empty())
+    }
+
     fn typed_settings(&self) -> Result<Option<SessionMessage>, String> {
         let form = &self.boxes.form;
         let service = match form.service.trim() {
@@ -756,6 +880,9 @@ impl App {
         let relay = match form.relay.trim() {
             "" => None,
             address => {
+                if self.needs_password_choice() && !form.passwordless_relay {
+                    return Err(words::sessions_relay_required().into());
+                }
                 let relay = Relay::new(address, &form.relay_user, &form.relay_password);
                 Some(relay.map_err(|e| e.to_string())?)
             }
@@ -769,6 +896,9 @@ impl App {
 
     /// What the button of the Invite or Join box does, `None` where it has none now.
     fn typed_session(&self) -> Result<Option<SessionMessage>, String> {
+        if self.sessions.settings().needs_relay_password() {
+            return Ok(None);
+        }
         let form = &self.boxes.form;
         let name = || Name::try_from(form.name.clone()).map_err(|e| e.to_string());
         match &self.boxes.shown {
@@ -940,7 +1070,11 @@ impl App {
 
     fn reach_line(&self) -> Option<Element<'_, Message>> {
         let settings = self.sessions.settings();
-        let reach = reach(&settings, self.boxes.finds_nearby(&settings))?;
+        let reach = if settings.needs_relay_password() {
+            self.sessions.paused_message()
+        } else {
+            reach(&settings, self.boxes.finds_nearby(&settings))?
+        };
         Some(icara::status_block([StatusLine::warning(reach)]))
     }
 
@@ -957,10 +1091,15 @@ impl App {
         } else {
             words::sessions_start()
         };
-        let ready = !starts && !self.boxes.form.name.trim().is_empty();
+        let settings = self.sessions.settings();
+        let service = settings.service.as_ref();
+        let ready =
+            !starts && !self.boxes.form.name.trim().is_empty() && !settings.needs_relay_password();
         session_modal(
             words::sessions_invite(title),
             column![said(words::sessions_invite_explained())]
+                .push(service.and_then(hinagata_notice).map(hint))
+                .push(direct_notice(service, &settings).map(hint))
                 .push(self.keep_open_line())
                 .push(self.name_field())
                 .push(self.error_line())
@@ -1128,6 +1267,9 @@ impl App {
         let host = guest.host();
         let connect = |label| session_footer(label, Some(SessionMessage::Connect(path.into())));
         let (content, footer) = match guest.stage() {
+            Stage::Looking if self.sessions.settings().needs_relay_password() => {
+                (column![self.reach_line()], close_footer())
+            }
             Stage::In => (
                 column![said(about(
                     host,
@@ -1188,6 +1330,12 @@ impl App {
         )
     }
 
+    fn nearby_notice(&self) -> Option<&'static str> {
+        self.boxes
+            .finds_nearby(&self.sessions.settings())
+            .then(words::sessions_nearby_ip)
+    }
+
     fn join_box(&self) -> Element<'_, Message> {
         let title = words::sessions_join().to_owned();
         if self.asks_for_code() {
@@ -1211,6 +1359,7 @@ impl App {
                     |host| words::sessions_request_code_explained(host),
                     words::sessions_request_code_explained_unnamed
                 )),
+                hint(words::sessions_guest_ip()),
             ],
             Stage::In => column![said(about(
                 host,
@@ -1261,20 +1410,35 @@ impl App {
             ]
             .spacing(4)
         });
-        let link = service.is_none().then(|| {
-            let shows = Some(boxed(BoxMessage::OtherService));
-            icara::link_button(words::sessions_other_service(), shows)
-        });
-        let ready = form.code.len() == CODE.count() && !form.name.trim().is_empty();
+        let paused = self.sessions.settings().needs_relay_password();
+        let ready = !paused && form.code.len() == CODE.count() && !form.name.trim().is_empty();
         let host = form.host_service.as_deref().unwrap_or_default().trim();
-        let (reach, address) = if host.is_empty() {
-            (self.reach_line(), self.sessions.settings().service)
+        let reach = if host.is_empty() || paused {
+            self.reach_line()
         } else {
-            (None, ServiceAddress::parse(host).ok())
+            None
+        };
+        let address = if host.is_empty() {
+            self.sessions.settings().service
+        } else {
+            ServiceAddress::parse(host).ok()
         };
         let notice = address.as_ref().and_then(hinagata_notice).map(hint);
+        // An error after a try says it with what to do now.
+        let direct = direct_notice(address.as_ref(), &self.sessions.settings())
+            .filter(|_| error.is_none())
+            .map(hint);
         let has_service = service.is_some();
-        let fields = column![code.push(link).spacing(4)]
+        let simple = notice.is_some() && !has_service && !paused && error.is_none();
+        let other_server = (!has_service).then(|| {
+            let label = if simple {
+                words::sessions_advanced()
+            } else {
+                words::sessions_other_service()
+            };
+            icara::link_button(label, Some(boxed(BoxMessage::OtherService)))
+        });
+        let fields = column![code]
             .push(service)
             .push(self.name_field())
             .spacing(12);
@@ -1285,11 +1449,18 @@ impl App {
         };
         session_modal(
             title,
-            column![said(words::sessions_join_explained()), fields]
-                .push(notice)
-                .push(error)
-                .push(reach)
-                .push(settings_link()),
+            column![
+                said(words::sessions_join_explained()),
+                fields,
+                hint(words::sessions_guest_ip())
+            ]
+            .push(self.nearby_notice().map(hint))
+            .push(notice)
+            .push(direct)
+            .push(error)
+            .push(reach)
+            .push(other_server)
+            .push((!simple).then(settings_link)),
             icara::dialog_footer(
                 (common_cancel(), Some(boxed(BoxMessage::Close))),
                 (
@@ -1340,9 +1511,9 @@ impl App {
             &form.service,
             "wss://",
         );
-        let service_hint = ServiceAddress::parse(&form.service)
+        let typed = ServiceAddress::parse(&form.service).ok();
+        let service_hint = typed
             .as_ref()
-            .ok()
             .and_then(hinagata_notice)
             .unwrap_or_else(words::sessions_service_hint);
         let relay = field(
@@ -1366,11 +1537,37 @@ impl App {
             &form.relay_password,
             "",
         );
+        let relay_hint = if self
+            .sessions
+            .settings()
+            .relay
+            .is_some_and(|r| r.needs_address())
+        {
+            words::sessions_relay_repair()
+        } else {
+            words::sessions_relay_hint()
+        };
+        let direct = form.relay.trim().is_empty() && typed.as_ref().is_some_and(is_hinagatas);
+        let direct = direct.then(|| hint(words::sessions_direct_explained()));
         let fields = column![
-            column![service, hint(service_hint)].spacing(4),
-            column![relay, hint(words::sessions_relay_hint())].spacing(4),
+            column![service, hint(service_hint)].push(direct).spacing(4),
+            column![relay, hint(relay_hint)].spacing(4),
             user,
-            password,
+            column![password]
+                .push(self.needs_password_choice().then(|| {
+                    icara::checkbox(
+                        words::sessions_relay_without_password(),
+                        form.passwordless_relay,
+                        |on| boxed(BoxMessage::PasswordlessRelay(on)),
+                    )
+                }))
+                .push(
+                    self.boxes
+                        .in_browser
+                        .0
+                        .then(|| hint(words::sessions_relay_password_hint()))
+                )
+                .spacing(4),
         ]
         .spacing(12);
         let fields = icara::tab_along(
@@ -1433,10 +1630,12 @@ impl App {
             text(words::sessions_request_code(asked.request.code.as_str()))
                 .size(icara::theme::TEXT_HEADING),
             said(words::sessions_check(name, &title)),
-            access.spacing(2),
-            said(role_text(asked.role, name)),
-            hint(words::sessions_roles_all()),
+            hint(words::sessions_host_ip()),
         ]
+        .push(self.nearby_notice().map(hint))
+        .push(access.spacing(2))
+        .push(said(role_text(asked.role, name)))
+        .push(hint(words::sessions_roles_all()))
         .push(same)
         .push(others);
         let settles = asked.settles();

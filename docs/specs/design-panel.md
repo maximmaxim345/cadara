@@ -91,7 +91,7 @@ side by side, which is what makes "inserting at the cursor" readable.
   hidden (`extrude.png`, `Extrude 4`). The draft row sits at the cursor
   position, so new drafts insert where the cursor was.
 - Empty document: dot, then the cursor directly under it, then the placeholder
-  text "Click a plane, then Sketch" ("Tap" after a finger) in `DISABLED_INK`.
+  text "Click a plane, then Sketch" ("Tap" after a finger) in `DIMMED_INK`.
 
 Convention: rollback marker (Fusion 360 timeline marker, SolidWorks rollback
 bar), drawn vertically as the mockup does.
@@ -109,9 +109,9 @@ No outline, no rounded box, no pill around rows.
 | hover | `HOVER_FILL` background over the full row width (rail excluded), 6 px radius |
 | selected | `ACTIVE_FILL` background, same shape. The step's result highlights in the viewport |
 | hover + selected | `ACTIVE_FILL`, slightly darker |
-| draft | icon and text `DISABLED_INK`, name in italics, no eye, not selectable or draggable |
+| draft | icon and text `DIMMED_INK`, name in italics, no eye, not selectable or draggable |
 | being edited | the row itself becomes the draft: greyed, italic, rail ends at it, rows below are rolled back while the dialog is open |
-| rolled back | icon and text `DISABLED_INK`, no rail tick. Still selectable, editable, renamable, reorderable |
+| rolled back | icon and text `DIMMED_INK`, no rail tick. Still selectable, editable, renamable, reorderable |
 | error | `DANGER` (NEW color, muted red) `!` badge overlapping the icon's bottom right, name stays `INK`. Tooltip shows the error text (`StepError`), and a finger's tap on the badge shows it for 3 seconds without selecting the row. Steps after it build on the last good model |
 | hidden | struck eye shown permanently, name stays `INK` (hiding is not suppressing) |
 | disabled (another draft open) | whole panel 60% opacity, hover shows only the tooltip "Finish or cancel Sketch 2 first" ("Press Accept or Cancel in Fillet 1 first" for a step dialog) under the hovered row, like an error's |
@@ -336,7 +336,7 @@ Onshape convention).
   their inputs again. A pick on a face or edge of a suppressed or deleted
   step is never repaired from its neighbors or position onto another step's
   geometry (`docs/specs/naming.md` section 10).
-- The row stays at its place in the timeline, drawn in `DISABLED_INK` with
+- The row stays at its place in the timeline, drawn in `DIMMED_INK` with
   its name struck through, also when rolled back. It keeps hover, select,
   rename, reorder, roll back and delete. It has no eye and no error badge.
 - A suppressed sketch, datum or image draws nothing in the view, like a
@@ -390,7 +390,7 @@ The row:
 - A click elsewhere on the row selects all its steps, like Ctrl/Cmd+click on
   each. Double click, `Rename` and F2 rename it.
 - It draws rolled back when all its steps are, and struck through in
-  `DISABLED_INK` when all are suppressed.
+  `DIMMED_INK` when all are suppressed.
 - Hovering it highlights nothing in the view.
 - Its menu: `Rename`, `Collapse` or `Open`, `Show` or `Hide` (only with a
   step that has an eye), `Roll back to here` (after its last step) and `Roll
@@ -537,7 +537,7 @@ Rules:
   `Isolate` hides every other part and shows this one, kept like the eye.
   While this part is the only one shown it reads `Show all` and shows every
   part again. It is greyed while the panel lists one part.
-- Empty state: "No parts yet" in `DISABLED_INK`.
+- Empty state: "No parts yet" in `DIMMED_INK`.
 - Parts of rolled-back geometry are not listed (they do not exist at the
   cursor).
 
@@ -618,10 +618,15 @@ Rules:
 - A rename that would make the expressions reading the parameter too long
   (`saved-format.md` section 11) says so under the row and can't be saved:
   "Too many values use “d” for a name this long. Enter a shorter one."
-  Deleting a parameter whose value would do the same keeps it, with the
-  notice "“d” stays, too many values use it to write its value into each."
+  Deleting a parameter whose value would do the same keeps it. No question
+  opens, and the notice "“d” stays, too many values use it to write its
+  value into each." shows until its time is over or the next
+  change.
   The same holds for an assembly, its overrides, the inline parts reading
   its parameters and the open dialog.
+- In an inline part a rename and Delete reach the values its placements set
+  too, and a name of the assembly one of them reads can't be taken
+  (`assembly.md` section 11).
 - How Parameters folds when the column is short, and what it shows without
   a parameter, is in `ux-core.md` section 5.1.
 
@@ -663,6 +668,7 @@ Replaces the always-visible text input.
   - `Rename` (F2 when the title has focus)
   - `Duplicate` (`duplicate.md`), not for a part modeled in an Assembly,
     which has `Move to own document` and `Show assembly` here
+  - `Copy to project…` (`copy-to-project.md`), wherever `Duplicate` is
   - `Replace file…` for an Assembly imported from a file
     (`attachments-and-step-import.md`, Part 4)
   - `Length: Millimeters ▸` and `Angle: Degrees ▸`, submenus with every
@@ -732,7 +738,7 @@ Replaces the always-visible text input.
 Existing: `collapsible_panel` (Design, Parts), `panel` (feature dialogs,
 confirm dialog), `heading`, `icon_button` (chevrons), `pill_button` and
 `segment_button` (dialog content), `shield`, theme colors `PANEL`, `INK`,
-`OUTLINE`, `HOVER_FILL`, `ACTIVE_FILL`, `DISABLED_INK`, `ACCENT`.
+`OUTLINE`, `HOVER_FILL`, `ACTIVE_FILL`, `DIMMED_INK`, `ACCENT`.
 
 NEW:
 - `timeline`: draws dot, continuous rail, row ticks and the bent cursor

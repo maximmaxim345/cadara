@@ -159,13 +159,19 @@ impl SheetPrimitive {
             }
             let selected = state.selected == Some(view.id);
             let frame = if view.failed {
-                Some((if selected { -3.0 } else { -1.5 }, icara::theme::DANGER))
+                Some((
+                    if selected { -3.0 } else { -1.5 },
+                    icara::theme::FAILED_FRAME,
+                ))
             } else if view.warns() && state.drag.is_none() {
-                Some((if selected { -3.0 } else { -1.5 }, icara::theme::WARNING))
+                Some((
+                    if selected { -3.0 } else { -1.5 },
+                    icara::theme::WARNING_FRAME,
+                ))
             } else if selected {
                 Some((-2.0, icara::theme::ACCENT))
             } else if state.hovered == Some(view.id) || view.picture.0.is_none() {
-                Some((-1.0, icara::theme::DISABLED_INK))
+                Some((-1.0, icara::theme::DIMMED_INK))
             } else {
                 None
             };
@@ -191,7 +197,7 @@ impl SheetPrimitive {
             let ink = if state.selected == Some(list.id) {
                 Some((-2.0, icara::theme::ACCENT))
             } else {
-                (state.hovered == Some(list.id)).then_some((-1.0, icara::theme::DISABLED_INK))
+                (state.hovered == Some(list.id)).then_some((-1.0, icara::theme::DIMMED_INK))
             };
             if let Some((width, ink)) = ink {
                 let areas = list.table.areas.iter().flat_map(|area| {

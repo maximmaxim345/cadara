@@ -1527,10 +1527,12 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "curve25519-dalek-derive",
+ "digest 0.10.7",
  "fiat-crypto",
  "rand_core 0.6.4",
  "rustc_version",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -1818,6 +1820,28 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "ed25519"
+version = "2.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "115531babc129696a58c64a4fef0a8bf9e9698629fb97e9e40767d235cfbcd53"
+dependencies = [
+ "signature",
+]
+
+[[package]]
+name = "ed25519-dalek"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
+dependencies = [
+ "curve25519-dalek",
+ "ed25519",
+ "sha2",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "either"
@@ -3081,6 +3105,7 @@ dependencies = [
  "blake3",
  "chacha20poly1305",
  "data-encoding",
+ "ed25519-dalek",
  "getrandom 0.2.17",
  "getrandom 0.4.4",
  "serde",
@@ -3677,6 +3702,7 @@ dependencies = [
  "serde_json",
  "sketch-solver",
  "storage",
+ "thiserror 2.0.21",
  "uuid",
  "zip",
 ]
@@ -4779,6 +4805,7 @@ dependencies = [
  "paste",
  "serde",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",
@@ -5907,6 +5934,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "signature"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de"
+
+[[package]]
 name = "simba"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6187,7 +6220,6 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
- "texts",
  "thiserror 2.0.21",
  "trash",
  "uuid",
@@ -6306,7 +6338,6 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
- "texts",
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",
@@ -7291,7 +7322,15 @@ name = "web-check"
 version = "0.1.0"
 dependencies = [
  "cadara",
+ "joining",
+ "js-sys",
+ "project",
+ "serde_json",
+ "session",
+ "storage",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
+ "wasm-libc",
 ]
 
 [[package]]
@@ -7913,6 +7952,7 @@ dependencies = [
  "glam 0.34.4",
  "icara",
  "iced",
+ "joining",
  "js-sys",
  "libc",
  "log",

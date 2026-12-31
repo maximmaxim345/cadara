@@ -26,7 +26,7 @@ pub use names::{named, Names};
 pub use outcome::{complaint, without_effect};
 pub(crate) use parameters::{check_values, quantity};
 pub use pattern_changes::check_source_regions;
-pub(crate) use pattern_changes::missing_copies;
+pub(crate) use pattern_changes::{missing_copies, Inputs};
 pub use patterns::check_result;
 pub use placements::{
     check_budget, check_budget_with_host, check_placed_budget, check_sweep_profiles_for,
@@ -206,6 +206,15 @@ pub(crate) const fn shown_units(length: wire::LengthUnit, angle: wire::AngleUnit
 #[must_use]
 pub fn units_report(units: Units) -> Value {
     json!({"length":units.suffix(Unit::Millimeter),"angle":units.suffix(Unit::Degree)})
+}
+
+/// Like [`whole`], but names the step of `part` that fails and says why.
+fn whole_part(part: &PersistentData, model: &BuiltModel) -> Result<(), Error> {
+    whole(model).map_err(|error| {
+        model.errors.first().map_or(error, |failed| {
+            Error::Design(named(part, failed.step, &failed.error.to_string()))
+        })
+    })
 }
 
 const fn whole(model: &BuiltModel) -> Result<(), Error> {
@@ -652,13 +661,14 @@ pub fn plan(
 fn checked(
     part: &PersistentData,
     model: &BuiltModel,
+    inputs: &dyn ProjectInputs,
     (id, writes, result): (Uuid, Vec<Tx>, Value),
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
     }
-    placements::check(part, &next, &[], Some(model))?;
+    placements::check(part, &next, (&[], inputs), Some(model))?;
     if next == *part {
         return Err(input(untranslated(
             "Nothing changed, the Part already has these values.",
@@ -760,5 +770,5 @@ fn plan_with(
         });
         result["steps"] = json!(steps.collect::<Vec<_>>());
     }
-    checked(part, model, (id, writes, result))
+    checked(part, model, inputs, (id, writes, result))
 }

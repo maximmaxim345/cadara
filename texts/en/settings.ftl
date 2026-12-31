@@ -10,7 +10,10 @@ settings-open = Settings
 # list of all tools. "App" tells it from the settings of the open document.
 settings-app = App settings
 
-# Link beside Close in the hosted web app’s settings. Opens the German legal notice in a new tab.
+# Link beside Close in the hosted web app's settings. Opens the privacy notice in a new tab.
+settings-privacy = Privacy
+
+# Link beside Close in the hosted web app's settings. Opens the German legal notice in a new tab.
 settings-impressum = Impressum
 
 # Menu entry in the menu of a document's title. It opens the box App settings. The three dots say
@@ -20,7 +23,7 @@ settings-app-open = { settings-app }…
 # Search words that find App settings in the search of the tools, beside its name. Separated by
 # commas. No translation has to follow them word by word: these are what somebody types who looks
 # for one of the settings.
-settings-search = settings, preferences, options, default units, millimeters, inches, mouse, touchpad, scroll, touch, printer, slicer, display name, connection
+settings-search = settings, preferences, options, size of the interface, larger, bigger, zoom, text size, font size, display, default units, millimeters, inches, mouse, touchpad, scroll, touch, printer, slicer, display name, connection
 
 # Heading of the first group: what a newly made document starts with.
 settings-documents = New documents
@@ -32,7 +35,32 @@ settings-length-unit = Length unit
 # the top of the panels on the left. "Length" is an entry there, such as "Length: Millimeters".
 settings-length-unit-hint = Existing documents keep their unit. To change it, open the document's title menu at the top of the side panels and choose Length.
 
-# Heading of the second group: the devices the user points with.
+# Heading of the second group: how the app looks on the screen.
+settings-display = Display
+
+# Label over the four buttons that make the whole app larger: its texts, buttons and symbols, not
+# only the texts. The user chooses it to read better.
+settings-interface-size = Size of the interface
+
+# Button for the normal size of the interface, as large as other apps on the screen.
+# Write the percent sign the way the language does, with a space where it needs one.
+settings-interface-100 = 100%
+
+# Button beside 100% that draws the interface a quarter larger than normal.
+settings-interface-125 = 125%
+
+# Button beside 100% that draws the interface half as large again as normal.
+settings-interface-150 = 150%
+
+# Button beside 100% that draws the interface twice as large as normal.
+settings-interface-200 = 200%
+
+# Hint below the four sizes while the window is too small for the chosen one, so the app is drawn as
+# large as fits.
+# $percent: the size it is drawn at, a whole number, for example "122".
+settings-interface-capped = This window has room for { $percent }%.
+
+# Heading of the third group: the devices the user points with.
 settings-input = Mouse and touch
 
 # Label over the three buttons that say which device scrolling comes from.
@@ -58,7 +86,7 @@ settings-touch-sized = Touch-sized controls
 # is then checked and grey, since the controls are always large there.
 settings-touch-sized-always = Always on at this window size.
 
-# Heading of the third group: the rows for the 3D printer and the slicer.
+# Heading of the fourth group: the rows for the 3D printer and the slicer.
 settings-printing = 3D printing
 
 # Heading of the last group: what counts in a session, in which several people edit one project at

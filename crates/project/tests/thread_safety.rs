@@ -53,4 +53,9 @@ fn test_send_sync() {
     assert_send_sync::<Judged>();
     assert_send_sync::<RefusedWork>();
     assert_send_sync::<OutdatedCopy>();
+
+    assert_send_sync::<TakenDocuments>();
+    assert_send_sync::<TakeDocumentsError>();
+    assert_send_sync::<PlannedCopy>();
+    assert_send_sync::<PlanDocumentsError>();
 }

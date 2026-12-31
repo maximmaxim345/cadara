@@ -16,6 +16,7 @@ texts.workspace = true
 blake3.workspace = true
 chacha20poly1305.workspace = true
 data-encoding.workspace = true
+ed25519-dalek.workspace = true
 getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true

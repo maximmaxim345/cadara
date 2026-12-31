@@ -5,6 +5,10 @@
 mod assigned_materials;
 #[path = "../comments.rs"]
 mod comments;
+#[path = "../copy_to_project.rs"]
+mod copy_to_project;
+#[path = "../first_use.rs"]
+mod first_use;
 #[path = "../front_end.rs"]
 mod front_end;
 #[path = "../material_draft.rs"]
@@ -29,6 +33,8 @@ mod named_views;
 mod outer_parameters;
 #[path = "../outside_tool.rs"]
 mod outside_tool;
+#[path = "../random_logs.rs"]
+mod random_logs;
 #[path = "../received_entries.rs"]
 mod received_entries;
 #[path = "../registry.rs"]

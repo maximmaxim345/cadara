@@ -465,7 +465,7 @@ fn the_overlaps_and_the_parameters_around_a_part_are_told() {
 }
 
 #[test]
-fn the_scale_of_another_screen_is_told() {
+fn the_scale_of_another_screen_and_of_the_interface_is_told() {
     let _serial = serial();
     let mut shell = read("Part");
     let before = shell.told();
@@ -473,6 +473,10 @@ fn the_scale_of_another_screen_is_told() {
     let after = shell.told();
     let scale = |update: &TreeUpdate| update.nodes[0].1.transform().map(|t| t.as_coeffs()[0]);
     assert_eq!((scale(&before), scale(&after)), (Some(1.0), Some(2.0)));
+
+    // Places are pixels of the page, which the size of the interface draws larger too.
+    shell.msg("interfacesize:150");
+    assert_eq!(scale(&shell.told()), Some(3.0));
 }
 
 #[test]

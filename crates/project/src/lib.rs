@@ -176,6 +176,7 @@ mod bounds;
 mod branch;
 mod branches;
 mod checkpoint;
+mod copying;
 mod data;
 mod document;
 mod duplicate;
@@ -183,16 +184,19 @@ pub mod fixed;
 mod folder;
 mod follower;
 pub mod format;
+mod given;
 mod graph;
 mod growing;
 mod history;
 mod hooks;
+mod kept;
 mod lookup;
 mod merge;
 mod migration;
 mod module_data;
 mod names;
 mod oplog;
+mod parts;
 mod places;
 mod private;
 mod project;
@@ -229,13 +233,14 @@ pub use admission::{
 };
 pub use attachment::{Attachment, AttachmentId, KeptRead, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
-pub use bounds::MAX_TEXT;
+pub use bounds::{files_fit_an_entry, MAX_ENTRY_FILES, MAX_ENTRY_FILE_BYTES, MAX_TEXT};
 pub use branch::BranchId;
 pub use branches::{
     Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,
     DeleteBranchError, NoBranchState, OpenBranch, OpenBranchArgs, RenameBranchError,
 };
 pub use checkpoint::CheckpointId;
+pub use copying::{PlanDocumentsError, PlannedCopy, TakeDocumentsError, TakenDocuments, MAX_COPY};
 pub use data::DataId;
 pub use data::DataView;
 pub use data::MoveDataError;
@@ -249,6 +254,7 @@ pub use document::PlannedDocument;
 pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use follower::{CatchUpError, CaughtUp, Follower, News, NotCaughtUp};
+pub use given::GivenFiles;
 pub use growing::GrowingLog;
 pub use history::{
     entry_label, ChangeDescription, EntryDescription, EntryKind, Fork, History, HistoryError,
@@ -257,6 +263,7 @@ pub use history::{
 pub use hooks::{
     Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
     SolvesParts, StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
+    WritesState,
 };
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
@@ -413,8 +420,10 @@ impl ChangeBuilder {
     /// Like [`Self::add_attachment`], keeping the values computed from `attachment` before.
     pub fn add_shared_attachment(&mut self, attachment: Arc<Attachment>) -> AttachmentId {
         let id = attachment.id();
-        self.changes
-            .push(PendingChange::AddAttachment(id, attachment));
+        self.changes.push(PendingChange::AddAttachment {
+            attachment,
+            given: true,
+        });
         id
     }
 
@@ -505,6 +514,8 @@ pub struct Project {
     indexed: usize,
     /// What those entries hold, and the ones put aside.
     lookup: lookup::Lookup,
+    /// The root the log records, read again once entries left it.
+    recorded_root: std::sync::Mutex<graph::RecordedRoot>,
     /// How often entries left the log.
     times_dropped: u64,
     /// The entries of the log no other entry names.
@@ -528,16 +539,18 @@ pub struct Project {
     parked_data: HashMap<BranchId, HashMap<DataId, ErasedSessionData>>,
     /// Bytes of the attachments this replica holds, read back from storage by the caller.
     attachments: AttachmentStore,
-    /// The held attachments no entry of the log adds.
+    /// The held attachments a change that starts to use them has to add.
     unlogged: BTreeSet<AttachmentId>,
+    /// The files this project may give out.
+    given: given::Given,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
     /// The id of the project a copy was made of by [`Project::read_only_at`], else `None`.
     copy_of: Option<uuid::Uuid>,
     /// What this session can undo and redo.
     history: std::sync::Mutex<Option<SessionHistory>>,
-    /// The replay of the last view of the whole log, without session and shared data.
-    replay: std::sync::Mutex<Option<replay::Replay>>,
+    /// The replays of the last views of the whole log, without session and shared data.
+    replays: std::sync::Mutex<replay::Replays>,
     /// Replay snapshots, which views at any position start from (`snapshots.rs`).
     snapshots: std::sync::Mutex<snapshots::Snapshots>,
     /// Views that went over the whole log.
@@ -615,6 +628,7 @@ impl Default for Project {
             positions: HashMap::new(),
             indexed: 0,
             lookup: lookup::Lookup::default(),
+            recorded_root: std::sync::Mutex::default(),
             times_dropped: 0,
             heads: BTreeSet::new(),
             received: receive::Received::default(),
@@ -627,10 +641,11 @@ impl Default for Project {
             parked_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             unlogged: BTreeSet::new(),
+            given: given::Given::none(),
             uuid: uuid::Uuid::new_v4(),
             copy_of: None,
             history: std::sync::Mutex::default(),
-            replay: std::sync::Mutex::default(),
+            replays: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
             whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -713,9 +728,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
-    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries,
-    /// and for an Undo or a Redo in a session of the branch those from the change it reaches on.
-    /// Otherwise it replays from the newest snapshot,
+    /// With `as_of` `u64::MAX` it keeps its replay of the log per branch and replays only appended
+    /// entries, and for an Undo or a Redo in a session of the branch those from the change it
+    /// reaches on. Otherwise it replays from the newest snapshot,
     /// kept in memory from earlier views of the branch, that holds exactly what a replay from the
     /// start would have applied up to it, so the view always equals a replay from the start.
     ///
@@ -750,10 +765,10 @@ impl Project {
     ) -> Result<replay::Replay, ProjectViewError> {
         let latest = as_of == u64::MAX;
         let cached = if latest {
-            self.replay
+            self.replays
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
+                .take(branch)
                 .and_then(|mut replay| replay.follow(&self.log, branch, reg).then_some(replay))
         } else {
             None
@@ -783,12 +798,12 @@ impl Project {
         Ok(replay)
     }
 
-    /// Keeps `replay` of the whole log for the next view to go on from.
+    /// Keeps `replay` of the whole log for the next view of its branch to go on from.
     fn keep_replay(&self, replay: replay::Replay) {
-        *self
-            .replay
+        self.replays
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(replay);
     }
 
     /// How many views of this project went over its whole log, for tests of what does not.
@@ -916,6 +931,7 @@ impl Project {
             positions: HashMap::new(),
             indexed: 0,
             lookup: lookup::Lookup::default(),
+            recorded_root: std::sync::Mutex::default(),
             times_dropped: self.times_dropped,
             heads: self.heads.clone(),
             received: receive::Received {
@@ -934,10 +950,11 @@ impl Project {
             parked_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             unlogged: self.unlogged.clone(),
+            given: self.given.clone(),
             uuid: self.uuid,
             copy_of: None,
             history: std::sync::Mutex::default(),
-            replay: std::sync::Mutex::default(),
+            replays: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
             whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -1051,16 +1068,18 @@ impl Project {
     /// Nothing is logged, so they are neither saved nor shared until [`ChangeBuilder::add_attachment`] adds them.
     pub fn hold_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
         let id = AttachmentId::of(&bytes);
+        // One that others only named is added again too, since the user gives it now.
+        if !self.is_given(id) || !self.attachment_ids().contains(&id) {
+            self.unlogged.insert(id);
+        }
         if !self.attachments.contains_key(&id) {
-            if !self.attachment_ids().contains(&id) {
-                self.unlogged.insert(id);
-            }
             Arc::make_mut(&mut self.attachments).insert(id, Arc::new(Attachment::new(bytes)));
         }
         id
     }
 
-    /// Whether `id` is only held, so a change that starts to use it has to add it.
+    /// Whether [`Project::hold_attachment`] holds `id` and no change added it here yet, so one that
+    /// starts to use it has to, also when others named it.
     #[must_use]
     pub fn is_unlogged(&self, id: AttachmentId) -> bool {
         self.unlogged.contains(&id)
@@ -1072,7 +1091,9 @@ impl Project {
         self.attachments.get(&id)
     }
 
-    /// Stores the bytes of an attachment the log adds without logging anything.
+    /// Stores the bytes of an attachment the log adds without logging anything. They may come from
+    /// the files all projects of the device share, so it does not count as given
+    /// ([`Project::note_given`]).
     ///
     /// # Errors
     /// Returns [`InsertAttachmentError`] when `bytes` do not hash to `id` or the
@@ -1117,13 +1138,23 @@ impl Project {
             })
             .map(|entry| entry.session)
             .collect();
-        let brought = (!elsewhere.is_empty()).then(|| {
+        let kept = (!elsewhere.is_empty())
+            .then(|| self.replayed(reg, self.branch, u64::MAX).ok())
+            .flatten();
+        let by_rules = kept.as_ref().is_some_and(replay::Replay::is_by_rules);
+        let brought = (!elsewhere.is_empty() && !by_rules).then(|| {
             let rules = rules::Rules::new(&self.log, reg);
             rules.effective(self.branch, &rules.up_to(replay::Upto::Tip))
         });
+        let is_brought = |key: &LogKey| {
+            brought.as_ref().map_or_else(
+                || kept.as_ref().is_some_and(|kept| kept.applies(key)),
+                |brought| brought.contains(key),
+            )
+        };
         for entry in &self.log {
             let here = !elsewhere.contains(&entry.session);
-            if !here && !brought.as_ref().is_some_and(|b| b.contains(&entry.key())) {
+            if !here && !is_brought(&entry.key()) {
                 continue;
             }
             let LogPayload::Changes(changes) = &entry.payload else {
@@ -1148,6 +1179,9 @@ impl Project {
                     *latest = (*latest).max(time);
                 }
             }
+        }
+        if let Some(kept) = kept {
+            self.keep_replay(kept);
         }
         times
     }
@@ -1235,7 +1269,7 @@ impl Project {
     ) -> Result<(), ApplyError> {
         let only_user = cb.changes.iter().all(|change| match change {
             PendingChange::Change(change) => matches!(change, Change::UserTransaction { .. }),
-            PendingChange::AddAttachment(..) => false,
+            PendingChange::AddAttachment { .. } => false,
             PendingChange::SessionTransaction { .. } | PendingChange::SharedTransaction { .. } => {
                 true
             }
@@ -1271,7 +1305,7 @@ impl Project {
                 PendingChange::Change(change) => change.module(),
                 PendingChange::SessionTransaction { args, .. } => Some(args.module),
                 PendingChange::SharedTransaction { args, .. } => Some(args.module),
-                PendingChange::AddAttachment(..) => None,
+                PendingChange::AddAttachment { .. } => None,
             };
             if let Some(module) = module {
                 if !reg.0.contains_key(&module) {
@@ -1299,10 +1333,15 @@ impl Project {
         for pc in cb.changes {
             match pc {
                 PendingChange::Change(c) => grouped.push(c),
-                PendingChange::AddAttachment(id, attachment) => {
+                PendingChange::AddAttachment { attachment, given } => {
+                    let id = attachment.id();
                     Arc::make_mut(&mut self.attachments)
                         .entry(id)
                         .or_insert(attachment);
+                    // The user picked it here, whoever named it before.
+                    if given {
+                        self.given.add(id);
+                    }
                     grouped.push(Change::AddAttachment(id));
                 }
                 PendingChange::SessionTransaction { id, args } => {
@@ -1701,8 +1740,11 @@ impl Project {
         self.lamport_clock = self.lamport_clock.max(entry.lamport.saturating_add(1));
         if let LogPayload::Changes(changes) = &entry.payload {
             for change in changes {
+                // One that others name is still to be added by the user who has it open.
                 if let Change::AddAttachment(id) = change {
-                    self.unlogged.remove(id);
+                    if self.given.has(*id) {
+                        self.unlogged.remove(id);
+                    }
                 }
             }
         }
@@ -1746,7 +1788,10 @@ impl Project {
     /// one.
     #[must_use]
     pub fn recorded_root(&self) -> Option<uuid::Uuid> {
-        graph::recorded_root(&self.log)
+        self.recorded_root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .of(&self.log)
     }
 
     /// The root this project derives fixed ids from: the one its log records, else the one its
@@ -1791,11 +1836,8 @@ impl Project {
     /// goes to the new user ([`Project::hold_user_state`]).
     pub fn set_user(&mut self, user: UserId, name: Option<String>) {
         if user != self.user {
-            // The kept replay applied the user state of the user before.
-            *self
-                .replay
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            // The kept replays applied the user state of the user before.
+            self.replays = std::sync::Mutex::default();
             self.reset_session();
             self.take_private_of(user);
         }

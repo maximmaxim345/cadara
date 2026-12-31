@@ -43,6 +43,11 @@ class WebPackageTest(unittest.TestCase):
     def test_hosted_editor_links_to_the_notice_on_the_website(self):
         out, html = self.assemble("--site")
         self.assertIn(
+            'id="privacy" href="https://hinagata.app/privacy/" '
+            'target="_blank" rel="noopener noreferrer"',
+            html,
+        )
+        self.assertIn(
             'id="impressum" href="https://hinagata.app/impressum/" '
             'target="_blank" rel="noopener noreferrer"',
             html,
@@ -59,6 +64,7 @@ class WebPackageTest(unittest.TestCase):
 
     def test_download_leaves_out_the_notice(self):
         out, html = self.assemble()
+        self.assertNotIn('id="privacy"', html)
         self.assertNotIn("impressum", html.lower())
         self.assertCountEqual(
             [path.name for path in out.iterdir()],

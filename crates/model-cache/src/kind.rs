@@ -111,20 +111,12 @@ impl KindBuild<'_> {
         self.build.shown()
     }
 
-    /// The instance a build behind a part edited in place leaves out, `None` for every other build.
+    /// The way to the instance a build behind a part edited in place leaves out, `None` for every
+    /// other build.
     #[must_use]
-    pub const fn hosted_instance(&self) -> Option<uuid::Uuid> {
+    pub const fn hosted_way(&self) -> Option<&'static [uuid::Uuid]> {
         match self.build {
-            Build::Hosting { instance, .. } => Some(instance),
-            _ => None,
-        }
-    }
-
-    /// The part edited in place in front of a build behind it, `None` for every other build.
-    #[must_use]
-    pub(crate) const fn hosted_part(&self) -> Option<DataId> {
-        match self.build {
-            Build::Hosting { edited, .. } => Some(edited),
+            Build::Hosting { way, .. } => Some(way.instances()),
             _ => None,
         }
     }

@@ -81,7 +81,7 @@ fn heading(label: &str) -> Element<'_, Message> {
 fn note(content: &str) -> text::Text<'_> {
     text(content)
         .size(icara::theme::TEXT_SMALL)
-        .color(icara::theme::DISABLED_INK)
+        .color(icara::theme::DIMMED_INK)
 }
 
 fn material_row<'a>(dialog: &MaterialDialog, listed: &'a Listed) -> Element<'a, Message> {

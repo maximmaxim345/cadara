@@ -684,7 +684,10 @@ pub(super) fn view_cube_gesture(
         GestureKind::DragStart { from } => from,
         _ => at,
     };
-    let tap = matches!(gesture.kind, GestureKind::Tap | GestureKind::DoubleTap);
+    let tap = matches!(
+        gesture.kind,
+        GestureKind::Tap | GestureKind::DoubleTap { .. }
+    );
     let cube = if tap && gesture.pointer == PointerKind::Touch && !sketching {
         region_tapped(&state.view.camera, rect, at)
     } else {
@@ -731,7 +734,7 @@ pub(super) fn view_cube_gesture(
             true
         }
         GestureKind::LongPress if cube.is_some() => true,
-        GestureKind::Tap | GestureKind::DoubleTap => cube.is_some_and(|region| {
+        GestureKind::Tap | GestureKind::DoubleTap { .. } => cube.is_some_and(|region| {
             state.view.cursor_position = at;
             state.orient(region.yaw_pitch(), region.is_face());
             true

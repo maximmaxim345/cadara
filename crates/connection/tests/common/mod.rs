@@ -74,6 +74,7 @@ impl Here {
             listen,
             stun: Some(HERE),
             behind_proxy: false,
+            refuse_pages: false,
             limits: Limits::default(),
         };
         let service = runtime.block_on(Service::bind(options)).unwrap();

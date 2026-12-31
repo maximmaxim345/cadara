@@ -1,7 +1,11 @@
 //! What an assistant may wind from the regions of a sketch.
+#[path = "common/budget.rs"]
+mod budget;
+
+use budget::check_budget;
 use design_tools::commands::{part_edit::Edit, sketch_edit::Edit as SketchEdit};
 use design_tools::{
-    part_edit::{self, check_budget, needs_placement_check},
+    part_edit::{self, needs_placement_check},
     sketch_edit, PlanError,
 };
 use modeling_module::{

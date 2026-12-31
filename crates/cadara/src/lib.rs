@@ -14,6 +14,7 @@ mod branch_switch;
 mod build_notice;
 mod builds;
 mod card_facts;
+mod copy_to_project;
 #[cfg(debug_driver)]
 mod debug_commands;
 #[cfg(debug_driver)]
@@ -38,6 +39,7 @@ mod in_place;
 mod keys;
 mod layout;
 mod lessons;
+mod motion;
 #[cfg(target_os = "macos")]
 mod native_pinch;
 #[cfg(target_os = "macos")]
@@ -68,6 +70,7 @@ mod title;
 pub mod tool_places;
 mod tool_search;
 mod toolbar;
+mod typed_text;
 mod undo;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -105,10 +108,22 @@ struct App {
     touchpad_seen: bool,
     /// Physical pixels per logical pixel of the window, once known.
     scale_factor: Option<f32>,
+    /// How large the interface is drawn, as chosen in the settings.
+    interface_size: workspace_kit::ui::library::InterfaceSize,
+    /// How many times larger than the system asks for the page is drawn: the size chosen, or the
+    /// largest the window has room for (`docs/specs/settings.md` section 5).
+    interface_scale: f32,
     /// How long a drag along the timeline of History rests on a point before it builds.
     drag_rest: iced::time::Duration,
+    /// How History reads what its timeline shows.
+    history_manner: history_mode::Manner,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
     shell_notice: Option<(String, iced::time::Instant, Option<tabs::Shown>)>,
+    /// The pointer or the ring is on a notice, which stays as long.
+    notice_rested_on: bool,
+    motion: motion::Motion,
+    /// The last of these notices said why an action did nothing, so the next change ends it.
+    shows_refusal: bool,
     /// The export that goes on without its dialog.
     export: export_notice::ExportState,
     /// Measured height of the title box, to open its menu below it.
@@ -140,6 +155,7 @@ struct App {
     sessions: sessions::Sessions,
     others_drafts: others_drafts::OthersDrafts,
     boxes: session_boxes::Boxes,
+    typed_texts: typed_text::TypedTexts,
     /// The settings of the app while their box is open.
     settings: Option<settings::SettingsBox>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -191,7 +207,12 @@ struct App {
     /// The address asked for the lamp of the example project, which opens once the window has a size.
     #[cfg(target_arch = "wasm32")]
     lamp_wanted: bool,
-    /// The window's logical size inside its safe area, zero until the window reports it.
+    /// The window's whole size in pixels of the system, which don't grow with the interface.
+    screen: iced::Size,
+    /// The edges of `screen` the notch and the home indicator cover.
+    screen_edges: iced::Padding,
+    /// The window's size inside its safe area in pixels of the page, like every length below,
+    /// zero until the window reports it.
     window: iced::Size,
     /// Height in the safe area before the on-screen keyboard covers part of it.
     layout_height: f32,
@@ -213,6 +234,8 @@ struct App {
     tool_search: Option<tool_search::ToolSearch>,
     /// What History asks before it starts, renames, switches to or deletes a branch.
     branch_dialog: Option<branch_dialog::BranchDialog>,
+    /// The question into which project a document is copied.
+    copy_dialog: Option<copy_to_project::CopyDialog>,
     /// The branch row History scrolled into view last.
     shown_row: Option<history_mode::ShownRow>,
     lessons: lessons::Lessons,
@@ -255,6 +278,8 @@ enum Message {
     /// Stops reading a STEP file, which is then not imported.
     StopStepRead(uuid::Uuid),
     BuildAgain,
+    /// The pointer or the ring came onto the notices at the bottom, or left them.
+    NoticeRestedOn(bool),
     /// Stops the export that runs without its dialog.
     StopExport,
     /// Closes the window though an export runs, or keeps it open.
@@ -307,9 +332,9 @@ enum Message {
     /// Name and bytes of the `.cadara` archive picked in the browser.
     #[cfg(target_arch = "wasm32")]
     ProjectPicked(Option<(String, Vec<u8>)>),
-    /// The archive of an export to download under this name, and how many attachments it lacks.
+    /// The archive of an export to download under this name, and the attachments it lacks.
     #[cfg(target_arch = "wasm32")]
-    ProjectArchived(String, Result<Vec<u8>, String>, usize),
+    ProjectArchived(String, Result<Vec<u8>, String>, project_io::LeftOut),
     /// Name and bytes of the STEP file picked in the browser for a place in a project.
     #[cfg(target_arch = "wasm32")]
     StepPicked(
@@ -343,6 +368,8 @@ enum Message {
     Lesson(lessons::LessonMessage),
     Goal(goals::GoalMessage),
     WindowResized(iced::Size),
+    /// The window's size in pixels of the system, where the shell knew another.
+    WindowMeasured(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
     #[cfg(debug_driver)]
     SafeArea(iced::Padding),
@@ -369,10 +396,12 @@ enum Message {
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     Branch(branch_switch::BranchMessage),
     BranchDialog(branch_dialog::DialogMessage),
+    CopyDocument(copy_to_project::CopyMessage),
     Session(sessions::SessionMessage),
     /// Hides the draft of somebody else in the tab on screen, or shows it again.
     ToggleOthersDraft(uuid::Uuid),
     SessionBox(session_boxes::BoxMessage),
+    TypedText(typed_text::TypedMessage),
     Settings(settings::SettingsMessage),
     #[cfg(not(target_arch = "wasm32"))]
     Assistant(assistants::Action),
@@ -402,10 +431,12 @@ impl Message {
             self,
             Self::Poll
                 | Self::WindowResized(_)
+                | Self::WindowMeasured(_)
                 | Self::HeaderResized(_)
                 | Self::ColumnResized(_)
                 | Self::ViewportChanged
                 | Self::ModelLanded
+                | Self::NoticeRestedOn(_)
                 | Self::Touched
                 | Self::Thumbnails(_)
                 | Self::Home(
@@ -475,8 +506,14 @@ impl App {
             new_document_length: library_state.new_document_length,
             touchpad_seen: false,
             scale_factor: None,
+            interface_size: library_state.interface_size,
+            interface_scale: 1.0,
             drag_rest: history_mode::REST,
+            history_manner: history_mode::Manner::default(),
             shell_notice: None,
+            notice_rested_on: false,
+            motion: motion::Motion::default(),
+            shows_refusal: false,
             export: export_notice::ExportState::default(),
             title_height: 40.0,
             toolbar_height: 0.0,
@@ -493,6 +530,7 @@ impl App {
             sessions: sessions::Sessions::default(),
             others_drafts: others_drafts::OthersDrafts::default(),
             boxes: session_boxes::Boxes::default(),
+            typed_texts: typed_text::TypedTexts::default(),
             settings: None,
             #[cfg(not(target_arch = "wasm32"))]
             assistants: assistants::Assistants::default(),
@@ -518,6 +556,8 @@ impl App {
             close_refused: None,
             #[cfg(target_arch = "wasm32")]
             lamp_wanted: web::asks_for_lamp(),
+            screen: iced::Size::ZERO,
+            screen_edges: iced::Padding::ZERO,
             window: iced::Size::ZERO,
             layout_height: 0.0,
             safe_area: iced::Padding::ZERO,
@@ -530,6 +570,7 @@ impl App {
             gallery: None,
             tool_search: None,
             branch_dialog: None,
+            copy_dialog: None,
             shown_row: None,
             lessons: lessons::Lessons::new(library_state.lessons),
             #[cfg(target_os = "linux")]
@@ -605,6 +646,7 @@ impl App {
         viewport::frame_timing::note_view(|| self.debug_timed_document());
         self.drop_stale_tool_search();
         self.drop_stale_branch_dialog();
+        self.drop_stale_copy_dialog();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
         let on_screen = self.on_screen();
@@ -630,6 +672,7 @@ impl App {
             Message::StopBuild => self.stop_build(),
             Message::StopStepRead(id) => self.stop_step_read(id),
             Message::BuildAgain => self.build_again(),
+            Message::NoticeRestedOn(rested_on) => self.rest_on_notice(rested_on),
             Message::StopExport => self.stop_export(),
             Message::AnswerClosing(close) => return self.answer_closing(close),
             #[cfg(not(target_arch = "wasm32"))]
@@ -674,6 +717,7 @@ impl App {
                     self.open_lamp();
                 }
             }
+            Message::WindowMeasured(screen) => self.fit_window(screen),
             #[cfg(debug_driver)]
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
@@ -714,11 +758,11 @@ impl App {
             Message::ScaleFactor(scale_factor) => {
                 self.scale_factor = Some(scale_factor);
                 #[cfg(target_os = "linux")]
-                self.reader.tell(scale_factor);
+                self.reader.tell(self.page_scale());
             }
             #[cfg(target_os = "linux")]
             Message::Reader(message) => {
-                let scale = self.scale_factor.unwrap_or(1.0);
+                let scale = self.page_scale();
                 return self.reader.update(message, scale);
             }
             Message::CloseRequested(window) => return self.close_window(window),
@@ -773,8 +817,8 @@ impl App {
             Message::ExportProject(path) => return self.export_project(&path),
             Message::SaveACopy(path) => self.save_a_copy(&path),
             #[cfg(target_arch = "wasm32")]
-            Message::ProjectArchived(file_name, archived, missing) => {
-                if let Some(bytes) = self.finish_export(archived, missing) {
+            Message::ProjectArchived(file_name, archived, left_out) => {
+                if let Some(bytes) = self.finish_export(archived, left_out) {
                     if let Err(e) = workspace_kit::ui::download::offer(&file_name, &bytes) {
                         self.report_file_error(format!("Export failed. {e}"));
                     }
@@ -797,9 +841,11 @@ impl App {
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
             Message::BranchDialog(message) => return self.update_branch_dialog(message),
+            Message::CopyDocument(message) => return self.update_copy_dialog(message),
             Message::Session(message) => return self.update_sessions(message),
             Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
             Message::SessionBox(message) => return self.update_session_boxes(message),
+            Message::TypedText(message) => return self.update_typed_text(message),
             Message::Settings(message) => self.update_settings(message),
             #[cfg(not(target_arch = "wasm32"))]
             Message::Assistant(action) => return self.update_assistants(action),
@@ -846,7 +892,14 @@ impl App {
         let page = icara::focus::root(page);
         #[cfg(target_os = "linux")]
         let page = page.on_seen_maybe(self.reader.on_seen());
-        let content = page.into();
+        let page = icara::interface_size(page, self.interface_scale);
+        let content =
+            if self.interface_size == workspace_kit::ui::library::InterfaceSize::default() {
+                page
+            } else {
+                page.on_window(self.screen, Message::WindowMeasured)
+            }
+            .into();
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(
@@ -892,12 +945,13 @@ impl App {
         }
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
-        if self.waits_on_time()
-            || self.shell_notice.is_some()
-            || self.home.notice.is_some()
-            || self.export_ended_shows()
-        {
-            subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
+        let every = if self.waits_on_time() {
+            Some(time::Duration::from_millis(20))
+        } else {
+            self.notice_poll()
+        };
+        if let Some(every) = every {
+            subscriptions.push(time::every(every).map(|_| Message::Poll));
         } else if !self.model_cache.idle()
             || workspace_kit::picked_file::working()
             || self.tab().is_some_and(|tab| tab.viewport.state.pending())
@@ -1002,6 +1056,10 @@ fn sweep_unused() {
     let root = storage::layout::projects_root();
     let now = storage::layout::now_secs();
     log_sweep(storage::unused::sweep(storage::fs::store(), &root, now));
+    // The first project that asks what the others name then waits for less.
+    if let Err(e) = storage::named::look_through(storage::fs::store(), &root) {
+        log::warn!("{e}");
+    }
 }
 
 /// Removes imported files no project names any more, once per start.
@@ -1037,6 +1095,7 @@ fn run_app() {
             ..iced::window::Settings::default()
         })
         .theme(|_app: &App| icara::theme())
+        .scale_factor(|app: &App| app.interface_scale)
         .subscription(App::subscription)
         .exit_on_close_request(false)
         .run()

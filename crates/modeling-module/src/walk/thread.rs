@@ -173,7 +173,7 @@ impl WalkState<'_> {
                 let crest = wall.names.first() == Some(name.as_ref());
                 let others = wall.names.iter().skip(1).filter(|_| crest);
                 for name in std::iter::once(name.as_ref()).chain(others) {
-                    for sub in live {
+                    for sub in live.iter() {
                         self.names.insert_live(name.clone(), sub.clone());
                     }
                 }

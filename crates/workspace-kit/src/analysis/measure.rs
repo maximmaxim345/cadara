@@ -586,7 +586,7 @@ impl Analysis {
             _ => "Pick another to start a new measurement.",
         })
         .size(icara::theme::TEXT_SMALL)
-        .color(icara::theme::DISABLED_INK)]
+        .color(icara::theme::DIMMED_INK)]
         .spacing(6);
         if !tool.picks.is_empty() {
             let names: Vec<String> = tool
@@ -681,7 +681,7 @@ impl Analysis {
             body = body.push(
                 text(notice)
                     .size(icara::theme::TEXT_SMALL)
-                    .color(icara::theme::DISABLED_INK),
+                    .color(icara::theme::DIMMED_INK),
             );
         }
         Some(

@@ -88,7 +88,7 @@ pub(super) fn part_gesture(
     };
     let at = gesture.position;
     match gesture.kind {
-        GestureKind::Tap | GestureKind::DoubleTap => {
+        GestureKind::Tap | GestureKind::DoubleTap { .. } => {
             // The second click of a double click would only take back the first.
             let hit = (picks.open && gesture.kind == GestureKind::Tap)
                 .then(|| part_at(state, mesh, at, bounds))
@@ -149,7 +149,7 @@ pub(super) fn part_highlights(picks: &PartPicks, content: &OverlayContent) -> Hi
         .filter_map(|(index, edge)| {
             let instance = (edge.name.tag == NameTag::Inserted).then_some(edge.name.step);
             let bounds = |faces: &BTreeSet<&TopoName>| {
-                instance.is_none() && edge.adjacency.iter().any(|face| faces.contains(face))
+                instance.is_none() && edge.adjacency.iter().any(|face| faces.contains(&*face))
             };
             let look = if instance.is_some_and(|id| picks.instances.contains(&id))
                 || bounds(&picked_faces)

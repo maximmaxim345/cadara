@@ -98,11 +98,28 @@ impl Table {
         })
     }
 
+    /// Pumps the host until the service confirmed its rooms, which comes after its greeting.
+    pub fn until_found(&mut self) {
+        self.bell.wait("the rooms of the host", || {
+            self.said.extend(self.host.pump(now()));
+            self.host.host().is_found_at(NET).then_some(())
+        });
+    }
+
+    /// The guest `visit` makes once the host can be found, and the first it says.
+    pub fn arrives(&mut self, visit: impl FnOnce(&Self) -> Visiting) -> (Visiting, GuestEvent) {
+        self.until_found();
+        let mut guest = visit(self);
+        let event = self.guest_says(&mut guest);
+        (guest, event)
+    }
+
     /// Brings a guest up to its request.
     pub fn ask(&mut self, service: &Here, who: &str) -> (Visiting, Caller) {
-        let mut guest = self.visit(service, Way::Code(self.code()), who);
-        let GuestEvent::Waiting { code, host } = self.guest_says(&mut guest) else {
-            panic!("no request");
+        let way = Way::Code(self.code());
+        let (guest, event) = self.arrives(|table| table.visit(service, way, who));
+        let GuestEvent::Waiting { code, host } = event else {
+            panic!("no request, but {event:?}");
         };
         assert_eq!(host.as_str(), "Robin");
         let asks = |event: &HostEvent| match event {

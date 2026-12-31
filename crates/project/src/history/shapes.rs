@@ -5,6 +5,8 @@
 //! when it writes project wide data. The pass replays it on those alone, so its cost follows the
 //! entries and not the entries of every branch again. A branch goes on from what the one it starts
 //! from showed at the point it starts at.
+// Whoever pauses the work polls it on one thread.
+#![allow(clippy::future_not_send)]
 
 use super::Shape;
 use crate::branch::BranchId;
@@ -95,14 +97,16 @@ struct Pass<'a> {
 }
 
 /// The shapes of each of `branches` after the entries of `log`, sorted, replayed for `viewer`.
-/// Without `go_on` every branch replays from a snapshot at each of them.
-pub(super) fn branch_shapes(
+/// Without `go_on` every branch replays from a snapshot at each of them. Awaits `pause` before
+/// each.
+pub(super) async fn branch_shapes(
     log: &[LogEntry],
     reg: &ModuleRegistry,
     reached: &HashMap<usize, usize>,
     viewer: UserId,
     branches: impl Iterator<Item = BranchId>,
     go_on: bool,
+    pause: &mut impl AsyncFnMut(),
 ) -> Result<HashMap<BranchId, Shapes>, ProjectViewError> {
     let fns = reg.reference_fns();
     let mut light = reg.clone();
@@ -123,6 +127,7 @@ pub(super) fn branch_shapes(
     // What each merge that starts a branch took.
     let mut bases: HashMap<usize, (Replay, Line)> = HashMap::new();
     for (position, entry) in log.iter().enumerate() {
+        pause().await;
         for branch in pass.names(entry) {
             lanes.entry(branch).or_insert_with(|| unnamed.on(branch));
         }

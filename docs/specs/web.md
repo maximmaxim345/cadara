@@ -25,7 +25,11 @@ of its own (`interference.md`), the keyboard bridge is in `ux-core.md` section
 
 - A text field wrapped in `icara::system_keyboard` and focused after a
   finger focuses a hidden `<input>` the browser opens its keyboard for, and
-  takes its edits and caret moves.
+  takes its edits and caret moves. For the relay password this input uses
+  the browser's password mode. Dismissing the keyboard or closing the box
+  clears the input and its selection. Moving to a plain text field clears
+  the password before switching modes. A tap that reopens the keyboard for
+  the same field keeps the text.
 - A finger focuses a field on lift. A drag starting on a field or beside
   it scrolls without giving the canvas the focus or reopening the keyboard,
   even if the finger comes back to the field before it lifts.
@@ -73,6 +77,34 @@ without asking. `export.md` describes the notice.
 
 ## Upgrades and other tabs
 
+- Opening the editor checks the connection settings in their own read and
+  write transaction in version 2 of the `cadara` IndexedDB database. It
+  removes the old relay password, keeping the address, username, signaling
+  choice and local network setting. An address containing `@` is discarded
+  because it may contain a password. Connections wait for the user to
+  repair or remove that relay, including after a reload. If cleanup fails,
+  connections stay paused and the old password may remain. Projects and
+  drafts still open and save. Reload to try again.
+- A connection record missing its file bytes also pauses connections.
+  In `Connection settings…`, replace the relay or clear its address and
+  press `Save` to replace the damaged settings. The browser checks that the
+  same damaged record is still there. A change or deletion by another tab
+  wins, even if the new record is also damaged.
+- Save checks the current connection file in the transaction that would
+  replace it. Entering only the password checks without rewriting the file.
+  A change by another tab stops the save and pauses new connections in the
+  stale tab. Reload it to see the other tab's settings. Tabs already
+  connected keep their connections. Settings do not update live across tabs.
+- Older tabs keep their database handles and can finish saving projects.
+  They can still write passwords. Close them and reload the current editor
+  to clean up again. Save also checks for such writes. Cleanup replaces a
+  record, without erasing backups or copies held by the browser.
+- Rolling back leaves projects readable. Older releases do not understand
+  the new relay settings and may reconnect a returning guest directly.
+  Use a build with the connection checks for sessions. After a rollback,
+  close older tabs, reopen the updated editor and check the settings before
+  joining. Replace any password previously saved if it may have been exposed.
+
 - The copy of a project's log that an upgrade keeps (`saved-format.md`
   section 3) is a record `backups/<date>.log` in the project's place in
   browser storage, stored in the same transaction as the upgraded log. The
@@ -103,6 +135,9 @@ Browsers keep Ctrl/Cmd+W and Ctrl/Cmd+Shift+T for their own tabs, so the
 tab bar's menu shows no key beside `Close` and `Reopen closed document`
 there. The menu and the document switcher reopen a closed document
 (`projects.md`, Document tabs).
+
+Ctrl/Cmd with `+`, `-` and `0` zoom the page, as on any other page. The app
+gets none of them and draws at the new size.
 
 ## Ray traced view
 
@@ -209,9 +244,11 @@ the served app.
 - Deploy the editor manually from the tip of `main`. Automatic deployment
   after a successful build of `main` requires the repository variable
   `AUTO_DEPLOY_PAGES` to be set to `true`.
-- The last link in the footer and App settings in the hosted editor open
-  [the Impressum](https://hinagata.app/impressum/). The downloadable web
-  package and desktop app omit the link.
+- The last two links in the footer and in the hosted editor's App settings
+  open [Privacy](https://hinagata.app/privacy/) and
+  [Impressum](https://hinagata.app/impressum/). The English privacy notice
+  links to [Datenschutz](https://hinagata.app/datenschutz/). The downloadable
+  web package and desktop app omit both links.
 - The [website workflow](https://github.com/maximmaxim345/hinagata-site)
   builds a selected revision of this repository. A preview uses fictional
   contact details. A public build reads the website repository's Actions
@@ -236,11 +273,46 @@ the served app.
   are in `site/media/lamp.bin.gz`, which `site/pack-lamp.mjs` makes from two
   3MF exports. The lampshade is spun on the page itself, from the outline of
   its sketch in `site/lamp.js`.
-- `site/main.js` measures the space around the captions and runs the scroll
-  animation. In `site/scenes/`, `collaboration.js`, `history.js`, `branches.js`
-  and `ending.js` each draw a stretch of the story. They share the camera
-  moves in `motion.js`, lamp poses in `model.js` and labels and marks in
-  `overlay.js`.
+- The page is complete before any of that is loaded. Each chapter is a page of
+  its own with its words and a picture of its scene, which stays for half a
+  screen of scrolling. `site/style.css` places the pictures by the same rules as
+  the scenes, in the free space `.room`. The browser loads what is on
+  the screen first, then the pictures of all chapters, and then the code and
+  the lamp. No picture or font moves anything when it arrives.
+- The live lamp takes the place of the pictures when three things hold:
+  - The device draws busy moments of the story, out of sight, in 13 ms or less
+    each (`trial` in `site/main.js`). One that doesn't keeps the pictures.
+  - The page has held still for 300 ms and nothing is pressed.
+  - The picture of one chapter fills the screen. Between two of them the lamp
+    waits for the next one.
+
+  The page then gets longer and scrolls to the moment of the story the picture
+  shows (`REST` in `site/scenes/story.js`), so the reader sees the same as
+  before. The picture fades out within 350 ms.
+- When more than a third of the last 30 frames in a row took over 45 ms, or the
+  browser takes WebGL away, the pictures come back for the rest of the visit,
+  again once the page holds still. When WebGL goes before the lamp is live, the
+  pictures just stay.
+- A reload, Back, Forward and a turned phone return to the same place, which
+  the browser's history entry remembers as the chapter and how much of it had
+  passed. Where the lamp came or went in between, they return to the same
+  chapter. The address loses its `#` part once the reader has left that
+  chapter, as Safari would go there on a reload. The page stores nothing.
+- The last chapter is as tall as the window, also while a phone shows its
+  address bar, so its heading stays clear of the header.
+- `node site/make-pictures.mjs` draws the pictures from the scenes and
+  prints the numbers `site/index.html` holds for each. Run it after a change to
+  a scene, then again with `--check`. That compares each chapter before and
+  after the lamp takes over on eleven screen sizes and fails when they differ.
+  Windows up to 600 pixels wide or 520 high get smaller pictures, and those from
+  2200 pixels wide larger ones of the two branches.
+  `site/media/hero-small.webp` is `hero.webp` at 720 pixels, from
+  `cwebp -m 6 -q 80 -alpha_q 30 -resize 720 0`.
+- `site/main.js` runs the scroll animation. In `site/scenes/`, `story.js` puts
+  the scenes in a row and reads the free space off the page.
+  `collaboration.js`, `history.js`, `branches.js` and `ending.js` each draw a
+  stretch of the story. They share the camera moves in `motion.js`, lamp poses
+  in `model.js` and labels and marks in `overlay.js`.
 - The page tells one story in nine chapters while the visitor scrolls. The
   scene of each depends on the scroll position alone, so nothing moves by
   itself and scrolling back plays it in reverse:
@@ -272,7 +344,7 @@ the served app.
      with the lamp on its screen, then turns and settles into the same
      pose as at the start. "Open the lamp" opens the example
      project in the app (`docs/specs/projects.md`, Example project). The
-     four footer links appear below the lamp on the same screen. The
+     five footer links appear below the lamp on the same screen. The
      page ends here. "Skip the animation" goes straight to "Open the lamp".
 - The screens of the laptop and the phone are pictures of the app without a
   model. The page draws the lamp into them, so it moves there too.
@@ -282,8 +354,11 @@ the served app.
   `site/scenes/collaboration.js`. For the two ray traced pictures, keep the same viewing
   angle and record the camera and crop in `site/photos.js`. Check the
   outline against the picture halfway through each fade.
-- With `prefers-reduced-motion` each chapter shows a still view. Without
-  WebGL 2 or scripts the words stand below each other under the large lamp.
+- With `prefers-reduced-motion`, and without WebGL 2 or scripts, the page keeps
+  the pictures.
+- A line below the chapter about working together says that the server only
+  brings devices together and that some networks need a relay of the user's own
+  (`docs/specs/joining.md`).
 
 ## When the app stopped
 

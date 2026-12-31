@@ -1,5 +1,7 @@
 //! What each entry of the log did, which entries the history of one data shows, and where a
 //! wall clock time falls in the log, see [`History`].
+// Whoever pauses the work polls it on one thread.
+#![allow(clippy::future_not_send)]
 
 mod lines;
 mod marks;
@@ -13,6 +15,7 @@ use crate::checkpoint::CheckpointId;
 use crate::document::Document;
 use crate::module_data::{ModuleId, ModuleRegistry, ModuleRegistryEntry};
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::parts::whole;
 use crate::user::{SessionId, UserId};
 use crate::{resolve, DataId, DocumentId, Project, ProjectView, ProjectViewError};
 use shapes::{branch_shapes, Shapes};
@@ -192,17 +195,35 @@ impl Project {
     /// # Errors
     /// Returns an error if a module the log uses is not registered.
     pub fn history(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
-        self.history_from(reg, true)
+        whole(self.history_from(reg, true, async || {}))
+    }
+
+    /// [`Project::history`] awaiting `pause` between two parts of the work, each short next to
+    /// the whole, so a caller without threads can do something else there. Dropping it stops.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub async fn history_in_parts(
+        &self,
+        reg: &ModuleRegistry,
+        pause: impl AsyncFnMut(),
+    ) -> Result<History, HistoryError> {
+        self.history_from(reg, true, pause).await
     }
 
     /// [`Project::history`] replaying the whole log up to each position, for tests of the one
     /// that goes on from the position before.
     #[doc(hidden)]
     pub fn history_by_whole_replays(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
-        self.history_from(reg, false)
+        whole(self.history_from(reg, false, async || {}))
     }
 
-    fn history_from(&self, reg: &ModuleRegistry, go_on: bool) -> Result<History, HistoryError> {
+    async fn history_from(
+        &self,
+        reg: &ModuleRegistry,
+        go_on: bool,
+        mut pause: impl AsyncFnMut(),
+    ) -> Result<History, HistoryError> {
         let mut log: Vec<LogEntry> = self.log.clone();
         log.sort_by_key(|entry| (entry.lamport, entry.session));
         let sessions: HashMap<SessionId, (UserId, BranchId)> = log
@@ -224,10 +245,13 @@ impl Project {
             self.user,
             branches.chain([self.branch]),
             go_on,
-        )?;
+            &mut pause,
+        )
+        .await?;
         let empty = Arc::new(Shape::default());
         let mut entries: Vec<EntryDescription> = Vec::with_capacity(log.len());
         for (position, entry) in log.iter().enumerate() {
+            pause().await;
             let own = &shapes[&branch_of(entry.session).unwrap_or(self.branch)];
             let before = position.checked_sub(1).map_or(&empty, |p| &own[p]);
             let after = &own[position];
@@ -282,7 +306,8 @@ impl Project {
                 Some(*latest)
             })
             .collect();
-        let brought = marks::brought(&log, reg);
+        let brought = marks::brought(&log, reg, &mut pause).await;
+        pause().await;
         let forks = lines::forks(&log);
         Ok(History {
             entries,

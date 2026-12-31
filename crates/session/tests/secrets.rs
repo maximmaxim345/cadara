@@ -36,7 +36,7 @@ fn texts(value: &Value, found: &mut Vec<String>) {
         Value::Object(fields) => {
             let secret = fields.iter().filter(|(key, _)| {
                 ![
-                    "host", "name", "project", "service", "over", "folder", "user",
+                    "host", "host_id", "name", "project", "service", "over", "folder", "user",
                 ]
                 .contains(&key.as_str())
             });

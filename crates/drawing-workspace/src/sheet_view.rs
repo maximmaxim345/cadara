@@ -450,7 +450,7 @@ impl SheetState {
             Trust::Lost(_) => icara::theme::DANGER,
             Trust::Repaired | Trust::PartTurned => icara::theme::WARNING_INK,
             Trust::Sure if [self.selected, self.hovered].contains(&Some(id)) => {
-                icara::theme::ACCENT
+                icara::theme::ACCENT_INK
             }
             Trust::Sure => iced::Color::BLACK,
         }
@@ -680,7 +680,10 @@ impl SheetState {
                     .flatten();
                 return;
             }
-            (GestureKind::Tap | GestureKind::LongPress | GestureKind::DoubleTap, Some(tool)) => {
+            (
+                GestureKind::Tap | GestureKind::LongPress | GestureKind::DoubleTap { .. },
+                Some(tool),
+            ) => {
                 let line = tool.takes_line().then(|| self.line_at(at, pointer));
                 self.requests.push(SheetRequest::Clicked {
                     line: line.flatten(),
@@ -696,7 +699,7 @@ impl SheetState {
         }
         match gesture.kind {
             GestureKind::Tap | GestureKind::LongPress => self.selected = self.hit(at, pointer),
-            GestureKind::DoubleTap => match self.hit(at, pointer) {
+            GestureKind::DoubleTap { .. } => match self.hit(at, pointer) {
                 Some(item) => {
                     self.selected = Some(item);
                     self.requests.push(SheetRequest::Open(item));

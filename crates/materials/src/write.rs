@@ -1,8 +1,9 @@
 //! Planning changes of the library against a view: copy on use, new materials, edits and
 //! deletes, each checked before it is written (`docs/specs/materials.md` sections 1 and 2).
 //!
-//! The library is created through `EnsureData` in the first entry that adds a material, never on
-//! opening a project. A use or an add is its own entry in the library's scope, which no tab
+//! Each entry that adds a material creates the library through `EnsureData` as well, never opening
+//! a project. So a material stays with its library when the Undo of a merge takes back the entry
+//! that made it first. A use or an add is its own entry in the library's scope, which no tab
 //! undoes. An edit and a delete go in the scope of the data of the tab they were made in.
 
 use crate::look::in_unit_range;
@@ -13,7 +14,9 @@ use modeling_module::body::BodyId;
 use modeling_module::persistent_data::{
     BodyMaterial, BuiltModel, ModelingTransaction, PersistentData, SetBodyMaterial,
 };
-use project::{fixed, Change, ChangeBuilder, DataId, Project, ProjectView};
+use modeling_module::ModelingModule;
+use project::{fixed, Access, Change, ChangeBuilder, DataId, Project, ProjectView};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// A value a material can not store.
@@ -108,15 +111,64 @@ pub fn library(view: &ProjectView, id: DataId) -> Option<&Library> {
         .map(|data| data.persistent)
 }
 
-/// Plans creating the library at `id` when `view` lacks it.
-fn plan_library(view: &ProjectView, id: DataId, cb: &mut ChangeBuilder) {
-    if view.module_of(id).is_none() {
-        cb.push(Change::EnsureData {
-            id,
-            module: fixed::MATERIALS_MODULE,
-            owner: None,
-            purpose: fixed::MATERIAL_LIBRARY.to_string(),
-        });
+/// Plans adding `material` to the library `id`, creating the library where it is missing.
+///
+/// Whatever adds a material does it here, so each one also stays when the Undo of a merge takes
+/// back the entry that made the library first.
+pub fn push_add(id: DataId, material: Material, cb: &mut ChangeBuilder) {
+    cb.push(Change::EnsureData {
+        id,
+        module: fixed::MATERIALS_MODULE,
+        owner: None,
+        purpose: fixed::MATERIAL_LIBRARY.to_string(),
+    });
+    let add = LibraryChange::Add(material);
+    cb.push(Change::new_transaction::<MaterialsModule>(id, add));
+}
+
+/// Plans adding the material `material` of the library `id` again before a body takes it, when
+/// the Undo of a merge could take it out of the library. Adding one the library holds changes
+/// nothing.
+///
+/// Plans nothing for someone who may not write the library, which all branches share. The Undo of
+/// a merge on another branch leaves the library as their own branch shows it.
+pub fn plan_keep(
+    project: &Project,
+    view: &ProjectView,
+    id: DataId,
+    material: Uuid,
+    cb: &mut ChangeBuilder,
+) {
+    if project.access() != Access::Edit {
+        return;
+    }
+    let adds = |change: &Change| {
+        matches!(change.transaction::<MaterialsModule>(),
+            Some((_, LibraryChange::Add(added))) if added.id == material)
+    };
+    let held = library(view, id).and_then(|l| l.get(material));
+    if let Some(held) = held.filter(|held| !held.deleted && !project.keeps(id, adds)) {
+        push_add(id, held.clone(), cb);
+    }
+}
+
+/// Plans [`plan_keep`] for each material a body of the Parts among `data` names, before these are
+/// copied.
+pub fn plan_keep_named(
+    project: &Project,
+    view: &ProjectView,
+    id: DataId,
+    data: &[DataId],
+    cb: &mut ChangeBuilder,
+) {
+    let named: BTreeSet<Uuid> = data
+        .iter()
+        .filter_map(|part| view.open_data_by_id::<ModelingModule>(*part))
+        .flat_map(|part| part.persistent.body_materials())
+        .filter_map(|(_, material)| *material)
+        .collect();
+    for material in named {
+        plan_keep(project, view, id, material, cb);
     }
 }
 
@@ -141,11 +193,7 @@ pub fn plan_use(
         (Some(held), None) => held.clone(),
         (None, None) => return Err(UseError::Unknown(material)),
     };
-    plan_library(view, id, cb);
-    cb.push(Change::new_transaction::<MaterialsModule>(
-        id,
-        LibraryChange::Add(add),
-    ));
+    push_add(id, add, cb);
     Ok(true)
 }
 
@@ -170,14 +218,8 @@ pub fn plan_add(
     MaterialChange::SetBaseColor(look.base_color).check()?;
     MaterialChange::SetBaseMetalness(look.base_metalness).check()?;
     MaterialChange::SetSpecularRoughness(look.specular_roughness).check()?;
-    plan_library(view, id, cb);
-    cb.push(Change::new_transaction::<MaterialsModule>(
-        id,
-        LibraryChange::Add(Material {
-            deleted: false,
-            ..material
-        }),
-    ));
+    material.deleted = false;
+    push_add(id, material, cb);
     Ok(())
 }
 

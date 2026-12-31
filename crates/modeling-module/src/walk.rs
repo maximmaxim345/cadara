@@ -24,6 +24,7 @@ use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod cache;
@@ -454,7 +455,8 @@ struct WalkState<'a> {
     notes: Vec<StepNote>,
     lost_picks: Vec<LostPick>,
     next_sides: Vec<crate::built_model::NextSide>,
-    sketch_outputs: HashMap<Uuid, SketchOutput>,
+    /// Shared with the states the walk cache keeps of the steps after each sketch.
+    sketch_outputs: HashMap<Uuid, Arc<SketchOutput>>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
     /// What [`BuiltModel::datum_reach`] holds, for the steps walked so far.
@@ -2357,13 +2359,13 @@ fn overlaps(solid: &Shape, tool: &Shape) -> bool {
 /// Whether two solids touch or one lies inside the other, which the kernel finds only between solids, not compounds.
 fn touches(solid: &Shape, other: &Shape) -> bool {
     solid
-        .distance(other)
+        .distance_within(other, 1e-6)
         .is_none_or(|distance| distance.value <= 1e-6)
 }
 
 fn flush_with(solid: &Shape, other: &Shape) -> bool {
     solid
-        .distance(other)
+        .distance_within(other, FLUSH)
         .is_some_and(|distance| distance.value <= FLUSH)
 }
 

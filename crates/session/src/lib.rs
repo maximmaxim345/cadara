@@ -28,7 +28,7 @@ pub use guest::{GuestNews, GuestSession, Over, Stage, Trouble};
 pub use host::{
     HostNews, HostSession, HostedElsewhere, NotLetIn, NotStarted, Participant, Request, Service,
 };
-pub use joining::{Caller, Code, Name, Person, Refusal, CODE_SIGNS};
+pub use joining::{unfit, Caller, Code, Name, Person, Refusal, CODE_SIGNS};
 pub use settings::Settings;
 pub use sync::Waited;
 
@@ -72,6 +72,9 @@ pub enum ReadStateError {
     Damaged,
     #[error("The file is from a newer version of Hinagata.")]
     Newer,
+    /// The address of the signaling service in it is one this build does not use.
+    #[error(transparent)]
+    Address(#[from] BadAddress),
     #[error(transparent)]
     Admission(#[from] project::ReadBesideError),
 }

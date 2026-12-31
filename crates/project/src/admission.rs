@@ -109,7 +109,7 @@ pub enum Denial {
     SharedByBranches,
     #[error("A branch with this id exists already.")]
     BranchExists,
-    /// It writes in a session or as a user that is not the guest's.
+    /// It writes in a session, as a user or under a name that is not the guest's.
     #[error("The change is not in one of your sessions.")]
     NotYours,
     #[error("It builds on an edit that was refused.")]
@@ -235,9 +235,16 @@ impl Judged {
         self.pending.contains(key)
     }
 
+    /// Refuses the entry at `key` after all, which was taken and the project did not get.
+    pub fn refuse(&mut self, key: LogKey) {
+        self.pending.remove(&key);
+        self.refused.insert(key);
+    }
+
+    /// How many entries and sessions it holds, of which a guest can make any number.
     #[must_use]
-    pub const fn refused(&self) -> &HashSet<LogKey> {
-        &self.refused
+    pub fn remembered(&self) -> usize {
+        self.refused.len() + self.sessions.len()
     }
 }
 
@@ -280,6 +287,14 @@ impl Admission {
             return Err(AdmitError::Wrote { name });
         }
         Ok(self.add(user, name, access))
+    }
+
+    /// Whether `session` of the project `project`, on `branch`, is of somebody admitted here, also
+    /// of one who was removed since.
+    #[must_use]
+    pub fn made(&self, session: SessionId, project: Uuid, branch: BranchId) -> bool {
+        let mut places = self.participants.values();
+        places.any(|place| place.key.made(session, project, branch))
     }
 
     /// The place of `user`, also when they were removed.
@@ -504,8 +519,12 @@ impl Participant {
         if !self.key.made(session, project.uuid, branch) {
             return Err(Denial::NotYours);
         }
-        if let LogPayload::NewSession { root, .. } = &entry.payload {
+        if let LogPayload::NewSession { root, name, .. } = &entry.payload {
             judged.sessions.insert(session, (key, branch));
+            // Everybody sees the name beside what they wrote. A build that knows none gives none.
+            if name.as_ref().is_some_and(|name| *name != self.name) {
+                return Err(Denial::NotYours);
+            }
             // The start with the lowest key would move every fixed id of the project.
             if root.is_some_and(|root| root != project.indexed_root()) {
                 return Err(Denial::Invalid);

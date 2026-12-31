@@ -17,6 +17,10 @@ mod outside_tool;
 use assembly_module::AssemblyModule;
 use made::{Maker, Rng, TEXTS};
 use model_cache::ModelCache;
+use modeling_module::operation::gear::{Gear, GearCenter, GearType};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::step_error::GearError;
 use modeling_module::ModelingModule;
 use module::{DataSection, Module};
 use project::{
@@ -28,7 +32,7 @@ use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -43,6 +47,12 @@ const CHILD: &str = "CADARA_FUZZ_CHILD";
 
 /// What that process says once every round went well.
 const DONE: &str = "Every round went well.";
+
+/// The most memory the process that builds takes, in MB. A round takes far less.
+const MOST_MEMORY: u64 = 4_096;
+
+/// The rounds whose build runs, also those left behind.
+static BUILDING: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
 
 /// A baseline with parts and an assembly.
 const PARTS_AND_ASSEMBLY: &str = "door-on-two-hinges";
@@ -443,12 +453,57 @@ fn round(seed: u64, maker: &mut Maker, reg: &ModuleRegistry, run: Run) -> (usize
     (written, taken)
 }
 
+/// A round whose build runs, until it ends or panics.
+struct Building(u64);
+
+impl Building {
+    fn start(seed: u64) -> Self {
+        let mut building = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
+        building.insert(seed);
+        Self(seed)
+    }
+}
+
+impl Drop for Building {
+    fn drop(&mut self) {
+        let mut building = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
+        building.remove(&self.0);
+    }
+}
+
+/// The memory this process takes in MB, `None` where the system has no file that says it.
+fn memory() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let taken = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))?;
+    let kilobytes: u64 = taken.trim().strip_suffix(" kB")?.parse().ok()?;
+    Some(kilobytes / 1024)
+}
+
+/// Ends this process once it takes more than [`MOST_MEMORY`], and tells the seeds of the builds
+/// that ran, since one left behind may be what grew.
+fn watch_memory() {
+    std::thread::spawn(|| {
+        while let Some(taken) = memory() {
+            if taken > MOST_MEMORY {
+                let building = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
+                println!("The builds with the seeds {building:?} take {taken} MB of memory.");
+                std::process::abort();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
+
 /// Builds every document of `view`. One operation of the kernel can take any time, which only
 /// the user's Stop ends, so a build that takes a minute is told and left behind.
 fn build(round: &Round, view: Arc<ProjectView>) {
     let (told, builds) = std::sync::mpsc::channel();
     let documents = view.documents().count();
+    let running = Building::start(round.seed);
     let building = std::thread::spawn(move || {
+        let _running = running;
         let cache = ModelCache::new(modules::kinds());
         for document in view.documents() {
             let _ = cache.built(&view, document.primary());
@@ -503,6 +558,7 @@ fn entries_no_build_wrote_build_or_fail_with_a_reason() {
     if std::env::var_os(CHILD).is_some() {
         let read = |name: &str, or: u64| std::env::var(name).map_or(or, |v| v.parse().unwrap());
         let seed = read("CADARA_FUZZ_SEED", SEED);
+        watch_memory();
         rounds(seed..seed + read("CADARA_FUZZ_ROUNDS", 100), Run::Built);
         println!("{DONE}");
         // A build left behind may still run in the kernel, and a process that ends by itself
@@ -528,6 +584,59 @@ fn entries_no_build_wrote_build_or_fail_with_a_reason() {
     }
     let status = child.wait().unwrap();
     assert!(done, "The process that builds ended with {status}.");
+}
+
+/// Once such an entry of another person asked for 32 GB, which ended the app.
+#[test]
+fn a_received_gear_of_too_many_teeth_fails_with_a_reason() {
+    let reg = modules::registry();
+    let bases = baselines();
+    let (_, archive) = bases.iter().find(|(name, _)| name == "Drybox").unwrap();
+    let base = outside_tool::open(archive);
+    let view = base.create_view(&reg).unwrap();
+    let part = targets(&base, &view)
+        .into_iter()
+        .find(|target| !target.assembly)
+        .unwrap()
+        .id;
+    let step = Uuid::from_u128(1);
+    let gear = Gear {
+        kind: GearType::Outside,
+        center: GearCenter::Origin,
+        teeth: 1 << 31,
+        module: f64::MIN_POSITIVE,
+        width: f64::MAX,
+        back: -1e30,
+        play: -65.0,
+        turn: -20.0,
+        new_body: false,
+    };
+    let create = ModelingTransaction::Create(Create {
+        id: step,
+        before: None,
+        name: "Gear 1".into(),
+        operation: ModelingOperation::Gear(gear),
+        part_number: None,
+        folder: None,
+        joins_touching: false,
+    });
+
+    let mut rng = Rng(SEED);
+    let mut to = Delivered {
+        first: base.fork_replica(UserId::from_uuid(id(&mut rng))),
+        entries: Vec::new(),
+    };
+    let mut stranger = Stranger::new(&mut rng, &base, &reg, &mut to);
+    let change = Change::new_transaction::<ModelingModule>(part, create);
+    let written = LogPayload::Changes(vec![change]);
+    assert!(stranger.write(Some(part), written, None, &reg, &mut to));
+
+    let view = Arc::new(to.first.create_view(&reg).unwrap());
+    let built = ModelCache::new(modules::kinds())
+        .built(&view, part)
+        .unwrap();
+    let failed: Vec<_> = built.errors.iter().map(|e| (e.step, &e.error)).collect();
+    assert_eq!(failed, [(step, &GearError::TooManyTeeth.into())]);
 }
 
 /// No baseline holds an entry a peer refuses, so every project written so far can be shared.

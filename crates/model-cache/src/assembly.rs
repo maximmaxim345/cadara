@@ -42,9 +42,18 @@ impl Kind for AssemblyKind {
             None
         };
         let hidden;
-        if let (Some(shown), Some(instance)) = (session.as_mut(), cx.hosted_instance()) {
-            hidden = shown.hidden.iter().copied().chain([instance]).collect();
-            shown.hidden = &hidden;
+        let hidden_inside;
+        match (session.as_mut(), cx.hosted_way()) {
+            (Some(shown), Some([instance])) => {
+                hidden = shown.hidden.iter().copied().chain([*instance]).collect();
+                shown.hidden = &hidden;
+            }
+            (Some(shown), Some(way)) => {
+                let inside = shown.hidden_inside.iter().cloned();
+                hidden_inside = inside.chain([way.to_vec()]).collect();
+                shown.hidden_inside = &hidden_inside;
+            }
+            _ => {}
         }
         let persistent = assembly.persistent();
         let flexed = cx.with.flexible.map(|flexible| persistent.flexed(flexible));
@@ -52,7 +61,7 @@ impl Kind for AssemblyKind {
             cx.view.untracked(),
             cx.data,
             flexed.as_deref().unwrap_or(persistent),
-            cx.hosted_part(),
+            cx.build.showing(),
             || {
                 cx.with.flexible.map_or_else(
                     || persistent.build_shown(session, cx.inputs),
