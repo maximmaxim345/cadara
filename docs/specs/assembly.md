@@ -1806,8 +1806,10 @@ others.
 
 An Assembly placed in another one, say Gearbox in Table, is one part of the
 Table: it moves, joins, grounds, hides and copies as a whole. The parts in it
-can be seen, selected and measured from the Table. Only Gearbox changes them,
-since every Gearbox placed anywhere shows the same (code:
+can be seen, selected, measured and edited in place from the Table
+(`edit-in-place.md` section 1). Where they lie, how they are joined and which
+there are only Gearbox changes, since every Gearbox placed anywhere shows the
+same (code:
 `crates/assembly-workspace/src/inside.rs`).
 
 - In the Parts panel the row of a placed Assembly, and the row of a copy of
@@ -1831,13 +1833,11 @@ since every Gearbox placed anywhere shows the same (code:
   unfolds. The next click on it in the view takes its face or edge, a click on
   another part of Gearbox all of Gearbox. A click on empty space, Esc and a
   box drop the selection.
-- The suggestion bar names it, says "Change it in Gearbox" and offers `Open
-  Gearbox`, `Open` for the Bolt and `Hide` or `Show`. A double click on its row
-  opens the Bolt, one on the Bolt in the view Gearbox (`edit-in-place.md`
-  section 1).
-- `Open Gearbox` selects the Bolt there, so it can be edited in place, moved
-  or joined at once.
-- The menu of its row has `Open Gearbox`, `Open` and `Hide` or `Show`, and
+- The suggestion bar names it and offers `Edit in place`, `Open` for the Bolt,
+  `Open Gearbox` and `Hide` or `Show`. A double click on its row opens the Bolt,
+  one on the Bolt in the view edits it in place (`edit-in-place.md` section 1).
+- `Open Gearbox` selects the Bolt there, so it can be moved or joined at once.
+- The menu of its row has `Open`, `Edit in place`, `Open Gearbox` and `Hide` or `Show`, and
   `Move`, `Ground` and `Delete` greyed with "Change it in Gearbox". The Move
   and Ground tools say the same, and so does a notice on M or G.
 - Measure takes it like a part (`section-measure.md`).

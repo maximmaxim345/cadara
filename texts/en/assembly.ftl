@@ -14,10 +14,11 @@ assembly-open = Open
 # $name: the name of the assembly, for example "Gearbox".
 assembly-open-named = Open { $name }
 
-# Hint in small print under the menu entry "Open Gearbox". It says what that is good for: the shape of
-# the part can only be changed in place in the assembly around it. About 30 letters fit on a line.
-# $name: the name of the part, for example "Bolt 2".
-assembly-edit-there = To edit { $name } in place
+# Hint in small print under the greyed entry "Edit in place" of a placed assembly, also shown for a
+# moment at the bottom. Only a part can be edited in place, also one that lies in the assembly. About 30
+# letters fit on a line.
+# $name: the name of the assembly, for example "Gearbox".
+assembly-edit-part-of = Pick a part of { $name } to edit it in place
 
 # Hint in small print under the menu entry "Edit in place" of a copy. A pattern places copies of a part
 # in a row or a circle, and they have the shape of that part, the original.

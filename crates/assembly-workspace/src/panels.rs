@@ -696,13 +696,14 @@ impl AssemblyWorkspace {
         let when = |message| free.then_some(Message::Row(message));
         let rename = || menu_item("Rename", when(RowMessage::StartRename(target.clone())));
         match *target {
-            RowTarget::Inside(ref path) => Self::inside_menu(cx, path),
+            RowTarget::Inside(ref path) => Self::inside_menu(cx, path, in_view),
             RowTarget::Instance(id) => {
                 let grounded = Self::assembly(cx).instance(id).is_some_and(|i| i.grounded);
                 let inline = Self::assembly(cx)
                     .instance(id)
                     .is_some_and(|i| Self::is_inline(cx, i.source));
-                let [edit, open] = Self::source_items(cx, id, false);
+                let edit = Self::edit_item(cx, &[id]);
+                let open = Self::open_item(id);
                 let (first, last) = if in_view {
                     (vec![edit, open], Vec::new())
                 } else {

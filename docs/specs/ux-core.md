@@ -635,7 +635,7 @@ constraints) have their own checks.
 | A pattern's copy | Joint, Move (greyed, its tip says what holds it), Edit pattern, Leave out, Take out, Open, Hide or Show |
 | A pattern row | Edit pattern, Hide copies or Show copies, Delete |
 | A joint or motion link row | Edit, Delete |
-| A part inside a placed Assembly (`assembly.md` section 16) | Open the Assembly it is in, Open, Hide or Show |
+| A part inside a placed Assembly (`assembly.md` section 16) | Edit in place (greyed with its reason), Open, Open the Assembly it is in, Hide or Show |
 | A joint's motion plays | Stop |
 
 - The tiles of a sketch keep their places once something is drawn, so a

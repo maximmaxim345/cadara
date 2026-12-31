@@ -43,7 +43,7 @@ impl AssemblyWorkspace {
         if let Some(path) = Self::selected_inside(cx) {
             return Some(SuggestionBar {
                 label: Self::inside_name(cx, &path),
-                detail: Some(Self::inside_blocker(cx, &path)),
+                detail: None,
                 suggestions: Self::inside_suggestions(cx, &path),
                 selected: true,
                 done: None,
@@ -149,19 +149,7 @@ impl AssemblyWorkspace {
             Icon::Part,
             Message::Row(RowMessage::Open(id)),
         );
-        let in_place = Self::in_place_blocker(cx, &[id]).map_or_else(
-            || {
-                tile(
-                    words::assembly_edit_in_place(),
-                    Icon::Sketch,
-                    Message::Row(RowMessage::EditInPlace(vec![id])),
-                )
-            },
-            |reason| Suggestion {
-                reason: Some(reason),
-                ..greyed(words::assembly_edit_in_place(), Icon::Sketch)
-            },
-        );
+        let in_place = Self::edit_tile(cx, &[id]);
         let hide = hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(id));
         let pattern = Self::pattern_of(cx, id).map_or_else(
             || match self.free_holes(id) {
@@ -316,7 +304,7 @@ fn link_suggestions(link: &MotionLink) -> Vec<Suggestion<Message>> {
 }
 
 /// A tile keeping the place of an action the selection can't take now.
-fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
+pub fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
     Suggestion {
         label: label.to_owned(),
         icon,

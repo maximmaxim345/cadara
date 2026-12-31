@@ -20,7 +20,7 @@ use project::DataId;
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::{Read, Suggestion};
-use workspace_kit::documents::{inline_host, occurrence_name, source_name};
+use workspace_kit::documents::{inline_host, occurrence_name, placed_in, source_name};
 use workspace_kit::kinds::Kind;
 use workspace_kit::pick_list::Label;
 
@@ -71,7 +71,7 @@ impl AssemblyWorkspace {
         let name = Self::placed_name(cx, path);
         match path {
             [within @ .., _] if !within.is_empty() => {
-                format!("{name} in {}", Self::placed_name(cx, within))
+                placed_in(&name, &Self::placed_name(cx, within))
             }
             _ => name,
         }
@@ -112,8 +112,7 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Opens the assembly that places what lies at `path` inside a placed one, with that selected,
-    /// so it can be edited in place there.
+    /// Opens the assembly that places what lies at `path` inside a placed one, with that selected.
     pub(crate) fn open_around(cx: &mut Cx<'_>, path: &[Uuid]) {
         if let [within @ .., placed] = path {
             Self::open_placed(cx, within, Some(*placed));
@@ -286,31 +285,34 @@ impl AssemblyWorkspace {
         with_tip(row, self.placed_material_tip(cx, path, placed.data))
     }
 
-    /// Entries of the menu of a row inside a placed assembly.
-    pub(crate) fn inside_menu(cx: &ViewCx<'_>, path: &[Uuid]) -> Vec<icara::MenuItem<Message>> {
+    /// Entries of the menu of what lies at `path` inside a placed assembly, on its row or, with
+    /// editing it first, `in_view`.
+    pub(crate) fn inside_menu(
+        cx: &ViewCx<'_>,
+        path: &[Uuid],
+        in_view: bool,
+    ) -> Vec<icara::MenuItem<Message>> {
         use icara::menu_item;
         let hidden = Self::session(cx).hidden_inside.contains(path);
         let around = menu_item(
             words::assembly_open_named(Self::placing_source(cx, path)),
             Some(Message::Row(RowMessage::OpenAround(path.to_vec()))),
         );
-        // Who can only view would not edit it there either.
-        let edits = cx.read_only.is_none() && !Self::places_assembly(cx, path);
         let mut items = vec![
-            if edits {
-                around.detail(words::assembly_edit_there(Self::placed_name(cx, path)))
-            } else {
-                around
-            },
+            Self::edit_item(cx, path),
             menu_item(
                 words::assembly_open(),
                 Some(Message::Row(RowMessage::OpenInside(path.to_vec()))),
             ),
+            around,
             menu_item(
                 if hidden { "Show" } else { "Hide" },
                 Some(Message::Row(RowMessage::ToggleHiddenInside(path.to_vec()))),
             ),
         ];
+        if !in_view {
+            items.swap(0, 1);
+        }
         let reason = Self::inside_blocker(cx, path);
         items.extend(
             ["Move", "Ground", "Delete"].map(|label| menu_item(label, None).detail(&*reason)),
@@ -318,23 +320,7 @@ impl AssemblyWorkspace {
         items
     }
 
-    /// Whether what the instances of `path` place is an assembly.
-    fn places_assembly(cx: &ViewCx<'_>, path: &[Uuid]) -> bool {
-        Self::shown_model(cx)
-            .and_then(|model| {
-                Some(
-                    !model
-                        .placed_at(path)?
-                        .occurrence()
-                        .source
-                        .occurrences
-                        .is_empty(),
-                )
-            })
-            .unwrap_or_default()
-    }
-
-    /// Open, for the assembly placing the part and for the part, and Hide or Show.
+    /// Edit in place, Open, for the part and for the assembly placing it, and Hide or Show.
     pub(crate) fn inside_suggestions(cx: &ViewCx<'_>, path: &[Uuid]) -> Vec<Suggestion<Message>> {
         let model = Self::shown_model(cx);
         let kind = |path: &[Uuid]| {
@@ -343,15 +329,16 @@ impl AssemblyWorkspace {
         };
         let within = &path[..path.len().saturating_sub(1)];
         vec![
-            tile(
-                &words::assembly_open_named(Self::placing_source(cx, path)),
-                Kind::placeholder(kind(within)),
-                Message::Row(RowMessage::OpenAround(path.to_vec())),
-            ),
+            Self::edit_tile(cx, path),
             tile(
                 words::assembly_open(),
                 Kind::placeholder(kind(path)),
                 Message::Row(RowMessage::OpenInside(path.to_vec())),
+            ),
+            tile(
+                &words::assembly_open_named(Self::placing_source(cx, path)),
+                Kind::placeholder(kind(within)),
+                Message::Row(RowMessage::OpenAround(path.to_vec())),
             ),
             hide_tile(
                 Self::session(cx).hidden_inside.contains(path),

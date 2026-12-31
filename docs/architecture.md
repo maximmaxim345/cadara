@@ -2158,7 +2158,11 @@ instances.
   its `WorkspaceState` and its `Viewport`. While the tab edits a part in
   place (`src/in_place.rs`) those are the part's, and `host` keeps the
   Assembly's document, data, workspace and viewport with its camera, the
-  instance's placement and names for Back. `Tab::home` is what the tab
+  part's placement in it and the names of the instances down to the part for
+  Back. There is one host, the Assembly on screen, also for a part inside an
+  Assembly it places: `InPlace` (`crates/workspace/src/embedding.rs`) has the
+  way down to it and the innermost Assembly, whose instance holds the
+  overrides. `Tab::home` is what the tab
   stands for in the tab strip, its name, opening and closing documents:
   the Assembly's. `App::edit_in_place` answers `Request::EditInPlace`: it
   reads the placement and camera from the Assembly's view, builds the
@@ -2166,8 +2170,8 @@ instances.
   `WorkspaceState::embedded_pipeline` (`crates/workspace-kit/src/kinds.rs`),
   and hands the camera over through `ModelingViewportState::adopt_view`.
   `App::sync_in_place` runs in every refresh before `close_vanished_tabs`:
-  it ends editing in place where the instance or the part is gone, with a
-  notice the tab keeps until it is on screen, and when the `Hosting`
+  it ends editing in place where an instance on the way or the part is gone,
+  with a notice the tab keeps until it is on screen, and when the `Hosting`
   build places the instance elsewhere it moves the camera by the change
   (`ModelingViewportState::move_view`) and rebuilds the pipeline. Back and
   closing the tab call `ModelCache::release_hosting`.
