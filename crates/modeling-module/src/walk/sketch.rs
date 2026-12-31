@@ -225,21 +225,30 @@ impl WalkState<'_> {
     }
 }
 
-/// Solves `sketch` after its projections or values moved, `false` when its constraints don't converge.
+/// Solves `sketch` after its projections or values moved, leaving it in place on failure.
 /// `stored` is the sketch as saved.
 fn solve_moved(sketch: &mut Sketch, stored: &Sketch) -> SolveStatus {
     let joins = sketch.projected_offset_plans();
-    let mut solve = || {
+    let solve = |sketch: &mut Sketch| {
         let solved = solve_typed(sketch);
         if solved.status == SolveStatus::Converged {
+            // External tangency can satisfy the equations with a negative radius.
+            // Offset copies have their own collapse warning when placed from the source.
+            if solved.radii.iter().any(|(id, radius)| {
+                *radius < 0.0
+                    && matches!(stored.entity(*id), Some(SketchEntity::Circle { .. }))
+                    && stored.pattern_copy(*id).is_none()
+            }) {
+                return SolveStatus::Inconsistent;
+            }
             apply_solution_from(sketch, &solved, stored);
         }
-        (solved.status, sketch.projected_offset_plans())
+        solved.status
     };
     // A drawn curve that followed a moved projection joins it in an offset only once solved.
-    let (status, after) = solve();
-    if status == SolveStatus::Converged && after != joins {
-        return solve().0;
+    let status = solve(sketch);
+    if status == SolveStatus::Converged && sketch.projected_offset_plans() != joins {
+        return solve(sketch);
     }
     status
 }

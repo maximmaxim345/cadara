@@ -344,6 +344,64 @@ fn a_diameter_expression_sizes_the_circle_on_every_parameter_change() {
 }
 
 #[test]
+fn a_parameter_cannot_give_a_tangent_circle_a_negative_radius() {
+    use modeling_module::step_error::SketchError;
+
+    let id = Uuid::from_u128;
+    let circle = |center, radius| SketchEntity::Circle {
+        center: id(center),
+        radius,
+    };
+    let sketch = Sketch {
+        points: vec![point(1, 0.0, 0.0, true), point(2, 7.0, 0.0, true)],
+        entities: vec![(id(10), circle(1, 5.0)), (id(11), circle(2, 2.0))],
+        constraints: vec![
+            (
+                id(100),
+                SketchConstraint::Radius {
+                    entity: id(10),
+                    value: 5.0,
+                },
+            ),
+            (
+                id(101),
+                SketchConstraint::Tangent {
+                    a: id(10),
+                    b: id(11),
+                    internal: false,
+                },
+            ),
+            (
+                id(102),
+                SketchConstraint::Radius {
+                    entity: id(11),
+                    value: 2.0,
+                },
+            ),
+        ],
+        driven: vec![id(102)],
+        ..Sketch::default()
+    };
+    let mut pd = dimensioned(sketch.clone(), "d", &[("d", "10")]);
+    assert_eq!(walked(&pd).entities, sketch.entities);
+
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("d", "20")));
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].step, id(SKETCH));
+    assert_eq!(built.errors[0].error, SketchError::Unsolved.into());
+    let failed = &built.sketches[0].1;
+    assert_eq!(failed.entities, sketch.entities);
+    assert_eq!(
+        sketch.constraints[2].1.measured(failed),
+        Some(sketch.constraints[2].1.clone())
+    );
+
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("d", "10")));
+    assert_eq!(walked(&pd).entities, sketch.entities);
+}
+
+#[test]
 fn a_sketch_whose_expression_fails_is_still_walked_with_the_stored_value() {
     let sketch = Sketch {
         points: vec![point(1, 0.0, 0.0, true)],

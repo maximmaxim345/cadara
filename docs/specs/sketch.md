@@ -454,6 +454,10 @@ constraints that contradict each other (the sketch no longer solves) or
 repeat each other (one follows from the others). The sketch then names
 the constraints that cause it, so nobody searches the whole sketch.
 
+If following a parameter or a projected edge would give a drawn circle a
+negative radius, the sketch fails to solve. Its stored circles stay visible
+and their driven diameters keep measuring those circles.
+
 19. The conflicting constraints are the constraints whose removal alone
     makes the sketch solve without repeats, like SolidWorks' conflicting
     relations. A rectangle whose top side repeats its width names both
