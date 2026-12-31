@@ -1351,17 +1351,14 @@ fn shown_source_build(
         let around = drafted_build(view, edited) == Build::Drafted
             && view.module_of(data) == Some(ModuleId::from_module::<AssemblyModule>())
             && view.reaches(data, edited);
-        return match build {
-            Build::Overridden(id) if around => Build::Around {
-                edited,
-                joints: Some(id),
-            },
-            _ if around => Build::Around {
-                edited,
-                joints: None,
-            },
-            _ => build,
+        if !around {
+            return build;
+        }
+        let joints = match build {
+            Build::Overridden(id) => Some(id),
+            _ => None,
         };
+        return Build::Around { edited, joints };
     }
     match (build, drafted_build(view, data)) {
         (Build::Overridden(id), Build::Drafted) => Build::DraftedOverridden(id),
