@@ -15,6 +15,7 @@ use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
 use sketch_solver::SolveStatus;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -844,6 +845,16 @@ impl SessionData {
             hidden_parts: &self.hidden_parts,
             handle_drag: self.handle_drag,
         }
+    }
+
+    /// Steps on the timeline, borrowed until a draft needs to be put in place.
+    #[must_use]
+    pub fn timeline_steps<'a>(&self, steps: &'a [Step]) -> Cow<'a, [Step]> {
+        let mut shown = Cow::Borrowed(steps);
+        if let Some(draft) = self.shown().draft {
+            draft.splice_into(shown.to_mut());
+        }
+        shown
     }
 
     /// Where the open draft's step goes: in place of its own, or back where that was once deleted.

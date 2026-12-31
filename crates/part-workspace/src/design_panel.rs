@@ -1077,21 +1077,22 @@ impl PartWorkspace {
         use iced::widget::{row, space, text};
 
         let session = Self::session(cx);
-        let draft = session.draft.clone();
+        let draft = session.draft.as_ref();
         let picked = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| picked_steps(&s));
-        let mut steps = Self::steps(cx);
-        if let Some(draft) = session.shown().draft {
-            draft.splice_into(&mut steps);
-        }
-        let draft_index = draft
-            .as_ref()
-            .and_then(|d| steps.iter().position(|s| s.id == d.item.id));
+        let design = Self::persistent(cx);
+        let steps = session.timeline_steps(design.steps());
+        let draft_index = draft.and_then(|d| steps.iter().position(|s| s.id == d.item.id));
         let cursor = Self::cursor(cx, &steps);
-        let tree = self.tree_rows(cx);
+        // Only the timeline reinserts a step deleted under the dialog.
+        let tree = if session.draft_deleted.is_some() {
+            self.tree_rows(cx)
+        } else {
+            self.tree_rows_for(cx, &steps)
+        };
         let cursor_row = || -> (iced::Element<'_, Message>, RailMark) {
             (
                 row![
@@ -1124,7 +1125,7 @@ impl PartWorkspace {
                         | crate::selection::PickField::Splitter
                 )
             );
-        let tip = match &draft {
+        let tip = match draft {
             Some(draft) if finish_first && !self.finish_tip_held => {
                 let name = &draft.item.name;
                 RowTip::Finish(
@@ -1144,7 +1145,7 @@ impl PartWorkspace {
             None if place < cursor => RailMark::Active,
             _ => RailMark::RolledBack,
         };
-        let closed = session.closed_eyes(Self::persistent(cx).steps());
+        let closed = session.closed_eyes(design.steps());
         let signs = |step: &Step| self.step_signs(cx, step);
         let mut rows = Vec::with_capacity(tree.rows().len() + 1);
         let mut cursor_shown = draft_index.is_some();
@@ -1212,7 +1213,6 @@ impl PartWorkspace {
             timeline = timeline.on_press_outside(|at| Message::Step(StepMessage::PressOutside(at)));
         }
         if draft.is_none() && !steps.is_empty() && cx.read_only.is_none() {
-            let design = Self::persistent(cx).clone();
             let tree = std::rc::Rc::new(tree);
             let dropped = std::rc::Rc::clone(&tree);
             let dragged = std::rc::Rc::clone(&tree);
@@ -1222,7 +1222,7 @@ impl PartWorkspace {
                 })
                 .on_cursor_drop(Message::Step(StepMessage::CursorDropped))
                 .on_reorder(
-                    move |from, gap| Self::drop_line(&design, tree.moved(from, gap)),
+                    move |from, gap| Self::drop_line(design, tree.moved(from, gap)),
                     move |from, gap| {
                         dropped
                             .moved(from, gap)

@@ -1287,6 +1287,21 @@ fn accept_of_a_deleted_step_leaves_the_rollback_bar() {
 }
 
 #[test]
+fn the_timeline_borrows_committed_steps_until_a_draft_is_open() {
+    let steps = [new_fillet_draft(Uuid::from_u128(1)).item];
+    let mut session = SessionData::default();
+    assert!(matches!(
+        session.timeline_steps(&steps),
+        std::borrow::Cow::Borrowed(_)
+    ));
+    let draft = new_fillet_draft(Uuid::from_u128(2));
+    let mut expected = steps.to_vec();
+    draft.splice_into(&mut expected);
+    session.apply(SessionChange::OpenDraft(draft));
+    assert_eq!(session.timeline_steps(&steps).as_ref(), expected);
+}
+
+#[test]
 fn a_deleted_step_goes_back_behind_the_step_it_followed() {
     let step = |n: u128| {
         let mut step = new_fillet_draft(Uuid::from_u128(n)).item;
@@ -1318,6 +1333,13 @@ fn a_deleted_step_goes_back_behind_the_step_it_followed() {
 
         let view = f.project.create_view(&f.reg).unwrap();
         let data = view.open_data_by_id::<ModelingModule>(f.data).unwrap();
+        let mut expected = now.clone();
+        data.session_data
+            .shown()
+            .draft
+            .unwrap()
+            .splice_into(&mut expected);
+        assert_eq!(data.session_data.timeline_steps(&now).as_ref(), expected);
         let origin = data.session_data.placed_draft().unwrap().origin;
         assert_eq!(
             origin,
