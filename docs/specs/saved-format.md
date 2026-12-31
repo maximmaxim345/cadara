@@ -1040,6 +1040,14 @@ promise covers more than the bytes:
   warns to import the file again. A step saved before loses the bodies that lay
   in another file and warns, as only the picked file is kept. New steps set the
   flag (`attachments-and-step-import.md`).
+- Damaged parts of an imported file, an exception to the promise: a part of a STEP
+  file with a number that is none or above 1e10 (in mm) in its shape or its
+  placement comes in without its shape, also in a project saved before,
+  since such a shape can end the app or keep it busy for good.
+  An Import step of that part alone fails, and so do later steps that need the part.
+  A step that imports the whole file warns and keeps the other parts, whose names stay
+  as they were. The project opens, and nothing saved is lost
+  (`attachments-and-step-import.md`, "A damaged file").
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until
