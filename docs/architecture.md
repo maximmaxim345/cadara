@@ -3241,7 +3241,16 @@ These descriptions never read a project or identify a connection. Only
 9. `authority/export.rs` holds one expiring export request and its locally
    chosen destination inside the grant. `design/export.rs` builds STEP
    products, meshes or drawing pages from the scoped replica with the
-   desktop export code. Mesh exports use the complete model at Medium
+   desktop export code. For STEP the worker checks the size before it
+   reads the bytes back through `occara::step`. A concurrent read, including
+   one from building an imported part, can leave the translator busy.
+   Only then does the worker retry the write while the approval is live.
+   It checks cancellation and expiry between attempts. The worker and the
+   chosen folder share a read watch. Dropping the folder stops the kernel
+   read without keeping the destination alive. The worker counts solids in the
+   exported products including repeated placements and checks the returned
+   count, skipped geometry, closure and validity before staging the file.
+   Mesh exports use the complete model at Medium
    quality in millimeters, in binary STL, 3MF or OBJ. The picker runs
    separately from connection polling. Its result has to match the
    pending request even if the native dialog outlives that connection.

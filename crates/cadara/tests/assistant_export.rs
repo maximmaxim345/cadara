@@ -11,6 +11,8 @@ mod chooser_tests;
 mod common;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
+#[path = "assistant_export/step.rs"]
+mod step_tests;
 
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
 use authority::{Authority, Completion, Dispatch, Open, Target};
@@ -84,6 +86,10 @@ impl Window {
     }
 
     fn two_boxes(&mut self) -> Uuid {
+        self.boxes(2)
+    }
+
+    fn boxes(&mut self, count: u32) -> Uuid {
         let view = self.project.create_view(&self.reg).unwrap();
         let source = view
             .open_document(DocumentId::from_uuid(self.part))
@@ -92,7 +98,9 @@ impl Window {
         let mut changes = ChangeBuilder::from(&view);
         let doc = view.create_document::<AssemblyModule>(&mut changes, "/Pair".try_into().unwrap());
         let (assembly, data) = (doc.id.uuid(), doc.primary);
-        for (id, x) in [(1, 0.), (2, 200.)] {
+        for index in 0..count {
+            let id = u128::from(index) + 1;
+            let x = f64::from(index) * 200.;
             changes.push(Change::new_transaction::<AssemblyModule>(
                 data,
                 AssemblyTransaction::AddInstance(common::instance(id, source, x)),
@@ -225,6 +233,7 @@ fn view_grant_needs_separate_approval_for_each_file() {
         (w.part, "stl"),
         (w.part, "3mf"),
         (w.part, "obj"),
+        (assembly, "step"),
         (assembly, "stl"),
         (assembly, "3mf"),
         (assembly, "obj"),
@@ -261,7 +270,13 @@ fn view_grant_needs_separate_approval_for_each_file() {
         assert!(!reply.to_string().contains("private"));
         match ext {
             "step" => {
-                occara::step::read(&bytes).unwrap();
+                let file = occara::step::read(&bytes).unwrap();
+                assert_eq!(file.skipped, 0);
+                assert_eq!(file.solids.len(), if doc == assembly { 2 } else { 1 });
+                assert!(file
+                    .solids
+                    .iter()
+                    .all(|body| body.shape.is_valid() && body.shape.is_closed_solid()));
             }
             "pdf" => {
                 assert!(bytes.starts_with(b"%PDF-"));
@@ -326,7 +341,9 @@ fn incomplete_nested_sources_and_excessive_names_block_the_whole_mesh() {
     let cache = ModelCache::new(modules::kinds());
     let formats = [ExportFormat::Stl, ExportFormat::ThreeMf, ExportFormat::Obj];
     let export = |f: &common::Fixture, format| {
-        design::export::build(f.project(), &cache, outer.uuid(), format)
+        design::export::build(f.project(), &cache, outer.uuid(), format, || {
+            Some(Arc::default())
+        })
     };
     for format in formats {
         assert!(!export(&f, format).unwrap().is_empty());
@@ -386,7 +403,12 @@ fn check_file_precision(
         ("3mf", ExportFormat::ThreeMf),
         ("obj", ExportFormat::Obj),
     ] {
-        assert!(design::export::build(f.project(), &w.cache, near.uuid(), format).is_ok());
+        assert!(
+            design::export::build(f.project(), &w.cache, near.uuid(), format, || Some(
+                Arc::default()
+            ))
+            .is_ok()
+        );
         for doc in [far, placed] {
             let handle = w.request(channel, doc.uuid(), ext);
             let path = w.dir.join(format!("model.{ext}"));
@@ -423,12 +445,22 @@ fn nested_three_mf_uses_the_volume_at_the_writers_actual_placement() {
     // Inside-out composition preserves the bar's width. 3MF groups bodies
     // outside-in, which rounds the ends to just 0.25 mm apart.
     for format in [ExportFormat::Stl, ExportFormat::Obj] {
-        assert!(design::export::build(f.project(), &w.cache, doc.uuid(), format).is_ok());
+        assert!(
+            design::export::build(f.project(), &w.cache, doc.uuid(), format, || Some(
+                Arc::default()
+            ))
+            .is_ok()
+        );
     }
     // The same nested bar 0.025 mm further along X retains its width in 3MF.
-    assert!(
-        design::export::build(f.project(), &w.cache, nearby.uuid(), ExportFormat::ThreeMf).is_ok()
-    );
+    assert!(design::export::build(
+        f.project(),
+        &w.cache,
+        nearby.uuid(),
+        ExportFormat::ThreeMf,
+        || Some(Arc::default())
+    )
+    .is_ok());
     let channel = w.connect();
     let handle = w.request(channel, doc.uuid(), "3mf");
     let path = w.dir.join("bar.3mf");
@@ -523,9 +555,11 @@ fn curved_bodies_keep_their_closed_mesh_after_placement() {
     let cache = ModelCache::new(modules::kinds());
     for format in [ExportFormat::Stl, ExportFormat::ThreeMf, ExportFormat::Obj] {
         assert!(
-            !design::export::build(f.project(), &cache, doc.uuid(), format)
-                .unwrap()
-                .is_empty()
+            !design::export::build(f.project(), &cache, doc.uuid(), format, || Some(
+                Arc::default()
+            ))
+            .unwrap()
+            .is_empty()
         );
     }
 }
@@ -564,9 +598,17 @@ fn material_name_bytes_count_again_at_each_placement() {
         Err(workspace_kit::export::ExportError::TooLarge)
     ));
     for format in [ExportFormat::Stl, ExportFormat::ThreeMf, ExportFormat::Obj] {
-        assert!(design::export::build(f.project(), &cache, single.uuid(), format).is_ok());
+        assert!(
+            design::export::build(f.project(), &cache, single.uuid(), format, || Some(
+                Arc::default()
+            ))
+            .is_ok()
+        );
         assert_eq!(
-            design::export::build(f.project(), &cache, pair.uuid(), format).map(|_| ()),
+            design::export::build(f.project(), &cache, pair.uuid(), format, || Some(
+                Arc::default()
+            ))
+            .map(|_| ()),
             Err(Error::TooLarge)
         );
     }
@@ -584,7 +626,11 @@ fn each_disjoint_three_mf_object_pays_for_its_placement_label() {
     instance.name = "x".repeat(33_000);
     f.change(assembly, AssemblyTransaction::AddInstance(instance));
     let cache = ModelCache::new(modules::kinds());
-    let export = |format| design::export::build(f.project(), &cache, doc.uuid(), format);
+    let export = |format| {
+        design::export::build(f.project(), &cache, doc.uuid(), format, || {
+            Some(Arc::default())
+        })
+    };
     assert!(export(ExportFormat::Obj).is_ok());
     assert!(export(ExportFormat::Stl).is_ok());
     assert_eq!(

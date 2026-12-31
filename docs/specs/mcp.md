@@ -105,6 +105,14 @@ Quitting cancels unfinished exports and removes their temporary files.
   models, empty sheets and unconfirmed dimensions can block an export.
   A PDF can contain up to 32 sheets and 128 views in total. The limits
   for drawing images below apply across all pages in a PDF.
+- For STEP, Hinagata reopens the encoded file before delivering it.
+  It checks that the same number of solids came back, that each is closed
+  and valid, and that no shells or faces were skipped. This can take
+  extra time on a large assembly. If another STEP file is being read,
+  the export waits without extending the approval. If the check fails,
+  no file is left behind. Check the geometry before requesting a fresh approval.
+  The check does not compare dimensions or guarantee that another CAD
+  program will read the file the same way.
 - A mesh can contain up to 1,024 bodies including repeats. Product and
   material names including generated suffixes share 64 KiB. Vertices,
   triangles and OBJ normals share a limit of 1,000,000 items. File

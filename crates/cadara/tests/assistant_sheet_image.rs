@@ -270,7 +270,9 @@ fn the_pdf_counts_title_text_across_pages_before_fitting_it_to_the_cells() {
         assert!(render(&live, &cache, doc, id, 640, 480).is_ok());
     }
     assert_eq!(
-        design::export::build(&project, &cache, doc, ExportFormat::Pdf),
+        design::export::build(&project, &cache, doc, ExportFormat::Pdf, || Some(
+            Arc::default()
+        )),
         Err(Error::TooLarge)
     );
 }
@@ -302,7 +304,9 @@ fn many_empty_notes_still_count_toward_the_annotation_limit() {
         Err(Error::TooLarge)
     );
     assert_eq!(
-        design::export::build(&project, &cache, doc, ExportFormat::Pdf),
+        design::export::build(&project, &cache, doc, ExportFormat::Pdf, || Some(
+            Arc::default()
+        )),
         Err(Error::TooLarge)
     );
 }
