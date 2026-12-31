@@ -3341,6 +3341,9 @@ These descriptions never read a project or identify a connection. Only
    The reference images of a Part are drawn between its bodies
    (`design/render/photos.rs`, `thumbnail/pictures.rs`). The renderer asks for an image
    only once it knows that some of it shows and what it costs, so nothing else decodes.
+   Which ones the person hides is read from the window's project, since the fork has no
+   user state of theirs: `scope::hide_images` in `begin`, and `scope::still_shown` again
+   in `finish`, which refuses a picture that shows one hidden meanwhile.
    The same software rasterizer limits
    work for crops and hatches cuts where the nearest kept surface faces
    away, as in the viewport. For long, thin triangles, the rasterizer

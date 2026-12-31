@@ -609,8 +609,13 @@ with the ID of its step from `inspect`, section `steps`:
 ```
 
 The photo is upright then, also when it is turned or mirrored in the app. A Part
-that has a reference image and no body yet can be rendered too. An image the
-person hides in the app stays out, and its row says `hidden_by_person`. Reference
+that has a reference image and no body yet can be rendered too.
+
+An image the person hides with its eye stays out, and its row says
+`hidden_by_person`. It counts as hidden when its eye is closed on the assistant's
+branch or on the branch the window shows, also when the assistant's branch was
+made before. When the person hides one while the picture is made, the request is
+refused and has to be sent again. Reference
 images don't show in the picture of an Assembly, and the overview of `inspect` leaves
 them out. For those of a part modeled in the Assembly render that part, with its
 `inline_part`.

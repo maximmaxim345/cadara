@@ -757,7 +757,6 @@ fn photos(w: &mut Ideas, branch: Uuid) -> Vec<Value> {
 
 #[test]
 fn an_image_and_its_place_stay_on_their_branch() {
-    use modeling_module::persistent_user_data::UserChange;
     let mut w = Ideas::new();
     let (first, data) = (w.first, w.plate.data);
     let mut step = Uuid::nil();
@@ -791,13 +790,9 @@ fn an_image_and_its_place_stay_on_their_branch() {
     assert_eq!(photos(&mut w, first), before);
     assert!(photos(&mut w, without).is_empty());
 
-    // The eye is looked up on the branch of the call, whichever one the person has open.
+    // Main, which the window shows, has no such image. So the eye of the branch counts.
     w.owner(BranchId::from_uuid(with), |f| {
-        let view = f.project.create_view(&f.reg).unwrap();
-        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
-        let mut cb = ChangeBuilder::from(&view);
-        part.apply_persistent_user(UserChange::SetStepVisibility(step, Some(false)), &mut cb);
-        f.project.apply_user_state(cb, &f.reg).unwrap();
+        show_step(f, data, step, Some(false));
     });
     for branch in [first, with] {
         let mut copy = w.f.project.fork_replica(w.f.project.user());
