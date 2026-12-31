@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use view_lines::{LineKind, Source, ViewLine};
-use workspace_kit::wrongs::{wrong_with, Failure, Wrong};
+use workspace_kit::wrongs::{wrong_with, Failure, Hidden, Wrong};
 
 pub use design_tools::layout::lines::{frame_of, Subject};
 
@@ -404,7 +404,9 @@ impl Held {
         // The old lines keep standing for the old model until the new ones land.
         if !self.waiting && !self.searched {
             // What the view leaves out can't be missing from it.
-            self.wrongs = wrong_with(view, source, &model, |part| !left_out.contains(&part));
+            self.wrongs = wrong_with(view, source, &model, Hidden::LeftOut, |part| {
+                !left_out.contains(&part)
+            });
             self.failure = self.wrongs.iter().find_map(|wrong| match wrong {
                 Wrong::Failure(failure) => Some(*failure),
                 // It has the shape its steps gave it, so the lines are right.

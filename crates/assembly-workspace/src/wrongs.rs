@@ -6,13 +6,26 @@ use project::DataId;
 use std::collections::HashMap;
 use uuid::Uuid;
 use workspace_kit::export::left_out_lines;
-use workspace_kit::wrongs::{name_in, wrong_inside, wrong_with, Doubt, Failure, Wrong};
+use workspace_kit::wrongs::{name_in, wrong_inside, wrong_with, Doubt, Failure, Hidden, Wrong};
 
 impl AssemblyWorkspace {
-    /// What is wrong with the assembly as shown and with those of its parts `holds` accepts.
-    fn wrongs(&self, cx: &ViewCx<'_>, holds: impl Fn(Uuid) -> bool) -> Vec<Wrong> {
+    /// What is wrong with the assembly and with those of its parts `holds` accepts.
+    fn wrongs(&self, cx: &ViewCx<'_>, hidden: Hidden, holds: impl Fn(Uuid) -> bool) -> Vec<Wrong> {
         let built = self.built(cx);
-        built.map_or_default(|built| wrong_with(cx.view, self.data, &built.model, holds))
+        built.map_or_default(|built| wrong_with(cx.view, self.data, &built.model, hidden, holds))
+    }
+
+    /// What fails in the assembly `instance` places only in parts hidden inside it here.
+    pub(crate) fn failures_hidden_in(&self, cx: &ViewCx<'_>, instance: Uuid) -> Vec<Failure> {
+        let shown = self.wrongs(cx, Hidden::Picked, |id| id == instance);
+        let all = self.wrongs(cx, Hidden::Told, |id| id == instance);
+        let hidden = all.into_iter().filter(|wrong| !shown.contains(wrong));
+        hidden
+            .filter_map(|wrong| match wrong {
+                Wrong::Failure(failure) => Some(failure),
+                Wrong::Doubt(_) | Wrong::LeftOut(_) => None,
+            })
+            .collect()
     }
 
     /// What the file of the parts `written` accepts lacks or may have wrong, a line each, besides
@@ -24,7 +37,7 @@ impl AssemblyWorkspace {
         written: impl Fn(Uuid) -> bool,
         whole: bool,
     ) -> Vec<String> {
-        let wrongs = self.wrongs(cx, written).into_iter();
+        let wrongs = self.wrongs(cx, Hidden::Picked, written).into_iter();
         let lines = wrongs.flat_map(|wrong| match wrong {
             Wrong::Failure(Failure::Step { .. } | Failure::Instance { .. }) => Vec::new(),
             Wrong::Doubt(Doubt::Steps { .. }) => wrong.lines(cx.view),

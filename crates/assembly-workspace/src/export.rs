@@ -431,9 +431,7 @@ impl AssemblyWorkspace {
             }
         };
         let instances = Self::assembly(cx).instances().iter();
-        let failing = instances
-            .filter(|instance| written(instance.id))
-            .flat_map(|instance| self.failure_gaps(cx, instance));
+        let failing = instances.flat_map(|instance| self.failure_gaps(cx, instance, written));
         let mut lines: Vec<String> = Vec::new();
         for line in failing.chain(self.wrong_gaps(cx, written, !outlines)) {
             if !lines.contains(&line) {

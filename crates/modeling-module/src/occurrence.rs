@@ -46,6 +46,10 @@ pub struct CopyOf {
     pub instance: Uuid,
     /// Which placement of the instance this is, the instance itself counting as 1.
     pub number: u32,
+    /// The pattern that made it.
+    pub pattern: Uuid,
+    /// What that pattern copied, a copy itself where one pattern repeats another.
+    pub from: Uuid,
 }
 
 /// What a model places, itself or through the assemblies it places.

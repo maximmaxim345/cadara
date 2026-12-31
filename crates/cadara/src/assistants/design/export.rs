@@ -10,7 +10,7 @@ use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
 use workspace_kit::export::{self, ExportError, Format};
-use workspace_kit::wrongs::wrong_with;
+use workspace_kit::wrongs::{wrong_with, Hidden};
 
 const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 // Grouping 3MF objects and disambiguating OBJ names can compare every pair.
@@ -115,7 +115,9 @@ pub fn lacking(project: &Project, cache: &ModelCache, id: Uuid) -> Result<Vec<St
     let mut lines: Vec<String> = Vec::new();
     for (source, left_out) in shown {
         let built = complete(cache, &view, source)?;
-        for wrong in wrong_with(&view, source, &built, |part| !left_out.contains(&part)) {
+        for wrong in wrong_with(&view, source, &built, Hidden::LeftOut, |part| {
+            !left_out.contains(&part)
+        }) {
             for line in wrong.lines(&view) {
                 let line = text(&line);
                 if !lines.contains(&line) {

@@ -29,7 +29,7 @@ use project::DocumentId;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use uuid::Uuid;
-use workspace_kit::wrongs::{wrong_inside, wrong_with, Failure, Wrong};
+use workspace_kit::wrongs::{wrong_inside, wrong_with, Failure, Hidden, Wrong};
 
 const fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
@@ -293,7 +293,9 @@ fn linked_pair() -> (Fixture, DocumentId) {
 fn wrongs(f: &Fixture, assembly: project::DataId) -> Vec<Wrong> {
     let cache = ModelCache::new(modules::kinds());
     let shown = cache.shown(&f.view(), assembly).unwrap();
-    wrong_with(&f.view(), assembly, shown.model(), |_| true)
+    wrong_with(&f.view(), assembly, shown.model(), Hidden::LeftOut, |_| {
+        true
+    })
 }
 
 /// What the rows of `assembly` in Parts say is wrong inside what each places.

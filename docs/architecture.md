@@ -1605,6 +1605,9 @@ assembly and a drawing get only the model. `workspace_kit::wrongs` goes through 
 model and all it places and returns the failed steps, warnings, damaged files and
 faults. The exports, drawings and Parts rows match every kind it returns, so a new
 kind does not compile until each of them says something or leaves it out on purpose.
+An export passes the parts checked in its dialog and `Hidden::Picked`, so it is told
+about the same models `workspace_kit::export` writes, `Occurrence::shown_source` below
+the top.
 
 `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every

@@ -464,7 +464,8 @@ naming why and each failed joint on it ("Revolute 1 failed: ..."):
   ("Base in Main doesn't build, ...").
 - It also names the joints, motion links, patterns and formulas that fail in a
   placed assembly, at any depth ("Revolute 1 of Table failed, so parts may
-  stand in the wrong place. Open Table to see why.").
+  stand in the wrong place. Open Table to see why."). The row keeps saying all of
+  this while a part is hidden here, inside it too.
 - What may only be wrong gives the row the amber warning mark instead, unless it
   shows an error: "Hole 1 of Bracket may not be as meant. Open Bracket to
   check.", one line for each part, for the warnings that leave the part

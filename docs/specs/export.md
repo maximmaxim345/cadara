@@ -118,6 +118,11 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   For those of an assembly it places the line says where to look: "Revolute 1 of
   Table failed, so parts may stand in the wrong place. Open Table to see why."
   One about parts the file leaves out is not named, and none in a DXF of a face.
+- The lines are about the parts checked in the dialog and what shows inside them.
+  A hidden part checked there counts, one hidden inside a placed assembly doesn't.
+  A copy of a pattern counts like the part it copies, also when it is exported
+  alone. A doubtful axis of a pattern is named with its copies, not with the part
+  they copy.
   At most three lines show, then "And 2 more, see the marked rows in Parts and
   Joints."
 - All of this comes from one place, `wrong_with` (`crates/workspace-kit/src/wrongs.rs`),

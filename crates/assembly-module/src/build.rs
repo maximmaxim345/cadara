@@ -2083,6 +2083,8 @@ impl BuildState {
                     copy: Some(CopyOf {
                         instance: original.of,
                         number,
+                        pattern: pattern.id,
+                        from: original.id,
                     }),
                     document: from.document.clone(),
                 };

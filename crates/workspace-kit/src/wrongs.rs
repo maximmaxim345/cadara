@@ -74,11 +74,23 @@ pub enum Doubt {
     Axis { assembly: DataId, pattern: Uuid },
 }
 
+/// Which hidden parts and assemblies of a model count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hidden {
+    /// None, for what a view shows.
+    LeftOut,
+    /// Those picked of the model itself, for a file, which never holds what is hidden inside them.
+    Picked,
+    /// All, for what tells of the assembly and not of a view or a file.
+    Told,
+}
+
 /// What is wrong with `model`, which `data` built to, and with the parts and assemblies it places
-/// whose ids `holds` accepts, each once.
+/// whose ids `holds` accepts and `hidden` lets count, each once.
 ///
-/// What is wrong with a joint, a motion link or a pattern counts while `holds` accepts one of its
-/// parts.
+/// What is wrong with an instance, a joint or a motion link counts while `holds` accepts one of
+/// its parts or a copy of one. What is wrong with where the copies of a pattern stand counts while
+/// it accepts one of those.
 ///
 /// A warning counts when the shape may differ from what was asked for
 /// ([`StepWarning::only_here`](modeling_module::step_error::StepWarning::only_here)), the one of a
@@ -88,15 +100,18 @@ pub fn wrong_with(
     view: &ProjectView,
     data: DataId,
     model: &BuiltModel,
+    hidden: Hidden,
     holds: impl Fn(Uuid) -> bool,
 ) -> Vec<Wrong> {
-    let mut search = Search::new(view);
-    search.look_into(data, model, &holds, &[]);
+    let mut search = Search::new(view, hidden);
+    let enters =
+        |placed: &Occurrence| (placed.shown || hidden != Hidden::LeftOut) && holds(placed.id);
+    search.look_into(data, model, (&holds, &enters), &[]);
     search.found
 }
 
 /// What is wrong inside each instance that the assembly `model` places, for the rows that tell of
-/// it. Instances with nothing wrong are not in it.
+/// it, whatever is hidden. Instances with nothing wrong are not in it.
 ///
 /// A list of parts asks with every frame it draws, so this goes through the instances once.
 #[must_use]
@@ -106,9 +121,9 @@ pub fn wrong_inside(view: &ProjectView, model: &BuiltModel) -> HashMap<Uuid, Vec
     }
     let positioned = positions_of(model);
     let instances = (model.occurrences.iter())
-        .filter(|placed| placed.shown && placed.copy.is_none() && !placed.source.is_flawless());
+        .filter(|placed| placed.copy.is_none() && !placed.source.is_flawless());
     let inside = instances.map(|placed| {
-        let mut search = Search::new(view);
+        let mut search = Search::new(view, Hidden::Told);
         search.enter(placed, &positioned);
         (placed.id, search.found)
     });
@@ -127,14 +142,19 @@ fn positions_of(model: &BuiltModel) -> Vec<(&[Uuid], Uuid)> {
 
 struct Search<'a> {
     view: &'a ProjectView,
+    hidden: Hidden,
     seen: HashSet<*const BuiltModel>,
     found: Vec<Wrong>,
 }
 
+/// Whether an id is of something looked at, and whether to look into something placed.
+type Looks<'a> = (&'a dyn Fn(Uuid) -> bool, &'a dyn Fn(&Occurrence) -> bool);
+
 impl<'a> Search<'a> {
-    fn new(view: &'a ProjectView) -> Self {
+    fn new(view: &'a ProjectView, hidden: Hidden) -> Self {
         Self {
             view,
+            hidden,
             seen: HashSet::new(),
             found: Vec::new(),
         }
@@ -146,7 +166,7 @@ impl<'a> Search<'a> {
         &mut self,
         data: DataId,
         model: &BuiltModel,
-        holds: &dyn Fn(Uuid) -> bool,
+        (holds, enters): Looks<'_>,
         positioned: &[(&[Uuid], Uuid)],
     ) {
         if model.is_flawless() || !self.seen.insert(std::ptr::from_ref(model)) {
@@ -167,9 +187,27 @@ impl<'a> Search<'a> {
         }
         let assembly = self.view.open_data_by_id::<AssemblyModule>(data);
         let assembly = assembly.as_ref().map(|assembly| assembly.persistent);
+        let copies = || {
+            model
+                .occurrences
+                .iter()
+                .filter_map(|o| Some((o.id, o.copy?)))
+        };
+        let held =
+            |id: Uuid| holds(id) || copies().any(|(copy, of)| of.instance == id && holds(copy));
         let concerns = |id: Uuid| {
+            // A pattern copies only what comes before the copies.
+            let mut placed = HashSet::new();
+            for (copy, of) in copies() {
+                if of.pattern == id || placed.contains(&of.from) {
+                    placed.insert(copy);
+                }
+            }
+            if !placed.is_empty() {
+                return placed.into_iter().any(holds);
+            }
             let parts = assembly.map_or_default(|assembly| parts_of(assembly, id));
-            parts.is_empty() || parts.into_iter().any(holds)
+            parts.is_empty() || parts.into_iter().any(held)
         };
         let faults = model.faults.iter().filter_map(|fault| {
             let (id, wrong) = wrong_of(data, fault);
@@ -190,8 +228,7 @@ impl<'a> Search<'a> {
         }
         let mut positioned = positioned.to_vec();
         positioned.extend(positions_of(model));
-        let placed = model.occurrences.iter().filter(|placed| placed.shown);
-        for placed in placed.filter(|placed| holds(placed.id)) {
+        for placed in model.occurrences.iter().filter(|placed| enters(placed)) {
             self.enter(placed, &positioned);
         }
         for wrong in others {
@@ -201,12 +238,20 @@ impl<'a> Search<'a> {
 
     /// Adds what is wrong with what `placed` places, `positioned` being those of the model around it.
     fn enter(&mut self, placed: &Occurrence, positioned: &[(&[Uuid], Uuid)]) {
+        let of = placed.copy.map_or(placed.id, |copy| copy.instance);
         let inside = positioned.iter().filter_map(|(path, joint)| {
             let (first, below) = path.split_first()?;
-            (*first == placed.id).then_some((below, *joint))
+            (*first == of).then_some((below, *joint))
         });
         let inside: Vec<_> = inside.collect();
-        self.look_into(placed.data, &placed.source, &|_| true, &inside);
+        let source = match self.hidden {
+            Hidden::Told => &placed.source,
+            Hidden::LeftOut | Hidden::Picked => placed.shown_source(),
+        };
+        // One the kernel can't place shows in neither, and its fault says so.
+        let hides = |id: Uuid| shows(&placed.source, id) && !shows(source, id);
+        let looks: Looks<'_> = (&|id| !hides(id), &|placed| placed.shown);
+        self.look_into(placed.data, source, looks, &inside);
     }
 
     fn add(&mut self, wrong: Wrong) {
@@ -228,6 +273,11 @@ impl<'a> Search<'a> {
         }
         steps
     }
+}
+
+fn shows(model: &BuiltModel, id: Uuid) -> bool {
+    let mut placed = model.occurrences.iter();
+    placed.any(|placed| placed.id == id && placed.shown)
 }
 
 /// Whether `step` makes some of the shape of `part`, or a later step that does builds on it.
@@ -291,7 +341,17 @@ fn parts_of(assembly: &Assembly, id: Uuid) -> Vec<Uuid> {
             .flat_map(|side| parts_of(assembly, side.joint))
             .collect();
     }
-    (assembly.pattern(id)).map_or_else(|| vec![id], |pattern| pattern.parts.clone())
+    // A pattern repeats others with all they place.
+    let (mut parts, mut asked, mut known) = (Vec::new(), vec![id], HashSet::from([id]));
+    while let Some(id) = asked.pop() {
+        match assembly.pattern(id) {
+            Some(pattern) => {
+                asked.extend(pattern.parts.iter().filter(|part| known.insert(**part)));
+            }
+            None => parts.push(id),
+        }
+    }
+    parts
 }
 
 impl Failure {

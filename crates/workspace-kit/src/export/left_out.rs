@@ -1,7 +1,7 @@
 //! What an exported file will lack of a model or have otherwise than meant.
 
 use crate::documents::few_list;
-use crate::wrongs::{makes_shape, name_in, wrong_with, Doubt, Failure, Wrong};
+use crate::wrongs::{makes_shape, name_in, wrong_with, Doubt, Failure, Hidden, Wrong};
 use modeling_module::expression::Units;
 use modeling_module::operation::import::{damaged_parts, part_names};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
@@ -27,7 +27,7 @@ pub struct OwnPart<'a> {
 /// What the file of `part` lacks or may have wrong, a line each.
 #[must_use]
 pub fn gaps_of_part(part: &OwnPart<'_>) -> Vec<String> {
-    let wrongs = wrong_with(part.view, part.data, part.built, |_| true);
+    let wrongs = wrong_with(part.view, part.data, part.built, Hidden::LeftOut, |_| true);
     let lines = wrongs.into_iter().flat_map(|wrong| match wrong {
         Wrong::Failure(Failure::Step { step, .. }) => failed_step(part, step).into_iter().collect(),
         Wrong::Doubt(Doubt::Steps { steps, .. }) => {
