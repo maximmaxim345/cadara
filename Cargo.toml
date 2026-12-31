@@ -58,6 +58,7 @@ desktop-mcp = { path = "crates/desktop-mcp" }
 rmcp = { version = "3.17", default-features = false, features = ["server"] }
 accesskit = "0.25"
 accesskit_unix = "0.24"
+accesskit_macos = "0.27"
 project = { path = "crates/project" }
 project-info = { path = "crates/project-info" }
 # To enable debugging of OpenCASCADE itself, use this instead:

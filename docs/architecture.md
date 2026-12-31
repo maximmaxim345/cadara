@@ -2707,10 +2707,14 @@ assembly need, which may hold a thousand parts. Few tests cover the crate.
 (`focus/area.rs`), and `focus/walk.rs` finds them on screen with a widget
 operation, so no list of them is kept. `focus/root.rs` wraps the page and moves
 the ring. The same walk tells a screen reader the page (`focus/walk/seen.rs`,
-`Seen`). On Linux `crates/cadara/src/reader.rs` makes the tree AccessKit hands
-to AT-SPI out of it. AccessKit's own thread listens for a screen reader from the
-start of the app, and its messages come in through a subscription. The page is
-walked after each frame only while an assistive tool asks. `focus/announce.rs`
+`Seen`). On Linux and macOS `crates/cadara/src/reader.rs` makes the tree
+AccessKit hands to the system out of it, and the messages of a screen reader come
+in through a subscription. The page is walked after each frame only once an
+assistive tool asks. On Linux AccessKit's own thread listens for one over AT-SPI
+from the start of the app. On macOS `reader/macos.rs` adds the three methods
+`NSAccessibility` asks for the children, the focus and what lies under a point to
+winit's view class at runtime, since AccessKit's own subclass needs the view before
+it is shown. Drop them once iced or winit hands the view to AccessKit. `focus/announce.rs`
 picks the notices and errors (`focus::alert`) it says by itself.
 
 ### 3.11 `occara` and `opencascade-sys`

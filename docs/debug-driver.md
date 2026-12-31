@@ -272,6 +272,13 @@ lines or `up`.
 for less motion, `msg motion:full` makes it fly whatever the system says, and
 `msg motion:system` asks the system again (`ux-core.md` 6.8).
 
+`msg reader` on macOS logs what the window tells an assistive tool, one line per
+area, control and text with its role, name, value, state and place
+(`docs/specs/ux-core.md` 6.6), without turning VoiceOver on. `msg
+reader:press:<name>` and `msg reader:focus:<name>` press a control or give it the
+focus as an assistive tool does. A hidden window is never in front, so nothing has
+the focus until `msg reader:front` says it is.
+
 `msg density:on` turns `Touch-sized controls` of the app's settings on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size

@@ -608,6 +608,23 @@ impl App {
                     }
                 } else if let Some(text) = name.strip_prefix("kbtype:") {
                     debug_driver::DebugKeyboard::type_text(text.replace('_', " "));
+                } else if let Some(name) = name.strip_prefix("reader") {
+                    #[cfg(target_os = "macos")]
+                    match name.split_once(':').map_or(("", ""), |(_, act)| {
+                        act.split_once(':').unwrap_or((act, ""))
+                    }) {
+                        (act @ ("press" | "focus"), name) => {
+                            let done = crate::reader::macos::found::act(name, act == "press");
+                            log::error!("debug reader {act} {name}: {done}");
+                        }
+                        ("front", _) => {
+                            let front = crate::reader::ReaderMessage::Focused(true);
+                            return iced::Task::done(Message::Reader(front));
+                        }
+                        _ => crate::reader::macos::found::log(),
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    log::error!("debug reader{name}: only on macOS");
                 } else if name == "kbdismiss" {
                     debug_driver::DebugKeyboard::dismiss();
                 } else if let Some(density) = name.strip_prefix("density:") {

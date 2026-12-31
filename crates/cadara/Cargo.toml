@@ -94,6 +94,8 @@ signaling.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+accesskit.workspace = true
+accesskit_macos.workspace = true
 objc2-foundation.workspace = true
 objc2-app-kit.workspace = true
 block2.workspace = true
@@ -172,6 +174,12 @@ harness = false
 name = "session"
 harness = false
 required-features = ["debug-driver"]
+
+# AppKit only answers on the main thread, where no test of a suite runs.
+[[test]]
+name = "reader_macos"
+path = "tests/reader_macos.rs"
+harness = false
 
 [[test]]
 name = "suite_1"

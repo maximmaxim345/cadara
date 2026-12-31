@@ -1465,8 +1465,9 @@ Keyboard.
 
 ### 6.6 Screen readers
 
-On Linux a screen reader like Orca reads the page and presses its controls. On
-macOS, on Windows and in the browser it finds nothing yet.
+On Linux a screen reader like Orca reads the page and presses its controls, and on
+macOS the page is there for VoiceOver the same way. On Windows and in the browser
+it finds nothing yet.
 
 - It is told the areas on screen in the order they are drawn (toolbar, title
   box, panels, suggestions, the buttons over the view, tabs, dialog, menu), and
@@ -1500,7 +1501,8 @@ macOS, on Windows and in the browser it finds nothing yet.
   is, nor that a submenu is open. On X11 the places on screen are those in the
   window, without the position of the window.
 - The app looks at the page for this only while an assistive tool like a screen
-  reader asks for it.
+  reader asks for it. macOS doesn't say when the last one is gone, so there it
+  goes on until the app ends.
 
 ### 6.7 Contrast
 

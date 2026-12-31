@@ -14,6 +14,8 @@ mod drawn;
 
 pub use crate::assistants::inspection;
 use crate::layout::{Page, SizeClass};
+#[cfg(target_os = "macos")]
+pub use crate::reader::macos::found::Said;
 pub use drawn::Drawn;
 use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
@@ -2212,6 +2214,9 @@ pub struct ShellHarness {
     held_meshes: Option<Arc<HeldWork>>,
     /// The window's widget tree between the events of the `ui_*` input and [`Self::page_event`].
     ui: Ui,
+    /// What the view of [`Self::put_behind_view`] sends the app.
+    #[cfg(target_os = "macos")]
+    heard: Option<iced::futures::channel::mpsc::UnboundedReceiver<crate::reader::ReaderMessage>>,
 }
 
 /// What a frame of [`ShellHarness`] draws while it settles.
@@ -2364,6 +2369,8 @@ impl ShellHarness {
             closes: false,
             held_meshes: None,
             ui: Ui::new(),
+            #[cfg(target_os = "macos")]
+            heard: None,
         }
     }
 
@@ -2400,6 +2407,8 @@ impl ShellHarness {
             closes: false,
             held_meshes: None,
             ui: Ui::new(),
+            #[cfg(target_os = "macos")]
+            heard: None,
         }
     }
 
@@ -2415,6 +2424,8 @@ impl ShellHarness {
             closes: false,
             held_meshes: None,
             ui: Ui::new(),
+            #[cfg(target_os = "macos")]
+            heard: None,
         }
     }
 
@@ -3155,6 +3166,8 @@ impl ShellHarness {
             closes: false,
             held_meshes: None,
             ui: Ui::new(),
+            #[cfg(target_os = "macos")]
+            heard: None,
         }
     }
 
@@ -3462,14 +3475,14 @@ impl ShellHarness {
     }
 
     /// A screen reader asks for the window.
-    #[cfg(target_os = "linux")]
+    #[cfg(reader)]
     pub fn ask_as_reader(&mut self) {
         self.run(crate::Message::Reader(crate::reader::ReaderMessage::Asked));
     }
 
     /// What a screen reader is told of the window after a frame, only the window itself until one
     /// asked.
-    #[cfg(target_os = "linux")]
+    #[cfg(reader)]
     pub fn told(&mut self) -> accesskit::TreeUpdate {
         // The second frame shows what the messages of the first changed.
         for _ in 0..2 {
@@ -3480,8 +3493,59 @@ impl ShellHarness {
         self.app.reader.told()
     }
 
+    /// Puts the page behind the view of a window that never shows, where an assistive tool on macOS
+    /// finds it. Only the main thread may do this, and the calls after it.
+    #[cfg(target_os = "macos")]
+    pub fn put_behind_view(&mut self) {
+        crate::reader::macos::found::stand_in(self.app.screen);
+        let backing = crate::reader::macos::found::backing().expect("the view is in a window");
+        #[allow(clippy::cast_possible_truncation, reason = "a scale is a small number")]
+        self.run(crate::Message::ScaleFactor(backing as f32));
+        let (sender, heard) = iced::futures::channel::mpsc::unbounded();
+        self.heard = Some(heard);
+        for message in [
+            crate::reader::ReaderMessage::Listening(sender),
+            crate::reader::ReaderMessage::Focused(true),
+        ] {
+            self.run(crate::Message::Reader(message));
+        }
+    }
+
+    /// What the elements of the view answer an assistive tool, in the order it reads them.
+    #[cfg(target_os = "macos")]
+    pub fn said_by_view(&mut self) -> Vec<Said> {
+        crate::reader::macos::found::said();
+        self.hear();
+        crate::reader::macos::found::said()
+    }
+
+    /// What the element of the view with the focus answers.
+    #[cfg(target_os = "macos")]
+    #[must_use]
+    pub fn focused_in_view(&self) -> Option<Said> {
+        crate::reader::macos::found::focused()
+    }
+
+    /// Presses the element of the view titled `title`, or without `press` gives it the focus,
+    /// `false` when it takes no press.
+    #[cfg(target_os = "macos")]
+    pub fn act_in_view(&mut self, title: &str, press: bool) -> bool {
+        let done = crate::reader::macos::found::act(title, press);
+        self.hear();
+        done
+    }
+
+    /// Runs what the view sent the app, then draws.
+    #[cfg(target_os = "macos")]
+    fn hear(&mut self) {
+        while let Some(message) = self.heard.as_mut().and_then(|heard| heard.try_recv().ok()) {
+            self.run(crate::Message::Reader(message));
+        }
+        self.told();
+    }
+
     /// Gives the control a screen reader knows as `id` the ring and with `press` presses it.
-    #[cfg(target_os = "linux")]
+    #[cfg(reader)]
     pub fn act(&mut self, id: accesskit::NodeId, press: bool) {
         let act = crate::reader::ReaderMessage::Act { id: id.0, press };
         self.run(crate::Message::Reader(act));

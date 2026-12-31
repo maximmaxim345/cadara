@@ -1,6 +1,6 @@
-//! What a screen reader on Linux is told of the window, and pressing its controls
+//! What a screen reader is told of the window, and pressing its controls
 //! (`docs/specs/ux-core.md` 6.6).
-#![cfg(all(debug_driver, target_os = "linux"))]
+#![cfg(all(debug_driver, reader))]
 
 use accesskit::{Action, Live, Node, NodeId, Role, Toggled, TreeUpdate};
 use cadara_lib::harness::ShellHarness;
