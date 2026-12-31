@@ -3046,8 +3046,11 @@ place of the page's start function. It is a crate of its own since
   the last walk that kept its steps, so it grows with steps times model
   size. Most of a state is its names: a step that changes none, such as a
   sketch, shares them with the step before it, and one that does copies the
-  table but shares each name (`NameRegistry`). The baseline parts take at
-  most 3 MB, a plate of 202 steps and 100 bosses 122 MB. Dropped with the
+  table but shares each name and the subshapes of those it left alone
+  (`NameRegistry`). A state keeps the table without its lookups, which
+  resuming makes again (`StoredNames`). Sketches, the faces of bodies and
+  their outlines are shared too, so a step keeps little beyond what it
+  changed. A plate of 200 steps with 100 bosses takes about 20 MB. Dropped with the
   part's data (`retain`) and on Stop (`ModelCache::stop`).
 - **Mesh cache** (`MeshCache`,
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
@@ -3059,9 +3062,11 @@ place of the page's start function. It is a crate of its own since
   Those the last mesh was made of stay, as a drag inside a placed assembly
   needs them at each step. It doesn't keep the models of sources, whose meshes
   go with the next mesh asked for once those are gone. A placed mesh copies the
-  triangles and names of every instance: 50 jars of 89,000 triangles each make
-  one of 230 MB. Each cap name also holds the whole outline of its region: 50
-  gears of 200 sides make one of 570 MB, 480 MB of it outlines. The mesh on
+  triangles of every instance, and the name of each of its faces and edges.
+  The names around those stay the ones of the source, with the path of
+  instances to put before them (`NamesAround`), as each side of a gear names
+  its caps and a cap name holds the whole outline of its region. 300
+  placements of 19 plates make a mesh of about 160 MB. The mesh on
   screen and the one before it, which the view still holds while the next is
   made, stay whatever their size. A dropped placed mesh made again moves the
   source meshes into place, a dropped mesh of a part is meshed and named
@@ -3821,12 +3826,15 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    gives the same bits natively and on the web (section 4), while builds
    (the walk, regions) still use the platform's math library, so code that
    moves from a build into `apply` has to switch to `sketch_solver::math`.
-7. **The memory of the walk cache.** (user-visible on parts of 200 steps and
-   more) Every link keeps a full walk state (`Link::after`), and the names of
-   a step that changes any still take a table of their own, so memory grows
-   with steps times model size (section 3.13). Keeping every fourth state
-   would save about half of it, and an edit would walk up to three more
-   steps, which on the baseline parts take up to 0.6 s each.
+7. **The memory of the walk cache.** (user-visible on parts of many hundred
+   steps) Every link keeps a full walk state (`Link::after`), and the names
+   of a step that changes any still take a table of their own, so memory
+   grows with steps times model size (section 3.13). Keeping every fourth
+   state would save about half of it, and an edit would walk up to three
+   more steps, which on the baseline parts take up to 0.6 s each. A walk
+   that resumes copies every shape, and the kept older builds of the part
+   hold those copies: about 50 MB after an hour of edits in a plate of 200
+   steps.
 8. **Shape sharing is safe by a rule nothing checks.** (maintainer) The rule
    is "triangulate once before publishing, copy before writing"
    (section 4). A new path that meshes or edits a shared shape without
