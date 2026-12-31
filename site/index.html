@@ -16,7 +16,6 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="fonts/source-serif-4-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="style.css" />
-    <script type="module" src="main.js"></script>
   </head>
   <body>
     <a class="skip" href="#open-lamp">Skip the animation</a>
@@ -30,24 +29,25 @@
 
     <main id="top">
       <div class="story">
-        <div class="stage" aria-hidden="true">
+        <div class="stage" aria-hidden="true" hidden>
           <div class="big">
             <svg viewBox="0 0 1540 1081"><path d="M346 288L755 406L745 1081L-10 1081Z" /></svg>
-            <img src="media/hero.webp" alt="" width="1201" height="1081" />
-            <img class="small" src="media/model.webp" alt="" width="901" height="811" />
+            <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/hero-small.webp" width="720" height="648" /><img src="media/hero.webp" alt="" width="1201" height="1081" loading="lazy" decoding="sync" /></picture>
+            <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/model-small.webp" width="347" height="313" /><img class="small" src="media/model.webp" alt="" width="528" height="476" loading="lazy" decoding="sync" /></picture>
           </div>
           <div class="floor"></div>
           <div class="device laptop" style="display: none">
-            <img src="media/app-wide.webp" alt="" width="1440" height="900" />
-            <img class="part" src="media/reflector-wide.webp" alt="" />
-            <img class="part" src="media/plinth-wide.webp" alt="" />
+            <img src="media/app-wide.webp" alt="" width="1440" height="900" loading="lazy" decoding="sync" />
+            <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/reflector-wide-small.webp" /><img class="part" src="media/reflector-wide.webp" alt="" loading="lazy" decoding="sync" /></picture>
+            <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/plinth-wide-small.webp" /><img class="part" src="media/plinth-wide.webp" alt="" loading="lazy" decoding="sync" /></picture>
           </div>
           <div class="device phone" style="display: none">
-            <img src="media/app-tall.webp" alt="" width="780" height="1688" />
-            <img class="part" src="media/reflector-tall.webp" alt="" />
+            <img src="media/app-tall.webp" alt="" width="780" height="1688" loading="lazy" decoding="sync" />
+            <img class="part" src="media/reflector-tall.webp" alt="" loading="lazy" decoding="sync" />
           </div>
+          <div class="room"></div>
           <canvas></canvas>
-          <div class="shot" style="display: none"><img alt="" /><img class="screen" alt="" /></div>
+          <div class="shot" style="display: none"><img src="media/ray.webp" alt="" loading="lazy" decoding="sync" /><img class="screen" src="media/ray-phone.webp" alt="" loading="lazy" decoding="sync" /></div>
           <div class="choice" data-tag="choice" style="display: none"><i></i><i></i></div>
           <svg class="notes"></svg>
           <span class="tag draft" data-tag="draft" style="display: none">Mia’s draft, Reflector</span>
@@ -63,69 +63,170 @@
         </div>
 
         <section class="chapter hero" id="hero">
-          <div class="caption">
-            <h1>Free, open source CAD, right in your browser.</h1>
-            <p>Design 3D parts and assemblies for anything you want to print or build.</p>
-            <p class="actions"><a class="button" href="https://cad.hinagata.app/">Open Hinagata</a></p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="big">
+                <svg viewBox="0 0 1540 1081"><path d="M346 288L755 406L745 1081L-10 1081Z" /></svg>
+                <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/hero-small.webp" width="720" height="648" /><img id="first" src="media/hero.webp" alt="" width="1201" height="1081" fetchpriority="high" /></picture>
+                <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/model-small.webp" width="347" height="313" /><img class="small" src="media/model.webp" alt="" width="528" height="476" fetchpriority="high" /></picture>
+              </div>
+              <div class="floor"></div>
+            </div>
+            <div class="caption">
+              <h1>Free, open source CAD, right in your browser.</h1>
+              <p>Design 3D parts and assemblies for anything you want to print or build.</p>
+              <p class="actions"><a class="button" href="https://cad.hinagata.app/">Open Hinagata</a></p>
+            </div>
           </div>
         </section>
 
         <section class="chapter" id="live">
-          <div class="caption">
-            <h2>See who is editing what, live.</h2>
-            <p>Model the same project together, even on a phone. While someone reshapes a part, anyone else with it open sees it move before they even finish.</p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="room duo">
+                <div class="editors" data-state="0"><b>You</b><div class="connection"><span>Online</span><span>Offline</span><span>Back online</span></div><b>Mia</b></div>
+                <div class="device laptop">
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/reflector-wide-small.webp" width="720" height="450" /><img class="screen" src="media/reflector-wide.webp" alt="" width="1440" height="900" loading="lazy" /></picture>
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/live-laptop-small.webp" width="635" height="397" /><img class="model" src="media/live-laptop.webp" alt="" width="1019" height="637" loading="lazy" /></picture>
+                </div>
+                <div class="device phone">
+                  <img class="screen" src="media/reflector-tall.webp" alt="" width="780" height="1688" loading="lazy" />
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/live-phone-small.webp" width="305" height="660" /><img class="model" src="media/live-phone.webp" alt="" width="398" height="860" loading="lazy" /></picture>
+                  <i class="finger" style="--x: 0.0981; --y: 1.3198"></i>
+                </div>
+                <span class="tag draft">Mia’s draft, Reflector</span>
+              </div>
+            </div>
+            <div class="caption">
+              <h2>See who is editing what, live.</h2>
+              <p>Model the same project together, even on a phone. While someone reshapes a part, anyone else with it open sees it move before they even finish.</p>
+              <p class="note">Our free server only brings devices together and data goes directly between them, so some office, guest or mobile networks need your own relay.</p>
+            </div>
           </div>
         </section>
 
         <section class="chapter" id="offline">
-          <div class="caption">
-            <h2>Going offline can’t stop you.</h2>
-            <p>Nothing freezes or goes read-only. Everyone keeps modeling locally, and your changes merge back together as soon as you’re back online.</p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="room duo">
+                <div class="editors" data-state="1"><b>You</b><div class="connection"><span>Online</span><span>Offline</span><span>Back online</span></div><b>Mia</b></div>
+                <div class="device laptop">
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/plinth-wide-small.webp" width="720" height="450" /><img class="screen" src="media/plinth-wide.webp" alt="" width="1440" height="900" loading="lazy" /></picture>
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/offline-laptop-small.webp" width="635" height="397" /><img class="model" src="media/offline-laptop.webp" alt="" width="1019" height="637" loading="lazy" /></picture>
+                </div>
+                <div class="device phone">
+                  <img class="screen" src="media/reflector-tall.webp" alt="" width="780" height="1688" loading="lazy" />
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/offline-phone-small.webp" width="305" height="660" /><img class="model" src="media/offline-phone.webp" alt="" width="398" height="860" loading="lazy" /></picture>
+                  <i class="finger" style="--x: 0.5000; --y: 1.4438"></i>
+                </div>
+                <svg class="notes pointer" style="--x: 0.8721; --y: 0.3208" viewBox="0 0 15 22"><path class="pointer" d="M0 0L0 19L5 14.5L8.5 22L12 20.4L8.6 13.2L15 12.6Z" /></svg>
+              </div>
+            </div>
+            <div class="caption">
+              <h2>Going offline can’t stop you.</h2>
+              <p>Nothing freezes or goes read-only. Everyone keeps modeling locally, and your changes merge back together as soon as you’re back online.</p>
+            </div>
           </div>
         </section>
 
         <section class="chapter" id="yours">
-          <div class="caption">
-            <h2>No cloud <span class="whole">lock-in</span>, and no paywall.</h2>
-            <p>Your projects live on your own devices, where no company can change the terms on you. All of Hinagata is free and open source, with no account needed.</p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="room duo">
+                <div class="editors" data-state="2"><b>You</b><div class="connection"><span>Online</span><span>Offline</span><span>Back online</span></div><b>Mia</b></div>
+                <div class="device laptop">
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/app-wide-small.webp" width="720" height="450" /><img class="screen" src="media/app-wide.webp" alt="" width="1440" height="900" loading="lazy" /></picture>
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/yours-laptop-small.webp" width="635" height="397" /><img class="model" src="media/yours-laptop.webp" alt="" width="1019" height="637" loading="lazy" /></picture>
+                </div>
+                <div class="device phone">
+                  <img class="screen" src="media/app-tall.webp" alt="" width="780" height="1688" loading="lazy" />
+                  <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/yours-phone-small.webp" width="305" height="660" /><img class="model" src="media/yours-phone.webp" alt="" width="398" height="860" loading="lazy" /></picture>
+                </div>
+              </div>
+            </div>
+            <div class="caption">
+              <h2>No cloud <span class="whole">lock-in</span>, and no paywall.</h2>
+              <p>Your projects live on your own devices, where no company can change the terms on you. All of Hinagata is free and open source, with no account needed.</p>
+            </div>
           </div>
         </section>
 
         <section class="chapter" id="change">
-          <div class="caption">
-            <h2>Big changes, without the cleanup.</h2>
-            <p>You shouldn’t have to repair half your model just because you edited a dimension deep in the design. Most of the time Hinagata gets it right by itself, and when it asks for a quick check, one tap on “Looks right” lets you move on.</p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="room square">
+                <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/change-small.webp" width="836" height="798" /><img class="fit" style="--x: -180; --y: -125; --n: 440" src="media/change.webp" alt="" width="1169" height="1115" loading="lazy" /></picture>
+                <span class="tag check" style="--x: 65.73; --y: 114.39"><svg viewBox="0 0 24 24"><path d="M12 3.5L22 20.5H2Z" /><path d="M12 10v5M12 17.6v.4" /></svg><span>A picked region changed, so the shape may be wrong. Check it, or pick the regions again.</span><b>Looks right</b></span>
+              </div>
+            </div>
+            <div class="caption">
+              <h2>Big changes, without the cleanup.</h2>
+              <p>You shouldn’t have to repair half your model just because you edited a dimension deep in the design. Most of the time Hinagata gets it right by itself, and when it asks for a quick check, one tap on “Looks right” lets you move on.</p>
+            </div>
           </div>
         </section>
 
         <section class="chapter" id="history">
-          <div class="caption">
-            <h2>Every change is kept, back to the first line.</h2>
-            <p>Your history doesn't disappear when you close the app, so you never have to save v2 and v3 copies just in case. Rewind to how your model looked last Tuesday, then jump right back to where you were.</p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="room first">
+                <svg class="fit notes" style="--x: -30; --y: -120; --n: 100" viewBox="-30 -120 100 220"><path class="sketch" d="M-6.3 -5.7L-5.9 -0.3L-5.3 0.9L-4.6 1.6L4.7 5.8L12.9 10.0L20.5 14.3L28.6 19.6L36.3 25.2L43.3 31.0L50.2 37.3L56.8 44.1L62.0 50.0L62.9 51.5L63.8 53.8L64.0 55.0L65.0 69.0L63.0 69.0L62.0 54.8L61.7 53.8L61.4 53.0L60.9 52.3L60.0 51.5L55.5 46.2L51.7 42.1L47.4 37.7L42.4 33.0L37.7 29.0L32.4 24.8L27.4 21.2L22.3 17.7L15.9 13.9L8.9 10.0L2.2 6.8L-5.0 3.7L-6.5 2.7L-7.5 1.2L-7.8 0.3L-8.0 -1.0L-14.1 -91.8L-14.5 -92.9L-15.2 -93.8L-15.8 -94.3L-16.8 -94.8L-18.0 -95.0L-25.0 -95.0L-25.0 -97.0L-17.1 -96.9L-15.5 -96.4L-14.1 -95.6L-13.4 -94.9L-12.7 -93.7L-12.2 -92.4L-12.0 -91.5Z" /><path class="axis" d="M-40.0 88.0L-40.0 -116.0" /></svg>
+                <span class="tag">Reflector</span>
+                <svg class="line"><line class="track" x2="100%" /><line class="marks" x2="100%" pathLength="26.001" /><line class="past first-step" /><line class="handle" x1="1.5%" x2="1.5%" y1="-15" y2="15" /></svg>
+              </div>
+            </div>
+            <div class="caption">
+              <h2>Every change is kept, back to the first line.</h2>
+              <p>Your history doesn't disappear when you close the app, so you never have to save v2 and v3 copies just in case. Rewind to how your model looked last Tuesday, then jump right back to where you were.</p>
+            </div>
           </div>
         </section>
 
         <section class="chapter" id="branches">
-          <div class="caption">
-            <h2>Try the wild idea without risking the good one.</h2>
-            <p>Branch off a separate version from any moment while the original stays untouched. Look at both from the exact same angle, and merge it back in if you like it better.</p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="room twins">
+                <picture><source media="(min-width: 2200px) and (min-height: 521px)" srcset="media/branch-desk-large.webp" width="980" height="939" /><source media="(max-width: 600px), (max-height: 520px)" srcset="media/branch-desk-small.webp" width="639" height="612" /><img class="fit" style="--x: -335; --y: -290; --n: 600" src="media/branch-desk.webp" alt="" width="590" height="565" loading="lazy" /></picture>
+                <picture><source media="(min-width: 2200px) and (min-height: 521px)" srcset="media/branch-wall-large.webp" width="1494" height="735" /><source media="(max-width: 600px), (max-height: 520px)" srcset="media/branch-wall-small.webp" width="974" height="479" /><img class="fit wall" style="--x: -490; --y: -210; --n: 915" src="media/branch-wall.webp" alt="" width="899" height="442" loading="lazy" /></picture>
+                <svg class="line"><line class="track" x2="100%" /><line class="past" x2="100%" pathLength="26.001" /><svg x="46.154%"><path class="side" d="M0 0C18 0 12 24 34 24" /><line class="side" x1="34" x2="42.308%" y1="24" y2="24" /></svg><svg x="57.692%"><line class="side-marks" x2="26.923%" y1="24" y2="24" pathLength="7.001" /></svg><line class="handle" x1="100%" x2="100%" y1="-15" y2="15" /></svg>
+              </div>
+            </div>
+            <div class="caption">
+              <h2>Try the wild idea without risking the good one.</h2>
+              <p>Branch off a separate version from any moment while the original stays untouched. Look at both from the exact same angle, and merge it back in if you like it better.</p>
+            </div>
           </div>
         </section>
 
         <section class="chapter" id="raytracing">
-          <div class="caption">
-            <h2>All of this runs in a browser tab.</h2>
-            <p>It isn't a video or a cloud stream. Switch on ray tracing anytime while you model, even on a phone, for real depth and reflections to judge how parts sit together.</p>
-            <p class="note">Browser ray tracing needs WebGPU.</p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="room"><div class="shot"><img class="screen" src="media/ray-phone.webp" alt="" width="780" height="1688" loading="lazy" /></div></div>
+            </div>
+            <div class="caption">
+              <h2>All of this runs in a browser tab.</h2>
+              <p>It isn't a video or a cloud stream. Switch on ray tracing anytime while you model, even on a phone, for real depth and reflections to judge how parts sit together.</p>
+              <p class="note">Browser ray tracing needs WebGPU.</p>
+            </div>
           </div>
         </section>
 
         <section class="chapter" id="lamp">
-          <div class="caption">
-            <h2>Take this lamp apart yourself.</h2>
-            <p>The model from this page opens straight in Hinagata, with no sign-up. Change a dimension or step through its history and see how it feels.</p>
-            <p class="actions"><a id="open-lamp" class="button" href="https://cad.hinagata.app/?open=lamp">Open the lamp</a></p>
-            <p class="note">New to CAD? Five short lessons walk you through the basics, starting with a key tag.</p>
+          <div class="page">
+            <div class="still" aria-hidden="true">
+              <div class="big">
+                <svg viewBox="0 0 1540 1081"><path d="M346 288L755 406L745 1081L-10 1081Z" /></svg>
+                <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/hero-small.webp" width="720" height="648" /><img src="media/hero.webp" alt="" width="1201" height="1081" loading="lazy" /></picture>
+                <picture><source media="(max-width: 600px), (max-height: 520px)" srcset="media/model-small.webp" width="347" height="313" /><img class="small" src="media/model.webp" alt="" width="528" height="476" loading="lazy" /></picture>
+              </div>
+              <div class="floor"></div>
+            </div>
+            <div class="caption">
+              <h2>Take this lamp apart yourself.</h2>
+              <p>The model from this page opens straight in Hinagata, with no sign-up. Change a dimension or step through its history and see how it feels.</p>
+              <p class="actions"><a id="open-lamp" class="button" href="https://cad.hinagata.app/?open=lamp">Open the lamp</a></p>
+              <p class="note">New to CAD? Five short lessons walk you through the basics, starting with a key tag.</p>
+            </div>
           </div>
         </section>
       </div>
@@ -137,5 +238,104 @@
       <a href="https://github.com/maximmaxim345/hinagata/issues">Report a problem</a>
       <a href="impressum/">Impressum</a>
     </footer>
+    <script>
+      // This runs before the first paint. It keeps the pictures clear of the words, then loads the rest one after the other.
+      {
+        const root = document.documentElement;
+        const chapters = [...document.querySelectorAll(".chapter")];
+        const measure = () => {
+          const words = chapters.slice(1, 8).map((chapter) => chapter.querySelector(".caption"));
+          const ends = words.map((caption) => caption.lastElementChild.getBoundingClientRect().bottom - caption.getBoundingClientRect().top);
+          root.style.setProperty("--words", `${Math.max(...ends)}px`);
+        };
+        // The large lamp in 120 pixels stands in until its picture is here.
+        const first = document.querySelector("#first");
+        if (!first.complete) {
+          first.style.background = "0 0 / 100% 100% url(data:image/webp;base64,UklGRmYEAABXRUJQVlA4WAoAAAAQAAAAdwAAbAAAQUxQSOoBAAARH6CgbRsWl+LdiYjAl5Cj7X8aOX97nlne9Va8G+65t3IDZizTzQ0yPsLiIcJtqmj7kI4Qho6TQf2exxb4F6oj+u/AbdtIUrT3egfbpH2EuDUrVN08xmE1BzDPoIA2Q0GyA+QMhuQlcJDhM7CboUMyIGNDQKdMA4HlVaqBGD1ANRCjN6gGorH2qEk0EGlhdV1N9cIAeqR2A9F6ifWabsGtdK2Wa6h4DzRkzcZVtkKLxaiUIuZbuCj7MKmjhVOJrEGXnoho4OB+6jkX4LvHQXFsxux4aCnrRNyhB5KQKmAHgQ88RxyXXLsembfsMZX1vhjsyp1z21Hb4tuDW5eDDYYE1RYAWsHhSEN2y9jZ2z0cDPW4IRGry3j/8l3JpIStvvn5oASul0m4KjtZYAVKol7GaGj4JiVWn8ILtBZHuhCqvrc5BgfJo3WSosAohUFC8VkLRSfnGO4mz3s22fgfJRVGyWRK8fJvHrnsDyZ3/t3k3zty3zU5VDnZod1kD7hkh0xaLlmAS37GQe5XLZVULW7kzBNu5L6/hjA85kau2M2N3MtRbpd0jlNJdYvbJWbyJYQh45ImHx7kBt1OcmCUJOHQwpH/lyjuksf2lm5yhxEykt3cHiNQty2qunup7tHqV/IHKEgMiTrrl1QIVlA4IFYCAABwEgCdASp4AG0APt1iq04xJakiK3WbGiAbiWUNvwWfgcv6Tfqv4Z0vyLa1dCIAe2VwjFflz8DJBfZKDo196fnyiWuFgHSbyjqkn92Xt5K6BNfiuecg0ygoHLfPbAH/BC2kaMylPxjZ7HQ0clpaOSXkLYkmxHZyzDvc4Jh9XQyfoauPqPPkDweBq5+/3QLsrGm4tZJ7p7otc50sKAAA/va6scaXu/IGedBuNH6EUbn6Yc/W7TwG+XsiQui10JQcrOdH5IQt3W/+mP5hJ7nDqDsy9JzncoFH0efVxZSkMZlPbnB8adUh39tR37rgjqX8hVaUUtkX1QDYpyM7xuUp/iRVTymTb9cr9v5pb2T1CoN+hd+73ZWKXk5q4u8xKxLIReCLuFfyRGERedLt/sA8Df3lrCmqdb1Wn9uXKPT8ABVLKOrS3ubDyoOfJnPBritbA26oqmHdgzxH566MppZK6iQADsAYImzD8HaNVMDxVf5OEa04hp84acGhikItVcaRz9/ylkVsXt2sniAbAPOFW0yJKzczN+WCmsb0eKjgpGbNgT2d/X2mgtfJbfSd9/FWh/2XOXjCokAHynGH5FbTwdjCv/75wv2vHmnO4msL/4CmAHbX7fuC4jw9THVOXpxT4aJw3/Y+30DLCPh9r4IVM4FX81owYXjH78LbAXMpiv5Hdib6d/HX+WMjjIm3Kcc9gL9gBFXKTBnxOn8ra1n3bUz3OsJpfolj4RcJD8xdnotktnSglUx+rVMvhzU8HnvNQxaWnTYR6EEmZGX0RtTvdLrm95/uaAAA)";
+          first.onload = () => first.removeAttribute("style");
+        }
+        // The page gets longer with the lamp, so the browser can't find a place by its pixel. Every history entry holds
+        // the chapter and how much of it had passed.
+        const live = () => root.classList.contains("live");
+        const located = () => {
+          // The stage shows a chapter until the next one reaches the top.
+          const line = live() ? 2 : innerHeight / 2;
+          const chapter = Math.max(0, chapters.findLastIndex((chapter) => chapter.getBoundingClientRect().top < line));
+          const { top, height } = chapters[chapter].getBoundingClientRect();
+          return { chapter, passed: -top / height, live: live() };
+        };
+        const restore = (place) => {
+          const chapter = chapters[place?.chapter];
+          if (!chapter) return;
+          // Where the lamp has come or gone since, the chapter opens at a moment with its words.
+          const words = place.chapter && (live() ? 0.75 : innerHeight / 4 / chapter.offsetHeight);
+          scrollTo(0, chapter.offsetTop + chapter.offsetHeight * (place.live === live() ? place.passed : words));
+        };
+        let place;
+        const remember = () => {
+          // On a reload Safari would rather go to the target of the address, so that goes once the reader has left it.
+          const target = document.getElementById(location.hash.slice(1))?.closest(".chapter") ?? chapters[0];
+          const address = target === chapters[place.chapter] ? location.href : location.pathname + location.search;
+          history.replaceState(place, "", address);
+        };
+        let width = root.clientWidth;
+        let [rest, turning] = [0, 0];
+        const scrolled = () => {
+          root.classList.toggle("scrolled", scrollY > 30);
+          if (turning && place.live === live()) return restore(place);
+          // A turned page scrolls before it tells of its new size.
+          if (width === root.clientWidth) place = located();
+          clearTimeout(rest);
+          rest = setTimeout(() => {
+            width = root.clientWidth;
+            place = located();
+            remember();
+          }, 200);
+        };
+        const release = () => {
+          clearTimeout(turning);
+          turning = 0;
+        };
+        measure();
+        addEventListener("resize", () => {
+          measure();
+          // A turned phone keeps its chapter. An address bar that comes or goes only changes the height.
+          if (width === root.clientWidth) return;
+          width = root.clientWidth;
+          // Safari scrolls back to the old pixel once it has turned the page, 0.3 seconds later.
+          release();
+          clearTimeout(rest);
+          turning = setTimeout(release, 800);
+          restore(place);
+        });
+        for (const type of ["pointerdown", "touchstart", "wheel", "keydown"]) addEventListener(type, release, { passive: true });
+        document.fonts.ready.then(measure);
+        addEventListener("scroll", scrolled, { passive: true });
+        history.scrollRestoration = "manual";
+        // A link can follow a scroll at once.
+        addEventListener("click", remember, true);
+        addEventListener("popstate", () => {
+          release();
+          restore(history.state);
+          scrolled();
+        });
+        restore(history.state);
+        scrolled();
+        // First what is on the screen, then the pictures of all chapters, and only then the lamp.
+        addEventListener("load", async () => {
+          const pictures = [...document.querySelectorAll(".still img")];
+          for (const picture of pictures) picture.loading = "eager";
+          await Promise.allSettled(pictures.map((picture) => picture.decode()));
+          // Asking for WebGL can hold up a slow device for a second, so the page is on the screen by then.
+          await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 250)));
+          // All at once, as each file only names the next ones.
+          const scenes = ["branches", "collaboration", "ending", "history", "model", "motion", "overlay", "story"];
+          for (const href of ["lamp.js", "render.js", "photos.js", ...scenes.map((name) => `scenes/${name}.js`)]) {
+            document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href }));
+          }
+          import("./main.js");
+        });
+      }
+    </script>
   </body>
 </html>

@@ -28,6 +28,25 @@ export const JOINTS = [
 export const widened = (radius, height, wide) =>
   height > NECK.height || radius < NECK.radius ? radius : NECK.radius + ((radius - NECK.radius) * (wide - NECK.radius)) / (105 - NECK.radius);
 
+/** The positions, corners and normals from the small numbers `squeezed` in pack-lamp.mjs made of them. */
+function unpacked(bytes, count, corners) {
+  const [places, index, normals] = [new Int16Array(count * 3), new Uint16Array(corners), new Int8Array(count * 3)];
+  const at = (from, i, long) => bytes[from + i] | (bytes[from + long + i] << 8);
+  let newest = 0;
+  for (let i = 0; i < corners; i += 1) {
+    const back = at(count * 6, i, corners);
+    index[i] = newest - back;
+    if (!back) newest += 1;
+  }
+  const rest = count * 6 + corners * 2;
+  for (let i = 0; i < count * 3; i += 1) {
+    const [step, before] = [at(0, i, count * 3), i % count ? i - 1 : -1];
+    places[i] = ((step >> 1) ^ -(step & 1)) + (before < 0 ? 0 : places[before]);
+    normals[i] = bytes[rest + i] + (before < 0 ? 0 : normals[before]);
+  }
+  return { places, index, normals };
+}
+
 export async function load(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
@@ -39,12 +58,7 @@ export async function load(url) {
   const length = new DataView(bytes).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, length)));
   const [count, corners] = [head.vertices, head.parts.reduce((sum, part) => sum + part.count, 0)];
-  let from = 4 + length;
-  const places = new Int16Array(bytes, from, count * 3);
-  from += count * 6;
-  const index = new Uint16Array(bytes, from, corners);
-  from += corners * 2;
-  const normals = new Int8Array(bytes, from, count * 3);
+  const { places, index, normals } = unpacked(new Uint8Array(bytes, 4 + length), count, corners);
   // Position in millimetres and normal, point by point.
   const data = new Float32Array(count * 6);
   for (let i = 0; i < count; i += 1) {
