@@ -28,7 +28,8 @@ native() {
     cp crates/sketch-text/fonts/*-LICENSE* "$out/fonts/"
     local about=(--locked)
     if [ "${RELEASE_OFFLINE:-}" = 1 ]; then about=(--frozen); fi
-    cargo about generate --fail "${about[@]}" about.hbs -o "$out/THIRD-PARTY-LICENSES.html"
+    cargo about generate --workspace --fail "${about[@]}" about.hbs -o "$out/THIRD-PARTY-LICENSES.html"
+    grep -q '>rmcp ' "$out/THIRD-PARTY-LICENSES.html" || { echo "Missing the assistant SDK notice." >&2; exit 1; }
     cat > "$out/NOTICE.txt" << EOF
 cadara $version
 
@@ -43,7 +44,9 @@ version 1.0, see the folder OpenCASCADE.
 It contains the fonts Source Serif 4, Fira Sans, Allerta Stencil, Share Tech Mono and a subset
 of DejaVu Sans, whose licenses are in the folder fonts.
 
-THIRD-PARTY-LICENSES.html lists the Rust crates it is built from and their licenses.
+Desktop packages include the cadara-mcp assistant helper under the same license as cadara.
+THIRD-PARTY-LICENSES.html lists the Rust crates of the app and the helper, including the
+rmcp SDK, and their licenses.
 EOF
 }
 

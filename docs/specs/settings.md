@@ -34,10 +34,13 @@ document, and the box never shows it.
   in `3D print` (`print.md`).
 - Working with others: `Your display name`, and `Connection settings…`, which
   opens the box of that name (`joining.md` section 3) over this one.
+  On desktop, [Assistants (MCP)](mcp.md) opens the controls for local
+  assistant connections. They start turned off. Each connection needs
+  its own project and access choice.
 
 ## 3. How a choice is kept
 
-- Each choice counts at once, in every tab, and is stored for the next start.
+- Except for assistant connections, each choice counts at once, in every tab, and is stored for the next start.
   There is no `Save` and no `Cancel`.
 - The name counts on Enter or when the box closes, also by quitting the app, and
   a session that runs takes it over for whoever connects next. An empty one, or one no

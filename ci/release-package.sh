@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release packages, each written with a .sha256 file beside it.
 #
-#   ci/release-package.sh native VERSION BIN NOTICES OUT   packs the app BIN for this system into OUT:
+#   ci/release-package.sh native VERSION BIN NOTICES OUT   packs BIN and cadara-mcp beside it into OUT:
 #                                                          a zipped cadara.app on macOS, a zip on Windows,
 #                                                          a tarball on Linux
 #   ci/release-package.sh web VERSION SITE NOTICES OUT     packs the web app in SITE into a zip in OUT
@@ -79,9 +79,12 @@ EOF
 
 native() {
     local version=$1 bin=$2 notices=$3 out=$4
-    local system name archive
+    local system name archive helper
     system=$(system)
     name=cadara-$version-$system
+    helper=$(dirname "$bin")/cadara-mcp
+    if [[ $system == windows-* ]]; then helper=$helper.exe; fi
+    [ -s "$helper" ] || { echo "Missing desktop helper $helper." >&2; exit 1; }
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
     case $system in
@@ -89,6 +92,9 @@ native() {
             local contents=$work/cadara.app/Contents
             mkdir -p "$contents/MacOS" "$contents/Resources"
             cp "$bin" "$contents/MacOS/cadara"
+            cp "$helper" "$contents/MacOS/cadara-mcp"
+            codesign --force --sign - "$contents/MacOS/cadara-mcp"
+            codesign --verify --strict "$contents/MacOS/cadara-mcp"
             cp -R "$notices" "$contents/Resources/licenses"
             info_plist "$version" > "$contents/Info.plist"
             # Without a signature over the whole bundle a downloaded app counts as damaged, not as unsigned.
@@ -100,6 +106,7 @@ native() {
         windows-*)
             mkdir "$work/$name"
             cp "$bin" "$work/$name/cadara.exe"
+            cp "$helper" "$work/$name/cadara-mcp.exe"
             cp -R "$notices" "$work/$name/licenses"
             archive=$out/$name.zip
             zip_folder "$work/$name" "$archive"
@@ -107,6 +114,7 @@ native() {
         linux-*)
             mkdir "$work/$name"
             cp "$bin" "$work/$name/cadara"
+            cp "$helper" "$work/$name/cadara-mcp"
             cp -R "$notices" "$work/$name/licenses"
             archive=$out/$name.tar.gz
             tar -czf "$archive" -C "$work" "$name"

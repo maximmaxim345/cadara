@@ -8,6 +8,9 @@ members = [
   "crates/computegraph",
   "crates/computegraph_macros",
   "crates/cadara",
+  "crates/desktop-mcp",
+  "crates/design-commands",
+  "crates/design-tools",
   "crates/icara",
   "crates/module",
   "crates/workspace",
@@ -48,6 +51,11 @@ members = [
 resolver = "2"
 
 [workspace.dependencies]
+design-tools = { path = "crates/design-tools" }
+design-commands = { path = "crates/design-commands" }
+schemars = { version = "1.2", features = ["uuid1"] }
+desktop-mcp = { path = "crates/desktop-mcp" }
+rmcp = { version = "3.17", default-features = false, features = ["server"] }
 accesskit = "0.25"
 accesskit_unix = "0.24"
 project = { path = "crates/project" }
@@ -97,6 +105,7 @@ iced = { version = "0.14", features = ["advanced", "webgl", "tokio", "canvas", "
 iced_runtime = "0.14"
 tracing-subscriber = "0.3"
 thiserror = "2.0"
+tiny-skia = { version = "0.11.4", default-features = false, features = ["std"] }
 dyn-clone = "1.0"
 fluent-syntax = "0.12"
 uuid = { version = "1.16", features = ["v4", "v5", "serde", "js"] }
@@ -148,6 +157,8 @@ url = "2.5"
 mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
+cap-std = "4.0.3"
+same-file = "1.0"
 libc = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 # Pinned: replay of old sketch changes computes with it (`docs/specs/saved-format.md` section 11).

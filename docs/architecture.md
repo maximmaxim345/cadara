@@ -37,6 +37,9 @@ Node, those of `crates/web-check/tests/` in a browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
+| `design-commands` | Typed edits, references, input checks and optional JSON schemas for four editing guides |
+| `design-tools` | Plan changes to sketches, Parts, Assemblies and Drawings, query geometry and lay out sheets without a window (section 7.6) |
+| `desktop-mcp` | Local desktop transport and typed tool requests, and the separate `cadara-mcp` stdio executable (section 3.15) |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the parts list and the Parts, Joints and Parameters panels |
@@ -86,6 +89,15 @@ flowchart TD
     cadara --> part-workspace
     cadara --> assembly-workspace
     cadara --> drawing-workspace
+    cadara --> design-tools
+    cadara --> desktop-mcp
+    desktop-mcp --> design-commands
+    design-tools --> design-commands
+    design-tools --> model-cache
+    design-tools --> drawing-module
+    design-tools --> assembly-module
+    design-tools --> modeling-module
+    drawing-workspace --> design-tools
     cadara --> workspace-kit
     cadara --> texts
     cadara --> modeling-workspace
@@ -2070,8 +2082,10 @@ so the assembly rebuilds with the played joints in place of the stored ones
 while the placed parts and their meshes come from the model cache and the
 mesh cache. Stopping commits an empty list, which puts the parts back.
 
-**Drawing workspace** (`crates/drawing-workspace`). It does not use the
-modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
+**Drawing workspace** (`crates/drawing-workspace`). The interactive tools and
+the Drawing planner share `design_tools::layout` for the first sheet, view
+placement, note sizes and sheet changes. The workspace owns the dialogs,
+painting and PDF export. It does not use the modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
 with a pipeline of its own (`sheet_view/paint.rs`, `sheet.wgsl`): one quad per
 stroke, in millimeters of paper around the middle of its view, so panning,
 zooming and dragging write only offsets. The shader leaves out the spaces of
@@ -3040,7 +3054,11 @@ place of the page's start function. It is a crate of its own since
 - **Boxes of models** (`BuiltModel::enclosing_box`,
   `crates/modeling-module/src/built_model.rs`): the box around a built model
   in its own frame, kept with the model from its first use. Interference and
-  the arrows of the Explode dialog turn it into place.
+  the arrows of the Explode dialog turn it into place. Two other boxes
+  have separate lazy caches. `BuiltModel::bounds` measures the exact shape.
+  `bounding_box` can include the triangles and their padding. Reading one
+  never supplies the value of the other. The caches start empty after a
+  clone or a transfer from a worker.
 - **`SELECTED`** (`crates/assembly-module/src/build.rs`): the body models of
   placed bodies, pruned of parts only it holds (section 3.4).
 
@@ -3116,6 +3134,148 @@ stop halfway.
   known mistakes. It can't be stopped, takes many seconds on a coil and
   shows lines through parts that touch. `tests/opposite.rs` needs neither the
   kernel nor a record: a view from the other side draws the same lines.
+
+### 3.15 Desktop assistants (`desktop-mcp`, `cadara/src/assistants`)
+
+A client starts `cadara-mcp` over stdio. The binary uses `rmcp` for MCP
+discovery, schemas, calls and results. Its library has the local transport
+and the request types the window accepts. Neither needs the project store,
+the CAD kernel or an iced application. The native shell only starts accepting
+connections on request in [App settings](specs/mcp.md). No helper, listener,
+grants or polling subscription are needed for ordinary startup or the web.
+
+The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
+one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
+Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
+The four editor guides can describe one action or a whole operation.
+For a constraint, the caller can ask for just one relation. That filters
+the generated schema and keeps its enclosing operation intact.
+The `schema` feature of `design-commands` derives the shapes from the Rust
+types and adds the bounds and conditions in `schema.rs`. The two batch tools
+derive their compact action and field lists from those schemas so discovery
+replies stay under 64 KiB.
+For compact replies `server/compact.rs` removes repeated or unrequested
+fields after the window has checked the result. A retry can get the full
+reply. The window always verifies complete picks and retains full receipts.
+These descriptions never read a project or identify a connection. Only
+`status` reports live access. The window does not accept a discovery request.
+
+1. `transport` accepts a bounded channel per helper on a private Unix socket
+   with peer credentials on Linux and macOS, or a local, logon-restricted
+   named pipe on Windows. The window assigns the channel identity and matching
+   label. Account checks do not identify an assistant. The window makes the
+   user choose an open, locally owned project for each live channel. Multiple
+   conversations using the same stdio process share its access. On macOS
+   a 64 KiB send buffer lets a reader drain even a full image reply within
+   the transfer deadline at the window's normal polling rate.
+2. `assistants.rs` has the connection controls. `authority/host.rs` connects
+   them to the window's open projects. `authority.rs` pins a grant to the
+   project instance, user, branch, access and channel. View and Own branch
+   start from the chosen branch. Main requires confirmation of the original
+   main branch by its current name. The grant and read revision live in this
+   window only. A tab change never retargets them.
+3. `policy` decodes the limited operation again in the window. A counted
+   kernel worker runs `design` on a disposable `Project::fork_with_files`
+   with an assistant author. Only referenced attachments added by
+   effective edits on this branch supply bytes to the worker. Its model cache uses the native build notes and
+   respects halted steps. A model image comes from a fresh mesh and the
+   thumbnail renderer. For `render`, `design/render.rs` projects the shown
+   leaves into a temporary orthographic frame, preserving placement paths
+   and body membership for focus. The same software rasterizer limits
+   work for crops and hatches cuts where the nearest kept surface faces
+   away, as in the viewport. To outline a visible step between parallel
+   surfaces it compares the planes of adjacent samples. A tile includes
+   a one-pixel margin for that comparison, trimmed before encoding.
+   No workspace camera or window is involved.
+   Only the approved branch supplies results. The client
+   sends no changes, log entries, paths, attachments or UI commands.
+4. Parameter edits use `PersistentData::settled` and rebuild the Part.
+   A literal one-sided Extrude edit uses `ExtrudeChange::SetExtent` on
+   the identified step and preserves its direction. Discovery, preview
+   and delivery share the eligibility check in `design/extrusion.rs`.
+   Comments go through `annotations::write_change`. A preview discards its
+   trial. For a write, `authority/changes.rs` checks the resulting entries
+   against the operation and tries the complete delivery on a replica.
+   On the app thread the live grant and the effective branch revision must
+   still match before returning data or accepting work. A retry of the latest
+   successful write can return its result without adding entries.
+5. The window uses `Project::receive` to preserve the host's session and Undo.
+   It refreshes outdated views and lets autosave pick up the new log entries,
+   without switching the user's branch or replacing drafts. A stopped
+   connection loses its pending results. Its worker still counts toward
+   the concurrency limit and safe kernel shutdown until it finishes.
+
+6. `authority/scope.rs` retains issued selection tuples and evidence per
+   grant. Branch History, build stops and changes to committed file
+   availability expire reads, selections and staged jobs. The window
+   also checks buffered replies before flushing more bytes.
+   `authority/jobs.rs` binds ordered chunks and cancellation to one
+   request. Finalization runs the same `design/batch.rs` as a direct call.
+   It checks intermediate edits on a private trial, replays the ordered
+   transactions into one change and compares dependent diagnostics.
+   The worker checks the exact delta. The host checks the entire reply
+   size and tries delivery on a replica before its final live check.
+7. For editor operations `design/batch/planner.rs` resolves aliases in
+   document scope and runs the four planners in `design-tools`
+   on successive views of a private replica. It replays their transactions
+   together and compares the resulting data and dependent diagnostics.
+   `authority/typed.rs` checks the ordered groups before delivery. A batch
+   of literal Extrude changes keeps its separate validation path.
+8. For each batch the new session's user UUID derives from the project,
+   branch and request UUID. This lets History recognize a past edit after
+   reopening without saving access credentials or changing the format.
+   `authority/revert.rs` checks the entry and its original History heads,
+   compares later effective edits and builds a compensating change for
+   the designer. A session marker grants no permissions.
+9. `authority/export.rs` holds one expiring export request and its locally
+   chosen destination inside the grant. `design/export.rs` builds STEP
+   products, meshes or drawing pages from the scoped replica with the
+   desktop export code. Mesh exports use the complete model at Medium
+   quality in millimeters, in binary STL, 3MF or OBJ. The picker runs
+   separately from connection polling. Its result has to match the
+   pending request even if the native dialog outlives that connection.
+   The worker stages a private file through the approved
+   directory handle while the window continues to accept cancellation.
+   Staging shares the export dialog's shutdown counter. Revocation and
+   window close remove the temporary name even during a blocked sync.
+   The window checks the grant, revision, directory identity, liveness
+   and expiry again, then links it into place without replacing a file.
+   Only a receipt goes to the client. Before each partial reply resumes,
+   the window checks the generation recorded when that reply began.
+
+The model checks used by assistants are available to other front ends.
+`design_tools::health` inspects solved sketches and tries releasing anchors
+and Fix constraints in a copy. `validation::check` can change one length
+in two independent replicas and rebuild. `dependencies` compares the
+affected models, placement overrides and drawing dimensions. It checks
+affected patterns and cuts at their own steps, before later features
+can obscure missing copies or consumed tools. It keeps the evidence for
+each failure separate from the compact diagnosis given to a caller.
+The edit
+path refuses a new failure. A trial instead lists it and retains the
+other sample. No temporary edit enters the original project log.
+
+`design_tools::sketch_edit::image` prepares strokes in the committed
+sketch's own plane. The desktop's `design/sketch_image.rs` maps them to
+pixels and returns a PNG with the image center and scale. The solver
+classifies the geometry. The application window and any open sketch
+draft stay out of the image.
+
+For exact measurements, `design_tools::inspection` walks committed placements
+through the model cache. It transforms measurements into the root document's
+frame. The worker keeps kernel objects local. The window retains bounded
+selection evidence in `authority/scope/geometry.rs`, including the placement
+path and the source state. It checks each continuation against the original
+query and each pick against its issued snapshot. A measurement resolves
+the exact item again on the worker before calling the shared measuring code.
+
+The integration tests in `desktop-mcp/tests` drive the executable and
+the local transport. `cadara/tests/assistant_access.rs` exercises grants,
+concurrent edits and the delivery boundary. `assistant_design.rs` checks
+the actual Part, Assembly, Drawing, image and discussion results.
+`assistant_inventory.rs` checks the four toolbar groups against the
+catalog. `desktop-mcp/tests/desktop_client.py` drives the stdio helper
+against a hidden desktop window with disposable projects.
 
 ## 4. Rules that hold everywhere
 
@@ -3992,6 +4152,56 @@ left out and the triangles the clip keeps:
 edge preview and overlays on a depth image are in `overlay_depth.rs`.
 
 ### 7.6 A new front end
+
+Run `cargo run -p design-tools --example plate` to build a plate in
+memory and change its width. The [example](../crates/design-tools/examples/plate.rs)
+checks the resulting volume without opening a window or connecting to MCP.
+The [rectangle tests](../crates/design-tools/tests/rectangle.rs) cover
+constraints and resizing.
+
+Run `cargo run -p design-tools --example reducer` to build a hollow
+[reducer](../crates/design-tools/examples/reducer.rs) in memory. Four
+dimensioned circles define the outer loft and the loft that cuts the
+bore. One inlet diameter controls both ends and keeps a 2 mm wall. The
+example rejects a size that would close the outlet, then enlarges the
+inlet from 60 to 80 mm. Its [test](../crates/design-tools/tests/reducer.rs)
+checks the four sketches and compares the solid's volume with the
+difference between the two frustums.
+
+Construct an edit from `design_tools::commands`,
+check its inputs and resolve references against earlier results in the same
+document. Give the planner fresh IDs and the build for that project view.
+Apply its transactions to a private copy and rebuild before planning the
+next edit. The front end owns access, stale view checks, validation of the
+finished model and recording the accepted changes in the project.
+
+The sketch tool and the planner share the rectangle construction in
+`modeling-module`. A front end can query sketch freedom there too. Interactive
+selection, previews and dialog state still belong to the workspaces.
+A new toolbar action needs an explicit command before other front ends
+can use it.
+
+The drawing workspace and the drawing planner use the same page layout
+in `design-tools`. Layout also builds for the web. The synchronous commands
+that project views from a model run on native targets. In the desktop app,
+`assistants/design/drawing_pdf.rs` prepares the same page for PDF export
+and sheet inspection. For a PNG, `sheet_image.rs` uses the drawing
+workspace's stroke renderer and rasterizes the font outlines with
+`tiny-skia`. The client receives the selected page without a screen capture
+or a file handle. Each assistant request shares a projection budget across
+views. The model cache counts mesh inputs before scheduling projection
+work and checks the accumulated work between slices, including before
+reserving space for the projected grid. The interactive workspace keeps
+its own scheduling and cancellation behavior.
+
+For a client of the open desktop app see section 3.15. Extend the MCP
+tool schema, the window's typed request and its allowed effect together.
+Register the schema in `server/tools.rs`, update the area's actions and
+guide, and record each limitation and its client test. Keep an explicit
+gap for a desktop command until the whole operation is available.
+Exercise it over stdio and against the real window with scratch projects
+([debug driver](debug-driver.md)). Keep the helper independent of startup,
+project storage and the debug driver.
 
 **Extension point.** The tools of section 3.2 for the step dialogs and
 the assembly dialogs, whose inputs are there for Extrude and the Joint.

@@ -63,15 +63,38 @@ pub const fn pen(line: &ViewLine, hidden: bool) -> Option<Pen> {
 
 /// The box around the visible ones of `lines`, whose middle is that of their view. It leaves out
 /// hidden lines, so showing them moves nothing.
+///
+/// # Panics
+/// If the segment count exceeds the address space.
 #[must_use]
 pub fn seen(lines: &[ViewLine]) -> Area {
+    let mut remaining = usize::MAX;
+    seen_bounded(lines, &mut remaining).expect("the segment count fits the address space")
+}
+
+/// Like [`seen`], charging each view to a shared segment budget before layout.
+///
+/// Count the chords used to measure a curve and at least one segment for
+/// every line, even one the box leaves out. Return `None` without changing
+/// the budget if the view will not fit.
+pub fn seen_bounded(lines: &[ViewLine], remaining: &mut usize) -> Option<Area> {
+    let mut left = *remaining;
     let mut low = [f64::INFINITY; 2];
     let mut high = [f64::NEG_INFINITY; 2];
     for line in lines {
         if line.hidden || line.kind == LineKind::Smooth {
+            let count = match &line.curve {
+                Curve2::Polyline(points) => points.len().saturating_sub(1).max(1),
+                _ => 1,
+            };
+            left = left.checked_sub(count)?;
             continue;
         }
-        for point in line.curve.points(BOX_CHORD) {
+        let points = line
+            .curve
+            .points_bounded(BOX_CHORD, left.saturating_add(1))?;
+        left = left.checked_sub(points.len().saturating_sub(1).max(1))?;
+        for point in points {
             for axis in 0..2 {
                 low[axis] = low[axis].min(point[axis]);
                 high[axis] = high[axis].max(point[axis]);
@@ -81,7 +104,8 @@ pub fn seen(lines: &[ViewLine]) -> Area {
     if low[0] > high[0] {
         (low, high) = ([0.0; 2], [0.0; 2]);
     }
-    Area { low, high }
+    *remaining = left;
+    Some(Area { low, high })
 }
 
 /// A sheet with nothing on it yet.

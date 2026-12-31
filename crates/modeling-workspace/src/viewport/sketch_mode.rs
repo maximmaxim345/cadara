@@ -3,6 +3,7 @@
 use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
+use modeling_module::operation::sketch_rectangle::{Anchor, Rectangle};
 use modeling_module::operation::sketch_solve::move_to;
 use modeling_module::operation::sketch_text::SketchText;
 use modeling_module::operation::text_path::TextPath;
@@ -1436,21 +1437,7 @@ fn draw(
         }
         SketchTool::Rectangle => {
             proposal.hints = inference.constraints;
-            if let Some((output, [p0, p1, _, p3])) = rectangle(first, &placed, ids) {
-                proposal.pending = vec![];
-                proposal.output = output;
-                // The sides through the first corner hold the sizes, so their values stay reachable.
-                proposal.sizes = sizes::rectangle_sizes((p0, p1), (p3, p0), first.pos, placed.pos);
-            } else {
-                let (c0, c2) = (first.pos, placed.pos);
-                proposal.guide = vec![
-                    c0,
-                    Point2D::new(c2.x, c0.y),
-                    c2,
-                    Point2D::new(c0.x, c2.y),
-                    c0,
-                ];
-            }
+            rectangle(first, &placed, None, ids, proposal);
         }
         _ => {
             proposal.hints = inference.constraints;
@@ -1517,45 +1504,33 @@ fn line_changes<'a>(
     (changes, inferred)
 }
 
-/// The rectangle with opposite corners `first` and `corner` and its corners in order, `None` when it has no area.
-fn rectangle(first: &Placed, corner: &Placed, ids: &mut Ids) -> Option<(ToolOutput, [Uuid; 4])> {
-    let (c0, c2) = (first.pos, corner.pos);
-    if (c0.x - c2.x).abs() < 1e-12 || (c0.y - c2.y).abs() < 1e-12 {
-        return None;
-    }
-    let (mut changes, inferred) = placed_changes([first, corner]);
-    let (p0, p2) = (first.point, corner.point);
-    let (p1, p3) = (ids.take(), ids.take());
-    changes.push(add_point(p1, Point2D::new(c2.x, c0.y)));
-    changes.push(add_point(p3, Point2D::new(c0.x, c2.y)));
-    let lines: Vec<Uuid> = (0..4).map(|_| ids.take()).collect();
-    for (line, (start, end)) in lines.iter().zip([(p0, p1), (p1, p2), (p2, p3), (p3, p0)]) {
-        changes.push(SketchChange::AddEntity {
-            id: *line,
-            entity: SketchEntity::Line { start, end },
-        });
-    }
-    for constraint in [
-        SketchConstraint::Horizontal { line: lines[0] },
-        SketchConstraint::Horizontal { line: lines[2] },
-        SketchConstraint::Vertical { line: lines[1] },
-        SketchConstraint::Vertical { line: lines[3] },
-    ] {
-        changes.push(SketchChange::AddConstraint {
-            id: ids.take(),
-            constraint,
-        });
-    }
-    Some((
-        ToolOutput {
-            changes,
-            inferred,
-            committed: true,
-            finished: false,
-            formulas: Vec::new(),
-        },
-        [p0, p1, p2, p3],
-    ))
+/// Keep the snaps of the placed points alongside the shape's own constraints.
+fn rectangle(
+    first: &Placed,
+    corner: &Placed,
+    center: Option<&Placed>,
+    ids: &mut Ids,
+    proposal: &mut Proposal,
+) {
+    let (a, b) = (first.pos, corner.pos);
+    let (mut changes, mut inferred) = placed_changes([first, corner]);
+    let Some(shape) = Rectangle::between((first.point, a), (corner.point, b), &mut changes, || {
+        ids.take()
+    }) else {
+        proposal.guide = vec![a, Point2D::new(b.x, a.y), b, Point2D::new(a.x, b.y), a];
+        return;
+    };
+    let anchor = center.map_or(Anchor::Corner, |center| {
+        changes.extend(center.changes.iter().cloned());
+        inferred.extend(&center.inferred);
+        shape.center_at(center.point, &mut changes, || ids.take());
+        Anchor::Center
+    });
+    proposal.pending = vec![];
+    proposal.sizes = shape
+        .sizes(anchor, (b.x - a.x).abs(), (b.y - a.y).abs())
+        .into();
+    proposal.output = variants::committed(changes, inferred);
 }
 
 /// Completes a circle at its rim click or an arc at its third click `subject`, through or tangent to where `inference` put it.

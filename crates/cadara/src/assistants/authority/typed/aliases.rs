@@ -1,0 +1,377 @@
+//! An ID can occur in two sketches, sheets or exploded views in one document.
+//! Keep the originating object alongside each alias for scoped operations.
+use super::{batch, Error, Operation, Uuid};
+use desktop_mcp::policy::{
+    assembly_edit::Edit as A,
+    drawing_edit::Edit as D,
+    part_edit::Edit as P,
+    sketch_edit::{Edit as S, Target},
+};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Step,
+    Folder,
+    Parameter,
+    Geometry(Uuid),
+    Constraint(Uuid),
+    Instance,
+    Joint,
+    Link,
+    Explosion,
+    Motion(Uuid),
+    Sheet,
+    View(Uuid),
+    Note(Uuid),
+    Dimension(Uuid),
+    Removed,
+}
+
+fn part(edit: &P, seed: Uuid) -> Option<(Uuid, Kind)> {
+    Some(match edit {
+        P::Extrude { .. }
+        | P::LinearPattern { .. }
+        | P::CircularPattern { .. }
+        | P::Mirror { .. }
+        | P::Loft { .. }
+        | P::Combine { .. }
+        | P::Move { .. }
+        | P::Scale { .. }
+        | P::Revolve { .. }
+        | P::ThroughHole { .. }
+        | P::Fillet { .. }
+        | P::Chamfer { .. }
+        | P::Shell { .. } => (seed, Kind::Step),
+        P::Number { step, .. }
+        | P::Expression { step, .. }
+        | P::Rename { step, .. }
+        | P::Suppress { step, .. }
+        | P::Reorder { step, .. } => (step.id()?, Kind::Step),
+        P::Remove { step } => (step.id()?, Kind::Removed),
+        P::Group { .. } => (seed, Kind::Folder),
+        P::AddParameter { .. } => (seed, Kind::Parameter),
+        P::Ungroup { folder } => (folder.id()?, Kind::Removed),
+        P::RenameFolder { folder, .. } => (folder.id()?, Kind::Folder),
+        P::EditParameter { parameter, .. } | P::RenameParameter { parameter, .. } => {
+            (parameter.id()?, Kind::Parameter)
+        }
+        P::RemoveParameter { parameter } => (parameter.id()?, Kind::Removed),
+    })
+}
+
+fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
+    Some(match edit {
+        A::Insert { .. } => (seed, Kind::Instance),
+        A::CreateJoint { .. } => (seed, Kind::Joint),
+        A::CreateLink { .. } => (seed, Kind::Link),
+        A::CreateExplosion { .. } => (seed, Kind::Explosion),
+        A::AddStep { explosion, .. } => (seed, Kind::Motion(explosion.id()?)),
+        A::EditStep {
+            explosion, step, ..
+        } => (step.id()?, Kind::Motion(explosion.id()?)),
+        A::RemoveStep { step, .. } => (step.id()?, Kind::Removed),
+        A::RenameExplosion { explosion, .. } | A::SetTrails { explosion, .. } => {
+            (explosion.id()?, Kind::Explosion)
+        }
+        A::Move { instance, .. }
+        | A::Ground { instance, .. }
+        | A::RenameInstance { instance, .. }
+        | A::SetOverride { instance, .. }
+        | A::ResetOverride { instance, .. } => (instance.id()?, Kind::Instance),
+        A::RemoveInstance { instance } => (instance.id()?, Kind::Removed),
+        A::RepickSnap { joint, .. }
+        | A::RenameJoint { joint, .. }
+        | A::ChangeJointKind { joint, .. }
+        | A::SetAxis { joint, .. }
+        | A::FlipJoint { joint }
+        | A::SetLimit { joint, .. }
+        | A::ClearLimit { joint, .. }
+        | A::DriveJoint { joint, .. }
+        | A::SolveTogether { joint } => (joint.id()?, Kind::Joint),
+        A::RemoveJoint { joint } => (joint.id()?, Kind::Removed),
+        A::RenameLink { link, .. } | A::ReverseLink { link } => (link.id()?, Kind::Link),
+        A::RemoveLink { link } => (link.id()?, Kind::Removed),
+    })
+}
+
+fn sketch(edit: &S, seed: Uuid) -> Option<(Uuid, Kind)> {
+    Some(match edit {
+        S::Create { .. } => (seed, Kind::Step),
+        S::Point { sketch, .. }
+        | S::RoundProfile { sketch, .. }
+        | S::Rectangle { sketch, .. }
+        | S::Line { sketch, .. }
+        | S::Circle { sketch, .. }
+        | S::Arc { sketch, .. }
+        | S::Ellipse { sketch, .. } => (seed, Kind::Geometry(sketch.id()?)),
+        S::Constrain { sketch, .. } => (seed, Kind::Constraint(sketch.id()?)),
+        S::Dimension {
+            sketch, constraint, ..
+        }
+        | S::SetCoordinate {
+            sketch, constraint, ..
+        }
+        | S::Expression {
+            sketch, constraint, ..
+        }
+        | S::Keep { sketch, constraint }
+        | S::PlaceDimension {
+            sketch, constraint, ..
+        } => (constraint.id()?, Kind::Constraint(sketch.id()?)),
+        S::RemoveConstraint { constraint, .. } => (constraint.id()?, Kind::Removed),
+        S::MovePoint { sketch, point, .. }
+        | S::ReleaseFix {
+            sketch,
+            geometry: point,
+        }
+        | S::Construction {
+            sketch,
+            entity: point,
+            ..
+        }
+        | S::Trim {
+            sketch,
+            entity: point,
+            ..
+        }
+        | S::Extend {
+            sketch,
+            entity: point,
+            ..
+        } => (point.id()?, Kind::Geometry(sketch.id()?)),
+        S::Plane { sketch, .. } | S::Offset { sketch, .. } => (sketch.id()?, Kind::Step),
+    })
+}
+
+fn drawing(edit: &D, seed: Uuid) -> Option<(Uuid, Kind)> {
+    Some(match edit {
+        D::StartSheet { .. } | D::AddSheet { .. } => (seed, Kind::Sheet),
+        D::AddBase { sheet, .. } | D::AddSide { sheet, .. } => (seed, Kind::View(sheet.id()?)),
+        D::AddNote { sheet, .. } => (seed, Kind::Note(sheet.id()?)),
+        D::AddDimension { sheet, .. } => (seed, Kind::Dimension(sheet.id()?)),
+        D::SetSheet { sheet, .. } | D::SetTitle { sheet, .. } => (sheet.id()?, Kind::Sheet),
+        D::EditView { sheet, view, .. } | D::SetExplosion { sheet, view, .. } => {
+            (view.id()?, Kind::View(sheet.id()?))
+        }
+        D::DeleteView { view, .. } => (view.id()?, Kind::Removed),
+        D::EditNote { sheet, note, .. } => (note.id()?, Kind::Note(sheet.id()?)),
+        D::DeleteNote { note, .. } => (note.id()?, Kind::Removed),
+        D::RepickDimension {
+            sheet, dimension, ..
+        }
+        | D::EditDimension {
+            sheet, dimension, ..
+        }
+        | D::ConfirmDimension {
+            sheet, dimension, ..
+        } => (dimension.id()?, Kind::Dimension(sheet.id()?)),
+        D::DeleteDimension { dimension, .. } => (dimension.id()?, Kind::Removed),
+    })
+}
+
+fn output(op: &Operation, seed: Uuid) -> Option<(Uuid, Kind)> {
+    match op {
+        Operation::PartEdit { edit, .. } => part(edit, seed),
+        Operation::AssemblyEdit { edit, .. } => assembly(edit, seed),
+        Operation::SketchEdit { edit, .. } => sketch(edit, seed),
+        Operation::DrawingEdit { edit, .. } => drawing(edit, seed),
+        Operation::ChangeExtrude { .. } => None,
+    }
+}
+
+pub(super) fn output_id(op: &Operation, seed: Uuid) -> Option<Uuid> {
+    output(op, seed).map(|(id, _)| id)
+}
+
+#[derive(Default)]
+pub(super) struct Aliases {
+    names: BTreeMap<String, (Uuid, Uuid)>,
+    kinds: BTreeMap<String, Kind>,
+}
+
+impl Aliases {
+    fn named(&self, alias: &str, expected: Kind) -> Option<Uuid> {
+        if self.kinds.get(alias) != Some(&expected) {
+            return None;
+        }
+        self.names.get(alias).map(|(_, id)| *id)
+    }
+
+    fn id(&self, target: &Target, expected: Kind) -> Option<Uuid> {
+        match target {
+            Target::Id(id) => Some(*id),
+            Target::Named { alias } => self.named(alias, expected),
+        }
+    }
+
+    fn sketch_inputs(&self, edit: &S) -> bool {
+        // Resolve the containing step first. Every other target, including
+        // every operand of a geometric relation, belongs to that sketch.
+        let mut edit = edit.clone();
+        let (sketch, child): (_, fn(Uuid) -> Kind) = match &mut edit {
+            S::Create { .. } => return true,
+            S::Dimension { sketch, .. }
+            | S::Expression { sketch, .. }
+            | S::SetCoordinate { sketch, .. }
+            | S::Keep { sketch, .. }
+            | S::RemoveConstraint { sketch, .. }
+            | S::PlaceDimension { sketch, .. } => (sketch, Kind::Constraint),
+            S::Point { sketch, .. }
+            | S::MovePoint { sketch, .. }
+            | S::ReleaseFix { sketch, .. }
+            | S::Rectangle { sketch, .. }
+            | S::RoundProfile { sketch, .. }
+            | S::Line { sketch, .. }
+            | S::Circle { sketch, .. }
+            | S::Arc { sketch, .. }
+            | S::Ellipse { sketch, .. }
+            | S::Constrain { sketch, .. }
+            | S::Construction { sketch, .. }
+            | S::Trim { sketch, .. }
+            | S::Extend { sketch, .. }
+            | S::Plane { sketch, .. }
+            | S::Offset { sketch, .. } => (sketch, Kind::Geometry),
+        };
+        let Some(id) = self.id(sketch, Kind::Step) else {
+            return false;
+        };
+        *sketch = Target::Id(id);
+        edit.resolve(|alias| self.named(alias, child(id)))
+    }
+
+    fn assembly_inputs(&self, edit: &A) -> bool {
+        let placement = |t| self.id(t, Kind::Instance).is_some();
+        let explosion = |t| self.id(t, Kind::Explosion);
+        let joint = |t| self.id(t, Kind::Joint).is_some();
+        let motion = |owner, target| {
+            explosion(owner).is_some_and(|id| self.id(target, Kind::Motion(id)).is_some())
+        };
+        match edit {
+            A::CreateExplosion { instances, .. } => instances.iter().all(placement),
+            A::AddStep {
+                explosion: owner,
+                instances,
+                ..
+            } => explosion(owner).is_some() && instances.iter().all(placement),
+            A::EditStep {
+                explosion,
+                step,
+                instances,
+                ..
+            } => motion(explosion, step) && instances.iter().all(placement),
+            A::RemoveStep { explosion, step } => motion(explosion, step),
+            A::SetTrails {
+                explosion: owner, ..
+            }
+            | A::RenameExplosion {
+                explosion: owner, ..
+            } => explosion(owner).is_some(),
+            A::Insert {
+                source_document, ..
+            } => source_document.id().is_some(),
+            A::Move { instance, .. }
+            | A::RenameInstance { instance, .. }
+            | A::SetOverride { instance, .. }
+            | A::ResetOverride { instance, .. }
+            | A::Ground { instance, .. }
+            | A::RemoveInstance { instance } => placement(instance),
+            A::CreateJoint { first, second, .. } => placement(first) && placement(second),
+            A::DriveJoint {
+                joint: owner,
+                check_pair,
+                ..
+            } => joint(owner) && check_pair.iter().flatten().all(placement),
+            A::RepickSnap {
+                joint: owner,
+                instance,
+                ..
+            } => joint(owner) && placement(instance),
+            A::CreateLink { sides, .. } => sides.iter().all(|side| joint(&side.joint)),
+            A::RenameLink { link, .. } | A::ReverseLink { link } | A::RemoveLink { link } => {
+                self.id(link, Kind::Link).is_some()
+            }
+            A::RenameJoint { joint: owner, .. }
+            | A::ChangeJointKind { joint: owner, .. }
+            | A::SetAxis { joint: owner, .. }
+            | A::FlipJoint { joint: owner }
+            | A::SetLimit { joint: owner, .. }
+            | A::ClearLimit { joint: owner, .. }
+            | A::RemoveJoint { joint: owner }
+            | A::SolveTogether { joint: owner } => joint(owner),
+        }
+    }
+
+    fn drawing_inputs(&self, edit: &D) -> bool {
+        let Some(sheet) = edit.sheet() else {
+            return true;
+        };
+        let Some(id) = self.id(sheet, Kind::Sheet) else {
+            return false;
+        };
+        match edit {
+            D::EditNote { note, .. } | D::DeleteNote { note, .. } => {
+                self.id(note, Kind::Note(id)).is_some()
+            }
+            D::AddDimension { view, .. }
+            | D::AddSide { parent: view, .. }
+            | D::SetExplosion { view, .. }
+            | D::EditView { view, .. }
+            | D::DeleteView { view, .. } => self.id(view, Kind::View(id)).is_some(),
+            D::RepickDimension { dimension, .. }
+            | D::EditDimension { dimension, .. }
+            | D::ConfirmDimension { dimension, .. }
+            | D::DeleteDimension { dimension, .. } => {
+                self.id(dimension, Kind::Dimension(id)).is_some()
+            }
+            D::StartSheet { .. }
+            | D::AddSheet { .. }
+            | D::SetSheet { .. }
+            | D::SetTitle { .. }
+            | D::AddBase { .. }
+            | D::AddNote { .. } => true,
+        }
+    }
+
+    fn inputs(&self, op: &Operation) -> bool {
+        match op {
+            Operation::PartEdit { edit, .. } => {
+                let kind = match edit {
+                    P::RenameFolder { .. } | P::Ungroup { .. } => Kind::Folder,
+                    P::EditParameter { .. }
+                    | P::RenameParameter { .. }
+                    | P::RemoveParameter { .. } => Kind::Parameter,
+                    _ => Kind::Step,
+                };
+                edit.clone().resolve(|alias| self.named(alias, kind))
+            }
+            Operation::SketchEdit { edit, .. } => self.sketch_inputs(edit),
+            Operation::AssemblyEdit { edit, .. } => self.assembly_inputs(edit),
+            Operation::DrawingEdit { edit, .. } => self.drawing_inputs(edit),
+            Operation::ChangeExtrude { .. } => false,
+        }
+    }
+
+    pub(super) fn check(
+        &mut self,
+        raw: &Operation,
+        op: &Operation,
+        seed: Uuid,
+        actual: Uuid,
+    ) -> Result<(), Error> {
+        let mut requested = raw.clone();
+        let (document, name) = batch::resolve(&self.names, &mut requested)?;
+        let (id, kind) = output(&requested, seed).ok_or(Error::Denied)?;
+        if requested != *op || id != actual {
+            return Err(Error::Denied);
+        }
+        if !self.names.is_empty() && !self.inputs(raw) {
+            return Err(Error::Invalid);
+        }
+        if let Some(name) = name {
+            self.kinds.insert(name.clone(), kind);
+            self.names.insert(name, (document, id));
+        }
+        Ok(())
+    }
+}

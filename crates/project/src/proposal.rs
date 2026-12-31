@@ -278,6 +278,24 @@ impl Project {
         Ok((before, merge))
     }
 
+    /// The changes that applied on `branch` at the supplied History heads.
+    /// A concurrent edit can have a smaller log key without being in this set.
+    #[must_use]
+    pub fn applied_changes_at(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        heads: &[LogKey],
+    ) -> BTreeSet<LogKey> {
+        let rules = Rules::new(&self.log, reg);
+        rules
+            .effective(branch, &rules.reached(heads))
+            .iter()
+            .filter(|key| matches!(rules.entry(key).payload, LogPayload::Changes(_)))
+            .copied()
+            .collect()
+    }
+
     /// The changes `branch` applies, without user state.
     #[must_use]
     pub fn applied_changes(&self, reg: &ModuleRegistry, branch: BranchId) -> BTreeSet<LogKey> {

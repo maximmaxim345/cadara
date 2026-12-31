@@ -100,6 +100,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 - Projects with folders, Part, Assembly and Drawing documents, autosave and undo and redo of every change
 - [History](docs/specs/history.md): a timeline of a document's changes to open any earlier state read only, measure, section and export it
 - [Branches](docs/specs/branches.md): try a variant of the whole project beside the original and merge it back, with a review of what both changed
+- [Desktop assistants (MCP)](docs/specs/mcp.md) can edit sketches, parts, assemblies and drawings on a branch you review in History, measure the result and request approval to export STEP and PDF files
 - [Live sessions](docs/specs/sessions.md): invite others into a project with a code, let them view or edit, see each other's open drafts and go on offline. On the desktop this works in the local network, over the internet and in the browser it needs a [signaling service](docs/signaling.md)
 - [Comments](docs/specs/comments.md) on faces, edges and parts, with answers
 - Sketches with lines, rectangles, circles, arcs, ellipses, splines, slots, polygons and text, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns

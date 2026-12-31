@@ -305,11 +305,9 @@ impl<'a> Work<'a> {
             self.looks += self.buckets.count(&corners);
             self.at.part += 1;
         }
-        let last = self.at.part == self.occluders.len();
-        if last {
-            self.buckets.counted();
-        }
-        last
+        // Yield after the last count so a caller can check the work done
+        // before the grid reserves space for all those entries.
+        self.at.part == self.occluders.len()
     }
 
     fn place(&mut self) -> bool {

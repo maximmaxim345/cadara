@@ -1,0 +1,30 @@
+[package]
+name = "design-tools"
+description = "Inspect project geometry and plan edits without a window or transport"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+assembly-module.workspace = true
+design-commands.workspace = true
+drawing-module.workspace = true
+view-lines.workspace = true
+materials.workspace = true
+model-cache.workspace = true
+model-io.workspace = true
+modeling-module.workspace = true
+module.workspace = true
+nalgebra.workspace = true
+occara.workspace = true
+project.workspace = true
+serde_json.workspace = true
+sketch-solver.workspace = true
+texts.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+modules.workspace = true
+design-commands = { workspace = true, features = ["schema"] }

@@ -1286,6 +1286,47 @@ fn translate_constraint(
     }
 }
 
+/// The first line joining these two points, in either direction.
+#[must_use]
+pub fn line_between(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {
+    sketch.entities.iter().find_map(|(id, entity)| {
+        let SketchEntity::Line { start, end } = *entity else {
+            return None;
+        };
+        ((start, end) == (a, b) || (start, end) == (b, a)).then_some(*id)
+    })
+}
+
+/// Whether two circles or arcs of different size touch from inside at a
+/// shared point, or one lies inside the other when they have no shared point.
+#[must_use]
+pub fn touches_inside(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
+    let circle = |id| {
+        let entity = sketch.entity(id)?;
+        let center = sketch.point_position(entity.center()?)?;
+        let radius = match entity {
+            SketchEntity::Circle { radius, .. } => radius,
+            SketchEntity::Arc { start, .. } => center.distance(sketch.point_position(start)?),
+            _ => return None,
+        };
+        Some((center, radius))
+    };
+    let (Some((ca, ra)), Some((cb, rb))) = (circle(a), circle(b)) else {
+        return false;
+    };
+    let gap = (ra - rb).abs();
+    let tolerance = 1e-6 * ra.max(rb);
+    if gap <= tolerance {
+        return false;
+    }
+    touch_point(sketch, a, b)
+        .and_then(|p| sketch.point_position(p))
+        .map_or_else(
+            || ca.distance(cb) <= gap + tolerance,
+            |p| math::mul_add(p.x - ca.x, p.x - cb.x, (p.y - ca.y) * (p.y - cb.y)) > 0.0,
+        )
+}
+
 /// A point on both curves: an end of each, a point held on one, or points made coincident.
 #[must_use]
 pub fn touch_point(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {

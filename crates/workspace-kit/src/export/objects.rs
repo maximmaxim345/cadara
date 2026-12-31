@@ -1,12 +1,20 @@
 //! The objects of a 3MF file, each of which a slicer moves on its own.
 
-use super::{ExportError, Progress};
+use super::{charge_name, ExportError, Progress};
 use model_io::mesh_export::{Base, Body, Object, Refinement, Triangles};
 use model_io::together::{bounds, overlapping};
+use occara::shape::Shape;
 use occara::step::{compose, Content, Location, Product};
 
 /// Most bodies an object is named after before the rest is counted.
 const NAMED_BODIES: usize = 3;
+
+// Grouping can reorder bodies. Keep the source of each mesh with it until
+// the last placement, when the check can see the exact file coordinates.
+struct Pending<'a> {
+    name: String,
+    bodies: Vec<(&'a Shape, Body)>,
+}
 
 /// The objects of `product`, one per body. Only the bodies of one part whose boxes overlap, like
 /// the leaves of a hinge around its pin, are one object together.
@@ -14,19 +22,42 @@ pub(super) fn of(
     product: &Product,
     refinement: Refinement,
     progress: &Progress,
+    mut extra_name_bytes: usize,
+    mut check: impl FnMut(&Shape, &Triangles) -> Result<(), ExportError>,
 ) -> Result<Vec<Object>, ExportError> {
     let mut objects = Vec::new();
-    add(product, None, refinement, progress, &mut objects)?;
-    Ok(objects)
+    add(
+        product,
+        None,
+        refinement,
+        progress,
+        &mut objects,
+        &mut extra_name_bytes,
+    )?;
+    objects
+        .into_iter()
+        .map(|object| {
+            let mut bodies = Vec::with_capacity(object.bodies.len());
+            for (shape, body) in object.bodies {
+                check(shape, &body.triangles)?;
+                bodies.push(body);
+            }
+            Ok(Object {
+                name: object.name,
+                bodies,
+            })
+        })
+        .collect()
 }
 
 /// Adds the objects of `product`, which lies at `at` in an assembly.
-fn add(
-    product: &Product,
+fn add<'a>(
+    product: &'a Product,
     at: Option<&Location>,
     refinement: Refinement,
     progress: &Progress,
-    objects: &mut Vec<Object>,
+    objects: &mut Vec<Pending<'a>>,
+    extra_name_bytes: &mut usize,
 ) -> Result<(), ExportError> {
     let within = |inner: &Location| at.map_or(*inner, |outer| compose(outer, inner));
     match &product.content {
@@ -45,42 +76,68 @@ fn add(
                 }),
                 triangles: mesh,
             };
-            objects.push(body.into());
+            objects.push(Pending {
+                name: body.name.clone(),
+                bodies: vec![(shape, body)],
+            });
         }
         Content::Bodies { placed, bodies } => {
             let mut alone = Vec::new();
             for body in bodies {
-                add(body, None, refinement, progress, &mut alone)?;
+                add(
+                    body,
+                    None,
+                    refinement,
+                    progress,
+                    &mut alone,
+                    extra_name_bytes,
+                )?;
             }
             let boxes: Vec<_> = alone
                 .iter()
                 .map(|object| {
                     let bodies = object.bodies.iter();
-                    let corners = bodies.flat_map(|body| &body.triangles.vertices);
+                    let corners = bodies.flat_map(|(_, body)| &body.triangles.vertices);
                     bounds(corners.map(|corner| corner.map(f64::from)))
                 })
                 .collect();
             let place = placed.as_ref().map(within).or_else(|| at.copied());
             let mut alone: Vec<_> = alone.into_iter().map(Some).collect();
-            for group in overlapping(&boxes) {
+            for (index, group) in overlapping(&boxes).into_iter().enumerate() {
                 let whole = group.len() == alone.len();
                 let mut bodies: Vec<_> = group
                     .into_iter()
                     .filter_map(|body| alone[body].take())
                     .flat_map(|object| object.bodies)
                     .collect();
-                let names: Vec<_> = bodies.iter().map(|body| body.name.as_str()).collect();
-                let name = match place {
-                    _ if whole => product.name.clone(),
-                    None => named_after(&names),
-                    Some(_) => format!("{}, {}", product.name, named_after(&names)),
+                let names: Vec<_> = bodies.iter().map(|(_, body)| body.name.as_str()).collect();
+                let name = if whole {
+                    product.name.clone()
+                } else {
+                    // The product already paid for each body name and one
+                    // placement name. A group of several keeps its body
+                    // names as well as a new label. Each further group
+                    // repeats the placement name, possibly thousands of bytes.
+                    let label = named_after(&names);
+                    if names.len() > 1 {
+                        charge_name(extra_name_bytes, label.len())?;
+                    }
+                    if place.is_some() {
+                        if index != 0 {
+                            charge_name(extra_name_bytes, product.name.len())?;
+                        }
+                        charge_name(extra_name_bytes, ", ".len())?;
+                        format!("{}, {label}", product.name)
+                    } else {
+                        label
+                    }
                 };
                 if let Some(place) = &place {
-                    for body in &mut bodies {
+                    for (_, body) in &mut bodies {
                         body.triangles = std::mem::take(&mut body.triangles).placed(place);
                     }
                 }
-                objects.push(Object { name, bodies });
+                objects.push(Pending { name, bodies });
             }
         }
         Content::Assembly(components) => {
@@ -91,6 +148,7 @@ fn add(
                     refinement,
                     progress,
                     objects,
+                    extra_name_bytes,
                 )?;
             }
         }

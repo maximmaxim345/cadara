@@ -125,7 +125,7 @@ impl Buckets {
     }
 
     /// Ends the counting. After it each cell's start stands where its next item goes.
-    pub fn counted(&mut self) {
+    fn counted(&mut self) {
         // Shifted by one cell, so that placing the items moves every start to where it belongs.
         let mut sum = 0;
         for start in &mut self.starts {
@@ -142,6 +142,9 @@ impl Buckets {
     /// Makes some of the room the counted items need, and says whether it was the last. Clearing
     /// all of it takes milliseconds.
     pub fn make_room(&mut self) -> bool {
+        if self.items.is_empty() {
+            self.counted();
+        }
         let end = (self.items.len() + ROOM).min(self.counted);
         self.items.resize(end, 0);
         end == self.counted

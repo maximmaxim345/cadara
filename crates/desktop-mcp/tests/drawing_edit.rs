@@ -1,0 +1,78 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+use desktop_mcp::policy::drawing_edit as input;
+
+use input::Edit;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+#[test]
+fn the_schema_and_parser_accept_the_same_action_names() {
+    let key = Uuid::new_v4();
+    let schema = design_commands::schema::drawing();
+    assert_eq!(schema["properties"]["op"]["const"], "drawing_edit");
+    let actions = schema["properties"]["edit"]["oneOf"].as_array().unwrap();
+    let picks = json!([{"document":key,"id":key,"snapshot":key,"kind":"drawing_item","path":[]}]);
+    let samples = [
+        json!({"action":"add_dimension","view":key,"picks":picks}),
+        json!({"action":"repick_dimension","dimension":key,"picks":picks}),
+        json!({"action":"set_sheet","paper":"ansi_a","landscape":true,"length_unit":"inch"}),
+        json!({"action":"set_title","field":"title","text":""}),
+        json!({"action":"add_note","text":"One\nTwo"}),
+        json!({"action":"edit_note","note":{"ref":"earlier"},"at_mm":[0,10]}),
+        json!({"action":"delete_note","note":key}),
+        json!({"action":"edit_dimension","dimension":key,"decimals":"auto"}),
+        json!({"action":"confirm_dimension","dimension":key}),
+        json!({"action":"delete_dimension","dimension":key}),
+        json!({"action":"start_sheet","source_document":key,"direction":"iso"}),
+        json!({"action":"add_sheet","source_document":key,"direction":"iso","name":"Detail"}),
+        json!({"action":"add_base","source_document":key,"direction":"front","at_mm":[150,110]}),
+        json!({"action":"add_side","parent":key,"side":"above"}),
+        json!({"action":"set_explosion","view":key,"source_document":key,"explosion":key}),
+        json!({"action":"edit_view","view":key,"scale":"inherit","explosion":"assembled"}),
+        json!({"action":"delete_view","view":key}),
+    ];
+    assert_eq!(samples.len(), actions.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for mut example in samples {
+        let name = example["action"].as_str().unwrap();
+        assert!(seen.insert(name.to_owned()), "duplicate example for {name}");
+        if !matches!(name, "start_sheet" | "add_sheet") {
+            example["sheet"] = json!(key);
+        }
+        let action = actions
+            .iter()
+            .find(|schema| schema["properties"]["action"]["const"] == example["action"])
+            .unwrap();
+        assert_eq!(action["additionalProperties"], false);
+        for required in action["required"].as_array().unwrap() {
+            assert!(example.get(required.as_str().unwrap()).is_some());
+        }
+        for field in example.as_object().unwrap().keys() {
+            assert!(action["properties"].get(field).is_some());
+        }
+        let edit: Edit = serde_json::from_value(example.clone()).unwrap();
+        assert!(edit.valid());
+        example["transaction"] = Value::Null;
+        assert!(serde_json::from_value::<Edit>(example).is_err());
+    }
+}
+
+#[test]
+fn drawing_text_rejects_hidden_marks_but_allows_multilingual_notes() {
+    let key = Uuid::new_v4();
+    for mut example in [
+        json!({"action":"set_title","field":"number","sheet":key}),
+        json!({"action":"add_note","sheet":key}),
+        json!({"action":"edit_note","sheet":key,"note":key}),
+    ] {
+        for text in ["A\u{202e}12", "A\u{2067}12", "A\u{200b}12", "A\u{2028}12"] {
+            example["text"] = json!(text);
+            assert!(!serde_json::from_value::<Edit>(example.clone())
+                .unwrap()
+                .valid());
+        }
+        example["text"] = json!("配管 12");
+        assert!(serde_json::from_value::<Edit>(example).unwrap().valid());
+    }
+}

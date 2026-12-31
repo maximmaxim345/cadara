@@ -1,0 +1,82 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
+//! Editing requests shared by frontends. These types describe intent. They
+//! neither open a project nor confer access to it. Resolve names in order,
+//! check selections on the current model and validate commands before use.
+//! An optional schema lets clients discover the same inputs without loading
+//! a window, geometry kernel or transport.
+
+pub mod assembly_edit;
+mod batch;
+pub mod drawing_edit;
+pub mod part_edit;
+pub mod sketch_edit;
+
+pub use batch::{Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS};
+const MAX_TEXT: usize = 1024;
+const MAX_VALUE: f64 = 1_000_000.0;
+
+// A field advertised as a string must not accept Serde's alternative
+// representation of a unit variant as a one-entry map.
+fn string_enum<'de, D, T>(input: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    let name = <String as serde::Deserialize>::deserialize(input)?;
+    T::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(name))
+}
+
+/// A positive model length in millimeters, including the endpoints.
+#[must_use]
+pub fn valid_distance_mm(value: f64) -> bool {
+    (0.001..=MAX_VALUE).contains(&value)
+}
+
+/// True for non-printing characters forbidden in single-line labels.
+#[must_use]
+pub const fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+/// Bound text from a project before returning it as untrusted design data.
+#[must_use]
+pub fn text(s: &str) -> String {
+    s.chars()
+        .take(MAX_TEXT)
+        .map(|c| {
+            if hidden(c) && !matches!(c, '\n' | '\t') {
+                '�'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+#[cfg(feature = "schema")]
+pub mod schema;
+
+/// Maximum number of rows in one page of design data.
+pub const PAGE_SIZE: usize = 32;
+
+/// A failure to prepare a design change or inspect its inputs.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PlanError {
+    #[error("{}", texts::untranslated("The command has invalid inputs."))]
+    Invalid,
+    #[error("{}", texts::untranslated("The design or a selected item changed."))]
+    Stale,
+    #[error("{}", texts::untranslated("The request exceeds a design limit."))]
+    TooLarge,
+    #[error("{}", texts::untranslated("The model could not be built."))]
+    Failed,
+    #[error("{0}")]
+    Design(String),
+    #[error("{source}")]
+    Sample { index: usize, source: Box<Self> },
+}

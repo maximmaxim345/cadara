@@ -76,17 +76,20 @@ jobs:
           cargo build --release --locked -p cadara --features debug-driver
           mkdir -p "$RUNNER_TEMP/bin"
           cp "target/release/cadara${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara-driver${{ matrix.exe }}"
-      - name: Build the app that ships
+      - name: Build the app and assistant helper that ship
         id: ship
         shell: bash
         run: |
-          cargo build --release --locked -p cadara
+          cargo build --release --locked -p cadara -p desktop-mcp
           mkdir -p "$RUNNER_TEMP/bin"
           cp "target/release/cadara${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara${{ matrix.exe }}"
-      - name: Check that the app that ships imports no C or C++ runtime DLL
+          cp "target/release/cadara-mcp${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara-mcp${{ matrix.exe }}"
+      - name: Check that neither executable imports a C or C++ runtime DLL
         if: runner.os == 'Windows'
         shell: bash
-        run: ci/release-package.sh runtime "$RUNNER_TEMP/bin/cadara.exe"
+        run: |
+          ci/release-package.sh runtime "$RUNNER_TEMP/bin/cadara.exe"
+          ci/release-package.sh runtime "$RUNNER_TEMP/bin/cadara-mcp.exe"
       - name: Run the baselines in release
         if: inputs.version == ''
         shell: bash
@@ -121,6 +124,7 @@ jobs:
           ARCHIVE: ${{ steps.package.outputs.archive }}
         run: |
           bin=$(ci/release-package.sh unpack "$ARCHIVE" "$RUNNER_TEMP/unpacked")
+          test -x "$(dirname "$bin")/cadara-mcp${{ matrix.exe }}"
           ${{ matrix.display }} ci/release-smoke.sh start "$bin" "$RUNNER_TEMP/start"
       - name: Upload the screenshot and logs
         if: always()

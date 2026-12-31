@@ -1,5 +1,9 @@
-//! Software rendering of document thumbnails: an isometric, flat shaded
-//! view of a triangle mesh on a transparent background.
+//! Software rendering of document thumbnails and orthographic model images
+//! on a transparent background.
+
+use std::ops::Range;
+
+mod steps;
 
 /// Width of a stored thumbnail in pixels.
 pub const WIDTH: u32 = 128;
@@ -63,13 +67,10 @@ pub fn material_base(srgb: [u8; 3]) -> [f32; 3] {
 
 /// Renders the Z-up triangles `indices` of `positions` fitted into transparent RGBA pixels, the
 /// n-th triangle in the color `base(n)` where the light falls straight on it.
+///
+/// # Panics
+/// If the supersampled dimensions or the sample count overflow.
 #[must_use]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_precision_loss,
-    reason = "pixel coordinates and color channels are small, clamped numbers"
-)]
 pub fn render(
     positions: &[[f64; 3]],
     indices: &[usize],
@@ -81,15 +82,13 @@ pub fn render(
     let eye = normalize([1.0, -1.0, 1.0]);
     let right = normalize(cross([0.0, 0.0, 1.0], eye));
     let up = cross(eye, right);
-    let light = normalize([0.4, -0.8, 1.0]);
     let projected: Vec<[f64; 3]> = positions
         .iter()
         .map(|p| [dot(*p, right), dot(*p, up), dot(*p, eye)])
         .collect();
-    if projected.is_empty() {
+    if projected.is_empty() || width == 0 || height == 0 {
         return vec![0; (width * height * 4) as usize];
     }
-    let mut samples = vec![[0.0f32; 4]; (sw * sh) as usize];
     let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
     for p in &projected {
         min = [min[0].min(p[0]), min[1].min(p[1])];
@@ -98,19 +97,265 @@ pub fn render(
     let span = [(max[0] - min[0]).max(1e-9), (max[1] - min[1]).max(1e-9)];
     let scale = (f64::from(sw) * 0.9 / span[0]).min(f64::from(sh) * 0.9 / span[1]);
     let center = [f64::midpoint(min[0], max[0]), f64::midpoint(min[1], max[1])];
-    let to_screen = |p: [f64; 3]| {
-        [
-            (p[0] - center[0]).mul_add(scale, f64::from(sw) / 2.0),
-            (center[1] - p[1]).mul_add(scale, f64::from(sh) / 2.0),
-            p[2],
-        ]
+    let frame = Frame {
+        width,
+        height,
+        center,
+        pixels_per_unit: scale / f64::from(SUPERSAMPLE),
+        cut: None,
     };
-    let mut depth = vec![f64::MIN; (sw * sh) as usize];
-    for (n, triangle) in indices.as_chunks::<3>().0.iter().enumerate() {
+    let mesh = Triangles {
+        positions,
+        projected: &projected,
+        indices,
+        hatches: &[],
+    };
+    draw::<false>(&frame, [0..width, 0..height], &mesh, base, u64::MAX, 0.0)
+        .expect("an in-memory thumbnail fits the unrestricted sample budget")
+}
+
+/// A plane in camera coordinates. Keep points with normal dot position <= distance.
+#[derive(Clone, Copy, Debug)]
+pub struct Cut {
+    pub normal: [f64; 3],
+    pub distance: f64,
+    pub hatch: bool,
+}
+
+/// Drafting pattern for one body of a section. Number bodies in placement
+/// order, including hidden ones, so hiding a neighbor keeps the same ink.
+#[derive(Clone, Copy, Debug)]
+pub struct Hatch {
+    reverse: bool,
+    spacing: u8,
+    style: Style,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Style {
+    Single,
+    Paired,
+    Alternating,
+}
+
+impl Hatch {
+    /// Alternate the angle, spacing and line style as in the viewport's
+    /// `faces.wgsl`. Body zero keeps the original 12 pixel diagonal repeat.
+    #[must_use]
+    pub const fn for_body(body: usize) -> Self {
+        let style = match body / 8 % 3 {
+            0 => Style::Single,
+            1 => Style::Paired,
+            _ => Style::Alternating,
+        };
+        let intervals = match style {
+            Style::Paired => [20, 26, 34, 45],
+            _ => [12, 16, 21, 28],
+        };
+        Self {
+            reverse: body % 2 == 1,
+            spacing: intervals[body / 2 % 4],
+            style,
+        }
+    }
+
+    fn ink(self, x: u32, y: u32) -> bool {
+        // Full-frame supersample coordinates. The other diagonal can be
+        // negative, including in the middle of a tile.
+        let unit = i64::from(SUPERSAMPLE);
+        let x = i64::from(x);
+        let y = if self.reverse {
+            -i64::from(y)
+        } else {
+            i64::from(y)
+        };
+        let across = x + y;
+        let spacing = i64::from(self.spacing) * unit;
+        let phase = across.rem_euclid(spacing);
+        if matches!(self.style, Style::Paired) && (6 * unit..8 * unit).contains(&phase) {
+            return true;
+        }
+        phase < 2 * unit
+            && (!matches!(self.style, Style::Alternating)
+                || across.div_euclid(spacing) % 2 == 0
+                || (x - y).rem_euclid(14 * unit) < 8 * unit)
+    }
+}
+
+impl Cut {
+    // A face on the plane belongs to the solid on its inward side.
+    fn removes(self, sides: [f64; 3], normal: [f64; 3]) -> bool {
+        sides.iter().all(|&d| d >= -1e-9)
+            && (sides.iter().any(|&d| d > 1e-9) || dot(normal, self.normal) < 0.0)
+    }
+
+    // As in the viewport's behind-cut pass, the nearest kept surface is
+    // a back face where the ray enters a solid through the cutting plane.
+    // Tint the paper and ink so a highlighted body still stands out.
+    fn cap(self, x: u32, y: u32, base: [f32; 3], hatch: Hatch) -> [f32; 4] {
+        let line = self.hatch && hatch.ink(x, y);
+        let [red, green, blue] = base.map(|c| {
+            if line {
+                c * 0.4
+            } else {
+                c.mul_add(0.45, 140.0)
+            }
+        });
+        [red, green, blue, 255.0]
+    }
+}
+
+/// An orthographic view of a mesh already projected onto right, up and toward the eye.
+#[derive(Clone, Copy, Debug)]
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub center: [f64; 2],
+    pub pixels_per_unit: f64,
+    /// Only section closed, outward-oriented solids.
+    pub cut: Option<Cut>,
+}
+
+impl Frame {
+    // Keep projection in the full frame. Only buffer indices are local
+    // to the tile, including when a step needs the surrounding pixels.
+    fn screen(&self) -> impl Fn([f64; 3]) -> [f64; 3] + '_ {
+        let scale = self.pixels_per_unit * f64::from(SUPERSAMPLE);
+        let [x, y] = [self.width, self.height].map(|n| f64::from(n) * f64::from(SUPERSAMPLE) / 2.0);
+        move |p| {
+            [
+                (p[0] - self.center[0]).mul_add(scale, x),
+                (self.center[1] - p[1]).mul_add(scale, y),
+                p[2],
+            ]
+        }
+    }
+
+    /// Draw camera-space triangles, returning None when their screen rectangles
+    /// or the frame exceed the budget in supersamples. A tight crop can
+    /// otherwise make every triangle span the entire image.
+    #[must_use]
+    pub fn render(
+        &self,
+        projected: &[[f64; 3]],
+        indices: &[usize],
+        base: impl Fn(usize) -> [f32; 3],
+        budget: u64,
+    ) -> Option<Vec<u8>> {
+        self.render_tile(
+            [0..self.width, 0..self.height],
+            projected,
+            indices,
+            base,
+            budget,
+        )
+    }
+
+    /// Render columns and rows of this frame, measured from the top left.
+    /// Empty or out-of-frame ranges and tiles over budget return None.
+    /// Only the tile needs storage, even when the frame is much larger.
+    #[must_use]
+    pub fn render_tile(
+        &self,
+        tile: [Range<u32>; 2],
+        projected: &[[f64; 3]],
+        indices: &[usize],
+        base: impl Fn(usize) -> [f32; 3],
+        budget: u64,
+    ) -> Option<Vec<u8>> {
+        if tile[0].end > self.width || tile[1].end > self.height {
+            return None;
+        }
+        let mesh = Triangles {
+            positions: projected,
+            projected,
+            indices,
+            hatches: &[],
+        };
+        draw::<false>(self, tile, &mesh, base, budget, -1e-12)
+    }
+
+    /// Like [`Self::render_tile`], with visible steps between parallel
+    /// faces outlined and one cap pattern per triangle. All
+    /// triangles of the same body should use the same [`Hatch`]. An empty
+    /// slice uses the first pattern throughout. Any other mismatch returns
+    /// `None`. A one-pixel rim around the tile counts against the budget.
+    #[must_use]
+    pub fn render_model_tile(
+        &self,
+        tile: [Range<u32>; 2],
+        projected: &[[f64; 3]],
+        indices: &[usize],
+        base: impl Fn(usize) -> [f32; 3],
+        hatches: &[Hatch],
+        budget: u64,
+    ) -> Option<Vec<u8>> {
+        if !hatches.is_empty() && hatches.len() != indices.len() / 3 {
+            return None;
+        }
+        if tile[0].end > self.width || tile[1].end > self.height || tile.iter().any(Range::is_empty)
+        {
+            return None;
+        }
+        let mesh = Triangles {
+            positions: projected,
+            projected,
+            indices,
+            hatches,
+        };
+        // Both triangles sharing an edge can round an on-edge weight
+        // slightly negative, letting the back face show as a false cap.
+        let padded = steps::pad(&tile, self);
+        let pixels = draw::<true>(self, padded.clone(), &mesh, base, budget, -1e-12)?;
+        Some(steps::trim(pixels, &padded, tile))
+    }
+}
+
+struct Triangles<'a> {
+    positions: &'a [[f64; 3]],
+    projected: &'a [[f64; 3]],
+    indices: &'a [usize],
+    hatches: &'a [Hatch],
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "pixel coordinates and color channels are small, clamped numbers"
+)]
+fn draw<const MARK_STEPS: bool>(
+    frame: &Frame,
+    [columns, rows]: [Range<u32>; 2],
+    mesh: &Triangles<'_>,
+    base: impl Fn(usize) -> [f32; 3],
+    mut budget: u64,
+    min_weight: f64,
+) -> Option<Vec<u8>> {
+    let projected = mesh.projected;
+    let width = columns.end.checked_sub(columns.start)?;
+    let height = rows.end.checked_sub(rows.start)?;
+    let right = columns.end.checked_mul(SUPERSAMPLE)?;
+    let bottom = rows.end.checked_mul(SUPERSAMPLE)?;
+    let (left, top) = (columns.start * SUPERSAMPLE, rows.start * SUPERSAMPLE);
+    let sw = right - left;
+    let count = sw.checked_mul(bottom - top)?;
+    if count == 0 || u64::from(count) > budget {
+        return None;
+    }
+    let to_screen = frame.screen();
+    let light = normalize([0.4, -0.8, 1.0]);
+    let mut visible = if MARK_STEPS {
+        Some(steps::Visible::new(count, mesh.indices.len() / 3)?)
+    } else {
+        None
+    };
+    let mut samples = vec![[0.0f32; 4]; count as usize];
+    let mut depth = vec![f64::MIN; count as usize];
+    for (n, triangle) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let (Some(va), Some(vb), Some(vc)) = (
-            positions.get(triangle[0]),
-            positions.get(triangle[1]),
-            positions.get(triangle[2]),
+            mesh.positions.get(triangle[0]),
+            mesh.positions.get(triangle[1]),
+            mesh.positions.get(triangle[2]),
         ) else {
             continue;
         };
@@ -127,10 +372,25 @@ pub fn render(
         if area.abs() < 1e-12 {
             continue;
         }
-        let x0 = p0[0].min(p1[0]).min(p2[0]).floor().max(0.0) as u32;
-        let x1 = (p0[0].max(p1[0]).max(p2[0]).ceil() as u32).min(sw - 1);
-        let y0 = p0[1].min(p1[1]).min(p2[1]).floor().max(0.0) as u32;
-        let y1 = (p0[1].max(p1[1]).max(p2[1]).ceil() as u32).min(sh - 1);
+        let x0 = (p0[0].min(p1[0]).min(p2[0]).floor() as u32).max(left);
+        let x1 = (p0[0].max(p1[0]).max(p2[0]).ceil() as u32).min(right - 1);
+        let y0 = (p0[1].min(p1[1]).min(p2[1]).floor() as u32).max(top);
+        let y1 = (p0[1].max(p1[1]).max(p2[1]).ceil() as u32).min(bottom - 1);
+        if x0 > x1 || y0 > y1 {
+            continue;
+        }
+        let section = frame.cut.map(|plane| {
+            let sides = triangle.map(|index| dot(projected[index], plane.normal) - plane.distance);
+            let hatch = mesh.hatches.get(n).copied().unwrap_or(Hatch::for_body(0));
+            (plane, sides, hatch)
+        });
+        if section.is_some_and(|(plane, sides, _)| plane.removes(sides, normal)) {
+            continue;
+        }
+        let cap = frame
+            .cut
+            .is_some_and(|plane| plane.normal[2] > 0.0 && normal[2] < 0.0);
+        budget = budget.checked_sub(u64::from(x1 - x0 + 1) * u64::from(y1 - y0 + 1))?;
         for y in y0..=y1 {
             for x in x0..=x1 {
                 let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
@@ -138,18 +398,44 @@ pub fn render(
                     (v[0] - u[0]).mul_add(py - u[1], -(v[1] - u[1]) * (px - u[0])) / area
                 };
                 let (l0, l1, l2) = (edge(p1, p2), edge(p2, p0), edge(p0, p1));
-                if l0 < 0.0 || l1 < 0.0 || l2 < 0.0 {
+                if l0 < min_weight || l1 < min_weight || l2 < min_weight {
                     continue;
                 }
                 let here = l0.mul_add(p0[2], l1.mul_add(p1[2], l2 * p2[2]));
-                let index = (y * sw + x) as usize;
+                let index = ((y - top) * sw + (x - left)) as usize;
                 if here > depth[index] {
+                    let mut sample = color;
+                    if let Some((plane, [d0, d1, d2], hatch)) = section {
+                        if l0.mul_add(d0, l1.mul_add(d1, l2 * d2)) > 1e-9 {
+                            continue;
+                        }
+                        if cap {
+                            sample = plane.cap(x, y, base, hatch);
+                        }
+                    }
+                    if let Some(visible) = &mut visible {
+                        visible.record(index, n, cap);
+                    }
                     depth[index] = here;
-                    samples[index] = color;
+                    samples[index] = sample;
                 }
             }
         }
     }
+    if let Some(visible) = visible {
+        visible.ink(&mut samples, sw as usize, mesh);
+    }
+    Some(resolve(&samples, width, height))
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "averages of a few nonnegative color samples"
+)]
+fn resolve(samples: &[[f32; 4]], width: u32, height: u32) -> Vec<u8> {
+    let sw = width * SUPERSAMPLE;
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     let count = (SUPERSAMPLE * SUPERSAMPLE) as f32;
     for y in 0..height {

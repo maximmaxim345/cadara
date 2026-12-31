@@ -509,6 +509,8 @@ fn a_hole_that_is_gone_leaves_its_old_number_struck_where_it_was() {
     let before = looking.measure(&drilled, &measures, MM);
     let after = looking.measure(&plate(None), &measures, MM);
     assert_eq!(after.trust, Trust::Lost(Unmeasured::Gone));
+    assert_eq!(before.value(), Some(6.0));
+    assert_eq!(after.value(), None);
     assert!(near(after.anchor, before.anchor));
     let at = [10.0, 20.0];
     assert_eq!(after.words(), "Ø6");
@@ -1023,4 +1025,19 @@ fn an_edge_seen_at_an_angle_says_how_long_it_is() {
     assert_eq!(long(&front, bottom(&plate), MM), None);
     assert_eq!(long(&looking(TOP, 0.5), slanted(&plate), MM), None);
     assert_eq!(long(&looking(Seen::Iso, 0.5), slanted(&plate), MM), None);
+}
+
+#[test]
+fn the_number_before_formatting_keeps_mm_and_degrees_even_in_inches() {
+    let model = plate(Some(3));
+    let view = looking(TOP, 0.5);
+    let read = |kind, items: &[ItemRef]| {
+        let measures = placed(&model, &view, kind, items, [2.5, 2.5]);
+        view.measure(&model, &measures, INCHES).value().unwrap()
+    };
+    assert!((read(Kind::Aligned, &[slanted(&model)]) - 10.0 * 2.0_f64.sqrt()).abs() < 1e-8);
+    assert!((read(Kind::Diameter, &[circle(&model)]) - 6.0).abs() < 1e-8);
+    assert!((read(Kind::Radius, &[circle(&model)]) - 3.0).abs() < 1e-8);
+    let sides = [edge(&model, [-20.0, 15.0], [10.0, 15.0]), slanted(&model)];
+    assert!((read(Kind::Angle, &sides) - 135.0).abs() < 1e-8);
 }

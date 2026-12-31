@@ -22,6 +22,26 @@ static RUNNING: AtomicUsize = AtomicUsize::new(0);
 #[cfg(not(target_arch = "wasm32"))]
 static UNFINISHED: AtomicUsize = AtomicUsize::new(0);
 
+/// Keep the shutdown wait active from before creation until cleanup of an
+/// export's temporary files. This includes exports outside the dialog.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub struct Unfinished(());
+
+/// Register an export before creating its first temporary file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn unfinished() -> Unfinished {
+    UNFINISHED.fetch_add(1, Ordering::SeqCst);
+    Unfinished(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        UNFINISHED.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Whether an export runs, which lands with a wake of the app.
 #[must_use]
 pub fn running() -> bool {
@@ -225,15 +245,16 @@ impl Progress {
 pub(super) struct Staged<'a> {
     progress: &'a Progress,
     files: Vec<PathBuf>,
+    _unfinished: Unfinished,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl<'a> Staged<'a> {
     pub fn new(progress: &'a Progress) -> Self {
-        UNFINISHED.fetch_add(1, Ordering::SeqCst);
         Self {
             progress,
             files: Vec::new(),
+            _unfinished: unfinished(),
         }
     }
 
@@ -266,7 +287,6 @@ impl Drop for Staged<'_> {
             // One that took its place has nothing to remove.
             let _ = std::fs::remove_file(file);
         }
-        UNFINISHED.fetch_sub(1, Ordering::SeqCst);
     }
 }
 

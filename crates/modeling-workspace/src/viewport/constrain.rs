@@ -11,7 +11,7 @@ use modeling_module::operation::sketch::{
     axis_line, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
     Y_AXIS,
 };
-use modeling_module::operation::sketch_solve::touch_point;
+use modeling_module::operation::sketch_solve::{line_between, touches_inside};
 use modeling_module::operation::sketch_spline::OtherSide;
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
@@ -231,15 +231,6 @@ fn line_ends(sketch: &Sketch, id: Uuid) -> Option<(Uuid, Uuid)> {
     }
 }
 
-/// The line that `a` and `b` end.
-fn line_between(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {
-    sketch.entities.iter().find_map(|(id, _)| {
-        line_ends(sketch, *id)
-            .filter(|&(s, e)| (s, e) == (a, b) || (e, s) == (a, b))
-            .map(|_| *id)
-    })
-}
-
 fn distance(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
     let (a, b) = (sketch.point_position(a)?, sketch.point_position(b)?);
     Some((a.x - b.x).hypot(a.y - b.y))
@@ -256,31 +247,6 @@ fn radius(sketch: &Sketch, id: Uuid) -> Option<f64> {
 
 fn center(sketch: &Sketch, id: Uuid) -> Option<Uuid> {
     sketch.entity(id)?.center()
-}
-
-/// Whether two circles or arcs of different size touch from inside: at their
-/// shared point when they have one, else when one lies inside the other.
-fn touches_inside(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
-    let position = |id| center(sketch, id).and_then(|c| sketch.point_position(c));
-    let (Some(ra), Some(rb), Some(ca), Some(cb)) = (
-        radius(sketch, a),
-        radius(sketch, b),
-        position(a),
-        position(b),
-    ) else {
-        return false;
-    };
-    let gap = (ra - rb).abs();
-    let tolerance = 1e-6 * ra.max(rb);
-    if gap <= tolerance {
-        return false;
-    }
-    touch_point(sketch, a, b)
-        .and_then(|p| sketch.point_position(p))
-        .map_or_else(
-            || ca.distance(cb) <= gap + tolerance,
-            |p| (p.x - ca.x).mul_add(p.x - cb.x, (p.y - ca.y) * (p.y - cb.y)) > 0.0,
-        )
 }
 
 /// Signed angle at the corner of lines `a` and `b`, from the ray along `a` to the

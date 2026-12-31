@@ -608,3 +608,28 @@ fn trails_are_thin_chain_lines_on_a_layer_of_their_own() {
     let behind = page(&[edges, trail(true)]);
     assert_eq!(behind.dxf(TextAs::Text).unwrap(), without);
 }
+
+#[test]
+fn the_projection_budget_counts_hidden_segments_and_is_shared_between_views() {
+    let curve = |count: usize| Curve2::Polyline(vec![[1., 2.]; count + 1]);
+    let lines = [edge(curve(7_500), false), edge(curve(2_500), true)];
+    let mut left = 20_000;
+    for _ in 0..2 {
+        assert_eq!(
+            sheet::seen_bounded(&lines, &mut left),
+            Some(sheet::seen(&lines))
+        );
+    }
+    assert_eq!(left, 0);
+    assert_eq!(sheet::seen_bounded(&lines, &mut left), None);
+    let mut short = 9_999;
+    assert_eq!(sheet::seen_bounded(&lines, &mut short), None);
+    assert_eq!(short, 9_999);
+    let arc = Curve2::Arc {
+        center: [0.; 2],
+        radius: f64::MAX,
+        start: 0.,
+        sweep: std::f64::consts::TAU,
+    };
+    assert_eq!(sheet::seen_bounded(&[edge(arc, false)], &mut short), None);
+}

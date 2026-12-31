@@ -18,6 +18,8 @@ pub use drawing::{Contents, DrawingChoices};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use job::finish_files;
 pub use job::{running, Job, Making, Progress};
+#[cfg(not(target_arch = "wasm32"))]
+pub use job::{unfinished, Unfinished};
 #[cfg(target_arch = "wasm32")]
 pub use job::{Away, AWAY};
 pub use outline::{counted, flat_notes, Outline, OutlineCache, OutlineError, Picked};
@@ -133,6 +135,8 @@ pub enum ExportError {
     Step(#[from] occara::step::StepWriteError),
     #[error(transparent)]
     Mesh(#[from] TrianglesError),
+    #[error("{}", texts::untranslated("The mesh exceeds the export limit."))]
+    TooLarge,
     #[error("The model is still building. Export again once it shows.")]
     Building,
     #[error("The model failed to build.")]
@@ -504,8 +508,276 @@ pub fn save_dxf(
     }
 }
 
+fn charge_name(remaining: &mut usize, bytes: usize) -> Result<(), ExportError> {
+    *remaining = remaining.checked_sub(bytes).ok_or(ExportError::TooLarge)?;
+    Ok(())
+}
+
+// Bound the borrowed name before unescaping a document path or copying an
+// inline part's label. The escaped spelling is an upper bound on its size.
+fn source_name_bytes(
+    view: &project::ProjectView,
+    data: project::DataId,
+) -> Result<usize, ExportError> {
+    let doc = view
+        .owner_of(data)
+        .and_then(|owner| view.open_document(owner))
+        .ok_or(ExportError::Failed)?;
+    if let Some(host) = view.open_data_by_id::<assembly_module::AssemblyModule>(doc.primary()) {
+        if let Some(part) = host.persistent.parts().iter().find(|p| p.data == data) {
+            return Ok(part.name.len());
+        }
+    }
+    Ok(doc
+        .path()
+        .map_or_else(|| doc.name().len(), |path| path.get_name_escaped().len()))
+}
+
+// Walk the same committed sources as source_product, before constructing
+// owned products. One material or source can be copied by every placement.
+fn check_names(
+    view: &project::ProjectView,
+    data: project::DataId,
+    built: &modeling_module::persistent_data::BuiltModel,
+    file_color: bool,
+    remaining: &mut usize,
+) -> Result<(), ExportError> {
+    if let Some(assembly) = view.open_data_by_id::<assembly_module::AssemblyModule>(data) {
+        let instances = assembly.persistent.instances();
+        for occurrence in &built.occurrences {
+            let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
+            let instance = instances
+                .iter()
+                .find(|i| i.id == id)
+                .ok_or(ExportError::Failed)?;
+            let bytes = if instance.name.is_empty() {
+                source_name_bytes(view, instance.source)?
+            } else {
+                instance.name.len()
+            };
+            charge_name(remaining, bytes)?;
+            // Only format a numbered name once the untrusted portion fits.
+            if occurrence.copy.is_some() || (instance.name.is_empty() && instance.number > 1) {
+                let name = crate::documents::occurrence_name(view, instances, occurrence);
+                charge_name(remaining, name.len().saturating_sub(bytes))?;
+            }
+            check_names(
+                view,
+                instance.source,
+                occurrence.shown_source(),
+                file_color || occurrence.file_color.is_some(),
+                remaining,
+            )?;
+        }
+    } else {
+        let part = view
+            .open_data_by_id::<modeling_module::ModelingModule>(data)
+            .ok_or(ExportError::Failed)?
+            .persistent;
+        let library = view.library();
+        for body in &built.bodies {
+            let label = part.body_name_in(built, &body.id).or(body.label.as_deref());
+            charge_name(
+                remaining,
+                label.map_or_else(|| body.default_name().len(), str::len),
+            )?;
+            if let Some(material) =
+                library.and_then(|l| l.get(part.body_material(built, &body.id).material()?))
+            {
+                charge_name(remaining, material.name.len())?;
+            } else if file_color || body.file_color.is_some() {
+                charge_name(remaining, "#RRGGBB".len())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Prepare all bodies of a committed model, with the same names and materials
+/// as the Export dialog. Bound repeated names before copying them into products.
+///
+/// # Errors
+/// Fails for a missing or incomplete source or names over the byte limit.
+pub fn mesh_product(
+    view: &project::ProjectView,
+    doc: &project::DocumentView<'_>,
+    built: &modeling_module::persistent_data::BuiltModel,
+    mut name_bytes: usize,
+) -> Result<Product, ExportError> {
+    let data = doc.primary();
+    charge_name(&mut name_bytes, source_name_bytes(view, data)?)?;
+    check_names(view, data, built, false, &mut name_bytes)?;
+    let name = doc.name().into_owned();
+    // A committed build already has every instance in its assembled pose.
+    // It needs neither a copy of the session's items nor the dialog's list.
+    let product = if view
+        .open_data_by_id::<modeling_module::ModelingModule>(data)
+        .is_some()
+    {
+        bundle(name, named_bodies(view, data, built, &built.bodies, None))
+    } else {
+        source_product(view, name, data, built, None)
+    }
+    .ok_or(ExportError::Failed)?;
+    if product.parts().len() != built.body_count() {
+        return Err(ExportError::Failed);
+    }
+    Ok(product)
+}
+
+// The cache has already triangulated each source at Medium quality. Count it
+// at every placement before the exporter makes copies, including for a 3MF
+// whose compressed size says little about the size of its XML.
+fn check_mesh_source(
+    product: &Product,
+    names: &mut usize,
+    triangles: &mut usize,
+) -> Result<(), ExportError> {
+    let before = *triangles;
+    charge_name(names, product.name.len())?;
+    match &product.content {
+        Content::Part(shape, material) => {
+            if shape.is_null() || !shape.triangulated(Refinement::Medium.deflection()) {
+                return Err(ExportError::Failed);
+            }
+            if let Some(material) = material {
+                charge_name(names, material.name.len())?;
+            }
+            for face in shape.faces() {
+                let count = face.triangle_count();
+                if count == 0 {
+                    return Err(ExportError::Failed);
+                }
+                *triangles = triangles.checked_sub(count).ok_or(ExportError::TooLarge)?;
+            }
+        }
+        Content::Bodies { bodies, .. } => {
+            for body in bodies {
+                check_mesh_source(body, names, triangles)?;
+            }
+        }
+        Content::Assembly(placed) => {
+            for (_, part) in placed {
+                check_mesh_source(part, names, triangles)?;
+            }
+        }
+    }
+    if *triangles == before {
+        return Err(ExportError::Empty);
+    }
+    Ok(())
+}
+
+// Check each body in the coordinates the file will actually contain. Welding
+// the source to f32 can discard the sides of a thin solid. Moving it again
+// can collapse triangles whose indices are still distinct.
+fn check_solid(shape: &Shape, mesh: &Triangles) -> Result<(), ExportError> {
+    use nalgebra::Vector3;
+
+    let point = |index: u32| Vector3::from(mesh.vertices[index as usize].map(f64::from));
+    if mesh.vertices.len() < 4 || mesh.triangles.len() < 4 {
+        return Err(ExportError::Failed);
+    }
+    // The source check guarantees this reads the prepared triangulation.
+    let source = shape
+        .mesh_mapped(Refinement::Medium.deflection())
+        .map_err(TrianglesError::Mesh)?;
+    if !mesh_export::volume_error(&source, mesh).is_some_and(|e| e <= MAX_VOLUME_ERROR) {
+        return Err(ExportError::Failed);
+    }
+    let mut sides = Vec::with_capacity(3 * mesh.triangles.len());
+    for &triangle in &mesh.triangles {
+        let [first, second, third] = triangle.map(point);
+        let normal = (second - first).cross(&(third - first));
+        if normal.norm_squared() == 0. {
+            return Err(ExportError::Failed);
+        }
+        let [a, b, c] = triangle;
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            sides.push(((from.min(to), from.max(to)), from > to));
+        }
+    }
+    // Each edge of a closed mesh occurs exactly twice, in opposite directions.
+    sides.sort_unstable();
+    let (pairs, rest) = sides.as_chunks::<2>();
+    if !rest.is_empty()
+        || pairs
+            .iter()
+            .any(|&[(edge, rev), (other, back)]| edge != other || rev == back)
+    {
+        return Err(ExportError::Failed);
+    }
+    Ok(())
+}
+
+// A floor can disappear while all its triangles and edge pairs survive.
+// Compare the same tessellation on both sides of rounding so the curvature
+// error of Medium refinement is not mistaken for loss of material.
+const MAX_VOLUME_ERROR: f64 = 0.001;
+
+/// A prepared product as one binary STL, 3MF or OBJ file at Medium quality.
+///
+/// Limit the total bytes in names and the total number of vertices, triangles
+/// and normals across all placements before encoding the file. Rounding must
+/// preserve each body's tessellated volume to within 0.1%.
+///
+/// # Errors
+/// Returns [`ExportError::TooLarge`] when either limit is exceeded. Rejects
+/// other formats, missing face triangulations, open, collapsed or non-finite
+/// meshes and failed conversions.
+pub fn mesh_bytes(
+    product: &Product,
+    format: Format,
+    mut name_bytes: usize,
+    max_items: usize,
+) -> Result<Vec<u8>, ExportError> {
+    if !matches!(format, Format::Stl | Format::ThreeMf | Format::Obj) {
+        return Err(ExportError::Failed);
+    }
+    let mut triangles = max_items;
+    check_mesh_source(product, &mut name_bytes, &mut triangles)?;
+    let choices = Choices {
+        format,
+        refinement: Refinement::Medium,
+        ..Choices::default()
+    };
+    let mut remaining = max_items;
+    checked_bytes(
+        product,
+        choices,
+        &Progress::default(),
+        name_bytes,
+        |shape, mesh, normals| {
+            for count in [mesh.vertices.len(), mesh.triangles.len(), normals.len()] {
+                remaining = remaining.checked_sub(count).ok_or(ExportError::TooLarge)?;
+            }
+            if !mesh
+                .vertices
+                .iter()
+                .chain(normals)
+                .flatten()
+                .all(|v| v.is_finite())
+            {
+                return Err(ExportError::Failed);
+            }
+            check_solid(shape, mesh)
+        },
+    )
+}
+
 /// The file of `product` in the format `choices` names, unless `progress` is stopped.
 fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec<u8>, ExportError> {
+    checked_bytes(product, choices, progress, usize::MAX, |_, _, _| Ok(()))
+}
+
+// Check placed triangles (and OBJ normals) before allocating the encoded file.
+fn checked_bytes(
+    product: &Product,
+    choices: Choices,
+    progress: &Progress,
+    extra_name_bytes: usize,
+    mut check: impl FnMut(&Shape, &Triangles, &[[f32; 3]]) -> Result<(), ExportError>,
+) -> Result<Vec<u8>, ExportError> {
     progress.go_on()?;
     Ok(match choices.format {
         Format::Step => {
@@ -515,19 +787,30 @@ fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec
         }
         Format::Stl => {
             let triangles = each_solid(product, progress, |location, _, shape, _| {
-                Ok(Triangles::of(shape, choices.refinement)?.placed(location))
+                let mesh = Triangles::of(shape, choices.refinement)?.placed(location);
+                check(shape, &mesh, &[])?;
+                Ok(mesh)
             });
             mesh_export::stl(&triangles?)
         }
         Format::ThreeMf => {
-            mesh_export::three_mf(&objects::of(product, choices.refinement, progress)?)
+            let objects = objects::of(
+                product,
+                choices.refinement,
+                progress,
+                extra_name_bytes,
+                |shape, mesh| check(shape, mesh, &[]),
+            )?;
+            mesh_export::three_mf(&objects)
         }
         Format::Obj => {
             let shaded = each_solid(product, progress, |location, name, shape, _| {
                 let mesh = ShadedTriangles::of(shape, choices.refinement)?.placed(location);
+                check(shape, &mesh.mesh, &mesh.normals)?;
                 Ok((name.to_owned(), mesh))
             });
-            mesh_export::obj(&shaded?)
+            mesh_export::obj_with_suffix_limit(&shaded?, extra_name_bytes)
+                .ok_or(ExportError::TooLarge)?
         }
         Format::Dxf => return Err(ExportError::NoOutline),
     })
@@ -537,7 +820,7 @@ fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec
 fn each_solid<T>(
     product: &Product,
     progress: &Progress,
-    make: impl Fn(&Location, &str, &Shape, Option<&Material>) -> Result<T, ExportError>,
+    mut make: impl FnMut(&Location, &str, &Shape, Option<&Material>) -> Result<T, ExportError>,
 ) -> Result<Vec<T>, ExportError> {
     product
         .parts()

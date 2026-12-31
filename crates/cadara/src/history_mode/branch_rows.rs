@@ -191,9 +191,9 @@ fn button_width(label: &str) -> f32 {
     icara::text_width(label, TEXT_BODY) + BUTTON_SIDES + BETWEEN
 }
 
-/// The buttons that pick, switch to and start a branch, merge one and review
-/// what the open one has left, in this order at every size, scrolling sideways where they lack
-/// `room`, and the width they take whole. The name of the branch is cut so that the first three fit.
+/// The buttons under the timeline and their full width. On desktop Revert comes first for
+/// an assistant batch. Shorten the branch name to fit the menu, switch and start buttons in
+/// the remaining `room`. The row scrolls sideways when it still needs more space.
 pub fn branch_buttons<'a>(
     history: &'a HistoryMode,
     room: f32,
@@ -204,6 +204,13 @@ pub fn branch_buttons<'a>(
         used += button_width(label) + more;
         buttons.push(button);
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let room = history.assistant_change().map_or(room, |key| {
+        let label = crate::assistants::words::assistants_revert();
+        let revert = Some(Message::History(HistoryMessage::Revert(key)));
+        push(icara::pill_button(label, revert).into(), label, 0.0);
+        room - button_width(label)
+    });
     let start_label = words::history_start();
     if history.branches.len() > 1 {
         // Shorten the menu first so the switch button can name its destination.

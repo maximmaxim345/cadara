@@ -29,24 +29,42 @@ pub enum Curve2 {
 
 impl Curve2 {
     /// The curve as points whose chords lie no farther from it than `deflection`.
+    ///
+    /// # Panics
+    /// If the sample count exceeds the address space.
     #[must_use]
     pub fn points(&self, deflection: f64) -> Vec<[f64; 2]> {
+        self.points_bounded(deflection, usize::MAX)
+            .expect("the sample count fits the address space")
+    }
+
+    /// Like [`Self::points`], returning `None` before allocating a curve that
+    /// would need more than `limit` points, including both endpoints.
+    #[must_use]
+    pub fn points_bounded(&self, deflection: f64, limit: usize) -> Option<Vec<[f64; 2]>> {
         match self {
-            Self::Line(ends) => ends.to_vec(),
-            Self::Polyline(points) => points.clone(),
+            Self::Line(ends) => (ends.len() <= limit).then(|| ends.to_vec()),
+            Self::Polyline(points) => (points.len() <= limit).then(|| points.clone()),
             &Self::Arc {
                 center,
                 radius,
                 start,
                 sweep,
-            } => turned(center, [radius, 0.0], 1.0, [start, sweep], deflection),
+            } => turned(
+                center,
+                [radius, 0.0],
+                1.0,
+                [start, sweep],
+                deflection,
+                limit,
+            ),
             &Self::Ellipse {
                 center,
                 major,
                 ratio,
                 start,
                 sweep,
-            } => turned(center, major, ratio, [start, sweep], deflection),
+            } => turned(center, major, ratio, [start, sweep], deflection, limit),
         }
     }
 
@@ -60,17 +78,29 @@ impl Curve2 {
     }
 }
 
-fn turned(center: V2, major: V2, ratio: f64, [start, sweep]: [f64; 2], deflection: f64) -> Vec<V2> {
+fn turned(
+    center: V2,
+    major: V2,
+    ratio: f64,
+    [start, sweep]: [f64; 2],
+    deflection: f64,
+    limit: usize,
+) -> Option<Vec<V2>> {
     let radius = dot2(major, major).sqrt();
     let step = 2.0 * acos(1.0 - (deflection / radius).min(0.5));
     let count = (sweep.abs() / step).ceil().max(1.0) as usize;
-    (0..=count)
-        .map(|i| {
-            let (sin, cos) = sin_cos(start + sweep * i as f64 / count as f64);
-            [
-                center[0] + major[0] * cos - major[1] * ratio * sin,
-                center[1] + major[1] * cos + major[0] * ratio * sin,
-            ]
-        })
-        .collect()
+    if count >= limit {
+        return None;
+    }
+    Some(
+        (0..=count)
+            .map(|i| {
+                let (sin, cos) = sin_cos(start + sweep * i as f64 / count as f64);
+                [
+                    center[0] + major[0] * cos - major[1] * ratio * sin,
+                    center[1] + major[1] * cos + major[0] * ratio * sin,
+                ]
+            })
+            .collect(),
+    )
 }

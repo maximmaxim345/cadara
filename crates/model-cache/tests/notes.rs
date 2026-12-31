@@ -266,3 +266,31 @@ fn a_view_asks_again_while_a_step_is_left_out() {
     let _ = cache.shown(&view, part);
     assert!(holds(&cache));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_new_cache_inherits_a_snapshot_of_stops_and_keeps_its_own_crash_notes() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let other = f.part(4.0).1;
+    let stopped = extrude(&f, part);
+    let closed = extrude(&f, other);
+    let (_, _, mut host) = cache(&[]);
+    Arc::get_mut(&mut host)
+        .unwrap()
+        .inherit_halts(&std::collections::HashMap::from([(stopped, Halt::Stopped)]));
+    let before = host.halt_snapshot();
+    let (_, _, mut worker) = cache(&[closed]);
+    Arc::get_mut(&mut worker).unwrap().inherit_halts(&before);
+    let view = f.view();
+    assert_eq!(
+        errors(&worker.built(&view, part).unwrap()),
+        [WalkError::Halted(Halt::Stopped)]
+    );
+    assert_eq!(
+        errors(&worker.built(&view, other).unwrap()),
+        [WalkError::Halted(Halt::Closed)]
+    );
+    assert_eq!(host.halt_snapshot(), before);
+    assert!(errors(&host.built(&view, other).unwrap()).is_empty());
+}

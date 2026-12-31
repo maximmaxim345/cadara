@@ -1,0 +1,554 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+#[path = "../src/server/discovery/query.rs"]
+mod query;
+
+use std::collections::BTreeSet;
+
+use design_commands::{
+    assembly_edit::MAX_STEP_INSTANCES,
+    part_edit::{MAX_PATTERN_COUNT, MAX_SOLID_INPUTS},
+    schema,
+};
+use desktop_mcp::policy::{Call, Error, Operation};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+#[test]
+fn editor_schemas_are_closed_and_tagged() {
+    for (op, schema, actions) in [
+        ("sketch_edit", schema::sketch(), 22),
+        ("part_edit", schema::part(), 26),
+        ("drawing_edit", schema::drawing(), 17),
+        ("assembly_edit", schema::assembly(), 28),
+    ] {
+        assert_eq!(schema["properties"]["op"]["const"], op);
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["required"], json!(["op", "document", "edit"]));
+        let guide = op.strip_suffix("_edit").unwrap();
+        let mut names = BTreeSet::new();
+        for variant in schema["properties"]["edit"]["oneOf"].as_array().unwrap() {
+            assert_eq!(variant["additionalProperties"], false);
+            assert!(variant["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("action")));
+            let action = variant["properties"]["action"]["const"].as_str().unwrap();
+            assert!(names.insert(action));
+            assert_eq!(
+                query::parse(json!({"guide":guide,"action":action})),
+                Some(query::Query::Action {
+                    guide: guide.into(),
+                    action: action.into()
+                }),
+            );
+        }
+        assert_eq!(names.len(), actions, "{op}");
+    }
+}
+
+// Exercise the shared command parser and both routes into the desktop with
+// the same operation. Reference resolution and model checks happen later.
+fn check_operation(operation: &Value, valid: bool) {
+    let typed = serde_json::from_value::<Operation>(operation.clone());
+    assert_eq!(
+        typed.as_ref().is_ok_and(Operation::valid),
+        valid,
+        "{operation}: {typed:?}"
+    );
+    let mut args = json!({"grant":Uuid::new_v4(),"revision":Uuid::new_v4(),
+        "request_id":Uuid::new_v4(),"operations":[operation]});
+    for tool in ["batch", "stage_chunk"] {
+        if tool == "stage_chunk" {
+            args["index"] = json!(0);
+        }
+        let call = Call::parse(tool, args.clone());
+        if valid {
+            assert!(call.is_ok(), "{tool} {operation}: {call:?}");
+        } else {
+            assert_eq!(call, Err(Error::Invalid), "{tool} {operation}");
+        }
+    }
+}
+
+struct Sample<'a> {
+    fields: &'a Value,
+    operation: Value,
+}
+
+impl<'a> Sample<'a> {
+    // Each example supplies exactly the mandatory fields in the action guide.
+    fn new(schema: &'a Value, edit: Value) -> Self {
+        let variant = schema["properties"]["edit"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["properties"]["action"]["const"] == edit["action"])
+            .unwrap_or_else(|| panic!("missing schema for {edit}"));
+        let required = variant["required"].as_array().unwrap();
+        let example = edit.as_object().unwrap();
+        assert_eq!(required.len(), example.len(), "{edit}");
+        let op = schema["properties"]["op"]["const"].as_str().unwrap();
+        let sample = Self {
+            fields: &variant["properties"],
+            operation: json!({"op":op,"document":Uuid::new_v4(),"as":"result","edit":edit}),
+        };
+        check_operation(&sample.operation, true);
+        let mut unnamed = sample.operation.clone();
+        unnamed.as_object_mut().unwrap().remove("as");
+        check_operation(&unnamed, true);
+        for (field, value) in example {
+            assert!(required.contains(&json!(field)), "{field} in {edit}");
+            assert!(sample.fields.get(field).is_some(), "{field} in {edit}");
+            let mut missing = sample.operation.clone();
+            missing["edit"].as_object_mut().unwrap().remove(field);
+            check_operation(&missing, false);
+            sample.check_field(field, Value::Null, false);
+            if value.get("ref").is_some() {
+                sample.target(field);
+            } else if let Some(flag) = value.as_bool() {
+                assert_eq!(sample.fields[field]["type"], "boolean");
+                sample.check_field(field, json!(!flag), true);
+                sample.check_field(field, json!(0), false);
+            } else if field == "name" {
+                sample.name(1024);
+            }
+        }
+        let tag = edit["action"].as_str().unwrap();
+        sample.check_field("action", json!({(tag):null}), false);
+        let mut op_tag = sample.operation.clone();
+        op_tag["op"] = json!({(op):null});
+        check_operation(&op_tag, false);
+        sample.reject_extra("transaction", json!({}));
+        sample
+    }
+
+    fn check_field(&self, field: &str, value: Value, valid: bool) {
+        let mut operation = self.operation.clone();
+        operation["edit"][field] = value;
+        check_operation(&operation, valid);
+    }
+
+    fn reject_extra(&self, field: &str, value: Value) {
+        assert!(self.fields.get(field).is_none());
+        self.check_field(field, value, false);
+    }
+
+    fn target(&self, field: &str) {
+        target_schema(&self.fields[field]);
+        self.check_field(field, json!(Uuid::new_v4()), true);
+        self.check_field(field, json!({"ref":"a".repeat(64)}), true);
+        for bad in [
+            json!(Uuid::nil()),
+            json!(vec![1; 16]),
+            json!({"ref":"a".repeat(65)}),
+            json!({"ref":"bad.name"}),
+            json!({"ref":"name","document":Uuid::new_v4()}),
+            json!({"document":self.operation["document"],"id":Uuid::new_v4(),
+                "snapshot":Uuid::new_v4(),"kind":"step","path":[]}),
+        ] {
+            self.check_field(field, bad, false);
+        }
+    }
+
+    fn name(&self, limit: usize) {
+        let name = &self.fields["name"];
+        assert_eq!(name["type"], "string");
+        assert_eq!(name["minLength"], 1);
+        assert_eq!(name["maxLength"], limit);
+        self.check_field("name", json!("a".repeat(limit)), true);
+        for bad in [
+            json!(""),
+            json!(" "),
+            json!("x\ny"),
+            json!("x\u{202e}y"),
+            json!("a".repeat(limit + 1)),
+            Value::Null,
+        ] {
+            self.check_field("name", bad, false);
+        }
+    }
+
+    fn choices(&self, field: &str, count: usize) {
+        let choice = &self.fields[field];
+        assert_eq!(choice["type"], "string");
+        let choices = choice["enum"].as_array().unwrap();
+        let names = choices
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(names.len(), count);
+        assert_eq!(choices.len(), count);
+        assert!(choices.contains(&self.operation["edit"][field]));
+        for name in names {
+            self.check_field(field, json!(name), true);
+            // Serde also accepts a unit enum as a single-key map by default.
+            self.check_field(field, json!({(name):null}), false);
+        }
+        self.check_field(field, json!("invalid"), false);
+    }
+
+    fn positive_number(&self, field: &str, max: f64) {
+        let number = &self.fields[field];
+        assert_eq!(number["type"], "number");
+        assert_eq!(number["minimum"].as_f64(), Some(0.001));
+        assert_eq!(number["maximum"].as_f64(), Some(max));
+        for value in [0.001, max] {
+            self.check_field(field, json!(value), true);
+        }
+        for bad in [
+            json!(-1),
+            json!(0),
+            json!(0.0009),
+            json!(max + 0.001),
+            json!("2"),
+        ] {
+            self.check_field(field, bad, false);
+        }
+    }
+
+    fn targets(&self, field: &str, min: usize, max: usize) {
+        let list = &self.fields[field];
+        assert_eq!(list["type"], "array");
+        assert_eq!(list["minItems"], min);
+        assert_eq!(list["maxItems"], max);
+        assert_eq!(list["uniqueItems"], true);
+        target_schema(&list["items"]);
+        let ids = (0..=max).map(|_| Uuid::new_v4()).collect::<Vec<_>>();
+        for (size, valid) in [(min - 1, false), (min, true), (max, true), (max + 1, false)] {
+            self.check_field(field, json!(&ids[..size]), valid);
+        }
+        self.check_field(field, json!([ids[0],{"ref":"another"}]), true);
+        for bad in [
+            json!([ids[0], ids[0]]),
+            json!([{"ref":"a"},{"ref":"a"}]),
+            json!([ids[0], Uuid::nil()]),
+            json!([ids[0],{"ref":""}]),
+        ] {
+            self.check_field(field, bad, false);
+        }
+    }
+
+    fn vector(&self, field: &str, size: usize) {
+        let vector = &self.fields[field];
+        assert_eq!(vector["type"], "array");
+        assert_eq!(vector["minItems"], size);
+        assert_eq!(vector["maxItems"], size);
+        assert_eq!(
+            vector["items"],
+            json!({"type":"number","minimum":-1_000_000,"maximum":1_000_000})
+        );
+        self.check_field(field, json!(vec!["1"; size]), false);
+        for count in [size - 1, size + 1] {
+            self.check_field(field, json!(vec![1; count]), false);
+        }
+        for axis in 0..size {
+            let mut coords = vec![0_i32; size];
+            for value in [-1_000_001, -1_000_000, 1_000_000, 1_000_001] {
+                coords[axis] = value;
+                self.check_field(field, json!(coords), value.abs() <= 1_000_000);
+            }
+        }
+    }
+}
+
+fn target_schema(field: &Value) {
+    let variants = field["anyOf"].as_array().unwrap();
+    assert_eq!(variants.len(), 2);
+    assert!(
+        variants.contains(&json!({"type":"string","format":"uuid"})),
+        "{field}"
+    );
+    let named = json!({"type":"object","additionalProperties":false,"required":["ref"],
+        "properties":{"ref":{"type":"string","pattern":"^[a-zA-Z0-9_]{1,64}$"}}});
+    assert!(variants.contains(&named), "{field}");
+}
+
+#[test]
+fn round_profiles_and_coordinates_accept_signed_positions_and_positive_radii() {
+    let sketch = schema::sketch();
+    let circle = Sample::new(
+        &sketch,
+        json!({"action":"round_profile","sketch":{"ref":"profile"},
+            "x_mm":"-span / 2","y_mm":0,"radius_mm":"span / 4"}),
+    );
+    let offset = Sample::new(
+        &sketch,
+        json!({"action":"set_coordinate","sketch":{"ref":"profile"},
+            "constraint":{"ref":"horizontal"},"offset_mm":-8}),
+    );
+    for (sample, field) in [
+        (&circle, "x_mm"),
+        (&circle, "y_mm"),
+        (&offset, "offset_mm"),
+        (&circle, "radius_mm"),
+    ] {
+        let prop = &sample.fields[field];
+        let choices = prop["anyOf"].as_array().unwrap_or_else(|| panic!("{prop}"));
+        assert_eq!(choices.len(), 2);
+        let number = choices.iter().find(|s| s["type"] == "number").unwrap();
+        assert!(
+            choices.contains(&json!({"type":"string","minLength":1,"maxLength":1024})),
+            "{prop}"
+        );
+        let (min, max) = if field == "radius_mm" {
+            (0.001, 500_000.)
+        } else {
+            (-1_000_000., 1_000_000.)
+        };
+        assert_eq!(number["minimum"].as_f64(), Some(min), "{prop}");
+        // The radius also has a tighter limit outside the number/string union.
+        let upper = number["maximum"].as_f64().unwrap();
+        assert_eq!(
+            prop["maximum"].as_f64().map_or(upper, |m| m.min(upper)),
+            max,
+            "{prop}"
+        );
+        for valid in [
+            json!(min),
+            json!(max),
+            json!("span / 2"),
+            json!("a".repeat(1024)),
+        ] {
+            sample.check_field(field, valid, true);
+        }
+        for bad in [
+            json!(min - 0.001),
+            json!(max + 0.001),
+            json!(""),
+            json!("a".repeat(1025)),
+            json!(true),
+        ] {
+            sample.check_field(field, bad, false);
+        }
+    }
+    assert_eq!(offset.fields["replace_expression"]["type"], "boolean");
+    offset.check_field("replace_expression", json!(true), true);
+    offset.check_field("replace_expression", Value::Null, false);
+}
+
+#[test]
+fn moving_a_point_and_releasing_a_fix_address_different_targets() {
+    let sketch = schema::sketch();
+    let point = Sample::new(
+        &sketch,
+        json!({"action":"move_point","sketch":{"ref":"s"},
+            "point":{"ref":"p"},"xy_mm":[-2,4]}),
+    );
+    point.vector("xy_mm", 2);
+    point.reject_extra("fixed", json!(false));
+    let release = Sample::new(
+        &sketch,
+        json!({"action":"release_fix","sketch":{"ref":"s"},
+            "geometry":{"ref":"p"}}),
+    );
+    release.reject_extra("point", json!({"ref":"p"}));
+}
+
+#[test]
+fn loft_and_combine_require_distinct_inputs_and_different_modes() {
+    let part = schema::part();
+    let loft = Sample::new(
+        &part,
+        json!({"action":"loft","name":"Reducer",
+            "sections":[{"ref":"lower"},{"ref":"upper"}],"mode":"new_body"}),
+    );
+    loft.targets("sections", 2, MAX_SOLID_INPUTS);
+    loft.choices("mode", 3);
+    loft.check_field("mode", json!("intersect"), false);
+    let combine = Sample::new(
+        &part,
+        json!({"action":"combine","name":"Pocket",
+            "target_step":{"ref":"plate"},"tool_steps":[{"ref":"cutter"}],"mode":"subtract","keep_tools":false}),
+    );
+    combine.targets("tool_steps", 1, MAX_SOLID_INPUTS);
+    combine.choices("mode", 3);
+    combine.check_field("mode", json!("new_body"), false);
+    combine.check_field("tool_steps", json!([{"ref":"plate"}]), false);
+}
+
+#[test]
+fn moving_and_scaling_bodies_require_a_change() {
+    let part = schema::part();
+    let shift = Sample::new(
+        &part,
+        json!({"action":"move","name":"Shift",
+            "body_step":{"ref":"plate"},"translation_mm":[3,0,0]}),
+    );
+    shift.vector("translation_mm", 3);
+    assert_eq!(
+        shift.fields["translation_mm"]["contains"],
+        json!({"anyOf":[{"minimum":0.001},{"maximum":-0.001}]})
+    );
+    shift.check_field("translation_mm", json!([0, 0, -0.001]), true);
+    shift.check_field("translation_mm", json!([0, 0, 0]), false);
+    shift.check_field("translation_mm", json!([0.0009, 0.0009, 0.0009]), false);
+    let scale = Sample::new(
+        &part,
+        json!({"action":"scale","name":"Shrink",
+            "body_steps":[{"ref":"plate"}],"factor":0.8,"center":"bodies"}),
+    );
+    scale.targets("body_steps", 1, MAX_SOLID_INPUTS);
+    scale.choices("center", 2);
+    scale.positive_number("factor", 1000.);
+    assert_eq!(scale.fields["factor"]["not"], json!({"const":1}));
+    scale.check_field("factor", json!(1.), false);
+}
+
+#[test]
+fn patterns_and_mirrors_use_one_step_and_a_world_axis_or_plane() {
+    let part = schema::part();
+    let linear = Sample::new(
+        &part,
+        json!({"action":"linear_pattern","name":"Array","source":"body",
+            "step":{"ref":"boss"},"axis":"x","count":2,"spacing_mm":30}),
+    );
+    let circular = Sample::new(
+        &part,
+        json!({"action":"circular_pattern","name":"Ring","source":"feature",
+            "step":{"ref":"bore"},"axis":"z","count":4,"angle_deg":360}),
+    );
+    let mirror = Sample::new(
+        &part,
+        json!({"action":"mirror","name":"Pair","source":"body","step":{"ref":"boss"},"plane":"yz"}),
+    );
+    for edit in [&linear, &circular, &mirror] {
+        edit.choices("source", 2);
+        assert_eq!(edit.fields["source"], linear.fields["source"]);
+        edit.check_field("source", json!("bodies"), false);
+        edit.check_field("step", json!([{"ref":"boss"}]), false);
+        edit.reject_extra("steps", json!([{"ref":"boss"}]));
+        edit.reject_extra("new_body", json!(false));
+    }
+    mirror.choices("plane", 3);
+    mirror.check_field("plane", json!("z"), false);
+    mirror.reject_extra("axis", json!("x"));
+    mirror.reject_extra("count", json!(2));
+    for edit in [&linear, &circular] {
+        edit.choices("axis", 3);
+        edit.check_field("axis", json!("xy"), false);
+        edit.check_field("axis", json!([0, 0, 1]), false);
+        edit.reject_extra("plane", json!("xy"));
+        edit.reject_extra("reverse", json!(true));
+        edit.reject_extra("second_count", json!(2));
+        let count = &edit.fields["count"];
+        assert_eq!(count["type"], "integer");
+        assert_eq!(count["minimum"], 2);
+        assert_eq!(count["maximum"], MAX_PATTERN_COUNT);
+        for value in [2, MAX_PATTERN_COUNT] {
+            edit.check_field("count", json!(value), true);
+        }
+        for bad in [
+            json!(-1),
+            json!(0),
+            json!(1),
+            json!(MAX_PATTERN_COUNT + 1),
+            json!(2.5),
+            json!("3"),
+            json!(u64::MAX),
+        ] {
+            edit.check_field("count", bad, false);
+        }
+    }
+    circular.positive_number("angle_deg", 360.);
+    circular.reject_extra("spacing_mm", json!(2));
+    linear.positive_number("spacing_mm", 1_000_000.);
+    linear.reject_extra("angle_deg", json!(90));
+
+    // The count includes the source, so three instances span two gaps.
+    let mut span = linear.operation.clone();
+    span["edit"]["count"] = json!(3);
+    span["edit"]["spacing_mm"] = json!(500_000);
+    check_operation(&span, true);
+    span["edit"]["spacing_mm"] = json!(500_000.001);
+    check_operation(&span, false);
+}
+
+#[test]
+fn exploded_view_steps_bound_distinct_instances_and_the_whole_translation() {
+    let assembly = schema::assembly();
+    let explosion = json!({"ref":"apart"});
+    let step = json!({"ref":"side"});
+    for mut edit in [
+        json!({"action":"create_explosion","name":"Lid off"}),
+        json!({"action":"add_step","explosion":explosion}),
+        json!({"action":"edit_step","explosion":explosion,"step":step}),
+    ] {
+        edit["instances"] = json!([{"ref":"lid"}]);
+        edit["translation_mm"] = json!([0, 0, 20]);
+        let motion = Sample::new(&assembly, edit);
+        motion.targets("instances", 1, MAX_STEP_INSTANCES);
+        motion.vector("translation_mm", 3);
+        assert_eq!(
+            motion.fields["translation_mm"]["not"],
+            json!({"const":[0,0,0]})
+        );
+        motion.check_field("translation_mm", json!([0, 0, 0]), false);
+        motion.check_field("translation_mm", json!([0, 0, 0.001]), true);
+        // The parser also checks the length of the vector, even when every
+        // component is individually in the advertised range.
+        motion.check_field("translation_mm", json!([0.0008, 0.0008, 0]), true);
+        motion.check_field("translation_mm", json!([0, 0, 0.0009]), false);
+        motion.check_field("translation_mm", json!([1_000_000, 1_000_000, 0]), false);
+    }
+    let remove = Sample::new(
+        &assembly,
+        json!({"action":"remove_step","explosion":explosion,"step":step}),
+    );
+    remove.reject_extra("instances", json!([{"ref":"lid"}]));
+    Sample::new(
+        &assembly,
+        json!({"action":"rename_explosion","explosion":explosion,"name":"Cover off"}),
+    );
+    let trails = Sample::new(
+        &assembly,
+        json!({"action":"set_trails","explosion":explosion,"trails":false}),
+    );
+    trails.reject_extra("step", step);
+}
+
+#[test]
+fn drawing_sources_and_explosions_cannot_use_cross_document_aliases() {
+    let drawing = schema::drawing();
+    let source = Uuid::new_v4();
+    let sheet = Sample::new(
+        &drawing,
+        json!({"action":"add_sheet","source_document":source,"direction":"iso"}),
+    );
+    sheet.name(100);
+    sheet.check_field("name", json!("図".repeat(100)), true);
+    sheet.check_field("name", json!("図".repeat(101)), false);
+    sheet.choices("direction", 7);
+    sheet.reject_extra("sheet", json!(Uuid::new_v4()));
+    sheet.reject_extra("explosion", json!(Uuid::new_v4()));
+    let show = Sample::new(
+        &drawing,
+        json!({"action":"set_explosion","sheet":{"ref":"page"},
+            "view":{"ref":"base"},"source_document":source,"explosion":"assembled"}),
+    );
+    let uuid = json!({"type":"string","format":"uuid"});
+    for edit in [&sheet, &show] {
+        assert_eq!(edit.fields["source_document"], uuid);
+        edit.check_field("source_document", json!({"ref":"assembly"}), false);
+        edit.check_field("source_document", json!(Uuid::nil()), false);
+        edit.check_field("source_document", json!(vec![1; 16]), false);
+    }
+    let variants = show.fields["explosion"]["anyOf"].as_array().unwrap();
+    assert_eq!(variants.len(), 2);
+    assert!(variants.contains(&uuid));
+    assert!(
+        variants.contains(&json!({"type":"string","enum":["assembled"]})),
+        "{variants:?}"
+    );
+    show.reject_extra("direction", json!("iso"));
+    show.check_field("explosion", json!(Uuid::new_v4()), true);
+    for bad in [
+        json!({"ref":"apart"}),
+        json!(Uuid::nil()),
+        json!("clear"),
+        json!(vec![1; 16]),
+        json!({"assembled":null}),
+    ] {
+        show.check_field("explosion", bad, false);
+    }
+}

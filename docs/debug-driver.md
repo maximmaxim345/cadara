@@ -354,6 +354,21 @@ with accents, longer by about 40 percent, each text between ‹ and ›. A text
 without its › is cut off, one without accents is not in the catalog
 (`docs/specs/texts.md`). `msg language:en` goes back to English.
 
+On desktop, `msg assistants` opens the [assistant controls](specs/mcp.md).
+`msg assistants:on` and `msg assistants:off` turn local connections on and
+off. In a scratch run, start the stdio client after turning connections on.
+Use its `status` label in `msg assistants:select=LABEL=1` (one-based project
+in the displayed order), then `msg assistants:own=LABEL`,
+`msg assistants:view=LABEL` or `msg assistants:main=LABEL`. Main needs
+`msg assistants:confirm=LABEL` too. `msg assistants:stop=LABEL` disconnects
+one helper. With Assistants open, `msg assistants:export=LABEL=PATH`
+approves the pending export to a new absolute scratch path ending in
+`.step`, `.stl`, `.3mf`, `.obj` or `.pdf`, skipping the native picker. The client must still call
+`export_file`. For a debug build on macOS or Linux, set `CADARA_MCP_DIR` on
+both processes to a new short path under the scratch directory to isolate
+the test from other windows. Use the normal `CADARA_PROJECTS_DIR` and
+`CADARA_BACKGROUND` precautions on the app.
+
 `msg settings` opens the settings of the app and `msg settings:close` closes
 them (`docs/specs/settings.md`). `msg settingsname:<name>` types the display
 name (`_` for a space), and while the box is open the messages of the printer
@@ -1707,6 +1722,8 @@ change n like a drag along the line, which builds a model not kept only
 once it rests there, and `msg historyrest` lets go. `msg historyzoom:<factor>`
 zooms the timeline around the selected point, and `msg historytools`
 presses `Tools`, which opens the gallery with the tools History allows.
+On desktop `msg historyrevert` invokes Revert for the selected assistant
+batch. Wait for the background check before inspecting the result.
 The keys Left, Right, Home and End step too.
 
 History shows a row for each branch. `msg branchmenu` opens the branch menu

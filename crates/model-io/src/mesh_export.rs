@@ -96,6 +96,39 @@ impl Triangles {
     }
 }
 
+/// Relative volume change from the original tessellation to the placed file mesh.
+///
+/// Returns `None` for invalid file indices or a missing, nonpositive or non-finite volume.
+#[must_use]
+pub fn volume_error(mesh: &MappedMesh, placed: &Triangles) -> Option<f64> {
+    use glam::DVec3;
+
+    // Measure both about a nearby vertex. Use the actual file triangles so
+    // rounding during nested placement and welding is included exactly.
+    let vertices = mesh.vertices();
+    let source_origin = DVec3::from(*vertices.first()?);
+    let file_origin = DVec3::from(placed.vertices.first()?.map(f64::from));
+    let signed = |[a, b, c]: [DVec3; 3]| a.dot(b.cross(c));
+    let source: f64 = mesh
+        .indices()
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|triangle| signed(triangle.map(|i| DVec3::from(vertices[i]) - source_origin)))
+        .sum();
+    let point = |index: u32| {
+        let vertex = placed.vertices.get(index as usize)?;
+        Some(DVec3::from(vertex.map(f64::from)) - file_origin)
+    };
+    let mut file = 0.;
+    for triangle in &placed.triangles {
+        let [a, b, c] = triangle.map(point);
+        file += signed([a?, b?, c?]);
+    }
+    (source > 0. && source.is_finite() && file > 0. && file.is_finite())
+        .then(|| (file - source).abs() / source)
+}
+
 /// [`Triangles`] with the surface's normal at every corner, so curved faces shade smooth while
 /// the edges between faces stay sharp.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -204,6 +237,22 @@ fn normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
 /// readers end a name at and a number after a second one of the same name.
 #[must_use]
 pub fn obj(parts: &[(String, ShadedTriangles)]) -> Vec<u8> {
+    let (names, _) = object_names(parts.iter().map(|(name, _)| name.as_str()));
+    write_obj(parts, &names)
+}
+
+/// Like [`obj`], but return `None` before encoding if making the object names
+/// unique needs more than `extra_name_bytes` in suffixes.
+#[must_use]
+pub fn obj_with_suffix_limit(
+    parts: &[(String, ShadedTriangles)],
+    extra_name_bytes: usize,
+) -> Option<Vec<u8>> {
+    let (names, suffixes) = object_names(parts.iter().map(|(name, _)| name.as_str()));
+    (suffixes <= extra_name_bytes).then(|| write_obj(parts, &names))
+}
+
+fn write_obj(parts: &[(String, ShadedTriangles)], names: &[String]) -> Vec<u8> {
     // Enough for most models, since growing a large file copies it.
     let size: usize = parts
         .iter()
@@ -215,7 +264,6 @@ pub fn obj(parts: &[(String, ShadedTriangles)]) -> Vec<u8> {
     let _ = writeln!(out, "# Hinagata OBJ, millimetres, Z up");
     // OBJ counts the vertices and normals of the whole file from 1.
     let (mut vertices, mut normals) = (1, 1);
-    let names = object_names(parts.iter().map(|(name, _)| name.as_str()));
     for (name, (_, part)) in names.iter().zip(parts) {
         let _ = writeln!(out, "o {name}");
         for [x, y, z] in &part.mesh.vertices {
@@ -239,12 +287,13 @@ pub fn obj(parts: &[(String, ShadedTriangles)]) -> Vec<u8> {
 /// `names` as object names every OBJ reader tells apart: `_` in place of white space, where some
 /// end a name, of `#`, which starts a comment, and of `\`, which continues a line, and a number
 /// after a second one of the same name.
-fn object_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+fn object_names<'a>(names: impl Iterator<Item = &'a str>) -> (Vec<String>, usize) {
     let taken = |c: char| c.is_whitespace() || c.is_control() || c == '#' || c == '\\';
     let names: Vec<String> = names.map(|name| name.replace(taken, "_")).collect();
     let mut all: HashSet<String> = names.iter().cloned().collect();
     let mut used = HashSet::new();
-    names
+    let mut suffixes = 0;
+    let names = names
         .into_iter()
         .map(|name| {
             if used.insert(name.clone()) {
@@ -254,12 +303,14 @@ fn object_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
             loop {
                 let numbered = format!("{name}_{n}");
                 if all.insert(numbered.clone()) {
+                    suffixes += numbered.len() - name.len();
                     return numbered;
                 }
                 n += 1;
             }
         })
-        .collect()
+        .collect();
+    (names, suffixes)
 }
 
 /// The material of 3MF objects.

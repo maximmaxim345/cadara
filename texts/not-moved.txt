@@ -109,7 +109,6 @@ crates/drawing-workspace/src/note_dialog.rs
 crates/drawing-workspace/src/panels.rs
 crates/drawing-workspace/src/sheet_dialog.rs
 crates/drawing-workspace/src/sheet_view/paint.rs
-crates/drawing-workspace/src/start.rs
 crates/drawing-workspace/src/title_dialog.rs
 crates/drawing-workspace/src/tool_help.rs
 crates/drawing-workspace/src/view_dialog.rs

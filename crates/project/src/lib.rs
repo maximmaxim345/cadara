@@ -943,6 +943,21 @@ impl Project {
         }
     }
 
+    /// Like [`Self::fork_replica`], exposing only the requested logged files to builds.
+    #[must_use]
+    pub fn fork_with_files(&self, user: UserId, files: &BTreeSet<AttachmentId>) -> Self {
+        let mut replica = self.fork_replica(user);
+        replica.attachments = Arc::new(
+            files
+                .iter()
+                .filter(|id| !self.unlogged.contains(id))
+                .filter_map(|id| Some((*id, Arc::clone(self.attachments.get(id)?))))
+                .collect(),
+        );
+        replica.unlogged.clear();
+        replica
+    }
+
     /// A copy of this project with the same log under a new id, so it is never merged with this one.
     #[must_use]
     pub fn as_new_project(&self) -> Self {
