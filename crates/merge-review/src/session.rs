@@ -216,7 +216,7 @@ fn told(states: &States, reg: &ModuleRegistry) -> Result<(Vec<Item>, Vec<Item>),
     let mut items: Vec<Item> = items
         .map(|item| crate::field_item(&fields, reg, item, proposal.chosen(item), false))
         .collect();
-    let renamed = lost::renamed(states, reg);
+    let renamed = lost::renamed(states);
     let mut lost = lost::without_effect(states, reg)?;
     lost.retain(|lost| {
         let name = lost

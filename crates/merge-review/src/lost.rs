@@ -5,6 +5,7 @@ use crate::states::{data_name, object_name, States};
 use crate::{About, Item};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::AssemblyModule;
+use modeling_module::expression::Parameter;
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
@@ -242,17 +243,18 @@ fn renamed_on(entries: &[&LogEntry]) -> BTreeMap<(DataId, String), Renamed> {
     all
 }
 
-fn has_parameter(view: &ProjectView, reg: &ModuleRegistry, data: DataId, name: &str) -> bool {
-    let object = json!({ "parameter": name });
+/// The parameters of the part or assembly `data`.
+fn parameters(view: &ProjectView, data: DataId) -> Option<&[Parameter]> {
     let part = view.open_data_by_id::<ModelingModule>(data);
-    let part = part.is_some_and(|d| d.persistent.parameters().iter().any(|p| p.name == name));
-    part || (view.open_data_by_id::<AssemblyModule>(data).is_some()
-        && view.object_name(reg, data, &object).is_some())
+    let assembly = || view.open_data_by_id::<AssemblyModule>(data);
+    let part = part.map(|part| part.persistent.parameters());
+    let found = part.or_else(|| Some(assembly()?.persistent.parameters()))?;
+    Some(found)
 }
 
 /// The parameters both branches renamed, each another way, with the names they typed, whose
 /// renames without effect the item tells already.
-pub fn renamed(states: &States, reg: &ModuleRegistry) -> Vec<(Item, BTreeSet<String>)> {
+pub fn renamed(states: &States) -> Vec<(Item, BTreeSet<String>)> {
     let [into, from] = states.apart();
     let (into, from) = (renamed_on(&into), renamed_on(&from));
     let twice = into.iter().filter_map(|(key, a)| {
@@ -260,23 +262,15 @@ pub fn renamed(states: &States, reg: &ModuleRegistry) -> Vec<(Item, BTreeSet<Str
         let typed = a.typed.union(&b.typed).cloned().collect();
         let (a, b) = (&a.last, &b.last);
         let (data, was) = key;
-        // A name both gave a parameter of their own is no rename of one parameter.
         let id = |view: &ProjectView, name: &str| {
-            let part = view.open_data_by_id::<ModelingModule>(*data);
-            let assembly = view.open_data_by_id::<AssemblyModule>(*data);
-            let parameters = match (&part, &assembly) {
-                (Some(part), _) => part.persistent.parameters(),
-                (_, Some(assembly)) => assembly.persistent.parameters(),
-                _ => return None,
-            };
-            parameters.iter().find(|p| p.name == name).map(|p| p.id)
+            let mut parameters = parameters(view, *data)?.iter();
+            Some(parameters.find(|p| p.name == name)?.id)
         };
-        if id(states.before, a) != id(states.source, b) {
-            return None;
-        }
-        let now = [a, b]
-            .into_iter()
-            .find(|name| has_parameter(states.result, reg, *data, name))?;
+        // A name both gave a parameter of their own is no rename of one parameter.
+        let one = id(states.before, a).filter(|one| id(states.source, b) == Some(*one))?;
+        // Another parameter can have the name that lost.
+        let mut there = parameters(states.result, *data)?.iter();
+        let now = &there.find(|p| p.id == one)?.name;
         let item = Item {
             data: Some(*data),
             object: Some(json!({ "parameter": now })),
