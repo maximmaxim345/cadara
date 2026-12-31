@@ -246,8 +246,9 @@ async fn socket(
         ))
     }));
     let connected = tokio::select! {
-        connected = timeout(patience, connect) => connected,
+        biased;
         () = to_app.closed() => return,
+        connected = timeout(patience, connect) => connected,
     };
     let Ok(Ok(((mut stream, _), _))) = connected else {
         // Its error may name the address.
@@ -294,6 +295,10 @@ async fn socket(
             }
             message = from_app.recv() => {
                 let Some(message) = message else { break };
+                // A dropped host can still have opens queued ahead of its final closes.
+                if to_app.is_closed() && matches!(message, ToService::Open { .. }) {
+                    continue;
+                }
                 let message = Message::text(message.to_json());
                 if !matches!(timeout(PATIENCE, stream.send(message)).await, Ok(Ok(()))) {
                     break;
@@ -548,10 +553,15 @@ async fn connection(
     answer: oneshot::Receiver<Description>,
     ends: Ends,
 ) -> Result<(), Failed> {
+    if ends.events.is_closed() && ends.unsent.load(Ordering::Relaxed) == 0 {
+        return Ok(());
+    }
     let (gathered, mut is_gathered) = watch::channel(false);
     let (state, mut is_state) = watch::channel(RTCPeerConnectionState::New);
     let peer = Box::pin(build(from, ice, roots, Watcher { gathered, state })).await?;
     let events = ends.events.clone();
+    let unsent = Arc::clone(&ends.unsent);
+    let status = is_state.clone();
     let work = async {
         // Both sides know the channels, so none has to be announced.
         let channel = |id, unreliable: bool| RTCDataChannelInit {
@@ -594,10 +604,17 @@ async fn connection(
         talk(&channels, &mut is_state, ends).await;
         Ok(())
     };
-    // The app may drop the connection before it is open.
-    let result = match select(pin!(work), pin!(events.closed())).await {
-        Either::Left((result, _)) => result,
-        Either::Right(((), work)) => timeout(LAST_WORDS, work).await.unwrap_or(Ok(())),
+    // Drain already connected peers or queued messages, but do not continue gathering
+    // addresses or negotiating a connection the app has abandoned.
+    let result = match select(pin!(events.closed()), pin!(work)).await {
+        Either::Right((result, _)) => result,
+        Either::Left(((), work))
+            if *status.borrow() == RTCPeerConnectionState::Connected
+                || unsent.load(Ordering::Relaxed) != 0 =>
+        {
+            timeout(LAST_WORDS, work).await.unwrap_or(Ok(()))
+        }
+        Either::Left(_) => Ok(()),
     };
     let _ = peer.close().await;
     result

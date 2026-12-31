@@ -94,10 +94,17 @@ fn refused_work_moves_into_a_copy() {
 
 #[test]
 fn work_that_never_arrived_before_the_end_moves_into_a_copy() {
-    let mut joining = drew_offline("offline-ended");
+    let mut joining = Joining::joined("offline-ended", "Shop", Access::Edit);
+    joining.shell.msg("opendoc:0");
+    joining.shell.msg("home");
+    // Alex edits after the host's last read. Keep the connection open for the notice.
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    assert_eq!(documents(&joining.shell), 2);
+    assert!(is_connected(&joining));
+    assert_eq!(joining.robin.parts().len(), 1);
     let host = &mut joining.host;
     joining.robin.lend(|_, local| host.end(local.unwrap()));
-    joining.shell.msg("reconnect");
     joining.until("the notice", |shell, _, _| {
         said(shell).contains("Shop (offline copy)")
     });
@@ -123,15 +130,24 @@ fn work_that_never_arrived_before_the_end_moves_into_a_copy() {
     assert!(!next.exists());
 }
 
-/// Ends the session while the shell is away and has it open the project again. Expects no copy.
-fn ends_without_a_copy(joining: &mut Joining) {
+/// As after receiving an authenticated end (including from an older host) and quitting
+/// before the offline copy was made. Absence alone is never evidence of an end.
+fn recorded_end(joining: &mut Joining) {
     let host = &mut joining.host;
     joining.robin.lend(|_, local| host.end(local.unwrap()));
+    let way = storage::layout::join_state_path(&joining.folder("Shop"));
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&way).unwrap()).unwrap();
+    file["over"] = "ended".into();
+    std::fs::write(way, file.to_string()).unwrap();
+}
+
+/// Reopens the project after the end. Expects no copy.
+fn ends_without_a_copy(joining: &mut Joining) {
+    recorded_end(joining);
     use_service(&mut joining.shell, &joining.service);
     joining.shell.msg("openproject:0");
-    joining.until("the end", |shell, _, _| {
-        said(shell).contains("ended the session of Shop")
-    });
+    joining.until("the end", |shell, _, _| dumped(shell, "Over(Ended)") == 1);
     for _ in 0..20 {
         joining.shell.poll();
     }
@@ -188,8 +204,7 @@ fn work_of_a_user_this_install_lost_moves_into_the_copy_too() {
         joining.shell.personal_project_folder("Shop"),
         joining.shell.personal_project_folder("Shop (offline copy)"),
     );
-    let host = &mut joining.host;
-    joining.robin.lend(|_, local| host.end(local.unwrap()));
+    recorded_end(&mut joining);
 
     // The app starts without knowing its user and draws as one nobody will know later.
     std::fs::remove_file(&user).unwrap();
@@ -237,8 +252,7 @@ fn work_only_a_lost_user_did_moves_into_a_copy_too() {
 
     std::fs::remove_dir(&user).unwrap();
     std::fs::write(&user, known).unwrap();
-    let host = &mut joining.host;
-    joining.robin.lend(|_, local| host.end(local.unwrap()));
+    recorded_end(&mut joining);
     joining.shell.restart();
     use_service(&mut joining.shell, &joining.service);
     joining.shell.msg("openproject:0");
@@ -255,8 +269,7 @@ fn work_after_the_install_got_a_new_user_does_not_hide_the_old() {
     let mut joining = drew_offline("offline-new-user");
     joining.shell.msg("save");
     let user = storage::layout::library_dir(joining.shell.projects_dir()).join("user.json");
-    let host = &mut joining.host;
-    joining.robin.lend(|_, local| host.end(local.unwrap()));
+    recorded_end(&mut joining);
     std::fs::write(&user, "not json").unwrap();
     joining.shell.restart();
     use_service(&mut joining.shell, &joining.service);
@@ -318,4 +331,130 @@ fn an_open_dialog_stays_open_as_refused_work_goes() {
     });
     assert_eq!(draft(&joining.shell).as_deref(), Some(before.as_str()));
     assert_eq!(dumped(&joining.shell, "stage=In"), 1);
+}
+
+#[test]
+fn removal_survives_a_restart_before_the_viewer_file_is_written() {
+    let mut joining = drew_offline("offline-removed-crash");
+    joining.shell.msg("save");
+    let shop = joining.shell.personal_project_folder("Shop");
+    let viewer = storage::layout::viewer_path(&shop);
+    let editor = std::fs::read(&viewer).unwrap();
+    let log = storage::layout::log_path(&shop);
+    let pending = std::fs::read(&log).unwrap();
+    let who = joining.host.participants()[0].id;
+    joining
+        .robin
+        .lend(|_, local| joining.host.remove(who, local.unwrap()));
+    joining.shell.msg("reconnect");
+    joining.until("the copy", |shell, _, _| {
+        said(shell).contains("Shop (offline copy)")
+    });
+    joining.shell.msg("save");
+    joining.shell.restart();
+    // The copy and removal reached disk, but the shorter log and new grant did not.
+    std::fs::write(&log, pending).unwrap();
+    std::fs::write(&viewer, editor).unwrap();
+    let index = joining.shell.project_index("Shop");
+    joining.shell.msg(&format!("openproject:{index}"));
+    assert_eq!(dumped(&joining.shell, "Over(Removed)"), 1);
+    assert_eq!(dumped(&joining.shell, "access View"), 1);
+    joining.until("the verified copy", |shell, _, _| documents(shell) == 1);
+    joining.shell.msg("newdoc");
+    assert_eq!(documents(&joining.shell), 1);
+    assert!(!joining
+        .shell
+        .personal_project_folder("Shop (offline copy 2)")
+        .exists());
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 2);
+}
+
+/// Robin builds on the guest's first edit. The guest makes another one offline.
+fn draw_before_and_after_disconnect(joining: &mut Joining) {
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    joining.until("the accepted part", |_, robin, _| robin.parts().len() == 2);
+    joining.robin.draw("/Dependent");
+    joining.until("the host's part", |shell, _, _| documents(shell) == 3);
+    joining.shell.msg("disconnect");
+    joining.until("the guest to leave", |_, _, host| {
+        !host.participants()[0].is_connected
+    });
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    joining.shell.msg("save");
+    joining.shell.restart();
+}
+
+#[test]
+fn a_removed_editor_without_a_summary_keeps_offline_work_after_restart() {
+    let mut joining = Joining::joined("offline-removed-end", "Shop", Access::Edit);
+    draw_before_and_after_disconnect(&mut joining);
+    let shop = joining.shell.personal_project_folder("Shop");
+    let design = |project: &Project| {
+        project
+            .log()
+            .iter()
+            .filter(|entry| entry.changes_the_design())
+            .map(project::LogEntry::key)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let accepted = design(joining.robin.project());
+    let with_offline = design(&on_disk(&shop, &joining.robin));
+    assert!(with_offline.is_superset(&accepted) && with_offline != accepted);
+    let way = storage::layout::join_state_path(&shop);
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&way).unwrap()).unwrap();
+    file.as_object_mut().unwrap().remove("told").unwrap();
+    std::fs::write(&way, serde_json::to_vec(&file).unwrap()).unwrap();
+
+    let who = joining.host.participants()[0].id;
+    joining
+        .robin
+        .lend(|_, local| joining.host.remove(who, local.unwrap()));
+    joining.robin.pump_host(&mut joining.host);
+    drop(joining.host);
+    joining.host = joining.robin.host_with_old_pass();
+    joining.robin.until_found(&mut joining.host);
+    use_service(&mut joining.shell, &joining.service);
+    joining.shell.msg("openproject:0");
+    joining.until("the copy", |shell, _, _| {
+        assert_eq!(dumped(shell, "Over(Ended)"), 0);
+        said(shell).contains("Shop (offline copy)")
+    });
+    assert!(said(&joining.shell).contains("ended your access"));
+    joining.shell.msg("save");
+    joining.shell.restart();
+    let index = joining.shell.project_index("Shop");
+    joining.shell.msg(&format!("openproject:{index}"));
+    assert_eq!(dumped(&joining.shell, "Over(Removed)"), 1);
+    assert_eq!(dumped(&joining.shell, "access View"), 1);
+    assert_eq!(documents(&joining.shell), 3);
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    assert_eq!(design(&on_disk(&shop, &joining.robin)), accepted);
+    assert_eq!(design(&on_disk(&copy, &joining.robin)), with_offline);
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 4);
+}
+
+#[test]
+fn a_lost_receipt_never_takes_another_writers_work_into_the_copy() {
+    let mut joining = Joining::joined("offline-dependency", "Shop", Access::Edit);
+    let shop = joining.shell.personal_project_folder("Shop");
+    let way = storage::layout::join_state_path(&shop);
+    joining.until("the summary", |_, _, _| {
+        std::fs::read_to_string(&way).is_ok_and(|file| file.contains("told"))
+    });
+    let earlier = std::fs::read(&way).unwrap();
+    draw_before_and_after_disconnect(&mut joining);
+    std::fs::write(&way, earlier).unwrap();
+    recorded_end(&mut joining);
+    use_service(&mut joining.shell, &joining.service);
+    joining.shell.msg("openproject:0");
+    joining.until("the copy", |shell, _, _| {
+        said(shell).contains("Shop (offline copy)")
+    });
+    assert_eq!(documents(&joining.shell), 3);
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 4);
 }

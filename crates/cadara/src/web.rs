@@ -70,11 +70,11 @@ pub fn ask_before_leaving(ask: bool) {
     }
 }
 
-/// Only the editor assembled with the website has this link.
-pub fn impressum() -> Option<web_sys::HtmlAnchorElement> {
+/// Only the hosted editor has these links.
+pub fn notice_link(id: &str) -> Option<web_sys::HtmlAnchorElement> {
     web_sys::window()?
         .document()?
-        .get_element_by_id("impressum")?
+        .get_element_by_id(id)?
         .dyn_into()
         .ok()
 }
@@ -499,6 +499,33 @@ impl Shared {
         }
     }
 
+    fn on_blur(&self, input: &web_sys::HtmlInputElement, event: &web_sys::Event) {
+        // A press on the canvas focuses it, and the app decides what that tap does.
+        let to_canvas = event
+            .dyn_ref::<web_sys::FocusEvent>()
+            .and_then(web_sys::FocusEvent::related_target)
+            .zip(canvas())
+            .is_some_and(|(target, canvas)| {
+                target
+                    .dyn_ref::<web_sys::Node>()
+                    .is_some_and(|n| n.is_same_node(Some(&canvas)))
+            });
+        if !self.hiding.get() && !to_canvas && self.wanted.replace(false) {
+            self.clear_password(input);
+            *self.edit.borrow_mut() = Some(Edit::Dismissed);
+            wake();
+        }
+    }
+
+    fn clear_password(&self, input: &web_sys::HtmlInputElement) {
+        if input.type_() == "password" {
+            input.set_value("");
+            let _ = input.set_selection_range(0, 0);
+            *self.known.borrow_mut() = (String::new(), 0..0);
+            self.edit.borrow_mut().take();
+        }
+    }
+
     /// Hides the keyboard a field gave up unless another field took it in the same event, so
     /// moving between fields keeps it open.
     fn settle(&self, input: &web_sys::HtmlInputElement) {
@@ -506,6 +533,7 @@ impl Shared {
         let shown = self.shown.replace(false);
         if self.hidden.replace(false) && !shown {
             self.edit.borrow_mut().take();
+            self.clear_password(input);
             self.wanted.set(false);
             self.prepared.set(false);
             self.field.set(None);
@@ -623,22 +651,9 @@ impl WebKeyboard {
             });
         }
         {
-            let shared = shared.clone();
+            let (input_ref, shared) = (input.clone(), shared.clone());
             listen(&input, "blur", move |event| {
-                // A press on the canvas focuses it, and the app decides what that tap does.
-                let to_canvas = event
-                    .dyn_ref::<web_sys::FocusEvent>()
-                    .and_then(web_sys::FocusEvent::related_target)
-                    .zip(canvas())
-                    .is_some_and(|(target, canvas)| {
-                        target
-                            .dyn_ref::<web_sys::Node>()
-                            .is_some_and(|n| n.is_same_node(Some(&canvas)))
-                    });
-                if !shared.hiding.get() && !to_canvas && shared.wanted.replace(false) {
-                    *shared.edit.borrow_mut() = Some(Edit::Dismissed);
-                    wake();
-                }
+                shared.on_blur(&input_ref, &event);
             });
         }
         {
@@ -747,6 +762,15 @@ fn focus(input: &web_sys::HtmlInputElement) {
 }
 
 impl WebKeyboard {
+    fn set_text(&self, value: &str, selection: Range<usize>) {
+        *self.shared.known.borrow_mut() = (value.to_owned(), selection.clone());
+        self.input.set_value(value);
+        let _ = self.input.set_selection_range(
+            utf16_offset(value, selection.start),
+            utf16_offset(value, selection.end),
+        );
+    }
+
     fn place(&self, bounds: iced::Rectangle) {
         self.shared.field.set(Some(bounds));
         let bounds = bounds * INTERFACE.get();
@@ -787,17 +811,30 @@ impl Keyboard for WebKeyboard {
     }
 
     fn sync(&self, value: &str, selection: Range<usize>) {
-        *self.shared.known.borrow_mut() = (value.to_owned(), selection.clone());
-        self.input.set_value(value);
-        let _ = self.input.set_selection_range(
-            utf16_offset(value, selection.start),
-            utf16_offset(value, selection.end),
-        );
+        if self.input.type_() == "password" {
+            self.input.set_value("");
+            self.input.set_type("text");
+        }
+        self.set_text(value, selection);
+    }
+
+    fn sync_password(&self, value: &str, selection: Range<usize>) {
+        self.input.set_type("password");
+        self.set_text(value, selection);
     }
 
     fn hide(&self) {
         self.shared.hidden.set(true);
         self.shared.settle_later(&self.input);
+    }
+
+    fn hide_password(&self) {
+        // A different field may already own the shared input.
+        if self.input.type_() == "password" {
+            self.shared.clear_password(&self.input);
+            self.shared.shown.set(false);
+            self.hide();
+        }
     }
 
     fn take(&self) -> Option<Edit> {
@@ -807,4 +844,13 @@ impl Keyboard for WebKeyboard {
     fn lines(&self) -> Option<&dyn Keyboard> {
         self.lines.as_deref().map(|lines| lines as &dyn Keyboard)
     }
+}
+
+#[cfg(feature = "web-harness")]
+pub fn password_keyboard(value: &str) -> impl FnOnce() {
+    let keyboard = WebKeyboard::new().expect("a page with a body");
+    keyboard.expect();
+    keyboard.show(iced::Rectangle::default());
+    keyboard.sync_password(value, 0..value.len());
+    move || keyboard.hide_password()
 }

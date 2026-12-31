@@ -117,7 +117,7 @@ impl Visitor {
         };
         let is_in = self.caller.is_some() && self.steps.last().is_some_and(is_in);
         let pass = match &self.way {
-            Way::Pass(pass) => Some(pass.clone()),
+            Way::Pass(pass) | Way::Receipts(pass, _) => Some(pass.clone()),
             Way::Code(_) => self.pass(),
         };
         let pass = pass.filter(|_| is_in);
@@ -395,7 +395,7 @@ impl World {
         }
     }
 
-    fn host_does(&mut self, steps: Vec<HostStep>) {
+    pub fn host_does(&mut self, steps: Vec<HostStep>) {
         for step in steps {
             self.log += &format!("{step:?}\n");
             match step {
@@ -408,6 +408,20 @@ impl World {
                     if let Some(conn) = self.host_conn {
                         self.queue.push_back(Message::Service(conn, message));
                     }
+                }
+                HostStep::Allow(caller) => {
+                    let steps = self.host.stored(caller);
+                    self.host_does(steps);
+                }
+                HostStep::Reject(via, link, data) => {
+                    self.host_does(vec![
+                        HostStep::Service(via, ToService::Pass { link, data }),
+                        HostStep::Service(via, ToService::Leave { link }),
+                    ]);
+                }
+                HostStep::SendAnswer(caller, answer) => {
+                    let steps = self.host.dispatch_answer(caller, answer);
+                    self.host_does(steps);
                 }
                 HostStep::MakeAnswer(caller, offer) => {
                     let number = device(&offer);
@@ -430,7 +444,9 @@ impl World {
         for step in steps {
             self.log += &format!("{step:?}\n");
             match step {
-                GuestStep::Service(message) => {
+                GuestStep::Service(message)
+                | GuestStep::Confirm(message)
+                | GuestStep::Identify(message) => {
                     if let Some(conn) = self.guests[i].conn {
                         self.queue.push_back(Message::Service(conn, message));
                     }

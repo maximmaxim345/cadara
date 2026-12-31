@@ -231,6 +231,21 @@ impl App {
         resumed.unwrap().unwrap()
     }
 
+    /// Reopens a project saved before passes recorded removal.
+    pub fn host_with_old_pass(&mut self) -> HostSession {
+        let path = storage::layout::host_state_path(&self.folder);
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        file["session"]["known"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("removed")
+            .unwrap();
+        std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+        self.restart();
+        self.host_again()
+    }
+
     /// Another window on the same folder, which has not opened the project yet.
     pub fn another_window(&self, service: Option<&Here>) -> Self {
         Self {
@@ -289,6 +304,10 @@ pub struct Table {
 impl Table {
     /// Robin hosts a project with one part, and Alex asks to be let in.
     pub fn new(test: &str) -> Self {
+        Self::with_guest_relay(test, None)
+    }
+
+    pub fn with_guest_relay(test: &str, relay: Option<session::Relay>) -> Self {
         let service = Here::start();
         let mut robin = App::new(test, "Robin", Some(&service));
         robin.keep(Project::new());
@@ -299,6 +318,7 @@ impl Table {
             HostSession::start(&mut robin.device, &folder, person("Robin"), project).unwrap();
         robin.until_found(&mut host);
         let mut alex = App::new(test, "Alex", Some(&service));
+        alex.device.settings.relay = relay;
         let guest = alex.join(host.code().unwrap().clone());
         let mut table = Self {
             service,

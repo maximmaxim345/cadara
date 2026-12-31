@@ -385,6 +385,9 @@ impl Drop for Peer {
 
 impl Peer {
     fn new(line: &Rc<Line>, ice: &Ice) -> Result<Self, JsValue> {
+        if ice.relay.as_ref().is_some_and(crate::Relay::needs_password) {
+            return Err(JsValue::NULL);
+        }
         let connection = RtcPeerConnection::new_with_configuration(&configuration(ice))?;
         // Both sides know the channels, so none has to be announced.
         let channel = |id, name, unreliable: bool| {

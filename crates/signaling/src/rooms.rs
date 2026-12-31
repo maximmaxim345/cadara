@@ -26,7 +26,7 @@ pub struct Limits {
     pub rooms_per_host: usize,
     /// Guests a room introduces at the same time.
     pub guests_per_room: usize,
-    /// Messages a link passes in both directions together. Two peers need four.
+    /// Messages a link passes in both directions together. A new guest and host need nine.
     pub messages_per_link: u32,
     /// Milliseconds a link stays.
     pub link_time: u64,

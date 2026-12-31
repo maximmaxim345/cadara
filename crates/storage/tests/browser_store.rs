@@ -6,7 +6,9 @@ use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
-use project::{AttachmentId, ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project};
+use project::{
+    AttachmentId, ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project, ProjectSource,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
@@ -51,7 +53,7 @@ async fn damaged_connection_record_stays_unreadable_until_replaced() {
     stored().await;
     // The database opens but the saved record has lost its bytes.
     let key = serde_json::to_string(&path).unwrap();
-    script(&format!(
+    let damage = format!(
         "const db = await new Promise((resolve, reject) => {{
             const opened = indexedDB.open('cadara');
             opened.onsuccess = () => resolve(opened.result);
@@ -64,14 +66,49 @@ async fn damaged_connection_record_stays_unreadable_until_replaced() {
             transaction.onabort = reject;
         }});
         db.close();"
-    ))
-    .await;
+    );
+    script(&damage).await;
     store.load().await;
     assert_eq!(
         store.read(&path).unwrap_err().kind(),
         std::io::ErrorKind::InvalidData
     );
+    // A check without a replacement must not accept a broken file, and a
+    // repair that aborts must leave the mirror blocked.
+    assert!(fs::save_connection(&path, None).await.is_err());
     let replacement = br#"{"version":1,"service":"","local_network":false}"#;
+    script(&format!(
+        r"
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function(...args) {{
+            const request = put.apply(this, args);
+            if (args[1] === {key}) {{
+                IDBObjectStore.prototype.put = put;
+                this.transaction.abort();
+            }}
+            return request;
+        }};
+    "
+    ))
+    .await;
+    assert!(fs::save_connection(&path, Some(replacement.to_vec()))
+        .await
+        .is_err());
+    assert_eq!(
+        store.read(&path).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    assert!(fs::save_connection(&path, Some(replacement.to_vec()))
+        .await
+        .unwrap());
+    assert_eq!(store.read(&path).unwrap(), replacement);
+    store.load().await;
+    assert_eq!(store.read(&path).unwrap(), replacement);
+
+    // A replacement through the ordinary file API also clears the error.
+    script(&damage).await;
+    store.load().await;
+    assert!(store.read(&path).is_err());
     store.write_atomic(&path, replacement).unwrap();
     assert_eq!(store.read(&path).unwrap(), replacement);
     stored().await;
@@ -746,6 +783,463 @@ async fn two_tabs() -> (PathBuf, OtherTab, PathBuf, DataId) {
     fs::swap_tab(&mut other);
     fs::store().load().await;
     (dir, other, path, data)
+}
+
+/// The fields the browser checks, without any secrets.
+fn host_record(project: Uuid, generation: Option<Uuid>, running: bool, written: u64) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "project": project, "generation": generation, "session": {"running": running}, "written": written
+    }))
+    .unwrap()
+}
+
+fn end_generation(marker: &Path, previous: Option<Uuid>, next: Uuid) {
+    fs::store()
+        .rewrite(
+            marker,
+            Box::new(move |held| {
+                let expected = previous.as_ref().map(|id| id.as_bytes().as_slice());
+                if held.last().map(Vec::as_slice) == expected {
+                    Ok(fs::Rewritten::Bytes(next.as_bytes().to_vec()))
+                } else {
+                    Ok(fs::Rewritten::Same)
+                }
+            }),
+        )
+        .unwrap();
+}
+
+/// Earlier tabs use an IndexedDB add of this key to guard their writes.
+async fn old_writer_is_blocked(host: &Path, revision: Revision) {
+    let key = format!("replaced {} {}", host.to_string_lossy(), revision.hex());
+    let key = serde_json::to_string(&key).unwrap();
+    script(&format!(
+        "const db = await new Promise((resolve, reject) => {{
+            const opened = indexedDB.open('cadara');
+            opened.onsuccess = () => resolve(opened.result);
+            opened.onerror = reject;
+        }});
+        await new Promise((resolve, reject) => {{
+            const read = db.transaction('blobs').objectStore('blobs').get({key});
+            read.onsuccess = () => read.result === true ? resolve() : reject('missing guard');
+            read.onerror = reject;
+        }});
+        db.close();"
+    ))
+    .await;
+}
+
+#[wasm_bindgen_test]
+async fn end_follows_the_host_another_tab_moved_before_the_host_learned_of_it() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let store = fs::store();
+    let mut editing = Writer::open(&old, data, registry(false));
+    let project = editing.project.uuid();
+    let marker = storage::layout::hosting_path(&projects_root(), project)
+        .with_extension(storage::layout::END_MARKER);
+    let host = storage::layout::host_state_path(&old);
+    let active = host_record(project, None, true, 1);
+    let base = Some(Revision::of(&active));
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    fs::swap_tab(&mut other);
+    let new = dir.join("New");
+    store.rename(&old, &new).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    old_writer_is_blocked(&host, Revision::of(&active)).await;
+    fs::record_host_end(&marker, None, &host, base).unwrap();
+    let ended = host_record(project, None, false, 2);
+    assert!(store.write_guarded(&host, &ended, base, None).unwrap());
+    stored_or_told().await;
+    assert!(told().is_empty());
+    assert!(store.read_stored(marker.clone()).await.is_ok());
+    assert_eq!(
+        store
+            .read_stored(storage::layout::host_state_path(&new))
+            .await
+            .unwrap(),
+        ended
+    );
+    editing.add_sketch("After");
+    settle(&mut editing).await;
+    assert_eq!(steps(&in_storage(&new).await, data), ["After"]);
+    store.load().await;
+    assert!(store.exists(&marker));
+    assert!(!store.exists(&old));
+}
+
+#[wasm_bindgen_test]
+async fn deleting_the_old_folder_cannot_end_a_resumed_and_moved_session() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let store = fs::store();
+    let project = Writer::open(&old, data, registry(false)).project.uuid();
+    let marker = storage::layout::hosting_path(&projects_root(), project)
+        .with_extension(storage::layout::END_MARKER);
+    let host = storage::layout::host_state_path(&old);
+    let active = host_record(project, None, true, 1);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    assert!(fs::take_host_write(&host, Revision::of(&active)).unwrap());
+    assert!(fs::has_host_notice(Revision::of(&active)));
+    fs::swap_tab(&mut other);
+    store.load().await;
+    let current = host_record(project, None, true, 2);
+    assert!(store
+        .write_guarded(&host, &current, Some(Revision::of(&active)), None)
+        .unwrap());
+    stored().await;
+    let new = dir.join("New");
+    store.rename(&old, &new).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert!(!fs::has_host_notice(Revision::of(&active)));
+    assert!(fs::has_host_notice(Revision::of(&current)));
+    store.remove_dir_all(&old).unwrap();
+    assert!(!store.exists(&old));
+    fs::record_host_end(&marker, None, &host, None).unwrap();
+    stored_or_told().await;
+    assert_eq!(
+        told(),
+        [FolderChange::Moved {
+            from: old,
+            to: new.clone()
+        }]
+    );
+    store.load().await;
+    assert!(!store.exists(&marker));
+    assert!(fs::has_host_notice(Revision::of(&current)));
+    assert_eq!(
+        store.read(&storage::layout::host_state_path(&new)).unwrap(),
+        current
+    );
+}
+
+#[wasm_bindgen_test]
+async fn deleting_a_project_revokes_a_host_success_before_the_tab_wakes() {
+    let (_, mut other, folder, data) = two_tabs().await;
+    let store = fs::store();
+    let project = Writer::open(&folder, data, registry(false)).project.uuid();
+    let host = storage::layout::host_state_path(&folder);
+    let active = host_record(project, None, true, 1);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    fs::swap_tab(&mut other);
+    store.remove_dir_all(&folder).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    old_writer_is_blocked(&host, Revision::of(&active)).await;
+    assert_eq!(store.read(&host).unwrap(), active);
+    assert!(!matches!(
+        fs::take_host_write(&host, Revision::of(&active)),
+        Ok(true)
+    ));
+    let marker = storage::layout::hosting_path(&projects_root(), project)
+        .with_extension(storage::layout::END_MARKER);
+    let generation = store.read_stored(marker.clone()).await.unwrap();
+    assert!(Uuid::from_slice(&generation).is_ok());
+    // Moving the old mirror can restore unsaved edits, never the active file.
+    let restored = folder.with_file_name("Recovered");
+    store.rename(&folder, &restored).unwrap();
+    stored_or_told().await;
+    assert!(told().is_empty());
+    store.load().await;
+    assert!(store.exists(&log_path(&restored)));
+    assert!(!store.exists(&storage::layout::host_state_path(&restored)));
+    assert_eq!(store.read(&marker).unwrap(), generation);
+}
+
+#[wasm_bindgen_test]
+async fn an_aborted_end_checks_the_owner_again_after_a_move() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let store = fs::store();
+    let project = Writer::open(&old, data, registry(false)).project.uuid();
+    let host = storage::layout::host_state_path(&old);
+    let marker = storage::layout::hosting_path(&projects_root(), project)
+        .with_extension(storage::layout::END_MARKER);
+    let active = host_record(project, None, true, 1);
+    let base = Revision::of(&active);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    assert!(fs::take_host_write(&host, base).unwrap());
+    assert!(fs::has_host_notice(base));
+    failing("put", &marker.to_string_lossy(), 1);
+    fs::record_host_end(&marker, None, &host, Some(base)).unwrap();
+    failed().await;
+    fs::swap_tab(&mut other);
+    store.load().await;
+    assert!(!store.exists(&marker));
+    let current = host_record(project, None, true, 2);
+    assert!(store
+        .write_guarded(&host, &current, Some(base), None)
+        .unwrap());
+    stored().await;
+    let new = dir.join("New");
+    store.rename(&old, &new).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    stored().await;
+    assert!(!store.exists(&marker));
+    assert!(!fs::has_host_notice(base));
+    fs::swap_tab(&mut other);
+    let moved = storage::layout::host_state_path(&new);
+    assert!(fs::take_host_write(&moved, Revision::of(&current)).unwrap());
+    fs::record_host_end(&marker, None, &moved, Some(Revision::of(&current))).unwrap();
+    stored().await;
+    assert!(!fs::has_host_notice(Revision::of(&current)));
+    store.load().await;
+    assert!(store.exists(&marker));
+}
+
+#[wasm_bindgen_test]
+async fn a_host_losing_its_notice_cannot_use_an_identical_refresh_by_another_tab() {
+    let (_, mut other, folder, data) = two_tabs().await;
+    let store = fs::store();
+    let project = Writer::open(&folder, data, registry(false)).project.uuid();
+    let host = storage::layout::host_state_path(&folder);
+    let active = host_record(project, None, true, 1);
+    let base = Revision::of(&active);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    assert!(fs::take_host_write(&host, base).unwrap());
+
+    fs::swap_tab(&mut other);
+    store.load().await;
+    let refresh = host_record(project, None, true, 2);
+    assert!(store
+        .write_guarded(&host, &refresh, Some(base), None)
+        .unwrap());
+    stored().await;
+    assert!(fs::take_host_write(&host, Revision::of(&refresh)).unwrap());
+
+    // The old tab missed the takeover and still has a direct guest.
+    // Its next guarded write can propose exactly the winner's bytes.
+    fs::swap_tab(&mut other);
+    assert!(!fs::has_host_notice(base));
+    assert!(store
+        .write_guarded(&host, &refresh, Some(base), None)
+        .unwrap());
+    assert!(fs::has_host_notice(Revision::of(&refresh)));
+    assert!(store.unsettled(&host));
+    assert_eq!(changed().await[0].stored, refresh);
+    assert!(store.unsettled(&host));
+
+    fs::swap_tab(&mut other);
+    assert!(!store.unsettled(&host));
+    assert!(fs::has_host_notice(Revision::of(&refresh)));
+}
+
+#[wasm_bindgen_test]
+async fn a_confirmed_tab_cannot_end_a_session_resumed_in_the_same_generation() {
+    let (_, mut other, folder, data) = two_tabs().await;
+    let store = fs::store();
+    let mut editing = Writer::open(&folder, data, registry(false));
+    let project = editing.project.uuid();
+    let marker = storage::layout::hosting_path(&projects_root(), project)
+        .with_extension(storage::layout::END_MARKER);
+    store.create_dir_all(marker.parent().unwrap()).unwrap();
+    let host = storage::layout::host_state_path(&folder);
+    let active = host_record(project, None, true, 1);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    fs::swap_tab(&mut other);
+    store.load().await;
+    let mut resumed = Writer::open(&folder, data, registry(false));
+    let current = host_record(project, None, true, 2);
+    assert!(store
+        .write_guarded(&host, &current, Some(Revision::of(&active)), None)
+        .unwrap());
+    resumed.add_sketch("New");
+    stored().await;
+
+    fs::swap_tab(&mut other);
+    // The local mirror still has the old record and the generation
+    // hasn't changed. Only the transaction can see who took over.
+    assert_eq!(store.read(&host).unwrap(), active);
+    assert!(fs::take_host_write(&host, Revision::of(&active)).is_err());
+    fs::record_host_end(&marker, None, &host, Some(Revision::of(&active))).unwrap();
+    assert_eq!(
+        store.read_stored(marker.clone()).await.unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+    let ended = host_record(project, None, false, 2);
+    assert!(store
+        .write_guarded(&host, &ended, Some(Revision::of(&active)), None)
+        .unwrap());
+    assert_eq!(changed().await[0].stored, current);
+    stored().await;
+    assert!(!store.exists(&marker));
+    editing.add_sketch("Old");
+    settle(&mut editing).await;
+    assert_eq!(steps(&in_storage(&folder).await, data), ["New", "Old"]);
+
+    fs::swap_tab(&mut other);
+    assert!(fs::take_host_write(&host, Revision::of(&current)).unwrap());
+    let base = Some(Revision::of(&current));
+    fs::record_host_end(&marker, None, &host, base).unwrap();
+    assert!(store.write_guarded(&host, &ended, base, None).unwrap());
+    stored().await;
+    assert!(Uuid::from_slice(&store.read_stored(marker).await.unwrap()).is_ok());
+    assert_eq!(store.read_stored(host).await.unwrap(), ended);
+}
+
+#[wasm_bindgen_test]
+async fn a_stale_tab_cannot_end_the_next_session_or_lose_its_edits() {
+    let (_, mut other, folder, data) = two_tabs().await;
+    let store = fs::store();
+    let mut editing = Writer::open(&folder, data, registry(false));
+    let project = editing.project.uuid();
+    let marker = storage::layout::hosting_path(&projects_root(), project)
+        .with_extension(storage::layout::END_MARKER);
+    store.create_dir_all(marker.parent().unwrap()).unwrap();
+    let host = storage::layout::host_state_path(&folder);
+    let active = host_record(project, None, true, 1);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    fs::swap_tab(&mut other);
+    store.load().await;
+    fs::swap_tab(&mut other);
+
+    let generation = Uuid::new_v4();
+    end_generation(&marker, None, generation);
+    let ended = host_record(project, None, false, 2);
+    assert!(store
+        .write_guarded(&host, &ended, Some(Revision::of(&active)), None)
+        .unwrap());
+    stored().await;
+    let next = host_record(project, Some(generation), true, 1);
+    assert!(store
+        .write_guarded(&host, &next, Some(Revision::of(&ended)), None)
+        .unwrap());
+    editing.add_sketch("New");
+    stored().await;
+
+    fs::swap_tab(&mut other);
+    let mut stale = Writer::open(&folder, data, registry(false));
+    end_generation(&marker, None, Uuid::new_v4());
+    // Queue the read before the tab can repair an optimistic overwrite.
+    assert_eq!(
+        store.read_stored(marker.clone()).await.unwrap(),
+        generation.as_bytes()
+    );
+    assert!(store
+        .write_guarded(&host, &ended, Some(Revision::of(&active)), None)
+        .unwrap());
+    assert_eq!(changed().await[0].stored, next);
+    stored().await;
+    assert_eq!(store.read(&marker).unwrap(), generation.as_bytes());
+    // A tab could also have seen the new file without its marker. Even
+    // with the right revision, it must not clean up a live session.
+    let cleanup = host_record(project, Some(generation), false, 2);
+    assert!(store
+        .write_guarded(&host, &cleanup, Some(Revision::of(&next)), None)
+        .unwrap());
+    assert_eq!(changed().await[0].stored, next);
+    stored().await;
+    assert_eq!(store.read_stored(host.clone()).await.unwrap(), next);
+    stale.add_sketch("Old");
+    settle(&mut stale).await;
+    assert_eq!(steps(&in_storage(&folder).await, data), ["New", "Old"]);
+    fs::swap_tab(&mut other);
+
+    // The tab with the matching generation can still end the next session.
+    let last = Uuid::new_v4();
+    end_generation(&marker, Some(generation), last);
+    assert!(store
+        .write_guarded(&host, &cleanup, Some(Revision::of(&next)), None)
+        .unwrap());
+    stored().await;
+    assert_eq!(store.read_stored(marker).await.unwrap(), last.as_bytes());
+    assert_eq!(store.read_stored(host).await.unwrap(), cleanup);
+}
+
+#[wasm_bindgen_test]
+async fn the_first_host_write_cannot_use_another_project_at_the_old_name() {
+    let (_, mut other, folder, data) = two_tabs().await;
+    let store = fs::store();
+    let project = Writer::open(&folder, data, registry(false)).project.uuid();
+    fs::swap_tab(&mut other);
+    store.remove_dir_all(&folder).unwrap();
+    stored().await;
+    assert_eq!(empty_project(&folder), folder);
+    stored().await;
+    let replacement = in_storage(&folder).await;
+    fs::swap_tab(&mut other);
+    let host = storage::layout::host_state_path(&folder);
+    let active = host_record(project, None, true, 1);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    assert_eq!(changed().await[0].path, host);
+    stored().await;
+    assert!(store.read_stored(host).await.is_err());
+    assert_eq!(in_storage(&folder).await, replacement);
+}
+
+#[wasm_bindgen_test]
+async fn a_tab_cannot_save_an_active_host_after_only_the_end_marker_landed() {
+    let (_, mut other, folder, data) = two_tabs().await;
+    let store = fs::store();
+    let project = Writer::open(&folder, data, registry(false)).project.uuid();
+    let marker = storage::layout::hosting_path(&projects_root(), project)
+        .with_extension(storage::layout::END_MARKER);
+    store.create_dir_all(marker.parent().unwrap()).unwrap();
+    let host = storage::layout::host_state_path(&folder);
+    let active = host_record(project, None, true, 1);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    fs::swap_tab(&mut other);
+    store.load().await;
+    fs::swap_tab(&mut other);
+    let generation = Uuid::new_v4();
+    end_generation(&marker, None, generation);
+    stored().await;
+
+    fs::swap_tab(&mut other);
+    let old_save = host_record(project, None, true, 2);
+    assert!(store
+        .write_guarded(&host, &old_save, Some(Revision::of(&active)), None)
+        .unwrap());
+    assert_eq!(changed().await[0].stored, active);
+    stored().await;
+    assert_eq!(store.read(&marker).unwrap(), generation.as_bytes());
+    assert_eq!(store.read_stored(host.clone()).await.unwrap(), active);
+    // Cleaning up the ended generation is still allowed.
+    let ended = host_record(project, None, false, 2);
+    assert!(store
+        .write_guarded(&host, &ended, Some(Revision::of(&active)), None)
+        .unwrap());
+    stored().await;
+    assert_eq!(store.read_stored(host).await.unwrap(), ended);
+    fs::swap_tab(&mut other);
+}
+
+#[wasm_bindgen_test]
+async fn a_missing_host_is_not_a_missing_project() {
+    let (_, mut other, folder, data) = two_tabs().await;
+    let store = fs::store();
+    let mut editing = Writer::open(&folder, data, registry(false));
+    let project = editing.project.uuid();
+    let host = storage::layout::host_state_path(&folder);
+    let active = host_record(project, None, true, 1);
+    assert!(store.write_guarded(&host, &active, None, None).unwrap());
+    stored().await;
+    fs::swap_tab(&mut other);
+    store.load().await;
+    fs::swap_tab(&mut other);
+    editing.add_sketch("Kept");
+    store.remove_file(&host).unwrap();
+    stored().await;
+
+    fs::swap_tab(&mut other);
+    let old_save = host_record(project, None, true, 2);
+    assert!(store
+        .write_guarded(&host, &old_save, Some(Revision::of(&active)), None)
+        .unwrap());
+    assert_eq!(changed().await[0].path, host);
+    stored().await;
+    assert!(!store.exists(&host));
+    assert!(store.read_stored(host).await.is_err());
+    assert_eq!(steps(&in_storage(&folder).await, data), ["Kept"]);
+    fs::swap_tab(&mut other);
 }
 
 #[wasm_bindgen_test]
@@ -2268,4 +2762,57 @@ async fn a_change_of_a_json_file_that_failed_lands_beside_those_of_another_tab()
     let paths: Vec<_> = recent.iter().map(|entry| &entry["path"]).collect();
     assert_eq!(paths, ["Mine", "Theirs", "Old"]);
     assert_eq!(state["touch"], true);
+}
+
+#[wasm_bindgen_test]
+async fn cleaning_the_relay_keeps_an_open_tabs_drafts_and_writes_behind_a_blob() {
+    wasm_libc::init();
+    let store = fs::store();
+    store.load().await;
+    let (path, data) = new_project("Relay cleanup").await;
+    let mut drafts = DraftTab::open(&path);
+    let mut writer = Writer::open(&path, data, registry(false));
+    let document = drafts.view.documents().next().unwrap().id;
+    let draft = |value| KeptDraft {
+        branch: project::BranchId::main(),
+        document,
+        data,
+        module: ModuleId::from_module::<ModelingModule>(),
+        draft: serde_json::json!({ "value": value }),
+    };
+    let connection = storage::layout::connection_path(&projects_root());
+    store
+        .create_dir_all(&library_dir(&projects_root()))
+        .unwrap();
+    let legacy = br#"{"version":1,"local_network":false,"relay":{"address":"turn:relay.example","user":"alex","password":"fictional"}}"#;
+    store.write_atomic(&connection, legacy).unwrap();
+    stored().await;
+
+    let attachment = path.join("attachment");
+    store.write_blob(&attachment, &vec![7; 2_000_000]).unwrap();
+    writer.add_sketch("Queued");
+    drafts.keep(&[draft("pending")]);
+    assert!(store.busy());
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    store.load().await;
+    let cleaned = stored_json(&connection).await;
+    assert!(cleaned["relay"].get("password").is_none());
+    assert_eq!(cleaned["relay"]["password_required"], true);
+    assert!(cleaned.get("service").is_none());
+    fs::swap_tab(&mut other);
+    stored().await;
+    assert_eq!(
+        store.read_blob(&attachment).await.unwrap(),
+        vec![7; 2_000_000]
+    );
+    assert_eq!(steps(&in_storage(&path).await, data), ["Queued"]);
+    assert_eq!(kept_in_storage(&path).await, ["pending"]);
+
+    // The original handle must still accept edits after the cleanup.
+    drafts.keep(&[draft("later")]);
+    stored().await;
+    assert_eq!(kept_in_storage(&path).await, ["later"]);
+    store.remove_file(&connection).unwrap();
+    stored().await;
 }

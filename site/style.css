@@ -212,6 +212,10 @@ footer[hidden] { display: none; }
   footer { gap: 8px; text-align: center; padding-inline: 12px; font-size: 14px; line-height: 1.2; }
   footer a { padding-block: 6px; text-wrap: balance; }
   footer span { display: none; }
+  footer a:first-child { text-transform: capitalize; white-space: nowrap; }
+}
+@media (max-width: 370px) {
+  footer { padding-inline: 5px; gap: 4px; }
 }
 
 /* On an upright screen the lamp stands below the words. */

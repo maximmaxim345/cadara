@@ -25,7 +25,11 @@ of its own (`interference.md`), the keyboard bridge is in `ux-core.md` section
 
 - A text field wrapped in `icara::system_keyboard` and focused after a
   finger focuses a hidden `<input>` the browser opens its keyboard for, and
-  takes its edits and caret moves.
+  takes its edits and caret moves. For the relay password this input uses
+  the browser's password mode. Dismissing the keyboard or closing the box
+  clears the input and its selection. Moving to a plain text field clears
+  the password before switching modes. A tap that reopens the keyboard for
+  the same field keeps the text.
 - A finger focuses a field on lift. A drag starting on a field or beside
   it scrolls without giving the canvas the focus or reopening the keyboard,
   even if the finger comes back to the field before it lifts.
@@ -72,6 +76,34 @@ the page took a press, which Export is, and those on a phone often leave
 without asking. `export.md` describes the notice.
 
 ## Upgrades and other tabs
+
+- Opening the editor checks the connection settings in their own read and
+  write transaction in version 2 of the `cadara` IndexedDB database. It
+  removes the old relay password, keeping the address, username, signaling
+  choice and local network setting. An address containing `@` is discarded
+  because it may contain a password. Connections wait for the user to
+  repair or remove that relay, including after a reload. If cleanup fails,
+  connections stay paused and the old password may remain. Projects and
+  drafts still open and save. Reload to try again.
+- A connection record missing its file bytes also pauses connections.
+  In `Connection settings…`, replace the relay or clear its address and
+  press `Save` to replace the damaged settings. The browser checks that the
+  same damaged record is still there. A change or deletion by another tab
+  wins, even if the new record is also damaged.
+- Save checks the current connection file in the transaction that would
+  replace it. Entering only the password checks without rewriting the file.
+  A change by another tab stops the save and pauses new connections in the
+  stale tab. Reload it to see the other tab's settings. Tabs already
+  connected keep their connections. Settings do not update live across tabs.
+- Older tabs keep their database handles and can finish saving projects.
+  They can still write passwords. Close them and reload the current editor
+  to clean up again. Save also checks for such writes. Cleanup replaces a
+  record, without erasing backups or copies held by the browser.
+- Rolling back leaves projects readable. Older releases do not understand
+  the new relay settings and may reconnect a returning guest directly.
+  Use a build with the connection checks for sessions. After a rollback,
+  close older tabs, reopen the updated editor and check the settings before
+  joining. Replace any password previously saved if it may have been exposed.
 
 - The copy of a project's log that an upgrade keeps (`saved-format.md`
   section 3) is a record `backups/<date>.log` in the project's place in
@@ -212,9 +244,11 @@ the served app.
 - Deploy the editor manually from the tip of `main`. Automatic deployment
   after a successful build of `main` requires the repository variable
   `AUTO_DEPLOY_PAGES` to be set to `true`.
-- The last link in the footer and App settings in the hosted editor open
-  [the Impressum](https://hinagata.app/impressum/). The downloadable web
-  package and desktop app omit the link.
+- The last two links in the footer and in the hosted editor's App settings
+  open [Privacy](https://hinagata.app/privacy/) and
+  [Impressum](https://hinagata.app/impressum/). The English privacy notice
+  links to [Datenschutz](https://hinagata.app/datenschutz/). The downloadable
+  web package and desktop app omit both links.
 - The [website workflow](https://github.com/maximmaxim345/hinagata-site)
   builds a selected revision of this repository. A preview uses fictional
   contact details. A public build reads the website repository's Actions
@@ -310,7 +344,7 @@ the served app.
      with the lamp on its screen, then turns and settles into the same
      pose as at the start. "Open the lamp" opens the example
      project in the app (`docs/specs/projects.md`, Example project). The
-     four footer links appear below the lamp on the same screen. The
+     five footer links appear below the lamp on the same screen. The
      page ends here. "Skip the animation" goes straight to "Open the lamp".
 - The screens of the laptop and the phone are pictures of the app without a
   model. The page draws the lamp into them, so it moves there too.
