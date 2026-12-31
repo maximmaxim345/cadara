@@ -28,6 +28,8 @@ pub enum DuplicateError {
     #[error(transparent)]
     Name(#[from] project::PathCreationError),
     #[error(transparent)]
+    Library(#[from] project::ApplyError),
+    #[error(transparent)]
     Copy(#[from] project::DuplicateDocumentError),
 }
 
@@ -100,6 +102,11 @@ impl App {
                 .ok_or(DuplicateError::Gone)?;
             (&mut open.project, &mut open.view)
         };
+        // The copy outlives the Undo of a merge, so what its bodies are made of has to as well.
+        let library = materials::library_id(project);
+        let mut cb = project::ChangeBuilder::from(&*view);
+        materials::plan_keep_named(project, &view, library, original.data(), &mut cb);
+        project.apply_changes_in(cb, library, reg)?;
         let copy = project.duplicate_document(document, at, reg)?;
         let made = project
             .create_view(reg)

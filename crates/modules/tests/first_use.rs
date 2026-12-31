@@ -513,6 +513,46 @@ fn a_guest_with_a_branch_of_their_own_keeps_all_of_it_when_main_undoes_the_merge
     });
 }
 
+#[test]
+fn a_copy_of_a_document_keeps_what_a_merge_brought_the_original() {
+    let (f, mut project) = part();
+    let idea = BranchId::new();
+    project.create_branch(idea, "Idea", &f.reg).unwrap();
+    for kind in OF_A_BRANCH {
+        f.write(&mut project, kind, "Red");
+    }
+    f.give(&mut project, "Red");
+    let taken = project.heads();
+    project.switch_branch(BranchId::main());
+    project
+        .merge_branch_at(idea, BranchId::main(), taken)
+        .unwrap();
+
+    let mut other = project.fork_replica(UserId::new());
+    let view = other.create_view(&f.reg).unwrap();
+    let id = materials::library_id(&other);
+    let mut cb = ChangeBuilder::from(&view);
+    let copied = view.open_document(f.document).unwrap();
+    materials::plan_keep_named(&other, &view, id, copied.data(), &mut cb);
+    other.apply_changes_in(cb, id, &f.reg).unwrap();
+    let at = "/Box (2)".try_into().unwrap();
+    let document = other.duplicate_document(f.document, at, &f.reg).unwrap();
+    let view = other.create_view(&f.reg).unwrap();
+    let copy = Fixture {
+        part: view.open_document(document).unwrap().primary(),
+        document,
+        reg: modules::registry(),
+    };
+    let copied = OF_A_BRANCH.map(|kind| copy.shown(&other, kind));
+
+    meet(&mut project, &mut other, &f.reg);
+    project.undo();
+    assert_eq!(f.names(&project, Kind::Comments), [""; 0]);
+    assert_eq!(f.names(&project, Kind::Views), [""; 0]);
+    assert_eq!(copied, OF_A_BRANCH.map(|kind| copy.shown(&project, kind)));
+    assert_eq!(copy.given(&project).as_deref(), Some("Red"));
+}
+
 /// Two devices write, give materials, make branches, merge them, also from an older point, undo,
 /// redo and exchange what they did, all by chance. What was added on a branch always shows there,
 /// and after every merge into Main is undone Main shows that and nothing else.

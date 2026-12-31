@@ -10,7 +10,9 @@ use crate::look::in_unit_range;
 use crate::{
     built_in, Library, LibraryChange, Material, MaterialChange, MaterialsModule, MAX_DENSITY,
 };
+use modeling_module::ModelingModule;
 use project::{fixed, Access, Change, ChangeBuilder, DataId, Project, ProjectView};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// A value a material can not store.
@@ -113,6 +115,26 @@ pub fn plan_keep(
     let held = library(view, id).and_then(|l| l.get(material));
     if let Some(held) = held.filter(|held| !held.deleted && !project.keeps(id, adds)) {
         push_add(id, held.clone(), cb);
+    }
+}
+
+/// Plans [`plan_keep`] for each material a body of the Parts among `data` names, before these are
+/// copied.
+pub fn plan_keep_named(
+    project: &Project,
+    view: &ProjectView,
+    id: DataId,
+    data: &[DataId],
+    cb: &mut ChangeBuilder,
+) {
+    let named: BTreeSet<Uuid> = data
+        .iter()
+        .filter_map(|part| view.open_data_by_id::<ModelingModule>(*part))
+        .flat_map(|part| part.persistent.body_materials())
+        .filter_map(|(_, material)| *material)
+        .collect();
+    for material in named {
+        plan_keep(project, view, id, material, cb);
     }
 }
 

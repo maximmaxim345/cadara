@@ -311,3 +311,23 @@ fn a_guest_with_a_branch_of_their_own_gives_a_body_what_a_merge_brought() {
     assert_eq!(shell.file_error(), None);
     assert_eq!(material(&shell, part).as_deref(), Some("ABS"));
 }
+
+#[test]
+fn a_copy_keeps_its_materials_when_the_merge_that_brought_them_is_undone() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    let mut other = merged_material(&mut shell);
+    let part = shell.tab_data().expect("the part is open");
+    assert_eq!(material(&shell, part).as_deref(), Some("ABS"));
+    shell.msg("duplicate");
+    shell.settle();
+    let copy = shell.tab_data().expect("the part is open");
+    assert_ne!(copy, part);
+
+    let reg = modules::registry();
+    other.receive(&shell.project().missing_in(&other), &reg);
+    other.undo();
+    arrive(&mut shell, &other);
+    assert_eq!(material(&shell, part), None, "the merge is undone");
+    assert_eq!(material(&shell, copy).as_deref(), Some("ABS"));
+}
