@@ -3,8 +3,10 @@ use super::moved_faces::{largest_sample, moved, Flaw, Sample, TRIAL};
 use super::{body_is_empty, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::connected_faces::parts_smooth_faces;
-use crate::operation::offset_face::OffsetFace;
-use crate::step_error::OffsetFaceError;
+use crate::operation::offset_face::{OffsetFace, OffsetFaceChange};
+use crate::operation::ModelingChange;
+use crate::persistent_data::ModelingTransaction;
+use crate::step_error::{OffsetFaceError, StepWarning};
 use occara::shape::{Face, Shape, ShapeOperation};
 use uuid::Uuid;
 
@@ -37,6 +39,19 @@ impl WalkState<'_> {
                     return;
                 }
             }
+        }
+        // Keep the ordinary resolver's faces above, including their order and duplicates.
+        // The split check only tells us what was left out of a successful offset.
+        if let Some(faces) = self.kept_pieces(&o.faces, &self.picked_faces(&o.faces)) {
+            self.warnings.push(StepWarning {
+                step,
+                message: super::words::steps_offset_piece().into(),
+                accept: vec![ModelingTransaction::Edit {
+                    step_id: step,
+                    change: ModelingChange::OffsetFace(OffsetFaceChange::SetFaces(faces)),
+                }],
+                pick_again: Some(OffsetFaceError::MissingFace.into()),
+            });
         }
         self.replace_solids(step, moves);
     }

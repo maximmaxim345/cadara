@@ -374,8 +374,9 @@ that piece. So a Split still cuts along the whole plane of its face, a Gear
 stands on the middle of that piece, or keeps the center of its round edge, a
 Lid lies on that piece of the rim and Convert to sheet reads its walls from
 it. When the piece doesn't do for the step, its error says why. Fillet,
-Chamfer, Shell, Extrude on faces, Draft, Delete face, Offset face and Thicken
-take every piece. A joint snap takes one piece of each pick, the first of its
+Chamfer, Shell, Extrude on faces, Draft, Delete face and Thicken take
+every piece. Offset face takes the pieces the name resolves to and warns
+about pieces left out (section 13). A joint snap takes one piece of each pick, the first of its
 edge, face and corner that touch each other, and is lost when none do
 (`joint-alignment.md` section 1).
 Two picks lying on one edge, the halves of a side drawn whole again, are
