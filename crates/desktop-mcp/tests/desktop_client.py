@@ -1163,6 +1163,68 @@ async def refused_profile(call, doc, before, reason, *operations):
     assert fresh["revision"] == before["revision"] and fresh["result"] == before["result"]
 
 
+async def sketch_rows(call, doc, sketch):
+    """What every page of a sketch holds by ID, and its last page."""
+    page = await call("sketch", document=doc, sketch=sketch)
+    rows = page["result"]["items"]
+    while (offset := page["result"]["next_offset"]) is not None:
+        page = await call("sketch", document=doc, sketch=sketch, offset=offset)
+        rows += page["result"]["items"]
+    return {row["id"]: row for row in rows}, page
+
+
+async def sketch_modify_workflow(call):
+    """Round, move and label a bracket outline, changing each result once."""
+    doc, start = await new_profile_part(call, "Bracket outline")
+    outline = {"ref": "outline"}
+    made = await apply_edits(
+        call, start,
+        op("sketch", doc, "create", "outline", name="Outline", plane="xy"),
+        op("sketch", doc, "rectangle", "corner", sketch=outline, anchor="corner",
+           xy_mm=[0, 0], width_mm=60, height_mm=40),
+        op("sketch", doc, "point", "center", sketch=outline, xy_mm=[10, 10], fixed=False),
+        op("sketch", doc, "circle", "bore", sketch=outline, center={"ref": "center"}, radius_mm=2),
+        op("sketch", doc, "resize", sketch=outline, entity={"ref": "bore"}, radius_mm=3),
+    )
+    ids = {key: obj["id"] for key, obj in made["aliases"].items()}
+    sketch = ids["outline"]
+    frame, = [r for r in made["operations"] if "corners" in r]
+
+    async def edit(action, alias=None, **fields):
+        read = await call("inspect", document=doc, section="steps")
+        done = await apply_edits(call, read, op("sketch", doc, action, alias, sketch=sketch, **fields))
+        result, = done["operations"]
+        assert result["solver"]["status"] == "converged", result
+        return result
+
+    async def rows():
+        return (await sketch_rows(call, doc, sketch))[0]
+
+    rounded = await edit("corner", corners=frame["corners"][:2], shape=dict(kind="fillet", radius_mm=4))
+    assert len(rounded["corners"]) == 2 and rounded["solver"]["dof"] == 3
+    await edit("edit_corner", fillet=rounded["object"], shape=dict(kind="fillet", radius_mm=6))
+    radius, = [r for r in (await rows()).values()
+               if r["id"] == rounded["sizes"]["radius_constraints"][0]]
+    assert math.isclose(radius["value"], 12 if radius["diameter"] else 6, abs_tol=1e-6), radius
+    await edit("release_corner", fillet=rounded["object"])
+    chamfer = await edit("corner", corners=frame["corners"][2:3],
+                         shape=dict(kind="chamfer_distances", first_mm=3, second_mm=6))
+    assert chamfer["sizes"]["second_distance_constraints"]
+
+    width = await edit("driven_dimension", measure=dict(
+        kind="distance", a=frame["corners"][3], b=frame["corners"][1], axis="aligned"))
+    assert (await rows())[width["object"]]["driven"]
+    moved = await edit("transform", geometry=[ids["bore"]], move_mm=[0, 5], angle_deg=90, copy=True)
+    assert moved["copies"] == [{"source": ids["bore"], "copy": moved["object"]}]
+    base = await edit("point", xy_mm=[0, -20], fixed=False)
+    end = await edit("point", xy_mm=[60, -20], fixed=False)
+    line = await edit("line", start=base["object"], end=end["object"])
+    label = await edit("text", curve=line["object"], content="M6", height_mm=5)
+    await edit("edit_text", text=label["object"], content="M6 x 3", align="center")
+    gone = await edit("delete", geometry=[line["object"]])
+    assert label["object"] in gone["removed"]["curves"]["ids"], gone
+
+
 async def selected_region_workflow(call):
     """Select the material between two concentric circles, keeping the bore open."""
     for action, travel in [("extrude", 10), ("revolve", 24 * math.pi)]:
@@ -1668,23 +1730,22 @@ async def export_workflow(call, command, label, tmp, assembly, drawing):
 def inline_targets(schema):
     """Compare single actions with the complete guide, including every referenced field."""
     definitions = schema.get("$defs", {})
-    assert set(definitions) <= {"target"}
-    refs = 0
+    refs = dict.fromkeys(definitions, 0)
 
     def inline(node):
-        nonlocal refs
         if isinstance(node, list):
             return [inline(value) for value in node]
         if isinstance(node, dict):
             if "$ref" in node:
-                assert node == {"$ref": "#/$defs/target"}
-                refs += 1
-                return definitions["target"]
+                name = node["$ref"].removeprefix("#/$defs/")
+                assert node == {"$ref": f"#/$defs/{name}"}
+                refs[name] += 1
+                return inline(definitions[name])
             return {key: inline(value) for key, value in node.items() if key != "$defs"}
         return node
 
     result = inline(schema)
-    assert (not definitions and refs == 0) or refs > 1
+    assert all(refs.values()), refs
     return result
 
 
@@ -1857,6 +1918,7 @@ async def exercise(tmp, app, extra_workflow=None):
         private_sketch = await run_case(round_profile_workflow)
         await run_case(selected_region_workflow)
         await run_case(slotted_plate_workflow)
+        await run_case(sketch_modify_workflow)
         await run_case(spline_sweep_workflow)
         await run_case(pattern_workflow)
         case, private_drawing = await run_case(enclosure_workflow)

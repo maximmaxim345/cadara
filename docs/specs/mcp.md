@@ -248,7 +248,7 @@ connection's actual access. These requests take no project or grant.
 | `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
 
 Treat `operation_schema` as one JSON Schema. The guide defines repeated
-targets once under `$defs.target`. Wherever you see `{"$ref":"#/$defs/target"}`,
+parts once under `$defs`, such as the targets under `$defs.target`. Wherever you see `{"$ref":"#/$defs/target"}`,
 supply a UUID or a reference to an earlier output such as `{"ref":"rim"}`.
 Keep `$defs` when validating a single edit. Send names for `op`, `action`
 and `kind`. Numbers and positional arrays cannot select an action.
@@ -548,7 +548,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
-| `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
+| `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
 | `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns and edit feature numbers, formulas, parameters and folders |
 | `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints, link motion and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
@@ -639,6 +639,59 @@ point. Tangents follow the fit points automatically. Dimension the points
 to control the curve. Inspect `curve.through` for their IDs and
 `curve.point_count` for the total. If `curve.truncated` is true the
 list stops after 16 points.
+
+#### Changing a sketch
+
+These edits do what the matching tool of a sketch does and refuse what
+its dialog refuses. They also refuse an edit when solving it would
+change the shape of the rest of the sketch, where the dialog shows the
+new shape. An edit that copies, rounds or writes text may not leave the
+sketch with more than 4000 curves, its copies and the sides of polygons
+included. A letter counts as two curves. An edit of a parameter, or of its
+value for a placed part, is refused as well when it takes a pattern of a
+sketch past that. Each result reports the `solver` and lists under
+`removed` the items the edit took out of the sketch, up to 64 IDs per kind
+with the full `count`. No edit adds a Fix to make a sketch look
+constrained, only a copy brings those of its original along and names them.
+
+- `delete` takes points and curves, or one pattern, fillet or chamfer on
+  its own. Delete the pattern instead of a copy. A polygon can only be
+  deleted in the app.
+- `corner` rounds or cuts the points where two curves meet. Its sizes are
+  dimensions of the sketch, listed under `sizes`. `edit_corner` changes
+  the corners or the sizes. `release_corner` leaves plain curves.
+- `transform` moves, turns and scales geometry, or copies it with
+  `"copy":true`. It turns and scales about the point `about`, else about
+  the middle. It removes the constraints a move breaks. `left_points`
+  lists end points a move left where other curves or a Fix hold them, and
+  `without` the constraints a copy came without. A copy brings its other
+  constraints, dimensions and their formulas. That includes a Fix, which
+  holds the copy in place without dimensions. `notice` names each new Fix,
+  since `solver` counts them, so a copy it calls `fully_constrained` may
+  only be held by them. When it is scaled its
+  dimensions scale too and lose their formulas. A move that scales a
+  dimension with a formula is refused. A polygon can be moved, but only
+  copied in the app.
+- `driven_dimension` measures what the sketch already defines. It refuses
+  a measure that is still free, which needs a driving dimension.
+- `resize` sets the radius of a circle, or the short one of an ellipse,
+  that no dimension, Fix or other constraint holds.
+- `text` writes letters along a line, an arc or a spline, and `edit_text`
+  changes its fields. A new text starts at the left and is not turned.
+  `notice` names letters the font lacks, or says that they were not checked
+  because the font is a file of the project. A turn or scale of such a text
+  needs `about`.
+
+For a rounded corner:
+
+```json
+{"action":"corner","sketch":{"ref":"plate"},"corners":[{"ref":"corner"}],"shape":{"kind":"fillet","radius_mm":4}}
+```
+
+The height of a text is a plain number. When the app gave it a formula,
+change it there. Mirrors, patterns and offsets of a sketch are made and
+changed in the app. Projecting edges of the model into a sketch is not
+available yet.
 
 #### Solids and patterns
 
