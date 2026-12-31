@@ -32,7 +32,7 @@ const AROUND: usize = 256;
 
 /// Names or other data nest deeper than is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the data is nested too deeply")]
+#[error("{}", texts::untranslated("the data is nested too deeply"))]
 pub struct TooDeep;
 
 /// The folded text of `json`, the names in a `parents`.

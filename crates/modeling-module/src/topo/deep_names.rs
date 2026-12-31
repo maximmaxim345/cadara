@@ -35,8 +35,8 @@ impl TopoName {
     ) -> Self {
         let entered = |name| {
             let name = stands_for(name);
-            let made = Vec::with_capacity(name.parents.len());
-            (name, name.parents.iter(), made)
+            let parents = Vec::with_capacity(name.parents.len());
+            (name, name.parents.iter(), parents)
         };
         // Each name being made with its parents still to make and those made.
         let mut open = vec![entered(self)];
@@ -49,7 +49,7 @@ impl TopoName {
             let (name, _, parents) = open.pop().expect("it was there above");
             let done = make(name, parents);
             match open.last_mut() {
-                Some((.., made)) => made.push(done),
+                Some((.., parents)) => parents.push(done),
                 None => return done,
             }
         }
@@ -103,7 +103,7 @@ pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Top
         type Value = Vec<TopoName>;
 
         fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-            formatter.write_str("a list of names")
+            formatter.write_str(texts::untranslated("a list of names"))
         }
 
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
@@ -115,7 +115,8 @@ pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Top
         }
 
         fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Self::Value, E> {
-            let json = deep::marked(text).ok_or_else(|| E::custom("a text is no list of names"))?;
+            let json = deep::marked(text)
+                .ok_or_else(|| E::custom(texts::untranslated("a text is no list of names")))?;
             read(json).map_err(E::custom)
         }
     }
@@ -164,7 +165,8 @@ struct Open {
 
 /// The names of `json`, a list of them.
 fn read(json: &str) -> Result<Vec<TopoName>, serde_json::Error> {
-    let broken = || serde_json::Error::custom("the names of a face are damaged");
+    let broken =
+        || serde_json::Error::custom(texts::untranslated("the names of a face are damaged"));
     let json = json.as_bytes();
     if json.first() != Some(&b'[') {
         return Err(broken());
