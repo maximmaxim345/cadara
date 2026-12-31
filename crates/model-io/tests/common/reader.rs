@@ -42,6 +42,12 @@ pub fn built(file: &str) -> Arc<BuiltModel> {
 
 /// A project with a Part that imports `file`, not built yet.
 pub fn part_of(file: &str) -> (Arc<ModelCache>, Arc<ProjectView>, DataId) {
+    let (_, view, part) = project_of(file);
+    (Arc::new(ModelCache::new(modules::kinds())), view, part)
+}
+
+/// A project with a Part that imports `file`.
+pub fn project_of(file: &str) -> (Project, Arc<ProjectView>, DataId) {
     let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).unwrap();
@@ -59,5 +65,5 @@ pub fn part_of(file: &str) -> (Arc<ModelCache>, Arc<ProjectView>, DataId) {
     .unwrap();
     project.apply_changes(changes, &reg).unwrap();
     let view = Arc::new(project.create_view(&reg).unwrap());
-    (Arc::new(ModelCache::new(modules::kinds())), view, part)
+    (project, view, part)
 }

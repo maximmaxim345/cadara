@@ -7,11 +7,11 @@ use occara::step::{
     Location, Occurrence, ReadWatch, Srgb, StepModel, StepSolid, StepTree, TreeContent,
     TreeProduct, TreeSolid,
 };
-use project::Attachment;
+use project::{Attachment, AttachmentId};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 texts::area!(words, "import");
 
@@ -418,7 +418,7 @@ impl Import {
             return contents;
         }
         let old = file.memo(|_| {
-            let read = away::read(file, true, &ReadWatch::new());
+            let read = unless_cut_off(file, || away::read(file, true, &ReadWatch::new()));
             AsKernel(Arc::new(read))
         });
         file.forget_memo(|old: &AsKernel| may_pass(&old.0));
@@ -436,12 +436,42 @@ fn may_pass(contents: &FileContents) -> bool {
     contents.as_ref().is_err_and(ImportError::may_pass)
 }
 
+/// The files whose read was cut off as memory ran out. A read of one is likely cut off again, so no
+/// step starts one for a change of its part.
+static CUT_OFF: Mutex<BTreeSet<AttachmentId>> = Mutex::new(BTreeSet::new());
+
+fn cut_off() -> MutexGuard<'static, BTreeSet<AttachmentId>> {
+    CUT_OFF.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Has steps read the files again whose read was cut off, as when the user opens a document.
+pub fn try_again() {
+    cut_off().clear();
+}
+
+/// Whether reading `file` was cut off, and nobody asked for another try since.
+pub(crate) fn was_cut_off(file: AttachmentId) -> bool {
+    cut_off().contains(&file)
+}
+
+/// What `read` gives for `file`, not called when an earlier read was cut off.
+fn unless_cut_off(file: &Attachment, read: impl FnOnce() -> FileContents) -> FileContents {
+    if was_cut_off(file.id()) {
+        return Err(ImportError::NoMemory);
+    }
+    let read = read();
+    if matches!(read, Err(ImportError::NoMemory)) {
+        cut_off().insert(file.id());
+    }
+    read
+}
+
 /// What the STEP file `file` holds, read on the first call, or loaded when a session before kept what it read,
 /// and held as long as `file`, but for an error that may pass.
 #[must_use]
 pub fn contents(file: &Attachment) -> Arc<FileContents> {
-    let contents = file
-        .memo(|_| kept::load(file).map_or_else(|| away::read(file, false, &ReadWatch::new()), Ok));
+    let read = || unless_cut_off(file, || away::read(file, false, &ReadWatch::new()));
+    let contents = file.memo(|_| kept::load(file).map_or_else(read, Ok));
     // Only now, so another thread finds the kept bytes or the contents at any time.
     file.forget_read();
     file.forget_memo(may_pass);
@@ -449,7 +479,10 @@ pub fn contents(file: &Attachment) -> Arc<FileContents> {
 }
 
 /// Reads `file` ahead of the steps that import it, seen and stopped through `watch`, and says
-/// what it holds, or why no step can. `None` when `watch` stopped it, which keeps nothing.
+/// what it holds, or why no step can.
+///
+/// `None` when `watch` stopped it, which keeps nothing. A file whose read was cut off is tried
+/// again.
 #[must_use]
 pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline, ImportError>> {
     let format = FileFormat::of(file);
@@ -472,7 +505,8 @@ pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline
     } else if let Some(contents) = file.memoized::<FileContents>() {
         return Some(outline(&contents));
     } else {
-        away::read(file, false, watch)
+        cut_off().remove(&file.id());
+        unless_cut_off(file, || away::read(file, false, watch))
     };
     if watch.stopped() {
         return None;

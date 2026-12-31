@@ -3,6 +3,7 @@
 
 use crate::{valid, Built, Entry, ModelCache, PartStep};
 use modeling_module::inputs::Halt;
+use modeling_module::operation::import::try_again;
 use modeling_module::step_error::WalkError;
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView, TrackedProjectView};
@@ -146,11 +147,19 @@ impl ModelCache {
             || !self.found(view, data, unread_steps).is_empty()
     }
 
-    /// Reads the files again whose read failed in a way that may pass, once their models are next
-    /// asked for.
-    pub fn read_again(&self) {
-        for entry in self.lock().values_mut().flatten() {
-            entry.spent |= !unread_steps(&entry.value).is_empty();
+    /// Reads the files again whose read failed in a way that may pass, once the model of `data` on
+    /// `view` or of a part it places is next asked for.
+    pub fn read_again(&self, view: &ProjectView, data: DataId) {
+        try_again();
+        let unread = self.found(view, data, unread_steps);
+        if unread.is_empty() {
+            return;
+        }
+        for ((data, _), kept) in self.lock().iter_mut() {
+            for entry in kept {
+                let mut steps = unread_steps(&entry.value).into_iter();
+                entry.spent |= steps.any(|step| unread.contains(&(*data, step)));
+            }
         }
         // What was answered before counts no more, so the next look finds them spent.
         self.changed();

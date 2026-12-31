@@ -385,7 +385,7 @@ impl App {
         ) else {
             return;
         };
-        cache.read_again();
+        cache.read_again(&view, data);
         let Some(tab) = Tab::new(
             &crate::workspaces::kinds(),
             path,

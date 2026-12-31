@@ -5,12 +5,19 @@
 #[allow(dead_code)]
 mod reader;
 
+use model_cache::ModelCache;
 use modeling_module::operation::import::read_ahead;
+use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::step_error::{ImportError, WalkError};
+use modeling_module::ModelingModule;
 use occara::step::ReadWatch;
-use project::Attachment;
-use reader::{is_child, part_of, reader_with, AS_CHILD};
+use project::{Attachment, ChangeBuilder, DataId, Project, ProjectView};
+use reader::{is_child, project_of, reader_with, AS_CHILD};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use uuid::Uuid;
 
 const PLATE: &str = include_str!("../../occara/tests/data/plate.step");
 
@@ -34,8 +41,27 @@ fn cut_off_next(marker: &Path) {
     std::fs::write(marker, "").unwrap();
 }
 
+/// `view` with one more step in `part`, behind its import.
+fn edited(project: &mut Project, view: &ProjectView, part: DataId) -> Arc<ProjectView> {
+    let reg = modules::registry();
+    let mut changes = ChangeBuilder::from(view);
+    let data = view.open_data_by_id::<ModelingModule>(part).unwrap();
+    let step = Create {
+        id: Uuid::new_v4(),
+        before: None,
+        name: "Sketch".into(),
+        operation: ModelingOperation::Sketch(Sketch::default()),
+        part_number: None,
+        joins_touching: true,
+        folder: None,
+    };
+    data.apply_persistent(ModelingTransaction::Create(step), &mut changes);
+    project.apply_changes(changes, &reg).unwrap();
+    Arc::new(project.create_view(&reg).unwrap())
+}
+
 #[test]
-fn a_file_whose_reader_was_cut_off_is_read_again() {
+fn a_file_whose_reader_was_cut_off_is_read_again_once_the_user_asks() {
     let marker: PathBuf =
         std::env::temp_dir().join(format!("cadara-cut-off-{}", std::process::id()));
     let marker_arg = marker.to_str().unwrap();
@@ -45,21 +71,29 @@ fn a_file_whose_reader_was_cut_off_is_read_again() {
     let file = Attachment::new(PLATE.into());
     cut_off_next(&marker);
     assert_eq!(read(&file), Err(ImportError::NoMemory));
-    assert!(read(&file).is_ok());
+    assert!(read(&file).is_ok(), "an import tries again");
 
-    let (cache, view, part) = part_of(PLATE);
-    let errors = || {
-        let built = cache.built(&view, part).unwrap();
+    let (mut project, view, part) = project_of(PLATE);
+    let cache = ModelCache::new(modules::kinds());
+    let errors = |view: &Arc<ProjectView>| {
+        let built = cache.built(view, part).unwrap();
         let errors = built.errors.iter().map(|error| error.error.clone());
         (errors.collect::<Vec<_>>(), built.bodies.len())
     };
     let cut_off = (vec![WalkError::Import(ImportError::NoMemory)], 0);
     cut_off_next(&marker);
-    assert_eq!(errors(), cut_off);
+    assert_eq!(errors(&view), cut_off);
     assert!(cache.is_partial(&view, part));
-    // Drawing asks each frame, which starts no read each time.
-    assert_eq!(errors(), cut_off);
-    cache.read_again();
-    assert_eq!(errors(), (vec![], 1));
+
+    // The next reader would take the marker away.
+    cut_off_next(&marker);
+    assert_eq!(errors(&view), cut_off, "drawing asks each frame");
+    let view = edited(&mut project, &view, part);
+    assert_eq!(errors(&view), cut_off, "so does a change of another step");
+    assert!(marker.exists(), "neither starts a reader");
+    std::fs::remove_file(&marker).unwrap();
+
+    cache.read_again(&view, part);
+    assert_eq!(errors(&view), (vec![], 1));
     assert!(!cache.is_partial(&view, part));
 }

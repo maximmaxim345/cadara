@@ -5,6 +5,7 @@ use super::{Role, SketchOutput, WalkState};
 use crate::body::BodyId;
 use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
+use crate::operation::import::was_cut_off;
 use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
 use crate::step_error::{InputError, WalkError};
 use crate::topo::name::TopoRef;
@@ -247,6 +248,7 @@ fn walked_alike(
                 && !link.after.errors.iter().any(|error| {
                     error.step == step.id
                         && matches!(&error.error, WalkError::Import(error) if error.may_pass())
+                        && !link.attachments.iter().any(|(id, _)| was_cut_off(*id))
                 })
         })
         .count()
