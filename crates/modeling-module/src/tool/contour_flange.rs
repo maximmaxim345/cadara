@@ -2,6 +2,7 @@
 
 use super::sizes::Rounding;
 use super::StepTool;
+use crate::built_model::BuiltModel;
 use crate::expression::Parameter;
 use crate::operation::contour_flange::ContourFlange;
 use crate::operation::open_chain::OpenChain;
@@ -104,4 +105,16 @@ pub fn take_curve(flange: &mut ContourFlange, before: &ContourFlange, curve: &Op
         |kept| before.right_of.contains(kept) == curve.runs_forward(*kept),
     );
     flange.put_right_of(|entity| curve.runs_forward(entity) == right);
+}
+
+/// Settles the side of the curve `flange` took since `before`, see [`take_curve`].
+pub fn settle(flange: &mut ContourFlange, before: Option<&ContourFlange>, model: &BuiltModel) {
+    let new = ContourFlange::default();
+    let before = before.unwrap_or(&new);
+    if before.curve == flange.curve {
+        return;
+    }
+    if let Some(chain) = model.open_chain(&flange.curve) {
+        take_curve(flange, before, &chain);
+    }
 }

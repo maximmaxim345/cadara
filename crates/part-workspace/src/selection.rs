@@ -200,7 +200,7 @@ impl PickField {
             StepInput::Move(MoveInput::To) => Self::AlignTo,
             StepInput::Scale(ScaleInput::Vertex) => Self::Vertex,
             StepInput::Split(SplitInput::Splitter) => Self::Splitter,
-            StepInput::Rib => Self::Curve,
+            StepInput::Rib | StepInput::ContourFlange => Self::Curve,
             StepInput::Gear => Self::Center,
             StepInput::Lid => Self::Rim,
         }
@@ -781,9 +781,6 @@ impl PickField {
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
             Self::Plane => "Pick the plane.",
-            Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
-                "Pick a sketch curve for the sheet."
-            }
             Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
             _ => "",
         }
@@ -831,7 +828,6 @@ impl PickField {
         }
         match operation {
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
-            ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
             _ => vec![],
         }
@@ -1042,7 +1038,6 @@ impl PickField {
                 c.bends.clear();
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
-            (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
@@ -4743,26 +4738,22 @@ impl PartWorkspace {
         before: Option<&ModelingOperation>,
         operation: &mut ModelingOperation,
     ) {
-        if let ModelingOperation::Rib(rib) = operation {
-            let before = match before {
-                Some(ModelingOperation::Rib(before)) => Some(before),
-                _ => None,
-            };
-            rib::take_curve(rib, before, &Self::model_in_view(cx));
-            return;
-        }
-        let ModelingOperation::ContourFlange(flange) = operation else {
-            return;
-        };
-        let before = match before {
-            Some(ModelingOperation::ContourFlange(before)) => before.clone(),
-            _ => ContourFlange::default(),
-        };
-        if before.curve == flange.curve {
-            return;
-        }
-        if let Some(chain) = Self::model_in_view(cx).open_chain(&flange.curve) {
-            contour_flange::take_curve(flange, &before, &chain);
+        match operation {
+            ModelingOperation::Rib(rib) => {
+                let before = match before {
+                    Some(ModelingOperation::Rib(before)) => Some(before),
+                    _ => None,
+                };
+                rib::take_curve(rib, before, &Self::model_in_view(cx));
+            }
+            ModelingOperation::ContourFlange(flange) => {
+                let before = match before {
+                    Some(ModelingOperation::ContourFlange(before)) => Some(before),
+                    _ => None,
+                };
+                contour_flange::settle(flange, before, &Self::model_in_view(cx));
+            }
+            _ => {}
         }
     }
 

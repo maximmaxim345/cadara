@@ -59,6 +59,7 @@ pub enum StepInput {
     MoveFace(MoveFaceInput),
     DeleteFace,
     Flange,
+    ContourFlange,
     Datum(DatumInput),
 }
 
@@ -98,6 +99,7 @@ impl StepInput {
             ModelingOperation::OffsetFace(_) => vec![Self::OffsetFace],
             ModelingOperation::DeleteFace(_) => vec![Self::DeleteFace],
             ModelingOperation::Flange(_) => vec![Self::Flange],
+            ModelingOperation::ContourFlange(_) => vec![Self::ContourFlange],
             _ => vec![],
         }
     }
@@ -131,6 +133,7 @@ impl StepInput {
             (Self::OffsetFace, _) => words::inputs_offset_face_faces(),
             (Self::DeleteFace, _) => words::inputs_delete_face_faces(),
             (Self::Flange, _) => words::inputs_flange_edges(),
+            (Self::ContourFlange, _) => words::inputs_contour_flange_curve(),
             (Self::Fillet(_) | Self::Loft(_) | Self::MoveFace(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -197,6 +200,7 @@ impl StepInput {
             (Self::OffsetFace, ModelingOperation::OffsetFace(f)) => f.faces.clear(),
             (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Flange, ModelingOperation::Flange(f)) => f.edges.clear(),
+            (Self::ContourFlange, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             _ => {}
         }
     }
@@ -358,6 +362,9 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::OffsetFace(f) => f.faces.is_empty().then_some(StepInput::OffsetFace),
         ModelingOperation::DeleteFace(d) => d.faces.is_empty().then_some(StepInput::DeleteFace),
         ModelingOperation::Flange(f) => f.edges.is_empty().then_some(StepInput::Flange),
+        ModelingOperation::ContourFlange(f) => {
+            f.curve.is_empty().then_some(StepInput::ContourFlange)
+        }
         _ => None,
     }
 }
