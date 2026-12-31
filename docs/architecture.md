@@ -81,25 +81,33 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `connection` | Connects the devices of a session: to signaling services, natively also to hosts on the local network, and directly to each other over `WebRTC`, without a UI. Natively on a thread of its own, on the web through the browser |
 | `session` | The live session of one project as its host or a guest runs it, over `connection` and `sync`, and the file each keeps of it in the project folder, without a UI |
 
-Dependencies, read from every `Cargo.toml` (normal dependencies only, build
-and target dependencies dashed):
+Dependencies, read from every `Cargo.toml` (build dependencies and those of
+one platform only dashed, dev dependencies left out). Nearly every crate also
+depends on `texts`, which the diagram leaves out. `ci/check-layers.sh` fails
+when an arrow is missing or left over:
 
 ```mermaid
 flowchart TD
     cadara --> part-workspace
     cadara --> assembly-workspace
     cadara --> drawing-workspace
-    cadara --> design-tools
-    cadara --> desktop-mcp
-    desktop-mcp --> design-commands
+    cadara -. native only .-> design-tools
+    cadara -. native only .-> desktop-mcp
+    desktop-mcp -. native only .-> design-commands
     design-tools --> design-commands
     design-tools --> model-cache
     design-tools --> drawing-module
     design-tools --> assembly-module
     design-tools --> modeling-module
+    design-tools --> materials
+    design-tools --> model-io
+    design-tools --> view-lines
+    design-tools --> project
+    design-tools --> module
+    design-tools --> occara
+    design-tools --> sketch-solver
     drawing-workspace --> design-tools
     cadara --> workspace-kit
-    cadara --> texts
     cadara --> modeling-workspace
     cadara --> workspace
     cadara --> merge-review
@@ -124,6 +132,9 @@ flowchart TD
     cadara --> occara
     cadara -. wasm only .-> wasm-libc
     cadara -. native only .-> shots
+    cadara -. native only .-> drawing-module
+    cadara -. native only .-> render-setup
+    cadara -. native only .-> sketch-solver
     icara --> sketch-text
     part-workspace --> workspace-kit
     part-workspace --> modeling-workspace
@@ -171,7 +182,6 @@ flowchart TD
     drawing-workspace --> computegraph
     drawing-workspace --> project
     drawing-workspace --> module
-    workspace-kit --> texts
     workspace-kit --> modeling-workspace
     workspace-kit --> workspace
     workspace-kit --> model-cache
@@ -189,6 +199,7 @@ flowchart TD
     workspace-kit --> project
     workspace-kit --> project-info
     workspace-kit --> storage
+    workspace-kit --> joining
     workspace-kit --> module
     workspace-kit --> occara
     workspace-kit --> view-lines
@@ -201,7 +212,6 @@ flowchart TD
     modeling-workspace --> materials
     modeling-workspace --> viewport
     modeling-workspace --> computegraph
-    modeling-workspace --> sketch-solver
     modeling-workspace --> occara
     modeling-workspace --> project
     workspace --> viewport
@@ -231,7 +241,6 @@ flowchart TD
     storage --> project
     sync --> project
     joining --> signaling
-    joining --> texts
     connection --> joining
     connection --> signaling
     connection --> sync
@@ -257,7 +266,6 @@ flowchart TD
     assembly-module --> module
     assembly-module --> occara
     materials --> project
-    materials --> texts
     materials --> module
     materials --> modeling-module
     assembly-module --> sketch-solver
@@ -281,10 +289,10 @@ flowchart TD
     render-setup --> project
     render-setup --> module
     project --> module
-    project --> texts
     project-info --> project
     project-info --> module
-    texts -. build .-> text-catalog
+    texts --> texts_macros
+    texts_macros --> text-catalog
     occara -. build .-> opencascade-sys
 ```
 
