@@ -1061,7 +1061,9 @@ points the pins at the copy through `RemapReferences`. A part moved to its
 own document leaves its threads behind, so a tab reads those about its data
 from every annotations data (`annotations::threads_about`), also from one no
 document owns since Undo took the move back, and writes an answer where its
-thread is (`plan_change_in`). For a part edited in place the part's own model
+thread is (`plan_change_in`). Answers that stand on another branch only are
+found in the log (`annotations::answers_elsewhere`), which `Comments::sync`
+reads when the log grew, and `Request::OpenBranch` goes there. For a part edited in place the part's own model
 decides whether a pin is found, and the model of the placement where it
 shows. `look_up/counterpart.rs` finds the face of one in the other by its name.
 

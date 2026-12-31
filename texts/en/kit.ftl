@@ -289,6 +289,16 @@ kit-comment-reopen = Reopen
 # shares a narrow line with two buttons.
 kit-comment-look = Look at
 
+# Notice above an answer on the card of a comment, and under the comment in the list of comments.
+# Somebody, often an assistant, wrote the answer on another branch of the project, so it can only be
+# read here. A button that opens the branch follows on the card.
+# $branch: the name of the branch, for example "Assistant Codex".
+kit-comment-elsewhere = Answered on the branch { $branch }
+
+# Button after "Answered on the branch Assistant Codex". The project switches to that branch, where
+# the answer shows. Two short words.
+kit-comment-elsewhere-open = Open branch
+
 # Button beside a comment of the user, after the three dots. Its text can be changed then. One short
 # word.
 kit-comment-edit = Edit

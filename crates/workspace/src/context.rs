@@ -16,6 +16,8 @@ pub enum Request {
     OpenTab { document: DocumentId, data: DataId },
     /// Opens the tab of this data, or shows it, with the comments of everyone listed.
     OpenComments(DataId),
+    /// Asks whether to switch the project to this branch, as History does.
+    OpenBranch(project::BranchId),
     /// Shows a failed file operation in the shell's error banner.
     FileError(String),
     /// Ends the tab's file error, since a file opened after it.

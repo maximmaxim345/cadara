@@ -272,7 +272,8 @@ keeps the source frozen while the review is open (section 5).
   Workshop to Tall?", "All tabs in this project switch to the latest version of
   Tall. Your drafts stay on Main.", `Cancel` and `Switch branch`. The
   sentence about drafts shows only while the open branch has one. Enter
-  confirms it and the question before a deletion, Esc cancels.
+  confirms it and the question before a deletion, Esc cancels. `Open branch`
+  on a comment asks the same (`comments.md` section 5.8).
 - Switching moves every tab of this project to the branch's newest state,
   even when an earlier point was selected. Tabs of other projects stay as
   they are. The tab leaves History and can edit.

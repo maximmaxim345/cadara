@@ -11,11 +11,11 @@ mod panel;
 mod pins;
 
 use crate::words;
-use annotations::{AnnotationsChange, Comment, Pin, PinState, Target, Thread};
+use annotations::{AnnotationsChange, Comment, OtherAnswer, Pin, PinState, Target, Thread};
 use icara::text_area::{TextAreaChange, TextAreaContent};
 use modeling_module::topo::name::{SubshapeKind, TopoRef};
 use modeling_workspace::viewport::state::ModelingViewportState;
-use project::{DataId, UserId};
+use project::{BranchId, DataId, UserId};
 use std::collections::HashMap;
 use uuid::Uuid;
 use workspace::{Context, Request, ViewContext};
@@ -117,6 +117,10 @@ pub struct Comments {
     names: HashMap<UserId, String>,
     /// The project view `names` were read from.
     named: std::sync::Weak<project::ProjectView>,
+    /// The answers other branches hold to each thread that has some, with the names of the branches.
+    elsewhere: HashMap<Uuid, Vec<(OtherAnswer, String)>>,
+    /// How much of the log `elsewhere` was read from.
+    elsewhere_read: usize,
     sight: Sight,
 }
 
@@ -139,6 +143,8 @@ pub enum CommentMessage {
     /// Keeps the face an amber pin found, which the workspace handles.
     LooksRight,
     LookAt,
+    /// Asks to switch to a branch that holds an answer to the open thread.
+    OpenBranch(BranchId),
     Menu(Uuid),
     Edit(Uuid),
     CancelEdit,
@@ -162,6 +168,7 @@ impl CommentMessage {
             | Self::OpenNext(_)
             | Self::Close
             | Self::LookAt
+            | Self::OpenBranch(_)
             | Self::CancelEdit
             | Self::CancelDelete
             | Self::ShowPins(_)
@@ -418,6 +425,7 @@ impl Comments {
                 }
             }
             CommentMessage::LookAt => self.look_at(cx),
+            CommentMessage::OpenBranch(branch) => cx.request(Request::OpenBranch(branch)),
             CommentMessage::Menu(comment) => {
                 self.menu = (self.menu != Some(comment)).then_some(comment);
             }
@@ -572,11 +580,17 @@ impl Comments {
     /// Catches up with the project and drops what it no longer holds.
     pub fn sync<S: SharesComments>(&mut self, cx: &mut Context<'_, S>) {
         use workspace::Read;
-        if self.named.ptr_eq(&std::sync::Arc::downgrade(cx.view)) {
+        let same = self.named.ptr_eq(&std::sync::Arc::downgrade(cx.view));
+        // Another branch can take an answer, also of somebody new, while this one stays as it is.
+        if !same || self.elsewhere_read != cx.project.log_len() {
+            self.elsewhere_read = cx.project.log_len();
+            self.elsewhere = answers_elsewhere(cx);
+            self.names = cx.project.user_names();
+        }
+        if same {
             return;
         }
         self.named = std::sync::Arc::downgrade(cx.view);
-        self.names = cx.project.user_names();
         let read = cx.read();
         let gone = |id| thread(&read, id).is_none();
         if matches!(self.card, Some(Card::Thread(id)) if gone(id)) {
@@ -652,6 +666,23 @@ impl Comments {
         };
         self.names.get(&user).map_or(unnamed, String::as_str)
     }
+}
+
+/// The answers the tab lacks, with the names of their branches. An earlier state in History shows
+/// only itself.
+fn answers_elsewhere<S>(cx: &Context<'_, S>) -> HashMap<Uuid, Vec<(OtherAnswer, String)>> {
+    if cx.read_only.is_some() {
+        return HashMap::new();
+    }
+    let list = cx.project.branch_list_in(cx.view).unwrap_or_default();
+    let named = |answer: OtherAnswer| {
+        let name = list.name(answer.branch)?.to_owned();
+        Some((answer, name))
+    };
+    annotations::answers_elsewhere(cx.project, cx.reg, cx.view, cx.data)
+        .into_iter()
+        .map(|(thread, answers)| (thread, answers.into_iter().filter_map(named).collect()))
+        .collect()
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]

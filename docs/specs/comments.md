@@ -348,6 +348,31 @@ with the other side panels, `All` and `Mine` work, threads open to read and
   project cards of the home page show none, since that would have to read
   each project.
 
+### 5.8 Answered on another branch
+
+- When somebody answered a thread on another branch, its card shows the
+  answer among the comments, with its author, time and text. A line before it
+  says `Answered on the branch Assistant Codex`, with `Open branch`, which
+  asks before it switches the project there, with the question of
+  `Switch to` in History (`branches.md` section 3). This is how an answer of
+  an assistant that works on a branch of its own is found where the question
+  stands (`mcp.md`, Comments).
+- Answers stand where a merge would put them, in the order of the log among
+  the comments of this branch. Several in a row from one branch share one line.
+  A long one shows in full and the card scrolls, as with every comment.
+- They can only be read here. They have no menu, and Resolve settles only the
+  comments of this branch.
+- An answer reads as on the branch it was written on, also after an edit
+  there. A merge brings it here and the line goes. It no longer shows once the
+  answer is deleted on that branch or the branch itself is, also when a third
+  branch that started from it still has the answer.
+- The row in the panel only says `Answered on the branch Assistant Codex`,
+  with the branch of the newest answer this one lacks.
+- It is read from the project's log and saves nothing. New threads on another
+  branch are not announced. A copy of a document shows no answers to the
+  original.
+- An earlier state in History and view-only access show none of it.
+
 ## 6. Tests
 
 - `crates/annotations/tests/`: the changes, two replicas in both orders,
@@ -360,6 +385,10 @@ with the other side panels, `All` and `Mine` work, threads open to read and
   wait for a pick, `Mine`, an earlier point of History, the phone sheet, and
   that no comment builds a model or renders a thumbnail.
   `crates/icara/tests/text_area.rs`: the field.
+- `crates/annotations/tests/elsewhere.rs`: which answers other branches hold,
+  their order, after an edit, a delete, a merge and a deleted branch, and none
+  in a copy. `crates/cadara/tests/comments.rs` reads them in the card, also as
+  they arrive, and opens their branch.
 - `crates/modeling-workspace/tests/pins.rs`: which pins the model or a
   section hides, and where `Look at` moves the camera.
 - `crates/cadara/tests/assembly_comments.rs`: one leg of four, a moved, a
