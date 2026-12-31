@@ -55,7 +55,7 @@ impl AssemblyWorkspace {
         let read = cx.read();
         let shown = self.cache.shown_landed(read.view, self.data);
         let built = self.built(&read).filter(|_| shown);
-        let Some(writes) = Self::tool(&read).open_joint(id, built.as_deref()) else {
+        let Some((writes, lost)) = Self::tool(&read).open_joint_dialog(id, built.as_deref()) else {
             return;
         };
         self.picker = None;
@@ -63,6 +63,9 @@ impl AssemblyWorkspace {
         self.open_dialog(cx, true, writes);
         self.joint_dialog.axis_chosen = true;
         self.joint_dialog.flip_chosen = true;
+        if let Some(field) = lost {
+            self.activate_field(&cx.read(), field);
+        }
     }
 
     /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers. A joint

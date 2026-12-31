@@ -274,3 +274,40 @@ fn the_dialog_of_a_joint_on_a_chamfered_end_lights_the_circle_left_of_it() {
     };
     assert!((radius - 5.5).abs() < 1e-6, "{radius}");
 }
+
+#[test]
+fn the_dialog_of_a_joint_that_lost_its_edge_opens_on_that_snap_empty() {
+    let (mut tabs, base, assembly) = hinged();
+    tabs.show_tab_of(base);
+    for step in ["view:iso", "fit", "add:chamfer"] {
+        tabs.msg(step);
+    }
+    tabs.click_world([0.0, -25.0, 10.0]);
+    for step in ["value:2", "accept"] {
+        tabs.msg(step);
+    }
+    tabs.show_tab_of(assembly);
+    let gone = "The edge this joint used is no longer in the part.";
+    let joint = dumped(&tabs, "joint").remove(0);
+    assert!(joint.contains(gone), "{joint}");
+
+    let snaps = |tabs: &mut WorkspaceHarness| -> Vec<String> {
+        let texts = tabs.ui_texts().into_iter().map(|(text, _)| text);
+        texts.filter(|t| t.contains(": edge midpoint")).collect()
+    };
+    tabs.msg("editjoint:0");
+    assert_eq!(snaps(&mut tabs), ["Lid: edge midpoint"]);
+    assert!(!tabs.can_undo(), "opening the dialog is no step of it");
+
+    // The next click picks into the empty field. The lid still covers the top of the plate.
+    tabs.click_world([0.0, -25.0, 0.0]);
+    let snaps = snaps(&mut tabs);
+    assert!(
+        snaps.len() == 2 && snaps[1].starts_with("Untitled 1: edge"),
+        "{snaps:?}"
+    );
+    tabs.msg("accept");
+    let joint = dumped(&tabs, "joint").remove(0);
+    assert!(joint.contains("error=None"), "{joint}");
+    assert!(joint.contains("kind=Revolute"), "{joint}");
+}

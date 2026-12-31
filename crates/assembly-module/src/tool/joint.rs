@@ -280,6 +280,18 @@ pub fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<To
         .collect()
 }
 
+/// The snap inputs of `joint` whose point its part in `model` no longer has.
+fn lost_snaps(joint: &Joint, model: &BuiltModel) -> Vec<SnapField> {
+    let lost = |field: &SnapField| {
+        field.snap(joint).is_some_and(|snap| {
+            let part = model.occurrences.iter().find(|o| o.id == snap.instance);
+            part.is_some_and(|part| snap.frame_on(part).is_err())
+        })
+    };
+    let fields = [SnapField::First, SnapField::Second].into_iter();
+    fields.filter(lost).collect()
+}
+
 impl ItemTool<'_> {
     /// Whether a joint can be added: no dialog is open and there are two instances to join.
     #[must_use]
@@ -348,6 +360,24 @@ impl ItemTool<'_> {
             writes.session(SessionChange::EditDraft(edit_joint(&joint, change)));
         }
         Some(writes)
+    }
+
+    /// [`Self::open_joint`] with the snaps whose point is gone from their part in `built` empty,
+    /// and the first of them, which the dialog picks into.
+    #[must_use]
+    pub fn open_joint_dialog(
+        &self,
+        id: Uuid,
+        built: Option<&BuiltAssembly>,
+    ) -> Option<(Writes, Option<SnapField>)> {
+        let mut writes = self.open_joint(id, built)?;
+        let joint = self.assembly.joint(id)?;
+        let lost = built.map_or_else(Vec::new, |built| lost_snaps(joint, &built.model));
+        for field in &lost {
+            let empty = edit_joint(joint, field.change(None));
+            writes.session(SessionChange::EditDraft(empty));
+        }
+        Some((writes, lost.first().copied()))
     }
 
     /// Why `field` of the drafted joint takes no snap on `instance`: the other snap is on it too, or
