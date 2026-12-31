@@ -28,7 +28,7 @@ const BULGE: f64 = 0.05;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pick {
     /// What is measured while it is the only pick: the item, or the two ends of the line where the
-    /// cut through a flat face falls into several.
+    /// cut through a flat face falls into several. Empty if an end cannot be followed.
     pub alone: Vec<ItemRef>,
     /// What is measured from it to another pick.
     pub beside: ItemRef,
@@ -410,12 +410,15 @@ impl CutFace {
                 })
             }
             Shows::Line { ends, passes } => {
-                let is_end = |end: &P| ends.iter().any(|at| length(sub(*at, *end)) < near);
-                if drawn.iter().all(is_end) {
+                let whole = |[a, b]: [P; 2]| {
+                    length(sub(ends[0], a)) < near && length(sub(ends[1], b)) < near
+                };
+                if whole(drawn) || whole([drawn[1], drawn[0]]) {
                     return None;
                 }
-                let (part, _) = placed(model, looking, item)?;
-                let mut on_edge = |end: P| {
+                let part = placed(model, looking, item).map(|(part, _)| part);
+                let on_edge = |end: P| {
+                    let part = part?;
                     let is_there = |at: P| length(sub(at, end)) < near;
                     let mut there = passes.iter().filter(|(_, _, at)| is_there(*at));
                     there.find_map(|(edge, way, _)| {
@@ -428,8 +431,14 @@ impl CutFace {
                         matches!(place, Place::Point(at) if is_there(at)).then_some(item)
                     })
                 };
+                // A missing end must not fall back to the full span of the face.
+                // Its line can still measure a distance or an angle to a second pick.
+                let alone = match drawn.map(on_edge) {
+                    [Some(a), Some(b)] => vec![a, b],
+                    _ => Vec::new(),
+                };
                 Some(Pick {
-                    alone: vec![on_edge(drawn[0])?, on_edge(drawn[1])?],
+                    alone,
                     beside: item.clone(),
                 })
             }

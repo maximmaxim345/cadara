@@ -367,3 +367,6 @@ drawing-list-left-over = { $count ->
 # and in the Export dialog.
 # $view: the name of that view, for example Front.
 drawing-list-on-view = The parts list lies on { $view }. Drag it, or choose a larger sheet.
+
+# Selection in Dimension when the ends of a section line cannot be followed.
+drawing-cut-piece = Part of a section line

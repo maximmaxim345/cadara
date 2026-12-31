@@ -387,6 +387,9 @@ view, with what lies behind the cut drawn as usual.
   it is on the same one, as in a double click.
 - A second pick that measures nothing with the first, such as a spline, is refused
   with the reason, and the first one stays picked.
+- Where a section cuts a face in several pieces and an end of the picked piece cannot
+  be followed, the dialog asks for a second edge. The piece alone has no length
+  dimension. It never gives the distance across the gaps.
 
 | Picked | Measures |
 |---|---|
