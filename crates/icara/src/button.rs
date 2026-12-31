@@ -325,11 +325,39 @@ pub fn link_button<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
     let label = label.into_fragment();
-    button(touch_wide(text(label.clone()).size(TEXT_BODY), 6.0))
-        .name(label)
+    link(text(label.clone()).size(TEXT_BODY), label, on_press)
+}
+
+fn link<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    name: std::borrow::Cow<'a, str>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    button(touch_wide(content, 6.0))
+        .name(name)
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
+}
+
+/// A [`link_button`] that shows and hides what follows it, with a chevron that says which.
+pub fn disclosure_link<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    open: bool,
+    on_toggle: Message,
+) -> Button<'a, Message> {
+    let label = label.into_fragment();
+    let chevron = if open {
+        crate::Icon::ChevronUp
+    } else {
+        crate::Icon::ChevronDown
+    };
+    let content = iced::widget::row![
+        text(label.clone()).size(TEXT_BODY),
+        crate::inline_icon(chevron, 10.0)
+    ];
+    let content = content.spacing(4).align_y(iced::Alignment::Center);
+    link(content, label, Some(on_toggle))
 }
 
 /// A [`link_button`] as wide as the list it stands in, with `value` in grey at its end. A long
