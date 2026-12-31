@@ -1,13 +1,21 @@
 //! An assembly drawn behind a part edited in place inside an assembly it places.
 
-use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
+use assembly_module::joint::{Joint, JointKind, Snap};
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
+use assembly_module::session::SessionChange as AssemblyChange;
+use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::SessionChange;
+use modeling_module::snap::SnapGeometry;
+use modeling_module::topo::name::TopoRef;
 use modeling_module::ModelingModule;
+use occara::shape::Shape;
 use project::{DataId, TrackedProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -216,7 +224,6 @@ fn a_part_is_left_out_two_assemblies_down() {
 
 #[test]
 fn what_is_hidden_inside_the_pedestal_stays_hidden_beside_the_plinth_edited() {
-    use assembly_module::session::SessionChange as AssemblyChange;
     let mut lamp = Lamp::new();
     let hidden = FIRST.map(|id| {
         if id == FIRST[1] {
@@ -225,7 +232,7 @@ fn what_is_hidden_inside_the_pedestal_stays_hidden_beside_the_plinth_edited() {
             id
         }
     });
-    (lamp.f).session::<assembly_module::AssemblyModule>(
+    (lamp.f).session::<AssemblyModule>(
         lamp.lamp,
         AssemblyChange::ToggleHiddenInside(hidden.to_vec()),
     );
@@ -405,4 +412,187 @@ fn values_set_on_a_placed_assembly_reach_no_part_inside_it() {
     lamp.draft("depth * 2");
     let shown = plinths([None, Some(10.0), Some(2.0), Some(10.0), Some(2.0)]);
     assert_eq!(lamp.around_first(), shown);
+}
+
+/// Every part `model` places: the instances down to it, whether it shows, its height, where it
+/// lies and how it is turned.
+fn seen(model: &BuiltModel) -> Vec<(Vec<Uuid>, bool, f64, [f64; 6])> {
+    let leaves = model.occurrences.iter().flat_map(|o| o.leaves());
+    leaves
+        .map(|leaf| {
+            let at = leaf.placement.translation.vector;
+            let turned = leaf.placement.rotation.scaled_axis();
+            let at = [at.x, at.y, at.z, turned.x, turned.y, turned.z];
+            // Adding zero makes a negative zero positive.
+            let at = at.map(|number| (number * 1e5).round() / 1e5 + 0.0);
+            let height = height(&leaf.occurrence().source);
+            (leaf.ids(), leaf.shown, height, at)
+        })
+        .collect()
+}
+
+/// Checks that each of `hosts` drawn behind the instance of `part` its way leads to, with the
+/// extrude of `part` drafted to read `depth`, is what the same change accepted and that instance
+/// hidden builds in an empty cache. Gives the height each host has before and with the draft.
+fn behind_a_draft_as_accepted(
+    f: &mut Fixture,
+    part: DataId,
+    depth: &str,
+    hosts: &[(DataId, Vec<Uuid>)],
+) -> Vec<[f64; 2]> {
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let behind = |f: &Fixture, (host, way): &(DataId, Vec<Uuid>)| {
+        let (tracked, _) = TrackedProjectView::new(f.view());
+        let (shown, _) = (cache.hosting_tracked(&tracked, *host, way, part)).unwrap();
+        Arc::clone(shown.model())
+    };
+    let before: Vec<_> = hosts.iter().map(|at| height(&behind(f, at))).collect();
+    f.open_depth_draft(part, EXTRUDE, 1.0);
+    f.session::<ModelingModule>(part, SessionChange::EditDraft(reads(depth)));
+    let drafted: Vec<_> = hosts.iter().map(|at| behind(f, at)).collect();
+    f.session::<ModelingModule>(part, SessionChange::CloseDraft);
+    f.part_change(part, reads(depth));
+    for ((host, way), drafted) in hosts.iter().zip(&drafted) {
+        let hide = || match way[..] {
+            [one] => AssemblyChange::ToggleHidden(one),
+            _ => AssemblyChange::ToggleHiddenInside(way.clone()),
+        };
+        f.session::<AssemblyModule>(*host, hide());
+        let accepted = Arc::new(ModelCache::new(modules::kinds()));
+        let accepted = accepted.shown(&f.view(), *host).unwrap();
+        assert_eq!(seen(drafted), seen(accepted.model()), "behind {way:?}");
+        f.session::<AssemblyModule>(*host, hide());
+    }
+    let heights = drafted.iter().map(|model| height(model));
+    before.into_iter().zip(heights).map(Into::into).collect()
+}
+
+/// The uppermost face of what `data` builds to.
+fn top(f: &Fixture, data: DataId) -> TopoRef {
+    let cache = ModelCache::new(modules::kinds());
+    let model = cache.built(&f.view(), data).unwrap();
+    let faces = model.shape.faces();
+    faces
+        .filter_map(|face| {
+            let face = Shape::from_face(&face);
+            model.names.reference(&face, &model.shape)
+        })
+        .max_by(|a, b| {
+            let height = |face: &TopoRef| face.fingerprint.centroid[2];
+            height(a).total_cmp(&height(b))
+        })
+        .unwrap()
+}
+
+/// Stands the instance `moved` of `assembly` on the uppermost face of its instance `on` of `base`.
+fn stand(f: &mut Fixture, assembly: DataId, moved: u128, (on, base): (u128, DataId)) {
+    let snap = |instance, geometry| {
+        let instance = Uuid::from_u128(instance);
+        Some(Box::new(Snap::new(instance, geometry, None)))
+    };
+    let origin = SnapGeometry::Origin { axis: WorldAxis::Z };
+    let joint = Joint {
+        id: Uuid::from_u128(moved + 100),
+        kind: JointKind::Rigid,
+        first: snap(moved, origin),
+        second: snap(on, SnapGeometry::FaceCenter(top(f, base))),
+        flip: true,
+        together: true,
+        ..Joint::default()
+    };
+    f.change(assembly, AssemblyTransaction::AddJoint(joint));
+}
+
+fn way<const N: usize>(ids: [u128; N]) -> Vec<Uuid> {
+    ids.map(Uuid::from_u128).to_vec()
+}
+
+#[test]
+fn a_longer_column_lifts_its_cap_and_the_pedestal_standing_on_the_first() {
+    let mut f = Fixture::new();
+    let (column, cap) = (f.part(0.0).1, f.part(0.0).1);
+    let (pedestal, lamp) = (f.assembly(), f.assembly());
+    f.place(pedestal, 1, column, 0.0);
+    f.place(pedestal, 2, cap, 0.0);
+    stand(&mut f, pedestal, 2, (1, column));
+    f.place(lamp, 11, pedestal, 0.0);
+    f.place(lamp, 12, pedestal, 10.0);
+    stand(&mut f, lamp, 12, (11, pedestal));
+    let hosts = [
+        (pedestal, way([1])),
+        (lamp, way([11, 1])),
+        (lamp, way([12, 1])),
+    ];
+    let heights = behind_a_draft_as_accepted(&mut f, column, "3 mm", &hosts);
+    // The column left out leaves the cap of the first pedestal, 2 mm higher than before.
+    assert_eq!(heights[1], [3.0, 5.0], "{heights:?}");
+    assert_eq!(heights[2], [4.0, 8.0], "{heights:?}");
+}
+
+#[test]
+fn a_part_reached_through_copies_of_patterns_is_left_out_alone() {
+    let row = |id, part, spacing| {
+        AssemblyTransaction::AddPattern(InstancePattern {
+            id: Uuid::from_u128(id),
+            name: "Row".into(),
+            parts: vec![Uuid::from_u128(part)],
+            kind: InstancePatternKind::Linear {
+                direction: PatternAxis {
+                    on: None,
+                    reference: AxisRef::World(WorldAxis::Y),
+                    flip: false,
+                },
+                count: 2,
+                spacing,
+            },
+            skipped: vec![],
+            expressions: assembly_module::number::Expressions::default(),
+        })
+    };
+    let mut f = Fixture::new();
+    let plinth = f.part(0.0).1;
+    let (pedestal, lamp) = (f.assembly(), f.assembly());
+    f.place(pedestal, 1, plinth, 0.0);
+    f.change(pedestal, row(51, 1, 3.0));
+    f.place(lamp, 11, pedestal, 0.0);
+    f.change(lamp, row(52, 11, 20.0));
+    let copy = |data| {
+        let cache = ModelCache::new(modules::kinds());
+        let built = cache.built(&f.view(), data).unwrap();
+        let mut copies = built.occurrences.iter().filter(|o| o.copy.is_some());
+        copies.next().expect("the pattern places one").id
+    };
+    let (of_the_plinth, of_the_pedestal) = (copy(pedestal), copy(lamp));
+    let (one, first) = (Uuid::from_u128(1), Uuid::from_u128(11));
+    let hosts = [
+        (lamp, vec![of_the_pedestal, one]),
+        (lamp, vec![first, of_the_plinth]),
+        (lamp, vec![of_the_pedestal, of_the_plinth]),
+    ];
+    let heights = behind_a_draft_as_accepted(&mut f, plinth, "3 mm", &hosts);
+    assert_eq!(heights, [[1.0, 3.0]; 3], "the other three still show");
+}
+
+#[test]
+fn an_inline_leg_reads_the_parameter_of_its_table_inside_a_hall_with_one_of_that_name() {
+    let mut f = Fixture::new();
+    let (document, table) = f.document::<AssemblyModule>();
+    let leg = f.inline_part(document);
+    let inline = InlinePart {
+        data: leg,
+        name: "Leg".into(),
+    };
+    f.change(table, AssemblyTransaction::AddInlinePart(inline));
+    let gap = |value| AssemblyTransaction::SetParameter(Parameter::new("gap", value));
+    f.change(table, gap("2 mm"));
+    f.part_change(leg, reads("gap"));
+    f.place(table, 1, leg, 0.0);
+    f.place(table, 2, leg, 3.0);
+    let hall = f.assembly();
+    f.change(hall, gap("9 mm"));
+    f.place(hall, 11, table, 0.0);
+    f.place(hall, 12, table, 10.0);
+    let hosts = [(table, way([1])), (hall, way([11, 2]))];
+    let heights = behind_a_draft_as_accepted(&mut f, leg, "gap * 3", &hosts);
+    assert_eq!(heights, [[2.0, 6.0]; 2]);
 }
