@@ -521,4 +521,5 @@ independently of the selection in the geometry export dialog.
   product of its own named after it, the assembly, a Part with several
   bodies and the body of a one-body Part a product named after the
   document, an instance of a Part with several bodies one holding them.
+  STEP keeps a literal backslash even in a name that looks like a character code.
   OBJ objects take the same names, spelled as OBJ above says.

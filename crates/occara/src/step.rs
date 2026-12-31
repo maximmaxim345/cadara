@@ -427,11 +427,12 @@ pub fn write(product: &Product) -> Result<Vec<u8>, StepWriteError> {
     Ok(file)
 }
 
-/// `text` with each character outside ASCII as an ISO 10303-21 `\X2\` or `\X4\` directive.
+/// ISO 10303-21 directives for non-ASCII characters and literal backslashes.
+/// A doubled backslash before X2 still starts a directive in the STEP reader.
 fn part21(text: &str) -> String {
     text.chars()
         .map(|c| match u32::from(c) {
-            0..=0x7F => c.to_string(),
+            0..=0x7F if c != '\\' => c.to_string(),
             code @ ..=0xFFFF => format!("\\X2\\{code:04X}\\X0\\"),
             code => format!("\\X4\\{code:08X}\\X0\\"),
         })

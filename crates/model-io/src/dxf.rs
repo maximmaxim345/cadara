@@ -503,7 +503,7 @@ fn coded(words: &str) -> String {
         match letter {
             '%' if words.contains("%%") => coded.push_str("%%%"),
             '^' => coded.push_str("^ "),
-            ' '..='~' => coded.push(letter),
+            ' '..='~' if letter != '\\' => coded.push(letter),
             _ if u32::from(letter) <= 0xFFFF => {
                 write!(coded, "\\U+{:04X}", u32::from(letter)).expect("a string takes every write");
             }
