@@ -242,7 +242,8 @@ document explorer.
   Double-click or Enter opens it in a tab (focuses the tab if already open).
   Single click selects.
 - A name too long for its row ends in an ellipsis, so the item count or
-  edited time stays in view.
+  edited time stays in view. A page narrower than 360 px leaves out the word
+  `edited` for the sake of the name.
 - Multi-select: Ctrl/Cmd+click, Shift+click.
 - Dragging a document or folder row (more than 4 px) shows it faded beside
   the cursor and outlines the folder it drops into: the folder row under

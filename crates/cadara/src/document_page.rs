@@ -548,8 +548,8 @@ impl App {
     }
 }
 
-/// Window width under which `Finish`, Undo and Redo leave no room for the switcher beside them.
-const NARROW: f32 = 360.0;
+/// Page width of a small phone or a large interface, where rows drop what they can do without.
+pub const NARROW: f32 = 360.0;
 
 /// The floating button on Phone opening the gallery of the tools History allows, in the place of
 /// Undo and Redo, taking no press under a modal dialog while `history_only`.
