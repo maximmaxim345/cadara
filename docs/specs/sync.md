@@ -445,7 +445,8 @@ With several peers in memory, natively and on the web
     their numbers, texts, ids and lists changed. Two peers receive them in
     different orders. Nothing crashes, both refuse, hold aside and show the
     same, and so does a saved copy. No baseline holds an entry past a bound.
-    A longer run by hand also builds what comes out.
+    A longer run also builds what comes out, and on Linux fails with the seeds
+    of the builds once they take more than 4 GB of memory.
 12. A host and its guests (`admission.rs` here and in `crates/project/tests/`):
     a viewer's write, somebody else's user state and session, a merge into a
     branch the role forbids, a valid session id on another branch, one key with
