@@ -28,3 +28,8 @@ wasm-libc.workspace = true
 [[test]]
 name = "suite_1"
 path = "tests/suites/suite_1.rs"
+
+# Counts what the whole program allocates.
+[[test]]
+name = "memory"
+path = "tests/memory.rs"
