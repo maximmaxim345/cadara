@@ -190,7 +190,8 @@ impl AssemblyWorkspace {
                 move |text| Message::Draft(DraftMessage::Number(number, text)),
                 Message::Draft(DraftMessage::CommitBox),
                 Message::Draft(DraftMessage::CancelBox),
-            );
+            )
+            .keyboard_on_box();
         }
         // A held drag names its limit after the unit, as the part drag's label does.
         icara::ValueBox::reading(

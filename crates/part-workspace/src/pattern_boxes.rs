@@ -85,7 +85,8 @@ impl PartWorkspace {
                 },
                 Message::SketchPattern(PatternMessage::CommitBox),
                 Message::Number(NumberMessage::CancelTyping),
-            );
+            )
+            .keyboard_on_box();
         }
         let shown = Self::pattern_draft(cx)
             .and_then(|edit| value.get(&edit.pattern.kind))

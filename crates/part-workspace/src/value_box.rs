@@ -101,6 +101,7 @@ impl PartWorkspace {
                 Message::ValueBox(ValueBoxMessage::Commit),
                 Message::Number(NumberMessage::CancelTyping),
             )
+            .keyboard_on_box()
         } else {
             icara::ValueBox::reading(
                 label,

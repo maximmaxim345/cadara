@@ -76,7 +76,20 @@ fn a_tap_beside_the_depth_box_opens_it() {
 
             player.press(at + Vector::new(20.0, miss));
 
-            assert!(value_box(&player).1, "{miss} px off the box in {size:?}");
+            let off = format!("{miss} px off the box in {size:?}");
+            assert!(value_box(&player).1, "{off}");
+            let (at, _) = value_box(&player);
+            let field = player.shell.typed_field().expect("the field has the caret");
+
+            // Beside the label, which lies left of the field in the same box.
+            player.press(Point::new(field.x - 12.0, at.y + miss));
+
+            assert!(value_box(&player).1, "a second tap {off}");
+            assert!(player.shell.typed_field().is_some(), "a second tap {off}");
+            let before = dumped(&player, "debug dump numbers:");
+            player.shell.page_type("7");
+            let typed = dumped(&player, "debug dump numbers:");
+            assert_ne!(typed, before, "a second tap {off}");
         }
     }
 }
