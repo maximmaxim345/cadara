@@ -530,9 +530,10 @@ The complete list found, since it is the part most likely to matter:
   back over the entries its writer had (`Turns::settled`), so a run of
   Undos and Redos makes none. An Undo in another branch's session changes
   nothing here (`Replay::turn_elsewhere`), unless it reaches project wide
-  data. That, an import into the branch, an Undo of one and an entry that
-  sorts before the last make `create_view_at` fall back to `Replay::full`,
-  which sorts the whole log and works out what every entry means, as opening
+  data or the log holds an import of format version 1, which names nothing
+  it took and so follows what the source undoes later. Those, an import
+  into the branch, an Undo of one and an entry that sorts before the last
+  make `create_view_at` fall back to `Replay::full`, which sorts the whole log and works out what every entry means, as opening
   a project does. So does the first view of another branch, while switching
   back to one of the last four goes on from its kept replay (section 3.13).
   The cost of an Undo grows with how far below the tip the undone entry
@@ -603,8 +604,8 @@ the file format.
 
 - `Project` (`crates/project/src/lib.rs`) holds `log: Vec<LogEntry>`, the
   session and shared data of open data in memory, attachments, a kept
-  `Replay` of the whole log per branch viewed last, replay snapshots, and the undo state of the
-  current session.
+  `Replay` of the whole log per branch viewed last, replay snapshots, and
+  the undo state of the current session.
 - `LogEntry` (`oplog.rs`) carries a Lamport key, a wall clock for display
   only, an optional `scope` (the data whose undo history holds it), from
   format version 2 the keys its writer had seen (`seen`), and a

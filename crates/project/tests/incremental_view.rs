@@ -2,7 +2,8 @@ mod common;
 
 use common::*;
 use project::{
-    BranchId, ChangeBuilder, DataId, DocumentId, LoadReport, ModuleRegistry, Path, Project, UserId,
+    BranchId, ChangeBuilder, DataId, DocumentId, LoadReport, LogEntry, LogKey, LogPayload,
+    ModuleRegistry, Path, Project, UserId,
 };
 
 /// Checks the latest view, built on the replay of the view before, against a replay of the whole log.
@@ -559,4 +560,44 @@ fn a_file_holding_an_entry_twice_loads_it_once() {
     loaded.create_view(&reg).unwrap();
     assert_eq!(loaded.whole_replays(), whole);
     assert_matches_full_replay(&loaded, &reg);
+}
+
+/// An import of format version 1 names nothing it took. It shows what the sessions of its source
+/// leave of the entries before it, so an Undo written there later changes its target too.
+#[test]
+fn an_undo_after_an_import_of_version_1_shows_on_its_target() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let side = BranchId::new();
+    let add = |project: &mut Project, path: &str| {
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let _ = view.create_document::<MinimalTestModule>(&mut cb, path.try_into().unwrap());
+        project.apply_changes(cb, &reg).unwrap();
+        project.log().last().unwrap().key()
+    };
+    let documents = |project: &Project| project.create_view(&reg).unwrap().documents().count();
+    for undo_of_version_1 in [true, false] {
+        let mut project = Project::new();
+        project.write_as_version_1(true);
+        add(&mut project, "/first");
+        project.switch_branch(side);
+        let session = add(&mut project, "/on the side").session;
+        project.switch_branch(BranchId::main());
+        project.merge_branch(side, BranchId::main());
+        // From here on the log follows the rules of version 2.
+        project.write_as_version_1(false);
+        project.reset_session();
+        let last = add(&mut project, "/new");
+        assert_eq!(documents(&project), 3);
+        // The session on the side goes on and takes its document back.
+        let key = LogKey {
+            lamport: last.lamport + 1,
+            session,
+        };
+        let seen = (!undo_of_version_1).then(|| project.heads());
+        project.write_unchecked(LogEntry::new(key, 0, None, seen, LogPayload::Undo));
+        assert_eq!(documents(&project), 2);
+        assert_matches_full_replay(&project, &reg);
+    }
 }

@@ -459,6 +459,7 @@ impl Replay {
                 keys,
                 marks,
                 wide: HashSet::new(),
+                unnamed_import: false,
             },
             changed: false,
             turns: Turns::since(ordered.len()),
@@ -714,8 +715,12 @@ impl Replay {
     /// Marks what the Undo or Redo at `at` in the log, written on another branch, reaches, by the
     /// rules of version 2. What this branch took from that session stays as it was then, so the
     /// entry only goes from or comes back to those applied to project wide data. `false` where that
-    /// changes what the branch shows: the entry writes such data or is an import.
+    /// changes what the branch shows: the entry writes such data or is an import, or an import of
+    /// format version 1 took what that session leaves of its entries, now and later.
     fn turn_elsewhere(&mut self, log: &[LogEntry], at: usize) -> bool {
+        if self.plan.unnamed_import {
+            return false;
+        }
         let entry = &log[at];
         let Some(reached) = self.walk(log, entry.session).push(at, entry) else {
             return true;
@@ -760,6 +765,7 @@ impl Replay {
         if self.by_rules {
             pass(&mut self.heads, entry);
             self.names_ahead |= names_ahead(entry);
+            self.plan.unnamed_import |= is_unnamed_import(entry);
         }
         if !self.order.is_empty() {
             self.order.push(at);
@@ -872,6 +878,11 @@ fn pass(heads: &mut BTreeSet<LogKey>, entry: &LogEntry) {
     heads.insert(entry.key());
 }
 
+/// Whether `entry` imports a branch as format version 1 does, without naming what it took.
+const fn is_unnamed_import(entry: &LogEntry) -> bool {
+    matches!(entry.payload, LogPayload::MergeBranch { taken: None, .. })
+}
+
 /// Whether `entry` names one with no lower key, as seen or as what a merge or a copy took.
 pub fn names_ahead(entry: &LogEntry) -> bool {
     let ahead = |names: &Vec<LogKey>| names.iter().any(|name| *name >= entry.key());
@@ -895,6 +906,9 @@ struct Plan {
     /// ([`Rules::knew`]).
     knew: Vec<bool>,
     wide: HashSet<DataId>,
+    /// Whether an entry imports a branch as format version 1 does, without naming what it took,
+    /// by the rules of version 2.
+    unnamed_import: bool,
 }
 
 fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
@@ -928,6 +942,10 @@ fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
         marks,
         knew: rules.knew(branch, history),
         wide: rules.wide_ids(history),
+        unnamed_import: history
+            .keys
+            .iter()
+            .any(|key| is_unnamed_import(rules.entry(key))),
     }
 }
 
