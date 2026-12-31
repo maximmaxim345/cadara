@@ -20,7 +20,7 @@ use crate::{home, App, Message};
 pub use branch_rows::ROWS_ID as BRANCH_ROWS;
 pub use branch_rows::{Shape, BUTTON as BRANCH_BUTTON};
 use follow::{Follow, Landing};
-use icara::theme::{ACCENT, DIMMED_INK, INK, TEXT_ROW, TEXT_SMALL};
+use icara::theme::{ACCENT_INK, DIMMED_INK, INK, TEXT_ROW, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -2006,7 +2006,7 @@ impl App {
     ) -> Option<iced::Element<'_, Message>> {
         let history = self.shown_history()?;
         // Blue like the selected mark while an earlier state shows.
-        let clock = if history.in_past() { ACCENT } else { INK };
+        let clock = if history.in_past() { ACCENT_INK } else { INK };
         let tag = icara::shield(
             container(
                 row![

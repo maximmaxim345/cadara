@@ -10,8 +10,11 @@
 //! [`ShellHarness`] holds the shell itself for its own state like touch
 //! density.
 
+mod drawn;
+
 pub use crate::assistants::inspection;
 use crate::layout::{Page, SizeClass};
+pub use drawn::Drawn;
 use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;

@@ -1558,7 +1558,7 @@ impl Tree<'_> {
             }
             None => iced::widget::row![]
                 .push(kept)
-                .push(self.name_or_editor(&item, name, icara::theme::DISABLED_INK))
+                .push(self.name_or_editor(&item, name, icara::theme::DIMMED_INK))
                 .spacing(8)
                 .align_y(iced::Alignment::Center)
                 .into(),

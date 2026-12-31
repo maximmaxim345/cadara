@@ -65,6 +65,29 @@ fn part_with_a_draft() -> ShellHarness {
 }
 
 #[test]
+fn the_keyboard_reaches_the_button_that_leaves_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("history");
+    let named = |shell: &mut ShellHarness| shell.ui_ring().as_deref() == Some("Close History");
+    let reached = (0..12).any(|_| {
+        shell.ui_key("Tab");
+        (0..12).any(|_| {
+            let there = named(&mut shell);
+            if !there {
+                shell.ui_key("ArrowRight");
+            }
+            there
+        })
+    });
+    assert!(reached, "the ring never comes to the button");
+    shell.ui_key("Enter");
+    assert!(shell.text_bounds("Close History").is_none());
+}
+
+#[test]
 fn history_writes_no_entry_not_even_the_camera_or_a_section() {
     let _serial = serial();
     let mut shell = part_with_a_draft();

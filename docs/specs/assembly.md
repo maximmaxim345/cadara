@@ -1191,7 +1191,7 @@ Making one:
   Undo during a pull takes back the pull alone.
 - `Along` takes an edge or a face of a placed part too: a straight edge, a
   circle's or cylinder's axis, a flat face's normal. X, Y and Z of the
-  assembly stand below it under `Origin axis`, in the colors of their arrows. A direction is kept in
+  assembly stand below it under `Origin axis`, in the colors of their arrows, darker to read. A direction is kept in
   the frame of the part it follows, so it turns with the part when a joint
   turns it. `Flip` turns it around.
 - `Distance` is typed, or shown and typed at the tip of the arrow, clear of

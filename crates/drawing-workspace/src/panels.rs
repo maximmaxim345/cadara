@@ -26,7 +26,7 @@ const WARNING_GAP: f32 = 12.0;
 pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(words)
         .size(icara::theme::TEXT_SMALL)
-        .color(icara::theme::DISABLED_INK)
+        .color(icara::theme::DIMMED_INK)
         .into()
 }
 
@@ -229,7 +229,7 @@ impl DrawingWorkspace {
                 container(
                     text("No sheets yet")
                         .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 )
                 .padding(6),
             );

@@ -1154,7 +1154,7 @@ impl PartWorkspace {
                     iced::widget::container(
                         text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
                             .size(icara::theme::TEXT_ROW)
-                            .color(icara::theme::DISABLED_INK),
+                            .color(icara::theme::DIMMED_INK),
                     )
                     .padding([6, 6])
                     .into(),

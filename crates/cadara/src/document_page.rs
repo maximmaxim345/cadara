@@ -551,11 +551,12 @@ impl App {
 /// The floating button on Phone opening the gallery of the tools History allows, in the place of
 /// Undo and Redo, taking no press under a modal dialog while `history_only`.
 fn tools_button<'a>(history_only: bool) -> iced::Element<'a, Message> {
-    let tools = shield(icara::floating_button(
+    let tools = icara::floating_button(
         iced::widget::text("Tools").size(icara::theme::TEXT_BODY),
         false,
         Some(Message::History(crate::history_mode::HistoryMessage::Tools)),
-    ));
+    );
+    let tools = shield(tools.name("Tools"));
     if history_only {
         icara::inert(tools)
     } else {

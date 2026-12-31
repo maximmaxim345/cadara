@@ -111,7 +111,7 @@ yet" lists the rest.
   one or `Assembled` is chosen, and an Undo in the Assembly brings it back. A
   deleted Part or Assembly leaves no lines, since there is nothing left to draw.
 - When a step of what a view shows failed, the view keeps the lines of the
-  rest in a red frame, and its row turns red with "Hole 1 of Bracket failed,
+  rest in a red frame (`FAILED_FRAME`), and its row turns red with "Hole 1 of Bracket failed,
   so the view may miss something. Open Bracket to see why." as its tip. The
   View dialog says the same. In an Assembly that counts for every part in it,
   also in assemblies it places, and for a part that could not be placed. A
@@ -147,7 +147,7 @@ yet" lists the rest.
 - The middle of a view stays on the sheet, also of one whose model grew or
   moved, and a drop is rounded to 0.01 mm. Moving a view asks for no lines and is
   one undo entry.
-- A view the sheet has no room for has an amber frame and a warning on its row in
+- A view the sheet has no room for has an amber frame (`WARNING_FRAME`) and a warning on its row in
   the Sheets panel, whose tip says why and what helps:
   - "Front is too large for the sheet. Choose a smaller scale or a larger sheet."
   - "Part of Front lies off the sheet. Move it, or choose a smaller scale." A

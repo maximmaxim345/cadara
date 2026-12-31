@@ -252,7 +252,7 @@ impl App {
                     ),
                     iced::widget::text(rename_hint())
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 ]
                 .spacing(4),
             )
@@ -511,7 +511,7 @@ fn title_box<'a>(
                 .push(kind.clone().map(|kind| {
                     iced::widget::text(kind)
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK)
+                        .color(icara::theme::DIMMED_INK)
                 }))
                 .width(iced::Length::Fill);
         // Always there, so the name wraps the same under the mouse.

@@ -144,10 +144,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   dialogs.
 - A line of the block is an error (a red `!` in a circle, text in `INK`), a
   warning (an amber triangle, text in the same dark amber `WARNING_INK`,
-  5.97:1 on the panel, 4.30:1 on a selected row and 3.66:1 on a hovered
-  selected row, which also draws the triangles of Design rows and of a
-  Phone dialog chip) or an info line (an "i" in a circle, icon and text in
-  the grey `DIMMED_INK`, 4.60:1 on the panel). An info line says what the
+  which also draws the triangles of Design rows and of a Phone dialog
+  chip) or an info line (an "i" in a circle, icon and text in
+  the grey `DIMMED_INK`, `ux-core.md` 6.7). An info line says what the
   step did that needs nothing done ("Doesn't touch the body, so this
   becomes a separate part."), after the errors, warnings and number hints.
   Errors and warnings also mark the step's Design row, info lines mark

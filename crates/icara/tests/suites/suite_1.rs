@@ -11,6 +11,8 @@ mod card_row;
 mod code_field;
 #[path = "../color_picker.rs"]
 mod color_picker;
+#[path = "../contrast.rs"]
+mod contrast;
 #[path = "../covered.rs"]
 mod covered;
 #[path = "../dialog_footer.rs"]

@@ -288,7 +288,7 @@ impl PartWorkspace {
                         "No parts yet"
                     })
                     .size(icara::theme::TEXT_ROW)
-                    .color(icara::theme::DISABLED_INK),
+                    .color(icara::theme::DIMMED_INK),
                 )
                 .padding([6, 6]),
             );
