@@ -2094,7 +2094,8 @@ volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch reg
   tries a click on the backdrop, names the instance hit, for the shell's
   notice.
 - **Rendering.** `RenderPipeline` (`rendering.rs`) draws a frame in two
-  stages sharing one render pass and its depth texture. The surface stage
+  stages sharing one render pass and its depth texture, after a pass of its
+  own for what lies around a part edited in place. The surface stage
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
   the depth of the visible surface by the convention of `scene::depth`.
   Modeling uses the rasterizer (`rendering/rasterizer.rs`). `MeshBuffers`
@@ -2103,11 +2104,19 @@ volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch reg
   (`Geometry::instances`), so the parts inside a placed assembly add no
   draw calls, with the body and the shading normal of each
   vertex, the normal packed into 32 bits (`rendering/normals.rs`). A
-  `Scene::backdrop` gets buffers of its own with its positions and normals
-  moved on the CPU (`MeshBuffers::moved`), drawn after the surface in the
-  same pass against its depth, faded toward the paper color, without
-  edges, caps or shadows (`fs_backdrop`), over the rasterized or the traced
-  surface alike.
+  `Scene::backdrop` is drawn by `Surroundings`
+  (`rasterizer/surroundings.rs`), made with the first backdrop, from buffers
+  of its own with positions, normals and edges moved on the CPU. A pass
+  before the main one draws the studio of the traced view (`Layer::Ground`),
+  the backdrop's faces (`fs_backdrop`, only their outside while no section
+  opens the bodies) and its edges as lines one pixel wide, from afar with
+  their curves simplified to within about half a pixel. The main pass clears
+  the depth and draws the part over all of it (`Layer::Model`), rasterized or
+  traced, then the backdrop's edges once more, very faint, against the
+  part's depth. The overlay layer calls for those lines (`faint_lines`), so
+  they lie below the part's edges, or above a shown reference image. So the part always shows, no blending needs sorting, and the
+  depth the overlay layer tests holds the part and nothing of the backdrop.
+  The backdrop gets no caps and no shadows.
   `FrontDepth` finds where a cut opens a solid in passes of its own, and
   `rasterizer/faces.wgsl` shades the faces by their interpolated shading
   normals and draws the caps. Ray traced (`rendering/tracer.rs`) draws

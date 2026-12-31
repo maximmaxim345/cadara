@@ -16,7 +16,7 @@ views, `modeling-module` inserts and joints as they are today, drafts
 (`sketch.md`, `saved-format.md` section 7), `assembly.md` for the joint and
 manipulator UX that stays.
 
-Editing a part in place with the rest of the assembly dimmed is in
+Editing a part in place with the rest of the assembly see-through is in
 `edit-in-place.md`, a Drawing in `drawings.md`, the parameters of an
 assembly in `assembly-parameters.md`.
 A STEP file with several parts imports as Assembly documents
@@ -428,7 +428,7 @@ impl ProjectView {
   with its origin where Insert places a part, 10 mm past the parts already
   placed on +X (the origin in an empty assembly, grounded when it is the
   first instance), as one undo step. The part opens in place, in the
-  Assembly's tab with the other parts dimmed around it
+  Assembly's tab with the other parts see-through around it
   (`edit-in-place.md`), and `Open` shows it in its own tab ("Part 1 (in
   Table)"). N counts on past every `Part N` the assembly lists as
   its own part, every name its Parts rows show and every document in its
