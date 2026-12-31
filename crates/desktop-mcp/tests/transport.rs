@@ -560,7 +560,9 @@ mod local {
                 if bytes.is_empty() {
                     drop(helper.0.stdin.take());
                 } else {
-                    helper.write(&bytes);
+                    // The helper may end before it has read all of a line it refuses.
+                    let written = helper.0.stdin.as_mut().unwrap().write_all(&bytes);
+                    assert!(written.is_ok() || bytes.len() > MAX_INPUT);
                 }
                 helper.wait();
                 assert!(!listener.is_live(id));
