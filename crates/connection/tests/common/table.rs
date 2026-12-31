@@ -101,8 +101,9 @@ impl Table {
     /// Brings a guest up to its request.
     pub fn ask(&mut self, service: &Here, who: &str) -> (Visiting, Caller) {
         let mut guest = self.visit(service, Way::Code(self.code()), who);
-        let GuestEvent::Waiting { code, host } = self.guest_says(&mut guest) else {
-            panic!("no request");
+        let (code, host) = match self.guest_says(&mut guest) {
+            GuestEvent::Waiting { code, host } => (code, host),
+            event => panic!("no request, but {event:?}"),
         };
         assert_eq!(host.as_str(), "Robin");
         let asks = |event: &HostEvent| match event {
