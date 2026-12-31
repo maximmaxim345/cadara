@@ -179,7 +179,10 @@ impl<'a> Rules<'a> {
         if let Some(h) = self.memo.borrow().reached.get(heads) {
             return Rc::clone(h);
         }
-        let history = History::new(self.index.reached(heads));
+        let counted = self
+            .reach()
+            .and_then(|reach| reach.reached(&self.index, heads));
+        let history = History::new(counted.unwrap_or_else(|| self.index.reached(heads)));
         self.memo
             .borrow_mut()
             .reached
