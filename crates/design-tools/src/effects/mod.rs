@@ -171,8 +171,8 @@ pub enum Field {
 pub enum Target {
     Id(Uuid),
     OneOf(BTreeSet<Uuid>),
-    /// One of the IDs a planner derives in order from this seed.
-    Derived(Uuid),
+    /// One of the IDs a planner derives in order from the seed.
+    Derived,
     /// Something this same plan created.
     Added,
     /// Any item of its kind within the scope, present or created by the plan.

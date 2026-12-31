@@ -50,7 +50,7 @@ impl Ids {
             && !self.now.taken(write)
     }
 
-    fn covers(&self, allowed: &Allowed, write: &Write, seed: Uuid) -> bool {
+    fn covers(&self, allowed: &Allowed, write: &Write) -> bool {
         allowed.action == write.action
             && allowed.item == write.item
             && allowed.within == write.within
@@ -58,7 +58,7 @@ impl Ids {
             && match &allowed.target {
                 Target::Id(id) => *id == write.id,
                 Target::OneOf(ids) => ids.contains(&write.id),
-                Target::Derived(from) => *from == seed && self.derived.contains(&write.id),
+                Target::Derived => self.derived.contains(&write.id),
                 Target::Added => self.added.contains(&write.id),
                 Target::Any => true,
             }
@@ -102,7 +102,7 @@ pub fn declared(view: &ProjectView, op: &Operation, seed: Uuid, group: &[Change]
                 .zip(&mut used)
                 .find(|(allowed, used)| {
                     allowed.most.is_none_or(|most| **used < most)
-                        && ids.covers(allowed, &write, seed)
+                        && ids.covers(allowed, &write)
                 });
             let (true, Some((_, used))) = (known, covering) else {
                 return false;

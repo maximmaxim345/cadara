@@ -60,10 +60,6 @@ impl Scope<'_> {
         allowed
     }
 
-    const fn derived(&self) -> Target {
-        Target::Derived(self.seed)
-    }
-
     fn point(&self, target: Target, fixed: bool) -> Allowed {
         self.create(Item::Point, target).value(Value::Flag(fixed))
     }
@@ -83,7 +79,7 @@ impl Scope<'_> {
     /// the formulas of its dimensions.
     fn relations(&self, count: usize) -> Vec<Allowed> {
         vec![
-            self.create(Item::Constraint, self.derived()).most(count),
+            self.create(Item::Constraint, Target::Derived).most(count),
             self.edit(Item::Constraint, Field::Automatic, Target::Added)
                 .value(Value::Flag(true))
                 .most(count),
@@ -97,9 +93,9 @@ impl Scope<'_> {
         let mut allowed = self.cleaned();
         allowed.extend([
             self.point(Target::Id(self.seed), false).once(),
-            self.point(self.derived(), false).most(4),
+            self.point(Target::Derived, false).most(4),
             // Four sides, and both diagonals around a center.
-            self.curve(self.derived(), CurveKind::Line).most(6),
+            self.curve(Target::Derived, CurveKind::Line).most(6),
             self.edit(Item::Curve, Field::Construction, Target::Added)
                 .value(Value::Flag(true))
                 .most(2),
@@ -112,7 +108,7 @@ impl Scope<'_> {
         let mut allowed = self.solved();
         allowed.extend([
             self.point(Target::Id(self.seed), false).once(),
-            self.curve(self.derived(), CurveKind::Circle).once(),
+            self.curve(Target::Derived, CurveKind::Circle).once(),
         ]);
         allowed.extend(self.relations(3));
         allowed
@@ -134,9 +130,9 @@ impl Scope<'_> {
         let mut allowed = self.solved();
         allowed.extend([
             self.point(Target::Id(self.seed), false).once(),
-            self.point(self.derived(), false).most(5),
-            self.curve(self.derived(), CurveKind::Line).most(2),
-            self.curve(self.derived(), CurveKind::Arc).most(2),
+            self.point(Target::Derived, false).most(5),
+            self.curve(Target::Derived, CurveKind::Line).most(2),
+            self.curve(Target::Derived, CurveKind::Arc).most(2),
         ]);
         allowed.extend(self.relations(10));
         allowed
@@ -217,9 +213,9 @@ impl Scope<'_> {
         let edit = |item, field| self.edit(item, field, Target::Any);
         let mut allowed = self.cleaned();
         allowed.extend([
-            self.point(self.derived(), false),
-            self.create(Item::Curve, self.derived()),
-            self.create(Item::Constraint, self.derived()),
+            self.point(Target::Derived, false),
+            self.create(Item::Curve, Target::Derived),
+            self.create(Item::Constraint, Target::Derived),
             edit(Item::Curve, Field::Shape),
             edit(Item::Curve, Field::CircleOrigin),
             edit(Item::Curve, Field::SplineArms),
@@ -240,7 +236,7 @@ impl Scope<'_> {
     fn extend(&self, curve: Uuid) -> Vec<Allowed> {
         let mut allowed = self.cleaned();
         allowed.extend([
-            self.point(self.derived(), false).most(2),
+            self.point(Target::Derived, false).most(2),
             self.edit(Item::Curve, Field::SplinePoints, Target::Id(curve))
                 .once(),
             self.edit(Item::Curve, Field::SplineArms, Target::Id(curve)),
