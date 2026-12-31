@@ -33,6 +33,10 @@ pub const END_MARKER: &str = "end.bin";
 /// project is from. It is in no export and no copy of the project.
 pub const JOIN_STATE: &str = "join.state";
 
+/// Name of the file inside a project folder naming the attachments of this device that no session
+/// gives out, since others only named them. A copy of the project has one too, an export none.
+pub const WITHHELD: &str = "withheld.state";
+
 /// Name of the file in the hidden folder of the projects root holding how sessions connect, with
 /// the password of a relay only on the desktop.
 pub const CONNECTION: &str = "connection.json";
@@ -41,7 +45,7 @@ pub const CONNECTION: &str = "connection.json";
 #[must_use]
 pub fn is_secret(path: &Path) -> bool {
     let name = path.file_name();
-    [HOST_STATE, JOIN_STATE, VIEWER, CONNECTION]
+    [HOST_STATE, JOIN_STATE, VIEWER, WITHHELD, CONNECTION]
         .iter()
         .any(|secret| name == Some(secret.as_ref()))
 }
@@ -313,6 +317,11 @@ pub fn host_state_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn join_state_path(project: &Path) -> PathBuf {
     project.join(JOIN_STATE)
+}
+
+#[must_use]
+pub fn withheld_path(project: &Path) -> PathBuf {
+    project.join(WITHHELD)
 }
 
 #[must_use]

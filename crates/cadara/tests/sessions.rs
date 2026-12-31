@@ -4,7 +4,7 @@
 mod session_shells;
 
 use cadara_lib::harness::ShellHarness;
-use project::{Access, BranchId, Project, ProjectSource};
+use project::{Access, AttachmentId, BranchId, Project, ProjectSource};
 use session::{Code, GuestSession, HostSession, NotJoined, Over, Refusal, Stage};
 use session_shells::common::{App, Here, QUIET};
 use session_shells::{
@@ -626,6 +626,48 @@ fn a_guest_goes_on_under_the_name_they_joined_with() {
     let log = std::fs::read(storage::layout::log_path(&folder)).unwrap();
     let project = Project::from_bytes(&log, &modules::registry()).unwrap();
     assert_eq!(names(&project), ["Alexandra"]);
+}
+
+/// The host's app names a file the guest has for another project. Whoever gets a copy of the shared
+/// project from the guest, or hosts one, does not get it either.
+#[test]
+fn a_file_of_another_project_stays_out_of_an_export_and_withheld_of_a_copy() {
+    let mut both = Joining::joined("shell-foreign", "Workshop", Access::Edit);
+    let root = both.shell.projects_dir().to_path_buf();
+    let secret = b"of another project".to_vec();
+    let file = AttachmentId::of(&secret);
+    storage::layout::store_attachment(&root, file, &secret).unwrap();
+    both.robin.name_file(file);
+    let folder = both.folder("Workshop");
+    let stored = |folder: &Path| {
+        let log = std::fs::read(storage::layout::log_path(folder)).unwrap();
+        Project::from_bytes(&log, &modules::registry()).unwrap()
+    };
+    both.until("the change", |_, _, _| {
+        stored(&folder).attachment_ids().contains(&file)
+    });
+    both.shell.quit();
+    both.shell.restart();
+    both.shell.msg("openproject:0");
+    let target = root.join("export.cadara");
+    both.shell
+        .msg(&format!("exportproject:0:{}", target.display()));
+    let archive = std::fs::read(&target).unwrap();
+    let archive = storage::files::unarchive_project(&archive).unwrap();
+    assert!(archive.attachments.is_empty());
+    let log = Project::from_bytes(&archive.project_file, &modules::registry()).unwrap();
+    assert!(log.attachment_ids().contains(&file));
+    let notice = both.shell.file_banner().unwrap_or_default();
+    assert!(notice.contains("without 1 missing"), "{notice}");
+
+    both.shell.msg("copyproject:0");
+    let folders = std::fs::read_dir(&root).unwrap();
+    let mut folders = folders.map(|entry| entry.unwrap().path());
+    let copy = folders
+        .find(|path| *path != folder && storage::layout::log_path(path).exists())
+        .unwrap();
+    let withheld = session::withheld_in(&copy, &stored(&copy)).unwrap();
+    assert!(withheld.contains(&file));
 }
 
 /// Everything in the folder of a project, by path.

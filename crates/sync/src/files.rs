@@ -5,6 +5,7 @@
 
 use crate::link::LinkId;
 use crate::message::{Piece, Want};
+use crate::withheld::Withheld;
 use project::AttachmentId;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
@@ -121,11 +122,10 @@ pub struct Fetching {
     pub missing: BTreeMap<AttachmentId, bool>,
     /// Files of entries not in the log yet that this device had stored before.
     pub found: HashSet<AttachmentId>,
-    /// Files named by an entry from another peer that nobody gave this one. That a file of the
-    /// same hash is on this device, of another project, is nobody else's business: it is asked
-    /// for like any other, and not given out until its bytes came over a connection.
-    pub withheld: BTreeSet<AttachmentId>,
-    /// The bytes a host takes from its guests in all, `None` where nobody is a guest.
+    /// Files named by an entry from another peer that nobody gave this one.
+    pub withheld: Withheld,
+    /// The bytes a host takes from its guests in all ([`MAX_TAKEN`]), `None` where nobody is a
+    /// guest.
     pub most: Option<u64>,
     /// How many of them it took: every file they named, and the bytes of those that came.
     pub taken: u64,
@@ -172,6 +172,12 @@ impl Fetching {
     fn asked(&self, link: LinkId) -> usize {
         let arriving = self.arriving.values();
         arriving.filter(|file| file.from == Some(link)).count()
+    }
+
+    /// Whether a file of the hash `id` on this device is of another project as far as anybody told.
+    /// The project itself has it only once its bytes come over a connection.
+    pub fn is_foreign(&self, id: AttachmentId) -> bool {
+        !self.named.contains(&id) || self.withheld.contains(&id)
     }
 
     /// Whether a file is on its way by `link`.
@@ -498,14 +504,14 @@ impl Fetching {
         if !self.here.get(&id)?.stored {
             return None;
         }
-        self.withheld.remove(&id);
+        self.withheld.release(id);
         Some(self.here.remove(&id)?.bytes)
     }
 
     /// Whether [`Fetching::tidy`] has anything to look at.
     pub fn holds_some(&self) -> bool {
         let none = self.here.is_empty() && self.arriving.is_empty();
-        let ours = self.withheld.is_subset(&self.named);
+        let ours = self.withheld.files().is_subset(&self.named);
         !(none && self.found.is_empty() && self.tried.is_empty() && ours)
     }
 

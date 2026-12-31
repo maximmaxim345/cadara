@@ -1,17 +1,18 @@
 //! The session of a project of this device.
 
-use crate::{read_state, Device, GuestSession, ReadStateError, RequestCode};
+use crate::withheld::KeptWithheld;
+use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{HostEvent, Hosting, ServiceState, Store, Stored};
 use joining::{
     Caller, Code, Host, HostState, HostStep, Inquiry, Name, NotAdmitted, Person, Receipt, Return,
     Via, MAX_NAME,
 };
 use project::{
-    Access, Admission, AdmitError, AttachmentId, LogKey, LogPayload, ParticipantId, Project,
-    ProjectSource, SessionId, UserId,
+    Access, Admission, AdmitError, LogKey, LogPayload, ParticipantId, Project, ProjectSource,
+    SessionId, UserId,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
@@ -58,9 +59,6 @@ struct File<S> {
     admission: String,
     /// The request codes people were admitted with, by participant.
     codes: BTreeMap<Uuid, RequestCode>,
-    /// What [`Peer::withheld`] gives. It outlasts the session, as the files stay named.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    withheld: BTreeSet<AttachmentId>,
 }
 
 /// A restored project folder can contain a copy of the active file from before End.
@@ -91,7 +89,6 @@ struct Kept {
     ending: Option<PathBuf>,
     admission: Vec<u8>,
     codes: BTreeMap<Uuid, RequestCode>,
-    withheld: BTreeSet<AttachmentId>,
     written: u64,
     /// The file as this window last read or wrote it, `None` before there is one.
     base: Option<Revision>,
@@ -167,7 +164,6 @@ impl Kept {
             session,
             admission: data_encoding::BASE64.encode(&self.admission),
             codes: self.codes.clone(),
-            withheld: self.withheld.clone(),
         };
         let bytes = serde_json::to_vec(&file)?;
         // The browser checks the end marker in the same transaction, also
@@ -385,6 +381,8 @@ pub struct HostSession {
     kept: Arc<Mutex<Kept>>,
     /// There while the project is lent.
     peer: Option<Peer>,
+    /// The files guests named and did not give, also those of earlier sessions.
+    withheld: KeptWithheld,
     /// Who is connected, with the exchange once the project is there.
     connected: BTreeMap<Uuid, Option<LinkId>>,
     requests: Vec<Request>,
@@ -418,9 +416,6 @@ impl HostSession {
             let file: File<HostState> = read_state(left, VERSION).ok()?;
             (file.project == project.uuid()).then_some(file)
         });
-        // Also of a session somebody else hosted.
-        let mut withheld = GuestSession::withheld_in(folder, project.uuid());
-        withheld.extend(before.iter().flat_map(|file| &file.withheld));
         // Guests of an earlier session know this host again.
         let before = before
             .filter(|file| file.user == me.user)
@@ -436,7 +431,6 @@ impl HostSession {
             ending: None,
             admission: Admission::new(project).to_bytes()?,
             codes: BTreeMap::new(),
-            withheld,
             written: 0,
             base: left.ok().as_deref().map(Revision::of),
             creating: None,
@@ -508,7 +502,6 @@ impl HostSession {
                     session: host.state(),
                     admission: String::new(),
                     codes: BTreeMap::new(),
-                    withheld: file.withheld,
                 };
                 let bytes = serde_json::to_vec(&clean).map_err(|_| ReadStateError::Damaged)?;
                 let path = storage::layout::host_state_path(folder);
@@ -527,7 +520,6 @@ impl HostSession {
             ending: None,
             admission: admission.map_err(|_| ReadStateError::Damaged)?,
             codes: file.codes,
-            withheld: file.withheld,
             written: file.written,
             base: Some(base),
             creating: None,
@@ -588,6 +580,7 @@ impl HostSession {
             hosting: Hosting::new(host, network, relay, store),
             kept,
             peer: None,
+            withheld: KeptWithheld::default(),
             connected: BTreeMap::new(),
             requests: Vec::new(),
             services: BTreeMap::new(),
@@ -825,7 +818,8 @@ impl HostSession {
             )?;
             let mut peer = Peer::new(local.reg);
             peer.host(admission);
-            peer.withhold(lock(&self.kept).withheld.iter().copied());
+            self.withheld = KeptWithheld::read(&lock(&self.kept).folder, local.project.uuid())?;
+            peer.withhold(self.withheld.stored().clone());
             self.peer = Some(peer);
         }
         Ok(())
@@ -1037,12 +1031,10 @@ impl HostSession {
                 });
             }
         }
-        if self.hosting.host().runs() && lock(&self.kept).withheld != *peer.withheld() {
-            // Before the project is stored with the entries that name them.
-            let withheld = peer.withheld().clone();
-            lock(&self.kept).withheld = withheld;
-            self.hosting.change(|_| vec![HostStep::Store]);
-        }
+        // Before the project is stored with the entries that name them.
+        let folder = lock(&self.kept).folder.clone();
+        self.withheld
+            .store(&folder, local.project.uuid(), peer.withheld());
         for participant in over {
             self.hosting.disconnect(participant);
             self.leave(participant);

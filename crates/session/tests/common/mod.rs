@@ -5,7 +5,9 @@
 use connection::{Network, ServiceAddress};
 use joining::{Caller, Code, Name, Person};
 use modeling_module::ModelingModule;
-use project::{Access, ChangeBuilder, ModuleRegistry, Project, UserId};
+use project::{
+    Access, AttachmentId, Change, ChangeBuilder, ModuleRegistry, Project, ProjectSource, UserId,
+};
 use session::{
     Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession, NotJoined, Refusal,
     ServiceState, Settings, Stage,
@@ -96,6 +98,8 @@ pub struct App {
     pub disk_works: bool,
     /// What [`Self::join`] joined with last.
     joins: Option<Code>,
+    /// The copy from an earlier session, which goes on once the host is known.
+    copy: Option<Project>,
 }
 
 impl App {
@@ -115,6 +119,7 @@ impl App {
             saved: None,
             disk_works: true,
             joins: None,
+            copy: None,
         }
     }
 
@@ -153,6 +158,16 @@ impl App {
         let mut changes = ChangeBuilder::from(&view);
         let path = path.to_owned().try_into().unwrap();
         let _ = view.create_document::<ModelingModule>(&mut changes, path);
+        project.apply_changes(changes, &self.reg).unwrap();
+        self.save();
+    }
+
+    /// Names a file in the project that this app does not have.
+    pub fn name_file(&mut self, file: AttachmentId) {
+        let project = self.project.as_mut().unwrap();
+        let view = project.create_view(&self.reg).unwrap();
+        let mut changes = ChangeBuilder::from(&view);
+        changes.push(Change::AddAttachment(file));
         project.apply_changes(changes, &self.reg).unwrap();
         self.save();
     }
@@ -210,6 +225,11 @@ impl App {
         GuestSession::join(&self.device, code, self.me.clone(), &self.reg)
     }
 
+    /// Closes the project until the host of the next session shares it.
+    pub fn close_copy(&mut self) {
+        self.copy = self.project.take();
+    }
+
     /// Pumps the guest, which takes the project once it comes, as the app does.
     pub fn pump_guest(&mut self, session: &mut GuestSession) -> Vec<GuestNews> {
         let failed = matches!(session.stage(), Stage::NotJoined(why) if UNDER_LOAD.contains(why));
@@ -219,8 +239,13 @@ impl App {
         let news = self.lend(|device, local| session.pump(device, local));
         for one in &news {
             if let GuestNews::Shared { project, root } = one {
-                self.keep(Project::for_guest(*project, *root, self.user()));
-                session.keep_in(self.folder.clone());
+                if let Some(copy) = self.copy.take() {
+                    assert!(session.has_copy_in(&self.folder, copy.uuid()));
+                    self.project = Some(copy);
+                } else {
+                    self.keep(Project::for_guest(*project, *root, self.user()));
+                }
+                session.keep_in(self.folder.clone()).unwrap();
             }
         }
         news
@@ -259,6 +284,7 @@ impl App {
             saved: None,
             disk_works: true,
             joins: None,
+            copy: None,
         }
     }
 

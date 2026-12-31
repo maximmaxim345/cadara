@@ -9,7 +9,8 @@
 //! Both hold the connections (`connection`) and the [`sync::Peer`] of one project. The caller owns
 //! the project and lends it for each `pump`, which never waits for a network. What a session keeps
 //! lies in a file of the project folder ([`storage::layout::HOST_STATE`],
-//! [`storage::layout::JOIN_STATE`]), which holds secrets and is in no export and no copy.
+//! [`storage::layout::JOIN_STATE`]), which holds secrets and is in no export and no copy. Which
+//! files stay on this device lies beside it, also for copies ([`storage::layout::WITHHELD`]).
 #![warn(clippy::nursery)]
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
@@ -20,6 +21,7 @@ mod files;
 mod guest;
 mod host;
 mod settings;
+mod withheld;
 
 pub use connection::{BadAddress, NotJoined, Relay, ServiceAddress, ServiceState};
 pub use device::Device;
@@ -31,6 +33,7 @@ pub use host::{
 pub use joining::{Caller, Code, Name, Person, Refusal, CODE_SIGNS};
 pub use settings::Settings;
 pub use sync::Waited;
+pub use withheld::{keep_withheld_of_copy, withheld_in};
 
 /// The code both screens show for one request, such as "HNC-PG5".
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

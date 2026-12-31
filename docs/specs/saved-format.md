@@ -1251,7 +1251,7 @@ and its step warns. No known project comes near.
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
 is reported and dropped, the project still opens), `waiting.entries`,
-`viewer.state`, `host.state`, `join.state` and
+`viewer.state`, `host.state`, `join.state`, `withheld.state` and
 `.library/connection.json` (section 14.16),
 `.library/state.json`
 (section 9) and session and shared data, which are never saved.
@@ -2382,8 +2382,8 @@ Two more files in the project folder keep the session a project is in
 folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
-    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"},"withheld":["<file>"]}
-    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","name":"Sam","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"],"withheld":["<file>"]}
+    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","name":"Sam","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
@@ -2404,11 +2404,6 @@ nothing of them reaches the log:
   this host again (`joining.md` section 5). It stays in the inactive record,
   so the next session of the same install in this folder has it too. A file
   without one, of an older build, gets one when it is read.
-- `withheld`, in both files, are the attachments others named and nobody gave
-  (`sync.md` section 4). The app reads them from the attachments of all
-  projects like any other, but never sends them. It is missing while there are
-  none. It stays in the inactive record, and who hosts the project later goes
-  on with the list of either file.
   Each pass also keeps the `name` its guest was let in under, which the host
   tells them when they come back. Where missing the project admission says it.
 - `generation` is the value of `.library/hosting/<project>.end.bin` when
@@ -2470,8 +2465,12 @@ nothing of them reaches the log:
   autosave left an older grant in `viewer.state`. The guest keeps the
   receipts so it can recover the same offline work if the shorter log
   didn't reach disk.
-- On Unix the app writes `host.state`, `join.state`, `viewer.state` and
-  `.library/connection.json` with mode 0600, including the temporary file
+- `host.state` stays after `End session`, with the secret key by which guests
+  know this host. So whoever gets the whole project folder can pass as the
+  host towards them. To give a project away, use `Export project…`, which holds
+  none of these files.
+- On Unix the app writes `host.state`, `join.state`, `withheld.state`,
+  `viewer.state` and `.library/connection.json` with mode 0600, including the temporary file
   used to replace each one. On reading an older file it tries to remove
   group and other access without adding owner rights. It leaves links and
   files with several names alone. On Windows the files have the rights of
@@ -2480,6 +2479,22 @@ nothing of them reaches the log:
   they say counts. Nobody gets a pass the host could forget. One that
   doesn't read is reported and kept as it is. The project opens without
   its session, as `Edit` or as whatever `viewer.state` says.
+
+The attachments of this device that others named in the project and nobody
+gave (`sync.md` section 4) are in a file of their own, whoever hosts:
+
+    withheld.state  {"version":1,"project":"P","files":["<file>"],"came":{"<session>":[[8,8]]}}
+
+- `came` are the entries naming one of `files` that came over a connection,
+  as runs of clocks per session. It is missing without any.
+- The app reads the files from the attachments of all projects like any other
+  and shows them, but sends and exports none of them.
+- It is missing until there is one, and written before the log with the
+  entries that name them. A copy of the project gets one too, with all entries
+  that name the files in `came`.
+- With a file that doesn't read, or one of a newer `version`, the project opens,
+  but no session and no export of it starts, which would give the files out. One
+  of another project counts as missing.
 
 How sessions connect is a setting of the install, in
 `.library/connection.json` of the projects folder:

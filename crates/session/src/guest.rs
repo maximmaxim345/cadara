@@ -1,9 +1,10 @@
 //! Taking part in the session of somebody else.
 
+use crate::withheld::KeptWithheld;
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{BadAddress, GuestEvent, NotJoined, ServiceAddress, Visiting};
 use joining::{Code, HostId, Inquiry, Name, Pass, Person, Receipt, Refusal, Way, MAX_RECEIPTS};
-use project::{Access, AttachmentId, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
+use project::{Access, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -74,9 +75,6 @@ struct File {
         skip_serializing_if = "BTreeSet::is_empty"
     )]
     users: BTreeSet<UserId>,
-    /// What [`Peer::withheld`] gives.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    withheld: BTreeSet<AttachmentId>,
 }
 
 fn if_it_reads<'de, D, T>(from: D) -> Result<T, D::Error>
@@ -206,8 +204,8 @@ pub struct GuestSession {
     peer: Peer,
     /// What the host had said when the file was written last, and when that was.
     kept: (Said, Option<Instant>),
-    /// The files nobody gave when the file was written last.
-    withheld: BTreeSet<AttachmentId>,
+    /// The files the host named and did not give.
+    withheld: KeptWithheld,
     link: Option<LinkId>,
     /// Whether everything the host had arrived once.
     arrived: bool,
@@ -269,10 +267,11 @@ impl GuestSession {
         for user in file.users {
             peer.count_as_own(user);
         }
-        peer.withhold(file.withheld.iter().copied());
+        let withheld = KeptWithheld::read(folder, file.project)?;
+        peer.withhold(withheld.stored().clone());
         Ok(Some(Self {
             kept: (peer.said(), None),
-            withheld: file.withheld,
+            withheld,
             peer,
             host: Some(file.host),
             host_id: file.host_id,
@@ -305,7 +304,7 @@ impl GuestSession {
             checking: None,
             peer: Peer::new(reg),
             kept: (Said::default(), None),
-            withheld: BTreeSet::new(),
+            withheld: KeptWithheld::default(),
             link: None,
             arrived: false,
             other_version: None,
@@ -440,22 +439,24 @@ impl GuestSession {
         !matches!(self.stage, Stage::Over(_) | Stage::NotJoined(_)) || self.store_again.is_some()
     }
 
-    /// Has the project in the folder `folder` from now on, whose file it writes.
-    pub fn keep_in(&mut self, folder: PathBuf) {
+    /// Has the project in the folder `folder` from now on, whose file it writes. Files nobody gave
+    /// to the project there in an earlier session stay withheld.
+    ///
+    /// # Errors
+    /// Returns [`ReadStateError`] when it can't tell which these are.
+    pub fn keep_in(&mut self, folder: PathBuf) -> Result<(), ReadStateError> {
+        if let Some(project) = self.project {
+            self.withheld = KeptWithheld::read(&folder, project)?;
+            self.peer.withhold(self.withheld.stored().clone());
+        }
         self.folder = Some(folder);
         self.store();
+        Ok(())
     }
 
     /// Follows the project folder to `folder`, where it moved with everything in it.
     pub fn move_to(&mut self, folder: PathBuf) {
         self.folder = Some(folder);
-    }
-
-    /// The files of `project` nobody gave to its copy in the folder `folder`.
-    pub(crate) fn withheld_in(folder: &Path, project: Uuid) -> BTreeSet<AttachmentId> {
-        let file = read(folder).ok().flatten();
-        let file = file.filter(|file| file.project == project);
-        file.map_or_default(|file| file.withheld)
     }
 
     fn store(&mut self) {
@@ -480,9 +481,7 @@ impl GuestSession {
             checking: self.checking.is_some(),
             told: self.peer.told(),
             users: self.peer.users().clone(),
-            withheld: self.peer.withheld().clone(),
         };
-        self.withheld.clone_from(&file.withheld);
         self.kept = (self.peer.said(), Some(Instant::now()));
         let path = storage::layout::join_state_path(folder);
         let bytes = serde_json::to_vec(&file).map_err(io::Error::from);
@@ -530,8 +529,10 @@ impl GuestSession {
         let said = self.peer.said();
         let (kept, at) = self.kept;
         let is_due = last || at.is_none_or(|at| at.elapsed() >= TOLD_AGAIN);
-        let withheld = *self.peer.withheld() != self.withheld;
-        if withheld || said.own != kept.own || (said != kept && is_due) {
+        if let (Some(folder), Some(project)) = (&self.folder, self.project) {
+            self.withheld.store(folder, project, self.peer.withheld());
+        }
+        if said.own != kept.own || (said != kept && is_due) {
             self.store();
         }
     }

@@ -80,6 +80,7 @@ mod report;
 mod transport;
 mod unsaved;
 mod versions;
+mod withheld;
 
 pub use keys::Keys;
 pub use link::LinkId;
@@ -89,3 +90,4 @@ pub use report::{stuck, Cause, Progress, Said, Stuck, Told, Waited};
 pub use transport::{Channel, Disconnected, FileRead, Files, NoFiles, Transport, MAX_FRAME};
 pub use unsaved::{Origin, Unsaved, UnsavedTooLarge};
 pub use versions::{VersionMismatch, Versions, PROTOCOL_VERSION, UNSAVED_VERSION};
+pub use withheld::Withheld;

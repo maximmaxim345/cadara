@@ -136,11 +136,22 @@ Entries that only wait for their replay are not listed.
   also when the device has one of the same hash, and it takes the time any
   file takes. Whoever sends an entry without having its file is answered as
   if nobody had it: the entry joins, the file is not looked for on this
-  device, and it is neither passed on nor told as here. This holds until a peer sends
-  the file or the user of this device adds it to the project, and is kept over
-  restarts (`host.state` and `join.state`, `saved-format.md` section 14.16).
-  An entry of a guest that would make it more than 4,096 such files is
-  refused, and a host with more of them can't be joined.
+  device, and it is neither passed on nor told as here. The file is withheld.
+- **What releases a withheld file.** Only two things do: a peer sends its
+  bytes, or the user adds it to the project on this device. An entry that
+  came over a connection never does, whoever it says wrote it, since a host
+  can write one in the name of its guest. So the device keeps, beside the list of
+  withheld files, which entries that name them came over a connection. An entry of
+  the device's own user that is not among them was written here, also while no
+  session ran.
+- The list belongs to the project folder and not to a session
+  (`withheld.state`, `saved-format.md` section 14.16). It holds after a
+  restart, for whoever joins the same host again with a code, and for whoever
+  hosts the project next. A copy of the project (`Save a copy`, an offline
+  copy, one kept because saving failed) gets a list of its own, and a
+  `.cadara` export leaves the files out and says how many. An entry of a
+  guest that would make it more than 4,096 withheld files is refused, and a host
+  with more of them can't be joined.
 - The hash says nothing about a part of a file, so the bytes of a file on
   its way are always those of one peer. A lost connection carries on in the
   middle with the peer of the same name. With any other peer, and after a
@@ -509,3 +520,6 @@ With several peers in memory, natively and on the web
 17. A viewer who reads nothing sends one entry over and over, refused or known,
     or makes the host ask for a file again and again (`memory.rs`): the host
     grows by nothing. One who sends ever new entries is let go.
+18. A host writes in the name of its guest and names a file of theirs, leaves
+    that entry out of its summary, or waits until the guest hosts the project
+    or a copy of it: nobody gets the file (`other_projects.rs`).

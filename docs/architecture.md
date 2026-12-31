@@ -878,7 +878,10 @@ the file format.
   with its pass. A guest goes on in a copy it has only with the host the copy
   came from (`GuestSession::has_copy_in`, `joining::HostKey`). What must
   outlive the app lies in `host.state` and `join.state` in the project folder
-  (`docs/specs/saved-format.md` section 14.16). `Device` holds what all sessions share, the network thread, the
+  (`docs/specs/saved-format.md` section 14.16). Which files of this device stay
+  on it (`sync::Withheld`) belongs to the project, not to a session, so it lies in
+  `withheld.state` there, and every copy the shell makes of a project takes
+  it along (`create_copy` in `crates/cadara/src/project_io.rs`). `Device` holds what all sessions share, the network thread, the
   settings and the search on the local network. In the browser the
   `storage/src/fs/browser/connection.rs` reads and cleans the connection
   file in one IndexedDB transaction before it enters the mirror. On Save
