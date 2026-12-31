@@ -127,6 +127,26 @@ impl ViewParts {
         owners
     }
 
+    /// The instances down to the part of each body [`Self::owners`] counts, the outermost first and
+    /// none for a body of a part.
+    #[must_use]
+    pub fn paths(&self, model: &BuiltModel) -> Vec<Vec<Uuid>> {
+        let mut paths = Vec::new();
+        for Stood { shape, places, .. } in self.placed(model, &model.occurrences) {
+            let placed = places.first().and_then(|place| place.instance);
+            let placed = placed.and_then(|id| model.occurrences.iter().find(|on| on.id == id));
+            let mut within = placed.map_or_else(Vec::new, |placed| solid_paths(&placed.source));
+            within.resize(bodies_in(shape).len(), Vec::new());
+            for inner in &within {
+                paths.extend(places.iter().map(|place| {
+                    let inner = inner.iter().copied();
+                    place.instance.into_iter().chain(inner).collect::<Vec<_>>()
+                }));
+            }
+        }
+        paths
+    }
+
     /// The body [`view_lines::Source`] calls `solid` in the lines of them in `model`, with the
     /// instance that places it. `None` for one `model` lacks.
     #[must_use]
@@ -211,6 +231,24 @@ struct Place {
 }
 
 type Places = Vec<Place>;
+
+/// The instances down to the part of each solid of the shape of `model`, as
+/// [`BuiltModel::solid_bodies`] counts them.
+fn solid_paths(model: &BuiltModel) -> Vec<Vec<Uuid>> {
+    if model.occurrences.is_empty() {
+        return vec![Vec::new(); model.shape.solids().len()];
+    }
+    (model.occurrences.iter())
+        .filter(|placed| placed.shown)
+        .flat_map(|placed| {
+            let within = solid_paths(placed.shown_source()).into_iter();
+            within.map(|mut path| {
+                path.insert(0, placed.id);
+                path
+            })
+        })
+        .collect()
+}
 
 /// The solids `shape` holds, or it whole without any.
 fn bodies_in(shape: Shape) -> Vec<Shape> {
