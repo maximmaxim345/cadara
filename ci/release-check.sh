@@ -104,21 +104,22 @@ next_free() {
     echo "$next"
 }
 
+# Prints the highest unfinished version from $1 on, if there is one. Somebody typed it when it is not $1.
+resumable() {
+    local name found=
+    while read -r name; do
+        [[ ${name#v} =~ $semver ]] || continue
+        if ! lower "${name#v}" "$1" && unfinished "${name#v}"; then found=${name#v}; fi
+    done < <(git tag --list 'v*' | sort -V)
+    echo "$found"
+}
+
 parent=$(git rev-parse HEAD)
 from=
 last_version=
 if [ -n "$last" ]; then
     last_version=${last#v}
     [[ $last_version =~ $semver ]] || fail "The last release $last has no version of the form MAJOR.MINOR.PATCH."
-fi
-
-if [ -z "$typed" ]; then
-    # Also one above LOWEST, which somebody typed.
-    while read -r name; do
-        [[ ${name#v} =~ $semver ]] || continue
-        if { [ -z "$last" ] || lower "$last_version" "${name#v}"; } && unfinished "${name#v}"; then typed=${name#v}; fi
-    done < <(git tag --list 'v*' | sort -V)
-    [ -z "$typed" ] || echo "v$typed is tagged but not published, so this run finishes it."
 fi
 
 if [ -z "$last" ]; then
@@ -145,7 +146,8 @@ else
         lowest=${l[0]}.$((l[1] + 1)).0
         echo "The saved format or a module version changed since $last, so this is at least $lowest."
     fi
-    version=${typed:-$(next_free "$lowest")}
+    version=${typed:-$(resumable "$lowest")}
+    version=${version:-$(next_free "$lowest")}
     lower "$last_version" "$version" || fail "$version is not higher than the last release $last."
     ! lower "$version" "$lowest" || fail "The changes since $last call for at least $lowest, not $version."
     if [ -n "$changed" ] && [ "${version##*.}" != 0 ] && free "${version%.*}.0"; then
@@ -153,7 +155,11 @@ else
     fi
     free "$version" || fail "v$version is the tag of a pre-release or of a run that broke off. Leave the version empty, or type $(next_free "$version")."
 fi
-[ -n "$typed" ] || [ "$version" = "$lowest" ] || echo "v$lowest is the tag of a pre-release or of a run that broke off, so this release is $version."
+if unfinished "$version"; then
+    echo "v$version is tagged but not published, so this run finishes it."
+elif [ -z "$typed" ] && [ "$version" != "$lowest" ]; then
+    echo "v$lowest is the tag of a pre-release or of a run that broke off, so this release is $version."
+fi
 
 commit=$(ci/release-version.sh "$version")
 date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d "$commit")

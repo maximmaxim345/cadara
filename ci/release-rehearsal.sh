@@ -153,6 +153,12 @@ holds "with no start of the notes, release-drafter knows it" test -z "$(gave fro
 expect "takes a higher version when it is typed" check v0.2.0 0.2.1 0.3.0
 holds "and it is 0.3.0" test "$(gave version)" = 0.3.0
 refuse "refuses a typed version below the merged pull requests" "at least 0.3.0" check v0.2.0 0.3.0 0.2.1
+git -C "$repo" tag v0.2.1 "$(cd "$repo" && ci/release-version.sh 0.2.1)"
+expect "finishes a tag of the next version" check v0.2.0 0.2.1
+holds "and it is 0.2.1 again" test "$(gave version)" = 0.2.1
+expect "leaves it alone once the pull requests call for more" check v0.2.0 0.3.0
+holds "and takes 0.3.0" test "$(gave version)" = 0.3.0
+git -C "$repo" tag -d v0.2.1 > /dev/null
 refuse "refuses a version that is not higher than the last release" "not higher" check v0.2.0 0.2.0 0.2.0
 refuse "refuses to go on without a version from release-drafter" "gave no version" check v0.2.0 ""
 
