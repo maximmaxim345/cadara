@@ -12,7 +12,7 @@ use crate::parts_panel::PanelMessage;
 use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::parameters::Parameters;
-use modeling_module::persistent_data::{Fitted, ParameterReads};
+use modeling_module::persistent_data::ParameterReads;
 use modeling_module::session_data::{ReadParameters, SessionChange};
 use modeling_module::tool::parameters::ParameterTool;
 use modeling_module::ModelingModule;
@@ -342,17 +342,13 @@ impl PartWorkspace {
         })
     }
 
-    /// The expression to store for `parameter` typed into its row.
-    fn fitted(cx: &ViewCx<'_>, parameter: &Parameter) -> Fitted {
-        Self::parameter_tool(cx, &Self::outer_parameters(cx)).fitted(parameter)
-    }
-
     /// What becomes of the typed row, where that is not what the document's units say.
     fn edit_note(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
         let units = Self::units(cx);
         let own = Self::persistent(cx).parameters();
         let set = workspace_kit::parameters::saved(own, edit.clone(), units).set?;
-        let note = Self::fitted(cx, &set).note?;
+        let outer = Self::outer_parameters(cx);
+        let note = Self::parameter_tool(cx, &outer).fitted(&set).note?;
         Some(workspace_kit::parameters::typed_note(&note, units))
     }
 
@@ -373,14 +369,10 @@ impl PartWorkspace {
         let part = Self::persistent(&read);
         let saved = workspace_kit::parameters::saved(part.parameters(), edit, Self::units(&read));
         let name = saved.name;
-        let set = saved.set.map(|parameter| Parameter {
-            expression: Self::fitted(&read, &parameter).expression,
-            ..parameter
-        });
         let renamed = saved.renamed.map(|from| (from, name.clone()));
         let outer = Self::outer_parameters(&read);
         // The row holds nothing it refuses.
-        let Ok(writes) = Self::parameter_tool(&read, &outer).save(set, renamed) else {
+        let Ok(writes) = Self::parameter_tool(&read, &outer).save(saved.set, renamed) else {
             return;
         };
         self.params.edit = None;

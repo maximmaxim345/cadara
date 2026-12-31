@@ -173,9 +173,11 @@ impl<'a> ParameterTool<'a> {
         self.data.fitting(parameter, self.outer, self.draft)
     }
 
-    /// Adds or changes the parameter `set`, then renames the parameter `renamed.0` to `renamed.1`,
-    /// with what the sketches reading them settle on. The value is up to the caller, who asks
-    /// [`value_refusal`] about a typed one.
+    /// Adds or changes the parameter `set` as typed, then renames the parameter `renamed.0` to
+    /// `renamed.1`, with what the sketches reading them settle on.
+    ///
+    /// The value is stored as older steps read it ([`Self::fitted`]). Whether it is a good one is
+    /// up to the caller, who asks [`value_refusal`] about a typed one.
     ///
     /// # Errors
     /// When a new parameter or the renamed one can't have its name.
@@ -191,7 +193,11 @@ impl<'a> ParameterTool<'a> {
             if let Some(refusal) = name_refusal(own, None, &set.name).filter(|_| !known) {
                 return Err(refusal);
             }
-            changes.push(ModelingTransaction::SetParameter(set));
+            let expression = self.fitted(&set).expression;
+            changes.push(ModelingTransaction::SetParameter(Parameter {
+                expression,
+                ..set
+            }));
         }
         if let Some((from, to)) = renamed {
             // The name it has already is taken, as one of any other parameter.

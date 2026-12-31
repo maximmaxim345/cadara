@@ -164,7 +164,8 @@ fn matches_picked(edit: &PartEdit, tx: &Part) -> bool {
     }
 }
 
-// Beyond the declared parameter: its expression and what the copies settle to.
+// Beyond the declared parameter: its expression as older steps read it and
+// what the copies settle to.
 // A parameter can affect older sketches with nested copies. Recompute the
 // exact ordered SettleCopies suffix on the pre-operation data, never grant
 // a parameter edit general permission to write sketches.
@@ -175,18 +176,29 @@ fn matches_parameter(
     seed: Uuid,
     group: &[Change],
 ) -> bool {
-    use modeling_module::expression::{parameter_literal, Expression, Parameter, Units};
+    use modeling_module::{
+        expression::{parameter_literal, Expression, Parameter, Units},
+        tool::parameters::ParameterTool,
+    };
 
     let Some(data) = view.open_data_by_id::<ModelingModule>(primary) else {
         return false;
     };
     let parameters = data.persistent.parameters();
+    let stored = |id, name: &str, expression: &str| {
+        let given = Parameter {
+            id,
+            name: name.to_owned(),
+            expression: Expression::new(expression, Units::default()),
+        };
+        let fitted = ParameterTool::new(data.persistent, &[], None).fitted(&given);
+        Part::SetParameter(Parameter {
+            expression: fitted.expression,
+            ..given
+        })
+    };
     let direct = match edit {
-        PartEdit::AddParameter { name, expression } => Part::SetParameter(Parameter {
-            id: seed,
-            name: name.clone(),
-            expression: Expression::new(expression.clone(), Units::default()),
-        }),
+        PartEdit::AddParameter { name, expression } => stored(seed, name, expression),
         PartEdit::EditParameter { parameter, .. }
         | PartEdit::RemoveParameter { parameter }
         | PartEdit::RenameParameter { parameter, .. } => {
@@ -194,10 +206,7 @@ fn matches_parameter(
                 return false;
             };
             match edit {
-                PartEdit::EditParameter { expression, .. } => Part::SetParameter(Parameter {
-                    expression: Expression::new(expression.clone(), Units::default()),
-                    ..old.clone()
-                }),
+                PartEdit::EditParameter { expression, .. } => stored(old.id, &old.name, expression),
                 PartEdit::RenameParameter { name, .. } => Part::RenameParameter {
                     from: old.name.clone(),
                     to: name.clone(),

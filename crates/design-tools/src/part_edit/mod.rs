@@ -444,6 +444,7 @@ fn plan_with_regions(
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
+    let mut report = None;
     let (id, writes) = match edit {
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
             (seed, feature(part, model, edit, seed, regions)?)
@@ -464,7 +465,11 @@ fn plan_with_regions(
         Edit::AddParameter { .. }
         | Edit::EditParameter { .. }
         | Edit::RenameParameter { .. }
-        | Edit::RemoveParameter { .. } => parameters::edit(part, edit, seed)?,
+        | Edit::RemoveParameter { .. } => {
+            let (id, writes, result) = parameters::edit(part, edit, seed)?;
+            report = Some(result);
+            (id, writes)
+        }
         _ => tree(part, edit, seed)?,
     };
     let mut next = part.clone();
@@ -475,5 +480,6 @@ fn plan_with_regions(
     if next == *part {
         return Err(Error::Invalid);
     }
-    Ok((writes, id, json!({"object":id})))
+    let result = report.unwrap_or_else(|| json!({"object":id}));
+    Ok((writes, id, result))
 }
