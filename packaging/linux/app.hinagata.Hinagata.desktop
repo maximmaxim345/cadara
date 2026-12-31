@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Hinagata
+GenericName=3D CAD
+Comment=Design 3D parts and assemblies to print or build
+Exec=hinagata
+Icon=app.hinagata.Hinagata
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+Keywords=CAD;3D;model;parametric;print;sketch;drawing;
+StartupWMClass=app.hinagata.Hinagata
