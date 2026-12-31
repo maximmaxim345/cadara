@@ -43,6 +43,7 @@ pub mod flange;
 pub mod hole;
 pub mod inputs;
 pub mod last_sizes;
+pub mod loft;
 pub mod pattern;
 pub mod revolve;
 pub mod shell;

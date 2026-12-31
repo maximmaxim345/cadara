@@ -29,7 +29,6 @@ use modeling_module::operation::{
     gear::GearType,
     hole::{Drill, Hole},
     hole_size::{HoleFit, HoleSize, HoleStandard},
-    loft::LoftEnd,
     move_body::{default_pivot, MoveBody},
     move_face::MoveFaceKind,
     rib::RibSide,
@@ -48,6 +47,7 @@ use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::tool::hole::{self, HoleType};
+use modeling_module::tool::loft;
 use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
 use modeling_module::tool::sweep::{self, BuiltPath};
@@ -668,19 +668,7 @@ impl PartWorkspace {
             DraftMessage::SetLoftTangent(side, tangent) => {
                 self.edit_draft(cx, |op| {
                     if let ModelingOperation::Loft(l) = op {
-                        let end = match side {
-                            CapSide::Start => &mut l.start,
-                            CapSide::End => &mut l.end,
-                        };
-                        if end.is_free() == *tangent {
-                            *end = if *tangent {
-                                LoftEnd::Tangent {
-                                    weight: LoftEnd::WEIGHT,
-                                }
-                            } else {
-                                LoftEnd::Free
-                            };
-                        }
+                        loft::set_tangent(l, *side, *tangent);
                     }
                 });
                 self.load_numbers();

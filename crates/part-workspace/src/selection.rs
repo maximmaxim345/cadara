@@ -50,6 +50,7 @@ use modeling_module::tool::{
     flange,
     hole::{self, HoleInput},
     inputs::{in_held_order, repicked_axis, StepInput},
+    loft::{self, LoftInput},
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
     sweep::{self, SweepInput},
@@ -168,6 +169,8 @@ impl PickField {
             StepInput::Pattern(PatternInput::Bodies) => Self::Bodies,
             StepInput::Sweep(SweepInput::Path) => Self::Path,
             StepInput::Sweep(SweepInput::GuideRail) => Self::GuideRail,
+            StepInput::Loft(LoftInput::Sections) => Self::Sections,
+            StepInput::Loft(LoftInput::Centerline) => Self::Centerline,
         }
     }
 
@@ -753,13 +756,6 @@ impl PickField {
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
             Self::Center => "Pick a flat face, round edge or sketch point for the gear.",
-            Self::Centerline => "Pick a centerline for the loft to follow.",
-            Self::Sections if matches!(operation, ModelingOperation::Loft(l) if l.closes_too_few()) => {
-                "Pick at least three sections for a closed loft, a region per sketch in their order around the ring."
-            }
-            Self::Sections => {
-                "Pick at least two sections: a region per sketch, or a sketch's Point at either end."
-            },
             Self::Bodies if matches!(operation, ModelingOperation::Split(_)) => {
                 "Pick the bodies to split."
             }
@@ -859,7 +855,6 @@ impl PickField {
             }
             ModelingOperation::Coil(_) => vec![Self::Axis],
             ModelingOperation::Gear(_) => vec![Self::Center],
-            ModelingOperation::Loft(_) => vec![Self::Sections, Self::Centerline],
             ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
@@ -1104,11 +1099,6 @@ impl PickField {
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
-            (Self::Sections, ModelingOperation::Loft(l)) => {
-                l.sections.clear();
-                l.points.clear();
-            }
-            (Self::Centerline, ModelingOperation::Loft(l)) => l.centerline.curves.clear(),
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
             (Self::AlignFrom, operation) => {
                 if let Some(align) = align_of_mut(operation) {
@@ -3244,19 +3234,7 @@ fn read_sections(loft: &mut Loft, state: &mut ModelingViewportState) {
         }
         new
     });
-    let picked = || regions.iter().chain(points.iter().map(|p| &p.sketch));
-    loft.sections.retain(|sketch| picked().any(|p| p == sketch));
-    let new: Vec<Uuid> = picked()
-        .filter(|sketch| !loft.sections.contains(sketch))
-        .copied()
-        .collect();
-    loft.sections.extend(new);
-    // A region between two points has one order that works, whatever was picked first.
-    if let ([region], [_, _]) = (&regions[..], &points[..]) {
-        loft.sections.retain(|sketch| sketch != region);
-        loft.sections.insert(1, *region);
-    }
-    loft.points = points;
+    loft::take_sections(loft, &regions, points);
 }
 
 /// Puts the gear on the pick it does not hold yet and drops the others.

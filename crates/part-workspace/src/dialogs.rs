@@ -1903,11 +1903,6 @@ impl PartWorkspace {
         }
         match operation {
             ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::Loft(l)
-                if l.sections.len() < 2 || l.region_count() == 0 || l.closes_too_few() =>
-            {
-                Some(PickField::Sections)
-            }
             ModelingOperation::Lid(l) if l.rim.is_none() => Some(PickField::Rim),
             ModelingOperation::Move(m) if m.align.is_some() => PickField::opening(operation),
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
