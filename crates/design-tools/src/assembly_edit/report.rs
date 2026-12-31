@@ -6,7 +6,7 @@ use super::{
 };
 use crate::part_edit::quantity;
 use assembly_module::{
-    assembly::Instance,
+    assembly::{InlinePart, Instance},
     explosion::{ExplodeStep, Places},
     gears::Misfit,
     interference::{compare, Overlap, Piece, CONTACT_TOLERANCE},
@@ -65,6 +65,7 @@ pub(super) fn changes(
 ) -> BTreeSet<Uuid> {
     let mut ids = BTreeSet::new();
     differences(&mut ids, a.instances(), b.instances(), |i| i.id);
+    differences(&mut ids, a.parts(), b.parts(), |p| p.data.uuid());
     differences(&mut ids, a.parameters(), b.parameters(), |p| p.id);
     differences(&mut ids, a.joints(), b.joints(), |j| j.id);
     differences(&mut ids, a.patterns(), b.patterns(), |p| p.id);
@@ -355,6 +356,11 @@ pub(super) fn inputs(
             row["copy_ids"] = json!(copies.collect::<Vec<_>>());
             ("pattern", row)
         }
+        Edit::RenameInline { .. } => {
+            let mut parts = assembly.parts().iter();
+            let part = parts.find(|part| part.data.uuid() == id)?;
+            ("inline_part", inline_state(part, assembly))
+        }
         Edit::SetFlexible { .. } => {
             let instance = assembly.instance(id)?;
             ("flexible", json!(instance.flexible.is_some()))
@@ -486,6 +492,13 @@ fn link_state(link: &MotionLink, built: &BuiltAssembly) -> Value {
     row
 }
 
+/// A part modeled in the assembly, with how often it is placed.
+fn inline_state(part: &InlinePart, assembly: &Assembly) -> Value {
+    let placed = assembly.instances().iter();
+    let placed = placed.filter(|item| item.source == part.data).count();
+    json!({"inline_part":part.data.uuid(),"name":text(&part.name),"placements":placed})
+}
+
 /// Where a joint inside a flexible placement stands, `field` alone or each number it leaves free.
 fn position_state(
     instance: &Instance,
@@ -556,6 +569,9 @@ pub(super) fn page(
             "stored":{"translation_mm":item.placement.translation,"rotation_deg":item.placement.rotation_deg},
             "solved":built.placement(item.id).map(pose),
             "failed":failed_placement(built, failures, item.id)});
+        if assembly.parts().iter().any(|part| part.data == item.source) {
+            row["inline_part"] = json!(item.source.uuid());
+        }
         if item.flexible.is_some() || !moving_joints(view, item).is_empty() {
             row["flexible"] = json!(item.flexible.is_some());
         }
@@ -586,6 +602,8 @@ pub(super) fn page(
     let patterns = assembly.patterns().iter();
     let patterns = patterns.map(|pattern| pattern_state(pattern, built));
     let copies = built.copies.iter().map(|copy| copy_state(copy, built));
+    let inline = assembly.parts().iter();
+    let inline = inline.map(|part| inline_state(part, assembly));
     let places = LazyCell::new(|| built.places());
     let explosions = assembly.explosions().iter().flat_map(|view| {
         let header = json!({"explosion":view.id, "name":text(&view.name),
@@ -605,6 +623,7 @@ pub(super) fn page(
         .chain(patterns)
         .chain(copies)
         .chain(positions)
+        .chain(inline)
         .skip(offset)
         .take(PAGE_SIZE + 1)
         .collect::<Vec<_>>();

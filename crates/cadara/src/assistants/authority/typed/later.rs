@@ -781,7 +781,14 @@ pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
         A::RemovePattern(_) => {
             old.patterns() == written.patterns() && old.joints() == written.joints()
         }
-        A::SetLengthUnit(_) | A::SetAngleUnit(_) | A::RenameInlinePart { .. } => true,
+        A::RenameInlinePart { data, .. } => {
+            let name = |assembly: &Assembly| {
+                let mut parts = assembly.parts().iter();
+                parts.find(|p| p.data == *data).map(|p| p.name.clone())
+            };
+            name(old) == name(written)
+        }
+        A::SetLengthUnit(_) | A::SetAngleUnit(_) => true,
         _ => false,
     }
 }

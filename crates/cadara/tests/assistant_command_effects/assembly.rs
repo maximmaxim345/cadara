@@ -196,7 +196,10 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
         ("other units", Tx::SetAngleUnit(AngleUnit::default())),
     ];
     // A solve may move the joints inside of any part, and these solve nothing.
-    if matches!(edit, Edit::RenameInstance { .. } | Edit::ReorderStep { .. }) {
+    if matches!(
+        edit,
+        Edit::RenameInstance { .. } | Edit::RenameInline { .. } | Edit::ReorderStep { .. }
+    ) {
         let position = Position {
             path: Vec::new(),
             joint: HINGE,
@@ -687,6 +690,8 @@ fn machine(b: &mut Bench, machine: &Machine) {
         json!({"action":"reorder_step","explosion":APART,"step":STEPS[1],"before":STEPS[0]}),
         json!({"action":"reorder_step","explosion":APART,"step":STEPS[1]}),
         json!({"action":"suggest_explosion","name":" Suggested "}),
+        json!({"action":"place_inline","inline_part":machine.leg.uuid(),"translation_mm":[0,60,0],"rotation_deg":[0,0,90]}),
+        json!({"action":"rename_inline","inline_part":machine.leg.uuid(),"name":" Foot "}),
     ] {
         b.run("assembly_edit", doc, edit);
     }
@@ -781,6 +786,7 @@ pub fn run() -> Bench {
         run(edit);
     }
     let turn = run(json!({"action":"add_parameter","name":"turn","expression":"5 deg"}));
+    run(json!({"action":"rename_inline","inline_part":inside.uuid(),"name":" Within "}));
 
     let row = run(
         json!({"action":"create_linear_pattern","items":[loose],"axis":"x","count":4,"spacing_mm":8}),

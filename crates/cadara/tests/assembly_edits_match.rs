@@ -19,7 +19,7 @@ use uuid::Uuid;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
 
-use common::machine::{APART, DOOR, HINGE, LINK, SEAT, STEPS};
+use common::machine::{APART, DOOR, HINGE, LEG, LINK, SEAT, STEPS};
 use common::Fixture;
 
 fn data_id(id: &str) -> DataId {
@@ -960,4 +960,19 @@ fn whole_exploded_views() {
     };
     assert_eq!(steps(&by_hand), steps(&by_command));
     assert_eq!(assembly(&h).explosions().len(), views + 1);
+}
+
+#[test]
+fn a_part_modeled_inside() {
+    let (mut h, leg) = machine();
+    let at = row(&h, LEG);
+    same(
+        &mut h,
+        &[
+            &format!("partrename:{at}"),
+            "renametext:Foot",
+            "renamecommit",
+        ],
+        json!({"action":"rename_inline","inline_part":leg.uuid(),"name":"Foot"}),
+    );
 }

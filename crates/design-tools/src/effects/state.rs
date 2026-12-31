@@ -150,6 +150,7 @@ impl State {
             },
             Self::Assembly(assembly) => match write.item {
                 Item::Instance => assembly.instance(id).is_some(),
+                Item::InlinePart => assembly.parts().iter().any(|p| p.data.uuid() == id),
                 Item::Joint => assembly.joint(id).is_some(),
                 Item::MotionLink => assembly.motion_link(id).is_some(),
                 Item::ExplodedView => assembly.explosion(id).is_some(),
@@ -564,10 +565,12 @@ fn assembly_write(assembly: &Assembly, tx: &AssemblyTransaction) -> Option<Write
         Tx::AddPattern(p) => write(Action::Create, Item::Pattern, p.id),
         Tx::EditPattern { id, change } => pattern_write(*id, change),
         Tx::RemovePattern(id) => write(Action::Remove, Item::Pattern, *id),
-        // Parts modeled inside the Assembly, its units and files have no
-        // command, nor does deleting an exploded view.
+        Tx::RenameInlinePart { data, name } => {
+            edit(Item::InlinePart, Field::Name, data.uuid()).value(Value::Text(name.clone()))
+        }
+        // No command makes or deletes a part modeled inside the Assembly or
+        // an exploded view, or touches the units and files.
         Tx::AddInlinePart(_)
-        | Tx::RenameInlinePart { .. }
         | Tx::RemoveInlinePart(_)
         | Tx::SetLengthUnit(_)
         | Tx::SetAngleUnit(_)

@@ -268,6 +268,32 @@ fn a_view_that_moves_a_copy_filling_a_hole_is_not_duplicated() {
 }
 
 #[test]
+fn a_part_modeled_inside_is_listed_by_its_own_id() {
+    let mut b = Bench::new();
+    let leg = b.machine.leg.uuid();
+    let listed = |b: &Bench| {
+        let mut rows = b.rows("inline_part").into_iter();
+        rows.find(|row| !row["placements"].is_null()).unwrap()
+    };
+    assert_eq!(
+        listed(&b),
+        json!({"inline_part":leg,"name":"Leg","placements":1})
+    );
+    let placed = b.edit(json!({"action":"place_inline","inline_part":leg,"translation_mm":[0,60,0],"rotation_deg":[0,0,0]}));
+    let instance = b.assembly(b.machine.data);
+    let instance = instance.instances().last().unwrap();
+    assert_eq!(placed["id"], json!(instance.id));
+    assert!(!instance.grounded);
+    b.edit(json!({"action":"rename_inline","inline_part":leg,"name":"Foot"}));
+    assert_eq!(
+        listed(&b),
+        json!({"inline_part":leg,"name":"Foot","placements":2})
+    );
+    b.refused(json!({"action":"rename_inline","inline_part":leg,"name":"Foot"}));
+    b.refused(json!({"action":"rename_inline","inline_part":Uuid::new_v4(),"name":"Foot"}));
+}
+
+#[test]
 fn the_bounds_of_the_commands() {
     let path = vec![DOOR; MAX_POSITION_PATH + 1];
     for edit in [
@@ -282,6 +308,9 @@ fn the_bounds_of_the_commands() {
         json!({"action":"reorder_step","explosion":APART,"step":STEPS[0],"before":STEPS[0]}),
         json!({"action":"suggest_explosion","name":" "}),
         json!({"action":"suggest_explosion","name":"x".repeat(1025)}),
+        json!({"action":"place_inline","inline_part":LEG,"translation_mm":[1e9,0,0],"rotation_deg":[0,0,0]}),
+        json!({"action":"rename_inline","inline_part":LEG,"name":""}),
+        json!({"action":"rename_inline","inline_part":Uuid::nil(),"name":"Foot"}),
     ] {
         let read = serde_json::from_value::<Edit>(edit.clone());
         assert!(!read.is_ok_and(|edit| edit.valid()), "{edit}");

@@ -559,8 +559,31 @@ impl Dialog<'_> {
         source_document: &Target,
         placement: Placement,
     ) -> Result<(), Error> {
-        self.check_new(new_id)?;
         let source = primary(view, target(source_document)?)?;
+        self.place(view, data, new_id, source, placement)
+    }
+
+    /// The part modeled in this assembly that `id` names, one that lives in its document.
+    fn inline_part(&self, view: &ProjectView, data: DataId, id: Uuid) -> Result<DataId, Error> {
+        let mut parts = self.assembly.parts().iter().map(|part| part.data);
+        let part = parts.find(|part| part.uuid() == id).ok_or(Error::Stale)?;
+        if view.owner_of(part) != view.owner_of(data) {
+            return Err(problem(untranslated(
+                "This part lives in another document. Open that document to change it.",
+            )));
+        }
+        Ok(part)
+    }
+
+    fn place(
+        &mut self,
+        view: &ProjectView,
+        data: DataId,
+        new_id: Uuid,
+        source: DataId,
+        placement: Placement,
+    ) -> Result<(), Error> {
+        self.check_new(new_id)?;
         insertable(view, data, source).map_err(|_| {
             problem(untranslated(
                 "Choose a Part or Assembly whose sources do not include this assembly.",
@@ -707,6 +730,24 @@ impl Dialog<'_> {
                 )?;
                 new_id
             }
+            Edit::PlaceInline {
+                inline_part,
+                translation_mm,
+                rotation_deg,
+            } => {
+                let source = self.inline_part(view, data, *inline_part)?;
+                let placement = Placement {
+                    translation: *translation_mm,
+                    rotation_deg: *rotation_deg,
+                };
+                self.place(view, data, new_id, source, placement)?;
+                new_id
+            }
+            Edit::RenameInline { inline_part, name } => {
+                let part = self.inline_part(view, data, *inline_part)?;
+                writes = persistent(self.tool().rename_part(part, name));
+                *inline_part
+            }
             Edit::Move {
                 instance,
                 translation_mm,
@@ -835,7 +876,8 @@ pub fn sample(
 }
 
 /// Page through direct placements, joints, links, overrides, exploded views, parameters,
-/// patterns with their copies and the joints inside flexible placements.
+/// patterns with their copies, the joints inside flexible placements and the parts modeled in the
+/// assembly.
 ///
 /// # Errors
 /// Rejects a missing document, a non-assembly or a failed build.

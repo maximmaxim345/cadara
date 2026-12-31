@@ -496,6 +496,15 @@ fn assembly(old: &Assembly, new: &Assembly) -> Vec<A> {
     writes.extend(gone.map(|p| A::RemovePattern(p.id)));
     let back = old.patterns()[patterns..].iter();
     writes.extend(back.cloned().map(A::AddPattern));
+    for part in old.parts() {
+        let mut now = new.parts().iter().filter(|p| p.data == part.data);
+        if now.any(|p| p.name != part.name) {
+            writes.push(A::RenameInlinePart {
+                data: part.data,
+                name: part.name.clone(),
+            });
+        }
+    }
     // A structural edit in the same batch can force this fallback. The
     // exploded views themselves still need only their changed fields.
     for view in new.explosions() {

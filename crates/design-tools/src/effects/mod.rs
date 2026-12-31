@@ -117,6 +117,8 @@ pub enum Item {
     Fillet,
     // An Assembly.
     Instance,
+    /// A part modeled in it, under the ID of its data.
+    InlinePart,
     Joint,
     MotionLink,
     ExplodedView,
@@ -382,7 +384,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         Operation::AssemblyEdit { document, edit, .. } => {
             let data = primary(view, *document)?;
             let assembly = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
-            let allowed = assembly::effects(view, assembly, edit, seed)?;
+            let allowed = assembly::effects(view, (data, assembly), edit, seed)?;
             let mut all = vec![DataEffects::new::<AssemblyModule>(data, allowed)];
             // A grant covers a document, so a part that lives in another one is left out.
             let own = assembly::in_parts(view, assembly, edit)

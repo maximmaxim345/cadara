@@ -495,6 +495,19 @@ pub enum Edit {
     BreakUpPattern {
         pattern: Target,
     },
+    // Places a part modeled in this Assembly once more.
+    PlaceInline {
+        inline_part: Uuid,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        translation_mm: [f64; 3],
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        rotation_deg: [f64; 3],
+    },
+    RenameInline {
+        inline_part: Uuid,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
 }
 }
 
@@ -558,7 +571,9 @@ impl Action {
             | Self::ResetPosition
             | Self::DuplicateExplosion
             | Self::ReorderStep
-            | Self::SuggestExplosion => Exposure::Open,
+            | Self::SuggestExplosion
+            | Self::PlaceInline
+            | Self::RenameInline => Exposure::Open,
         }
     }
 }
@@ -634,7 +649,10 @@ impl Edit {
                     && before.as_mut().is_none_or(&mut visit)
                     && before.as_ref() != Some(step)
             }
-            Self::AddParameter { .. } | Self::SuggestExplosion { .. } => true,
+            Self::AddParameter { .. }
+            | Self::SuggestExplosion { .. }
+            | Self::PlaceInline { .. }
+            | Self::RenameInline { .. } => true,
             Self::EditParameter { parameter, .. }
             | Self::RenameParameter { parameter, .. }
             | Self::RemoveParameter { parameter } => visit(parameter),
@@ -732,6 +750,15 @@ impl Edit {
                 rotation_deg,
                 ..
             } => translation_mm.iter().chain(rotation_deg).copied().all(size),
+            Self::PlaceInline {
+                inline_part,
+                translation_mm,
+                rotation_deg,
+            } => {
+                !inline_part.is_nil()
+                    && translation_mm.iter().chain(rotation_deg).copied().all(size)
+            }
+            Self::RenameInline { inline_part, name } => !inline_part.is_nil() && text(name),
             Self::Move {
                 translation_mm,
                 rotation_deg,

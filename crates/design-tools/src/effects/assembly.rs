@@ -158,6 +158,13 @@ fn own_parts(assembly: &Assembly, id: Uuid) -> Option<Vec<Allowed>> {
     Some(allowed)
 }
 
+/// The part modeled in the Assembly `host` that `id` names, one of its own document.
+fn inline(view: &ProjectView, assembly: &Assembly, host: DataId, id: Uuid) -> Option<DataId> {
+    let mut parts = assembly.parts().iter().map(|part| part.data);
+    let part = parts.find(|part| part.uuid() == id)?;
+    (view.owner_of(part) == view.owner_of(host)).then_some(part)
+}
+
 /// `write` with what a solve moves.
 fn and_solved(write: Allowed) -> Vec<Allowed> {
     let mut allowed = solved();
@@ -298,7 +305,7 @@ pub(super) fn in_parts(
 #[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn effects(
     view: &ProjectView,
-    assembly: &Assembly,
+    (data, assembly): (DataId, &Assembly),
     edit: &Edit,
     seed: Uuid,
 ) -> Option<Vec<Allowed>> {
@@ -313,6 +320,20 @@ pub(super) fn effects(
             let source = primary(view, id(source_document)?)?;
             let placed = Allowed::create(Item::Instance, new).value(Value::Source(source));
             Some(vec![placed.once()])
+        }
+        Edit::PlaceInline { inline_part, .. } => {
+            let source = inline(view, assembly, data, *inline_part)?;
+            let placed = Allowed::create(Item::Instance, new).value(Value::Source(source));
+            Some(vec![placed.once()])
+        }
+        Edit::RenameInline {
+            inline_part,
+            name: new,
+        } => {
+            let part = Target::Id(inline(view, assembly, data, *inline_part)?.uuid());
+            Some(vec![Allowed::edit(Item::InlinePart, Field::Name, part)
+                .value(name(new))
+                .once()])
         }
         Edit::Move { instance: item, .. } => {
             let item = Target::Id(id(item)?);

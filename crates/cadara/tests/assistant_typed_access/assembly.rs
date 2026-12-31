@@ -723,3 +723,99 @@ fn whole_exploded_views_come_back() {
     let steps = answer["step_ids"].as_array().unwrap();
     assert_eq!(json!(steps.len()), answer["step_count"]);
 }
+
+#[test]
+fn a_part_modeled_inside_is_placed_and_named() {
+    let mut m = moving();
+    let leg = m.machine.leg.uuid();
+    let place = json!({"action":"place_inline","inline_part":leg,"translation_mm":[0,60,0],"rotation_deg":[0,0,90]});
+    let made = m.reverted(std::slice::from_ref(&place));
+    let placed = made.instances().last().unwrap();
+    assert_eq!(placed.source, m.machine.leg);
+    assert_eq!(placed.placement.translation, [0., 60., 0.]);
+    let rename = json!({"action":"rename_inline","inline_part":leg,"name":" Foot "});
+    let made = m.reverted(std::slice::from_ref(&rename));
+    assert_eq!(made.parts()[0].name, "Foot");
+    let answer = m.answer(&rename);
+    assert_eq!(answer["inline_part"]["name"], json!("Foot"));
+    assert_eq!(answer["inline_part"]["placements"], json!(1));
+    // The part itself stays as it is.
+    let before = m.w.project.log().len();
+    let door = m.machine.door.uuid();
+    m.refused(json!({"action":"rename_inline","inline_part":door,"name":"Gate"}));
+    m.refused(json!({"action":"place_inline","inline_part":door,"translation_mm":[0,0,0],"rotation_deg":[0,0,0]}));
+    m.refused(json!({"action":"rename_inline","inline_part":leg,"name":"  "}));
+    assert_eq!(m.w.project.log().len(), before);
+
+    // One request places it and joins what it placed.
+    let op = |edit: Value| json!({"op":"assembly_edit","document":m.machine.document,"edit":edit});
+    let mut placed = op(place);
+    placed["as"] = json!("second");
+    let joint = json!({"action":"create_joint","first":{"ref":"second"},"second":machine::LEG,"kind":"rigid","axis":"z","flip":false});
+    let ops = json!([placed, op(joint), op(rename)]);
+    let before = m.stored();
+    m.w.batch(m.machine.document.uuid(), &ops, false, Uuid::new_v4())
+        .unwrap();
+    let key = m.w.project.log().last().unwrap().key();
+    m.w.undo_batch(key).unwrap();
+    assert_eq!(m.stored(), before);
+}
+
+#[test]
+fn a_part_of_another_document_is_neither_placed_nor_renamed() {
+    let mut f = Fixture::new();
+    let (other, _) = f.part(0.);
+    let elsewhere = f.inline_part(other);
+    let (document, data) = f.document::<AssemblyModule>();
+    let name = "Elsewhere".into();
+    f.change(
+        data,
+        Tx::AddInlinePart(InlinePart {
+            data: elsewhere,
+            name,
+        }),
+    );
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let part = elsewhere.uuid();
+    for edit in [
+        json!({"action":"rename_inline","inline_part":part,"name":"Mine"}),
+        json!({"action":"place_inline","inline_part":part,"translation_mm":[0,0,0],"rotation_deg":[0,0,0]}),
+    ] {
+        let ops = json!([{"op":"assembly_edit","document":document,"edit":edit}]);
+        let refused = w.batch(document.uuid(), &ops, false, Uuid::new_v4());
+        assert!(refused.is_err(), "{ops}");
+    }
+}
+
+#[test]
+fn revert_leaves_what_the_designer_did_since() {
+    // A name typed after the one of the request stays.
+    let mut m = moving();
+    let leg = m.machine.leg;
+    let key = m.run(&[json!({"action":"rename_inline","inline_part":leg.uuid(),"name":"Foot"})]);
+    let view = m.w.view();
+    let stored = view
+        .open_data_by_id::<AssemblyModule>(m.machine.data)
+        .unwrap();
+    m.w.manual(
+        &stored,
+        Tx::RenameInlinePart {
+            data: leg,
+            name: "Own".into(),
+        },
+    );
+    assert_eq!(m.w.undo_batch(key), Err(Error::Stale));
+    assert_eq!(m.stored().parts()[0].name, "Own");
+
+    let mut m = moving();
+    let before = m.stored();
+    let key = m.run(&[flexible(true), swung(75.)]);
+    let view = m.w.view();
+    let stored = view
+        .open_data_by_id::<AssemblyModule>(m.machine.data)
+        .unwrap();
+    m.w.manual(&stored, Tx::SetParameter(Parameter::new("own", "1 mm")));
+    m.w.undo_batch(key).unwrap();
+    assert_eq!(m.stored().instances(), before.instances());
+    assert_eq!(m.stored().parameters().iter().count(), 1);
+}

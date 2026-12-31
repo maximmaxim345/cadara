@@ -19,6 +19,7 @@ enum Kind {
     Geometry(Uuid),
     Constraint(Uuid),
     Instance,
+    InlinePart,
     Joint,
     Link,
     Explosion,
@@ -99,7 +100,8 @@ const fn numbered(field: NumberField) -> &'static [Kind] {
 
 fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
-        A::Insert { .. } => (seed, Kind::Instance),
+        A::Insert { .. } | A::PlaceInline { .. } => (seed, Kind::Instance),
+        A::RenameInline { inline_part, .. } => (*inline_part, Kind::InlinePart),
         A::CreateJoint { .. } => (seed, Kind::Joint),
         A::CreateLink { .. } => (seed, Kind::Link),
         A::CreateExplosion { .. } | A::DuplicateExplosion { .. } | A::SuggestExplosion { .. } => {
@@ -433,7 +435,12 @@ impl Aliases {
             | A::ResetPosition { instance, .. }
             | A::Ground { instance, .. }
             | A::RemoveInstance { instance } => placement(instance),
-            A::AddParameter { .. } | A::SuggestExplosion { .. } => true,
+            // The planner looks up a part modeled in the Assembly, which no
+            // command creates.
+            A::AddParameter { .. }
+            | A::SuggestExplosion { .. }
+            | A::PlaceInline { .. }
+            | A::RenameInline { .. } => true,
             A::EditParameter { parameter, .. }
             | A::RenameParameter { parameter, .. }
             | A::RemoveParameter { parameter } => self.id(parameter, Kind::Parameter).is_some(),

@@ -125,6 +125,7 @@ fn permitted(change: &Change) -> bool {
                     | Assembly::AddPattern(_)
                     | Assembly::EditPattern { .. }
                     | Assembly::RemovePattern(_)
+                    | Assembly::RenameInlinePart { .. }
             );
     }
     change
