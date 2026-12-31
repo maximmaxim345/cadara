@@ -25,6 +25,8 @@ package() {
         licenses=$(dirname "$app")/../Resources/licenses
         codesign --verify --strict "$helper"
         codesign --verify --strict "$scratch/$host/Hinagata.app"
+        plutil -lint -s "$scratch/$host/Hinagata.app/Contents/Info.plist"
+        test -s "$scratch/$host/Hinagata.app/Contents/Resources/hinagata.icns"
     else
         cmp "$bin/hinagata$suffix" "$app"
         cmp "$bin/hinagata-mcp$suffix" "$helper"

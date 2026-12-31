@@ -9,6 +9,8 @@ on:
       - crates/opencascade-sys/**
       - .github/workflows/release-builds.yml
       - .github/workflows/native-build.yml
+      - packaging/**
+      - ci/release-installer-test.sh
       - ci/release-package.sh
       - ci/release-smoke.sh
       - ci/release-shot.py

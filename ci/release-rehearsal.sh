@@ -159,7 +159,7 @@ github=$ci/release-github.sh
 packages() {
     local name
     mkdir -p "$1"
-    for name in hinagata-0.2.0-macos-arm64.zip hinagata-0.2.0-windows-x64.zip hinagata-0.2.0-linux-x86_64.tar.gz hinagata-0.2.0-web.zip hinagata-0.2.0-licenses.zip; do
+    for name in hinagata-0.2.0-macos-arm64.dmg hinagata-0.2.0-windows-x64.zip hinagata-0.2.0-linux-x86_64.tar.gz hinagata-0.2.0-web.zip hinagata-0.2.0-licenses.zip; do
         printf '%s %s\n' "$name" "$2" > "$1/$name"
         (cd "$1" && if command -v sha256sum > /dev/null; then sha256sum "$name"; else shasum -a 256 "$name"; fi) > "$1/$name.sha256"
     done
@@ -185,8 +185,8 @@ add_run() {
     change "state['runs'].append({'name': '$1', 'run_number': $2, 'run_attempt': $3, 'status': 'completed', 'conclusion': '$4', 'head_sha': '$5', 'event': 'push'})"
 }
 publish() { "$github" publish 0.2.0 "${2:-$built}" "$scratch/notes.md" "$scratch/$1"; }
-all_six="['SHA256SUMS:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.zip:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
-no_sums="['hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.zip:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
+all_six="['SHA256SUMS:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
+no_sums="['hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
 
 state
 expect "last gives nothing when no release exists" "$github" last

@@ -2,8 +2,10 @@
 # Release packages, each written with a .sha256 file beside it.
 #
 #   ci/release-package.sh native VERSION BIN NOTICES OUT   packs BIN and hinagata-mcp beside it into OUT:
-#                                                          a zipped Hinagata.app on macOS, a zip on Windows,
-#                                                          a tarball on Linux
+#                                                          a disk image with Hinagata.app on macOS, a zip on
+#                                                          Windows, a tarball on Linux
+#   ci/release-package.sh installer VERSION ZIP OUT        packs the Windows zip package ZIP into an installer
+#                                                          in OUT with Inno Setup
 #   ci/release-package.sh web VERSION SITE NOTICES OUT     packs the web app in SITE into a zip in OUT
 #   ci/release-package.sh licenses VERSION NOTICES OUT     packs the notices alone into a zip in OUT
 #   ci/release-package.sh unpack ARCHIVE DIR               unpacks a native package into the new folder DIR
@@ -15,10 +17,11 @@
 set -euo pipefail
 
 usage() {
-    sed -n '4,14p' "$0" | cut -c3- >&2
+    sed -n '4,16p' "$0" | cut -c3- >&2
     exit 2
 }
 
+root=$(cd "$(dirname "$0")/.." && pwd)
 python=$(command -v python || command -v python3)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -58,6 +61,8 @@ info_plist() {
 <dict>
     <key>CFBundleExecutable</key>
     <string>hinagata</string>
+    <key>CFBundleIconFile</key>
+    <string>hinagata</string>
     <key>CFBundleIdentifier</key>
     <string>app.hinagata.Hinagata</string>
     <key>CFBundleName</key>
@@ -70,6 +75,8 @@ info_plist() {
     <string>$1</string>
     <key>CFBundleVersion</key>
     <string>$1</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.graphics-design</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
@@ -77,6 +84,17 @@ info_plist() {
 </dict>
 </plist>
 EOF
+}
+
+# Writes the folder $1 as a disk image to $2. On a busy machine hdiutil can find its own volume in use.
+disk_image() {
+    local try
+    for try in 1 2 3; do
+        if hdiutil create -quiet -volname Hinagata -srcfolder "$1" -fs HFS+ -format ULMO -ov "$2"; then return; fi
+        echo "hdiutil failed (attempt $try)." >&2
+        sleep 5
+    done
+    return 1
 }
 
 native() {
@@ -91,19 +109,22 @@ native() {
     out=$(cd "$out" && pwd)
     case $system in
         macos-*)
-            local contents=$work/Hinagata.app/Contents
+            local app=$work/image/Hinagata.app
+            local contents=$app/Contents
             mkdir -p "$contents/MacOS" "$contents/Resources"
             cp "$bin" "$contents/MacOS/hinagata"
             cp "$helper" "$contents/MacOS/hinagata-mcp"
             codesign --force --sign - "$contents/MacOS/hinagata-mcp"
             codesign --verify --strict "$contents/MacOS/hinagata-mcp"
             cp -R "$notices" "$contents/Resources/licenses"
+            cp "$root/packaging/icon/hinagata.icns" "$contents/Resources/hinagata.icns"
             info_plist "$version" > "$contents/Info.plist"
             # Without a signature over the whole bundle a downloaded app counts as damaged, not as unsigned.
-            codesign --force --sign - "$work/Hinagata.app"
-            codesign --verify --strict "$work/Hinagata.app"
-            archive=$out/$name.zip
-            ditto -c -k --keepParent "$work/Hinagata.app" "$archive"
+            codesign --force --sign - "$app"
+            codesign --verify --strict "$app"
+            ln -s /Applications "$work/image/Applications"
+            archive=$out/$name.dmg
+            disk_image "$work/image" "$archive"
             ;;
         windows-*)
             mkdir "$work/$name"
@@ -123,6 +144,21 @@ native() {
             ;;
     esac
     finish "$archive"
+}
+
+installer() {
+    local version=$1 zip=$2 out=$3
+    local name iscc
+    name=hinagata-$version-windows-x64
+    iscc=${RELEASE_ISCC:-/c/Program Files (x86)/Inno Setup 6/ISCC.exe}
+    [ -f "$iscc" ] || { echo "Inno Setup 6 was not found at $iscc." >&2; exit 1; }
+    mkdir -p "$out"
+    out=$(cd "$out" && pwd)
+    "$python" -I -m zipfile -e "$zip" "$work"
+    # MSYS would turn the switches of ISCC into paths.
+    MSYS2_ARG_CONV_EXCL='*' "$iscc" /Qp "/DVersion=$version" "/DSource=$(cygpath -w "$work/$name")" \
+        "/DOutput=$(cygpath -w "$out")" "/DName=$name-setup" "$(cygpath -w "$root/packaging/windows/hinagata.iss")" >&2
+    finish "$out/$name-setup.exe"
 }
 
 web() {
@@ -150,8 +186,10 @@ unpack() {
     local archive=$1 dir=$2
     mkdir "$dir"
     case $archive in
-        *-macos-*.zip)
-            ditto -x -k "$archive" "$dir"
+        *-macos-*.dmg)
+            hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/mount" "$archive"
+            ditto "$work/mount/Hinagata.app" "$dir/Hinagata.app"
+            hdiutil detach -quiet "$work/mount" || hdiutil detach -quiet -force "$work/mount"
             echo "$dir/Hinagata.app/Contents/MacOS/hinagata"
             ;;
         *-windows-*.zip)
@@ -185,6 +223,6 @@ runtime() {
 }
 
 case "${1:-}:$#" in
-    native:5 | web:5 | licenses:4 | unpack:3 | runtime:2) "$@" ;;
+    native:5 | installer:4 | web:5 | licenses:4 | unpack:3 | runtime:2) "$@" ;;
     *) usage ;;
 esac

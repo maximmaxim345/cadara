@@ -10,6 +10,7 @@ on:
       - .github/workflows/release-drafter.yml
       - .github/release-drafter.yml
       - ci/release-*
+      - packaging/**
       - about.*
 
 permissions:
