@@ -470,6 +470,33 @@ impl Reach {
         self.applied(branch, counts.into())
     }
 
+    /// The changes and user state `branch` applies at `history`, entries of `index`, whose log this
+    /// is. `None` where only a walk over the routes into the branch tells.
+    pub fn effective(
+        &self,
+        index: &Index,
+        branch: BranchId,
+        history: &History,
+    ) -> Option<BTreeSet<LogKey>> {
+        if self.names_ahead {
+            return None;
+        }
+        let applied = self.applied_at(branch, history);
+        let mut places = vec![0; self.sessions.len()];
+        // The entries of a session come in the order of their places.
+        let effective = index.entries.iter().filter(|(key, entry)| {
+            let session = self.places[&key.session];
+            let place = places[session];
+            places[session] += 1;
+            match entry.payload {
+                LogPayload::Changes(_) => self.sessions[session].active(place, applied[session]),
+                LogPayload::UserState(_) => place < applied[session],
+                _ => false,
+            }
+        });
+        Some(effective.map(|(key, _)| *key).collect())
+    }
+
     /// The entries at `keys`, sorted.
     pub fn marks(&self, keys: &[LogKey]) -> Marks {
         let mut sessions: BTreeMap<usize, SessionMarks> = BTreeMap::new();
