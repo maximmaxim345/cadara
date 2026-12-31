@@ -1366,6 +1366,12 @@ fn the_question_before_closing_keeps_every_key_from_the_page_behind_it() {
     }
     assert!(!shell.window_key("Escape", None) && !asks(&shell));
 
+    shell.msg("settings");
+    assert!(!shell.closes_window() && asks(&shell));
+    assert!(!shell.window_key("Escape", None) && !asks(&shell));
+    assert!(shell.shows_text("App settings"));
+    shell.window_key("Escape", None);
+
     // A document selected on the Projects page.
     shell.msg("home");
     shell.click_text("Untitled 1");

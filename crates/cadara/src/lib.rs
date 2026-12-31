@@ -669,6 +669,9 @@ impl App {
 
     #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
+        if self.asks_closing() && matches!(message, Message::Home(home::HomeMessage::Escape)) {
+            return self.answer_closing(false);
+        }
         if let Some(task) = self.session_box_takes(&message) {
             return task;
         }
@@ -808,9 +811,6 @@ impl App {
             Message::Title(message) => return self.update_title(message),
             Message::History(message) => self.update_history(message),
             Message::Review(message) => self.update_review(message),
-            Message::Home(home::HomeMessage::Escape) if self.asks_closing() => {
-                return self.answer_closing(false);
-            }
             Message::Home(message) if self.asks_closing() && message.is_input() => {}
             Message::Home(message) => return self.update_home(message),
             Message::Tab(
