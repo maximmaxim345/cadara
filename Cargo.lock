@@ -7341,6 +7341,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "wasm-libc",
+ "workspace-kit",
 ]
 
 [[package]]

@@ -25,6 +25,7 @@ impl WebShell {
         let store = storage::fs::platform();
         store.load().await;
         crate::install_store(store);
+        crate::worker::take_jobs();
         let mut shell = Self {
             app: App::new(false),
         };

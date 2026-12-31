@@ -21,3 +21,4 @@ session.workspace = true
 storage.workspace = true
 wasm-bindgen-futures.workspace = true
 wasm-libc.workspace = true
+workspace-kit.workspace = true
