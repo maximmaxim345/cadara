@@ -185,6 +185,7 @@ impl Grant {
         host: &Project,
         cache: &ModelCache,
         reg: &ModuleRegistry,
+        written: &start::Written,
     ) -> Result<bool, Error> {
         // Stop and Build Again change what the project can build without
         // appending to the log, even between a preview and its edit.
@@ -223,7 +224,7 @@ impl Grant {
             self.target.branch_name = name;
         }
         if let Some(start) = &mut self.start {
-            start.refresh(host, reg, self.checked);
+            start.refresh(host, reg, self.checked, written);
         }
         self.checked = host.log_len();
         Ok(true)
@@ -524,6 +525,7 @@ impl Authority {
         let connection = self.connection_mut(channel).ok_or(Error::Denied)?;
         let approval = connection.grant.as_mut().ok_or(Error::Denied)?;
         let mut result = Ok(());
+        let written = start::Written::default();
         approval.branches.retain_mut(|grant| {
             if host.log_len() < grant.checked || !grant.target.matches(host, cache) {
                 return false;
@@ -531,7 +533,8 @@ impl Authority {
             if !used(grant.target.branch) {
                 return true;
             }
-            grant.refresh(host, cache, reg).unwrap_or_else(|error| {
+            let there = grant.refresh(host, cache, reg, &written);
+            there.unwrap_or_else(|error| {
                 result = Err(error);
                 true
             })
