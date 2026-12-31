@@ -957,6 +957,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_length(edge: &Edge, length: &mut f64) -> Result<()>;
         #[namespace = "occara::shape"]
+        fn Edge_settled_length(edge: &Edge) -> Result<f64>;
+        #[namespace = "occara::shape"]
         fn Edge_centroid_and_length(edge: &Edge, out: &mut [f64]) -> Result<()>;
         #[namespace = "occara::shape"]
         fn Edge_looseness(edge: &Edge) -> Result<f64>;

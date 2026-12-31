@@ -171,8 +171,8 @@ impl Target {
                 })
             }
             Self::Edge(edge) => {
-                let mut quantities: Vec<Quantity> =
-                    edge.length().map(Quantity::Length).into_iter().collect();
+                let length = edge.settled_length().map(Quantity::Length);
+                let mut quantities: Vec<Quantity> = length.into_iter().collect();
                 if let Some(radius) = edge.circle_radius() {
                     quantities.extend([Quantity::Radius(radius), Quantity::Diameter(2.0 * radius)]);
                 }

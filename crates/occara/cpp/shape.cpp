@@ -103,6 +103,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <sstream>
@@ -2407,6 +2408,67 @@ double Edge::length() const {
   GProp_GProps props;
   BRepGProp::LinearProperties(edge, props);
   return props.Mass();
+}
+
+double Edge::settled_length() const {
+  if (!BRep_Tool::IsGeometric(edge)) {
+    return length();
+  }
+  const BRepAdaptor_Curve curve(edge);
+  const int order = 10;
+  math_Vector points(1, order), weights(1, order);
+  math::GaussPoints(order, points);
+  math::GaussWeights(order, weights);
+  const auto sum = [&](double from, double to) {
+    const double middle = 0.5 * (from + to), reach = 0.5 * (to - from);
+    double total = 0.0;
+    for (int i = 1; i <= order; ++i) {
+      gp_Pnt at;
+      gp_Vec speed;
+      curve.D1(middle + reach * points(i), at, speed);
+      total += weights(i) * speed.Magnitude();
+    }
+    return total * reach;
+  };
+  // Halves a stretch until its halves add up to what it gave as a whole.
+  const std::function<double(double, double, double, int)> settle = [&](double from, double to,
+                                                                        double whole, int left) {
+    const double middle = 0.5 * (from + to);
+    const double first = sum(from, middle), second = sum(middle, to);
+    const double halves = first + second;
+    // Also ends where the sums are no numbers, as on an edge without an end.
+    if (left == 0 || !(std::abs(halves - whole) > 1e-9 + 1e-12 * halves)) {
+      return halves;
+    }
+    return settle(from, middle, first, left - 1) + settle(middle, to, second, left - 1);
+  };
+  const int count = curve.NbIntervals(GeomAbs_CN);
+  NCollection_Array1<double> bounds(1, count + 1);
+  curve.Intervals(bounds, GeomAbs_CN);
+  std::vector<double> ends(bounds.begin(), bounds.end());
+  // A flat ellipse turns sharply where it meets its long axis, which the sums over a stretch can
+  // miss, so it is cut at its axes. The sharp turn of the others is at 0.
+  const GeomAbs_CurveType type = curve.GetType();
+  if (type == GeomAbs_Ellipse) {
+    const double quarter = 0.5 * M_PI;
+    for (double at = std::ceil(ends.front() / quarter); at * quarter < bounds.Last(); ++at) {
+      ends.push_back(at * quarter);
+    }
+  } else if (type == GeomAbs_Parabola || type == GeomAbs_Hyperbola) {
+    ends.push_back(std::clamp(0.0, bounds.First(), bounds.Last()));
+  }
+  std::sort(ends.begin(), ends.end());
+  // A curve of one stretch starts in quarters, since the halves of an even one can be alike.
+  const int parts = ends.size() == 2 ? 4 : 1;
+  double total = 0.0;
+  for (std::size_t i = 1; i < ends.size(); ++i) {
+    const double step = (ends[i] - ends[i - 1]) / parts;
+    for (int part = 0; part < parts; ++part) {
+      const double from = ends[i - 1] + part * step;
+      total += settle(from, from + step, sum(from, from + step), 30);
+    }
+  }
+  return total;
 }
 
 void Edge::centroid_and_length(double *out) const {
