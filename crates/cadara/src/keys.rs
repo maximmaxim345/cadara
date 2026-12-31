@@ -154,6 +154,9 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
             ),
             *modifiers,
         )),
+        iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(held)) => {
+            Some(Message::ModifiersChanged(*held))
+        }
         iced::Event::Window(iced::window::Event::Rescaled(scale_factor)) => {
             Some(Message::ScaleFactor(*scale_factor))
         }

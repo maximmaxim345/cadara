@@ -130,6 +130,8 @@ every wheel in some browsers). `Scroll input: Automatic, Mouse wheel,
 Touchpad` in the settings of the app (`settings.md`) overrides it. Automatic reads pixel deltas as a wheel
 and switches to Touchpad on the first one without modifiers that moves
 along both axes at once, which a shifted or tilted wheel never sends.
+After switching tabs, a swipe uses the keys held now, including keys
+pressed or released in another tab.
 
 | Input | Gesture |
 |---|---|

@@ -109,8 +109,7 @@ impl App {
         }
     }
 
-    /// Applies the Scroll input setting, the touchpad guess and the scale factor to the tab on
-    /// screen.
+    /// Applies the window's modifiers, scroll settings and scale to the tab on screen.
     fn sync_scroll_input(&mut self) {
         let Some(tab) = self.tab() else {
             return;
@@ -120,6 +119,7 @@ impl App {
         let interface_scale = self.interface_scale;
         let seen = tab.workspace.pointer(&tab.viewport, |pointer| {
             let recognizer = pointer.recognizer;
+            recognizer.set_modifiers(self.modifiers);
             recognizer.set_scroll_input(input, touchpad_seen);
             if let Some(scale_factor) = scale_factor {
                 recognizer.set_scale_factor(scale_factor);

@@ -245,6 +245,11 @@ impl Recognizer {
         self.modifiers
     }
 
+    /// Restores the window's modifiers after another tab received their changes.
+    pub const fn set_modifiers(&mut self, modifiers: Modifiers) {
+        self.modifiers = modifiers;
+    }
+
     /// Whether a button or finger is down.
     #[must_use]
     pub const fn holding(&self) -> bool {
