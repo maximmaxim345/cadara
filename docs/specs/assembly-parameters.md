@@ -25,6 +25,9 @@ Parameters panel of an Assembly tab:
   assembly and the steps of its inline parts that read it, directly or
   through other parameters ("Revolute 1 and Extrude 1 in Leg use it and
   keep its current value."). Every use then holds the parameter's value.
+  When a sketch of an inline part reads it and its sizes contradict each
+  other, the parameter stays and a notice names the part, as the value in
+  its place would hide that the sketch has no solution.
 - Show uses selects the rows of the instances, joints and patterns that read it in
   the Parts and Joints panels.
 - Plain numbers read in the units of the Assembly (`design-panel.md`,
@@ -87,7 +90,12 @@ Undo:
 - Known limit: undoing a rename or delete in the assembly tab takes back
   its rewrite of the inline parts, but not the edits made in their own
   tabs since. An inline part edit that typed the new name then reads a
-  name that no longer exists, and its step shows the unknown name.
+  name that no longer exists, and its step shows the unknown name. The
+  same goes for a dimension that read it and was deleted, once it comes
+  back.
+- Known limit: a part that gets a parameter of its own with the old name of
+  a renamed one, undoes that and redoes it after the rename was reverted
+  reads its own from then on, which can change its size.
 
 ## 2. What is stored
 

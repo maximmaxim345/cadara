@@ -129,7 +129,9 @@ impl PersistentData {
     /// They write the texts, as [`ModelingTransaction::RenameParameter`] and
     /// [`ModelingTransaction::DeleteParameter`] reach only the document's own parameters
     /// (`docs/specs/history-semantics.md` section 16). A number that reads no name any more is
-    /// stored as its value like there, a sketch with all of its numbers at once.
+    /// stored as its value like there, a sketch with all of its numbers at once. A formula kept
+    /// of a deleted dimension stays as it is where writing it would hide that the sketch has no
+    /// solution.
     #[must_use]
     pub fn outer_replaced(&self, name: &str, to: &str) -> Vec<ModelingTransaction> {
         let own = self.parameters.iter().any(|p| p.name == name);
@@ -145,29 +147,41 @@ impl PersistentData {
         });
         let mut changes: Vec<_> = parameters.collect();
         let is_value = names(to).is_empty();
-        // What each sketch settles on with all of its numbers in place.
-        let settled = is_value.then(|| {
-            self.clone()
-                .delete_parameter(name, Some(to), Step::settle_plain_expressions)
-        });
-        let settled = settled.flatten().unwrap_or_default();
+        let settled = if is_value {
+            self.settled_without(name, to)
+        } else {
+            Vec::new()
+        };
         let mut numbers = Vec::new();
         for step in &self.steps {
             let moved = settled.iter().find(|settled| settled.step == step.id);
             let first = numbers.len();
             for (input, expression) in &step.expressions {
-                numbers.extend(expression.replaced(name, to).map(|expression| {
+                let change = expression.replaced(name, to).map(|expression| {
                     ModelingTransaction::SetExpression {
                         step_id: step.id,
                         input: *input,
                         expression: Some(expression),
                         settled: moved.map(|_| Settled::default()),
                     }
-                }));
+                });
+                numbers.extend(change.filter(|change| is_value || !step.hides_its_error(change)));
             }
-            if let (Some(moved), Some(ModelingTransaction::SetExpression { settled, .. })) =
-                (moved, numbers[first..].last_mut())
-            {
+            // The last number the sketch stores moves it there. One of a deleted dimension stores
+            // nothing, and neither does one that still reads a name.
+            let last = numbers[first..]
+                .iter_mut()
+                .rev()
+                .find_map(|change| match change {
+                    ModelingTransaction::SetExpression {
+                        input,
+                        expression: Some(expression),
+                        settled,
+                        ..
+                    } if expression.is_plain() && input.is_in(&step.operation) => Some(settled),
+                    _ => None,
+                });
+            if let (Some(moved), Some(settled)) = (moved, last) {
                 *settled = Some(moved.settled());
             }
         }
@@ -177,6 +191,30 @@ impl PersistentData {
             numbers
         });
         changes
+    }
+
+    /// What each sketch settles on with all of its numbers in place, those reading `name` with
+    /// `value` for it.
+    fn settled_without(&self, name: &str, value: &str) -> Vec<SettledStep> {
+        self.clone()
+            .delete_parameter(name, Some(value), Step::settle_plain_expressions)
+            .unwrap_or_default()
+    }
+
+    /// Whether a sketch reading the parameter `name` of the assembly around this inline part has
+    /// no solution at `value`. [`Self::outer_replaced`] can't write that and would leave numbers
+    /// the sketch does not have, without its error.
+    #[must_use]
+    pub fn unsolved_without_outer(&self, name: &str, value: &str) -> bool {
+        self.parameters.iter().all(|p| p.name != name)
+            && self.settled_without(name, value).iter().any(|settled| {
+                let step = self.steps.iter().find(|step| step.id == settled.step);
+                settled.unsolved
+                    && step.is_some_and(|step| {
+                        let mut formulas = step.expressions.iter();
+                        formulas.any(|(_, formula)| formula.replaced(name, value).is_some())
+                    })
+            })
     }
 
     /// Every expression of the document: parameters first, then step inputs.
@@ -410,6 +448,17 @@ impl Step {
         }
         *self = settled;
         moved.map(|moved| SettledStep::new(self.id, moved))
+    }
+
+    /// Whether applying `change` stores numbers this sketch has no solution for, as every new
+    /// expression stores the plain ones. The sketch would then keep its lines and say nothing.
+    fn hides_its_error(&self, change: &ModelingTransaction) -> bool {
+        if !self.solves_in_walk() {
+            return false;
+        }
+        let mut changed = self.clone();
+        changed.apply_edit(change.clone());
+        !changed.solves_in_walk() && changed.contradicts_itself()
     }
 
     /// Whether this is a sketch whose stored values don't solve.

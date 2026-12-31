@@ -32,11 +32,17 @@ pub enum RenameRefusal {
     PartsOwn { part: String, name: String },
 }
 
-/// Why the parameter of this name stays: the expressions reading it would get too long with its
-/// value in its place.
+/// Why the parameter of this name can't be deleted.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{}", words::assembly_parameter_stays(.0))]
-pub struct Stays(pub String);
+pub enum Stays {
+    /// The expressions reading it would get too long with its value in its place.
+    #[error("{}", words::assembly_parameter_stays(.0))]
+    TooLong(String),
+    /// A sketch of a part made in the assembly reads it and has no solution. With the value in its
+    /// place the sketch would keep its lines beside numbers they don't have, and say nothing.
+    #[error("{}", words::assembly_parameter_unsolved(.name, .part))]
+    Unsolved { name: String, part: String },
+}
 
 /// The inline parts of `assembly` whose steps or parameters read its parameter `name`.
 #[must_use]
@@ -277,12 +283,26 @@ impl<'a> ParameterTool<'a> {
     /// leaves its uses unresolved.
     ///
     /// # Errors
-    /// When an expression would get too long with the value in it.
+    /// When an expression would get too long with the value in it, or a sketch reading it has no
+    /// solution.
     pub fn delete(&self, name: &str) -> Result<HostWrites, Stays> {
         let value = expression::parameter_literal(name, self.assembly.parameters());
         let stays = |value: &String| !self.may_replace(name, value);
         if value.as_ref().is_some_and(stays) {
-            return Err(Stays(name.to_owned()));
+            return Err(Stays::TooLong(name.to_owned()));
+        }
+        let unsolved = |value: &String| {
+            let mut parts = self.assembly.parts().iter().map(|part| part.data);
+            parts.find(|part| {
+                let part = self.view.open_data_by_id::<ModelingModule>(*part);
+                part.is_some_and(|part| part.persistent.unsolved_without_outer(name, value))
+            })
+        };
+        if let Some(part) = value.as_ref().and_then(unsolved) {
+            return Err(Stays::Unsolved {
+                name: name.to_owned(),
+                part: source_name(self.view, part),
+            });
         }
         let mut writes = HostWrites::default();
         let delete = AssemblyTransaction::DeleteParameter {

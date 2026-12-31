@@ -5,14 +5,15 @@
 mod peers;
 
 use assembly_module::assembly::AssemblyTransaction;
-use assembly_module::tool::parameters::ParameterTool;
+use assembly_module::tool::parameters::{ParameterTool, Stays};
 use assembly_module::{new_inline_part, AssemblyModule};
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::sketch::{DistanceAxis, SketchConstraint};
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::sketch::{DistanceAxis, SketchChange, SketchConstraint};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
+use module::DataSection;
 use peers::{
     assert_alike, both_orders, bracket, create, plain_rectangle, point, sketch_of, sync, Peer,
     EXTRUDE, SKETCH,
@@ -231,6 +232,181 @@ fn a_deletion_leaves_the_value_in_every_text_of_the_part() {
     assert_eq!(t.data(&reg, part), before);
     t.peer.project.redo_in(table);
     assert_eq!(t.data(&reg, part), after);
+}
+
+#[test]
+fn a_parameter_stays_while_a_sketch_reading_it_does_not_solve() {
+    let reg = modules::registry();
+    let mut t = Table::new(&reg);
+    let part = t.peer.part;
+    let ModelingOperation::Sketch(sketch) = plain_rectangle() else {
+        unreachable!("a rectangle is a sketch");
+    };
+    for (id, _) in &sketch.points {
+        let fixed = ModelingChange::Sketch(SketchChange::SetPointFixed {
+            id: *id,
+            fixed: true,
+        });
+        let change = ModelingTransaction::Edit {
+            step_id: SKETCH,
+            change: fixed,
+        };
+        t.peer.commit(&reg, change);
+    }
+    let before = t.data(&reg, part);
+    let refused = |t: &Table| {
+        let view = t.peer.project.create_view(&reg).unwrap();
+        let data = view.open_data_by_id::<AssemblyModule>(t.table).unwrap();
+        let tool = ParameterTool::new(&view, data.persistent, None);
+        tool.delete("gap").err()
+    };
+    let Some(Stays::Unsolved { name, .. }) = refused(&t) else {
+        panic!("the sizes contradict the fixed points");
+    };
+    assert_eq!(name, "gap");
+    // Renaming changes no size and hides nothing.
+    let table = t.table;
+    change(&mut t.peer, &reg, table, Some("play"));
+    assert_eq!(texts(&t.data(&reg, part))[1..3], ["play * 4", "play * 3"]);
+    t.peer.project.undo_in(table);
+    assert_eq!(t.data(&reg, part), before);
+
+    // With points that can follow, the sketch solves and the value goes in.
+    for (id, _) in &sketch.points[1..] {
+        let free = ModelingChange::Sketch(SketchChange::SetPointFixed {
+            id: *id,
+            fixed: false,
+        });
+        let change = ModelingTransaction::Edit {
+            step_id: SKETCH,
+            change: free,
+        };
+        t.peer.commit(&reg, change);
+    }
+    assert_eq!(refused(&t), None);
+}
+
+/// The volume of the part built with `outer`, which has to build without an error.
+#[track_caller]
+fn volume(data: &PersistentData, outer: &[Parameter]) -> f64 {
+    let mut data = data.clone();
+    for parameter in outer {
+        data.apply(ModelingTransaction::SetParameter(parameter.clone()));
+    }
+    let model = data.build();
+    assert!(model.errors.is_empty(), "{:?}", model.errors);
+    model.shape.volume()
+}
+
+#[test]
+fn a_body_keeps_its_size_whichever_dimension_was_deleted() {
+    let reg = modules::registry();
+    let gap = |name: &str, value: &str| [Parameter::new(name, value)];
+    for gone in [WIDTH, HEIGHT] {
+        for value in ["4 mm", "6 mm"] {
+            let mut t = Table::new(&reg);
+            let (part, table) = (t.peer.part, t.table);
+            let delete = ModelingTransaction::Edit {
+                step_id: SKETCH,
+                change: ModelingChange::Sketch(SketchChange::DeleteConstraint { id: gone }),
+            };
+            t.peer.commit(&reg, delete);
+            let first = volume(&t.data(&reg, part), &gap("gap", "4 mm"));
+            // Another value writes nothing into the part, which reads it with each build.
+            let before = t.data(&reg, part);
+            let view = t.peer.project.create_view(&reg).unwrap();
+            let data = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+            let mut set = data.persistent.parameters().iter().next().unwrap().clone();
+            set.expression.text = value.to_owned();
+            let tool = ParameterTool::new(&view, data.persistent, None);
+            let writes = tool.save(Some(set), None).unwrap();
+            let mut cb = ChangeBuilder::from(&view);
+            writes.record(&view, &data, &mut cb);
+            t.peer.project.apply_changes_in(cb, table, &reg).unwrap();
+            assert_eq!(t.data(&reg, part), before);
+            let size = volume(&before, &gap("gap", value));
+            assert_eq!(value == "4 mm", (size - first).abs() < 1e-6);
+
+            for to in [Some("play"), None] {
+                change(&mut t.peer, &reg, table, to);
+                let outer = to.map(|name| gap(name, value));
+                let after = volume(&t.data(&reg, part), outer.as_ref().map_or(&[], |o| o));
+                assert!((after - size).abs() < 1e-6, "{after} is no {size}, {to:?}");
+                t.peer.project.undo_in(table);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rename_hides_no_sketch_without_a_solution() {
+    let reg = modules::registry();
+    let mut t = Table::new(&reg);
+    let (part, table) = (t.peer.part, t.table);
+    let ModelingOperation::Sketch(sketch) = plain_rectangle() else {
+        unreachable!("a rectangle is a sketch");
+    };
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: SKETCH,
+        change: ModelingChange::Sketch(change),
+    };
+    // The height is a number no point can follow, and only a deleted dimension reads `gap`.
+    t.peer.commit(&reg, set("tall", "12 mm"));
+    let height = typed(SKETCH, Input::Dimension(HEIGHT), "tall");
+    t.peer.commit(&reg, height);
+    for (id, _) in &sketch.points {
+        let fixed = SketchChange::SetPointFixed {
+            id: *id,
+            fixed: true,
+        };
+        t.peer.commit(&reg, edit(fixed));
+    }
+    let delete = SketchChange::DeleteConstraint { id: WIDTH };
+    t.peer.commit(&reg, edit(delete));
+    let lost = ModelingTransaction::DeleteParameter {
+        name: "tall".to_owned(),
+        value: Some("12 mm".to_owned()),
+        settled: None,
+    };
+    t.peer.commit(&reg, lost);
+    let errors = |t: &Table, name: &str| {
+        let mut data = t.data(&reg, part);
+        data.apply(set(name, "4 mm"));
+        data.build().errors.len()
+    };
+    assert_eq!(errors(&t, "gap"), 1);
+    change(&mut t.peer, &reg, table, Some("play"));
+    assert_eq!(errors(&t, "play"), 1);
+}
+
+#[test]
+fn the_formula_of_a_deleted_dimension_follows_until_it_comes_back() {
+    let reg = modules::registry();
+    let cases = [WIDTH, HEIGHT].map(|gone| [Some("play"), None].map(|to| (gone, to)));
+    for (gone, to) in cases.into_iter().flatten() {
+        let mut t = Table::new(&reg);
+        let (part, table) = (t.peer.part, t.table);
+        let delete = ModelingChange::Sketch(SketchChange::DeleteConstraint { id: gone });
+        let delete = ModelingTransaction::Edit {
+            step_id: SKETCH,
+            change: delete,
+        };
+        t.peer.commit(&reg, delete);
+        let sketch = |data: &PersistentData| sketch_of(data).unwrap().constraints.len();
+        assert_eq!(sketch(&t.data(&reg, part)), 1);
+        change(&mut t.peer, &reg, table, to);
+        let after = t.data(&reg, part);
+        assert!(texts(&after).iter().all(|text| !text.contains("gap")));
+        // The part undoes the deletion of the dimension on its own.
+        t.peer.project.undo_in(part);
+        let back = t.data(&reg, part);
+        assert_eq!(sketch(&back), 2);
+        let outer: Vec<_> = to
+            .map(|name| Parameter::new(name, "4 mm"))
+            .into_iter()
+            .collect();
+        assert_near(sizes(&back, &outer), [12.0, 16.0, 12.0]);
+    }
 }
 
 #[test]
