@@ -301,6 +301,9 @@ impl PartWorkspace {
         for text in self.numbers.values_mut() {
             *text = expression::replace_name(text, from, to);
         }
+        if let Some((_, Some(text))) = &mut self.text_typing {
+            *text = expression::replace_name(text, from, to);
+        }
         if let Some(edit) = &mut self.dimension_edit {
             edit.input = expression::replace_name(&edit.input, from, to);
         }

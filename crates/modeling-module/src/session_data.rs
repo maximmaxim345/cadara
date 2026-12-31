@@ -861,6 +861,13 @@ impl SessionData {
         if let Some(draft) = &mut self.draft {
             replace_parameter(draft, from, to);
         }
+        if let Some(text) = self
+            .sketch_text
+            .as_mut()
+            .and_then(|edit| edit.height_text.as_mut())
+        {
+            *text = crate::expression::replace_name(text, from, to);
+        }
         if let Some(deleted) = &mut self.draft_deleted {
             deleted.replace_parameter(from, to);
         }
