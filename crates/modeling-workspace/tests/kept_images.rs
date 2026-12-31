@@ -2,6 +2,8 @@
 #[path = "common/claimed_png.rs"]
 mod claimed_png;
 
+use image::imageops::{resize, FilterType};
+use image::{ColorType, DynamicImage, ImageEncoder, RgbaImage};
 use modeling_workspace::viewport::reference_images::{decodable, KeptImage, KeptImages};
 use project::Attachment;
 use std::sync::Arc;
@@ -97,4 +99,83 @@ fn an_image_goes_with_its_file() {
     drop(closed);
     kept.of(&open);
     assert_eq!(kept.bytes(), one);
+}
+
+/// The levels `image` had when the image crate scaled them.
+fn scaled_by_the_crate(image: &DynamicImage) -> Vec<RgbaImage> {
+    let scale = |image: &RgbaImage, w, h| resize(image, w, h, FilterType::Triangle);
+    let base = image.to_rgba8();
+    let (w, h) = base.dimensions();
+    let long = f64::from(w.max(h));
+    let side = |side: u32| ((f64::from(side) * 2048.0 / long).round() as u32).max(1);
+    let mut levels = vec![if long > 2048.0 {
+        scale(&base, side(w), side(h))
+    } else {
+        base
+    }];
+    while levels.last().unwrap().dimensions() != (1, 1) {
+        let last = levels.last().unwrap();
+        let (w, h) = last.dimensions();
+        levels.push(scale(last, (w / 2).max(1), (h / 2).max(1)));
+    }
+    levels
+}
+
+/// An image of `kind` that no two neighboring pixels of are alike, like the finest lines of a plan.
+fn busy(kind: ColorType, width: u32, height: u32) -> DynamicImage {
+    let mut seed = 1_u64;
+    let bytes: Vec<u8> =
+        (0..width as usize * height as usize * usize::from(kind.bytes_per_pixel()))
+            .map(|_| {
+                seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                // Mostly white or black, as a scan is.
+                match (seed >> 40) % 4 {
+                    0 => 0,
+                    1 => 255,
+                    _ => (seed >> 48) as u8,
+                }
+            })
+            .collect();
+    let mut file = std::io::Cursor::new(Vec::new());
+    image::codecs::png::PngEncoder::new(&mut file)
+        .write_image(&bytes, width, height, kind.into())
+        .unwrap();
+    image::load_from_memory(file.get_ref()).unwrap()
+}
+
+#[test]
+fn every_size_has_the_pixels_the_image_crate_would_give_it() {
+    use ColorType::{La16, La8, Rgb16, Rgb8, Rgba16, Rgba8, L16, L8};
+    let kept = KeptImages::new(usize::MAX);
+    let cases = [
+        // Larger than a picture takes, by a ratio that is no whole number.
+        (L8, 2900, 611),
+        (Rgb8, 701, 2503),
+        // Sides that halve to odd ones, and strips a pixel wide.
+        (La8, 333, 127),
+        (Rgba8, 255, 256),
+        (L16, 97, 33),
+        (La16, 1, 77),
+        (Rgb16, 77, 1),
+        (Rgba16, 41, 58),
+    ];
+    for (kind, width, height) in cases {
+        let image = busy(kind, width, height);
+        let mut file = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut file, image::ImageFormat::Png).unwrap();
+        let levels = kept.of(&Arc::new(Attachment::new(file.into_inner())));
+        let expected = scaled_by_the_crate(&image);
+        let levels = levels.0.as_ref().unwrap();
+        assert_eq!(levels.len(), expected.len(), "{kind:?}");
+        for (level, expected) in levels.iter().zip(&expected) {
+            assert_eq!(level.dimensions(), expected.dimensions(), "{kind:?}");
+            let differ = level
+                .pixels()
+                .zip(expected.pixels())
+                .filter(|(a, b)| a != b);
+            assert_eq!(differ.count(), 0, "{kind:?} {:?}", level.dimensions());
+        }
+    }
 }

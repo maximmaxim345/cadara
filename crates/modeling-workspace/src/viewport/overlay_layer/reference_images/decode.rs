@@ -5,15 +5,16 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use image::imageops::{resize, FilterType};
-use image::{DynamicImage, ImageReader, RgbaImage};
+use image::{ImageReader, RgbaImage};
 use project::Attachment;
 use texts::untranslated;
 
+mod buffer;
 #[cfg(not(target_arch = "wasm32"))]
 mod kept;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+mod scale;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -23,6 +24,8 @@ pub use kept::{KeptImage, KeptImages};
 use native::Job;
 #[cfg(target_arch = "wasm32")]
 use web::Job;
+
+use scale::{rgba, Pixels};
 
 /// The image no larger than a texture can be, then each half as large down to one pixel.
 pub(super) type Levels = Vec<RgbaImage>;
@@ -104,7 +107,8 @@ fn fits([width, height]: [u32; 2], most_pixels: u64) -> bool {
 }
 
 /// Decodes the image file `bytes` with no side longer than `max_size`, unless its header says that
-/// it has more than `most_pixels` or is too long.
+/// it has more than `most_pixels` or is too long. The first is no larger than that, each other half
+/// as large as the one before it, down to one pixel.
 fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Levels, String> {
     let reader = || {
         ImageReader::new(std::io::Cursor::new(bytes))
@@ -123,10 +127,8 @@ fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Levels, Strin
     // Unlike `decode`, this counts no pixels toward the crate's limit of 512 MiB, which is for less
     // than `most_pixels`.
     let decoder = reader()?.into_decoder().map_err(|e| e.to_string())?;
-    let mut base = DynamicImage::from_decoder(decoder)
-        .map_err(|e| e.to_string())?
-        .into_rgba8();
-    let (w, h) = base.dimensions();
+    let mut base = Pixels::read(decoder).map_err(|e| e.to_string())?;
+    let (w, h) = (base.width, base.height);
     if w.max(h) > max_size {
         let scale = f64::from(max_size) / f64::from(w.max(h));
         #[allow(
@@ -135,16 +137,21 @@ fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Levels, Strin
             reason = "scaled down within the limit"
         )]
         let size = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
-        base = resize(&base, size(w), size(h), FilterType::Triangle);
+        base = base.scaled(size(w), size(h));
     }
     let mut levels = Vec::new();
-    while base.dimensions() != (1, 1) {
-        let (w, h) = half(base.dimensions());
-        let next = resize(&base, w, h, FilterType::Triangle);
+    while (base.width, base.height) != (1, 1) {
+        let (w, h) = half((base.width, base.height));
+        let next = base.scaled(w, h);
         levels.push(std::mem::replace(&mut base, next));
     }
     levels.push(base);
-    Ok(levels)
+    Ok(levels.into_iter().map(whole).collect())
+}
+
+fn whole(level: Pixels) -> RgbaImage {
+    let pixels = rgba(level.bytes, level.channels).to_vec();
+    RgbaImage::from_raw(level.width, level.height, pixels).expect("four bytes for each pixel")
 }
 
 /// The size of the level after one of size `(w, h)`.

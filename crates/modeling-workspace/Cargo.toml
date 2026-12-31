@@ -40,6 +40,9 @@ serde_json.workspace = true
 texts.workspace = true
 web-time.workspace = true
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+memmap2 = "0.9"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block = "0.1"
 metal = "0.32"

@@ -1,0 +1,33 @@
+use std::ops::{Deref, DerefMut};
+
+/// Zeroed memory for pixels that goes back to the system once dropped. The allocator of macOS
+/// keeps freed blocks of any size, so an app stays as large as the images it once decoded.
+#[derive(Debug)]
+pub(super) struct Buffer(
+    #[cfg(not(target_arch = "wasm32"))] memmap2::MmapMut,
+    #[cfg(target_arch = "wasm32")] Vec<u8>,
+);
+
+impl Buffer {
+    /// Panics where an allocation would abort.
+    pub(super) fn new(len: usize) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        return Self(memmap2::MmapMut::map_anon(len).expect("the system has memory left"));
+        #[cfg(target_arch = "wasm32")]
+        return Self(vec![0; len]);
+    }
+}
+
+impl Deref for Buffer {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl DerefMut for Buffer {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}

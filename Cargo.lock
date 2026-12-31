@@ -3647,6 +3647,7 @@ dependencies = [
  "js-sys",
  "log",
  "materials",
+ "memmap2",
  "metal",
  "model-cache",
  "model-mesh",
