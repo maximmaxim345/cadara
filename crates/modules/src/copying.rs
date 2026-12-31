@@ -1,8 +1,8 @@
 //! Copying a document into another project (`docs/specs/copy-to-project.md`).
 
 use project::{
-    ApplyError, DataId, DocumentId, ModuleRegistry, PlanDocumentsError, Project, ProjectView,
-    ProjectViewError, TakeDocumentsError, WriteRefusal,
+    ApplyError, AttachmentId, DataId, DocumentId, ModuleRegistry, PlanDocumentsError, Project,
+    ProjectView, ProjectViewError, TakeDocumentsError, WriteRefusal,
 };
 
 /// Error of [`copy_document`], which then changed nothing.
@@ -37,7 +37,8 @@ pub struct Copied {
 ///
 /// Every document it reads comes along, with the files they name and the materials they use, as
 /// one change that Undo takes back. The materials it adds are a change of their own, which stays
-/// like after every use of a material.
+/// like after every use of a material. A file the source was not given, as `is_given` tells, is
+/// only shown in the target too ([`Project::is_given`]).
 ///
 /// # Errors
 /// Returns [`CopyDocumentError`] when `target` takes no change now or a part of the copy can't be
@@ -45,6 +46,7 @@ pub struct Copied {
 pub fn copy_document(
     source: &ProjectView,
     document: DocumentId,
+    is_given: impl Fn(AttachmentId) -> bool,
     target: &mut Project,
     reg: &ModuleRegistry,
 ) -> Result<Copied, CopyDocumentError> {
@@ -55,7 +57,7 @@ pub fn copy_document(
     let view = target.create_view(reg)?;
     let library = materials::library_id(target);
     let materials = materials::plan_copied(source, &mut taken, &view, library)?;
-    let planned = target.plan_documents(&view, &taken, reg)?;
+    let planned = target.plan_documents(&view, &taken, is_given, reg)?;
     // Whatever refuses a change refuses this one first, and both are checked by now.
     target.apply_changes_in(materials, library, reg)?;
     target.apply_changes(planned.changes, reg)?;

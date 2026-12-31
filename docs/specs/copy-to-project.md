@@ -57,6 +57,10 @@ A part from an imported STEP file reads that file, so it brings the whole file
 with every other part in it and their names, also when it is the only part
 copied. Everybody who gets the other project gets that file.
 
+A file the project only shows, because somebody named it whose bytes never
+came from them (`docs/specs/saved-format.md` section 14.16), is only shown by
+the copy too: it stays on this device.
+
 What stays behind:
 
 - The history. The copy starts with one change, as with `Duplicate`.

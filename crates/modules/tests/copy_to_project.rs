@@ -25,7 +25,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
-use modules::{copy_document, Copied, CopyDocumentError};
+use modules::{Copied, CopyDocumentError};
 use peers::{bracket_of, depth, plain_rectangle, sketch_edit, EXTRUDE, SKETCH};
 use project::{
     Access, ChangeBuilder, DataId, DocumentId, ModuleRegistry, PlanDocumentsError, Project,
@@ -54,6 +54,16 @@ fn open(name: &str, reg: &ModuleRegistry) -> Project {
 
 fn view(project: &Project, reg: &ModuleRegistry) -> Arc<ProjectView> {
     Arc::new(project.create_view(reg).unwrap())
+}
+
+/// A copy of a project that was given all its files.
+fn copy_document(
+    source: &ProjectView,
+    document: DocumentId,
+    target: &mut Project,
+    reg: &ModuleRegistry,
+) -> Result<Copied, CopyDocumentError> {
+    modules::copy_document(source, document, |_| true, target, reg)
 }
 
 fn named(view: &ProjectView, name: &str) -> DocumentId {
@@ -426,7 +436,8 @@ fn a_part_keeps_its_number_in_the_parts_list_of_a_copied_drawing() {
         source,
         overrides: std::collections::BTreeMap::default(),
     };
-    let lost = DataId::new_v4();
+    let lost = new_document::<ModelingModule>(&mut peer, &reg, "/Lost", []);
+    let lost = primary(&view(&peer.project, &reg), lost);
     let number = |source, number| PartNumber {
         part: numbered(source),
         number,
@@ -514,6 +525,22 @@ fn files_come_along_once_and_only_those_used() {
     let files: Vec<_> = target.attachments().map(|(id, _)| id).collect();
     assert!(!files.is_empty() && !files.contains(&unused));
     assert!(target.missing_attachments().is_empty());
+}
+
+/// Somebody may have named it by its hash, to get what this device holds for another project.
+#[test]
+fn a_file_the_source_only_shows_is_only_shown_by_the_copy() {
+    let reg = modules::registry();
+    let source = open("step-import", &reg);
+    let from = view(&source, &reg);
+    let document = from.documents().next().unwrap().id;
+    let mut target = Project::new();
+    modules::copy_document(&from, document, |_| false, &mut target, &reg).unwrap();
+    assert!(target.attachments().count() > 0);
+    assert!(target.missing_attachments().is_empty() && target.given().is_empty());
+
+    copy_document(&from, document, &mut target, &reg).unwrap();
+    assert_eq!(target.given().len(), target.attachments().count());
 }
 
 /// Adds the reference image `bytes` to the part `data`.

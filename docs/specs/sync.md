@@ -138,9 +138,10 @@ Entries that only wait for their replay are not listed.
   Whoever sends an entry without having its file is answered as if nobody had
   it: the entry joins, and the file is not looked for on this device. The user
   still sees it when it is here for another project.
-- **What gives a project a file.** Three things do: the user adds it on this
-  device, a peer sends its bytes, or the archive or project it was made from
-  held it. An entry that comes over a connection never does, whoever it says
+- **What gives a project a file.** Four things do: the user adds it on this
+  device, a peer sends its bytes, the archive or project it was made from
+  held it, or a document that uses it is copied from a project that was given
+  it. An entry that comes over a connection never does, whoever it says
   wrote it, since a host can write one in the name of its guest.
 - **Files the list lacks.** An app that kept no list, on this device or on
   another one of the user, may have added files, and a list can be lost. So

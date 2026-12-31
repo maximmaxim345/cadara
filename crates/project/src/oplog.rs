@@ -401,5 +401,9 @@ pub(crate) enum PendingChange {
         id: DataId,
         args: ErasedSharedDataTransactionArgs,
     },
-    AddAttachment(AttachmentId, std::sync::Arc<Attachment>),
+    AddAttachment {
+        attachment: std::sync::Arc<Attachment>,
+        /// Whether the project is given the file with it ([`crate::Project::is_given`]).
+        given: bool,
+    },
 }

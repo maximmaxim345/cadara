@@ -108,7 +108,9 @@ fn copied(
     let taken = source.create_view(reg).unwrap();
     let taken = taken.take_documents(document, reg).unwrap();
     let shown = target.create_view(reg).unwrap();
-    target.plan_documents(&shown, &taken, reg).map(|_| ())
+    target
+        .plan_documents(&shown, &taken, |_| true, reg)
+        .map(|_| ())
 }
 
 #[test]

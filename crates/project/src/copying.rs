@@ -297,6 +297,9 @@ impl Project {
     /// The changes are played on empty data first and must give exactly the state taken, so a
     /// copy is whole or not made at all. They name no document or data of either project.
     ///
+    /// `is_given` tells which files the source was given ([`Project::is_given`]). Any other one
+    /// is only shown here too.
+    ///
     /// # Errors
     /// Returns [`PlanDocumentsError`] when they don't, or no other device would take them.
     ///
@@ -306,6 +309,7 @@ impl Project {
         &self,
         view: &ProjectView,
         taken: &TakenDocuments,
+        is_given: impl Fn(AttachmentId) -> bool,
         reg: &ModuleRegistry,
     ) -> Result<PlannedCopy, PlanDocumentsError> {
         let mut cb = ChangeBuilder::from(self);
@@ -341,8 +345,11 @@ impl Project {
         if !crate::files_fit_an_entry(taken.files().map(|(_, size)| size as u64)) {
             return Err(PlanDocumentsError::TooLarge);
         }
-        for file in taken.files.values() {
-            cb.add_shared_attachment(Arc::clone(file));
+        for (id, file) in &taken.files {
+            cb.changes.push(crate::PendingChange::AddAttachment {
+                attachment: Arc::clone(file),
+                given: is_given(*id),
+            });
         }
         let mut places = Places {
             documents: (view.documents.values())
@@ -434,7 +441,9 @@ fn check(
 ) -> Result<(), PlanDocumentsError> {
     let changes = cb.changes.iter().filter_map(|change| match change {
         crate::PendingChange::Change(change) => Some(change.clone()),
-        crate::PendingChange::AddAttachment(id, _) => Some(Change::AddAttachment(*id)),
+        crate::PendingChange::AddAttachment { attachment, .. } => {
+            Some(Change::AddAttachment(attachment.id()))
+        }
         crate::PendingChange::SessionTransaction { .. }
         | crate::PendingChange::SharedTransaction { .. } => None,
     });

@@ -419,8 +419,10 @@ impl ChangeBuilder {
     /// Like [`Self::add_attachment`], keeping the values computed from `attachment` before.
     pub fn add_shared_attachment(&mut self, attachment: Arc<Attachment>) -> AttachmentId {
         let id = attachment.id();
-        self.changes
-            .push(PendingChange::AddAttachment(id, attachment));
+        self.changes.push(PendingChange::AddAttachment {
+            attachment,
+            given: true,
+        });
         id
     }
 
@@ -1266,7 +1268,7 @@ impl Project {
     ) -> Result<(), ApplyError> {
         let only_user = cb.changes.iter().all(|change| match change {
             PendingChange::Change(change) => matches!(change, Change::UserTransaction { .. }),
-            PendingChange::AddAttachment(..) => false,
+            PendingChange::AddAttachment { .. } => false,
             PendingChange::SessionTransaction { .. } | PendingChange::SharedTransaction { .. } => {
                 true
             }
@@ -1302,7 +1304,7 @@ impl Project {
                 PendingChange::Change(change) => change.module(),
                 PendingChange::SessionTransaction { args, .. } => Some(args.module),
                 PendingChange::SharedTransaction { args, .. } => Some(args.module),
-                PendingChange::AddAttachment(..) => None,
+                PendingChange::AddAttachment { .. } => None,
             };
             if let Some(module) = module {
                 if !reg.0.contains_key(&module) {
@@ -1330,12 +1332,15 @@ impl Project {
         for pc in cb.changes {
             match pc {
                 PendingChange::Change(c) => grouped.push(c),
-                PendingChange::AddAttachment(id, attachment) => {
+                PendingChange::AddAttachment { attachment, given } => {
+                    let id = attachment.id();
                     Arc::make_mut(&mut self.attachments)
                         .entry(id)
                         .or_insert(attachment);
                     // The user picked it here, whoever named it before.
-                    self.given.add(id);
+                    if given {
+                        self.given.add(id);
+                    }
                     grouped.push(Change::AddAttachment(id));
                 }
                 PendingChange::SessionTransaction { id, args } => {

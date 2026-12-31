@@ -362,13 +362,20 @@ impl App {
     /// original, saying whether a draft stayed with the original. `None` after saying why not.
     fn copy_into(&mut self, dialog: &CopyDialog, target: &Path) -> Option<(Copied, bool)> {
         let kinds = crate::workspaces::kinds();
-        let source = Arc::clone(self.project_view_of(&dialog.source)?);
+        let (project, source) = self.project_of(&dialog.source)?;
+        let (given, source) = (project.given().clone(), Arc::clone(source));
         if !self.ensure_open(target) {
             return None;
         }
         let mut copied = None;
         let written = self.write_project(target, |project, _, reg| {
-            let made = copy_document(&source, dialog.document, project, reg)?;
+            let made = copy_document(
+                &source,
+                dialog.document,
+                |file| given.contains(&file),
+                project,
+                reg,
+            )?;
             let view = project.create_view(reg)?;
             let mut cb = project::ChangeBuilder::from(&view);
             for (from, to) in &made.data {
