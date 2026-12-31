@@ -454,3 +454,19 @@ fn replacing_the_chosen_folder_requires_a_new_choice() {
     shell.msg("copydialog:accept");
     assert_eq!(shell.document_names(), ["Arm"]);
 }
+
+#[test]
+fn a_copy_into_a_closed_project_can_be_undone_after_going_home() {
+    let mut shell = lamps_and_shop(&["Arm"]);
+    shell.msg("save");
+    shell.restart();
+    shell.msg(&format!("openproject:{}", shell.project_index("Lamps")));
+    shell.msg("copyto:0");
+    shell.msg("copydialog:accept");
+    assert_eq!(shell.document_names(), ["Arm"]);
+    assert_eq!(shell.tab_count(), 0);
+    shell.msg("nav:0");
+    shell.msg(&format!("openproject:{}", shell.project_index("Shop")));
+    shell.command_key("z");
+    assert!(shell.document_names().is_empty());
+}

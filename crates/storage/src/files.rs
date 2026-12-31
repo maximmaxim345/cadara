@@ -531,6 +531,13 @@ impl Autosave {
         self.folder
     }
 
+    /// The saved revision when it covers the entire current log.
+    #[must_use]
+    pub fn saved_revision(&self, project: &project::Project) -> Option<crate::fs::Revision> {
+        self.base
+            .filter(|_| self.saved_len == project.log_len() && self.all_landed(project))
+    }
+
     /// Whether these log bytes are the revision this window opened or last saved.
     #[must_use]
     pub fn matches_log(&self, bytes: &[u8]) -> bool {

@@ -111,6 +111,23 @@ pub struct OpenProject {
     pub compared: bool,
 }
 
+/// What this window keeps for Undo, without retaining the project, views or models.
+pub struct Released {
+    folder: storage::fs::FolderId,
+    revision: storage::fs::Revision,
+    sessions: project::LocalSessions,
+}
+
+impl Released {
+    fn from_open(open: OpenProject) -> Option<Self> {
+        Some(Self {
+            folder: open.autosave.folder()?,
+            revision: open.autosave.saved_revision(&open.project)?,
+            sessions: open.project.into_local_sessions()?,
+        })
+    }
+}
+
 /// File messages, see `App::update_files`.
 #[derive(Debug, Clone)]
 pub enum FileMessage {
@@ -1023,6 +1040,14 @@ impl App {
                     .open_branch_of_user(&self.reg)
                     .expect("modules of a loaded project are registered");
                 project.switch_branch(open);
+                // Restoring a draft can start a session, so resume before recovery.
+                if let Some(released) = self.released.remove(path) {
+                    if storage::fs::store().folder_id(path).ok() == Some(released.folder)
+                        && storage::fs::Revision::of(&stored) == released.revision
+                    {
+                        project.resume_local_sessions(released.sessions);
+                    }
+                }
                 self.preview_guards.open_branch(path, open);
                 let mut kept = Vec::new();
                 let mut dropped = Vec::new();
@@ -1354,7 +1379,9 @@ impl App {
                 index += 1;
                 continue;
             }
-            self.open_projects.remove(index);
+            if let Some(history) = Released::from_open(self.open_projects.remove(index)) {
+                self.released.insert(path.clone(), history);
+            }
             released.push(path);
         }
         if !released.is_empty() {

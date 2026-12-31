@@ -315,7 +315,10 @@ deleting and moving out inline parts. So is a merge of a branch into the
 open one (`branches.md` section 8), which reads `Undo merge of Tall`.
 Changes inside a document belong to that document's own Undo.
 It reaches back to when Hinagata was started and only takes back what this
-person did, the newest step first. What another person deleted, or what
+person did, the newest step first. Leaving for Home and returning keeps
+Undo and Redo even without a document tab. If another window changed the
+saved project while it was closed, it opens with fresh history for Undo.
+What another person deleted, or what
 was deleted before a restart, comes back with `Create branch from here` in
 History (`branches.md` section 4). With view only access it does nothing.
 

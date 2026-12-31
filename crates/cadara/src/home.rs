@@ -1578,6 +1578,9 @@ impl App {
                 open.autosave.move_to(to.clone());
             }
         }
+        if let Some(history) = self.released.remove(from) {
+            self.released.insert(to.clone(), history);
+        }
         self.sessions.move_to(from, &to);
         self.move_step_reads(from, &to);
         self.follow_tabs(from, &to);

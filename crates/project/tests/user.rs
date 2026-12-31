@@ -263,3 +263,32 @@ fn the_names_of_the_users_are_the_last_each_wrote_under() {
     assert_eq!(names[&ana], "Ana B.");
     assert_eq!(names[&ben], "Ben");
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn only_the_same_user_can_resume_the_released_branch_sessions() {
+    let reg = registry();
+    let user = UserId::new();
+    let (mut project, data) = project_of(user, &reg);
+    let main = project.current_session().unwrap();
+    let other = BranchId::new();
+    project.merge_branch(BranchId::main(), other);
+    project.switch_branch(other);
+    edit(&mut project, &reg, data, 2);
+    let branch = project.current_session().unwrap();
+    let bytes = project.to_bytes(&reg).unwrap();
+    let sessions = project.into_local_sessions().unwrap();
+
+    let mut reopened = Project::from_bytes(&bytes, &reg).unwrap();
+    reopened.set_user(user, None);
+    reopened.resume_local_sessions(sessions);
+    assert_eq!(reopened.current_session(), Some(main));
+    reopened.switch_branch(other);
+    assert_eq!(reopened.current_session(), Some(branch));
+
+    let mut another = Project::from_bytes(&bytes, &reg).unwrap();
+    another.set_user(UserId::new(), None);
+    another.resume_local_sessions(reopened.into_local_sessions().unwrap());
+    assert_eq!(another.current_session(), None);
+    another.switch_branch(other);
+    assert_eq!(another.current_session(), None);
+}

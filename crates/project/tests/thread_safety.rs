@@ -32,6 +32,7 @@ fn test_send_sync() {
     assert_send_sync::<History>();
     assert_send_sync::<HistoryError>();
     assert_send_sync::<SessionId>();
+    assert_send_sync::<LocalSessions>();
     assert_send_sync::<CheckpointId>();
 
     assert_send_sync::<Follower>();
