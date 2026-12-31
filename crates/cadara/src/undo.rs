@@ -105,7 +105,91 @@ impl App {
         self.shell_notice = None;
     }
 
+    /// Notes that the pointer or the ring came onto the notices, or left them.
+    pub(crate) const fn rest_on_notice(&mut self, rested_on: bool) {
+        self.notice_rested_on = rested_on;
+    }
+
+    /// The shell's notice on the page of the tab it belongs to.
+    pub(crate) fn shown_shell_notice(&self) -> Option<&str> {
+        let (text, _, tab) = self.shell_notice.as_ref()?;
+        (self.shows_document() && *tab == self.tab().map(Tab::shown)).then_some(text)
+    }
+
+    fn shows_document(&self) -> bool {
+        self.active_tab == crate::home::ActiveTab::Document
+    }
+
+    /// The ends of the notices on screen that go by themselves.
+    fn notice_ends(&mut self) -> impl Iterator<Item = &mut Instant> {
+        let document = self.shows_document();
+        let shell = self.shown_shell_notice().is_some();
+        let page = self.shows_page_notice();
+        let workspace = self
+            .active_doc
+            .filter(|_| document)
+            .and_then(|index| self.tabs.get_mut(index))
+            .and_then(|tab| tab.workspace.notice_end());
+        let shell = (self.shell_notice.as_mut().filter(|_| shell)).map(|(_, end, _)| end);
+        let page = (self.home.notice.as_mut().filter(|_| page)).map(|notice| &mut notice.until);
+        shell
+            .into_iter()
+            .chain(page)
+            .chain(workspace)
+            .chain(self.export.ended_until())
+    }
+
+    /// How often the app looks whether the time of a notice of the shell on screen ran out, seldom
+    /// while the pointer or the ring keeps it. The next message drops one that is not on screen.
+    pub(crate) fn notice_poll(&self) -> Option<Duration> {
+        let waits = self.shown_shell_notice().is_some()
+            || self.shows_page_notice()
+            || self.export_ended_shows();
+        waits.then(|| Duration::from_millis(if self.notice_rested_on { 250 } else { 20 }))
+    }
+
+    /// Whether a notice shows that stays until its work or its question is done.
+    fn shows_lasting_notice(&self) -> bool {
+        if self.shows_document() {
+            self.running_notice(false, false).is_some()
+                || self
+                    .shown_workspace()
+                    .is_some_and(|(workspace, show)| workspace.panels(show).notice.is_some())
+        } else {
+            self.running_page_notice().is_some()
+        }
+    }
+
+    /// Lets the time of every notice run out, on screen or not.
+    #[cfg(debug_driver)]
+    pub(crate) fn pass_notice_time(&mut self) {
+        let now = Instant::now();
+        self.notice_ends().for_each(|end| *end = now);
+        if let Some((_, end, _)) = &mut self.shell_notice {
+            *end = now;
+        }
+        if let Some(notice) = &mut self.home.notice {
+            notice.until = now;
+        }
+    }
+
+    /// Lets no notice go while the pointer or the ring is on one, nor right after it left.
+    fn hold_notices(&mut self) {
+        if !self.notice_rested_on {
+            return;
+        }
+        let until = Instant::now() + NOTICE_STAYS;
+        let mut held = false;
+        for end in self.notice_ends() {
+            *end = until.max(*end);
+            held = true;
+        }
+        // With no notice left on screen nothing would say that the pointer went.
+        self.notice_rested_on = held || self.shows_lasting_notice();
+    }
+
     pub(crate) fn drop_expired_notice(&mut self) {
+        self.hold_notices();
         if self
             .shell_notice
             .as_ref()
@@ -126,10 +210,8 @@ impl App {
         stops: bool,
     ) -> Option<iced::Element<'_, Message>> {
         let text = self
-            .shell_notice
-            .as_ref()
-            .filter(|(_, _, tab)| *tab == self.tab().map(Tab::shown))
-            .map(|(text, _, _)| text.clone().into())
+            .shown_shell_notice()
+            .map(|text| text.to_owned().into())
             .or(notice)
             .map(|workspace::Notice { text, buttons }| {
                 let buttons = buttons.into_iter().map(|(label, message)| {
@@ -169,5 +251,7 @@ pub fn above_each_other<'a>(
     }
 }
 
+/// How long a notice stays at least once the pointer and the ring left it.
+const NOTICE_STAYS: Duration = Duration::from_secs(1);
 /// How long a notice shows.
 pub const NOTICE_TIME: Duration = Duration::from_millis(2000);

@@ -653,10 +653,10 @@ impl Workspace for PartWorkspace {
         let mut subscriptions = vec![iced::event::listen_with(|e, status, _window| {
             event(&e, status)
         })];
-        if self.sketch_notice.is_some() || self.prompt_blink.is_some() || self.typing_k_factor() {
+        if self.prompt_blink.is_some() || self.typing_k_factor() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
-        if self.new_file_busy() || self.failed_step.is_some() {
+        if self.new_file_busy() || self.sketch_notice.is_some() || self.failed_step.is_some() {
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }
@@ -762,6 +762,14 @@ impl Workspace for PartWorkspace {
 
     fn asks(&self) -> bool {
         self.confirms_delete()
+    }
+
+    fn notice_end(&mut self) -> Option<&mut iced::time::Instant> {
+        (self.sketch_notice.as_mut().map(|notice| &mut notice.until)).or_else(|| {
+            self.failed_step
+                .as_mut()
+                .map(crate::failed_step::FailedStep::until)
+        })
     }
 
     fn side_panels_hidden(&mut self) {

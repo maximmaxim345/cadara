@@ -333,7 +333,8 @@ History (`branches.md` section 4). With view only access it does nothing.
 - Every undo and redo on the page names itself the same way, "Undid
   deleting Block (2)" or "Redid deleting Block (2)", with a button for the
   way back, `Redo` or `Undo`.
-- A notice with a button shows for 5 s, and goes at once when anything
+- A notice with a button shows for 5 s, longer while the pointer or the ring is
+  on it (`ux-core.md` 6.8), and goes at once when anything
   else changes in the project. Its button never takes back a later change.
   It shows on every page of its project, above the floating buttons on
   Compact and Phone, and under an open menu or question.

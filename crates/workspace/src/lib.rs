@@ -133,6 +133,11 @@ pub trait Workspace {
     }
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
+    /// When the notice of the workspace goes, which the shell moves while the pointer or the ring is
+    /// on it, `None` when it shows none that goes by itself.
+    fn notice_end(&mut self) -> Option<&mut iced::time::Instant> {
+        None
+    }
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The tab shows another point in History: `cx` holds a new copy of the project, whose

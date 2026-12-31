@@ -676,6 +676,8 @@ pub struct Inbox {
     /// The application builds its controls at touch density, so the pointer
     /// picks edges and grabs handles from farther away.
     pub touch_density: bool,
+    /// The user asked their system for less motion, so the camera jumps where it would fly.
+    pub reduced_motion: bool,
 }
 
 /// The floating panels over the view when a dialog opens or closes, and the draft it opened.
@@ -1424,7 +1426,11 @@ impl ModelingViewportState {
         let Some(animation) = &mut self.view.view_animation else {
             return;
         };
-        let (camera, done) = animation.camera_at(now);
+        let (camera, done) = if self.inbox.reduced_motion {
+            (animation.end().clone(), true)
+        } else {
+            animation.camera_at(now)
+        };
         self.view.camera = Camera {
             aspect: self.view.camera.aspect,
             ..camera

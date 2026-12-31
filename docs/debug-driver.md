@@ -268,6 +268,10 @@ and `up` in one command file, since a press held for 0.5 s becomes a long
 press. A long press is `down`, a `sleep` of at least 0.6 s, then `move`
 lines or `up`.
 
+`msg motion:reduced` makes the camera jump as for a user who asked their system
+for less motion, `msg motion:full` makes it fly whatever the system says, and
+`msg motion:system` asks the system again (`ux-core.md` 6.8).
+
 `msg density:on` turns `Touch-sized controls` of the app's settings on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size

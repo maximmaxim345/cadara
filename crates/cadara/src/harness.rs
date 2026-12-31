@@ -2354,9 +2354,12 @@ impl ShellHarness {
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
         workspace_kit::export::slicer::stand_in(None);
         std::env::set_var("CADARA_SESSIONS_HERE", "1");
+        let mut app = crate::App::new(false);
+        // Not what the system of whoever runs the tests asks for.
+        app.motion.debug_set("full");
         Self {
             root,
-            app: crate::App::new(false),
+            app,
             held: None,
             closes: false,
             held_meshes: None,
@@ -4938,6 +4941,48 @@ impl ShellHarness {
     pub fn end_notice(&mut self) {
         self.app.end_notice();
         self.frame();
+    }
+
+    /// How often the app looks whether the time of a notice of the shell ran out.
+    #[must_use]
+    pub fn notice_poll(&self) -> Option<std::time::Duration> {
+        self.app.notice_poll()
+    }
+
+    /// Draws a frame with the pointer where it rests and handles the messages it sent, returning
+    /// how many.
+    pub fn redraw(&mut self) -> usize {
+        let now = iced::time::Instant::now();
+        let event = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+        let cursor = iced::mouse::Cursor::Available(self.ui.cursor);
+        self.with_page(|ui, renderer, messages| {
+            let clipboard = &mut iced::advanced::clipboard::Null;
+            let _ = ui.update(&[event], cursor, renderer, clipboard, messages);
+            messages.len()
+        })
+    }
+
+    /// Lets the time of the notices run out, unless something keeps them.
+    pub fn pass_notice_time(&mut self) {
+        self.app.pass_notice_time();
+        self.poll();
+    }
+
+    /// Asks for less motion, or for all of it, as the user does in their system.
+    pub fn reduce_motion(&mut self, reduced: bool) {
+        self.app
+            .motion
+            .debug_set(if reduced { "reduced" } else { "full" });
+        self.poll();
+    }
+
+    /// Whether the camera of the view on screen is on its way.
+    #[must_use]
+    pub fn camera_moves(&self) -> bool {
+        self.app
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .is_some_and(|state| state.view.view_animation.is_some())
     }
 
     /// Shows `message` in the banner of a failed file operation, then draws a frame.

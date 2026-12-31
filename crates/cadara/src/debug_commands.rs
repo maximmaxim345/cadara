@@ -616,6 +616,8 @@ impl App {
                     if density == "off" {
                         icara::density::set_touched(false);
                     }
+                } else if let Some(motion) = name.strip_prefix("motion:") {
+                    self.motion.debug_set(motion);
                 } else if let Some(command) = crate::debug_materials::library_command(name) {
                     self.debug_material(command);
                 } else if let Some(n) = name.strip_prefix("opendata:") {

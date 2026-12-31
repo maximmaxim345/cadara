@@ -32,6 +32,7 @@ impl App {
         self.let_hidden_scenes_go(iced::time::Instant::now());
         self.sync_scroll_input();
         self.sync_touch();
+        self.sync_motion();
         self.drop_expired_notice();
         self.notice_failed_build();
         self.undo_for_tap();
@@ -86,6 +87,23 @@ impl App {
                     s.inbox.touch_density = touch;
                     s.view.pointer_touch |= finger;
                 });
+        }
+    }
+
+    /// Tells the view on screen whether its camera jumps, as the system asks for less motion.
+    fn sync_motion(&mut self) {
+        let still = self.motion.reduced();
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let state = &tab.viewport.state;
+        if state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.inbox.reduced_motion != still)
+        {
+            state.with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.reduced_motion = still;
+            });
         }
     }
 

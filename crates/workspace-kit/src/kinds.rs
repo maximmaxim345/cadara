@@ -572,6 +572,7 @@ trait Dispatch {
     fn close_menu(&mut self) -> bool;
     fn asks(&self) -> bool;
     fn side_panels_hidden(&mut self);
+    fn notice_end(&mut self) -> Option<&mut iced::time::Instant>;
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
     fn change_name(
         &self,
@@ -682,6 +683,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn side_panels_hidden(&mut self) {
         Workspace::side_panels_hidden(self);
+    }
+
+    fn notice_end(&mut self) -> Option<&mut iced::time::Instant> {
+        Workspace::notice_end(self)
     }
 
     fn reads_only(&self, message: &WorkspaceMessage) -> bool {
@@ -991,6 +996,10 @@ impl WorkspaceState {
 
     pub fn side_panels_hidden(&mut self) {
         self.workspace.side_panels_hidden();
+    }
+
+    pub fn notice_end(&mut self) -> Option<&mut iced::time::Instant> {
+        self.workspace.notice_end()
     }
 
     pub fn enter(&mut self, lend: Lend<'_>) {

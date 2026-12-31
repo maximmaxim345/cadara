@@ -1590,7 +1590,7 @@ impl App {
         sheet: f32,
     ) -> Option<iced::Element<'a, Message>> {
         let Some((error, on)) = self.shown_file_error() else {
-            return notice;
+            return notice.map(|notice| self.staying(notice));
         };
         // The message wraps before the close button, which a narrow window would squeeze out.
         let text_width = (self.window.width - sheet - BESIDE_MESSAGE).max(120.0);
@@ -1609,12 +1609,18 @@ impl App {
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
+        let notice = notice.map(|notice| self.staying(notice));
         Some(
             iced::widget::column![notice, icara::shield(banner)]
                 .spacing(8)
                 .align_x(iced::Alignment::Center)
                 .into(),
         )
+    }
+
+    /// The notices in `content`, which stay while the pointer or the ring is on them.
+    fn staying<'a>(&self, content: iced::Element<'a, Message>) -> iced::Element<'a, Message> {
+        icara::rested_on(content, self.notice_rested_on, Message::NoticeRestedOn)
     }
 }
 
