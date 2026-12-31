@@ -553,7 +553,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, change picked faces, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
+| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine, split or transform bodies, change picked faces, add ribs, coils, threads, gears, lids, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
 | `assembly` | `assembly_edit` | Place whole documents and again the Parts modeled in the Assembly, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
@@ -808,8 +808,28 @@ the app gave one a formula, change it there.
   the body the way its `neutral` plane faces, `flip` the other way.
 - An axis or direction is of kind `origin`, `edge`, `face`, `line` of a
   sketch or `datum`. A plane is of kind `origin`, `face` or `datum`.
+- `split` cuts up to 16 bodies along a plane or the whole surface of a picked
+  face. `rib` takes one `curve` of an open sketch chain,
+  which comes along to its ends. `coil` winds a round or square wire, or all
+  closed regions of a sketch, around an axis, and its `rise` is a pitch or a
+  height. `thread` takes round faces, each a rod or a hole, and `form` is a
+  metric `screw`, a `custom` size or a `jar_lid`. `gear` sits on the origin,
+  a face, a round edge or a sketch point, and `form` is `outside`, a `ring`
+  or a `rack`. `lid` covers the hollow body around the `rim`, and `snap_mm`
+  makes it snap in.
+- A size you leave out gets the value the dialog starts with.
 - These steps, like `hole`, are the ones their dialogs make from the same
-  picks and numbers, and they are refused in the dialogs' words.
+  picks and numbers, and they are refused in the dialogs' words. Only a coil
+  of a sketch names all its regions where the dialog lists the picked ones,
+  so a region drawn later joins the coil.
+- A `coil` of a sketch has a limit, also after a later change of its turns or
+  its sketch. With one region, the sides of its outline times the turns are at
+  most 400. With 2 to 16 regions, regions times all their sides times turns
+  are at most 120. An outline counts as at least 4 sides, a circle too, and a
+  spline as many as it has points. The sketch has to solve, without projected
+  edges, text or formulas on sketch patterns, since the regions are counted
+  before the build. A larger coil a person made stays, and you can only make
+  it smaller.
 - For `linear_pattern`, `circular_pattern` or `mirror`, pick a `step` in
   the Part. Use `"source":"body"` for separate copies of one whole body.
   Use `"source":"feature"` to repeat material added or cut by an Extrude

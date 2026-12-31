@@ -7,6 +7,8 @@ mod assembly_edit;
 mod assembly_explosions;
 #[path = "../assembly_moving.rs"]
 mod assembly_moving;
+#[path = "../coils.rs"]
+mod coils;
 #[path = "../dependencies.rs"]
 mod dependencies;
 #[path = "../drawing_assembly.rs"]

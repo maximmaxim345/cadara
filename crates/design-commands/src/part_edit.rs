@@ -10,8 +10,10 @@ use uuid::Uuid;
 
 mod inputs;
 mod planes;
+mod solids;
 pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
 pub use planes::{AxisPick, FaceMovement, PlanePick};
+pub use solids::{CoilRise, CoilSection, GearCenter, GearForm, RibSide, ThreadForm, ThreadRun};
 
 /// Number of instances including the source in one Part pattern.
 pub const MAX_PATTERN_COUNT: u32 = 32;
@@ -589,6 +591,118 @@ pub enum Edit {
         #[serde(default)]
         inside: bool,
     },
+    Split {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// The steps that create the bodies to cut.
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        body_steps: Vec<Target>,
+        /// A face cuts along its whole surface, also a round one.
+        by: PlanePick,
+    },
+    Rib {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        sketch: Target,
+        /// One curve of an open chain, which comes along to its ends.
+        curve: Target,
+        /// Omit for a tenth of the length of the chain.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: Option<f64>,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        side: RibSide,
+        /// Fills the other side of the chain than the one the body lies nearer on.
+        #[serde(default)]
+        flip: bool,
+    },
+    Coil {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: Mode,
+        axis: AxisPick,
+        section: CoilSection,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 100)))]
+        revolutions: f64,
+        rise: CoilRise,
+        /// Winds along the axis the other way.
+        #[serde(default)]
+        flip: bool,
+    },
+    Thread {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// Round faces, each a rod or a hole.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Omit for the one that fits the first face.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "ThreadForm", default))]
+        form: Option<ThreadForm>,
+        /// Omit for the one that suits its form.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "ThreadRun", default))]
+        run: Option<ThreadRun>,
+        /// Moves the thread away from its partner. Omit for what prints well.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        play_mm: Option<f64>,
+        #[serde(default)]
+        left_handed: bool,
+        /// Starts at the other end of the faces.
+        #[serde(default)]
+        flip: bool,
+    },
+    Gear {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// Keeps it a body of its own instead of joining it.
+        #[serde(default)]
+        new_body: bool,
+        center: GearCenter,
+        form: GearForm,
+        /// A ring needs more.
+        #[cfg_attr(feature = "schema", schemars(range(min = 8, max = 200)))]
+        teeth: u32,
+        /// The pitch diameter over the number of teeth.
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.5, max = 20)))]
+        module_mm: f64,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        width_mm: f64,
+        /// Between the teeth of two gears.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        play_mm: Option<f64>,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360)))]
+        turn_deg: f64,
+    },
+    Lid {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// A flat face around the opening of a hollow body, or one of its edges.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::shape"))]
+        rim: Selection,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        lip_height_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        lip_thickness_mm: Option<f64>,
+        /// Between the lip and the wall.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        gap_mm: Option<f64>,
+        /// Adds a ridge this high to the lip that snaps into the body.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        snap_mm: Option<f64>,
+    },
 }
 }
 
@@ -639,7 +753,13 @@ impl Action {
             | Self::OffsetFace
             | Self::MoveFace
             | Self::Draft
-            | Self::Thicken => Exposure::Open,
+            | Self::Thicken
+            | Self::Split
+            | Self::Rib
+            | Self::Coil
+            | Self::Thread
+            | Self::Gear
+            | Self::Lid => Exposure::Open,
         }
     }
 }
@@ -667,7 +787,8 @@ impl Edit {
             Self::Shell { faces, .. }
             | Self::DeleteFace { faces, .. }
             | Self::OffsetFace { faces, .. }
-            | Self::Thicken { faces, .. } => faces.iter().collect(),
+            | Self::Thicken { faces, .. }
+            | Self::Thread { faces, .. } => faces.iter().collect(),
             Self::MoveFace {
                 faces, movement, ..
             } => {
@@ -687,6 +808,10 @@ impl Edit {
                 picks.extend(end.selection());
                 picks
             }
+            Self::Split { by, .. } => by.selection().into_iter().collect(),
+            Self::Coil { axis, .. } => axis.selection().into_iter().collect(),
+            Self::Gear { center, .. } => center.selection().into_iter().collect(),
+            Self::Lid { rim, .. } => vec![rim],
             _ => Vec::new(),
         }
     }
@@ -933,7 +1058,13 @@ impl Edit {
             | Self::OffsetFace { .. }
             | Self::MoveFace { .. }
             | Self::Draft { .. }
-            | Self::Thicken { .. } => self.check_step(visit),
+            | Self::Thicken { .. }
+            | Self::Split { .. }
+            | Self::Rib { .. }
+            | Self::Coil { .. }
+            | Self::Thread { .. }
+            | Self::Gear { .. }
+            | Self::Lid { .. } => self.check_step(visit),
             Self::SetUnits { .. } => true,
             Self::SetMaterial { body_steps, .. } | Self::RemoveMaterial { body_steps } => {
                 solid_inputs(body_steps, 1, visit)
@@ -1005,6 +1136,9 @@ impl Edit {
                 Some(axis) => axis.drawn_in(),
                 None => None,
             },
+            Self::Rib { sketch, .. } => Some(sketch),
+            Self::Coil { axis, .. } => axis.drawn_in(),
+            Self::Gear { center, .. } => center.drawn_in(),
             _ => None,
         }
     }
@@ -1012,7 +1146,16 @@ impl Edit {
     /// The steps a dialog fills from picks of several kinds. A size of zero or less passes, since
     /// the tool refuses it in the words of its dialog.
     fn check_step(&mut self, visit: impl FnMut(&mut Target) -> bool) -> bool {
-        inputs::one_snapshot(&self.selections()) && self.check_faces(visit)
+        inputs::one_snapshot(&self.selections())
+            && match self {
+                Self::Split { .. }
+                | Self::Rib { .. }
+                | Self::Coil { .. }
+                | Self::Thread { .. }
+                | Self::Gear { .. }
+                | Self::Lid { .. } => self.check_form(visit),
+                _ => self.check_faces(visit),
+            }
     }
 
     fn check_faces(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
@@ -1063,6 +1206,96 @@ impl Edit {
                 thickness_mm,
                 ..
             } => text(name) && picks(faces, &[SelectionKind::Face]) && inputs::size(*thickness_mm),
+            _ => false,
+        }
+    }
+
+    fn check_form(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::Split {
+                name,
+                body_steps,
+                by,
+            } => text(name) && solid_inputs(body_steps, 1, &mut visit) && by.check(&mut visit),
+            Self::Rib {
+                name,
+                sketch,
+                curve,
+                thickness_mm,
+                ..
+            } => {
+                text(name)
+                    && visit(sketch)
+                    && visit(curve)
+                    && sketch != curve
+                    && inputs::sizes([*thickness_mm])
+            }
+            Self::Coil {
+                name,
+                axis,
+                section,
+                revolutions,
+                rise,
+                ..
+            } => {
+                text(name)
+                    && axis.check(&mut visit)
+                    && section.check(&mut visit)
+                    && inputs::size(*revolutions)
+                    && rise.valid()
+            }
+            Self::Thread {
+                name,
+                faces,
+                form,
+                run,
+                play_mm,
+                ..
+            } => {
+                text(name)
+                    && picks(faces, &[SelectionKind::Face])
+                    && form.as_ref().is_none_or(ThreadForm::valid)
+                    && run.as_ref().is_none_or(ThreadRun::valid)
+                    && inputs::sizes([*play_mm])
+            }
+            Self::Gear {
+                name,
+                center,
+                form,
+                module_mm,
+                width_mm,
+                play_mm,
+                turn_deg,
+                ..
+            } => {
+                text(name)
+                    && center.check(&mut visit)
+                    && form.valid()
+                    && inputs::size(*module_mm)
+                    && inputs::size(*width_mm)
+                    && inputs::sizes([*play_mm])
+                    && coordinate(*turn_deg)
+            }
+            Self::Lid {
+                name,
+                rim,
+                thickness_mm,
+                lip_height_mm,
+                lip_thickness_mm,
+                gap_mm,
+                snap_mm,
+            } => {
+                let sizes = [
+                    thickness_mm,
+                    lip_height_mm,
+                    lip_thickness_mm,
+                    gap_mm,
+                    snap_mm,
+                ];
+                text(name)
+                    && inputs::pick(rim, &[SelectionKind::Face, SelectionKind::Edge])
+                    && inputs::sizes(sizes.map(|size| *size))
+            }
             _ => false,
         }
     }

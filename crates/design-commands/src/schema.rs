@@ -200,6 +200,9 @@ pub(super) fn datum_pick(_: &mut SchemaGenerator) -> Schema {
 pub(super) fn edge(_: &mut SchemaGenerator) -> Schema {
     pick(json!({"const":"edge"}))
 }
+pub(super) fn shape(_: &mut SchemaGenerator) -> Schema {
+    pick(json!({"enum":["face","edge"]}))
+}
 pub(super) fn joint_picks(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"enum":["face","edge"]}), (0, 2), (1, 1))
 }

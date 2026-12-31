@@ -838,6 +838,12 @@ async def step_commands(call, doc):
         # Creating a sketch reports just the sketch.
         return [row.get("object", row.get("sketch")) for row in result["result"]["operations"]]
 
+    def sketch(action, alias=None, **fields):
+        return "sketch_edit", alias, dict(action=action, **fields)
+
+    def part(action, alias=None, **fields):
+        return "part_edit", alias, dict(action=action, name="Step", **fields)
+
     async def total():
         size = await call("inspect", document=doc, section="geometry")
         assert not (await call("inspect", document=doc, section="issues"))["result"]["items"]
@@ -847,14 +853,69 @@ async def step_commands(call, doc):
         await rebuild(*[("part_edit", None, dict(action="remove", step=step)) for step in steps])
         assert math.isclose(await total(), 12000, rel_tol=1e-9)
 
+    def about(volume, expected, tolerance):
+        assert abs(volume - expected) <= tolerance * expected, (volume, expected)
+
+    around_z = dict(kind="origin", axis="z")
     bore = await add("hole", lambda face, edge: dict(
         place=dict(kind="face", face=face(top), at_mm=[10, 10, 12], from_edges=[
             dict(edge=edge([0, 12.5, 12]), distance_mm=8)]),
         shape=dict(kind="round", diameter_mm=6), end=dict(kind="through")))
     await check("hole", 12000 - math.pi * 9 * 12)
+    turns = await add("thread", lambda face, edge: dict(faces=[face([8, 10, 6])]))
+    assert await total() != 12000 - math.pi * 9 * 12
+    await rebuild(("part_edit", None, dict(action="remove", step=turns)))
     closed = await add("delete_face", lambda face, edge: dict(faces=[face([8, 10, 6])]))
     await check("delete_face", 12000)
     await drop(closed, bore)
+
+    # A wire of 1 mm wound twice around 20 mm, and a gear with 20 teeth of module 1.
+    spring, = await rebuild(part("coil", mode="new_body", axis=around_z, revolutions=2,
+                                 section=dict(kind="circle", diameter_mm=1, coil_diameter_mm=20),
+                                 rise=dict(kind="pitch", pitch_mm=3)))
+    about(await total() - 12000, 2 * math.hypot(20 * math.pi, 3) * math.pi / 4, 0.02)
+    await drop(spring)
+    wheel, = await rebuild(part("gear", new_body=True, center=dict(kind="origin"),
+                                form=dict(kind="outside"), teeth=20, module_mm=1, width_mm=5))
+    about(await total() - 12000, math.pi * 100 * 5, 0.1)
+    await drop(wheel)
+
+    # A plate on the origin, cut in half.
+    made = await rebuild(
+        sketch("create", "outline", name="Outline", plane="xy"),
+        sketch("rectangle", sketch=dict(ref="outline"), anchor="center", xy_mm=[0, -40],
+               width_mm=20, height_mm=10),
+        part("extrude", "plate", sketch=dict(ref="outline"), mode="new_body", depth_mm=4),
+        part("split", body_steps=[dict(ref="plate")], by=dict(kind="origin", plane="yz")))
+    size = await call("inspect", document=doc, section="geometry")
+    assert sum(r["bodies"] for r in size["result"]["items"]) == 3
+    await drop(made[3], made[2], made[0])
+
+    def line(plane, start, end):
+        return [sketch("create", "stroke", name="Stroke", plane=plane),
+                sketch("point", "start", sketch=dict(ref="stroke"), xy_mm=start),
+                sketch("point", "end", sketch=dict(ref="stroke"), xy_mm=end),
+                sketch("line", "line", sketch=dict(ref="stroke"), start=dict(ref="start"),
+                       end=dict(ref="end"))]
+
+    chain = dict(sketch=dict(ref="stroke"), curve=dict(ref="line"))
+
+    # A wall 20 mm high on the back edge of the top, and a rib across their corner.
+    made = await rebuild(
+        sketch("create", "wall", name="Wall", plane="yz"),
+        sketch("rectangle", sketch=dict(ref="wall"), anchor="corner", xy_mm=[23, 0],
+               width_mm=2, height_mm=32),
+        part("extrude", sketch=dict(ref="wall"), mode="add", depth_mm=40),
+        *line("yz", [8, 14], [21, 27]), part("rib", thickness_mm=3, side="one", **chain))
+    walled = 12000 + 40 * 2 * 20
+    assert walled < await total() < walled + 3 * 13 * 13
+    await drop(made[7], made[3], made[2], made[0])
+
+    hollow = await add("shell", lambda face, edge: dict(faces=[face(top)], thickness_mm=2))
+    cup = await total()
+    cover = await add("lid", lambda face, edge: dict(rim=face(top)))
+    assert await total() > cup + 40 * 25 * 1
+    await drop(cover, hollow)
 
     print("step_commands passed. Added, checked, changed and removed each step.")
 

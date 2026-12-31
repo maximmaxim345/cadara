@@ -54,7 +54,13 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::OffsetFace { .. }
         | P::MoveFace { .. }
         | P::Draft { .. }
-        | P::Thicken { .. } => (seed, Kind::Step),
+        | P::Thicken { .. }
+        | P::Split { .. }
+        | P::Rib { .. }
+        | P::Coil { .. }
+        | P::Thread { .. }
+        | P::Gear { .. }
+        | P::Lid { .. } => (seed, Kind::Step),
         P::Number { step, .. }
         | P::Expression { step, .. }
         | P::Rename { step, .. }

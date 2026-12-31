@@ -1,11 +1,13 @@
 //! Prepare Part operations with the desktop tool's own private draft.
 mod bodies;
+mod coils;
 mod combine_changes;
 mod datum;
 mod dialog;
 mod faces;
 pub(crate) mod field;
 mod flat;
+mod forms;
 mod holes;
 mod parameters;
 mod pattern_changes;
@@ -599,6 +601,12 @@ fn plan_with(
         | Edit::MoveFace { .. }
         | Edit::Draft { .. }
         | Edit::Thicken { .. } => (seed, faces::create(new, edit)?),
+        Edit::Split { .. }
+        | Edit::Rib { .. }
+        | Edit::Coil { .. }
+        | Edit::Thread { .. }
+        | Edit::Gear { .. }
+        | Edit::Lid { .. } => (seed, forms::create(new, edit)?),
         Edit::Number {
             step, field, unit, ..
         }

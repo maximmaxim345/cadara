@@ -301,7 +301,13 @@ fn proven(
             | PartEdit::OffsetFace { .. }
             | PartEdit::MoveFace { .. }
             | PartEdit::Draft { .. }
-            | PartEdit::Thicken { .. } => {
+            | PartEdit::Thicken { .. }
+            | PartEdit::Split { .. }
+            | PartEdit::Rib { .. }
+            | PartEdit::Coil { .. }
+            | PartEdit::Thread { .. }
+            | PartEdit::Gear { .. }
+            | PartEdit::Lid { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
             PartEdit::AddParameter { .. }

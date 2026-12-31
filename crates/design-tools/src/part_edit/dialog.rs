@@ -3,6 +3,7 @@
 use super::super::inspection::{GeometryKey, Inspection};
 use super::super::wire::{
     part_edit::{AxisPick, PlanePick},
+    sketch_edit::Target,
     Selection, SelectionKind,
 };
 use super::{
@@ -15,6 +16,7 @@ use modeling_module::{
         hole_size::HoleStandard,
         pattern::{Axis, AxisRef},
         sketch::SketchPlane,
+        sweep::CurveChain,
     },
     session_data::SessionData,
     tool::{
@@ -141,6 +143,35 @@ impl<'a> New<'a> {
             refs.push(shape);
         }
         input.take(operation, refs);
+        Ok(())
+    }
+
+    /// The open chain of sketch curves a click on `curve` picks.
+    pub(super) fn chain(self, sketch: &Target, curve: &Target) -> Result<CurveChain, Error> {
+        let (sketch, walked) = profile(self.part, self.model, sketch)?;
+        let ModelingOperation::Sketch(stored) = &step(self.part, *sketch)?.operation else {
+            return Err(Error::Invalid);
+        };
+        let curve = id(curve)?;
+        if stored.entity(curve).is_none() {
+            return Err(Error::Stale);
+        }
+        Ok(CurveChain {
+            sketch: *sketch,
+            curves: walked.drawn_chain(stored, curve),
+        })
+    }
+
+    /// Picks `pick` into the axis or direction `input` of a step not opened yet.
+    pub(super) fn take_axis(
+        self,
+        operation: &mut ModelingOperation,
+        input: StepInput,
+        pick: &AxisPick,
+    ) -> Result<(), Error> {
+        if let Some(reference) = self.axis(pick)? {
+            input.take_axis(operation, reference, self.model);
+        }
         Ok(())
     }
 

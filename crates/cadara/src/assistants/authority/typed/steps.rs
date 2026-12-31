@@ -1,17 +1,20 @@
 //! What a new step of the kinds whose commands fill the inputs of their dialog may hold in History,
 //! where neither the command nor the model it was made against is known.
-use super::{named, Create, Feature, Uuid};
+use super::{distinct, named, Create, Feature, Uuid};
 use desktop_mcp::policy::{
-    part_edit::{MAX_HOLES, MAX_STEP_FACES},
+    part_edit::{MAX_HOLES, MAX_SOLID_INPUTS, MAX_STEP_FACES},
     sketch_edit::coordinate,
 };
 use modeling_module::{
     number::Number,
     operation::{
-        extrude::ExtrudeExtent,
+        coil::CoilSection,
+        extrude::{ExtrudeExtent, RegionSelection},
+        gear::GearCenter,
         hole::Hole,
         pattern::{Axis, AxisRef},
         sketch::SketchPlane,
+        split::SplitTool,
     },
     tool::{inputs, StepDialog},
     topo::name::TopoRef,
@@ -87,6 +90,33 @@ pub(super) fn added(c: &Create) -> bool {
             Feature::Thicken(step) => faces(&step.faces),
             Feature::MoveFace(step) => faces(&step.faces) && axis(c, step.axis.as_ref()),
             Feature::Draft(step) => faces(&step.faces) && plane(c, step.neutral.as_ref()),
+            Feature::Split(step) => {
+                (1..=MAX_SOLID_INPUTS).contains(&step.bodies.len())
+                    && distinct(c.id, step.bodies.iter().map(|body| body.step))
+                    && match &step.tool {
+                        Some(SplitTool::Datum(datum)) => other(c, *datum),
+                        Some(SplitTool::World(_) | SplitTool::Face(_)) => true,
+                        None => false,
+                    }
+            }
+            Feature::Rib(step) => other(c, step.curve.sketch),
+            Feature::Coil(step) => {
+                axis(c, step.axis.as_ref())
+                    && match (step.section, &step.profile) {
+                        (CoilSection::Circle | CoilSection::Square, profile) => profile.is_none(),
+                        (CoilSection::Sketch, Some(profile)) => {
+                            other(c, profile.sketch_id)
+                                && matches!(profile.regions, RegionSelection::All)
+                        }
+                        (CoilSection::Sketch, None) => false,
+                    }
+            }
+            Feature::Thread(step) => faces(&step.faces),
+            Feature::Gear(step) => match &step.center {
+                GearCenter::Origin | GearCenter::Face(_) | GearCenter::Edge(_) => true,
+                GearCenter::Point { sketch, point } => other(c, *sketch) && !point.is_nil(),
+            },
+            Feature::Lid(_) => true,
             _ => false,
         }
 }

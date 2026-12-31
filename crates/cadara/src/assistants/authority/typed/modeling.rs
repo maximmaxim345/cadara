@@ -348,6 +348,10 @@ pub(super) fn solid(c: &Create) -> bool {
                     | Feature::Pattern(_)
                     | Feature::Sweep(_)
                     | Feature::Thicken(_)
+                    | Feature::Split(_)
+                    | Feature::Coil(_)
+                    | Feature::Gear(_)
+                    | Feature::Lid(_)
             )
     {
         return false;

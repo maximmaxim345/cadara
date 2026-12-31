@@ -629,6 +629,7 @@ pub fn run() -> Bench {
     );
 
     faces(b);
+    forms(b);
 
     for (action, kind, picks, size) in [
         ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
@@ -709,6 +710,119 @@ fn faces(b: &mut Bench) {
         doc,
         json!({"action":"delete_face","name":"Close","faces":wall}),
     );
+}
+
+/// A block around a point of the plane.
+fn plate(b: &mut Bench, doc: DocumentId, mode: &str, at: [f64; 2], size: [f64; 3]) -> Uuid {
+    let sketch = b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"create","name":"Outline","plane":"xy"}),
+    );
+    b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"rectangle","sketch":sketch,"anchor":"center","xy_mm":at,"width_mm":size[0],"height_mm":size[1]}),
+    );
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"extrude","name":"Plate","sketch":sketch,"mode":mode,"depth_mm":size[2]}),
+    )
+}
+
+/// A plate with a room open at its top.
+fn tray(b: &mut Bench, doc: DocumentId, size: [f64; 3], wall: f64) {
+    plate(b, doc, "new_body", [20., 20.], size);
+    let top = b.near(doc, [(SubshapeKind::Face, [20., 20., size[2]])]);
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"shell","name":"Room","faces":top,"thickness_mm":wall}),
+    );
+}
+
+/// A sketch with one line, and the line.
+fn stroke(b: &mut Bench, doc: DocumentId, offset: f64, ends: [[f64; 2]; 2]) -> [Uuid; 2] {
+    let sketch = b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"create","name":"Stroke","plane":"xy","offset_mm":offset}),
+    );
+    let [start, end] = ends.map(|at| {
+        b.run(
+            "sketch_edit",
+            doc,
+            json!({"action":"point","sketch":sketch,"xy_mm":at}),
+        )
+    });
+    let line = b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"line","sketch":sketch,"start":start,"end":end}),
+    );
+    [sketch, line]
+}
+
+/// The commands for steps with a form of their own.
+fn forms(b: &mut Bench) {
+    let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
+    let doc = next(b);
+    let block = body(b, doc, [0., 0.]);
+    edit(
+        b,
+        doc,
+        json!({"action":"split","name":"Halves","body_steps":[block],"by":{"kind":"origin","plane":"yz"}}),
+    );
+
+    let doc = next(b);
+    plate(b, doc, "new_body", [25., 1.], [10., 2., 3.]);
+    plate(b, doc, "add", [21., 5.], [2., 10., 3.]);
+    let [sketch, line] = stroke(b, doc, 1.5, [[24., 7.], [27., 4.]]);
+    edit(
+        b,
+        doc,
+        json!({"action":"rib","name":"Web","sketch":sketch,"curve":line,"thickness_mm":1}),
+    );
+
+    let doc = next(b);
+    edit(
+        b,
+        doc,
+        json!({"action":"coil","name":"Spring","mode":"new_body","axis":{"kind":"origin","axis":"z"},
+            "section":{"kind":"circle","diameter_mm":1,"coil_diameter_mm":8},"revolutions":2,
+            "rise":{"kind":"pitch","pitch_mm":3}}),
+    );
+
+    let doc = next(b);
+    plate(b, doc, "new_body", [20., 20.], [20., 20., 10.]);
+    let top = [20., 20., 10.];
+    let [face] = b.near(doc, [(SubshapeKind::Face, top)]);
+    edit(
+        b,
+        doc,
+        json!({"action":"hole","name":"Bore","place":{"kind":"face","face":face,"at_mm":top},
+            "shape":{"kind":"round","diameter_mm":8},"end":{"kind":"through"}}),
+    );
+    let wall = b.near(doc, [(SubshapeKind::Face, [20., 20., 5.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"thread","name":"Turns","faces":wall}),
+    );
+
+    let doc = next(b);
+    edit(
+        b,
+        doc,
+        json!({"action":"gear","name":"Wheel","new_body":true,"center":{"kind":"origin"},
+            "form":{"kind":"outside"},"teeth":10,"module_mm":1,"width_mm":2}),
+    );
+
+    let doc = next(b);
+    tray(b, doc, [40., 30., 20.], 3.);
+    let [rim] = b.near(doc, [(SubshapeKind::Face, [20., 20., 20.])]);
+    edit(b, doc, json!({"action":"lid","name":"Cover","rim":rim}));
 }
 
 fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {

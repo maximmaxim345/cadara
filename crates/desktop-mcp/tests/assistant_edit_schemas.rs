@@ -18,7 +18,7 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 43),
+        ("part_edit", schema::part(), 49),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 58),
     ] {
@@ -1308,5 +1308,95 @@ fn a_face_step_takes_faces_with_a_plane_or_an_axis() {
         (Value::Null, false),
     ] {
         drafted.check_field("neutral", value, valid);
+    }
+}
+
+#[test]
+fn a_step_with_a_form_of_its_own_takes_that_form() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind| selection(kind, snapshot, document);
+    let origin = json!({"kind":"origin","axis":"z"});
+    for (command, fields) in [
+        (
+            json!({"action":"split","name":"Halves","body_steps":[{"ref":"block"}],
+                "by":{"kind":"origin","plane":"yz"}}),
+            vec![
+                ("by", json!({"kind":"face","face":pick("face")}), true),
+                ("by", json!({"kind":"face","face":pick("edge")}), false),
+                ("body_steps", json!([]), false),
+            ],
+        ),
+        (
+            json!({"action":"rib","name":"Web","sketch":{"ref":"s"},"curve":{"ref":"c"}}),
+            vec![
+                ("thickness_mm", json!(4), true),
+                ("thickness_mm", Value::Null, false),
+                ("side", json!("one"), true),
+                ("side", json!("left"), false),
+            ],
+        ),
+        (
+            json!({"action":"coil","name":"Spring","mode":"new_body","axis":origin,
+                "section":{"kind":"circle","diameter_mm":2},"revolutions":5,
+                "rise":{"kind":"pitch","pitch_mm":4}}),
+            vec![
+                ("rise", json!({"kind":"height","height_mm":20}), true),
+                ("rise", json!({"kind":"height","pitch_mm":20}), false),
+                (
+                    "section",
+                    json!({"kind":"square","side_mm":2,"coil_diameter_mm":20}),
+                    true,
+                ),
+                (
+                    "section",
+                    json!({"kind":"sketch","sketch":{"ref":"s"}}),
+                    true,
+                ),
+                ("section", json!({"kind":"sketch"}), false),
+                ("axis", json!({"kind":"face","face":pick("face")}), true),
+            ],
+        ),
+        (
+            json!({"action":"thread","name":"Turns","faces":[pick("face")]}),
+            vec![
+                ("form", json!({"kind":"screw","size":"M10"}), true),
+                ("form", json!({"kind":"custom","diameter_mm":9}), false),
+                ("form", json!({"kind":"jar_lid"}), true),
+                ("run", json!({"kind":"distance","length_mm":8}), true),
+                ("run", json!({"kind":"distance"}), false),
+                ("faces", json!([pick("edge")]), false),
+            ],
+        ),
+        (
+            json!({"action":"gear","name":"Wheel","center":{"kind":"origin"},
+                "form":{"kind":"outside"},"teeth":20,"module_mm":1,"width_mm":5}),
+            vec![
+                (
+                    "center",
+                    json!({"kind":"point","sketch":{"ref":"s"},"point":{"ref":"p"}}),
+                    true,
+                ),
+                ("center", json!({"kind":"edge","edge":pick("edge")}), true),
+                ("center", json!({"kind":"edge","edge":pick("face")}), false),
+                ("form", json!({"kind":"ring","rim_mm":4}), true),
+                ("form", json!({"kind":"rack","rim_mm":4}), false),
+                ("teeth", json!(20.5), false),
+            ],
+        ),
+        (
+            json!({"action":"lid","name":"Cover","rim":pick("face")}),
+            vec![
+                ("rim", pick("edge"), true),
+                ("rim", pick("body"), false),
+                ("snap_mm", json!(0.4), true),
+                ("snap_mm", Value::Null, false),
+            ],
+        ),
+    ] {
+        let sample = Sample::new(&part, command);
+        for (field, value, valid) in fields {
+            sample.check_field(field, value, valid);
+        }
     }
 }

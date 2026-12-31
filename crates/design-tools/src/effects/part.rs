@@ -261,6 +261,12 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         Edit::MoveFace { name, .. } => create(StepKind::MoveFace, name),
         Edit::Draft { name, .. } => create(StepKind::Draft, name),
         Edit::Thicken { name, .. } => create(StepKind::Thicken, name),
+        Edit::Split { name, .. } => create(StepKind::Split, name),
+        Edit::Rib { name, .. } => create(StepKind::Rib, name),
+        Edit::Coil { name, .. } => create(StepKind::Coil, name),
+        Edit::Thread { name, .. } => create(StepKind::Thread, name),
+        Edit::Gear { name, .. } => create(StepKind::Gear, name),
+        Edit::Lid { name, .. } => create(StepKind::Lid, name),
         Edit::Number { step, field, .. } => number_input(part, id(step)?, *field, false),
         Edit::Expression { step, field, .. } => number_input(part, id(step)?, *field, true),
         Edit::Rename { step, name } => {

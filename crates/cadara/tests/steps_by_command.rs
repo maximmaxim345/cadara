@@ -7,6 +7,8 @@ mod faces;
 #[allow(dead_code)]
 #[path = "common/fillets.rs"]
 mod fillets;
+#[path = "steps_by_command/forms.rs"]
+mod forms;
 #[path = "steps_by_command/holes.rs"]
 mod holes;
 

@@ -1,6 +1,7 @@
 //! A placement can need more pattern copies or sketch regions than its source Part.
 use super::{
-    patterns, profile_cuts, sweep, BuiltModel, Error, ModelingOperation, PersistentData, Step,
+    coils, patterns, profile_cuts, sweep, BuiltModel, Error, ModelingOperation, PersistentData,
+    Step,
 };
 use crate::inspection::build;
 use assembly_module::AssemblyModule;
@@ -11,7 +12,7 @@ use project::{DataId, ProjectView};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// Check resolved pattern counts, extents and profile inputs before rebuilding a changed Part.
+/// Check resolved pattern counts, extents, coil turns and profile inputs before rebuilding a changed Part.
 /// An unrelated edit may leave an existing large desktop pattern in place.
 ///
 /// # Errors
@@ -43,6 +44,7 @@ pub(super) fn check(
     crate::sketch_edit::image::check_spline_parameters(before, after, host, model)?;
     profile_cuts::check_budget(before, after, host)?;
     sweep::check_budget(before, after, host, model)?;
+    coils::check_budget(before, after, host)?;
     patterns::check_budget(before, after, host, model)
 }
 
@@ -58,7 +60,10 @@ pub fn needs_placement_check(operation: &ModelingOperation) -> bool {
     match operation {
         ModelingOperation::Pattern(_) | ModelingOperation::Sweep(_) => true,
         ModelingOperation::Sketch(sketch) => crate::sketch_edit::has_spline(sketch),
-        _ => profile_cuts::Section::picked(operation).is_some(),
+        _ => {
+            profile_cuts::Section::picked(operation).is_some()
+                || coils::profile(operation).is_some()
+        }
     }
 }
 
