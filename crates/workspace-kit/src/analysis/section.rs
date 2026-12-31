@@ -441,18 +441,19 @@ impl Analysis {
             panel.offset_input =
                 crate::ui::numbers::value_text(units, Unit::Millimeter, panel.offset);
         }
-        let model = stored
+        let drafted = self.section.as_ref().and_then(SectionPanel::section);
+        let edited = drafted.as_ref().map(|s| s.id);
+        let sections = stored
             .iter()
-            .map(|s| &s.plane)
-            .chain(self.section.as_ref().and_then(|s| s.plane.as_ref()))
-            .any(|plane| !matches!(plane, SectionPlane::World(_)))
+            .filter(|s| Some(s.id) != edited)
+            .chain(&drafted);
+        let model = sections
+            .clone()
+            .any(|s| !matches!(s.plane, SectionPlane::World(_)))
             .then(|| shown(cx.view, cx.data))
             .flatten();
-        let drafted = self.section.as_ref().and_then(SectionPanel::section);
         self.sections_lost = model.map_or_else(Vec::new, |model| {
-            stored
-                .iter()
-                .chain(&drafted)
+            sections
                 .filter(|s| match &s.plane {
                     SectionPlane::World(_) => false,
                     SectionPlane::Datum(id) => !model.datum_frames.iter().any(|(d, _)| d == id),
