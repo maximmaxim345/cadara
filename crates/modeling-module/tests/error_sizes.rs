@@ -1,8 +1,10 @@
 //! The sizes an error names read in the unit of the document that shows it.
 
+use modeling_module::body::BodyId;
 use modeling_module::expression::{LengthUnit, Units};
 use modeling_module::step_error::{
-    ChamferError, Distances, FilletError, Length, PickedEdge, StepError, WalkError,
+    ChamferError, CombineError, ConvertError, Distances, FilletError, Length, PickedEdge,
+    StepError, ThickenError, WalkError,
 };
 use uuid::Uuid;
 
@@ -99,6 +101,45 @@ fn every_text_with_a_size_names_it_in_the_unit_of_the_document() {
         let shown = text(error, LengthUnit::Inch);
         assert!(shown.contains(inches), "{shown}");
         assert!(!shown.contains("mm"), "{shown}");
+    }
+}
+
+#[test]
+fn a_size_in_any_step_is_named_in_the_unit_of_the_document() {
+    let inch = Length::mm(25.4);
+    let errors: [WalkError; 6] = [
+        WalkError::FilletSet {
+            set: 1,
+            error: FilletError::Smaller { builds: inch },
+        },
+        CombineError::GapTooLarge {
+            tool: Box::new(BodyId {
+                step: Uuid::nil(),
+                seed: None,
+                index: 0,
+            }),
+            works: inch,
+        }
+        .into(),
+        ThickenError::TooTight(inch).into(),
+        ConvertError::TooThick(inch).into(),
+        ConvertError::OtherThickness {
+            wall: inch,
+            sheet: inch,
+        }
+        .into(),
+        ConvertError::Thinner {
+            left: inch,
+            sheet: inch,
+        }
+        .into(),
+    ];
+    for error in errors {
+        let shown = text(error.clone(), LengthUnit::Millimeter);
+        assert!(shown.contains("25 mm"), "{shown}");
+        let shown = text(error, LengthUnit::Inch);
+        assert!(shown.contains(" 1 in"), "{shown}");
+        assert!(!shown.contains(" mm"), "{shown}");
     }
 }
 
