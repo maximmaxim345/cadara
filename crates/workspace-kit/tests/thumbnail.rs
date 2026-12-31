@@ -2,7 +2,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::ops::Range;
-use workspace_kit::ui::thumbnail::{Cut, Frame, Hatch, BASE};
+use workspace_kit::ui::thumbnail::{Cut, Frame, Hatch, Layering, Level, Picture, Pictures, BASE};
 
 fn frame(width: u32, height: u32) -> Frame {
     Frame {
@@ -188,4 +188,60 @@ fn a_rounded_intersection_cannot_discard_an_accepted_sample() {
             .render_tile(tile, &points, &indices, |_| BASE, u64::MAX)
             .unwrap()
     });
+}
+
+#[test]
+fn a_picture_lands_on_its_pixels_in_every_tile_and_counts_toward_the_budget() {
+    // Each pixel of the picture is one of the frame, turned a quarter to the left.
+    let frame = frame(64, 48);
+    let (width, height) = (12_u8, 8_u8);
+    let rgba: Vec<u8> = (0..height)
+        .flat_map(|y| (0..width).flat_map(move |x| [x * 20, y * 30, 90, 255]))
+        .collect();
+    let level = Level {
+        width: width.into(),
+        height: height.into(),
+        rgba: &rgba,
+    };
+    let picture = Picture {
+        levels: vec![level],
+        top_left: [-4., -6., 0.],
+        right: [0., 12., 0.],
+        down: [8., 0., 0.],
+        opacity: 1.,
+    };
+    let draw = |tile, budget| {
+        let pictures = Pictures {
+            list: std::slice::from_ref(&picture),
+            layering: Layering::Depth,
+        };
+        frame.render_scene_tile(tile, (&[], &[], &[]), |_| BASE, pictures, budget)
+    };
+    let whole = draw([0..64, 0..48], u64::MAX).unwrap();
+    let at = |x: usize, y: usize| &whole[(y * 64 + x) * 4..][..4];
+    // The top left corner of the picture is the lower left one here, and it runs up from there.
+    for (column, row) in [(0_u8, 0_u8), (11, 0), (0, 7), (5, 3)] {
+        let (x, y) = (28 + usize::from(row), 29 - usize::from(column));
+        let found = at(x, y);
+        for (found, wanted) in found.iter().zip([column * 20, row * 30, 90, 255]) {
+            // At its rim a picture blends with nothing, so the rim is an eighth nearer to it.
+            assert!(found.abs_diff(wanted) <= 4, "{column}, {row}: {found}");
+        }
+    }
+    assert_eq!(
+        [at(27, 25)[3], at(36, 25)[3], at(30, 17)[3], at(30, 30)[3]],
+        [0; 4]
+    );
+    compare_strips(&frame, &whole, |tile| draw(tile, u64::MAX).unwrap());
+    // Every sample each of many pictures covers counts.
+    let many = vec![picture.clone(); 40];
+    let pictures = Pictures {
+        list: &many,
+        layering: Layering::Depth,
+    };
+    let tile = || [0..64, 0..48];
+    let limit =
+        |budget| frame.render_scene_tile(tile(), (&[], &[], &[]), |_| BASE, pictures, budget);
+    let samples = 40 * 8 * 12 * 4;
+    assert!(limit(samples).is_some() && limit(samples - 1).is_none());
 }
