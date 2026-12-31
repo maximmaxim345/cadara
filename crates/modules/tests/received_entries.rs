@@ -49,7 +49,7 @@ const CHILD: &str = "CADARA_FUZZ_CHILD";
 const DONE: &str = "Every round went well.";
 
 /// The most memory the process that builds takes, in MB. A round takes far less.
-const MOST_MEMORY: u64 = 4_096;
+const MOST_MEMORY: usize = 4_096;
 
 /// The rounds whose build runs, also those left behind.
 static BUILDING: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
@@ -471,14 +471,17 @@ impl Drop for Building {
     }
 }
 
-/// The memory this process takes in MB, `None` where the system has no file that says it.
-fn memory() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let taken = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmRSS:"))?;
-    let kilobytes: u64 = taken.trim().strip_suffix(" kB")?.parse().ok()?;
-    Some(kilobytes / 1024)
+/// The memory this process takes in MB, `None` where the system does not say it. Windows promises
+/// memory before it is used and refuses it to every process once all is promised, so there the
+/// promised memory counts.
+fn memory() -> Option<usize> {
+    let stats = memory_stats::memory_stats()?;
+    let taken = if cfg!(windows) {
+        stats.virtual_mem
+    } else {
+        stats.physical_mem
+    };
+    Some(taken / (1024 * 1024))
 }
 
 /// Ends this process once it takes more than [`MOST_MEMORY`], and tells the seeds of the builds

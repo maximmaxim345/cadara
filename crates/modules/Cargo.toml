@@ -27,6 +27,7 @@ thiserror.workspace = true
 flate2.workspace = true
 storage.workspace = true
 glam.workspace = true
+memory-stats.workspace = true
 model-mesh.workspace = true
 module.workspace = true
 occara.workspace = true
