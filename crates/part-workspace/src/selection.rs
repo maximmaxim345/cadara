@@ -158,7 +158,9 @@ impl PickField {
             StepInput::Extrude(ExtrudeInput::EndFace) | StepInput::Hole(HoleInput::EndFace) => {
                 Self::EndFace
             }
-            StepInput::Fillet(FilletInput::Edges) | StepInput::Chamfer => Self::Edges,
+            StepInput::Fillet(FilletInput::Edges) | StepInput::Chamfer | StepInput::Flange => {
+                Self::Edges
+            }
             StepInput::Fillet(FilletInput::SetEdges(id)) => Self::SetEdges(id),
             StepInput::Hole(HoleInput::Centers) => Self::Centers,
             StepInput::Hole(HoleInput::References) => Self::References,
@@ -773,9 +775,6 @@ impl PickField {
     const fn single_hint(self, operation: &ModelingOperation) -> &'static str {
         match self {
             Self::Edges | Self::SetEdges(_) => match operation {
-                ModelingOperation::Flange(_) => {
-                    "Pick the edges of the sheet to bend flanges up at."
-                }
                 ModelingOperation::ConvertToSheet(_) => {
                     "Pick the edges to bend, the others are ripped open."
                 }
@@ -831,7 +830,6 @@ impl PickField {
             return inputs.into_iter().map(Self::of).collect();
         }
         match operation {
-            ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
@@ -1038,7 +1036,6 @@ impl PickField {
             return;
         }
         match (self, operation) {
-            (Self::Edges, ModelingOperation::Flange(f)) => f.edges.clear(),
             // The edges came with the face, and another one brings its own.
             (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
                 c.face = None;
@@ -1097,12 +1094,6 @@ impl PickField {
                 ExtrudeExtent::UpToDatum(id) => state.view.selected_datums = vec![*id],
                 _ => {}
             },
-            (Self::Edges, ModelingOperation::Flange(f)) => {
-                state
-                    .view
-                    .selected
-                    .extend(f.edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
-            }
             (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
                 let face = c.face.iter().map(|r| to_pick(r, SubshapeKind::Face));
                 state.view.selected.extend(face);
@@ -1745,9 +1736,6 @@ impl PickField {
                     hole::end_on_face(h, pick.reference());
                     state.view.selected_datums.clear();
                 }
-            }
-            (Self::Edges, ModelingOperation::Flange(f)) => {
-                f.edges = refs(state, SubshapeKind::Edge, &f.edges);
             }
             (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
                 let current = c.face.as_ref().map(|face| &face.name);
@@ -4623,7 +4611,9 @@ impl PartWorkspace {
         // size the numbers nobody typed yet.
         let first_pick = ((field.summary(&draft.item.operation).is_none()
             || match &draft.item.operation {
-                ModelingOperation::Flange(f) => Self::flange_thickness(&cx.read(), f).is_none(),
+                ModelingOperation::Flange(f) => {
+                    flange::sheet_thickness(f, &Self::model_in_view(&cx.read())).is_none()
+                }
                 ModelingOperation::ConvertToSheet(c) => {
                     field == PickField::Face
                         && c.face
@@ -4688,13 +4678,6 @@ impl PartWorkspace {
         }
     }
 
-    /// How thick the sheet is at the first edge of `flange` that lies at the rim of one.
-    fn flange_thickness(cx: &ViewCx<'_>, flange: &Flange) -> Option<f64> {
-        let built = Self::model_in_view(cx);
-        let mut edges = flange.edges.iter();
-        edges.find_map(|edge| built.sheet_thickness(edge))
-    }
-
     /// Scales a new draft's default size to what was picked first on `model`.
     pub(crate) fn size_to_first_pick(
         cx: &ViewCx<'_>,
@@ -4717,7 +4700,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Flange(f) => {
-                if let Some(thickness) = Self::flange_thickness(cx, f) {
+                if let Some(thickness) = flange::sheet_thickness(f, &Self::model_in_view(cx)) {
                     flange::size_to_sheet(f, thickness, Self::last_sheet(cx), rounding);
                 }
             }

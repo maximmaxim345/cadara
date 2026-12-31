@@ -2,6 +2,7 @@
 
 use super::contour_flange::Sheet;
 use super::sizes::Rounding;
+use crate::built_model::BuiltModel;
 use crate::operation::flange::Flange;
 
 /// Starts a new flange with the bends of the `last` sheet, as a part is mostly bent with one tool.
@@ -9,6 +10,13 @@ pub const fn start(flange: &mut Flange, last: Option<Sheet>) {
     if let Some(last) = last {
         flange.bend_radius = last.bend_radius;
     }
+}
+
+/// The thickness of the sheet at the first edge of `flange` where `model` has one.
+#[must_use]
+pub fn sheet_thickness(flange: &Flange, model: &BuiltModel) -> Option<f64> {
+    let mut edges = flange.edges.iter();
+    edges.find_map(|edge| model.sheet_thickness(edge))
 }
 
 /// Fits a new flange to the `thickness` of the sheet at its first edge.

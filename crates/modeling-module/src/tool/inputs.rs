@@ -58,6 +58,7 @@ pub enum StepInput {
     OffsetFace,
     MoveFace(MoveFaceInput),
     DeleteFace,
+    Flange,
     Datum(DatumInput),
 }
 
@@ -96,6 +97,7 @@ impl StepInput {
             ModelingOperation::Thicken(_) => vec![Self::Thicken],
             ModelingOperation::OffsetFace(_) => vec![Self::OffsetFace],
             ModelingOperation::DeleteFace(_) => vec![Self::DeleteFace],
+            ModelingOperation::Flange(_) => vec![Self::Flange],
             _ => vec![],
         }
     }
@@ -128,6 +130,7 @@ impl StepInput {
             (Self::Thicken, _) => words::inputs_thicken_faces(),
             (Self::OffsetFace, _) => words::inputs_offset_face_faces(),
             (Self::DeleteFace, _) => words::inputs_delete_face_faces(),
+            (Self::Flange, _) => words::inputs_flange_edges(),
             (Self::Fillet(_) | Self::Loft(_) | Self::MoveFace(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -193,6 +196,7 @@ impl StepInput {
             (Self::Thicken, ModelingOperation::Thicken(t)) => t.faces.clear(),
             (Self::OffsetFace, ModelingOperation::OffsetFace(f)) => f.faces.clear(),
             (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
+            (Self::Flange, ModelingOperation::Flange(f)) => f.edges.clear(),
             _ => {}
         }
     }
@@ -202,7 +206,7 @@ impl StepInput {
     #[must_use]
     pub const fn lists(self) -> Option<SubshapeKind> {
         match self {
-            Self::Fillet(_) | Self::Chamfer => Some(SubshapeKind::Edge),
+            Self::Fillet(_) | Self::Chamfer | Self::Flange => Some(SubshapeKind::Edge),
             Self::Shell
             | Self::Draft(DraftInput::Faces)
             | Self::Thread
@@ -227,6 +231,7 @@ impl StepInput {
             (Self::OffsetFace, ModelingOperation::OffsetFace(f)) => &f.faces,
             (Self::MoveFace(MoveFaceInput::Faces), ModelingOperation::MoveFace(m)) => &m.faces,
             (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => &d.faces,
+            (Self::Flange, ModelingOperation::Flange(f)) => &f.edges,
             _ => &[],
         }
     }
@@ -249,6 +254,7 @@ impl StepInput {
                 m.faces = refs;
             }
             (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => d.faces = refs,
+            (Self::Flange, ModelingOperation::Flange(f)) => f.edges = refs,
             _ => {}
         }
     }
@@ -351,6 +357,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Thicken(t) => t.faces.is_empty().then_some(StepInput::Thicken),
         ModelingOperation::OffsetFace(f) => f.faces.is_empty().then_some(StepInput::OffsetFace),
         ModelingOperation::DeleteFace(d) => d.faces.is_empty().then_some(StepInput::DeleteFace),
+        ModelingOperation::Flange(f) => f.edges.is_empty().then_some(StepInput::Flange),
         _ => None,
     }
 }

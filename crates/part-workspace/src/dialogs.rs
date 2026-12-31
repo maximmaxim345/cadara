@@ -1904,7 +1904,6 @@ impl PartWorkspace {
         }
         match operation {
             ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
-            ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
             ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),
             _ => None,
         }
