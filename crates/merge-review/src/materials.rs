@@ -38,6 +38,12 @@ pub fn keep_chosen(project: &mut Project, view: &ProjectView, reg: &ModuleRegist
     }
 }
 
+/// What the list calls the material library, `None` where `data` is something else.
+pub fn heading(views: &[&ProjectView], data: DataId) -> Option<&'static str> {
+    let library = |view: &&ProjectView| materials::library_in(view) == Some(data);
+    views.iter().any(library).then(words::merge_materials)
+}
+
 /// The changes of the library among `entries`.
 fn library_changes<'e>(entries: &'e [&LogEntry]) -> impl Iterator<Item = &'e LibraryChange> {
     let written = entries.iter().flat_map(|entry| changes(entry));

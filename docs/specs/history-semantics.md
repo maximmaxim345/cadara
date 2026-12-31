@@ -439,7 +439,8 @@ Choices. A choice is one entry holding one `Resolve`: the keys of the item
 it settles and the value it keeps. It is in the scope an ordinary change of
 the field's data goes into (`ProjectView::home_of`): that data's own, and
 for a render setup, which no tab undoes, the scope of its document's primary
-data (section 14). Keep
+data (section 14). For the material library, which belongs to no document,
+it is the scope of the tab the choice is made in. Keep
 writes the current value again, taking an alternative writes its value,
 and a new value writes that value. A choice applies only to the item as
 the open branch shows it when the user confirms: the same branch, the

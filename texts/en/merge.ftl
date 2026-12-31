@@ -27,6 +27,9 @@ merge-retry = Try again
 # Heading for changes to folders rather than individual documents.
 merge-folders = Folders
 
+# Heading for changes to materials, which all documents of the project share.
+merge-materials = Materials
+
 # Button to settle a difference by keeping a value entered since the merge.
 # $value: the current value with its unit, for example 760 mm.
 merge-keep = Keep { $value }
@@ -201,7 +204,7 @@ merge-merged = { $count ->
 
 # Notice after a choice in the review of outstanding items.
 # $field: the setting that was chosen, for example Offset of Datum 1.
-# $document: the document whose Undo reverses this choice, for example Bracket.
+# $document: the document whose Undo reverses this choice, for example Bracket. For a material, which no document holds, the one on screen.
 merge-settled = Applied your choice for { $field }. Undo it in { $document }.
 
 # Notice after a choice in a part modeled inside an assembly.

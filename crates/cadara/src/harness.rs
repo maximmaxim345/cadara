@@ -4006,6 +4006,14 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Runs the debug driver's `msg material:COMMAND`, which writes the material library without
+    /// the Material dialog (`add:PLA`, `edit:PLA:density:1300`), then draws a frame.
+    pub fn material_msg(&mut self, command: &str) {
+        self.app.debug_material(command);
+        let _ = self.app.refresh();
+        self.frame();
+    }
+
     /// Waits until the export that runs ended, then lets the dialog take its end.
     pub fn finish_export(&mut self) {
         while workspace_kit::export::running() {

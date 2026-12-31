@@ -3,12 +3,12 @@
 
 use super::super::inline_part_name;
 use super::work::{Choice, Listed, Step};
-use super::{dialog, review_in, words, MergeReview};
+use super::{review_in, words, MergeReview};
 use crate::project_io::EditProjectError;
 use crate::App;
 use iced::time::Instant;
 use merge_review::{About, Group, Item};
-use project::{ReviewItem, UserStateAt};
+use project::{DataId, ProjectView, ReviewItem, UserStateAt};
 use serde_json::Value;
 
 impl MergeReview {
@@ -36,16 +36,22 @@ impl MergeReview {
         groups.find(|group| group.items.iter().any(is_item))
     }
 
-    /// What settled `item`, and where Undo takes it back, with the name of the `inline` part that
-    /// holds it.
-    fn settled_text(&self, item: &ReviewItem, inline: Option<String>) -> Option<String> {
+    /// What settled `item`, and where Undo takes it back.
+    fn settled_text(&self, item: &ReviewItem, (document, inline): UndonePlace) -> Option<String> {
         let name = self.field_name(item)?;
-        let document = dialog::document(self.group_of(item)?);
         Some(match inline {
             Some(part) => words::merge_settled_inline(name, part, document),
             None => words::merge_settled(name, document),
         })
     }
+}
+
+/// The name of a document, and that of the inline part of it whose Undo it is.
+type UndonePlace = (String, Option<String>);
+
+fn undone_place(view: &ProjectView, data: DataId) -> Option<UndonePlace> {
+    let document = view.open_document(view.owner_of(data)?)?;
+    Some((document.name().into_owned(), inline_part_name(data, view)))
 }
 
 impl App {
@@ -71,7 +77,8 @@ impl App {
         review.worker.start(step, &self.reg);
     }
 
-    /// Settles `item` with `value` in the project, one step of Undo of its document.
+    /// Settles `item` with `value` in the project, one step of Undo of its document, or of the
+    /// tab's for a material.
     pub(super) fn settle_left(&mut self, index: usize, item: ReviewItem, value: Value) {
         let Some(review) = review_in(&mut self.tabs, index) else {
             return;
@@ -83,17 +90,18 @@ impl App {
         review.refused = None;
         review.settled = None;
         let path = self.tabs[index].path.clone();
-        let mut inline = None;
+        let (_, tab) = self.tabs[index].home();
+        let mut undone = None;
         let written = self.write_project(&path, |project, view, reg| {
-            inline = inline_part_name(item.data, view);
-            merge_review::settle(project, view, reg, &item, &value)
+            undone = undone_place(view, merge_review::undone_in(view, item.data, tab));
+            merge_review::settle(project, view, reg, &item, &value, tab)
         });
         let Some(review) = review_in(&mut self.tabs, index) else {
             return;
         };
         match written {
             Ok(()) => {
-                let text = review.settled_text(&item, inline);
+                let text = undone.and_then(|place| review.settled_text(&item, place));
                 review.settled = text.map(|text| (item.clone(), text));
                 review.choices.push_back((item, Some(value)));
             }

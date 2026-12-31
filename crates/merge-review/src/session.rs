@@ -132,7 +132,8 @@ impl Session {
     }
 
     /// Writes the merge to `project`, then each choice, see [`MergeProposal::accept`], and what a
-    /// choice uses, so it stays when the merge is undone.
+    /// choice uses, so it stays when the merge is undone. Undo of the data holding a chosen field
+    /// takes the choice back, and that of `tab` where no document holds it.
     ///
     /// # Errors
     /// Returns [`AcceptMergeError::Moved`] when the open branch changed since, before
@@ -141,9 +142,11 @@ impl Session {
         &self,
         project: &mut Project,
         reg: &ModuleRegistry,
+        tab: DataId,
     ) -> Result<Merged, AcceptMergeError> {
         let from = project.log().len();
-        let merged = self.proposal.accept(project, reg)?;
+        let scope = |data| crate::undone_in(&self.result, data, tab);
+        let merged = self.proposal.accept_in(project, reg, scope)?;
         materials::keep_chosen(project, &self.result, reg, from);
         Ok(merged)
     }

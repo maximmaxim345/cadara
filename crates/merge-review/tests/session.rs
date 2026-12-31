@@ -220,12 +220,12 @@ fn a_change_of_the_open_branch_is_taken_in_before_the_merge() {
 
     shop.part(depth(20.0));
     assert!(!session.is_current(&shop.peer.project, &shop.reg));
-    let refused = session.accept(&mut shop.peer.project, &shop.reg);
+    let refused = shop.accept(&session);
     assert_eq!(refused, Err(AcceptMergeError::Moved));
     let gone = session.refresh(&shop.peer.project, &shop.reg).unwrap();
     assert_eq!(gone, []);
     assert_eq!(errors(&built(&mut session, &shop.reg)), 0);
-    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    shop.accept(&session).unwrap();
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn it_tells_how_much_the_merge_brings_to_which_documents() {
         session.brings(),
         "Tall brings 3 changes to Bracket and Table."
     );
-    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    shop.accept(&session).unwrap();
     assert!(shop.propose().brings_nothing(&shop.reg));
 
     let part = shop.peer.part;

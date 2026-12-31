@@ -653,7 +653,12 @@ impl App {
             review.session = Some(session);
             return true;
         }
-        match session.accept(&mut self.project, &self.reg) {
+        let (_, tab) = self.tabs[index].home();
+        let accepted = session.accept(&mut self.project, &self.reg, tab);
+        let Some(review) = review_in(&mut self.tabs, index) else {
+            return false;
+        };
+        match accepted {
             Ok(_) => {
                 let [into, from] = &review.names;
                 let merged = words::merge_merged(from, into, review.left());

@@ -652,7 +652,7 @@ the review come from plan step 21 and 22):
 | A and B both use built in PLA for the first time | One PLA, since its id is the built in id | No |
 | A and B each add a material of their own | Both stay. With the same name, the one added with the higher key shows "Blue PLA (2)" | No |
 | A changes PLA's color, B its density | Both land | No |
-| A and B set PLA's density, neither having seen the other | The change with the higher log key wins | Yes, with both values |
+| A and B set PLA's density, neither having seen the other | The change with the higher log key wins | Yes, as "PLA · Density" with both values in g/cm³, also where a document shows inches |
 | A deletes PLA, B assigns PLA to a body | B's body keeps PLA, listed as "PLA (deleted)" while a body uses it | Yes: "PLA was deleted on Main and given to a body on Tall. The body keeps it as PLA (deleted)." |
 | A and B set different materials on one body | The change with the higher log key wins | Yes |
 | A deletes PLA (setting body X to no material), B sets X to Steel | The change of X with the higher key wins, so X can end with no material although B chose Steel | Yes |

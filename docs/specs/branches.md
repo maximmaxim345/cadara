@@ -447,7 +447,8 @@ keeps the source frozen while the review is open (section 5).
 - Items, grouped by document, with the documents that use a changed one
   further down included (an Assembly placing a changed part), and a group
   `Materials` for the project's material library once it exists
-  (`materials.md` lists which library changes show):
+  (`materials.md` lists which library changes show), before the
+  documents. Pressing an item there selects nothing:
   - A field both branches set to different inputs, neither having seen
     the other's: "Both branches changed this. The result uses 900 mm.",
     with one button per input, each with its unit. Two expressions that
@@ -574,7 +575,8 @@ keeps the source frozen while the review is open (section 5).
   Where the merge deletes the document of the tab, the tab closes and the
   notice shows on the tab beside it, or on the Projects page after the
   last one. The review's choices are written right after the merge, each as
-  a change of the data holding its field (section 8).
+  a change of the data holding its field (section 8), or of the tab's for
+  a material (section 7).
 
 ## 7. Items left to review
 
@@ -619,7 +621,9 @@ keeps the source frozen while the review is open (section 5).
   change of the open branch: one undo step that settles the item. It
   belongs to the data holding the field, so Undo in that data's tab
   takes it back, wherever the review was open (section 8). Undoing it
-  brings the item back, and Redo settles it again.
+  brings the item back, and Redo settles it again. A material belongs to
+  no document, so Undo in the tab the review is open in takes that choice
+  back, and the notice names its document.
 - An item no merge brought reads "Two changes made apart set this: 720 mm,
   900 mm. Main has 900 mm now."
 - An ordinary edit of that field changes the model and never settles the

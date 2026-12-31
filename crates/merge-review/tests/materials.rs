@@ -162,12 +162,12 @@ fn undoing_a_merge_keeps_the_material_chosen_for_a_body() {
         let mut session = shop.review_of(from);
         let entries = shop.peer.project.log().len();
         if late {
-            session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+            shop.accept(&session).unwrap();
             let left = review_left(&shop.peer.project, &shop.reg).unwrap();
             let (item, value) = choice(&left, RED);
             let view = shop.view();
             let project = &mut shop.peer.project;
-            merge_review::settle(project, &view, &shop.reg, &item, &value).unwrap();
+            merge_review::settle(project, &view, &shop.reg, &item, &value, shop.peer.part).unwrap();
         } else {
             let (item, value) = choice(session.review(), RED);
             session.choose(&shop.reg, &item, Some(value)).unwrap();
@@ -176,7 +176,7 @@ fn undoing_a_merge_keeps_the_material_chosen_for_a_body() {
                 entries,
                 "a choice writes nothing"
             );
-            session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+            shop.accept(&session).unwrap();
         }
         assert_eq!(shop.weighed(&shop.peer.project), red);
 
@@ -201,7 +201,7 @@ fn a_choice_of_a_material_the_branch_keeps_anyway_writes_the_choice_alone() {
     let (item, value) = choice(session.review(), steel);
     session.choose(&shop.reg, &item, Some(value)).unwrap();
     let entries = shop.peer.project.log().len();
-    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    shop.accept(&session).unwrap();
     assert_eq!(shop.peer.project.log().len(), entries + 2);
 }
 
@@ -234,7 +234,7 @@ fn told(
             assert_eq!(item.name.as_deref(), Some("PLA"));
             assert!(!item.needs_choice());
 
-            session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+            shop.accept(&session).unwrap();
             shop.peer.project.undo();
             assert_eq!(shop.review_of(from).review(), session.review());
             let proposal = shop.reloaded().propose_merge(&shop.reg, from).unwrap();
@@ -335,4 +335,144 @@ fn a_material_deleted_with_everything_done_to_it_in_sight_is_no_item() {
     });
     shop.on(BranchId::main(), |shop| shop.delete(pla));
     assert_eq!(shop.review_of(shop.tall).review().groups, []);
+}
+
+/// A change of one field of PLA on Main, and one of the same field on Tall.
+fn both_edited(main: MaterialChange, tall: MaterialChange) -> Workshop {
+    let pla = built_in("PLA");
+    let mut shop = Workshop::new();
+    shop.give(pla);
+    shop.bring_to_tall();
+    for (branch, change) in [(shop.tall, tall), (BranchId::main(), main)] {
+        shop.on(branch, |shop| {
+            shop.commit_in_part(|view, library, cb| {
+                materials::plan_edit(view, library, pla, change, cb).unwrap();
+            });
+        });
+    }
+    shop
+}
+
+#[test]
+fn a_field_of_a_material_shows_under_materials_with_its_values() {
+    let fields = [
+        (
+            "Name",
+            [
+                MaterialChange::SetName("Blue PLA".into()),
+                MaterialChange::SetName("PLA+".into()),
+            ],
+            ["Blue PLA", "PLA+"],
+        ),
+        (
+            "Density",
+            [
+                MaterialChange::SetDensity(Some(1250.0)),
+                MaterialChange::SetDensity(Some(1300.0)),
+            ],
+            ["1.25 g/cm³", "1.30 g/cm³"],
+        ),
+        (
+            "Density",
+            [
+                MaterialChange::SetDensity(None),
+                MaterialChange::SetDensity(Some(1234.0)),
+            ],
+            ["No density", "1.234 g/cm³"],
+        ),
+        (
+            "Color",
+            [
+                MaterialChange::SetBaseColor([1.0, 0.0, 0.0]),
+                MaterialChange::SetBaseColor([0.0, 0.0, 1.0]),
+            ],
+            ["#FF0000", "#0000FF"],
+        ),
+        (
+            "Metalness",
+            [
+                MaterialChange::SetBaseMetalness(0.25),
+                MaterialChange::SetBaseMetalness(1.0),
+            ],
+            ["0.25", "1"],
+        ),
+        (
+            "Roughness",
+            [
+                MaterialChange::SetSpecularRoughness(0.5),
+                MaterialChange::SetSpecularRoughness(0.0),
+            ],
+            ["0.5", "0"],
+        ),
+    ];
+    for (label, [main, tall], mut texts) in fields {
+        let mut shop = both_edited(main, tall);
+        for into_main in [true, false] {
+            let [into, from] = shop.sides(into_main);
+            shop.peer.project.open_branch(into);
+            let session = shop.review_of(from);
+            let review = session.review();
+            assert_eq!(review.groups.len(), 1);
+            assert_eq!(review.groups[0].name, "Materials");
+            assert_eq!(review.groups[0].document, None);
+            let item = only(review);
+            let field = field(&item);
+            assert_eq!(field.label, label);
+            let shown: Vec<&str> = field.inputs.iter().map(|i| i.text.as_str()).collect();
+            assert_eq!(shown, texts, "the open branch comes first");
+            if label != "Name" {
+                assert_eq!(item.name.as_deref(), Some("PLA"));
+            }
+            texts.reverse();
+        }
+    }
+}
+
+#[test]
+fn undo_of_the_tab_takes_back_a_choice_for_a_material() {
+    for (into_main, late) in [(true, false), (true, true), (false, false), (false, true)] {
+        let density = |value| MaterialChange::SetDensity(Some(value));
+        let mut shop = both_edited(density(1250.0), density(1300.0));
+        let [into, from] = shop.sides(into_main);
+        shop.peer.project.open_branch(into);
+        let mut session = shop.review_of(from);
+        let item = only(session.review());
+        let field = field(&item);
+        // The input the merge does not use.
+        let other = 1 - field.used_input.unwrap();
+        let value = field.inputs[other].value.clone();
+        let weighs = |shop: &Workshop, project: &Project| shop.weighed(project).unwrap().1;
+        let before = field.inputs[1 - other].value.as_f64().unwrap();
+        let chosen = value.as_f64().unwrap();
+
+        let part = shop.peer.part;
+        if late {
+            shop.accept(&session).unwrap();
+            let left = only(&review_left(&shop.peer.project, &shop.reg).unwrap());
+            let item = workshop::field(&left).item.clone();
+            let view = shop.view();
+            let project = &mut shop.peer.project;
+            merge_review::settle(project, &view, &shop.reg, &item, &value, part).unwrap();
+        } else {
+            let item = field.item.clone();
+            session.choose(&shop.reg, &item, Some(value)).unwrap();
+            shop.accept(&session).unwrap();
+        }
+        let open =
+            |shop: &Workshop, project: &Project| review_left(project, &shop.reg).unwrap().left();
+        for project in [&shop.peer.project, &shop.reloaded()] {
+            assert_eq!(weighs(&shop, project), chosen, "late: {late}");
+            assert_eq!(open(&shop, project), 0);
+        }
+        shop.peer.project.undo_in(part);
+        for project in [&shop.peer.project, &shop.reloaded()] {
+            assert_eq!(weighs(&shop, project), before, "late: {late}");
+            assert_eq!(open(&shop, project), 1, "the item is open again");
+        }
+        shop.peer.project.redo_in(part);
+        assert_eq!(weighs(&shop, &shop.peer.project), chosen);
+        // The merge goes without the choice made in its review.
+        shop.peer.project.undo();
+        assert_eq!(weighs(&shop, &shop.peer.project), chosen, "late: {late}");
+    }
 }
