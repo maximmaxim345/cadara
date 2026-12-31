@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "project"
 description = "Data and dependency management for Projects in CADara"
 version.workspace = true
@@ -30,3 +31,19 @@ js-sys.workspace = true
 [dev-dependencies]
 lazy_static.workspace = true
 wasm-bindgen-test.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "suite_2"
+path = "tests/suites/suite_2.rs"
+
+[[test]]
+name = "format_2"
+path = "tests/format_2.rs"
+
+[[test]]
+name = "history_semantics"
+path = "tests/history_semantics/main.rs"

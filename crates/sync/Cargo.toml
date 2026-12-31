@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "sync"
 description = "What peers of one project send each other, without a transport or a UI."
 version.workspace = true
@@ -24,3 +25,7 @@ module.workspace = true
 modules.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-libc.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"

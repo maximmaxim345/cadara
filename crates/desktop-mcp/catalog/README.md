@@ -47,7 +47,7 @@ build native debug binaries and run the fixture in an isolated environment.
 ```sh
 cargo build --locked -p cadara -p desktop-mcp
 cargo nextest run -p desktop-mcp --test stdio --test discovery_query
-cargo nextest run -p cadara --test assistant_inventory --test toolbar_fits
+cargo nextest run -p cadara assistant_inventory toolbar_fits
 cargo nextest run -p design-tools
 cargo nextest run -p cadara --test assistant_drawing_commands
 uv run --with mcp==1.26.0 python crates/desktop-mcp/tests/desktop_client.py

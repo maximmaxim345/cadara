@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Builds and runs the native tests of the workspace in batches.
 
-Every test file links OpenCASCADE into a program of its own, and together they fill the disk of a
-GitHub runner. So a batch is built, run and deleted before the next one. Arguments go to
+Every test program links OpenCASCADE, and with one per test file they filled the disk of a GitHub
+runner. The larger crates join their files into suites now. Should the programs outgrow a batch
+again, each batch is built, run and deleted before the next one. Arguments go to
 `cargo nextest run`. CADARA_TEST_BATCH sets the size of a batch.
 """
 

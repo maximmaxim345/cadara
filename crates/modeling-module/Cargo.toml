@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "modeling-module"
 description = "CADara module for modeling of 3D objects."
 version.workspace = true
@@ -29,3 +30,39 @@ web-time.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "suite_2"
+path = "tests/suites/suite_2.rs"
+
+[[test]]
+name = "suite_3"
+path = "tests/suites/suite_3.rs"
+
+[[test]]
+name = "suite_4"
+path = "tests/suites/suite_4.rs"
+
+[[test]]
+name = "suite_5"
+path = "tests/suites/suite_5.rs"
+
+[[test]]
+name = "suite_6"
+path = "tests/suites/suite_6.rs"
+
+[[test]]
+name = "suite_7"
+path = "tests/suites/suite_7.rs"
+
+[[test]]
+name = "suite_8"
+path = "tests/suites/suite_8.rs"
+
+[[test]]
+name = "kept_read"
+path = "tests/kept_read.rs"

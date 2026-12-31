@@ -1141,7 +1141,6 @@ fn quitting_during_sync_removes_the_temporary_file_before_kernel_exit() {
     let w = Window::new();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
-            "--exact",
             "--nocapture",
             "quitting_during_sync_removes_the_temporary_file_before_kernel_exit",
         ])

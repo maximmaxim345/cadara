@@ -2,7 +2,7 @@
 
 #![allow(dead_code, reason = "each test file uses its own part of it")]
 
-use crate::peers::Peer;
+use super::peers::Peer;
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::joint::{Joint, JointKind, Snap};
 use assembly_module::AssemblyModule;

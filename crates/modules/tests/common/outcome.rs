@@ -2,7 +2,7 @@
 //! nobody removed is there, what somebody removed is gone, and an edit that does not show is a
 //! lost edit or lost to one with a higher key.
 
-use crate::peers::{resolved_depth, Peer, CORNER, EXTRUDE, POLYGON, PROJECTED, SKETCH};
+use super::peers::{resolved_depth, Peer, CORNER, EXTRUDE, POLYGON, PROJECTED, SKETCH};
 use modeling_module::expression;
 use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::sketch::{

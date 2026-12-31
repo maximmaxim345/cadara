@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "assembly-module"
 description = "CADara module for assemblies of placed and jointed parts."
 version.workspace = true
@@ -23,3 +24,15 @@ serde_json.workspace = true
 thiserror.workspace = true
 nalgebra.workspace = true
 texts.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "suite_2"
+path = "tests/suites/suite_2.rs"
+
+[[test]]
+name = "suite_3"
+path = "tests/suites/suite_3.rs"

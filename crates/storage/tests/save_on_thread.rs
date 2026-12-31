@@ -398,7 +398,7 @@ fn child(name: &str, path: &Path, before: &str) -> std::process::Command {
     command
         .args(["-c", &format!("{before} exec \"$0\" \"$@\"")])
         .arg(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--ignored", "--nocapture"])
+        .args([name, "--ignored", "--nocapture"])
         .env("CADARA_SAVE_CHILD", path);
     command
 }

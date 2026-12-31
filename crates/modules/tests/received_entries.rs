@@ -568,7 +568,7 @@ fn entries_no_build_wrote_build_or_fail_with_a_reason() {
     }
     let name = "entries_no_build_wrote_build_or_fail_with_a_reason";
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--ignored", "--nocapture"])
+        .args([name, "--ignored", "--nocapture"])
         .env(CHILD, "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -89,7 +89,7 @@ fn child_building_until_killed() {
 /// the `step` it crashes in.
 fn child(name: &str, root: &Path, step: Option<Uuid>) -> Child {
     Command::new(std::env::current_exe().expect("the test runs"))
-        .args(["--exact", name, "--ignored", "--nocapture"])
+        .args([name, "--ignored", "--nocapture"])
         .env("CADARA_CRASH_CHILD", root)
         .env("CADARA_CRASH_STEP", step.unwrap_or_default().to_string())
         .stdout(Stdio::piped())

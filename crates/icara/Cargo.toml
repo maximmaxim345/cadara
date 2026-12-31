@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "icara"
 description = "Widget library and design language for the CADara user interface."
 version.workspace = true
@@ -24,3 +25,11 @@ web-sys = { workspace = true, features = ["Navigator", "Window"] }
 [build-dependencies]
 i_overlay.workspace = true
 kurbo.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "suite_2"
+path = "tests/suites/suite_2.rs"

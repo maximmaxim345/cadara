@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "occara"
 description = "High-level Rust bindings to the OpenCASCADE B-Rep library"
 version.workspace = true
@@ -31,3 +32,11 @@ wasm-libc.workspace = true
 [[bench]]
 name = "occara"
 harness = false
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "suite_2"
+path = "tests/suites/suite_2.rs"

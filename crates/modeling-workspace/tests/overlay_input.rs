@@ -220,7 +220,7 @@ fn the_highlighted_step_tints_the_faces_it_made_except_selected_ones() {
     let mut state = ModelingViewportState::default();
     state.inbox.step_highlight = [Uuid::from_u128(200)].into();
     state.view.selected = std::iter::once(selected(face)).collect();
-    let highlights = crate::highlights(&content(&mesh, state.clone()), &[]);
+    let highlights = self::highlights(&content(&mesh, state.clone()), &[]);
     let others: Vec<_> = (mesh.faces.iter())
         .filter(|f| f.name != face.name)
         .map(span)
@@ -231,7 +231,7 @@ fn the_highlighted_step_tints_the_faces_it_made_except_selected_ones() {
     assert!(highlights.edges.is_empty(), "edges draw as usual");
 
     state.inbox.step_highlight = [Uuid::from_u128(100)].into();
-    let highlights = crate::highlights(&content(&mesh, state), &[]);
+    let highlights = self::highlights(&content(&mesh, state), &[]);
     assert!(
         highlights.hovered_faces.is_empty(),
         "the sketch made no faces"
@@ -359,7 +359,7 @@ fn a_selected_part_washes_its_faces_and_a_hovered_one_tints_them() {
     let all: Vec<_> = mesh.faces.iter().map(span).collect();
     let mut state = ModelingViewportState::default();
     state.inbox.selected_body = Some(body.clone());
-    let highlights = crate::highlights(&content(&mesh, state.clone()), &[]);
+    let highlights = self::highlights(&content(&mesh, state.clone()), &[]);
     assert_eq!(
         highlights.body_faces,
         washed(all.clone(), BodyWash::Picked),
@@ -374,7 +374,7 @@ fn a_selected_part_washes_its_faces_and_a_hovered_one_tints_them() {
 
     state.inbox.selected_body = None;
     state.inbox.hovered_body = Some(body);
-    let highlights = crate::highlights(&content(&mesh, state), &[]);
+    let highlights = self::highlights(&content(&mesh, state), &[]);
     assert_eq!(highlights.hovered_faces, all);
     assert!(highlights.body_faces.is_empty());
 }
@@ -417,11 +417,11 @@ fn of_two_bodies_sharing_face_names_a_part_tints_its_own_faces_only() {
         assert!(!own.is_empty() && own.len() < mesh.faces.len());
         let mut state = ModelingViewportState::default();
         state.inbox.selected_body = Some(body.id.clone());
-        let highlights = crate::highlights(&content(&mesh, state.clone()), &[]);
+        let highlights = self::highlights(&content(&mesh, state.clone()), &[]);
         assert_eq!(highlights.body_faces, washed(own.clone(), BodyWash::Picked));
         state.inbox.selected_body = None;
         state.inbox.hovered_body = Some(body.id.clone());
-        let highlights = crate::highlights(&content(&mesh, state), &[]);
+        let highlights = self::highlights(&content(&mesh, state), &[]);
         assert_eq!(highlights.hovered_faces, own);
     }
 }

@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "model-io"
 description = "STL, 3MF and OBJ files of built solids, DXF files of flat faces, sketches and views, PDF and DXF files of the sheets of a drawing, the quantities Measure shows and STEP files imported as documents, made without a UI crate."
 version.workspace = true
@@ -38,3 +39,27 @@ modules.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-libc.workspace = true
 zip.workspace = true
+
+[[test]]
+name = "suite_1"
+path = "tests/suites/suite_1.rs"
+
+[[test]]
+name = "file_colors"
+path = "tests/file_colors.rs"
+
+[[test]]
+name = "kept_read"
+path = "tests/kept_read.rs"
+
+[[test]]
+name = "step_assembly"
+path = "tests/step_assembly.rs"
+
+[[test]]
+name = "step_import"
+path = "tests/step_import.rs"
+
+[[test]]
+name = "stl_import"
+path = "tests/stl_import.rs"
