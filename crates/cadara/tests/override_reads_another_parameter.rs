@@ -178,6 +178,28 @@ fn a_part_takes_no_name_of_the_assembly_that_an_override_reads() {
 }
 
 #[test]
+fn an_override_typed_in_an_open_dialog_follows_a_rename_and_a_delete() {
+    for (change, text) in [(None, "(1 mm) + 5 mm"), (Some("mine"), "mine + 5 mm")] {
+        let mut table = Table::new();
+        let (host, leg) = (table.table, table.leg);
+        table.tabs.show_tab_of(host);
+        table.tabs.msg("partparams:0");
+        table.tabs.msg("override:own=gap + 5 mm");
+        table.tabs.show_tab_of(leg);
+        if let Some(name) = change {
+            table.rename("gap", name);
+        } else {
+            table.tabs.msg("delparam:gap");
+            table.tabs.ui_key("Enter");
+        }
+        table.tabs.show_tab_of(host);
+        table.tabs.msg("accept");
+        assert_eq!(table.overrides(), [vec![text], vec![]]);
+        assert_eq!(table.heights(), [6.0, 1.0]);
+    }
+}
+
+#[test]
 fn a_rename_leaves_what_another_window_sets_for_other_placements() {
     let mut table = Table::new();
     let mut other = table.tabs.another_window();

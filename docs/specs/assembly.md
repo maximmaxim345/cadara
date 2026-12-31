@@ -1042,7 +1042,8 @@ When the part changes:
   would, and the dialog shows the error under its field.
 - An override of an inline part reading another parameter of the part by
   name (`width * 2`) follows it. Renaming `width` puts the new name into the
-  override of every placement reading it, and Delete names those placements among the users and puts the
+  override of every placement reading it, also of one typed in an open
+  dialog, and Delete names those placements among the users and puts the
   value `width` has there in its place. That is one undo step of the part.
   The assembly may have a `width` too, which the override would read
   without a word otherwise.

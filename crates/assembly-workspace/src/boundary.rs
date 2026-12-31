@@ -1884,6 +1884,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        self.follow_part_parameters(cx);
         let renamed = self.follow_parameters(cx);
         self.follow_edited_item(cx);
         if renamed {
