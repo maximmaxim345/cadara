@@ -505,6 +505,8 @@ pub struct Project {
     indexed: usize,
     /// What those entries hold, and the ones put aside.
     lookup: lookup::Lookup,
+    /// The root the log records, read again once entries left it.
+    recorded_root: std::sync::Mutex<graph::RecordedRoot>,
     /// How often entries left the log.
     times_dropped: u64,
     /// The entries of the log no other entry names.
@@ -615,6 +617,7 @@ impl Default for Project {
             positions: HashMap::new(),
             indexed: 0,
             lookup: lookup::Lookup::default(),
+            recorded_root: std::sync::Mutex::default(),
             times_dropped: 0,
             heads: BTreeSet::new(),
             received: receive::Received::default(),
@@ -916,6 +919,7 @@ impl Project {
             positions: HashMap::new(),
             indexed: 0,
             lookup: lookup::Lookup::default(),
+            recorded_root: std::sync::Mutex::default(),
             times_dropped: self.times_dropped,
             heads: self.heads.clone(),
             received: receive::Received {
@@ -1731,7 +1735,10 @@ impl Project {
     /// one.
     #[must_use]
     pub fn recorded_root(&self) -> Option<uuid::Uuid> {
-        graph::recorded_root(&self.log)
+        self.recorded_root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .of(&self.log)
     }
 
     /// The root this project derives fixed ids from: the one its log records, else the one its
