@@ -413,6 +413,25 @@ fn an_inner_part_stays_hidden_in_a_reopened_tab_and_through_undo_and_changes_of_
 }
 
 #[test]
+fn export_and_print_need_a_body_shown_inside_a_placed_assembly() {
+    let mut table = empty_table();
+    insert(&mut table, GEARBOX, [0.0, 0.0]);
+    table.msg("insidehide:0/0");
+    table.msg("insidehide:0/1");
+    let hint = Some("Show a part inside a placed assembly first");
+    assert_eq!(table.export_tip(), hint);
+    assert_eq!(table.print_tip(), hint);
+    for tool in ["export", "print"] {
+        table.msg(tool);
+        assert!(!table.has_dialog());
+    }
+    table.msg("insidehide:0/0");
+    table.msg("parthide:0");
+    assert_eq!(table.export_tip(), None);
+    assert_eq!(table.print_tip(), None);
+}
+
+#[test]
 fn hiding_every_inner_part_leaves_nothing_to_export() {
     let mut table = table();
     table.msg("parthide:1");

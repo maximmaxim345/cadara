@@ -94,3 +94,6 @@ assembly-parameter-stays = “{ $name }” stays, too many values use it to writ
 # $name: the name of the parameter, for example width.
 # $part: the name of the part, for example Bracket.
 assembly-parameter-unsolved = “{ $name }” stays, a sketch in { $part } reads it and its sizes contradict each other.
+
+# Hint on the disabled Export and 3D print tools when all bodies are hidden inside placed assemblies.
+assembly-show-part-inside = Show a part inside a placed assembly first

@@ -519,7 +519,8 @@ independently of the selection in the geometry export dialog.
   (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, without the parts hidden inside
   it here (`assembly.md`, section 16). What its own tab hides stays in that
-  tab.
+  tab. If every body is hidden inside placed assemblies, Export is greyed
+  and asks to show a part inside one of them.
 - The copies of a pattern (`assembly.md`, section 13) export like
   instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows

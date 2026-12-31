@@ -406,12 +406,14 @@ impl AssemblyWorkspace {
             return Some("Insert a part first");
         }
         let built = self.built(cx)?;
-        if built.model.occurrences.iter().any(|o| has_body(&o.source)) {
+        if built.model.occurrences.iter().any(exports_body) {
             return None;
         }
         // The model without a body may stand in for the one that builds.
         Some(if self.cache.building(cx.data) {
             BUILDING
+        } else if built.model.occurrences.iter().any(|o| has_body(&o.source)) {
+            crate::words::assembly_show_part_inside()
         } else if built.failures.iter().any(|f| f.missing) {
             "The placed parts don't build, open one to fix it"
         } else {
