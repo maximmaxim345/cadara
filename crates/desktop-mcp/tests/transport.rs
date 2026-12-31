@@ -53,10 +53,16 @@ mod local {
     use desktop_mcp::transport::{BoundedInput, Client, Listener, Request, MAX_INPUT};
     use serde_json::{json, Value};
     use tokio::io::AsyncReadExt;
+    use tokio::sync::RwLock;
     use tokio::time::{sleep, timeout};
     use uuid::Uuid;
 
     const WAIT: Duration = Duration::from_secs(5);
+
+    /// Written while a helper process starts, which holds copies of the sockets and locks of this
+    /// process until its own program runs. A test that needs one gone as soon as it closes it
+    /// reads this meanwhile.
+    static STARTING: RwLock<()> = RwLock::const_new(());
 
     struct Scratch(PathBuf);
 
@@ -190,6 +196,7 @@ mod local {
 
     #[tokio::test]
     async fn cancellation_does_not_forward_a_stale_response_to_the_next_caller() {
+        let _none_starts = STARTING.read().await;
         let scratch = Scratch::new();
         let mut listener = scratch.listen();
         let client = scratch.connect(&mut listener).await;
@@ -205,6 +212,7 @@ mod local {
     #[cfg(unix)]
     #[tokio::test]
     async fn only_a_private_owned_directory_and_socket_are_accepted() {
+        let _none_starts = STARTING.read().await;
         let scratch = Scratch::new();
         assert!(Client::connect_in(&scratch.0).await.is_err());
         assert!(!scratch.0.exists());
@@ -238,6 +246,7 @@ mod local {
     #[cfg(unix)]
     #[test]
     fn a_disconnected_helper_cannot_look_live_at_approval_with_a_queued_request() {
+        let _none_starts = STARTING.blocking_read();
         let scratch = Scratch::new();
         let mut listener = scratch.listen();
         let mut socket = scratch.raw(&mut listener);
@@ -348,6 +357,7 @@ mod local {
 
     #[tokio::test]
     async fn a_second_window_cannot_replace_the_first_or_take_over_its_channels() {
+        let _none_starts = STARTING.read().await;
         let scratch = Scratch::new();
         let mut listener = scratch.listen();
         assert!(Listener::start_in(&scratch.0).is_err());
@@ -372,7 +382,7 @@ mod local {
 
     #[cfg(debug_assertions)]
     mod process {
-        use super::{Scratch, WAIT};
+        use super::{Scratch, STARTING, WAIT};
         use desktop_mcp::transport::{Listener, MAX_INPUT};
         use serde_json::json;
         use std::io::Write;
@@ -385,6 +395,7 @@ mod local {
 
         impl Helper {
             fn start(scratch: &Scratch) -> Self {
+                let _starting = STARTING.blocking_write();
                 Self(
                     Command::new(env!("CARGO_BIN_EXE_cadara-mcp"))
                         .env("CADARA_MCP_DIR", &scratch.0)
