@@ -494,6 +494,9 @@ impl Assembly {
     /// Leaves what a copy of a document with the data `own` holds of this assembly.
     pub(crate) fn settle(&mut self, own: &[DataId]) {
         self.parts.retain(|part| own.contains(&part.data));
+        let origins = self.instances.iter().filter_map(|i| i.origin.as_ref());
+        let used: BTreeSet<Uuid> = origins.map(|origin| origin.file).collect();
+        self.files.retain(|file| used.contains(&file.id));
     }
 
     /// The transactions that make this assembly of an empty one.

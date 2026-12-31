@@ -477,6 +477,38 @@ fn add_image(project: &mut Project, reg: &ModuleRegistry, data: DataId, bytes: &
 }
 
 #[test]
+fn an_assembly_leaves_the_file_of_deleted_parts_behind() {
+    let reg = modules::registry();
+    let mut source = open("step-assembly", &reg);
+    let from = view(&source, &reg);
+    let files = |view: &ProjectView, data| {
+        let assembly = view.open_data_by_id::<AssemblyModule>(data).unwrap();
+        assembly.persistent.files().len()
+    };
+    let mut assemblies = from.open_data_by_type::<AssemblyModule>();
+    let assembly = assemblies
+        .find(|assembly| !assembly.persistent.files().is_empty())
+        .expect("an imported assembly");
+    let document = from.owner_of(assembly.id).unwrap();
+    let mut target = Project::new();
+    let copied = copy_document(&from, document, &mut target, &reg).unwrap();
+    assert_eq!(files(&view(&target, &reg), copied.data[0].1), 1);
+    assert_eq!(target.attachments().count(), 1);
+
+    let mut cb = ChangeBuilder::from(&from);
+    for instance in assembly.persistent.instances() {
+        assembly.apply_persistent(AssemblyTransaction::RemoveInstance(instance.id), &mut cb);
+    }
+    source.apply_changes(cb, &reg).unwrap();
+    let from = view(&source, &reg);
+    assert_eq!(files(&from, primary(&from, document)), 1);
+    let mut target = Project::new();
+    let copied = copy_document(&from, document, &mut target, &reg).unwrap();
+    assert_eq!(files(&view(&target, &reg), copied.data[0].1), 0);
+    assert_eq!(target.attachments().count(), 0);
+}
+
+#[test]
 fn a_part_brings_its_imported_step_file_and_its_reference_image() {
     let reg = modules::registry();
     let mut source = open("step-import", &reg);
