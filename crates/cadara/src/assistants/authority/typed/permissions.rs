@@ -180,6 +180,9 @@ impl NewPart {
             flexible: None,
         };
         (*module == ModuleId::from_module::<ModelingModule>()
+            && !id.uuid().is_nil()
+            && !item.id.is_nil()
+            && !part.name.trim().is_empty()
             && part.data == *id
             && on == host
             && *item == bare)

@@ -661,6 +661,12 @@ fn history_takes_no_forged_new_part() {
     let list = |data| around(Tx::AddInlinePart(InlinePart { data, name: name() }));
     let mut named = second(peg);
     named.name = "Mine".into();
+    let mut nowhere = second(peg);
+    nowhere.id = Uuid::nil();
+    let unnamed = |name: &str| {
+        let name = name.into();
+        around(Tx::AddInlinePart(InlinePart { data: peg, name }))
+    };
     let refused = [
         vec![data.clone()],
         vec![listed.clone()],
@@ -683,6 +689,14 @@ fn history_takes_no_forged_new_part() {
         writes(&p, peg, ModuleId::from_module::<AssemblyModule>(), owner).to_vec(),
         writes(&p, peg, modeling, Some(elsewhere)).to_vec(),
         writes(&p, peg, modeling, None).to_vec(),
+        writes(&p, DataId::from_uuid(Uuid::nil()), modeling, owner).to_vec(),
+        vec![data.clone(), unnamed(""), placed.clone()],
+        vec![data.clone(), unnamed(" "), placed.clone()],
+        vec![
+            data.clone(),
+            listed.clone(),
+            around(Tx::AddInstance(nowhere)),
+        ],
         [&good[..], &[Change::DeleteData(p.inside)]].concat(),
         vec![Change::DeleteData(p.inside)],
     ];
