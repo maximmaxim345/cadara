@@ -407,7 +407,7 @@ pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
     }
 }
 
-/// Checks a destination while the caller holds [`fs::lock_folders`].
+/// Checks that `dir` is still a collection, which another window may have moved or replaced.
 ///
 /// # Errors
 /// Returns an error if the folder is missing, unreadable or now a project.

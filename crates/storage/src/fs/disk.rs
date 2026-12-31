@@ -603,11 +603,6 @@ impl super::Store for DiskStore {
         Ok(super::FolderId::Created(metadata.created()?))
     }
 
-    fn lock_exclusive(&self, file: &Path) -> io::Result<Hold> {
-        let lock = lock_beside(file)?.ok_or(io::ErrorKind::Unsupported)?;
-        Ok(Hold { _lock: Some(lock) })
-    }
-
     fn exists(&self, path: &Path) -> bool {
         exists(path)
     }

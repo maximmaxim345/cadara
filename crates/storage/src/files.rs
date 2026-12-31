@@ -94,27 +94,6 @@ pub fn create_project_folder(
     project: &project::Project,
     registry: &project::ModuleRegistry,
 ) -> Result<std::path::PathBuf, SaveError> {
-    create_folder(path, project, registry, false)
-}
-
-/// Creates a new project in a collection the user chose from the list.
-/// Unlike recovery, this must never bring back a folder that has gone.
-///
-/// # Errors
-/// Returns [`SaveError`] if the collection is gone or the project cannot be written.
-pub fn new_project_in_collection(
-    path: &std::path::Path,
-    registry: &project::ModuleRegistry,
-) -> Result<std::path::PathBuf, SaveError> {
-    create_folder(path, &project::Project::new(), registry, true)
-}
-
-fn create_folder(
-    path: &std::path::Path,
-    project: &project::Project,
-    registry: &project::ModuleRegistry,
-    listed: bool,
-) -> Result<std::path::PathBuf, SaveError> {
     let log = serialize_project(project, registry)?;
     let beside = crate::beside::Files::of(project, registry)?;
     let given = project.given_files().and_then(|given| {
@@ -131,21 +110,6 @@ fn create_folder(
         // It is not known yet, which later must not look as if there never was one.
         files.push((crate::layout::GIVEN_UNREAD, &[]));
     }
-    // A collection being checked for deletion must not gain a project between
-    // the check and the move to Trash. Standalone folders have no library.
-    let root = crate::layout::projects_root();
-    let _folders = if listed || path.starts_with(&root) {
-        let lock = crate::fs::lock_folders(&root)?;
-        let dir = path
-            .parent()
-            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-        if listed || crate::fs::store().exists(&crate::layout::log_path(dir)) {
-            crate::layout::check_collection(&root, dir)?;
-        }
-        Some(lock)
-    } else {
-        None
-    };
     let folder = crate::fs::store().create_folder(path, &files)?;
     if let Err(e) = beside.write(&folder) {
         let _ = crate::fs::store().remove_dir_all(&folder);

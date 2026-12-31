@@ -338,9 +338,6 @@ projects-delete-changed = Couldn't verify the folder. Check the list and choose 
 # $collection: the collection name, for example "Work".
 projects-collection-gone = Can't use “{ $collection }” as a collection. Choose another collection.
 
-# Error when renaming a project on desktop could not lock the project folders.
-projects-folder-busy = Couldn't lock the project folders. Try again.
-
 # Error when another window saved the project during export. No archive was written.
 projects-export-changed = The project changed elsewhere. Reopen it before exporting.
 

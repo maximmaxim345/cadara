@@ -327,15 +327,13 @@ impl App {
         let Some((target, None)) = self.copy_choice() else {
             return iced::Task::none();
         };
-        // Keep the chosen folder in place through opening and applying the copy.
-        let folders = if let Target::Project(path, folder) = &target {
-            let held = storage::fs::lock_folders(&storage::layout::projects_root());
+        if let Target::Project(path, folder) = &target {
             let current = storage::fs::store().folder_id(path).ok();
             let open_matches = self
                 .autosaves()
                 .filter(|save| save.path() == path)
                 .all(|save| save.folder() == current);
-            if held.is_err() || current.is_none() || current != *folder || !open_matches {
+            if current.is_none() || current != *folder || !open_matches {
                 if let Some(dialog) = &mut self.copy_dialog {
                     dialog.target = None;
                     dialog.expired = true;
@@ -343,10 +341,7 @@ impl App {
                 self.rescan();
                 return iced::Task::none();
             }
-            held.ok()
-        } else {
-            None
-        };
+        }
         let Some(dialog) = self.copy_dialog.take() else {
             return iced::Task::none();
         };
@@ -372,7 +367,6 @@ impl App {
             }
             Some((target, copied?))
         });
-        drop(folders);
         let Some((target, (copied, left_out))) = copied else {
             if from_tab {
                 self.with_workspace(WorkspaceState::enter);

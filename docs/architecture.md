@@ -2768,10 +2768,9 @@ instances.
     that a write may not land, `join_aside` takes it in, and `Autosave`
     drops it once a log holding its edits landed. A store whose writes are
     over when they return keeps the defaults, which do nothing.
-  - On desktop, the Projects page serializes folder operations with
-    `.folders.lock` in the projects root. Delete checks the folder identity
-    and project list or log again under that lock. For a single project it
-    also holds the log's write lock through the move to Trash.
+  - `folder_id` tells a folder from another one that took its name.
+    Delete, `Copy to project` and Undo after a visit to Home compare it
+    right before they act.
   - `rename` and `remove_dir_all` of a folder act on what storage holds,
     also what another window wrote there that this one does not know. A
     guarded write to a folder another window moved or deleted leaves

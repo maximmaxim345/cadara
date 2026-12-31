@@ -700,24 +700,7 @@ impl App {
                     name: NEW_PROJECT.into(),
                 });
             }
-            HomeMessage::CreateProject(collection) => {
-                // The debug driver can name a collection it has not created yet.
-                let root = storage::layout::projects_root();
-                if collection != storage::layout::PERSONAL
-                    && !self
-                        .home_listing
-                        .collections
-                        .iter()
-                        .any(|c| c.name == collection)
-                    && !storage::fs::store().exists(&root.join(&collection))
-                {
-                    if let Err(e) = library::create_collection(&root, &collection) {
-                        self.report_file_error(words::projects_create_collection_failed(e));
-                        return iced::Task::none();
-                    }
-                }
-                self.new_project(&collection, NEW_PROJECT);
-            }
+            HomeMessage::CreateProject(collection) => self.new_project(&collection, NEW_PROJECT),
             HomeMessage::DraftInput(text) => {
                 if let Some(draft) = &mut self.home.draft {
                     draft.set_text(text);
@@ -831,6 +814,7 @@ impl App {
             HomeMessage::AskDeleteProject(path) => {
                 self.home.menu = None;
                 self.wait_for_saves();
+                self.rescan();
                 self.home.confirm_delete_project = self.project_question(&path);
                 if self.home.confirm_delete_project.is_none() {
                     self.delete_expired();
@@ -1274,15 +1258,19 @@ impl App {
     pub(crate) fn create_project(&mut self, collection: &str, name: &str) -> Option<PathBuf> {
         let root = storage::layout::projects_root();
         let dir = storage::layout::collection_dir(&root, collection);
-        match storage::files::new_project_in_collection(&dir.join(name), &self.reg) {
+        if storage::fs::store().exists(&storage::layout::log_path(&dir)) {
+            self.collection_gone(collection);
+            return None;
+        }
+        match storage::files::create_project_folder(
+            &dir.join(name),
+            &project::Project::new(),
+            &self.reg,
+        ) {
             Ok(path) => Some(path),
             Err(e) => {
                 log::error!("saving new project failed: {e}");
-                if storage::layout::check_collection(&root, &dir).is_err() {
-                    self.collection_gone(collection);
-                } else {
-                    self.report_file_error(words::projects_create_failed(e));
-                }
+                self.report_file_error(words::projects_create_failed(e));
                 None
             }
         }
@@ -1301,13 +1289,6 @@ impl App {
         if to == from {
             return Rename::Unchanged;
         }
-        if self.flush_autosave().is_err() {
-            return Rename::Refused;
-        }
-        let Ok(_folders) = storage::fs::lock_folders(&storage::layout::projects_root()) else {
-            self.report_file_error(words::projects_folder_busy().to_string());
-            return Rename::Refused;
-        };
         // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
         let case_only =
             to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
@@ -1316,6 +1297,9 @@ impl App {
             .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
         if storage::fs::store().exists(&to) && (!case_only || spelled_exactly) {
             self.report_file_error(words::projects_name_taken(name));
+            return Rename::Refused;
+        }
+        if self.flush_autosave().is_err() {
             return Rename::Refused;
         }
         if let Err(e) = storage::fs::store().rename(from, &to) {
@@ -1339,16 +1323,16 @@ impl App {
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
     fn delete_project(&mut self, question: &delete::Project) {
         self.wait_for_saves();
-        let Some(locks) = self.check_project(question) else {
+        self.rescan();
+        if self.project_question(&question.path).as_ref() != Some(question) {
             self.delete_expired();
             return;
-        };
+        }
         let path = &question.path;
         if let Err(e) = storage::fs::store().discard_dir(path) {
             self.report_file_error(words::projects_delete_failed(e));
             return;
         }
-        drop(locks);
         self.forget_project(path);
     }
 
@@ -1480,17 +1464,16 @@ impl App {
     /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
     fn delete_collection(&mut self, question: &delete::Collection) {
         self.wait_for_saves();
-        let Some(folders) = self.check_collection(question) else {
+        if self.collection_question(&question.name).as_ref() != Some(question) {
             self.delete_expired();
             return;
-        };
+        }
         let name = question.name.as_str();
         let projects = self.collection_projects(name);
         if let Err(e) = library::delete_collection(&storage::layout::projects_root(), name) {
             self.report_file_error(words::projects_delete_collection_failed(e));
             return;
         }
-        drop(folders);
         for path in &projects {
             self.drop_deleted_project(path);
         }
