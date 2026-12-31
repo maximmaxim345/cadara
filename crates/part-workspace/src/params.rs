@@ -16,7 +16,7 @@ use crate::suggestions::Preset;
 use crate::thread_dialog::ThreadEdit;
 use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
-    coil::{Coil, CoilSection, CoilSize},
+    coil::CoilSection,
     contour_flange::{ContourFlange, WidthSide},
     convert_to_sheet::ConvertToSheet,
     datum::{DatumKind, NEW_ANGLE},
@@ -41,6 +41,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{HandleAnchor, ModelingTransaction};
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::tool::chamfer;
+use modeling_module::tool::coil;
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
@@ -68,13 +69,6 @@ pub struct ValueDragStart {
     history: usize,
     aimed: bool,
     side_picked: bool,
-}
-
-/// The two numbers a coil is given besides its revolutions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CoilSizeKind {
-    Pitch,
-    Height,
 }
 
 /// What the datum dialog can make.
@@ -323,7 +317,7 @@ pub enum DraftMessage {
     /// The Profile scaling of a guide rail sweep.
     SetGuideScale(bool),
     /// The coil's Size by, keeping the coil as it is.
-    SetCoilSize(CoilSizeKind),
+    SetCoilSize(coil::SizeKind),
     SetCoilSection(CoilSection),
     SetGearType(GearType),
     /// Grows the rib to the other side of its curve.
@@ -403,10 +397,7 @@ impl PartWorkspace {
             DraftMessage::SetCoilSize(kind) => {
                 self.edit_draft(cx, |op| {
                     if let ModelingOperation::Coil(c) = op {
-                        c.size = match kind {
-                            CoilSizeKind::Pitch => CoilSize::Pitch { pitch: c.pitch() },
-                            CoilSizeKind::Height => CoilSize::Height { height: c.height() },
-                        };
+                        coil::set_size_kind(c, *kind);
                     }
                 });
                 self.load_numbers();
@@ -420,7 +411,7 @@ impl PartWorkspace {
                 if let ModelingOperation::Coil(c) = &mut operation {
                     c.section = *section;
                     if resize {
-                        c.set_pitch(Self::rounding(&cx.read()).size(Coil::default().pitch(), 0.25));
+                        coil::reset_pitch(c, Self::rounding(&cx.read()));
                         let model = Self::model_in_view(&cx.read());
                         Self::size_to_first_pick(&cx.read(), &model, &mut operation);
                     }

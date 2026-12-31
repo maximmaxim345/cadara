@@ -8,7 +8,7 @@ use crate::align::{align_of, MoveType};
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
-use crate::params::{CoilSizeKind, DatumGroup, DatumType, ExtentKind};
+use crate::params::{DatumGroup, DatumType, ExtentKind};
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -38,6 +38,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, StepError, WalkError};
+use modeling_module::tool::coil;
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::pattern::{PatternKind, PatternObjects};
 use modeling_module::tool::sweep;
@@ -1479,8 +1480,8 @@ impl PartWorkspace {
             caption(
                 "Size by",
                 iced::widget::row![
-                    size("Pitch", CoilSizeKind::Pitch, !by_height),
-                    size("Height", CoilSizeKind::Height, by_height),
+                    size("Pitch", coil::SizeKind::Pitch, !by_height),
+                    size("Height", coil::SizeKind::Height, by_height),
                 ],
             ),
             height,
@@ -1904,12 +1905,6 @@ impl PartWorkspace {
         match operation {
             ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Lid(l) if l.rim.is_none() => Some(PickField::Rim),
-            ModelingOperation::Coil(c) if c.axis.is_none() => Some(PickField::Axis),
-            ModelingOperation::Coil(c)
-                if c.section == CoilSection::Sketch && c.profile.is_none() =>
-            {
-                Some(PickField::Profiles)
-            }
             ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
             ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),

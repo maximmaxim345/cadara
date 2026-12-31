@@ -16,7 +16,6 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{DeletedStep, Draft, DraftOrigin, SessionChange, StepDraft};
 use modeling_module::tool::last_sizes::StartSizes;
-use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{StepDialog, StepTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -399,7 +398,9 @@ impl PartWorkspace {
             ModelingOperation::Thread(thread) => {
                 thread.play = last.play(thread.kind);
             }
-            ModelingOperation::Coil(coil) if rounding == Rounding::Inches => coil.wrap(25.4),
+            ModelingOperation::Coil(coil) => {
+                modeling_module::tool::coil::start(coil, rounding);
+            }
             _ => {}
         }
     }

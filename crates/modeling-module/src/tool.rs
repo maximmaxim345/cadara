@@ -34,6 +34,7 @@
 //! ```
 
 pub mod chamfer;
+pub mod coil;
 pub mod combine;
 pub mod contour_flange;
 pub mod convert_to_sheet;

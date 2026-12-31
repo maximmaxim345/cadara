@@ -5,7 +5,7 @@ use crate::design_panel::StepMessage;
 use crate::glyphs::{constraint_picks, element_name};
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
-use crate::params::{CoilSizeKind, DraftMessage, ExtentKind};
+use crate::params::{DraftMessage, ExtentKind};
 use crate::parts_panel::PanelMessage;
 use crate::replace_file::FileMessage;
 use crate::selection::PickField;
@@ -34,6 +34,7 @@ use modeling_module::operation::{
 };
 use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::tool::coil;
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::pattern::{PatternKind, PatternObjects};
 use modeling_module::tool::sweep;
@@ -1682,8 +1683,8 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "coilsize" => Message::Draft(DraftMessage::SetCoilSize(match arg {
-                "pitch" => CoilSizeKind::Pitch,
-                "height" => CoilSizeKind::Height,
+                "pitch" => coil::SizeKind::Pitch,
+                "height" => coil::SizeKind::Height,
                 _ => return None,
             })),
             "coilsection" => Message::Draft(DraftMessage::SetCoilSection(match arg {

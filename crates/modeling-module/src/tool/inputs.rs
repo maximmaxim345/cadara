@@ -1,6 +1,7 @@
 //! The inputs of every step kind in one type, so a dialog asks one function what a step is made of,
 //! what Accept still waits for and how a pick enters the step.
 
+use super::coil::CoilInput;
 use super::combine::CombineInput;
 use super::datum::DatumInput;
 use super::draft::DraftInput;
@@ -15,7 +16,7 @@ use super::scale::ScaleInput;
 use super::split::SplitInput;
 use super::sweep::SweepInput;
 use super::{
-    chamfer, combine, datum, draft, extrude, fillet, hole, loft, move_body, pattern, revolve,
+    chamfer, coil, combine, datum, draft, extrude, fillet, hole, loft, move_body, pattern, revolve,
     scale, split, sweep, StepDialog,
 };
 use crate::body::Body;
@@ -47,6 +48,7 @@ pub enum StepInput {
     Split(SplitInput),
     Draft(DraftInput),
     Rib,
+    Coil(CoilInput),
     Datum(DatumInput),
 }
 
@@ -73,6 +75,7 @@ impl StepInput {
             ModelingOperation::Scale(s) => all(scale::inputs(s), Self::Scale),
             ModelingOperation::Split(_) => all(&SplitInput::ALL, Self::Split),
             ModelingOperation::Draft(_) => all(&DraftInput::ALL, Self::Draft),
+            ModelingOperation::Coil(c) => all(coil::inputs(c), Self::Coil),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -97,6 +100,7 @@ impl StepInput {
             (Self::Scale(input), _) => input.hint(),
             (Self::Split(input), _) => input.hint(),
             (Self::Draft(input), _) => input.hint(),
+            (Self::Coil(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -145,6 +149,9 @@ impl StepInput {
             }
             (Self::Draft(input), ModelingOperation::Draft(d)) => {
                 draft::clear(d, input);
+            }
+            (Self::Coil(input), ModelingOperation::Coil(c)) => {
+                coil::clear(c, input);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
@@ -249,6 +256,9 @@ impl StepInput {
             (Self::Pattern(input), ModelingOperation::Pattern(p)) => {
                 pattern::take_axis(p, input, reference, model);
             }
+            (Self::Coil(CoilInput::Axis), ModelingOperation::Coil(c)) => {
+                coil::take_axis(c, reference, model);
+            }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::take_axis(d, input, reference, model);
             }
@@ -277,6 +287,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Scale(s) => scale::missing(s).map(StepInput::Scale),
         ModelingOperation::Split(s) => split::missing(s).map(StepInput::Split),
         ModelingOperation::Draft(d) => draft::missing(d).map(StepInput::Draft),
+        ModelingOperation::Coil(c) => coil::missing(c).map(StepInput::Coil),
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),

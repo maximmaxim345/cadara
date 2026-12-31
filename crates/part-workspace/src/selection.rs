@@ -41,6 +41,7 @@ use modeling_module::step_error::WalkError;
 use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{
     chamfer,
+    coil::{self, CoilInput},
     combine::{self, CombineInput},
     contour_flange,
     convert_to_sheet::size_to_walls,
@@ -149,7 +150,8 @@ impl PickField {
         match input {
             StepInput::Extrude(ExtrudeInput::Profiles)
             | StepInput::Revolve(RevolveInput::Profiles)
-            | StepInput::Sweep(SweepInput::Profiles) => Self::Profiles,
+            | StepInput::Sweep(SweepInput::Profiles)
+            | StepInput::Coil(CoilInput::Profiles) => Self::Profiles,
             StepInput::Extrude(ExtrudeInput::EndFace) | StepInput::Hole(HoleInput::EndFace) => {
                 Self::EndFace
             }
@@ -162,7 +164,8 @@ impl PickField {
             | StepInput::Draft(DraftInput::Neutral) => Self::Plane,
             StepInput::Revolve(RevolveInput::Axis)
             | StepInput::Datum(DatumInput::Axis)
-            | StepInput::Pattern(PatternInput::Direction | PatternInput::Axis) => Self::Axis,
+            | StepInput::Pattern(PatternInput::Direction | PatternInput::Axis)
+            | StepInput::Coil(CoilInput::Axis) => Self::Axis,
             StepInput::Datum(DatumInput::SecondAxis)
             | StepInput::Pattern(PatternInput::SecondDirection) => Self::SecondAxis,
             StepInput::Datum(DatumInput::SecondPlane) => Self::SecondPlane,
@@ -757,10 +760,6 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     const fn single_hint(self, operation: &ModelingOperation) -> &'static str {
         match self {
-            Self::Profiles => match operation {
-                ModelingOperation::Coil(_) => "Pick the profile for the coil.",
-                _ => "",
-            },
             Self::Edges | Self::SetEdges(_) => match operation {
                 ModelingOperation::Flange(_) => {
                     "Pick the edges of the sheet to bend flanges up at."
@@ -772,7 +771,6 @@ impl PickField {
             },
             Self::Center => "Pick a flat face, round edge or sketch point for the gear.",
             Self::Axis => match operation {
-                ModelingOperation::Coil(_) => "Pick the axis for the coil.",
                 ModelingOperation::MoveFace(m) => match m.kind {
                     MoveFaceKind::Along => "Pick the direction to move the faces along.",
                     MoveFaceKind::Turn => "Pick the edge or axis to turn the faces around.",
@@ -845,10 +843,6 @@ impl PickField {
             return inputs.into_iter().map(Self::of).collect();
         }
         match operation {
-            ModelingOperation::Coil(c) if c.section == CoilSection::Sketch => {
-                vec![Self::Axis, Self::Profiles]
-            }
-            ModelingOperation::Coil(_) => vec![Self::Axis],
             ModelingOperation::Gear(_) => vec![Self::Center],
             ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::DeleteFace(_)
@@ -1076,9 +1070,7 @@ impl PickField {
             (Self::Faces, ModelingOperation::Thread(t)) => t.faces.clear(),
             (Self::Rim, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Faces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
-            (Self::Axis, ModelingOperation::Coil(c)) => c.axis = None,
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
-            (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
@@ -1620,9 +1612,7 @@ impl PickField {
                     |p| (p.sketch_id, p.regions),
                 );
                 let (sketch_id, regions) = read_profiles(state, sketch_id, &held, context);
-                c.profile =
-                    (!matches!(&regions, RegionSelection::Regions(list) if list.is_empty()))
-                        .then_some(CoilProfile { sketch_id, regions });
+                coil::take_regions(c, sketch_id, regions);
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
                 read_path(s, state, context);
@@ -2607,7 +2597,6 @@ fn put_axis(
     }
     let axis = repicked_axis(axis_in(field, operation), reference, model);
     match operation {
-        ModelingOperation::Coil(c) => c.axis = Some(axis),
         ModelingOperation::MoveFace(m) => m.axis = Some(axis),
         _ => {}
     }
@@ -4238,21 +4227,6 @@ impl PartWorkspace {
             })
     }
 
-    /// The diameter of the circular edge or cylindrical face `axis` names, in the model in view.
-    fn round_diameter(cx: &ViewCx<'_>, axis: &AxisRef) -> Option<f64> {
-        let built = Self::model_in_view(cx);
-        let radius = match axis {
-            AxisRef::Edge(edge) => built.names.resolve_single(edge)?.as_edge()?.circle_radius(),
-            AxisRef::Face(face) => built
-                .names
-                .faces_around_axis(face)
-                .first()?
-                .cylinder_radius(),
-            _ => None,
-        }?;
-        Some(radius * 2.0)
-    }
-
     /// Applies an axis clicked in the view to the active Axis field.
     pub(crate) fn apply_axis_pick(&mut self, cx: &mut Cx<'_>) {
         let Some(candidate) = cx
@@ -4923,16 +4897,8 @@ impl PartWorkspace {
         let rounding = Self::rounding(cx);
         let last = cx.shared.last_sizes.of(rounding);
         match operation {
-            ModelingOperation::Coil(coil) if coil.section == CoilSection::Sketch => {
-                if let Some(length) = model.coil_profile_length(coil, &**cx.view) {
-                    coil.set_pitch(length * 2.0);
-                }
-            }
             ModelingOperation::Coil(coil) => {
-                let axis = coil.axis.as_ref();
-                if let Some(diameter) = axis.and_then(|a| Self::round_diameter(cx, &a.reference)) {
-                    coil.wrap(diameter);
-                }
+                coil::size_to_picks(coil, model, &Self::model_in_view(cx), &**cx.view);
             }
             ModelingOperation::Thread(thread) => {
                 fit_thread(model, thread, ByHand::default(), last);
