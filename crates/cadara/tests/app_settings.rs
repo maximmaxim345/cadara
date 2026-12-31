@@ -168,10 +168,10 @@ fn esc_closes_an_open_list_before_the_box() {
     shell.msg("settings");
     shell.msg("printsizes");
     assert!(shell.shows_text("Creality K1 Max"));
-    shell.key("Escape");
+    shell.window_key("Escape", None);
     assert!(!shell.shows_text("Creality K1 Max"));
     assert!(shell.shows_text(BOX));
-    shell.key("Escape");
+    shell.window_key("Escape", None);
     assert!(!shell.shows_text(BOX));
 }
 

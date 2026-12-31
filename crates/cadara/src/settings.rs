@@ -359,7 +359,7 @@ impl App {
         .push(error)
         .spacing(GROUP_GAP);
         let close = send(SettingsMessage::Close);
-        let footer = icara::pill_button(common_close(), Some(close.clone()));
+        let footer = icara::pill_button(common_close(), Some(close));
         #[cfg(target_arch = "wasm32")]
         let notice = |id, label| {
             crate::web::notice_link(id)
@@ -375,7 +375,7 @@ impl App {
             words::settings_app().to_owned(),
             groups,
             icara::lone_footer(footer),
-            close,
+            Message::Escape,
         ))
     }
 
