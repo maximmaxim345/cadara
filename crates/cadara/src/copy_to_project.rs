@@ -8,8 +8,8 @@ use crate::project_io::EditProjectError;
 use crate::{App, Message};
 use assembly_module::AssemblyModule;
 use icara::theme::{
-    panel_style, ACTIVE_FILL, DANGER, DIMMED_INK, DISABLED_INK, INK, RADIUS_SM, TEXT_BODY,
-    TEXT_ROW, TEXT_SMALL,
+    ink, panel_style, ACTIVE_FILL, DANGER, DIMMED_INK, INK, RADIUS_SM, TEXT_BODY, TEXT_ROW,
+    TEXT_SMALL,
 };
 use iced::widget::{column, container, row, text};
 use iced::Length::Fill;
@@ -624,7 +624,7 @@ fn new_project_row(dialog: &CopyDialog) -> iced::Element<'_, Message> {
     let content = row![
         icara::icon(icara::Icon::Folder, 20.0, INK),
         container(name).width(Fill),
-        text(place).size(TEXT_SMALL).color(DISABLED_INK),
+        text(place).size(TEXT_SMALL).color(DIMMED_INK),
     ];
     let body = row_body(content, selected);
     if selected {
@@ -658,7 +658,7 @@ fn row_body(
 
 /// The row of `project`, its name grey while nothing can be copied into it.
 fn project_row(project: &ProjectCard, selected: bool, blocked: bool) -> iced::Element<'_, Message> {
-    let color = if blocked { DISABLED_INK } else { INK };
+    let color = ink(!blocked);
     let name = container(icara::ellipsized(
         project.name.as_str(),
         TEXT_ROW,
@@ -673,7 +673,7 @@ fn project_row(project: &ProjectCard, selected: bool, blocked: bool) -> iced::El
     let documents = (project.error.is_none())
         .then(|| crate::home::words::projects_documents(project.documents.len()));
     let content = row![icara::icon(icara::Icon::Folder, 20.0, color), name,]
-        .push(documents.map(|documents| text(documents).size(TEXT_SMALL).color(DISABLED_INK)));
+        .push(documents.map(|documents| text(documents).size(TEXT_SMALL).color(DIMMED_INK)));
     let body = row_body(content, selected);
     let choose = send(CopyMessage::Choose(project.path.clone()));
     let into = send(CopyMessage::Into(project.path.clone()));

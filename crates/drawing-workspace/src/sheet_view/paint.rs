@@ -197,7 +197,7 @@ impl SheetPrimitive {
             let ink = if state.selected == Some(list.id) {
                 Some((-2.0, icara::theme::ACCENT))
             } else {
-                (state.hovered == Some(list.id)).then_some((-1.0, icara::theme::DISABLED_INK))
+                (state.hovered == Some(list.id)).then_some((-1.0, icara::theme::DIMMED_INK))
             };
             if let Some((width, ink)) = ink {
                 let areas = list.table.areas.iter().flat_map(|area| {
