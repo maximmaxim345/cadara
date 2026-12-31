@@ -1,9 +1,10 @@
 //! What the commands on a Drawing may write. No command writes the model a
 //! view shows.
 use super::{id, primary, Action, Allowed, Field, Item, Target, Value};
-use crate::drawing_edit::title_field;
-use design_commands::drawing_edit::{base_view_id, Edit};
-use drawing_module::Drawing;
+use crate::drawing_edit::{dimensions as asked, title_field};
+use design_commands::drawing_edit::{self as input, base_view_id, Edit};
+use drawing_module::tool::{self, Refusal};
+use drawing_module::{DimensionText, Drawing, GivenTolerance, Tolerance};
 use project::ProjectView;
 use uuid::Uuid;
 
@@ -66,6 +67,82 @@ fn order(drawing: &Drawing, page: Uuid, position: usize) -> Option<Value> {
     })
 }
 
+/// The fields a dimension edit gives, with the tolerance and the text it
+/// states. Another kind and own words can only take a tolerance away.
+fn edit_dimension(drawing: &Drawing, edit: &Edit, page: Uuid) -> Option<Vec<Allowed>> {
+    let Edit::EditDimension {
+        sheet: _,
+        dimension,
+        decimals,
+        kind,
+        at_mm,
+        tolerance,
+        text,
+    } = edit
+    else {
+        return None;
+    };
+    let dimension = id(dimension)?;
+    let given = [
+        (decimals.is_some(), Field::Decimals),
+        (kind.is_some(), Field::Measures),
+        (at_mm.is_some(), Field::Place),
+    ];
+    let given = given.into_iter().filter(|(given, _)| *given);
+    let own = |field| {
+        let own = Allowed::edit(Item::Dimension, field, Target::Id(dimension));
+        own.within(page).once()
+    };
+    let mut allowed: Vec<_> = given.map(|(_, field)| own(field)).collect();
+    if let Some(off) = tolerance {
+        let measures = &drawing.dimension(dimension)?.measures;
+        let on = kind.map_or_else(|| measures.quantity(), |kind| asked::kind(kind).quantity());
+        let given = exact(off).ok()?.map(|off| GivenTolerance { on, off });
+        allowed.push(own(Field::Tolerance).value(Value::Tolerance(given)));
+    } else if kind.is_some() || text.is_some() {
+        allowed.push(own(Field::Tolerance).value(Value::Tolerance(None)));
+    }
+    if let Some(text) = text {
+        allowed.push(own(Field::Text).value(Value::OwnText(own_text(text).ok()?)));
+    }
+    Some(allowed)
+}
+
+/// The tolerance a command names, as the drawing saves it.
+fn exact(off: &input::Tolerance) -> Result<Option<Tolerance>, Refusal> {
+    let (_, off) = asked::deviation(off).map_err(|_| Refusal::Deviation)?;
+    Ok(match off {
+        Some(Tolerance::Fit(code)) => Some(Tolerance::Fit(tool::fit(&code)?)),
+        off => off,
+    })
+}
+
+/// The own text a command names, as the drawing saves it.
+fn own_text(text: &input::DimensionText) -> Result<Option<DimensionText>, Refusal> {
+    asked::own_text(text).map_or(Ok(None), tool::own_text)
+}
+
+/// A new dimension with the view, the tolerance and the text the command
+/// states. What it measures and where it goes follow from its picks.
+fn add_dimension(edit: &Edit, page: Uuid, new: Target) -> Option<Vec<Allowed>> {
+    let Edit::AddDimension {
+        view,
+        tolerance,
+        text,
+        ..
+    } = edit
+    else {
+        return None;
+    };
+    let stated = Value::Dimension {
+        view: id(view)?,
+        tolerance: tolerance.as_ref().map_or(Ok(None), exact).ok()?,
+        text: text.as_ref().map_or(Ok(None), own_text).ok()?,
+    };
+    let new = Allowed::create(Item::Dimension, new).within(page);
+    Some(vec![new.value(stated).once()])
+}
+
 /// The fields a view edit gives. Another model resets the exploded view, and
 /// the layout keeps the views on the sheet.
 fn edit_view(edit: &Edit) -> Option<Vec<Allowed>> {
@@ -121,6 +198,11 @@ pub(super) fn effects(
     let on_page = |item, field, target| {
         Some(Allowed::edit(item, field, Target::Id(id(target)?)).within(page))
     };
+    // One of something else goes when the dimension is measured anew.
+    let no_tolerance = |target| {
+        let gone = on_page(Item::Dimension, Field::Tolerance, target)?;
+        Some(gone.value(Value::Tolerance(None)).once())
+    };
     let delete = |item, target| {
         let gone = Allowed::remove(item, Target::Id(id(target)?)).within(page);
         Some(vec![gone.once()])
@@ -169,37 +251,18 @@ pub(super) fn effects(
             Some(allowed)
         }
         Edit::DeleteNote { note, .. } => delete(Item::Note, note),
-        Edit::AddDimension { view: on, .. } => Some(vec![Allowed::create(Item::Dimension, new)
-            .within(page)
-            .value(Value::Beside(id(on)?))
-            .once()]),
+        Edit::AddDimension { .. } => add_dimension(edit, page, new),
         Edit::RepickDimension { dimension, .. } => Some(vec![
             on_page(Item::Dimension, Field::Measures, dimension)?.once(),
             // The number stays beside what it measures now.
             on_page(Item::Dimension, Field::Place, dimension)?.once(),
+            no_tolerance(dimension)?,
         ]),
-        Edit::EditDimension {
-            dimension,
-            decimals,
-            at_mm,
-            kind,
-            ..
-        } => {
-            let given = [
-                (decimals.is_some(), Field::Decimals),
-                (kind.is_some(), Field::Measures),
-                (at_mm.is_some(), Field::Place),
-            ];
-            let given = given.into_iter().filter(|(given, _)| *given);
-            given
-                .map(|(_, field)| Some(on_page(Item::Dimension, field, dimension)?.once()))
-                .collect()
-        }
-        Edit::ConfirmDimension { dimension, .. } => {
-            Some(vec![
-                on_page(Item::Dimension, Field::Measures, dimension)?.once()
-            ])
-        }
+        Edit::EditDimension { .. } => edit_dimension(drawing, edit, page),
+        Edit::ConfirmDimension { dimension, .. } => Some(vec![
+            on_page(Item::Dimension, Field::Measures, dimension)?.once(),
+            no_tolerance(dimension)?,
+        ]),
         Edit::DeleteDimension { dimension, .. } => delete(Item::Dimension, dimension),
         Edit::StartSheet {
             source_document, ..

@@ -934,6 +934,17 @@ before the batch.
   orthographic view with visible straight edges spanning the requested
   extent. Exploded views are excluded. The dimension stays attached to
   the chosen edges. Repick it if a different feature becomes the extreme.
+- `add_dimension` and `edit_dimension` take a `tolerance` and a `text`. The
+  tolerance is `{"symmetric_mm":0.1}`, `{"upper_mm":0.2,"lower_mm":-0.1}` or
+  `{"fit":"H7"}`, in `_deg` for an angle, and `"none"` takes it away. The text is
+  `{"before":"4x "}` with or without `after`, or `{"instead":"see note"}` in place of
+  the number, which then has no tolerance, and `"measured"` takes it away. A tolerance
+  takes up to 4 decimals, 6 of an inch in a drawing in inches, and goes when `kind` or
+  new picks make the dimension measure another of a length or diameter, a radius, or an
+  angle. A row of
+  `inspect` gives the `label` as the sheet shows it, and where that says more or
+  something else than the number, the number as `measured_label`. `value_mm` and
+  `value_deg` are always measured.
 
 For example, these operations create a round profile and a 4 mm high body
 in an existing Part. Replace each placeholder with the same document ID.

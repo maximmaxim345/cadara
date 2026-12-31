@@ -13,8 +13,8 @@ use common::drawing::{
     source_of, with_exploded_view, Written, LID_OFF,
 };
 use drawing_module::{
-    Along, Dimension, Direction, DrawingTransaction, LengthUnit, Measures, Ray, Shows, View,
-    ViewChange,
+    Along, Dimension, Direction, DrawingTransaction, LengthUnit, Measures, Ray, Shows, Tolerance,
+    View, ViewChange,
 };
 use iced::{mouse, touch, Point};
 use modeling_module::operation::extrude::ExtrudeExtent;
@@ -25,6 +25,8 @@ use modeling_module::persistent_data::{Create, Delete, ModelingTransaction};
 use modeling_module::ModelingModule;
 use project::DataId;
 use uuid::Uuid;
+
+texts::area!(says, "drawing");
 
 /// The number of a circle of 6 mm as a DXF file writes it.
 const SIX: &str = "\\U+00D86";
@@ -793,4 +795,215 @@ fn the_scale_below_a_new_view_keeps_clear_of_a_note() {
     shell.workspace_msg("accept");
     let (moved, _) = new_view(&mut shell);
     assert_ne!(moved, free);
+}
+
+#[test]
+fn a_tolerance_and_own_text_stay_folded_until_they_are_needed() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("dimension");
+    click(&mut shell, "Top", &[[0.0, -25.0]]);
+    let more = says::drawing_more_dimension();
+    assert!(shell.shows_text(more) && !shell.shows_text(says::drawing_tolerance()));
+    shell.workspace_msg("dimensionmore");
+    assert!(shell.shows_text(says::drawing_tolerance()));
+    shell.workspace_msg("tolerance:limits");
+    assert_eq!(numbers(&shell), ["80 ±0.1"], "with a usual one");
+    shell.workspace_msg("typedimension:upper=0.3");
+    shell.workspace_msg("typedimension:after= typ.");
+    assert_eq!(numbers(&shell), ["80 +0.3/-0.1 typ."]);
+    click(&mut shell, "Top", &[[0.0, -35.0]]);
+    let made = dimensions(&shell).pop().unwrap();
+    let given = made.applied_tolerance();
+    assert!(matches!(given, Some(Tolerance::Limits { .. })));
+
+    // The next one starts without, its rows in sight.
+    assert!(shell.shows_text(says::drawing_tolerance()));
+    click(&mut shell, "Top", &[[-21.0, -10.0], [-10.0, 30.0]]);
+    assert_eq!(numbers(&shell), ["80 +0.3/-0.1 typ.", "Ø8"]);
+    shell.key("Escape");
+
+    // Typing in one field is one step.
+    let saved = drawing(&shell);
+    shell.workspace_msg("editdimension:0");
+    for typed in ["0", "0.", "0.0", "0.05"] {
+        shell.workspace_msg(&format!("typedimension:upper={typed}"));
+    }
+    shell.workspace_msg("typedimension:lower=0");
+    assert_eq!(numbers(&shell)[0], "80 +0.05/0 typ.");
+    shell.msg("undo");
+    assert_eq!(numbers(&shell)[0], "80 +0.05/-0.1 typ.");
+    shell.msg("undo");
+    assert_eq!(numbers(&shell)[0], "80 +0.3/-0.1 typ.");
+    shell.key("Escape");
+    assert_eq!(drawing(&shell), saved);
+}
+
+#[test]
+fn what_no_tolerance_can_be_blocks_accept_and_says_why() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    let saved = drawing(&shell);
+    for (messages, says) in [
+        (
+            &["tolerance:symmetric", "typedimension:symmetric=0"][..],
+            says::drawing_deviation(),
+        ),
+        (
+            &["tolerance:symmetric", "typedimension:symmetric=0.12345"],
+            says::drawing_deviation_digits(),
+        ),
+        (
+            &["typedimension:before=\u{202e}2x"],
+            says::drawing_hidden_letters(),
+        ),
+        (
+            &["tolerance:limits", "typedimension:lower=5"],
+            says::drawing_limits_order(),
+        ),
+        (
+            &["tolerance:fit", "typedimension:fit=H"],
+            says::drawing_no_fit(),
+        ),
+        (&["dimnumber:own"], says::drawing_no_own_text()),
+    ] {
+        shell.workspace_msg("editdimension:0");
+        for message in messages {
+            shell.workspace_msg(message);
+        }
+        assert!(shell.shows_text(says), "{says}: {:#?}", shell.texts());
+        assert_eq!(numbers(&shell), ["80"], "the sheet leaves it out");
+        shell.workspace_msg("accept");
+        assert!(shell.shows_text("Decimals"), "the dialog stays open");
+        assert_eq!(drawing(&shell), saved);
+        shell.workspace_msg("cancel");
+    }
+}
+
+#[test]
+fn a_text_in_place_of_the_number_says_that_it_is_not_measured() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    let warning = says::drawing_own_text_warning("80 mm");
+    let short = says::drawing_own_text_short();
+    shell.workspace_msg("selectdimension:0");
+    assert!(!shell.shows_text(short));
+    for message in [
+        "editdimension:0",
+        "tolerance:symmetric",
+        "dimnumber:own",
+        "typedimension:text=see note",
+    ] {
+        shell.workspace_msg(message);
+    }
+    assert!(shell.shows_text(&warning), "{:#?}", shell.texts());
+    assert!(!shell.shows_text(says::drawing_tolerance()));
+    assert_eq!(numbers(&shell), ["see note"]);
+    shell.workspace_msg("accept");
+    shell.workspace_msg("selectdimension:0");
+    assert!(shell.shows_text(short), "{:#?}", shell.texts());
+    assert_eq!(dimensions(&shell)[0].tolerance, None);
+
+    // Edited again the rows and the warning are there at once, and one click goes back.
+    shell.workspace_msg("editdimension:0");
+    assert!(shell.shows_text(&warning));
+    shell.workspace_msg("dimnumber:measured");
+    assert!(!shell.shows_text(&warning));
+    shell.workspace_msg("accept");
+    assert_eq!(numbers(&shell), ["80"]);
+}
+
+#[test]
+fn a_tolerance_leaves_with_the_kind_it_belongs_to() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Top", &[[-21.0, -10.0], [-10.0, 30.0]]);
+    for message in ["editdimension:0", "tolerance:fit", "accept"] {
+        shell.workspace_msg(message);
+    }
+    assert_eq!(numbers(&shell), ["Ø8 H7"]);
+    let gone = says::drawing_tolerance_dropped();
+    for message in ["editdimension:0", "dimkind:radius"] {
+        assert!(!shell.shows_text(gone));
+        shell.workspace_msg(message);
+    }
+    assert_eq!(numbers(&shell), ["R4"]);
+    assert!(shell.shows_text(gone), "{:#?}", shell.texts());
+    // It is back while the dialog is open, and for good once another is given.
+    shell.workspace_msg("dimkind:diameter");
+    assert_eq!(numbers(&shell), ["Ø8 H7"]);
+    assert!(!shell.shows_text(gone));
+    shell.workspace_msg("dimkind:radius");
+    shell.workspace_msg("accept");
+    assert_eq!(dimensions(&shell)[0].tolerance, None);
+
+    for message in ["editdimension:0", "tolerance:symmetric"] {
+        shell.workspace_msg(message);
+    }
+    assert_eq!(numbers(&shell), ["R4 ±0.1"]);
+    assert!(!shell.shows_text(gone));
+    // Half of a diameter is half as far off.
+    shell.workspace_msg("dimkind:diameter");
+    assert_eq!(numbers(&shell), ["Ø8"]);
+    assert!(shell.shows_text(gone));
+    shell.workspace_msg("cancel");
+}
+
+#[test]
+fn a_number_rounded_further_than_its_tolerance_says_so() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    for message in ["editsheet", "lengths:inch", "accept"] {
+        shell.workspace_msg(message);
+    }
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    for message in [
+        "editdimension:0",
+        "tolerance:symmetric",
+        "typedimension:symmetric=0.0002",
+    ] {
+        shell.workspace_msg(message);
+    }
+    assert_eq!(numbers(&shell), ["3.1496 ±0.0002"], "Auto takes them all");
+    let coarse = says::drawing_number_coarse("3.1496 in");
+    assert!(!shell.shows_text(&coarse));
+    shell.workspace_msg("decimals:2");
+    assert_eq!(numbers(&shell), ["3.15 ±0.0002"], "it stays as chosen");
+    assert!(shell.shows_text(&coarse), "{:#?}", shell.texts());
+    shell.workspace_msg("accept");
+    let saved = dimensions(&shell)[0].tolerance.clone();
+    assert!(saved.is_some());
+
+    // Another text leaves the tolerance as it is, to the last digit.
+    shell.workspace_msg("editdimension:0");
+    shell.workspace_msg("typedimension:after= typ.");
+    shell.workspace_msg("accept");
+    assert_eq!(numbers(&shell), ["3.15 ±0.0002 typ."]);
+    assert_eq!(dimensions(&shell)[0].tolerance, saved);
+}
+
+#[test]
+fn a_typed_number_warns_before_an_export() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    let warning = says::drawing_typed_numbers(1_usize);
+    for (text, warns) in [("see note", false), ("80", true)] {
+        let typed = format!("typedimension:text={text}");
+        for message in ["editdimension:0", "dimnumber:own", &typed, "accept"] {
+            shell.workspace_msg(message);
+        }
+        assert_eq!(numbers(&shell), [text]);
+        shell.workspace_msg("export");
+        shell.settle();
+        assert_eq!(
+            shell.shows_text(&warning),
+            warns,
+            "{text}: {:#?}",
+            shell.texts()
+        );
+        shell.workspace_msg("cancel");
+    }
 }

@@ -573,3 +573,81 @@ fn same_size_holes_have_distinct_picks_and_a_source_edit_invalidates_both() {
         ));
     }
 }
+
+#[test]
+fn a_dimension_gets_a_tolerance_and_text_and_loses_them_again() {
+    let mut f = Fixture::open();
+    let id = f.dimension;
+    let edit = |f: &mut Fixture, fields: Value| {
+        let mut command = json!({"action":"edit_dimension","dimension":id});
+        let all = command.as_object_mut().unwrap();
+        all.extend(fields.as_object().unwrap().clone());
+        f.apply(command);
+        f.dimension_row(id)
+    };
+    let number = f.dimension_row(id)["label"].as_str().unwrap().to_owned();
+    assert!(f.dimension_row(id).get("measured_label").is_none());
+    for (tolerance, reads) in [
+        (json!({"symmetric_mm":0.1}), "±0.1"),
+        (json!({"upper_mm":0.2,"lower_mm":-0.1}), "+0.2/-0.1"),
+        (json!({"fit":"H7"}), "H7"),
+    ] {
+        let row = edit(&mut f, json!({"tolerance":tolerance}));
+        assert_eq!(row["label"], format!("{number} {reads}"));
+        assert_eq!(row["measured_label"], number.as_str());
+        assert_eq!(row["tolerance"], tolerance);
+    }
+    let row = edit(&mut f, json!({"text":{"before":"2x "}}));
+    assert_eq!(row["label"], format!("2x {number} H7"));
+    assert_eq!(row["text"], json!({"before":"2x ","after":""}));
+
+    // A text in place of the number takes the tolerance with it and keeps the value readable.
+    let value = row["value_mm"].clone();
+    let row = edit(&mut f, json!({"text":{"instead":"see note"}}));
+    assert_eq!(row["label"], "see note");
+    assert_eq!(row["measured_label"], number.as_str());
+    assert_eq!(row["value_mm"], value);
+    assert!(row.get("tolerance").is_none(), "{row}");
+    let refused = f.prepare(json!({
+        "action":"edit_dimension","dimension":id,"tolerance":{"fit":"H7"},
+    }));
+    assert!(matches!(refused, Err(Error::Design(_))));
+    let row = edit(
+        &mut f,
+        json!({"text":"measured","tolerance":{"symmetric_mm":0.5}}),
+    );
+    assert_eq!(row["label"], format!("{number} ±0.5"));
+    let row = edit(&mut f, json!({"tolerance":"none"}));
+    assert_eq!(row["label"], number.as_str());
+
+    let refuse = |fields: Value| {
+        let mut command = json!({"action":"edit_dimension","dimension":id});
+        let all = command.as_object_mut().unwrap();
+        all.extend(fields.as_object().unwrap().clone());
+        f.prepare(command).err().expect("it can't have it")
+    };
+    let says = |error| match error {
+        Error::Design(why) => why,
+        other => panic!("{other:?}"),
+    };
+    let fit = says(refuse(json!({"tolerance":{"fit":"Q7"}})));
+    assert_eq!(fit, "Type a fit like H7, g6 or H7/g6.");
+    // Degrees for a length.
+    let degrees = refuse(json!({"tolerance":{"symmetric_deg":1}}));
+    assert!(matches!(degrees, Error::Invalid));
+}
+
+#[test]
+fn a_new_dimension_comes_with_its_tolerance_and_text() {
+    let mut f = Fixture::open();
+    let id = f
+        .apply(json!({
+            "action":"add_dimension","view":f.view,"picks":{"overall":"width"},
+            "tolerance":{"upper_mm":0,"lower_mm":-0.3},"text":{"after":" typ."},
+        }))
+        .id;
+    let row = f.dimension_row(id);
+    assert_eq!(row["label"], "100 0/-0.3 typ.");
+    assert_eq!(row["value_mm"], 100.);
+    assert_eq!(row["trust"], "sure");
+}

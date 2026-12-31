@@ -123,7 +123,7 @@ pub enum Dialog {
     View(ViewDialog),
     Sheet(SheetDialog),
     Title(TitleDialog),
-    Dimension(DimensionDialog),
+    Dimension(Box<DimensionDialog>),
     Note(NoteDialog),
 }
 
@@ -146,7 +146,10 @@ impl Dialog {
             Self::View(dialog) => dialog.choices.step(redo),
             Self::Sheet(dialog) => dialog.step(redo),
             Self::Title(dialog) => dialog.step(redo),
-            Self::Dimension(dialog) => dialog.choices.step(redo),
+            Self::Dimension(dialog) => {
+                dialog.typed = None;
+                dialog.choices.step(redo)
+            }
             Self::Note(dialog) => dialog.step(redo),
         }
     }
@@ -309,7 +312,7 @@ impl DrawingWorkspace {
             return;
         }
         if let DialogMessage::Dimension(message) = message {
-            self.update_dimension(message);
+            self.update_dimension(&cx.read(), message);
             return;
         }
         let before = self.side_chosen();
@@ -422,6 +425,7 @@ impl DrawingWorkspace {
         }
         self.blocker(cx).is_none()
             && self.name_refused(cx).is_none()
+            && self.written_refused(cx).is_none()
             && !self.dialog.as_ref().is_some_and(Dialog::refuses)
     }
 

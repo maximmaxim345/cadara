@@ -579,6 +579,22 @@ async def drawing_workflow(call, doc, part):
     assert radius["dimension"] == dim["dimension"] and radius["decimals"] == 4
     assert radius["kind"] == "radius" and math.isclose(radius["value_mm"], 4)
     assert all(abs(a - b) < .01 for a, b in zip(radius["at_mm"], [120, 315]))
+    # A tolerance and own text leave the measured value readable.
+    async def written(**fields):
+        revision = (await read())["revision"]
+        await call("batch", revision=revision, operations=[
+            change("edit_dimension", dimension=dim["dimension"], **fields)])
+        row, = [r for r in (await read())["result"]["items"] if r["type"] == "dimension"]
+        return row
+    number = radius["label"]
+    row = await written(tolerance={"symmetric_mm": 0.254}, text={"before": "2x "})
+    assert row["label"] == f"2x {number} ±0.0100" and row["measured_label"] == number
+    assert math.isclose(row["tolerance"]["symmetric_mm"], .254)
+    row = await written(text={"instead": "see note"})
+    assert row["label"] == "see note" and row["measured_label"] == number
+    assert math.isclose(row["value_mm"], 4) and "tolerance" not in row
+    row = await written(text="measured")
+    assert row["label"] == number and "measured_label" not in row
     revision, choices = await rims()
     await call("batch", revision=revision, operations=[
         change("repick_dimension", dimension=dim["dimension"],

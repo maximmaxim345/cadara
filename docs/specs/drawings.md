@@ -324,7 +324,36 @@ yet" lists the rest.
 - `Decimals` is `Auto` or 0 to 4. `Auto` writes up to 2 digits in millimeters, 3
   in inches and 1 for angles. Millimeters and angles leave out zeros at the end,
   and inches keep them, after ASME Y14.5. Rounding is not marked: 12.345 mm reads
-  12.35 and 0.004 mm reads 0.
+  12.35 and 0.004 mm reads 0. With a tolerance `Auto` writes at least as many digits as
+  that has, so 12.345 mm reads `12.345 ±0.001`, since a rounded number would shift
+  what the tolerance allows. Decimals someone chose stay, and when they round further
+  than that the dialog says "Rounded further than its tolerance allows. The model
+  gives 12.345 mm. Choose Auto or more decimals."
+- `Tolerance and text` below that folds out what most dimensions do without. The rows
+  stay while something is set in them, and for the next dimension.
+  - `Tolerance` is `None`, `±` for as much above as below, `Limits` for an upper and a
+    lower one, or `Fit` for a code of ISO 286 such as H7, g6 or H7/g6. The limits are in
+    the unit of the number, degrees for an angle. The sheet writes them behind the
+    number on the same line: `20 ±0.1`, `20 +0.2/-0.1`, `20 H7`, each with as many digits
+    as it was typed with, up to 4 or in inches up to 6, in inches at least as many as
+    the number. More digits are refused. Limits as far above as below read `±` as well.
+    A fit is only its code, without the limits it stands for, and goes with a length or
+    a diameter. A tolerance belongs to what it was given for: a length or a diameter, a
+    radius, or an angle. When the dimension then measures another of the three, the
+    tolerance goes, and the dialog says "The tolerance is gone, since this measures
+    something else now." So ±0.1 on a diameter never becomes ±0.1 on its radius, which
+    would allow twice as much.
+  - `Before` and `After` take text around the number, such as "4x " or " typ.", up to 100
+    letters each, with the spaces they are to have there. Where a letter or digit of
+    them would touch the number, the sheet puts a space between the two, so "4x" before
+    `Ø8 H7` reads `4x Ø8 H7`, and "1" before 20 never reads 120. Letters nobody sees,
+    some of which turn the text after them around, are refused.
+  - `Number` is `Measured`, or `Own text` for a text in place of the number. The dialog
+    then says "Not measured. The model gives 20 mm, and this text does not follow
+    it.", and the bar of the selected dimension says "Own text, not measured". Such a
+    dimension has no tolerance.
+  - What can't be read, such as limits the wrong way round, says so in the dialog and
+    blocks `Accept`.
 - `Accept` or Enter places the number beside the view, wherever the pointer is,
   on the side of what it measures. Where it would lie on the title block it goes
   to the other side of the view, when it lies inside the border there and on no
@@ -461,7 +490,9 @@ follows the part, and moving the part in its assembly changes nothing.
   size when they differ) and
   above that, as warnings, what to know first: a failed step in what a view shows,
   dimensions that lost what they measured ("1 dimension lost what it measured, so
-  the file has no number there.") or may measure something else, every view the sheet
+  the file has no number there.") or may measure something else, own texts with a
+  digit in place of the number ("1 dimension has a typed number, which does not follow
+  the model. Check it before you export."), every view the sheet
   has no room for, which the file cuts off at the edge of the paper, else a view on
   the border or the title block, and letters the font lacks. In a file of several
   sheets each names its sheet ("Sheet 2: Front is too large for the sheet. ...").
@@ -528,6 +559,15 @@ follows the part, and moving the part in its assembly changes nothing.
   many digits it shows, never the number itself. It measures a distance (from
   one item to another or from end to end of one, horizontally, vertically or the
   shortest way), a radius, a diameter or an angle.
+- It may store a `tolerance`: `Symmetric` with one number, `Limits` with an `upper` and a
+  `lower` one, each in millimeters of the part or in degrees and counted from the
+  measured size, or `Fit` with the code. Beside it stands what it was given for (`on`):
+  `Size` for a distance or a diameter, `Radius` or `Angle`. While the dimension measures
+  something else, as when two people edited it at once, or has a text in place of its
+  number, the tolerance is not shown and not read (`Dimension::applied_tolerance`). And
+  a `text`: `Around` the number with `before`
+  and `after`, or `Instead` of it. Both are left out when there are none, as in every
+  drawing before version 4.
 - An item is an edge or a face by its name in its part with its last place and
   size there (`naming.md`), and the instances leading to that part in an Assembly.
   The old number of a dimension that lost its item comes from that size.
@@ -579,6 +619,8 @@ show it.
     {"EditView":{"id":"V1","change":{"SetExplosion":"X1"}}}
     {"AddDimension":{"id":"D1","view":"V1","measures":{"Diameter":{"path":[],"on":{"name":...},"alike":1,"holes":[{"count":2,"axes":[null,[10.0,10.0,0.0],[25.0,10.0,0.0]]}]}},"at":[12.0,8.0],"decimals":null}}
     {"EditDimension":{"id":"D1","change":{"SetDecimals":1}}}
+    {"EditDimension":{"id":"D1","change":{"SetTolerance":{"on":"Size","off":{"Limits":{"upper":0.2,"lower":-0.1}}}}}}
+    {"EditDimension":{"id":"D1","change":{"SetText":{"Around":{"before":"4x ","after":""}}}}}
     {"AddNote":{"sheet":"S1","note":{"id":"N1","at":[25.0,60.0],"text":"Deburr all edges"}}}
     {"MoveSheet":{"id":"S2","before":"S1"}}
     {"RemoveView":"V1"}
@@ -591,7 +633,7 @@ project with a drawing, and opens every other one.
 ## Not built yet
 
 - Center lines of holes seen from the side.
-- Tolerances, and text of one's own in a dimension.
+- Geometric tolerances, and the limits a fit stands for.
 
 Some of the approved form of the data waits for what uses it, each added
 later without a migration:

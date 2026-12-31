@@ -55,6 +55,10 @@ pub(super) fn inverse(
                     }
                     DimensionChange::SetPlace(_) => DimensionChange::SetPlace(d.at),
                     DimensionChange::SetDecimals(_) => DimensionChange::SetDecimals(d.decimals),
+                    DimensionChange::SetTolerance(_) => {
+                        DimensionChange::SetTolerance(d.tolerance.clone())
+                    }
+                    DimensionChange::SetText(_) => DimensionChange::SetText(d.text.clone()),
                 };
                 D::EditDimension { id, change }
             }

@@ -2,8 +2,8 @@
 //! view both keep what they set.
 
 use crate::{
-    Dimension, Direction, Finite, LengthUnit, Measures, Note, Paper, ProjectionAngle, Scale, Sheet,
-    Shows, Side, TitleField, View,
+    Dimension, DimensionText, Direction, Finite, GivenTolerance, LengthUnit, Measures, Note, Paper,
+    ProjectionAngle, Scale, Sheet, Shows, Side, TitleField, View,
 };
 use project::DataId;
 use serde::{Deserialize, Serialize};
@@ -98,6 +98,8 @@ pub enum DimensionChange {
     SetMeasures(Box<Measures>),
     SetPlace([Finite; 2]),
     SetDecimals(Option<u8>),
+    SetTolerance(Option<GivenTolerance>),
+    SetText(Option<DimensionText>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -208,6 +210,8 @@ impl DimensionChange {
             Self::SetMeasures(measures) => dimension.measures = *measures,
             Self::SetPlace(at) => dimension.at = at,
             Self::SetDecimals(decimals) => dimension.decimals = decimals,
+            Self::SetTolerance(tolerance) => dimension.tolerance = tolerance,
+            Self::SetText(text) => dimension.text = text,
         }
     }
 }

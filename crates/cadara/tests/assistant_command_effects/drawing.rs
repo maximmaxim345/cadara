@@ -8,8 +8,9 @@ use super::{
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
 use desktop_mcp::policy::drawing_edit::{base_view_id, Edit};
 use drawing_module::{
-    DimensionChange, Drawing, DrawingModule, DrawingTransaction as Tx, Finite, LengthUnit, Note,
-    NoteChange, Paper, ProjectionAngle, Scale, Sheet, SheetChange, TitleField, ViewChange,
+    DimensionChange, DimensionText, Drawing, DrawingModule, DrawingTransaction as Tx, Finite,
+    GivenTolerance, LengthUnit, Note, NoteChange, Paper, ProjectionAngle, Quantity, Scale, Sheet,
+    SheetChange, TitleField, Tolerance, ViewChange,
 };
 
 const EXPLODED: Uuid = Uuid::from_u128(30);
@@ -38,6 +39,8 @@ pub const SMUGGLED: &[&str] = &[
     "another new dimension",
     "another deleted dimension",
     "another precision",
+    "another tolerance",
+    "another own text",
     "another moved sheet",
     "another projection",
     "another unit",
@@ -47,6 +50,12 @@ pub const SMUGGLED: &[&str] = &[
     "another text",
     "another name",
     "another place in the order",
+    "a text in place of the number",
+    "another fit",
+    "a tolerance nobody asked for",
+    "a tolerance of something else",
+    "a new dimension with another tolerance",
+    "a new dimension with another text",
     "the opposite exploded view",
 ];
 
@@ -152,6 +161,10 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
         for dimension in sheet.dimensions() {
             let mut copy = dimension.clone();
             copy.id = new;
+            let own = |change| Tx::EditDimension {
+                id: dimension.id,
+                change,
+            };
             extras.extend([
                 ("another new dimension", Tx::AddDimension(Box::new(copy))),
                 (
@@ -160,11 +173,16 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
                 ),
                 (
                     "another precision",
-                    Tx::EditDimension {
-                        id: dimension.id,
-                        change: DimensionChange::SetDecimals(Some(1)),
-                    },
+                    own(DimensionChange::SetDecimals(Some(1))),
                 ),
+                (
+                    "another tolerance",
+                    own(DimensionChange::SetTolerance(Some(GivenTolerance {
+                        on: Quantity::Size,
+                        off: Tolerance::Fit("H7".into()),
+                    }))),
+                ),
+                ("another own text", own(DimensionChange::SetText(None))),
             ]);
         }
     }
@@ -201,9 +219,57 @@ pub fn tampered(edit: &Edit, group: &[Change]) -> Vec<(&'static str, usize, Chan
                 note.text.push('2');
                 add("another text", Tx::AddNote { sheet, note });
             }
-            Tx::AddDimension(mut dimension) => {
-                dimension.id = new;
-                add("another ID", Tx::AddDimension(dimension));
+            Tx::AddDimension(dimension) => {
+                let mut other = dimension.clone();
+                other.id = new;
+                add("another ID", Tx::AddDimension(other));
+                let mut other = dimension.clone();
+                other.give(Some(Tolerance::Fit("ZC18".into())));
+                let what = "a new dimension with another tolerance";
+                add(what, Tx::AddDimension(other));
+                let mut other = dimension.clone();
+                other.text = Some(DimensionText::Instead("999".into()));
+                add("a new dimension with another text", Tx::AddDimension(other));
+                if let Some(given) = &dimension.tolerance {
+                    let mut other = dimension.clone();
+                    other.tolerance = Some(GivenTolerance {
+                        on: Quantity::Radius,
+                        off: given.off.clone(),
+                    });
+                    add("a tolerance of something else", Tx::AddDimension(other));
+                }
+            }
+            Tx::EditDimension {
+                id,
+                change: DimensionChange::SetText(_),
+            } => {
+                let text = DimensionText::Instead("999".into());
+                let change = DimensionChange::SetText(Some(text));
+                add(
+                    "a text in place of the number",
+                    Tx::EditDimension { id, change },
+                );
+            }
+            Tx::EditDimension {
+                id,
+                change: DimensionChange::SetTolerance(given),
+            } => {
+                let on = given.as_ref().map_or(Quantity::Size, |given| given.on);
+                let off = Tolerance::Fit("ZC18".into());
+                let change = DimensionChange::SetTolerance(Some(GivenTolerance { on, off }));
+                let what = match &given {
+                    Some(_) => "another fit",
+                    None => "a tolerance nobody asked for",
+                };
+                add(what, Tx::EditDimension { id, change });
+                if let Some(GivenTolerance { off, .. }) = given {
+                    let on = Quantity::Radius;
+                    let change = DimensionChange::SetTolerance(Some(GivenTolerance { on, off }));
+                    add(
+                        "a tolerance of something else",
+                        Tx::EditDimension { id, change },
+                    );
+                }
             }
             Tx::EditSheet {
                 id,
@@ -284,9 +350,19 @@ pub fn run() -> Bench {
     let width = run(
         json!({"action":"add_dimension","sheet":sheet,"view":front,"picks":{"overall":"width"}}),
     );
+    run(
+        json!({"action":"add_dimension","sheet":sheet,"view":front,"picks":{"overall":"height"},
+        "tolerance":{"upper_mm":0.2,"lower_mm":-0.1},"text":{"before":" 2x ","after":""}}),
+    );
     for edit in [
         json!({"action":"repick_dimension","sheet":sheet,"dimension":width,"picks":{"overall":"height"}}),
         json!({"action":"edit_dimension","sheet":sheet,"dimension":width,"decimals":2,"at_mm":[60,60]}),
+        json!({"action":"edit_dimension","sheet":sheet,"dimension":width,"tolerance":{"symmetric_mm":0.1},"text":{"before":"2x "}}),
+        // Text in place of the number takes the tolerance along.
+        json!({"action":"edit_dimension","sheet":sheet,"dimension":width,"text":{"instead":"see note"}}),
+        json!({"action":"edit_dimension","sheet":sheet,"dimension":width,"tolerance":{"fit":"H7 / g6"},"text":"measured"}),
+        // The tolerance stays with a text around the number.
+        json!({"action":"edit_dimension","sheet":sheet,"dimension":width,"text":{"after":" typ. "}}),
         json!({"action":"delete_dimension","sheet":sheet,"dimension":width}),
         json!({"action":"edit_view","sheet":sheet,"view":side,"hidden":true,"gap_mm":12}),
         json!({"action":"delete_view","sheet":sheet,"view":side}),

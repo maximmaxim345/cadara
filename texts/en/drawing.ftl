@@ -93,7 +93,101 @@ drawing-export-file = { $count ->
    *[other] { $file }, { $count } sheets.
 }
 
-# Warning in the Export dialog about one sheet of paper of several.
+# Hint in the Export dialog about one sheet of paper of several.
 # $sheet: the name of the sheet, for example "Sheet 2".
 # $warning: a whole sentence, for example "Front is too large for the sheet."
 drawing-sheet-warning = { $sheet }: { $warning }
+
+# Error in the Dimension dialog about the field for how far a size may be off, like 0.1 mm.
+drawing-deviation = The tolerance takes a number above 0, up to 1000.
+
+# Error in the Dimension dialog about a number with too many digits for how far a size may be off.
+drawing-deviation-digits = A tolerance takes up to 4 decimals, in inches up to 6.
+
+# Error in the Dimension dialog about the two limits a size may be off by, like +0.2 and -0.1 mm.
+drawing-limits-order = The limits take two numbers up to 1000, the upper one above the lower one.
+
+# Error in the Dimension dialog about the code of a fit. H7 and g6 are codes of the standard
+# ISO 286, which stay as they are.
+drawing-no-fit = Type a fit like H7, g6 or H7/g6.
+
+# Error in the Dimension dialog about the code of a fit, of a radius or an angle.
+drawing-fit-kind = Only a length or a diameter takes a fit.
+
+# Error in the Dimension dialog about the empty text that stands in place of the measured number.
+drawing-no-own-text = Type the text, or go back to the measured number.
+
+# Error in the Dimension dialog about a typed text with letters nobody sees, often from a copied
+# text. Some of them turn the letters after them around.
+drawing-hidden-letters = This text has invisible letters that can change how it reads. Type it again.
+
+# Button in the Dimension dialog that folds its rows for a tolerance and for own text in and out.
+drawing-more-dimension = Tolerance and text
+
+# Label of the choice what tolerance a dimension has. One word.
+drawing-tolerance = Tolerance
+
+# Button for a dimension without a tolerance. One short word.
+drawing-tolerance-none = None
+
+# Button for a tolerance with an upper and a lower limit, like +0.2 and -0.1 mm. One short word.
+drawing-tolerance-limits = Limits
+
+# Button for a tolerance written as the code of a fit, like H7, and the label of the field with
+# that code. One short word.
+drawing-tolerance-fit = Fit
+
+# Label of the field for how far a size may be off either way. Plus and minus sign, or a word as
+# short.
+drawing-tolerance-off = ±
+
+# Label of the field for the most a size may lie above its number, or below it when negative.
+drawing-tolerance-upper = Upper
+
+# Label of the field for the least a size may lie above its number, below it when negative.
+drawing-tolerance-lower = Lower
+
+# Hint in the Dimension dialog after the dimension got another type, like a radius in place of a
+# diameter, so how far its size may be off does not hold any more.
+drawing-tolerance-dropped = The tolerance is gone, since this measures something else now.
+
+# Hint in the Dimension dialog while a person chose so few decimals that the number on the sheet
+# does not go with how far the size may be off.
+# $number: the size of the model with every digit it takes, for example "12.345 mm".
+drawing-number-coarse = Rounded further than its tolerance allows. The model gives { $number }. Choose Auto or more decimals.
+
+# Label of the choice whether a dimension shows the number measured on the model or a typed text.
+drawing-number = Number
+
+# Button for a dimension that shows the number measured on the model. One word.
+drawing-number-measured = Measured
+
+# Button for a dimension that shows a typed text in place of the measured number. Very short.
+drawing-number-own = Own text
+
+# Label of the field with the text before the measured number, like 4x in 4x 8. One word.
+drawing-text-before = Before
+
+# Label of the field with the text after the measured number, like deep in 8 deep. One word.
+drawing-text-after = After
+
+# Label of the field with the text that stands in place of the measured number. One word.
+drawing-text-instead = Text
+
+# Hint in the Dimension dialog while a typed text stands in place of the measured number.
+# $number: the number the dimension would show, with its unit, for example "20 mm".
+drawing-own-text-warning = Not measured. The model gives { $number }, and this text does not follow it.
+
+# Hint in the Dimension dialog instead of the one above, while the dimension lost what it measured, so it has no number.
+drawing-own-text-unmeasured = Not measured. This text does not follow the model.
+
+# Hint in the Export dialog about dimensions that show a text with a number someone typed in place
+# of the measured one, which may be wrong after a change of the model.
+# $count (number): how many dimensions of the sheet show one, at least 1, for example 2.
+drawing-typed-numbers = { $count ->
+    [one] 1 dimension has a typed number, which does not follow the model. Check it before you export.
+   *[other] { $count } dimensions have a typed number, which does not follow the model. Check them before you export.
+}
+
+# State beside a selected dimension, short, that shows a typed text in place of its number.
+drawing-own-text-short = Own text, not measured

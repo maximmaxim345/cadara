@@ -4,7 +4,8 @@ mod common;
 
 use common::{data_id, finite, front, sheet, side};
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction, Shows, Side, ViewChange,
+    DimensionChange, Direction, Drawing, DrawingModule, DrawingTransaction, GivenTolerance,
+    Measures, Quantity, Ray, Shows, Side, Tolerance, ViewChange,
 };
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, UserId};
 use uuid::Uuid;
@@ -219,4 +220,43 @@ fn a_part_names_the_drawing_that_shows_it() {
     let (project, part, id) = project();
     let view = project.create_view(&registry()).expect("the log replays");
     assert_eq!(view.users(part).into_iter().collect::<Vec<_>>(), [id]);
+}
+
+#[test]
+fn a_tolerance_never_counts_for_what_someone_else_made_it_measure() {
+    let (mut a, _, id) = project();
+    let on = common::dimension(100, 10);
+    let add = DrawingTransaction::AddDimension(Box::new(on.clone()));
+    apply(&mut a, id, vec![add]);
+    let base = a.fork_replica(UserId::new());
+    let edit = |change| vec![DrawingTransaction::EditDimension { id: on.id, change }];
+    let angle = Measures::Angle {
+        from: common::edge(1),
+        to: common::edge(2),
+        rays: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].map(|way| Ray::Toward(way.map(finite))),
+    };
+    for (measures, off) in [
+        (angle, Tolerance::Symmetric(finite(0.1))),
+        (
+            Measures::Radius(common::edge(1)),
+            Tolerance::Symmetric(finite(0.1)),
+        ),
+        (
+            Measures::Radius(common::edge(1)),
+            Tolerance::Fit("H7".into()),
+        ),
+    ] {
+        let mut a = base.fork_replica(UserId::new());
+        let mut b = base.fork_replica(UserId::new());
+        let measures = DimensionChange::SetMeasures(Box::new(measures));
+        apply(&mut a, id, edit(measures));
+        let given = GivenTolerance {
+            on: Quantity::Size,
+            off,
+        };
+        apply(&mut b, id, edit(DimensionChange::SetTolerance(Some(given))));
+        let shown = merged(a, b, id);
+        let shown = shown.dimension(on.id).expect("both keep it");
+        assert_eq!(shown.applied_tolerance(), None, "{:?}", shown.measures);
+    }
 }

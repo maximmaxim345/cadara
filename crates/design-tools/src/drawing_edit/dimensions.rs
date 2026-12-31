@@ -4,7 +4,7 @@ use super::{input, point, refused, Edit, Editor, Error, Sheet, Writes};
 use crate::layout::lines::frame_of;
 use assembly_module::{explosion::Extent, AssemblyModule};
 use drawing_module::tool::{place::fine, DimensionEdit};
-use drawing_module::{Area, Dimension, ItemRef, Seen, View};
+use drawing_module::{Area, Dimension, DimensionText, ItemRef, Measures, Seen, Tolerance, View};
 use model_cache::{LinesError, ModelCache, ProjectionBudget};
 use model_io::dimension::{self, Kind, Looking, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub(super) const fn kind(value: input::Kind) -> Kind {
+pub const fn kind(value: input::Kind) -> Kind {
     match value {
         input::Kind::Aligned => Kind::Aligned,
         input::Kind::Horizontal => Kind::Horizontal,
@@ -21,6 +21,55 @@ pub(super) const fn kind(value: input::Kind) -> Kind {
         input::Kind::Diameter => Kind::Diameter,
         input::Kind::Radius => Kind::Radius,
         input::Kind::Angle => Kind::Angle,
+    }
+}
+
+/// The tolerance a command names for `measures`, whose limits have the unit of its number.
+pub(super) fn tolerance(
+    value: &input::Tolerance,
+    measures: &Measures,
+) -> Result<Option<Tolerance>, Error> {
+    let (degrees, tolerance) = deviation(value)?;
+    (tolerance.is_none() || degrees == measures.is_angle())
+        .then_some(tolerance)
+        .ok_or(Error::Invalid)
+}
+
+/// The tolerance a command names, and whether its limits are degrees.
+pub fn deviation(value: &input::Tolerance) -> Result<(bool, Option<Tolerance>), Error> {
+    let number = |limit: f64| limit.try_into().map_err(|_| Error::Invalid);
+    let (degrees, tolerance) = match value {
+        input::Tolerance::Symmetric { symmetric_mm } => {
+            (false, Tolerance::Symmetric(number(*symmetric_mm)?))
+        }
+        input::Tolerance::SymmetricAngle { symmetric_deg } => {
+            (true, Tolerance::Symmetric(number(*symmetric_deg)?))
+        }
+        input::Tolerance::Limits { upper_mm, lower_mm } => {
+            let (upper, lower) = (number(*upper_mm)?, number(*lower_mm)?);
+            (false, Tolerance::Limits { upper, lower })
+        }
+        input::Tolerance::LimitsAngle {
+            upper_deg,
+            lower_deg,
+        } => {
+            let (upper, lower) = (number(*upper_deg)?, number(*lower_deg)?);
+            (true, Tolerance::Limits { upper, lower })
+        }
+        input::Tolerance::Fit { fit } => (false, Tolerance::Fit(fit.clone())),
+        input::Tolerance::None(_) => return Ok((false, None)),
+    };
+    Ok((degrees, Some(tolerance)))
+}
+
+pub fn own_text(value: &input::DimensionText) -> Option<DimensionText> {
+    match value {
+        input::DimensionText::Instead { instead } => Some(DimensionText::Instead(instead.clone())),
+        input::DimensionText::Around { before, after } => Some(DimensionText::Around {
+            before: before.clone(),
+            after: after.clone(),
+        }),
+        input::DimensionText::Measured(_) => None,
     }
 }
 
@@ -220,6 +269,8 @@ impl Editor<'_> {
             decimals,
             kind: chosen,
             at_mm,
+            tolerance: off,
+            text,
             ..
         } = edit
         else {
@@ -246,6 +297,11 @@ impl Editor<'_> {
             anchor = looking.measure(model, &updated, writing).anchor;
             edit.measures = Some(updated);
         }
+        let measures = edit.measures.as_ref().unwrap_or(&d.measures);
+        edit.tolerance = (off.as_ref())
+            .map(|value| tolerance(value, measures))
+            .transpose()?;
+        edit.text = text.as_ref().map(own_text);
         if let Some(at) = at_mm {
             point(sheet, *at)?;
             let center = self.center(sheet, d.view, &projection)?;

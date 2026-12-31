@@ -7,7 +7,7 @@ use crate::sheet_view::{PlacedView, SheetState};
 use crate::view_dialog::direction_name;
 use crate::words::words;
 use crate::{says, DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Drawing, Paper, Seen, Sheet, Shows, Side, View};
+use drawing_module::{DimensionText, Drawing, Paper, Seen, Sheet, Shows, Side, View};
 use iced::widget::{column, container, pin, row, text};
 use iced::{Element, Length};
 use model_io::dimension::{Trust, Unmeasured};
@@ -391,7 +391,7 @@ impl DrawingWorkspace {
                     edit(icara::Icon::Note, Message::EditNote(id), id),
                 ));
             }
-            drawing.dimension(id)?;
+            let written = drawing.dimension(id)?;
             let mut tiles = edit(icara::Icon::Dimension, Message::EditDimension(id), id);
             let trust = self.dimensions.last(id).map(|measured| measured.trust);
             if let Some((trust, says)) = trust.and_then(|trust| Some((trust, short(trust)?))) {
@@ -402,6 +402,8 @@ impl DrawingWorkspace {
                     tiles.insert(0, keep);
                 }
                 detail = Some(says.to_owned());
+            } else if matches!(written.text, Some(DimensionText::Instead(_))) {
+                detail = Some(says::drawing_own_text_short().to_owned());
             }
             let words = self.dimensions.words(id).unwrap_or_default();
             Some((format!("Dimension {words}"), tiles))

@@ -85,6 +85,8 @@ pub fn dimension(id: u128, view: u128) -> Dimension {
         },
         at: [0.0, -12.0].map(finite),
         decimals: None,
+        tolerance: None,
+        text: None,
     }
 }
 

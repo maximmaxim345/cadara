@@ -2,7 +2,7 @@
 //! original and current model, including its placement path. A nearer piece
 //! of geometry, a trail or an old projected line is never a substitute.
 use super::{
-    dimensions::{kind, Projection},
+    dimensions::{kind, own_text, tolerance, Projection},
     id, input, open_drawing, overall, point, read, refused, DataId, Edit, Editor, Error,
     ModelCache, ProjectView, Sheet, Writes,
 };
@@ -42,6 +42,48 @@ fn target<'a>(sheet: &'a Sheet, edit: &Edit) -> Result<(&'a View, Option<&'a Dim
         .find(|v| v.id == view)
         .ok_or(Error::Stale)?;
     Ok((view, old))
+}
+
+/// The kind, the decimals and the place of its number an edit asks for.
+type Asked = (Option<input::Kind>, Option<u8>, Option<[f64; 2]>);
+
+/// What `edit` asks for, in place of `old`.
+fn asked(edit: &Edit, old: Option<&Dimension>) -> Result<Asked, Error> {
+    match edit {
+        Edit::AddDimension {
+            kind,
+            decimals,
+            at_mm,
+            ..
+        } => {
+            let precision = match decimals {
+                Some(input::Precision::Digits(n)) => Some(*n),
+                _ => None,
+            };
+            Ok((*kind, precision, *at_mm))
+        }
+        Edit::RepickDimension { kind, at_mm, .. } => {
+            Ok((*kind, old.and_then(|d| d.decimals), *at_mm))
+        }
+        _ => Err(Error::Invalid),
+    }
+}
+
+/// `new` with the tolerance and the own text `edit` gives it.
+fn with_words(mut new: Dimension, edit: &Edit) -> Result<Dimension, Error> {
+    let Edit::AddDimension {
+        tolerance: off,
+        text,
+        ..
+    } = edit
+    else {
+        return Err(Error::Invalid);
+    };
+    if let Some(off) = off {
+        new.give(tolerance(off, &new.measures)?);
+    }
+    new.text = text.as_ref().and_then(own_text);
+    Ok(new)
 }
 
 /// The model the planner must check before measuring an overall span.
@@ -138,24 +180,7 @@ impl Editor<'_> {
         new_id: Uuid,
     ) -> Result<(Uuid, Writes, Value), Error> {
         let (view, old) = target(sheet, edit)?;
-        let (chosen, decimals, at_mm) = match edit {
-            Edit::AddDimension {
-                kind,
-                decimals,
-                at_mm,
-                ..
-            } => {
-                let precision = match decimals {
-                    Some(input::Precision::Digits(n)) => Some(*n),
-                    _ => None,
-                };
-                (*kind, precision, *at_mm)
-            }
-            Edit::RepickDimension { kind, at_mm, .. } => {
-                (*kind, old.and_then(|d| d.decimals), *at_mm)
-            }
-            _ => return Err(Error::Invalid),
-        };
+        let (chosen, decimals, at_mm) = asked(edit, old)?;
         let at = at_mm.map(|p| point(sheet, p)).transpose()?;
         let relative = |center: [f64; 2]| at.map(|p| [0, 1].map(|i| p[i].get() - center[i]));
         let (projection, items, center, expected) = if let Some(extent) = edit.overall() {
@@ -201,34 +226,49 @@ impl Editor<'_> {
         {
             return Err(Error::Stale);
         }
-        let offset = at
-            .map(|p| read.offset(p))
-            .or_else(|| old.map(|d| d.at))
-            .unwrap_or_else(|| {
-                read.new_place(sheet, Area::around(center, size), || {
-                    self.taken(sheet, view.id)
-                })
-            });
-        let mut report =
-            json!({"view":view.id,"kind":format!("{kind:?}").to_lowercase(),"trust":"sure"});
-        read::measurement(&mut report, kind, &read, center, offset);
+        let shown = |dimension: &Dimension| {
+            let read = looking.read(&model, dimension, self.drawing.length());
+            let mut report =
+                json!({"view":view.id,"kind":format!("{kind:?}").to_lowercase(),"trust":"sure"});
+            read::measurement(&mut report, kind, &read, center, dimension.at);
+            report
+        };
+        let tool = self.tool();
         if let Some(old) = old {
+            let offset = at.map(|p| read.offset(p));
             let edit = DimensionEdit {
                 measures: Some(measures),
-                at: Some(offset).filter(|offset| *offset != old.at),
-                decimals: None,
+                at: offset.filter(|offset| *offset != old.at),
+                ..DimensionEdit::default()
             };
-            let writes = self.tool().edit_dimension(old.id, edit).map_err(refused)?;
-            return Ok((old.id, writes, report));
+            let writes = tool.edit_dimension(old.id, edit).map_err(refused)?;
+            let after = tool.applied(writes.clone());
+            let after = after.dimension(old.id).ok_or(Error::Failed)?;
+            return Ok((old.id, writes, shown(after)));
         }
         let new = Dimension {
             id: new_id,
             view: view.id,
             measures,
-            at: offset,
+            at: read.offset(read.anchor),
             decimals,
+            tolerance: None,
+            text: None,
         };
-        let writes = self.tool().add_dimension(new).map_err(refused)?;
+        let new = with_words(new, edit)?;
+        let mut new = tool.settled(new).map_err(refused)?;
+        // All of its words are to find room there.
+        let read = looking.read(&model, &new, self.drawing.length());
+        new.at = at.map_or_else(
+            || {
+                read.new_place(sheet, Area::around(center, size), || {
+                    self.taken(sheet, view.id)
+                })
+            },
+            |p| read.offset(p),
+        );
+        let report = shown(&new);
+        let writes = tool.add_dimension(new).map_err(refused)?;
         Ok((new_id, writes, report))
     }
 }

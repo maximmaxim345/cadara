@@ -3,6 +3,7 @@
 use crate::boundary::DialogMessage;
 use crate::dialog::List;
 use crate::dimension_dialog::{DimensionMessage, DECIMALS, KINDS};
+use crate::dimension_text::{Off, Part, WrittenMessage};
 use crate::explosion::{explosion_of, explosions_of};
 use crate::export::{ExportMessage, Format};
 use crate::panels::{misfit_text, view_name};
@@ -185,6 +186,34 @@ impl DrawingWorkspace {
             "decimals" => {
                 let (_, decimals) = DECIMALS.iter().find(|(name, _)| named(name))?;
                 measure(DimensionMessage::Decimals(*decimals))
+            }
+            "dimensionmore" => measure(DimensionMessage::Written(WrittenMessage::Fold)),
+            "tolerance" => measure(DimensionMessage::Written(WrittenMessage::Off(match arg {
+                "none" => Off::None,
+                "symmetric" => Off::Symmetric,
+                "limits" => Off::Limits,
+                "fit" => Off::Fit,
+                _ => return None,
+            }))),
+            "dimnumber" => measure(DimensionMessage::Written(WrittenMessage::Own(match arg {
+                "measured" => false,
+                "own" => true,
+                _ => return None,
+            }))),
+            "typedimension" => {
+                let (part, typed) = arg.split_once('=')?;
+                let part = match part {
+                    "symmetric" => Part::Symmetric,
+                    "upper" => Part::Upper,
+                    "lower" => Part::Lower,
+                    "fit" => Part::Fit,
+                    "before" => Part::Before,
+                    "after" => Part::After,
+                    "text" => Part::Instead,
+                    _ => return None,
+                };
+                let typed = WrittenMessage::Type(part, typed.into());
+                measure(DimensionMessage::Written(typed))
             }
             "looksright" if arg.is_empty() => measure(DimensionMessage::LooksRight),
             "looksright" => Message::LooksRight(dimension()?),

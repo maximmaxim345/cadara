@@ -298,7 +298,8 @@ fn proven(
                 views::matches(view, cache, document, edit, seed, group)
             }
             // Places, numbers and what a dimension measures are not compared
-            // with the command, only that they belong to its item.
+            // with the command, only that they belong to its item. Its
+            // tolerance and text are, by what the command declares.
             DrawingEdit::SetSheet { .. }
             | DrawingEdit::SetTitle { .. }
             | DrawingEdit::RenameSheet { .. }

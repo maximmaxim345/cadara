@@ -34,12 +34,14 @@
 mod annotate;
 pub mod place;
 mod sheet;
+mod tolerance;
 mod view;
 
 pub use annotate::{DimensionEdit, NoteEdit, NOTE_LINES};
 pub use sheet::{
     middle, paper_side, scale, SheetChoice, LARGEST_SCALE, PAPER_SIDES, SCALES, TITLE_LETTERS,
 };
+pub use tolerance::{fit, own_text, LARGEST_DEVIATION, OWN_LETTERS};
 pub use view::{Fit, Moved, ViewEdit, SIDE_GAP};
 
 use crate::{Drawing, DrawingModule, DrawingTransaction, Sheet};
@@ -116,6 +118,24 @@ pub enum Refusal {
     LongTitle,
     /// A note without words.
     NoText,
+    /// A size that may be off by nothing or by more than [`LARGEST_DEVIATION`].
+    Deviation,
+    /// A size that may be off by a number no drawing writes in full.
+    DeviationDigits,
+    /// Limits that are not a number each, or the upper one not above the lower one.
+    Limits,
+    /// A text that is no code of a fit.
+    Fit,
+    /// A fit of a radius or an angle.
+    FitKind,
+    /// A tolerance beside a text in place of the number.
+    ToleranceOfText,
+    /// A text in place of the number without words.
+    NoOwnText,
+    /// An own text over [`OWN_LETTERS`] or over more than one line.
+    LongOwnText,
+    /// An own text with letters no one sees, which can turn the ones after them around.
+    HiddenLetters,
 }
 
 impl Refusal {
@@ -146,6 +166,19 @@ impl Refusal {
                 texts::untranslated("A text of the title block takes up to 100 letters.")
             }
             Self::NoText => words::drawing_note_empty(),
+            Self::Deviation => words::drawing_deviation(),
+            Self::DeviationDigits => words::drawing_deviation_digits(),
+            Self::Limits => words::drawing_limits_order(),
+            Self::Fit => words::drawing_no_fit(),
+            Self::FitKind => words::drawing_fit_kind(),
+            Self::ToleranceOfText => {
+                texts::untranslated("A text in place of the number takes no tolerance.")
+            }
+            Self::NoOwnText => words::drawing_no_own_text(),
+            Self::LongOwnText => texts::untranslated(
+                "The own text of a dimension takes up to 100 letters in a line.",
+            ),
+            Self::HiddenLetters => words::drawing_hidden_letters(),
         }
     }
 }
@@ -158,6 +191,12 @@ pub struct DrawingTool<'a> {
 }
 
 impl<'a> DrawingTool<'a> {
+    /// Whether it writes only the preview of an open dialog.
+    #[must_use]
+    pub const fn is_preview(&self) -> bool {
+        self.unfinished
+    }
+
     #[must_use]
     pub const fn new(drawing: &'a Drawing) -> Self {
         Self {

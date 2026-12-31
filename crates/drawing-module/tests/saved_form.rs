@@ -2,9 +2,9 @@
 //! reads back, writes the same again, and together they give the drawing of `data/drawing.json`.
 
 use drawing_module::{
-    Along, Dimension, DimensionChange, Direction, Drawing, DrawingTransaction, LengthUnit,
-    Measures, NoteChange, Paper, ProjectionAngle, Ray, SheetChange, Shows, Side, TitleField, View,
-    ViewChange,
+    Along, Dimension, DimensionChange, DimensionText, Direction, Drawing, DrawingTransaction,
+    GivenTolerance, LengthUnit, Measures, NoteChange, Paper, ProjectionAngle, Quantity, Ray,
+    SheetChange, Shows, Side, TitleField, Tolerance, View, ViewChange,
 };
 use module::DataSection;
 use serde_json::Value;
@@ -14,7 +14,7 @@ const CHANGES: &str = include_str!("data/changes.jsonl");
 const DRAWING: &str = include_str!("data/drawing.json");
 
 /// Every variant [`variants`] names. A new one goes here and into a line of the file.
-const ALL: [&str; 72] = [
+const ALL: [&str; 82] = [
     "A0",
     "A1",
     "A2",
@@ -33,6 +33,7 @@ const ALL: [&str; 72] = [
     "AnsiC",
     "AnsiD",
     "AnsiE",
+    "Around",
     "Author",
     "Away",
     "Back",
@@ -46,12 +47,15 @@ const ALL: [&str; 72] = [
     "Distance",
     "End to end",
     "First",
+    "Fit",
     "Front",
     "Horizontal",
     "Inches",
+    "Instead",
     "Iso",
     "Left",
     "Left side",
+    "Limits",
     "Material",
     "Measures",
     "Millimeters",
@@ -60,6 +64,9 @@ const ALL: [&str; 72] = [
     "Note place",
     "Note text",
     "Number",
+    "Of a radius",
+    "Of a size",
+    "Of an angle",
     "Radius",
     "RemoveDimension",
     "RemoveNote",
@@ -80,8 +87,11 @@ const ALL: [&str; 72] = [
     "SetSide",
     "SetSmooth",
     "SetSource",
+    "SetText",
     "SetTitle",
+    "SetTolerance",
     "Side",
+    "Symmetric",
     "Third",
     "Title",
     "Top",
@@ -158,8 +168,32 @@ fn measures(measures: &Measures) -> Vec<&'static str> {
     }
 }
 
+const fn tolerance(tolerance: &GivenTolerance) -> [&'static str; 2] {
+    let on = match tolerance.on {
+        Quantity::Size => "Of a size",
+        Quantity::Radius => "Of a radius",
+        Quantity::Angle => "Of an angle",
+    };
+    let off = match tolerance.off {
+        Tolerance::Symmetric(_) => "Symmetric",
+        Tolerance::Limits { .. } => "Limits",
+        Tolerance::Fit(_) => "Fit",
+    };
+    [on, off]
+}
+
+const fn text(text: &DimensionText) -> &'static str {
+    match text {
+        DimensionText::Around { .. } => "Around",
+        DimensionText::Instead(_) => "Instead",
+    }
+}
+
 fn dimension(dimension: &Dimension) -> Vec<&'static str> {
-    measures(&dimension.measures)
+    let mut used = measures(&dimension.measures);
+    used.extend(dimension.tolerance.iter().flat_map(tolerance));
+    used.extend(dimension.text.as_ref().map(text));
+    used
 }
 
 /// The variants a change uses, the matches failing to compile for a new one.
@@ -216,6 +250,14 @@ fn variants(change: &DrawingTransaction) -> Vec<&'static str> {
             }
             DimensionChange::SetPlace(_) => vec!["Dimension place"],
             DimensionChange::SetDecimals(_) => vec!["Decimals"],
+            DimensionChange::SetTolerance(new) => ["SetTolerance"]
+                .into_iter()
+                .chain(new.iter().flat_map(tolerance))
+                .collect(),
+            DimensionChange::SetText(new) => ["SetText"]
+                .into_iter()
+                .chain(new.as_ref().map(text))
+                .collect(),
         },
         DrawingTransaction::RemoveDimension(_) => vec!["RemoveDimension"],
         DrawingTransaction::AddNote { .. } => vec!["AddNote"],

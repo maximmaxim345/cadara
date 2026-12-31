@@ -1,8 +1,8 @@
 //! What the dimensions of the sheet on screen read, measured again when a view gets new lines.
 
 use crate::lines::{Lines, Subject};
-use drawing_module::{Dimension, LengthUnit, Measures, Scale};
-use model_io::dimension::{Measured, Trust, Writing};
+use drawing_module::{Dimension, LengthUnit, Scale};
+use model_io::dimension::{Measured, Trust};
 use modeling_module::persistent_data::BuiltModel;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -41,13 +41,21 @@ impl Doubts {
     }
 }
 
+/// Whether two dimensions of one view say the same.
+fn reads_as(one: &Dimension, other: &Dimension) -> bool {
+    one.decimals == other.decimals
+        && one.measures == other.measures
+        && one.tolerance == other.tolerance
+        && one.text == other.text
+}
+
 #[derive(Debug, Default)]
 pub struct Dimensions(HashMap<Uuid, Kept>);
 
 #[derive(Debug)]
 struct Kept {
     lines: Arc<Vec<ViewLine>>,
-    of: (Subject, Scale, Writing, Measures),
+    of: (Subject, Scale, LengthUnit, Dimension),
     model: Weak<BuiltModel>,
     measured: Arc<Measured>,
 }
@@ -65,22 +73,19 @@ impl Dimensions {
     ) -> Option<Arc<Measured>> {
         let kept = self.0.get(&dimension.id);
         let (shown, _) = lines.settled(subject).ok()?;
-        let writing = Writing {
-            unit,
-            decimals: dimension.decimals,
-        };
+        // Wherever its number lies, it reads the same.
         let same = |kept: &&Kept| {
             let (known, at, how, what) = &kept.of;
             (shown.as_ref()).is_none_or(|shown| Arc::ptr_eq(shown, &kept.lines))
-                && (*known, *at, *how) == (subject, scale, writing)
-                && *what == dimension.measures
+                && (*known, *at, *how) == (subject, scale, unit)
+                && reads_as(what, dimension)
         };
         if let Some(kept) = kept.filter(same) {
             return Some(Arc::clone(&kept.measured));
         }
         let new = shown.and_then(|shown| {
             let (model, looking) = lines.looking(subject, scale)?;
-            let measured = looking.measure(&model, &dimension.measures, writing);
+            let measured = looking.read(&model, dimension, unit);
             Some((shown, Arc::downgrade(&model), Arc::new(measured)))
         });
         let Some((shown, model, measured)) = new else {
@@ -88,7 +93,7 @@ impl Dimensions {
         };
         let kept = Kept {
             lines: shown,
-            of: (subject, scale, writing, dimension.measures.clone()),
+            of: (subject, scale, unit, dimension.clone()),
             model,
             measured: Arc::clone(&measured),
         };

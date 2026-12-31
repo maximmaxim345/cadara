@@ -3349,7 +3349,9 @@ These descriptions never read a project or identify a connection. Only
    look up formulas and the picks of joints. Two things stay the planner's
    word: the plane and size of `through_hole`, and the places, numbers and
    measures in a drawing outside new sheets and edited views. For those the
-   window only proves which items and fields are written.
+   window only proves which items and fields are written. The tolerance and
+   the own text of a dimension are not among them: the command states both,
+   and one it does not state can only go.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
    and IDs. It checks a sketch pattern by its own fields and by what the

@@ -15,6 +15,7 @@ mod boundary;
 mod debug;
 mod dialog;
 mod dimension_dialog;
+mod dimension_text;
 mod explosion;
 mod export;
 mod failure;

@@ -2,15 +2,15 @@
 
 mod common;
 
-use common::{data_id, dimension, finite, front, note, side};
+use common::{data_id, dimension, edge, finite, front, note, side};
 use drawing_module::tool::place::number_goes_across;
 use drawing_module::tool::{
-    changes, middle, paper_side, scale, DimensionEdit, DrawingTool, Fit, Moved, NoteEdit, Refusal,
-    SheetChoice, ViewEdit, Writes,
+    changes, fit, middle, paper_side, scale, DimensionEdit, DrawingTool, Fit, Moved, NoteEdit,
+    Refusal, SheetChoice, ViewEdit, Writes, OWN_LETTERS,
 };
 use drawing_module::{
-    Area, Direction, Drawing, DrawingTransaction, Finite, LengthUnit, Paper, Scale, Sheet,
-    SheetChange, Shows, Side, TitleField, View, ViewChange,
+    Area, DimensionText, Direction, Drawing, DrawingTransaction, Finite, LengthUnit, Measures,
+    Paper, Ray, Scale, Sheet, SheetChange, Shows, Side, TitleField, Tolerance, View, ViewChange,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -468,6 +468,8 @@ fn a_dimension_belongs_to_a_view_and_goes_with_it() {
         measures: None,
         at: Some([1.0, 2.0].map(finite)),
         decimals: Some(Some(3)),
+        tolerance: None,
+        text: None,
     };
     let changed = tool.applied(tool.edit_dimension(LENGTH, edit).unwrap());
     let changed = changed.dimension(LENGTH).unwrap();
@@ -478,6 +480,201 @@ fn a_dimension_belongs_to_a_view_and_goes_with_it() {
     assert!(without.view(RIGHT).is_none() && without.dimension(LENGTH).is_none());
     assert!(DrawingTool::check_measurable(without.sheets().first()).is_err());
     assert!(DrawingTool::check_measurable(drawing.sheets().first()).is_ok());
+}
+
+/// The dimension [`LENGTH`] with `tolerance`, or why it can't have it.
+fn toleranced(drawing: &Drawing, tolerance: Tolerance) -> Result<Drawing, Refusal> {
+    let tool = DrawingTool::new(drawing);
+    let edit = DimensionEdit {
+        tolerance: Some(Some(tolerance)),
+        ..DimensionEdit::default()
+    };
+    Ok(tool.applied(tool.edit_dimension(LENGTH, edit)?))
+}
+
+fn worded(drawing: &Drawing, text: DimensionText) -> Result<Drawing, Refusal> {
+    let tool = DrawingTool::new(drawing);
+    let edit = DimensionEdit {
+        text: Some(Some(text)),
+        ..DimensionEdit::default()
+    };
+    Ok(tool.applied(tool.edit_dimension(LENGTH, edit)?))
+}
+
+fn measuring(drawing: &Drawing, measures: Measures) -> Drawing {
+    let edit = DimensionEdit {
+        measures: Some(measures),
+        ..DimensionEdit::default()
+    };
+    edited(drawing, |tool| tool.edit_dimension(LENGTH, edit))
+}
+
+fn angle() -> Measures {
+    Measures::Angle {
+        from: edge(1),
+        to: edge(2),
+        rays: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].map(|way| Ray::Toward(way.map(finite))),
+    }
+}
+
+fn limits(upper: f64, lower: f64) -> Tolerance {
+    let [upper, lower] = [upper, lower].map(finite);
+    Tolerance::Limits { upper, lower }
+}
+
+fn instead(text: &str) -> DimensionText {
+    DimensionText::Instead(text.into())
+}
+
+fn around(before: &str, after: &str) -> DimensionText {
+    let [before, after] = [before, after].map(str::to_owned);
+    DimensionText::Around { before, after }
+}
+
+#[test]
+fn a_fit_is_a_zone_and_a_grade() {
+    let known = [
+        ("H7", "H7"),
+        ("g6", "g6"),
+        (" H 11 ", "H11"),
+        ("js5", "js5"),
+        ("ZC18", "ZC18"),
+        ("h01", "h01"),
+        ("H7/g6", "H7/g6"),
+        ("H7 / g6", "H7/g6"),
+    ];
+    for (typed, code) in known {
+        assert_eq!(fit(typed).as_deref(), Ok(code), "{typed}");
+    }
+    let unknown = [
+        "", "H", "7", "H19", "H07", "I7", "Js5", "g6/H7", "H7/", "/g6", "H7/g6/h5", "H+7", "H7.5",
+        "Ä7",
+    ];
+    for typed in unknown {
+        assert_eq!(fit(typed), Err(Refusal::Fit), "{typed}");
+    }
+}
+
+#[test]
+fn a_tolerance_leaves_room_and_goes_with_what_is_measured() {
+    let drawing = drawn();
+    let symmetric = |off| Tolerance::Symmetric(finite(off));
+    for tolerance in [
+        symmetric(0.1),
+        limits(0.2, -0.1),
+        limits(0.2, 0.1),
+        limits(0.0, -0.1),
+        Tolerance::Fit("H7".into()),
+    ] {
+        let changed = toleranced(&drawing, tolerance.clone()).expect("it can have it");
+        let changed = changed.dimension(LENGTH).unwrap();
+        assert_eq!(changed.applied_tolerance(), Some(&tolerance));
+    }
+    for off in [0.0, -0.1, 1001.0] {
+        let refused = toleranced(&drawing, symmetric(off));
+        assert_eq!(refused, Err(Refusal::Deviation), "{off}");
+    }
+    for (upper, lower) in [(0.1, 0.1), (-0.1, 0.1), (1001.0, 0.0), (0.0, 0.0)] {
+        let refused = toleranced(&drawing, limits(upper, lower));
+        assert_eq!(refused, Err(Refusal::Limits), "{upper} {lower}");
+    }
+    let refused = toleranced(&drawing, Tolerance::Fit("Q7".into()));
+    assert_eq!(refused, Err(Refusal::Fit));
+
+    let turned = measuring(&drawing, angle());
+    let refused = toleranced(&turned, Tolerance::Fit("H7".into()));
+    assert_eq!(refused, Err(Refusal::FitKind));
+    assert!(toleranced(&turned, symmetric(0.5)).is_ok());
+    let radius = measuring(&drawing, Measures::Radius(edge(1)));
+    let refused = toleranced(&radius, Tolerance::Fit("H7".into()));
+    assert_eq!(refused, Err(Refusal::FitKind));
+}
+
+#[test]
+fn a_tolerance_goes_when_it_would_mean_something_else() {
+    let drawing = drawn();
+    let kept = |drawing: &Drawing| drawing.dimension(LENGTH).unwrap().tolerance.clone();
+    let off = Tolerance::Symmetric(finite(0.1));
+    let of_length = toleranced(&drawing, off.clone()).unwrap();
+    let radius = Measures::Radius(edge(1));
+    // The same number on a radius would allow twice as much.
+    assert_eq!(kept(&measuring(&of_length, radius.clone())), None);
+    assert_eq!(kept(&measuring(&of_length, angle())), None);
+    let of_radius = toleranced(&measuring(&drawing, radius.clone()), off).unwrap();
+    let diameter = Measures::Diameter(edge(1));
+    assert_eq!(kept(&measuring(&of_radius, diameter.clone())), None);
+    assert!(kept(&measuring(&of_length, diameter)).is_some());
+    let fits = toleranced(&drawing, Tolerance::Fit("H7".into())).unwrap();
+    assert!(kept(&measuring(&fits, Measures::Diameter(edge(1)))).is_some());
+    assert_eq!(kept(&measuring(&fits, radius)), None);
+    assert_eq!(kept(&worded(&fits, instead("see note")).unwrap()), None);
+    assert!(kept(&worded(&fits, around("2x ", "")).unwrap()).is_some());
+}
+
+#[test]
+fn a_tolerance_has_no_digits_that_no_drawing_writes() {
+    let drawing = drawn();
+    let symmetric = |off| Tolerance::Symmetric(finite(off));
+    for tolerance in [
+        symmetric(0.12345),
+        symmetric(0.00015),
+        limits(0.10002, 0.1),
+        limits(0.1, -0.10001),
+        symmetric(0.00635),
+    ] {
+        let refused = toleranced(&drawing, tolerance.clone());
+        assert_eq!(refused, Err(Refusal::DeviationDigits), "{tolerance:?}");
+    }
+    let mut inches = drawing.clone();
+    inches.apply(DrawingTransaction::SetLength(LengthUnit::Inches));
+    let quarter = symmetric(0.00635);
+    let of_inches = toleranced(&inches, quarter.clone()).expect("0.00025 inches");
+    let refused = toleranced(&inches, symmetric(0.123_456_7));
+    assert_eq!(refused, Err(Refusal::DeviationDigits));
+
+    // Back in millimeters it stays what it was.
+    let mut millimeters = of_inches;
+    millimeters.apply(DrawingTransaction::SetLength(LengthUnit::Millimeters));
+    let typed = worded(&millimeters, around("2x ", "")).unwrap();
+    let typed = typed.dimension(LENGTH).unwrap();
+    assert_eq!(typed.applied_tolerance(), Some(&quarter));
+}
+
+#[test]
+fn an_own_text_stands_around_the_number_or_in_its_place() {
+    let drawing = drawn();
+    let text = |drawing: Drawing| drawing.dimension(LENGTH).unwrap().text.clone();
+    let shown = text(worded(&drawing, around(" 2x ", " typ. ")).unwrap());
+    assert_eq!(shown, Some(around("2x ", " typ.")));
+    assert_eq!(text(worded(&drawing, around(" ", "  ")).unwrap()), None);
+    let shown = text(worded(&drawing, instead(" see note ")).unwrap());
+    assert_eq!(shown, Some(instead("see note")));
+
+    let refused = |text| worded(&drawing, text).err();
+    assert_eq!(refused(instead(" ")), Some(Refusal::NoOwnText));
+    let long = "a".repeat(OWN_LETTERS + 1);
+    assert_eq!(refused(instead(&long)), Some(Refusal::LongOwnText));
+    assert_eq!(refused(around("a\nb", "")), Some(Refusal::LongOwnText));
+
+    for hidden in ["\u{202e}", "a\u{2066}b", "\u{200b}"] {
+        assert_eq!(refused(around(hidden, "")), Some(Refusal::HiddenLetters));
+        assert_eq!(refused(instead(hidden)), Some(Refusal::HiddenLetters));
+    }
+
+    let replaced = worded(&drawing, instead("see note")).unwrap();
+    let refused = toleranced(&replaced, Tolerance::Fit("H7".into()));
+    assert_eq!(refused, Err(Refusal::ToleranceOfText));
+
+    // The preview of an open dialog leaves out what is not finished.
+    let tool = DrawingTool::previewing(&drawing);
+    let edit = DimensionEdit {
+        tolerance: Some(Some(Tolerance::Fit("H".into()))),
+        text: Some(Some(instead(""))),
+        ..DimensionEdit::default()
+    };
+    let shown = tool.applied(tool.edit_dimension(LENGTH, edit).unwrap());
+    let shown = shown.dimension(LENGTH).unwrap();
+    assert_eq!((&shown.tolerance, &shown.text), (&None, &None));
 }
 
 #[test]
@@ -532,6 +729,15 @@ fn every_refusal_says_why() {
         R::Scale,
         R::LongTitle,
         R::NoText,
+        R::Deviation,
+        R::DeviationDigits,
+        R::Limits,
+        R::Fit,
+        R::FitKind,
+        R::ToleranceOfText,
+        R::NoOwnText,
+        R::LongOwnText,
+        R::HiddenLetters,
     ];
     let mut said = std::collections::BTreeSet::new();
     for refusal in all {

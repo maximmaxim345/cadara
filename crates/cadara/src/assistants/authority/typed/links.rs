@@ -19,7 +19,11 @@ fn drawing_cost(tx: &D) -> usize {
         | D::SetAngle(_)
         | D::SetLength(_)
         | D::EditDimension {
-            change: DimensionChange::SetPlace(_) | DimensionChange::SetDecimals(_),
+            change:
+                DimensionChange::SetPlace(_)
+                | DimensionChange::SetDecimals(_)
+                | DimensionChange::SetTolerance(_)
+                | DimensionChange::SetText(_),
             ..
         } => 0,
         D::AddSheet(sheet) => 1 + sheet.views().len() + sheet.dimensions().len(),

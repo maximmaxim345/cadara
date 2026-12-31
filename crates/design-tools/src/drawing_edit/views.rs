@@ -11,7 +11,6 @@ use drawing_module::tool::{
 };
 use drawing_module::{Area, Direction, Finite, Shows, Side, View};
 use model_cache::ProjectionBudget;
-use model_io::dimension::Writing;
 use modeling_module::{persistent_data::BuiltModel, ModelingModule};
 use project::{DataId, DocumentId};
 use std::collections::BTreeMap;
@@ -332,11 +331,7 @@ impl Editor<'_> {
     fn marks(&self, sheet: &Sheet, areas: &[(Uuid, Area)], projections: &Projections) -> Vec<Area> {
         model_io::sheet::marks(self.drawing, sheet, areas, |d| {
             let Projection { model, looking, .. } = projections.get(&d.view)?;
-            let writing = Writing {
-                unit: self.drawing.length(),
-                decimals: d.decimals,
-            };
-            let measured = looking.measure(model, &d.measures, writing);
+            let measured = looking.read(model, d, self.drawing.length());
             Some(measured.mark(d.at.map(Finite::get)))
         })
     }

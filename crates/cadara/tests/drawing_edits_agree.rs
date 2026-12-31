@@ -594,6 +594,53 @@ fn dimensions_are_the_same() {
         "decimals": 1,
     }));
 
+    // The first one is a length.
+    let set = |shell: &mut ShellHarness, messages: &[&str], fields: Value| {
+        let dialog: Vec<_> = (["editdimension:0"].iter())
+            .chain(messages)
+            .chain(["accept"].iter())
+            .copied()
+            .collect();
+        let mut edit = json!({"action": "edit_dimension", "dimension": id});
+        let all = edit.as_object_mut().unwrap();
+        all.extend(fields.as_object().unwrap().clone());
+        edited(shell, &dialog).agrees(edit);
+    };
+    set(
+        &mut shell,
+        &["tolerance:symmetric", "typedimension:symmetric=0.05"],
+        json!({"tolerance": {"symmetric_mm": 0.05}}),
+    );
+    set(
+        &mut shell,
+        &[
+            "tolerance:limits",
+            "typedimension:upper=0,2",
+            "typedimension:lower=-0.1",
+            "typedimension:before= 2x ",
+        ],
+        json!({
+            "tolerance": {"upper_mm": 0.2, "lower_mm": -0.1},
+            "text": {"before": " 2x "},
+        }),
+    );
+    set(
+        &mut shell,
+        &["tolerance:fit", "typedimension:fit=H7 / g6"],
+        json!({"tolerance": {"fit": "H7 / g6"}}),
+    );
+    // The tolerance leaves with the number in both.
+    set(
+        &mut shell,
+        &["dimnumber:own", "typedimension:text=see note"],
+        json!({"text": {"instead": "see note"}}),
+    );
+    set(
+        &mut shell,
+        &["dimnumber:measured"],
+        json!({"text": "measured"}),
+    );
+
     let made = edited(&mut shell, &["deletedimension:0"]);
     made.agrees(json!({"action": "delete_dimension", "dimension": id}));
 }

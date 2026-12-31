@@ -3,12 +3,14 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::{lines, segments, Dialog, Steps};
+use crate::dimension_text::{with_unit, Part, Written, WrittenMessage};
 use crate::layout::subject;
 use crate::place::fine;
 use crate::sheet_view::{Place, PlacedView, Tool};
+use crate::title_dialog::missing_letters;
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::tool::{DimensionEdit, DrawingTool, Refusal, Writes};
-use drawing_module::{Area, Dimension, Drawing, Finite, ItemRef, LengthUnit, Measures, Ray};
+use drawing_module::{Area, Dimension, Drawing, Finite, ItemRef, Measures, Ray};
 use iced::widget::column;
 use iced::Element;
 use model_cache::ViewParts;
@@ -54,12 +56,13 @@ pub struct Choice {
     /// pointer.
     at: Option<[Finite; 2]>,
     decimals: Option<u8>,
+    pub written: Written,
     /// Clicks on the sheet pick items.
     picking: bool,
 }
 
 /// Messages of the Dimension dialog.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum DimensionMessage {
     Kind(Kind),
     Decimals(Option<u8>),
@@ -67,6 +70,8 @@ pub enum DimensionMessage {
     LooksRight,
     /// Drops the items to pick others.
     PickAgain,
+    /// The tolerance and the own text.
+    Written(WrittenMessage),
 }
 
 #[derive(Debug)]
@@ -79,10 +84,14 @@ pub struct DimensionDialog {
     pub choices: Steps<Choice>,
     /// Where the pointer was last over the sheet, which places the number of a new dimension.
     pub pointer: Option<Place>,
+    /// The rows of the tolerance and the text show although none is set.
+    pub unfolded: bool,
+    /// The field typed into last, whose typing is one step.
+    pub typed: Option<Part>,
 }
 
 impl DimensionDialog {
-    fn new(key: Uuid, decimals: Option<u8>) -> Self {
+    fn new(key: Uuid, decimals: Option<u8>, unfolded: bool) -> Self {
         Self {
             id: Uuid::new_v4(),
             key,
@@ -93,6 +102,8 @@ impl DimensionDialog {
                 ..Choice::default()
             }),
             pointer: None,
+            unfolded,
+            typed: None,
         }
     }
 
@@ -173,16 +184,16 @@ impl DrawingWorkspace {
         if matches!(&self.dialog, Some(Dialog::Dimension(dialog)) if dialog.idle()) {
             self.dialog = None;
         } else if !self.busy() && self.no_view_tip(&cx.read()).is_none() {
-            let dialog = DimensionDialog::new(Uuid::new_v4(), None);
-            self.dialog = Some(Dialog::Dimension(dialog));
+            let dialog = DimensionDialog::new(Uuid::new_v4(), None, false);
+            self.dialog = Some(Dialog::Dimension(Box::new(dialog)));
             cx.request(workspace::Request::ShowView);
         }
     }
 
     /// Starts the next dimension after `last` was placed.
     pub(crate) fn next_dimension(&mut self, last: &DimensionDialog) {
-        let dialog = DimensionDialog::new(last.key, last.choices.now.decimals);
-        self.dialog = Some(Dialog::Dimension(dialog));
+        let dialog = DimensionDialog::new(last.key, last.choices.now.decimals, last.unfolded);
+        self.dialog = Some(Dialog::Dimension(Box::new(dialog)));
     }
 
     /// Why there is nothing to measure or to write on.
@@ -206,6 +217,7 @@ impl DrawingWorkspace {
             rays: Some(dimension::rays_of(&dimension.measures)),
             at: Some(dimension.at),
             decimals: dimension.decimals,
+            written: Written::of(dimension, Self::drawing(cx.view, self.data).length()),
             picking: false,
         };
         let mut dialog = DimensionDialog {
@@ -214,15 +226,21 @@ impl DrawingWorkspace {
             new: false,
             choices: Steps::new(choice),
             pointer: None,
+            unfolded: false,
+            typed: None,
         };
         if again {
             dialog.pick_again();
         }
-        self.dialog = Some(Dialog::Dimension(dialog));
+        self.dialog = Some(Dialog::Dimension(Box::new(dialog)));
         cx.request(workspace::Request::ShowView);
     }
 
-    pub(crate) fn update_dimension(&mut self, message: DimensionMessage) {
+    pub(crate) fn update_dimension(&mut self, cx: &ViewCx<'_>, message: DimensionMessage) {
+        let message = match message {
+            DimensionMessage::Written(message) => return self.update_written(cx, message),
+            message => message,
+        };
         let Some(Dialog::Dimension(dialog)) = &self.dialog else {
             return;
         };
@@ -236,7 +254,7 @@ impl DrawingWorkspace {
                 };
                 choice.items = items;
             }
-            DimensionMessage::PickAgain => {}
+            DimensionMessage::PickAgain | DimensionMessage::Written(_) => {}
         }
         if let Some(Dialog::Dimension(dialog)) = &mut self.dialog {
             if matches!(message, DimensionMessage::PickAgain) {
@@ -435,33 +453,75 @@ impl DrawingWorkspace {
         };
         let Steps { now, opened, .. } = &dialog.choices;
         let shown = || self.shown(cx, &state.sheet.views, dialog);
+        let unit = tool.drawing().length();
         if dialog.new {
-            let dimension = shown().and_then(|shown| {
-                let measures = Self::measures(dialog, &shown)?;
-                let writing = Writing {
-                    unit: tool.drawing().length(),
-                    decimals: now.decimals,
-                };
-                let read = shown.looking.measure(&shown.model, &measures, writing);
-                let beside = || self.beside(cx, &state.sheet.views, shown.view, &read);
-                let at = (dialog.pointed(&shown)).map_or_else(beside, |at| read.offset(at));
-                Some(Dimension {
-                    id: dialog.id,
-                    view: shown.view.id,
-                    measures,
-                    at,
-                    decimals: now.decimals,
-                })
-            });
-            return dimension.map_or_else(|| Ok(Writes::new()), |new| tool.add_dimension(new));
+            let Some(shown) = shown() else {
+                return Ok(Writes::new());
+            };
+            let Some(mut new) = Self::new_dimension(dialog, &shown) else {
+                return Ok(Writes::new());
+            };
+            now.written.put_on(&mut new, unit, tool.is_preview())?;
+            let mut new = tool.settled(new)?;
+            let read = shown.looking.read(&shown.model, &new, unit);
+            let beside = || self.beside(cx, &state.sheet.views, shown.view, &read);
+            new.at = (dialog.pointed(&shown)).map_or_else(beside, |at| read.offset(at));
+            return tool.add_dimension(new);
         }
+        let saved = tool.drawing().dimension(dialog.id).ok_or(Refusal::Gone)?;
         let again = (!dialog.keeps_measures()).then(shown).flatten();
         let edit = DimensionEdit {
             measures: again.and_then(|shown| Self::measures(dialog, &shown)),
             at: now.at.filter(|_| now.at != opened.at),
             decimals: (now.decimals != opened.decimals).then_some(now.decimals),
+            ..DimensionEdit::default()
+        };
+        if now.written == opened.written {
+            // What no longer goes with what it measures leaves with it.
+            return tool.edit_dimension(dialog.id, edit);
+        }
+        let mut new = saved.clone();
+        if let Some(measures) = &edit.measures {
+            new.measures = measures.clone();
+        }
+        let written = now.written.clone().beside(new.measures.quantity());
+        written.put_on(&mut new, unit, tool.is_preview())?;
+        let own = written.is_own();
+        let edit = DimensionEdit {
+            tolerance: (!own && new.tolerance != saved.tolerance)
+                .then(|| new.tolerance.map(|given| given.off)),
+            text: (new.text != saved.text).then_some(new.text),
+            ..edit
         };
         tool.edit_dimension(dialog.id, edit)
+    }
+
+    /// The dimension `dialog` adds, its number in the middle of what it measures.
+    fn new_dimension(dialog: &DimensionDialog, shown: &Shown<'_>) -> Option<Dimension> {
+        Some(Dimension {
+            id: dialog.id,
+            view: shown.view.id,
+            measures: Self::measures(dialog, shown)?,
+            at: [Finite::ZERO; 2],
+            decimals: dialog.choices.now.decimals,
+            tolerance: None,
+            text: None,
+        })
+    }
+
+    /// The dimension of `dialog` with what it measures now, `None` before the first pick.
+    pub(crate) fn measured_now(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &DimensionDialog,
+    ) -> Option<Dimension> {
+        let saved = Self::drawing(cx.view, self.data).dimension(dialog.id);
+        if let Some(saved) = saved.filter(|_| dialog.keeps_measures()) {
+            return Some(saved.clone());
+        }
+        let state = Self::state(cx)?;
+        let shown = self.shown(cx, &state.sheet.views, dialog)?;
+        Self::new_dimension(dialog, &shown)
     }
 
     /// Whether Accept of `dialog` has something to measure.
@@ -491,7 +551,7 @@ impl DrawingWorkspace {
     pub(crate) fn dimension_body<'a>(
         &self,
         cx: &ViewCx<'a>,
-        dialog: &DimensionDialog,
+        dialog: &'a DimensionDialog,
     ) -> (Element<'a, Message>, Option<Element<'a, Message>>) {
         let send = |message| Message::Dialog(DialogMessage::Dimension(message));
         let choice = &dialog.choices.now;
@@ -531,7 +591,8 @@ impl DrawingWorkspace {
                 decimals,
             )))
         });
-        let body = column![field].push(kinds).push(decimals).spacing(8);
+        let body = column![field].push(kinds).push(decimals);
+        let body = body.push(self.written_rows(cx, dialog)).spacing(8);
         let hint = match choice.items.len() {
             _ if !choice.picking => None,
             0 => Some("Click an edge, a circle or the outline of a round face."),
@@ -556,14 +617,24 @@ impl DrawingWorkspace {
         let long = shown.as_ref().and_then(|shown| {
             let decimals = choice.decimals;
             let long = (shown.looking).true_length(&shown.flats, Writing { unit, decimals })?;
-            let unit = match unit {
-                LengthUnit::Millimeters => "mm",
-                LengthUnit::Inches => "in",
-            };
-            Some(format!("Seen at an angle, the edge is {long} {unit} long."))
+            let long = with_unit(&long, unit);
+            Some(format!("Seen at an angle, the edge is {long} long."))
         });
-        let hint = lines(long.into_iter().chain(hint.map(str::to_owned)));
-        let below = (status.is_some() || hint.is_some())
+        let warnings = self.written_warnings(cx, unit, dialog);
+        let warnings = warnings.into_iter().map(icara::StatusLine::warning);
+        let refused = self.written_refused(cx);
+        let refused = refused.map(|why| icara::StatusLine::error(why.text()));
+        let status: Vec<_> = (refused.into_iter())
+            .chain(status)
+            .chain(warnings)
+            .collect();
+        let missing = missing_letters(&choice.written.letters());
+        let hint = lines(
+            (long.into_iter())
+                .chain(missing)
+                .chain(hint.map(str::to_owned)),
+        );
+        let below = (!status.is_empty() || hint.is_some())
             .then(|| column![icara::status_block(status)].push(hint).into());
         (body.into(), below)
     }

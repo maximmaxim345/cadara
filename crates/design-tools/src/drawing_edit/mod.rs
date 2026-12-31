@@ -1,6 +1,6 @@
 //! Field edits for one Drawing on the current batch replica. The caller owns
 //! the revision, alias bindings, ID allocation and atomic project change.
-mod dimensions;
+pub(crate) mod dimensions;
 mod layout;
 pub(crate) use layout::LayoutWarnings;
 mod overall;
@@ -74,7 +74,7 @@ fn point(sheet: &Sheet, at: [f64; 2]) -> Result<[Finite; 2], Error> {
 
 /// How a command answers what the drawing refuses. The words are for the dialogs, and an assistant
 /// gets the reason as it always did.
-const fn refused(why: Refusal) -> Error {
+fn refused(why: Refusal) -> Error {
     match why {
         Refusal::Gone => Error::Stale,
         Refusal::Taken
@@ -94,7 +94,17 @@ const fn refused(why: Refusal) -> Error {
         | Refusal::PaperSide
         | Refusal::Scale
         | Refusal::LongTitle
-        | Refusal::NoText => Error::Invalid,
+        | Refusal::NoText
+        | Refusal::LongOwnText => Error::Invalid,
+        // What no schema tells.
+        Refusal::Deviation
+        | Refusal::DeviationDigits
+        | Refusal::Limits
+        | Refusal::Fit
+        | Refusal::FitKind
+        | Refusal::ToleranceOfText
+        | Refusal::NoOwnText
+        | Refusal::HiddenLetters => Error::Design(why.text().to_owned()),
     }
 }
 

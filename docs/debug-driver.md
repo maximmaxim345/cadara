@@ -1385,7 +1385,10 @@ all sheets) and `msg fit`. Mouse and touch lines drag views and pan the sheet.
 `msg dimension` opens the dialog of a new dimension, which clicks on the sheet
 pick for and place. `msg dimkind:<aligned|horizontal|vertical|diameter|radius|angle>`,
 `msg decimals:<auto|0..4>`, `msg looksright` and `msg pickagain` press its
-buttons. `msg selectdimension:<n>`, `msg editdimension:<n>`,
+buttons. `msg dimensionmore` folds its rows for a tolerance and own text in or out,
+`msg tolerance:<none|symmetric|limits|fit>` and `msg dimnumber:<measured|own>` choose
+in them, and `msg typedimension:<field>=<text>` types into the field `symmetric`,
+`upper`, `lower`, `fit`, `before`, `after` or `text`. `msg selectdimension:<n>`, `msg editdimension:<n>`,
 `msg deletedimension:<n>`, `msg looksright:<n>` and `msg pickagain:<n>` act on the
 n-th dimension, counted from 0 over all sheets. `msg note` opens the dialog of a
 new note, `msg typenote:<line>=<text>` types a line of it, counted from 1, and

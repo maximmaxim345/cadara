@@ -8,7 +8,7 @@ use crate::panels::{misfit_text, paper_name, view_name};
 use crate::title_dialog::missing_letters;
 use crate::view_dialog::misplaced_on;
 use crate::{says, Cx, DrawingWorkspace, Message, SheetLines, ViewCx};
-use drawing_module::{Drawing, Finite, Scale, Sheet, Shows, View};
+use drawing_module::{Dimension, DimensionText, Drawing, Finite, Scale, Sheet, Shows, View};
 use iced::widget::column;
 use model_io::dimension::{Mark, Trust};
 use model_io::dxf::NotFinite;
@@ -361,6 +361,12 @@ impl DrawingWorkspace {
         ];
         let doubts = self.dimensions.doubts(dimensions.iter());
         warnings.extend(doubts.text(says));
+        let typed = |dimension: &&Dimension| match &dimension.text {
+            Some(DimensionText::Instead(text)) => text.contains(char::is_numeric),
+            _ => false,
+        };
+        let typed = dimensions.iter().filter(typed).count();
+        warnings.extend((typed > 0).then(|| says::drawing_typed_numbers(typed)));
         let state = Self::state(cx);
         let on_screen = state.iter().map(|state| &state.sheet);
         let laid = (on_screen.filter(|shown| shown.id == Some(sheet.id)))

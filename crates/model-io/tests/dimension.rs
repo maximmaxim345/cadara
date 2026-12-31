@@ -5,7 +5,9 @@
 //! 6 mm goes through at (-10, 0).
 #![cfg(not(target_arch = "wasm32"))]
 
-use drawing_module::{Area, ItemRef, LengthUnit, Measures, Ray, Seen};
+use drawing_module::{
+    Area, Dimension, DimensionText, Finite, ItemRef, LengthUnit, Measures, Ray, Seen, Tolerance,
+};
 use model_io::dimension::{
     self, confirmed, reference, Flat, Kind, Looking, Mark, Refused, Trust, Unmeasured, Writing,
     NO_RAYS,
@@ -1040,4 +1042,196 @@ fn the_number_before_formatting_keeps_mm_and_degrees_even_in_inches() {
     assert!((read(Kind::Radius, &[circle(&model)]) - 3.0).abs() < 1e-8);
     let sides = [edge(&model, [-20.0, 15.0], [10.0, 15.0]), slanted(&model)];
     assert!((read(Kind::Angle, &sides) - 135.0).abs() < 1e-8);
+}
+
+/// What `item` reads with `tolerance` and `text`, and its number alone.
+fn read(
+    model: &BuiltModel,
+    (kind, items): (Kind, &[ItemRef]),
+    unit: LengthUnit,
+    tolerance: Option<Tolerance>,
+    text: Option<DimensionText>,
+) -> (String, String) {
+    let view = looking(TOP, 0.5);
+    let mut dimension = Dimension {
+        id: Uuid::nil(),
+        view: Uuid::nil(),
+        measures: placed(model, &view, kind, items, [2.5, 2.5]),
+        at: [Finite::ZERO; 2],
+        decimals: None,
+        tolerance: None,
+        text,
+    };
+    dimension.give(tolerance);
+    let measured = view.read(model, &dimension, unit);
+    (measured.words().to_owned(), measured.number().to_owned())
+}
+
+fn finite(number: f64) -> Finite {
+    number.try_into().unwrap()
+}
+
+fn limits(upper: f64, lower: f64) -> Tolerance {
+    let [upper, lower] = [upper, lower].map(finite);
+    Tolerance::Limits { upper, lower }
+}
+
+#[test]
+fn a_tolerance_stands_behind_the_number_with_the_digits_it_needs() {
+    let model = plate(Some(3));
+    let [bottom, circle] = [bottom(&model), circle(&model)];
+    let symmetric = |off| Tolerance::Symmetric(finite(off));
+    let one = |kind, item: &ItemRef, unit, tolerance| {
+        let items = std::slice::from_ref(item);
+        read(&model, (kind, items), unit, Some(tolerance), None).0
+    };
+    let (mm, inches) = (LengthUnit::Millimeters, LengthUnit::Inches);
+    for (tolerance, reads) in [
+        (symmetric(0.1), "40 ±0.1"),
+        (symmetric(0.0125), "40 ±0.0125"),
+        (symmetric(2.0), "40 ±2"),
+        (limits(0.2, -0.1), "40 +0.2/-0.1"),
+        (limits(0.0, -0.05), "40 0/-0.05"),
+        (limits(0.2, 0.1), "40 +0.2/+0.1"),
+        (limits(0.1, -0.1), "40 ±0.1"),
+        (Tolerance::Fit("h9".into()), "40 h9"),
+    ] {
+        assert_eq!(one(Kind::Aligned, &bottom, mm, tolerance), reads);
+    }
+    let fit = Tolerance::Fit("H7/g6".into());
+    assert_eq!(one(Kind::Diameter, &circle, mm, fit), "Ø6 H7/g6");
+    // In inches with the zeros of the number.
+    let half = one(Kind::Aligned, &bottom, inches, symmetric(0.127));
+    assert_eq!(half, "1.575 ±0.005");
+    let limits = one(Kind::Aligned, &bottom, inches, limits(0.254, -0.0127));
+    assert_eq!(limits, "1.5748 +0.0100/-0.0005");
+
+    let sides = [edge(&model, [-20.0, 15.0], [10.0, 15.0]), slanted(&model)];
+    let sides = (Kind::Angle, &sides[..]);
+    let angle = read(&model, sides, inches, Some(symmetric(0.5)), None).0;
+    assert_eq!(angle, "135° ±0.5°");
+}
+
+#[test]
+fn an_own_text_stands_around_the_number_or_hides_it() {
+    let model = plate(Some(3));
+    let circle = [circle(&model)];
+    let reads = |tolerance, text| {
+        let of = (Kind::Diameter, &circle[..]);
+        read(&model, of, LengthUnit::Millimeters, tolerance, Some(text))
+    };
+    let around = |before: &str, after: &str| DimensionText::Around {
+        before: before.into(),
+        after: after.into(),
+    };
+    let number = String::from("Ø6");
+    let fit = Some(Tolerance::Fit("H7".into()));
+    let all = reads(fit, around("4x ", " through"));
+    assert_eq!(all, ("4x Ø6 H7 through".into(), number.clone()));
+    let own = DimensionText::Instead("see note".into());
+    assert_eq!(reads(None, own), ("see note".into(), number));
+}
+
+/// A plate `width` wide and its bottom edge.
+fn wide(width: f64) -> (BuiltModel, ItemRef) {
+    let model = drilled(&rectangle([0.0, 0.0], [width, 10.0]), &[]);
+    let bottom = edge(&model, [0.0, 0.0], [width, 0.0]);
+    (model, bottom)
+}
+
+#[test]
+fn a_number_is_as_fine_as_its_tolerance() {
+    let symmetric = |off| Tolerance::Symmetric(finite(off));
+    let (mm, inches) = (LengthUnit::Millimeters, LengthUnit::Inches);
+    for (width, unit, tolerance, reads) in [
+        (12.345, mm, symmetric(0.001), "12.345 ±0.001"),
+        (12.345, mm, symmetric(0.1), "12.35 ±0.1"),
+        (20.004, mm, symmetric(0.003), "20.004 ±0.003"),
+        (20.004, mm, limits(0.0, -0.002), "20.004 0/-0.002"),
+        (20.0, mm, symmetric(0.0001), "20 ±0.0001"),
+        (40.0, inches, symmetric(0.00254), "1.5748 ±0.0001"),
+        (40.0, inches, symmetric(0.127), "1.575 ±0.005"),
+    ] {
+        let (model, bottom) = wide(width);
+        let (words, _) = read(
+            &model,
+            (Kind::Aligned, &[bottom]),
+            unit,
+            Some(tolerance),
+            None,
+        );
+        assert_eq!(words, reads);
+    }
+    let model = drilled(&[[0.0, 0.0], [100.0, 0.0], [100.0, 57.8]], &[]);
+    let sides = [[100.0, 0.0], [100.0, 57.8]].map(|end| edge(&model, [0.0, 0.0], end));
+    let of = (Kind::Angle, &sides[..]);
+    let (words, _) = read(&model, of, mm, Some(symmetric(0.01)), None);
+    assert_eq!(words, "149.97° ±0.01°");
+}
+
+#[test]
+fn decimals_someone_chose_stay_and_tell_what_they_round_away() {
+    let (model, bottom) = wide(12.345);
+    let view = looking(TOP, 0.5);
+    let mut dimension = Dimension {
+        id: Uuid::nil(),
+        view: Uuid::nil(),
+        measures: placed(&model, &view, Kind::Aligned, &[bottom], [2.5, 2.5]),
+        at: [Finite::ZERO; 2],
+        decimals: Some(1),
+        tolerance: None,
+        text: None,
+    };
+    let read = |dimension: &Dimension, unit| {
+        let read = view.read(&model, dimension, unit);
+        (read.words().to_owned(), read.finer().map(str::to_owned))
+    };
+    let mm = LengthUnit::Millimeters;
+    assert_eq!(read(&dimension, mm), ("12.3".into(), None));
+    dimension.give(Some(Tolerance::Symmetric(finite(0.001))));
+    let finer = Some("12.345".into());
+    assert_eq!(read(&dimension, mm), ("12.3 ±0.001".into(), finer));
+    dimension.decimals = Some(3);
+    assert_eq!(read(&dimension, mm), ("12.345 ±0.001".into(), None));
+    // A zero more or less is no other size.
+    dimension.decimals = Some(4);
+    let inches = read(&dimension, LengthUnit::Inches);
+    assert_eq!(inches, ("0.4860 ±0.000039".into(), Some("0.486024".into())));
+    dimension.decimals = None;
+    assert_eq!(read(&dimension, mm), ("12.345 ±0.001".into(), None));
+}
+
+#[test]
+fn no_text_beside_a_number_makes_another_number_of_it() {
+    let model = plate(Some(3));
+    let circle = [circle(&model)];
+    let reads = |tolerance: Option<Tolerance>, [before, after]: [&str; 2]| {
+        let text = DimensionText::Around {
+            before: before.into(),
+            after: after.into(),
+        };
+        let of = (Kind::Diameter, &circle[..]);
+        read(&model, of, LengthUnit::Millimeters, tolerance, Some(text)).0
+    };
+    let off = || Some(Tolerance::Symmetric(finite(0.1)));
+    for (tolerance, text, words) in [
+        (None, ["4x", ""], "4x Ø6"),
+        (None, ["4x ", ""], "4x Ø6"),
+        (None, ["", "5"], "Ø6 5"),
+        (None, ["1.", ",5"], "1. Ø6 ,5"),
+        (None, ["(", ")"], "(Ø6)"),
+        (None, ["", ", see note"], "Ø6, see note"),
+        (off(), ["", "5"], "Ø6 ±0.1 5"),
+        (off(), ["", " typ."], "Ø6 ±0.1 typ."),
+    ] {
+        assert_eq!(reads(tolerance, text), words);
+    }
+    let sides = [edge(&model, [-20.0, 15.0], [10.0, 15.0]), slanted(&model)];
+    let text = DimensionText::Around {
+        before: String::new(),
+        after: "5".into(),
+    };
+    let of = (Kind::Angle, &sides[..]);
+    let (words, _) = read(&model, of, LengthUnit::Millimeters, None, Some(text));
+    assert_eq!(words, "135° 5");
 }
