@@ -1,10 +1,11 @@
 //! Assembly edits may carry the positions and joint values from the same
 //! solve. They never authorize changing another placement's source or inputs.
-use super::{Assembly as Tx, AssemblyModule, Change, ProjectView, Uuid};
+use super::{Assembly as Tx, AssemblyModule, Before, Change, ProjectView, Uuid};
 use assembly_module::{
     assembly::{InstanceChange as I, InstanceTarget},
     joint::{JointChange as J, Snap},
 };
+use design_tools::assembly_edit::writes;
 use desktop_mcp::policy::{
     assembly_edit::{Edit, Target},
     Selection, SelectionKind,
@@ -156,45 +157,64 @@ fn overrides_match(
         && override_effect(part, &before, &outer, source, next)
 }
 
-/// Beyond the declared items and fields: an added part comes whole and without
-/// inputs of its own, a snap sits on the kind of geometry the command picks,
-/// and an override is the typed value and fits the part.
-pub(super) fn matches(view: &ProjectView, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
-    if matches!(
-        edit,
-        Edit::CreateExplosion { .. }
+/// What the planner writes for the command on the same state, in the same order and nothing else.
+/// This compares the solved positions and the numbers, which nothing but the planner states.
+fn planned(before: &Before<'_>, document: Uuid, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
+    let reg = modules::registry();
+    let (project, cache, keys) = (before.project, before.cache, before.keys);
+    let Ok((primary, own)) = writes(project, &reg, cache, document, edit, seed, keys) else {
+        return false;
+    };
+    let written = group.iter().map(Change::transaction::<AssemblyModule>);
+    own.iter().map(|tx| Some((primary, tx))).eq(written)
+}
+
+/// Whether `group` is the plan of the command. What the command itself states is compared once
+/// more without the planner, see [`stated`].
+pub(super) fn matches(
+    before: &Before<'_>,
+    document: Uuid,
+    edit: &Edit,
+    seed: Uuid,
+    group: &[Change],
+) -> bool {
+    planned(before, document, edit, seed, group)
+        && match edit {
+            Edit::CreateExplosion { .. }
             | Edit::AddStep { .. }
             | Edit::EditStep { .. }
             | Edit::RemoveStep { .. }
             | Edit::RenameExplosion { .. }
-            | Edit::SetTrails { .. }
-    ) {
-        return super::explosions::matches(view, edit, seed, group);
-    }
-    group.iter().all(|change| {
-        let Some((data, tx)) = change.transaction::<AssemblyModule>() else {
-            return false;
-        };
-        match tx {
-            Tx::AddInstance(i) => {
-                i.origin.is_none()
-                    && i.target == InstanceTarget::Whole
-                    && i.overrides.is_empty()
-                    && i.flexible.is_none()
-            }
-            Tx::EditInstance {
-                id,
-                change: I::SetOverrides(next),
-            } => overrides_match(view, data, edit, *id, next),
-            Tx::AddJoint(j) => matches!(edit, Edit::CreateJoint {first, second, picks, ..}
-                if j.first.as_ref().is_some_and(|s| snap_matches(s, first, picks))
-                    && j.second.as_ref().is_some_and(|s| snap_matches(s, second, picks))),
-            Tx::EditJoint {
-                change: J::SetFirst(snap) | J::SetSecond(snap),
-                ..
-            } => matches!(edit, Edit::RepickSnap {instance, picks, ..}
-                if snap.as_ref().is_some_and(|s| snap_matches(s, instance, picks))),
-            _ => true,
+            | Edit::SetTrails { .. } => super::explosions::matches(before.view, edit, seed, group),
+            _ => stated(before.view, edit, group),
         }
+}
+
+/// A snap sits on the kind of geometry the command picks, an override is the typed one and fits
+/// the part, and an added part comes whole and without inputs of its own.
+fn stated(view: &ProjectView, edit: &Edit, group: &[Change]) -> bool {
+    let mut own = group
+        .iter()
+        .filter_map(Change::transaction::<AssemblyModule>);
+    own.all(|(data, tx)| match tx {
+        Tx::AddInstance(i) => {
+            i.origin.is_none()
+                && i.target == InstanceTarget::Whole
+                && i.overrides.is_empty()
+                && i.flexible.is_none()
+        }
+        Tx::EditInstance {
+            id,
+            change: I::SetOverrides(next),
+        } => overrides_match(view, data, edit, *id, next),
+        Tx::AddJoint(j) => matches!(edit, Edit::CreateJoint {first, second, picks, ..}
+            if j.first.as_ref().is_some_and(|s| snap_matches(s, first, picks))
+                && j.second.as_ref().is_some_and(|s| snap_matches(s, second, picks))),
+        Tx::EditJoint {
+            change: J::SetFirst(snap) | J::SetSecond(snap),
+            ..
+        } => matches!(edit, Edit::RepickSnap {instance, picks, ..}
+            if snap.as_ref().is_some_and(|s| snap_matches(s, instance, picks))),
+        _ => true,
     })
 }

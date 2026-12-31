@@ -16,7 +16,7 @@ use assembly_module::{
     freedom::Freedom,
     joint::Snap,
     references::insertable,
-    session::{AssemblySession, DraftItem, SessionChange},
+    session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange},
     tool::{numbers::moved_instance, ItemId, ItemTool, Writes},
     AssemblyModule,
 };
@@ -29,7 +29,7 @@ use module::{
     DataSection,
 };
 pub use overrides::override_unit_conflict;
-use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
+use project::{ChangeBuilder, DataId, DataView, DocumentId, ModuleRegistry, Project, ProjectView};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -136,6 +136,48 @@ pub fn plan_selected(
     new_id: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Plan, Error> {
+    let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
+    prepared.checked(reg, cache, document, edit)
+}
+
+/// What [`plan_selected`] writes for the same input, with the data of the assembly, without
+/// looking at the model it makes.
+///
+/// # Errors
+/// As for [`plan_selected`], but for failures of the edited model.
+pub fn writes(
+    project: &Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    new_id: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<(DataId, Vec<Tx>), Error> {
+    let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
+    Ok((prepared.data, prepared.writes))
+}
+
+/// An edit with everything it writes, on the replica it was made on.
+struct Prepared {
+    scratch: Project,
+    view: Arc<ProjectView>,
+    data: DataId,
+    before: Arc<BuiltAssembly>,
+    previous: Failures,
+    id: Uuid,
+    writes: Vec<Tx>,
+}
+
+fn prepare(
+    project: &Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    new_id: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<Prepared, Error> {
     if !edit.valid() {
         return Err(Error::Invalid);
     }
@@ -164,62 +206,99 @@ pub fn plan_selected(
         }
     }
     let (id, mut writes) = dialog.prepare(edit, new_id, &view, data)?;
-    let mut cb = ChangeBuilder::from(&owner);
     if let Some(draft) = dialog.session.draft.take() {
-        let mut session_cb = ChangeBuilder::from(&owner);
-        owner.apply_session(SessionChange::OpenDraft(draft), &mut session_cb);
-        scratch
-            .apply_changes(session_cb, reg)
-            .map_err(|_| Error::Failed)?;
-        let drafted = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
-        // Only this build includes the dialog that the planner just opened.
-        let preview = cache
-            .shown(&drafted, data)
-            .and_then(|shown| shown.output::<BuiltAssembly>())
-            .ok_or(Error::Failed)?;
-        let data = drafted
+        writes.extend(accepted(&mut scratch, reg, cache, &owner, draft)?);
+    }
+    Ok(Prepared {
+        scratch,
+        view,
+        data,
+        before,
+        previous,
+        id,
+        writes,
+    })
+}
+
+impl Prepared {
+    /// Applies the writes and checks the model they make.
+    fn checked(
+        mut self,
+        reg: &ModuleRegistry,
+        cache: &ModelCache,
+        document: Uuid,
+        edit: &Edit,
+    ) -> Result<Plan, Error> {
+        let (view, data, id, writes) = (self.view, self.data, self.id, self.writes);
+        let owner = view
             .open_data_by_id::<AssemblyModule>(data)
             .ok_or(Error::Failed)?;
-        let tool = ItemTool::of(&data);
-        check_draft(tool, &preview)?;
-        writes.extend(persistent(tool.accept(Some(&preview))));
+        let mut cb = ChangeBuilder::from(&owner);
+        // The replica still has the dialog open that made the writes.
         owner.apply_session(SessionChange::CloseDraft, &mut cb);
+        for tx in &writes {
+            owner.apply_persistent(tx.clone(), &mut cb);
+        }
+        self.scratch
+            .apply_changes(cb, reg)
+            .map_err(|_| Error::Failed)?;
+        let updated = Arc::new(self.scratch.create_view(reg).map_err(|_| Error::Failed)?);
+        let after = build(cache, &updated, data)?;
+        let assembly = updated
+            .open_data_by_id::<AssemblyModule>(data)
+            .ok_or(Error::Failed)?
+            .persistent;
+        let failures = Failures::collect(cache, &updated, assembly, &after)?;
+        failures.check(&self.previous)?;
+        validate(&self.before, &after)?;
+        let changed_ids = report::changes(owner.persistent, assembly, &self.before, &after);
+        if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
+            return Err(problem(untranslated(
+                "The requested edit would leave the assembly unchanged.",
+            )));
+        }
+        let result = report::result(
+            document,
+            id,
+            assembly,
+            &after,
+            &failures,
+            edit,
+            &changed_ids,
+        )?;
+        Ok(Plan {
+            data,
+            writes,
+            id,
+            changed_ids,
+            result,
+        })
     }
-    for tx in &writes {
-        owner.apply_persistent(tx.clone(), &mut cb);
-    }
+}
+
+/// What Accept writes for `draft`, opened in the assembly `owner` of `scratch`.
+fn accepted(
+    scratch: &mut Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    owner: &DataView<'_, AssemblyModule>,
+    draft: AssemblyDraft,
+) -> Result<Vec<Tx>, Error> {
+    let mut cb = ChangeBuilder::from(owner);
+    owner.apply_session(SessionChange::OpenDraft(draft), &mut cb);
     scratch.apply_changes(cb, reg).map_err(|_| Error::Failed)?;
-    let updated = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
-    let after = build(cache, &updated, data)?;
-    let assembly = updated
-        .open_data_by_id::<AssemblyModule>(data)
-        .ok_or(Error::Failed)?
-        .persistent;
-    let failures = Failures::collect(cache, &updated, assembly, &after)?;
-    failures.check(&previous)?;
-    validate(&before, &after)?;
-    let changed_ids = report::changes(owner.persistent, assembly, &before, &after);
-    if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
-        return Err(problem(untranslated(
-            "The requested edit would leave the assembly unchanged.",
-        )));
-    }
-    let result = report::result(
-        document,
-        id,
-        assembly,
-        &after,
-        &failures,
-        edit,
-        &changed_ids,
-    )?;
-    Ok(Plan {
-        data,
-        writes,
-        id,
-        changed_ids,
-        result,
-    })
+    let drafted = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
+    // Only this build includes the dialog that the planner just opened.
+    let preview = cache
+        .shown(&drafted, owner.id)
+        .and_then(|shown| shown.output::<BuiltAssembly>())
+        .ok_or(Error::Failed)?;
+    let data = drafted
+        .open_data_by_id::<AssemblyModule>(owner.id)
+        .ok_or(Error::Failed)?;
+    let tool = ItemTool::of(&data);
+    check_draft(tool, &preview)?;
+    Ok(persistent(tool.accept(Some(&preview))))
 }
 
 fn check_draft(tool: ItemTool<'_>, preview: &BuiltAssembly) -> Result<(), Error> {

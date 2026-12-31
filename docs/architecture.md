@@ -3330,13 +3330,15 @@ These descriptions never read a project or identify a connection. Only
    transaction nobody declared is refused. The checks after it take only
    the `Declared` group it hands out. They plan sketch commands, most solid
    steps, parameters, new sheets and edited views again and compare every
-   write. They compare the size and the count of picks of a fillet, chamfer
-   or shell, rebuild overrides and exploded steps, and look up the picks
-   of joints. Three things stay the planner's word: the positions and joint
-   values an assembly solve writes, the plane and size of `through_hole`,
-   and the places, numbers and measures in a drawing outside new sheets and
-   edited views. For those the window only proves which items and fields
-   are written.
+   write. A command on an Assembly is planned again on a replica that holds
+   the groups which passed so far (`assembly_edit::writes`), and its writes
+   have to be the same in the same order, with solved positions and joint
+   values. Without the planner they compare the size and the count of picks
+   of a fillet, chamfer or shell, rebuild overrides and exploded steps, and
+   look up the picks of joints. Two things stay the planner's word: the
+   plane and size of `through_hole`, and the places, numbers and measures
+   in a drawing outside new sheets and edited views. For those the window
+   only proves which items and fields are written.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
    and IDs. It checks a sketch pattern by its own fields and by what the

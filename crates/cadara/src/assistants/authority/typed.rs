@@ -7,8 +7,8 @@ mod aliases;
 mod permissions;
 #[path = "typed/restore.rs"]
 mod restore;
-use permissions::check_group;
 pub(super) use permissions::{allowed, allowed_steps};
+use permissions::{check_group, Before};
 
 use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
@@ -123,6 +123,8 @@ pub(super) fn apply(
     let mut writes = Vec::new();
     let mut ends = Vec::new();
     let mut aliases = aliases::Aliases::default();
+    // The groups that passed, for the plans the check makes itself.
+    let mut checked = project.fork_replica(project.user());
     let (result, groups) = batch::plan_checked(
         project,
         &reg,
@@ -134,11 +136,23 @@ pub(super) fn apply(
             let index = ends.len();
             let requested = operations.get(index).ok_or(Error::Denied)?;
             let seed = batch::seed(project, index)?;
+            let before = Before {
+                project: &checked,
+                view,
+                cache,
+                keys,
+            };
+            check_group(&before, op, seed, group)?;
             aliases.check(requested, op, seed, output)?;
-            check_group(view, cache, op, seed, group, keys)?;
             if writes.len() + group.len() > MAX_WRITES {
                 return Err(Error::TooLarge);
             }
+            let now = checked.create_view(&reg).map_err(|_| Error::Failed)?;
+            let mut cb = ChangeBuilder::from(&now);
+            for write in group {
+                cb.push(write.clone());
+            }
+            checked.apply_changes(cb, &reg).map_err(|_| Error::Failed)?;
             writes.extend_from_slice(group);
             ends.push(writes.len());
             Ok(())
