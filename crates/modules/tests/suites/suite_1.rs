@@ -31,6 +31,8 @@ mod named_views;
 mod outer_parameters;
 #[path = "../outside_tool.rs"]
 mod outside_tool;
+#[path = "../random_logs.rs"]
+mod random_logs;
 #[path = "../received_entries.rs"]
 mod received_entries;
 #[path = "../registry.rs"]

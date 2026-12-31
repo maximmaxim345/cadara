@@ -23,6 +23,8 @@ mod others_drafts;
 mod overrides;
 #[path = "../parameters.rs"]
 mod parameters;
+#[path = "../parts_list.rs"]
+mod parts_list;
 #[path = "../remote.rs"]
 mod remote;
 #[path = "../resolved_materials.rs"]
