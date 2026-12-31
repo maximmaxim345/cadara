@@ -48,6 +48,7 @@ use modeling_module::tool::{
     datum::{self, DatumInput},
     draft::DraftInput,
     extrude::{self, ExtrudeInput},
+    faces::{bring_faces, faces_of},
     fillet::{self, FilletInput},
     flange, gear,
     hole::{self, HoleInput},
@@ -60,7 +61,7 @@ use modeling_module::tool::{
     scale::{self, ScaleInput},
     split::{self, SplitInput},
     sweep::{self, SweepInput},
-    thread, StepTool,
+    thicken, thread, StepTool,
 };
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
@@ -172,9 +173,10 @@ impl PickField {
             StepInput::Datum(DatumInput::Points) => Self::Points,
             StepInput::Datum(DatumInput::Point) => Self::Point,
             StepInput::Datum(DatumInput::Cylinder) => Self::Cylinder,
-            StepInput::Shell | StepInput::Draft(DraftInput::Faces) | StepInput::Thread => {
-                Self::Faces
-            }
+            StepInput::Shell
+            | StepInput::Draft(DraftInput::Faces)
+            | StepInput::Thread
+            | StepInput::Thicken => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
             StepInput::Pattern(PatternInput::Bodies)
             | StepInput::Scale(ScaleInput::Bodies)
@@ -790,9 +792,6 @@ impl PickField {
             Self::Faces if matches!(operation, ModelingOperation::MoveFace(_)) => {
                 "Pick the faces to move."
             }
-            Self::Faces if matches!(operation, ModelingOperation::Thicken(_)) => {
-                "Pick the faces to thicken."
-            }
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
@@ -843,9 +842,9 @@ impl PickField {
         }
         match operation {
             ModelingOperation::Flange(_) => vec![Self::Edges],
-            ModelingOperation::DeleteFace(_)
-            | ModelingOperation::OffsetFace(_)
-            | ModelingOperation::Thicken(_) => vec![Self::Faces],
+            ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_) => {
+                vec![Self::Faces]
+            }
             ModelingOperation::MoveFace(_) => vec![Self::Faces, Self::Axis],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::ContourFlange(_) => vec![Self::Curve],
@@ -1062,7 +1061,6 @@ impl PickField {
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
             (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Faces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
-            (Self::Faces, ModelingOperation::Thicken(t)) => t.faces.clear(),
             (Self::Faces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
@@ -1132,8 +1130,7 @@ impl PickField {
                 Self::Faces,
                 ModelingOperation::DeleteFace(DeleteFace { faces })
                 | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
-                | ModelingOperation::MoveFace(MoveFace { faces, .. })
-                | ModelingOperation::Thicken(Thicken { faces, .. }),
+                | ModelingOperation::MoveFace(MoveFace { faces, .. }),
             ) => {
                 state
                     .view
@@ -1797,8 +1794,7 @@ impl PickField {
                 Self::Faces,
                 ModelingOperation::DeleteFace(DeleteFace { faces })
                 | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
-                | ModelingOperation::MoveFace(MoveFace { faces, .. })
-                | ModelingOperation::Thicken(Thicken { faces, .. }),
+                | ModelingOperation::MoveFace(MoveFace { faces, .. }),
             ) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
             }
@@ -3230,75 +3226,6 @@ fn settle_round_pick(state: &mut ModelingViewportState, context: &ReadContext) {
     } else {
         points.push(center);
     }
-}
-
-/// `distance` along the normals of `faces`, cut to half the radius of their tightest bend on that side,
-/// where a hole smaller than the distance would close.
-fn within_bends(built: &BuiltModel, faces: &[TopoRef], distance: f64) -> f64 {
-    built
-        .tightest_radius(faces, distance > 0.0)
-        .map_or(distance, |radius| {
-            distance.abs().min(radius / 2.0).copysign(distance)
-        })
-}
-
-/// The faces a Delete face, Offset face or Move face step holds, none for other steps.
-fn faces_of(operation: &ModelingOperation) -> &[TopoRef] {
-    match operation {
-        ModelingOperation::DeleteFace(DeleteFace { faces })
-        | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
-        | ModelingOperation::MoveFace(MoveFace { faces, .. }) => faces,
-        _ => &[],
-    }
-}
-
-/// Brings the faces that go with those picked since `before` into `operation`, and takes those of the dropped ones away.
-/// Delete face and Move face bring what makes up a feature with one picked face, unless `single`, and take several picked at once as they are.
-/// Offset face brings what every picked face runs smoothly into, and Move face the other pieces of a round one, since
-/// they can't move without them.
-/// Whether that changed the faces.
-pub fn bring_faces(
-    built: &BuiltModel,
-    single: bool,
-    before: Option<&ModelingOperation>,
-    operation: &mut ModelingOperation,
-) -> bool {
-    let before = before.map_or(&[][..], faces_of);
-    let none = |_: &BuiltModel, _: &TopoRef| Vec::new();
-    let (faces, feature, each): (_, _, fn(&BuiltModel, &TopoRef) -> Vec<TopoRef>) = match operation
-    {
-        ModelingOperation::DeleteFace(DeleteFace { faces }) if !single => (faces, true, none),
-        ModelingOperation::MoveFace(MoveFace { faces, .. }) => {
-            (faces, !single, BuiltModel::round_pieces)
-        }
-        ModelingOperation::OffsetFace(OffsetFace { faces, .. }) => {
-            (faces, false, BuiltModel::smooth_faces)
-        }
-        _ => return false,
-    };
-    let beyond = |all: &[TopoRef], rest: &[TopoRef]| -> Vec<TopoRef> {
-        all.iter()
-            .filter(|face| !rest.iter().any(|other| built.picks_same(other, face)))
-            .cloned()
-            .collect()
-    };
-    let with = |picked: Vec<TopoRef>| -> Vec<TopoRef> {
-        let mut with: Vec<TopoRef> = picked.iter().flat_map(|f| each(built, f)).collect();
-        if let ([only], true) = (picked.as_slice(), feature) {
-            with.extend(built.connected_faces(only));
-        }
-        with
-    };
-    let count = faces.len();
-    let added = beyond(faces, before);
-    let dropped = with(beyond(before, faces));
-    faces.retain(|held| !dropped.iter().any(|face| built.picks_same(face, held)));
-    for face in with(added) {
-        if !faces.iter().any(|held| built.picks_same(held, &face)) {
-            faces.push(face);
-        }
-    }
-    faces.len() != count
 }
 
 /// Whether the first of `faces` started `axis`, and the user did not choose it.
@@ -4894,11 +4821,9 @@ impl PartWorkspace {
                 extrude::size_to_profiles(e, sketch.as_ref(), &**cx.view, rounding);
             }
             ModelingOperation::OffsetFace(o) => {
-                o.offset = within_bends(model, &o.faces, o.offset);
+                o.offset = modeling_module::tool::faces::within_bends(model, &o.faces, o.offset);
             }
-            ModelingOperation::Thicken(t) if last.thicken.is_none() => {
-                t.thickness = within_bends(model, &t.faces, t.thickness);
-            }
+            ModelingOperation::Thicken(t) => thicken::size_to_faces(t, model, last),
             ModelingOperation::Fillet(f) => {
                 fillet::size_to_edges(f, model, last.fillet, rounding);
             }

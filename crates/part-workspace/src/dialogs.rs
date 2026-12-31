@@ -1910,7 +1910,6 @@ impl PartWorkspace {
             ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::MoveFace(m) if m.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::MoveFace(m) if m.axis.is_none() => Some(PickField::Axis),
-            ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::Faces),
             _ => None,
         }
     }

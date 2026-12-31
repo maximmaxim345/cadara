@@ -251,7 +251,7 @@ impl PartWorkspace {
         ) {
             let built = Self::model_in_view(&cx.read());
             let single = matches!(operation, ModelingOperation::MoveFace(_));
-            crate::selection::bring_faces(&built, single, None, &mut operation);
+            modeling_module::tool::faces::bring_faces(&built, single, None, &mut operation);
         }
         if filled {
             let model = Self::model_in_view(&cx.read());
@@ -378,9 +378,7 @@ impl PartWorkspace {
             }
             ModelingOperation::Lid(lid) => modeling_module::tool::lid::start(lid, &sizes),
             ModelingOperation::Thicken(thicken) => {
-                thicken.thickness = last
-                    .thicken
-                    .unwrap_or_else(|| size(0.05).unwrap_or(thicken.thickness));
+                modeling_module::tool::thicken::start(thicken, &sizes);
             }
             ModelingOperation::OffsetFace(offset) => {
                 offset.offset = size(0.05).unwrap_or(offset.offset);

@@ -53,6 +53,7 @@ pub enum StepInput {
     Gear,
     Thread,
     Lid,
+    Thicken,
     Datum(DatumInput),
 }
 
@@ -87,6 +88,7 @@ impl StepInput {
             ModelingOperation::Gear(_) => vec![Self::Gear],
             ModelingOperation::Thread(_) => vec![Self::Thread],
             ModelingOperation::Lid(_) => vec![Self::Lid],
+            ModelingOperation::Thicken(_) => vec![Self::Thicken],
             _ => vec![],
         }
     }
@@ -115,6 +117,7 @@ impl StepInput {
             (Self::Gear, _) => words::inputs_gear_center(),
             (Self::Thread, _) => words::inputs_thread_faces(),
             (Self::Lid, _) => words::inputs_lid_rim(),
+            (Self::Thicken, _) => words::inputs_thicken_faces(),
             (Self::Fillet(_) | Self::Loft(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -174,6 +177,7 @@ impl StepInput {
             (Self::Gear, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
             (Self::Thread, ModelingOperation::Thread(t)) => t.faces.clear(),
             (Self::Lid, ModelingOperation::Lid(l)) => l.rim = None,
+            (Self::Thicken, ModelingOperation::Thicken(t)) => t.faces.clear(),
             _ => {}
         }
     }
@@ -184,7 +188,9 @@ impl StepInput {
     pub const fn lists(self) -> Option<SubshapeKind> {
         match self {
             Self::Fillet(_) | Self::Chamfer => Some(SubshapeKind::Edge),
-            Self::Shell | Self::Draft(DraftInput::Faces) | Self::Thread => Some(SubshapeKind::Face),
+            Self::Shell | Self::Draft(DraftInput::Faces) | Self::Thread | Self::Thicken => {
+                Some(SubshapeKind::Face)
+            }
             _ => None,
         }
     }
@@ -198,6 +204,7 @@ impl StepInput {
             (Self::Shell, ModelingOperation::Shell(s)) => &s.faces,
             (Self::Draft(DraftInput::Faces), ModelingOperation::Draft(d)) => &d.faces,
             (Self::Thread, ModelingOperation::Thread(t)) => &t.faces,
+            (Self::Thicken, ModelingOperation::Thicken(t)) => &t.faces,
             _ => &[],
         }
     }
@@ -214,6 +221,7 @@ impl StepInput {
             (Self::Shell, ModelingOperation::Shell(s)) => s.faces = refs,
             (Self::Draft(DraftInput::Faces), ModelingOperation::Draft(d)) => d.faces = refs,
             (Self::Thread, ModelingOperation::Thread(t)) => t.faces = refs,
+            (Self::Thicken, ModelingOperation::Thicken(t)) => t.faces = refs,
             _ => {}
         }
     }
@@ -309,6 +317,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Rib(r) => r.curve.is_empty().then_some(StepInput::Rib),
         ModelingOperation::Thread(t) => t.faces.is_empty().then_some(StepInput::Thread),
         ModelingOperation::Lid(l) => l.rim.is_none().then_some(StepInput::Lid),
+        ModelingOperation::Thicken(t) => t.faces.is_empty().then_some(StepInput::Thicken),
         _ => None,
     }
 }

@@ -53,6 +53,7 @@ use modeling_module::tool::revolve;
 use modeling_module::tool::scale;
 use modeling_module::tool::split;
 use modeling_module::tool::sweep::{self, BuiltPath};
+use modeling_module::tool::thicken;
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -557,8 +558,7 @@ impl PartWorkspace {
             }),
             DraftMessage::SetThickenInside(inside) => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Thicken(t) = op {
-                    let size = t.thickness.abs();
-                    t.thickness = if *inside { -size } else { size };
+                    thicken::set_inside(t, *inside);
                 }
             }),
             DraftMessage::SetSweepGuided(guided) => {

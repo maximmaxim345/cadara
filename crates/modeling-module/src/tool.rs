@@ -41,6 +41,7 @@ pub mod convert_to_sheet;
 pub mod datum;
 pub mod draft;
 pub mod extrude;
+pub mod faces;
 pub mod fillet;
 pub mod flange;
 pub mod gear;
@@ -58,6 +59,7 @@ pub mod shell;
 pub mod sizes;
 pub mod split;
 pub mod sweep;
+pub mod thicken;
 pub mod thread;
 
 use crate::body::{BodyId, PieceMark};
