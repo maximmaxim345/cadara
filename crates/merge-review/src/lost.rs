@@ -132,13 +132,28 @@ pub fn without_effect(
     Ok(items.into_values().collect())
 }
 
+/// A branch without a name to tell.
+const OTHER: &str = "the other branch";
+
+/// What tells of a change of `what`, which `branch` deleted, or undid while `undone`.
+pub fn no_effect(what: &str, branch: Option<&str>, undone: bool) -> (About, String) {
+    let branch = branch.unwrap_or(OTHER);
+    if undone {
+        let text = format!("{what} was undone on {branch}, so this change has no effect.");
+        (About::Undone, text)
+    } else {
+        let text = format!("{what} was deleted on {branch}, so this change has no effect.");
+        (About::Deleted, text)
+    }
+}
+
 fn lost_item(states: &States, reg: &ModuleRegistry, lost: &LostEdit, side: MergeSide) -> Item {
     let views = states.views();
     let by = lost.removed_by.and_then(|key| states.side(&key));
     let by = by
         .filter(|by| *by != MergeSide::Both)
         .unwrap_or_else(|| other(side));
-    let branch = states.branch(by).unwrap_or("the other branch");
+    let branch = states.branch(by).unwrap_or(OTHER);
     let in_sketch = lost.object.get("sketch").is_some();
     // The sketch itself, as nothing in it has a name.
     let object = match lost.object.get("step") {
@@ -178,14 +193,7 @@ fn lost_item(states: &States, reg: &ModuleRegistry, lost: &LostEdit, side: Merge
             About::Deleted,
             format!("A change of a point or curve that is gone on {branch} has no effect."),
         ),
-        _ if lost.undone.is_some() => (
-            About::Undone,
-            format!("{what} was undone on {branch}, so this change has no effect."),
-        ),
-        _ => (
-            About::Deleted,
-            format!("{what} was deleted on {branch}, so this change has no effect."),
-        ),
+        _ => no_effect(&what, states.branch(by), lost.undone.is_some()),
     };
     Item {
         data: Some(lost.data),

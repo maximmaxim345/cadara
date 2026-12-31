@@ -1,7 +1,7 @@
 //! An open review of a merge.
 
 use crate::check::{Check, Progress};
-use crate::states::{Branches, States};
+use crate::states::{document_of, Branches, States};
 use crate::{brings, lost, materials, places, Item, Review};
 use model_cache::ModelCache;
 use project::{
@@ -228,6 +228,14 @@ fn told(states: &States, reg: &ModuleRegistry) -> Result<(Vec<Item>, Vec<Item>),
         };
         !renamed.iter().any(told)
     });
+    // One item stands for everything done in a deleted document.
+    let gone = places::deleted(states);
+    let views = states.views();
+    lost.retain(|lost| {
+        let document = lost.data.and_then(|data| document_of(&views, data).0);
+        !gone.iter().any(|(id, _)| document == Some(*id))
+    });
+    items.extend(gone.into_iter().map(|(_, item)| item));
     items.extend(renamed.into_iter().map(|(item, _)| item));
     items.extend(lost);
     let (numbered, mut folders) = lost::reported(states, reg);

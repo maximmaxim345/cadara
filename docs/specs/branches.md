@@ -455,7 +455,8 @@ keeps the source frozen while the review is open (section 5).
     both changes stay in History, and undoing one keeps the other's
     value.
   - A change of something the other branch deleted: "Fillet 2 was
-    deleted on Main, so this change has no effect."
+    deleted on Main, so this change has no effect." A new name or folder of
+    a deleted document counts as well.
   - A constraint, joint, motion link, pattern or other reference whose
     target the other branch removed (a lost anchor), skipped in the result.
   - A change the other branch built on and then undid: its edits of the

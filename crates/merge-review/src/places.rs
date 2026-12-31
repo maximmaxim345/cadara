@@ -1,9 +1,9 @@
 //! Documents and folders both branches gave another name or put in another folder.
 
-use crate::lost::{changes, folder_item};
-use crate::states::States;
+use crate::lost::{changes, folder_item, no_effect};
+use crate::states::{data_name, States};
 use crate::{About, Item};
-use project::{Change, DocumentId, FolderPath, LogEntry, LogKey, Path};
+use project::{Change, DocumentId, FolderPath, LogEntry, LogKey, MergeSide, Path};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// What one branch did to a document or folder both had.
@@ -149,6 +149,38 @@ pub fn documents(states: &States) -> Vec<Item> {
         if twice(a.folder.as_ref(), b.folder.as_ref()) {
             let folder = shown.path().map_or(FolderPath::Root, Path::parent);
             tell(About::Folder, moved(&was(), &folder));
+        }
+    }
+    items
+}
+
+/// The documents one branch renamed or moved while the other one deleted them, each with the item
+/// that stands for everything done in it.
+pub fn deleted(states: &States) -> Vec<(DocumentId, Item)> {
+    let [into, from] = states.apart();
+    let sides = [
+        (&into, states.before, &from, MergeSide::From),
+        (&from, states.source, &into, MergeSide::Into),
+    ];
+    let mut items = Vec::new();
+    for (own, view, others, by) in sides {
+        for id in documents_on(own).into_keys() {
+            let gone = states.result.open_document(id).is_none();
+            let Some(document) = view.open_document(id).filter(|_| gone) else {
+                continue;
+            };
+            let mut others = others.iter().flat_map(|entry| changes(entry));
+            let undone = !others.any(|c| matches!(c, Change::DeleteDocument(d) if *d == id));
+            let what = data_name(&states.views(), document.primary());
+            let (about, text) = no_effect(&what, states.branch(by), undone);
+            let item = Item {
+                data: Some(document.primary()),
+                object: None,
+                name: None,
+                about,
+                text,
+            };
+            items.push((id, item));
         }
     }
     items
