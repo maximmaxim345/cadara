@@ -369,7 +369,8 @@ connected, with `Disconnect` and `Connect`.
   into `Show draft` (open point 16). Hiding only changes what this person
   sees, the draft still reaches their device. It holds through History,
   another branch and a closed tab and ends with the draft: the
-  next one of the same person shows.
+  next one of the same person shows. Once an accepted change arrives,
+  the next draft shows even if it immediately replaces the accepted one.
 - The labels are at the top of the view beside the view cube, one below the
   other. Compact and Phone show two and how many more there are ("2 more"). What a draft adds and cuts is violet, a sketch its curves, also
   while this person edits a sketch of their own. In History none shows.

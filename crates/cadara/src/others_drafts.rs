@@ -414,10 +414,12 @@ impl App {
                 continue;
             };
             let is_in = |key: LogKey| project.log().iter().rev().any(|entry| entry.key() == key);
-            if shown.branch != drawn.branch
-                || view.module_of(data) != Some(shown.module)
-                || shown.accepted.is_some_and(is_in)
-            {
+            if shown.accepted.is_some_and(is_in) {
+                // The next draft can replace this one without an empty slot in between.
+                received.hidden.remove(&id);
+                continue;
+            }
+            if shown.branch != drawn.branch || view.module_of(data) != Some(shown.module) {
                 continue;
             }
             let draft = workspace::OthersDraft {

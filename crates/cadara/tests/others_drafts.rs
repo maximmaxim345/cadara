@@ -286,6 +286,42 @@ fn an_accepted_draft_of_somebody_else_gives_way_to_its_step() {
 }
 
 #[test]
+fn hiding_ends_when_the_accepted_step_arrives_even_if_the_slot_stays_filled() {
+    let mut both = Hosted::joined("drafts-hidden-accepted", "shared");
+    let part = shown_part(&both.alex);
+    let step = coil();
+    let key = accept(&mut both.alex, &step);
+    // An edit still fits the stored step, so the label goes only once the acceptance is read.
+    let mut edit = value(&both.alex, &step, None);
+    edit["draft"]["place"] = json!("Edit");
+    both.guest
+        .peer_mut()
+        .set_unsaved(part.uuid(), &edit)
+        .unwrap();
+    both.until("the edit", |shell, _, _| drawn(shell) == (1, 1));
+    both.shell.msg("hidedraft:0");
+    assert_eq!(
+        dumped(&both.shell, "draft 0 Alex: Editing Coil 1 hidden=true"),
+        1
+    );
+    edit["accepted"] = json!(key);
+    both.guest
+        .peer_mut()
+        .set_unsaved(part.uuid(), &edit)
+        .unwrap();
+    both.until("the accepted edit", |shell, _, _| {
+        dumped(shell, "draft 0") == 0
+    });
+    let next = value(&both.alex, &coil(), None);
+    both.guest
+        .peer_mut()
+        .set_unsaved(part.uuid(), &next)
+        .unwrap();
+    both.until("the next draft", |shell, _, _| dumped(shell, LABEL) == 1);
+    assert_eq!(drawn(&both.shell), (1, 1));
+}
+
+#[test]
 fn an_accepted_edit_of_a_step_shows_only_until_its_change_is_there() {
     let (mut both, step) = with_a_draft_of_alex("drafts-edited");
     let part = shown_part(&both.alex);
