@@ -646,6 +646,8 @@ ID of that placement.
 - Revert takes the part and its placement away. It is refused once anything
   was modeled in the part, or a placement, a view in a Drawing or a comment
   uses it, also when that was taken back since and Redo could bring it again.
+  Work on the part in a branch that isn't merged yet doesn't stop Revert and is
+  missing after the merge, as when the part is deleted in the app.
 
 A `datum` makes a plane, an axis or a point from the ordered `inputs` of its
 `kind`. An input is an origin plane or axis, an earlier datum, a line or
