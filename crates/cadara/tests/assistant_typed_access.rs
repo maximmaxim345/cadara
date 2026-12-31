@@ -37,6 +37,8 @@ mod part_tree;
 mod patterns;
 #[path = "assistant_typed_access/profiles.rs"]
 mod profiles;
+#[path = "assistant_typed_access/materials.rs"]
+mod shared_materials;
 #[path = "assistant_typed_access/sketch_modify.rs"]
 mod sketch_modify;
 #[path = "assistant_typed_access/sketch_project.rs"]
@@ -51,7 +53,7 @@ mod undeclared;
 pub mod design {
     pub use super::actual::*;
     pub mod batch {
-        pub use super::super::actual::batch::{apply, dependents, expected, resolve, seed};
+        pub use super::super::actual::batch::{apply, dependents, expected, resolve, scope, seed};
         use super::super::{actual, Error, ModelCache, Project, Value};
         use design_tools::commands::Exposure;
         use desktop_mcp::policy::Operation;

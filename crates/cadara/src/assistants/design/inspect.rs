@@ -12,6 +12,7 @@ use design_tools::dependencies::assembly_issues;
 pub(super) use design_tools::dependencies::geometry;
 use desktop_mcp::policy::{render::Render, Section, Tool, PAGE_SIZE};
 use drawing_module::Shows;
+use materials::{built_in, Material, BUILT_IN};
 use model_cache::ModelCache;
 use modeling_module::{
     expression::{Parameter, Values},
@@ -21,6 +22,7 @@ use modeling_module::{
 };
 use project::DataId;
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
@@ -88,17 +90,43 @@ pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> 
     Err(problem(untranslated("Section unavailable. Use steps on Parts, items on Assemblies or Drawings, and geometry on Parts or Assemblies.")))
 }
 
-/// The materials a body can be given, which every Part of the project shares.
+/// The materials a body can be given, which every Part of the project shares, then the built in
+/// ones the project does not use.
 fn materials(view: &ProjectView, offset: usize) -> Value {
     let library = materials::library_in(view).and_then(|id| materials::library(view, id));
-    let rows = library.into_iter().flat_map(|library| {
-        library.listed().map(|material| {
-            let name = library.shown_name(material.id);
-            json!({"material":material.id,"name":name.as_deref().map(text),
-                "density_kg_m3":material.valid_density()})
-        })
+    let library = library.cloned().unwrap_or_default();
+    let mut used: BTreeMap<Uuid, BTreeSet<_>> = BTreeMap::new();
+    for part in view.open_data_by_type::<ModelingModule>() {
+        for material in part.persistent.body_materials().iter().filter_map(|m| m.1) {
+            used.entry(material)
+                .or_default()
+                .insert(view.owner_of(part.id));
+        }
+    }
+    let row = |material: &Material, name: &str| {
+        let mut row = super::part_edit::material_values(&material.look, material.valid_density());
+        row["material"] = json!(material.id);
+        row["name"] = json!(text(name));
+        if built_in(material.id).is_some_and(|built_in| built_in.draws_opaque_for_now) {
+            row["draws_opaque"] = true.into();
+        }
+        row
+    };
+    let held = library.listed().map(|material| {
+        let name = library.shown_name(material.id);
+        let mut row = row(material, name.as_deref().unwrap_or_default());
+        row["in_project"] = true.into();
+        row["used_in_documents"] = used.get(&material.id).map_or(0, BTreeSet::len).into();
+        row
     });
-    page(offset, rows)
+    let is_held = |id| library.listed().any(|material| material.id == id);
+    let others = BUILT_IN.iter().filter(|built_in| !is_held(built_in.id));
+    let others = others.map(|built_in| {
+        let mut row = row(&built_in.material(), built_in.name);
+        row["in_project"] = false.into();
+        row
+    });
+    page(offset, held.chain(others))
 }
 
 fn assembly_items(view: &ProjectView, assembly: &Assembly, offset: usize) -> Value {

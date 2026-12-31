@@ -8,8 +8,9 @@ use assembly_module::assembly::{Assembly, Instance, InstanceChange};
 use assembly_module::pattern::InstancePatternChange;
 use design_tools::{
     assembly_edit::{check_inline_budget, inline_part},
-    BranchLibrary,
+    BranchLibrary, LibraryWrite,
 };
+use materials::LibraryChange;
 use modeling_module::{
     expression::{replace_name, Expression, Parameter, ParameterOverrides, Units},
     number::{Input, Number},
@@ -413,8 +414,8 @@ fn replacements(
     let mut followed = BTreeMap::<DataId, Following>::new();
     let mut iter = changes.iter().enumerate().peekable();
     while let Some((index, change)) = iter.next() {
-        // A material replaces no larger object.
-        if library.write(change).is_some() {
+        // A material replaces no larger object, nor does taking it off a body.
+        if library.write(change).is_some() || clears_deleted(library, changes, index) {
             continue;
         }
         let Change::Transaction { id, .. } = change else {
@@ -504,6 +505,26 @@ fn replacements(
         }
     }
     Some(())
+}
+
+/// Whether `edits` write nothing but the materials of bodies in `data`.
+pub(in super::super) fn only_materials(data: DataId, edits: &[Change]) -> bool {
+    let own = edits
+        .iter()
+        .filter_map(Change::transaction::<ModelingModule>);
+    own.filter(|(id, _)| *id == data)
+        .all(|(_, tx)| matches!(tx, Part::SetBodyMaterial(_)))
+}
+
+/// Whether the change at `index` takes a deleted material off a body, also of a part modeled in an
+/// Assembly the batch does not write.
+fn clears_deleted(library: BranchLibrary, changes: &[Change], index: usize) -> bool {
+    let write = changes[index].transaction::<ModelingModule>();
+    write.is_some_and(|(_, tx)| matches!(tx, Part::SetBodyMaterial(set) if set.material.is_none()))
+        && changes[..index].iter().any(|change| {
+            let write = library.write(change);
+            matches!(write, Some(LibraryWrite::Change(LibraryChange::Delete(_))))
+        })
 }
 
 fn needs_replay(changes: &[Change]) -> bool {

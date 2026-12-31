@@ -620,10 +620,36 @@ stands in for it, as the Flat pattern dialog says too.
 
 `rename_body` names one body. `set_material` gives 1 to 16 bodies a material
 the project has, and `remove_material` leaves them without one on purpose, also
-a body cut off or copied from one that has a material. A material nobody used
-in the project yet is refused, since adding it changes more than the Part. Give
-it to a body in the Material dialog once. Revert puts back what a body had, also
-when it had no name or material of its own.
+a body cut off or copied from one that has a material. Revert puts back what a
+body had, also when it had no name or material of its own.
+
+Four commands change the materials all documents of the branch share, through
+the draft the Material dialog edits. Each names a Part, but writes nothing in it
+beyond a material taken off its bodies.
+
+| Command | What it does |
+| --- | --- |
+| `add_material` | Adds one with a `name`, `color` as `#RRGGBB`, `metalness`, `roughness` and `density_kg_m3`. Only the name is needed |
+| `use_material` | Puts a built in one into the project, or a deleted one back with the values it had |
+| `edit_material` | Changes the values it names, on every body that has the material |
+| `delete_material` | Takes it out of the project and off every body that has it, also in other documents and in parts modeled in an Assembly |
+
+Metalness and roughness go from 0 to 1 and a density up to 50,000 kg/m³, with 0
+for unknown. A name follows the rules of the dialog, and a project lists at most
+256 materials. The name an operation gives its material with `as` holds in every
+document of the batch. Each answer has the values and, under `documents`, every
+document in which a body has or had the material. A part left without a document,
+which a merge can leave behind, loses a deleted material without being named.
+With View only these commands are refused as a preview too. Nothing is transparent yet, so
+glass stays opaque, and there is no grain. The guide tells the assistant to say
+so. `render` draws every body in one color and does not show materials.
+
+Revert puts back changed and deleted materials with the bodies that had them.
+What somebody changed on the same material or body since is kept, and Revert
+refuses. An added material stays, as after Undo in the Material dialog, so a
+batch that only adds some, or edits only what it added, has no Revert. History marks no change of materials
+alone (`history.md`, open point 9), so Revert of a batch that only edits one is
+there while it is the newest change of the branch.
 
 For a rectangular pocket, create a sketch named `pocket` with `as` and
 use this edit in the next `sketch_edit` operation. Here the Part already
@@ -1208,8 +1234,10 @@ asked for that in the chat, or pointed to the comment there.
   Use the reported unit (`mm`, `deg` or `scalar`). A missing value means the
   expression could not be evaluated. Use `change_parameter` for literal
   Part parameters and `part_edit` to edit a Part formula.
-- **materials** gives the ID, name and density of every material the
-  project has. All Parts share them.
+- **materials** gives the ID, name, color, metalness, roughness and density of
+  every material the project has, and in how many documents bodies have it. All
+  Parts share them. The built in ones it does not use follow with `in_project`
+  false. `draws_opaque` marks one that is transparent in reality.
 - **assembly** gives direct placement IDs, joints, limits and solved poses.
   Inspect the placement marked as failed if a nested part is empty or
   fails to build, a pattern loses copies, a formula fails or a joint,

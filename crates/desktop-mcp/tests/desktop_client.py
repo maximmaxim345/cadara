@@ -751,12 +751,12 @@ async def part_tree_workflow(call, doc):
     body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
     assert body["flat_pattern"] == {"k_factor": 0.4, "base": "largest"}
 
-    # Only the window puts materials into a project, so there is none to give yet.
+    # Nobody put a material into the project yet, so there is none to give.
     materials = await call("inspect", document=doc, section="materials")
-    assert not materials["result"]["items"]
+    assert not any(row["in_project"] for row in materials["result"]["items"])
     refused = await call("batch", revision=materials["revision"], expect_error=True, operations=[
         part("set_material", body_steps=[solid], material=str(uuid.uuid4()))])
-    assert refused["code"] == "design" and "does not have that material" in refused["error"]
+    assert refused["code"] == "design" and "does not have this material" in refused["error"]
     result = await apply_edits(
         call, materials, part("rename_body", body_step=solid, name="Plate"),
         part("mirror", "copy", name="Copy", source="body", step=solid, plane="yz"),
@@ -767,6 +767,47 @@ async def part_tree_workflow(call, doc):
     assert bodies[copy]["material"] is None
     await apply_edits(call, await steps(), part("remove", step=copy))
     print("part_tree_workflow passed. Sorted steps into a folder, changed the units, saved a flat pattern and named a body.")
+
+
+async def material_workflow(call, doc):
+    """Make the Bracket of brushed brass, change the material and take it out of the project."""
+    def part(action, alias=None, **fields):
+        return op("part", doc, action, alias, **fields)
+
+    async def read():
+        page = await call("inspect", document=doc, section="materials")
+        return page, {row["name"]: row for row in page["result"]["items"]}
+
+    page, rows = await read()
+    brass = rows["Brass"]
+    assert not brass["in_project"] and brass["metalness"] == 1 and rows["Glass"]["draws_opaque"]
+    steps = await call("inspect", document=doc, section="steps")
+    solid = steps["result"]["items"][1]["step"]
+    result = await apply_edits(
+        call, page,
+        part("add_material", "brushed", name="Brushed brass", color=brass["color"], metalness=1,
+             roughness=0.4, density_kg_m3=brass["density_kg_m3"]),
+        part("set_material", body_steps=[solid], material={"ref": "brushed"}))
+    brushed = result["aliases"]["brushed"]["id"]
+    page, rows = await read()
+    assert rows["Brushed brass"].items() >= {
+        "material": brushed, "in_project": True, "used_in_documents": 1, "roughness": 0.4}.items()
+
+    result = await apply_edits(call, page, part("edit_material", material=brushed, roughness=0.25))
+    assert result["operations"][0]["documents"] == [doc]
+    body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
+    assert body["material"] == {"id": brushed, "name": "Brushed brass", "inherited": False}
+    page, _ = await read()
+    result = await apply_edits(
+        call, page, part("delete_material", material=brushed),
+        part("use_material", "steel", material=rows["Steel"]["material"]))
+    assert result["operations"][0]["documents"] == [doc]
+    body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
+    assert body["material"] is None
+    page, rows = await read()
+    assert "Brushed brass" not in rows and rows["Steel"]["in_project"]
+    await apply_edits(call, page, part("delete_material", material=result["aliases"]["steel"]["id"]))
+    print("material_workflow passed. Gave a body a new material, changed it and took it out again.")
 
 
 async def datum_workflow(call, doc):
@@ -1310,7 +1351,10 @@ async def apply_edits(call, read, *operations):
             key = "object" if edit["op"] in ("sketch_edit", "part_edit") else "id"
             if edit["op"] == "sketch_edit" and edit["edit"]["action"] == "create":
                 key = "sketch"
-            assert result["aliases"][edit["as"]] == {"document": edit["document"], "id": changed[key]}
+            # All documents of a branch share a material.
+            shared = edit["edit"]["action"] in ("add_material", "use_material")
+            place = {} if shared else {"document": edit["document"]}
+            assert result["aliases"][edit["as"]] == {**place, "id": changed[key]}
     return result
 
 
@@ -2369,6 +2413,7 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(render_views, box)
         await run_case(part_commands, box)
         await run_case(part_tree_workflow, box)
+        await run_case(material_workflow, box)
         await run_case(datum_workflow, box)
         await run_case(step_commands, box)
         await run_case(sketch_workflow, box)
@@ -2389,10 +2434,9 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(exploded_workflow, case, private_drawing)
         await run_case(export_workflow, command, label, tmp, case, private_drawing)
         assert {a["test"] for a in actions} == exercised
-        # These require a legacy joint, a repaired dimension or a material of the window.
+        # These require a legacy joint or a repaired dimension.
         # Their successful paths use purpose-built Rust fixtures.
-        special = {("assembly_edit", "solve_together"), ("drawing_edit", "confirm_dimension"),
-                   ("part_edit", "set_material")}
+        special = {("assembly_edit", "solve_together"), ("drawing_edit", "confirm_dimension")}
         advertised = {(op, variant["properties"]["action"]["const"])
                       for op, validator in editors.items()
                       for variant in validator.schema["properties"]["edit"]["oneOf"]}

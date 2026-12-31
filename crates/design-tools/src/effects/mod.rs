@@ -10,6 +10,7 @@
 mod assembly;
 #[cfg(not(target_arch = "wasm32"))]
 mod drawing;
+mod library;
 mod part;
 mod sketch;
 mod state;
@@ -48,6 +49,9 @@ pub struct Effects {
     /// In the material library, which the first material a command adds also makes. Without any,
     /// the library stays as it is.
     pub library: Vec<Allowed>,
+    /// The Parts of any document in which bodies have the material the command deletes. It takes
+    /// that off them and does nothing else there.
+    pub cleared: Vec<DataEffects>,
 }
 
 /// What one command may write in one data.
@@ -426,6 +430,9 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         Operation::PartEdit { document, edit, .. } => {
             let data = primary(view, *document)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
+            if edit.writes_library() {
+                return library::effects(view, *document, edit, seed);
+            }
             let allowed = part::effects(part, edit, seed)?;
             (
                 *document,
@@ -473,5 +480,6 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         document,
         data,
         library: Vec::new(),
+        cleared: Vec::new(),
     })
 }

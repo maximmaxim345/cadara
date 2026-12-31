@@ -1,5 +1,7 @@
 //! Puts writes a command does not declare into its own group.
-use super::{assembly, drawing, host, part, Change, DataId, Operation, ProjectView, Uuid};
+use super::{
+    assembly, drawing, host, material, part, Change, DataId, Operation, ProjectView, Uuid,
+};
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
 use design_tools::{
     effects::{self, Action, Allowed, State},
@@ -40,15 +42,21 @@ pub fn judge(
     let plan = plan.unwrap_or_else(|| panic!("the plan of {op:?} is refused: {group:?}"));
     assert!(std::ptr::eq(plan.changes(), group));
     assert!(!declared(&[]), "{op:?} may do nothing");
-    let data = group[0].transaction_target();
+    let shared = material::named_by(view, op);
+    let data = shared.unwrap_or_else(|| group[0].transaction_target());
     let named = Named(format!("{op:?}"));
-    let mut extras = elsewhere(view, data, group);
-    extras.extend(repeated(view, op, seed, group));
+    // A command on the library writes nothing in the Part it names.
+    let units = ModelingTransaction::SetUnits(Units::default());
+    let own = shared.map(|data| Change::new_transaction::<ModelingModule>(data, units));
+    let mut extras = elsewhere(view, data, own.as_ref().unwrap_or(&group[0]), group);
+    extras.extend(repeated(view, library, op, seed, group));
     extras.extend(in_the_library(view, library));
     let tampered = match op {
         Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
             extras.extend(part::extras(view, data, op, &named, seed));
-            part::tampered(group)
+            let mut tampered = part::tampered(group);
+            tampered.extend(material::tampered(library, group));
+            tampered
         }
         Operation::AssemblyEdit { edit, .. } => {
             extras.extend(assembly::extras(view, data, edit, &named));
@@ -111,18 +119,18 @@ impl Transaction for Change {
 }
 
 /// Writes outside the data of the command.
-fn elsewhere(view: &ProjectView, data: DataId, group: &[Change]) -> Vec<Extra> {
+fn elsewhere(view: &ProjectView, data: DataId, own: &Change, group: &[Change]) -> Vec<Extra> {
     let module = view.module_of(data);
     let mut extras: Vec<Extra> = view
         .documents()
         .map(|document| document.primary())
         .filter(|other| *other != data && view.module_of(*other) == module)
-        .map(|other| ("a write to another document", group[0].moved_to(other)))
+        .map(|other| ("a write to another document", own.moved_to(other)))
         .collect();
     let missing = DataId::from_uuid(Uuid::new_v4());
     let owner = view.owner_of(data).unwrap();
     extras.extend([
-        ("a write to no document", group[0].moved_to(missing)),
+        ("a write to no document", own.moved_to(missing)),
         (
             "a transaction of another module",
             if view.open_data_by_id::<ModelingModule>(data).is_some() {
@@ -207,7 +215,13 @@ fn in_the_library(view: &ProjectView, library: BranchLibrary) -> Vec<Extra> {
 }
 
 /// What the command declares once, a second time.
-fn repeated(view: &ProjectView, op: &Operation, seed: Uuid, group: &[Change]) -> Vec<Extra> {
+fn repeated(
+    view: &ProjectView,
+    library: BranchLibrary,
+    op: &Operation,
+    seed: Uuid,
+    group: &[Change],
+) -> Vec<Extra> {
     let effects = effects::of(view, op, seed).unwrap();
     let mut states = BTreeMap::new();
     let mut extras = Vec::new();
@@ -215,16 +229,23 @@ fn repeated(view: &ProjectView, op: &Operation, seed: Uuid, group: &[Change]) ->
         let Change::Transaction { id, .. } = change else {
             continue;
         };
-        let own = effects.data.iter().find(|own| own.data == *id).unwrap();
-        let state = states
-            .entry(*id)
-            .or_insert_with(|| State::open(view, *id).unwrap());
+        let shared = library.write(change).is_some();
+        let mut data = effects.data.iter().chain(&effects.cleared);
+        let allowed = data.find(|own| own.data == *id).map(|own| &own.allowed);
+        let allowed = allowed.unwrap_or(&effects.library);
+        let state = states.entry(*id).or_insert_with(|| {
+            if shared {
+                State::Library(library.read(view).unwrap())
+            } else {
+                State::open(view, *id).unwrap()
+            }
+        });
         let write = state.read(change).unwrap();
         state.apply(change);
         let about = |a: &&Allowed| {
             a.action == write.action && a.item == write.item && a.within == write.within
         };
-        let covering: Vec<_> = own.allowed.iter().filter(about).collect();
+        let covering: Vec<_> = allowed.iter().filter(about).collect();
         // A second create is refused for its taken ID alone.
         let once = matches!(covering[..], [only] if only.most == Some(1));
         if once && write.action != Action::Create {
@@ -272,6 +293,9 @@ pub fn creates(change: &Change) -> bool {
             ),
             _ => false,
         };
+    }
+    if let Some((_, tx)) = change.transaction::<materials::MaterialsModule>() {
+        return matches!(tx, materials::LibraryChange::Add(_));
     }
     if let Some((_, tx)) = change.transaction::<AssemblyModule>() {
         return matches!(

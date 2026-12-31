@@ -9,11 +9,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod inputs;
+mod materials;
 mod options;
 mod planes;
 mod sheets;
 mod solids;
 pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
+pub use materials::{MaterialValues, MAX_DENSITY_KG_M3};
 pub use options::{ChamferSecond, ExtrudeEnd, FilletSet, MAX_FILLET_SETS};
 pub use planes::{AxisPick, FaceMovement, MovePivot, PlanePick};
 pub use sheets::{FlangePosition, Relief, WidthSide};
@@ -568,13 +570,58 @@ pub enum Edit {
         name: String,
     },
     /// Gives bodies a material the project has. Read their IDs with inspect
-    /// section materials.
+    /// section materials, or name the output of an earlier material command.
     SetMaterial {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
         body_steps: Vec<Target>,
-        material: Uuid,
+        material: Target,
     },
+    /// Adds a material to the project, which all its documents share.
+    AddMaterial {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// sRGB. Omit for light gray.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "String", default, regex(pattern = "^#[0-9a-fA-F]{6}$")))]
+        color: Option<String>,
+        /// 1 for bare metal, 0 for anything else.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1)))]
+        metalness: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1)))]
+        roughness: Option<f64>,
+        /// 0 for unknown.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 50_000)))]
+        density_kg_m3: Option<f64>,
+    },
+    /// Puts a built in material into the project, or a deleted one back.
+    UseMaterial { material: Uuid },
+    /// Changes a material wherever the project uses it.
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::material_change))]
+    EditMaterial {
+        material: Target,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "String", default, length(min = 1, max = 1024)))]
+        name: Option<String>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "String", default, regex(pattern = "^#[0-9a-fA-F]{6}$")))]
+        color: Option<String>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1)))]
+        metalness: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1)))]
+        roughness: Option<f64>,
+        /// 0 for unknown.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 50_000)))]
+        density_kg_m3: Option<f64>,
+    },
+    /// Takes a material out of the project and off every body that has it.
+    DeleteMaterial { material: Target },
     /// Leaves bodies without a material, also ones cut off a body that has one.
     RemoveMaterial {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
@@ -886,6 +933,10 @@ impl Action {
             | Self::RenameBody
             | Self::SetMaterial
             | Self::RemoveMaterial
+            | Self::AddMaterial
+            | Self::UseMaterial
+            | Self::EditMaterial
+            | Self::DeleteMaterial
             | Self::Hole
             | Self::DeleteFace
             | Self::OffsetFace
@@ -1006,6 +1057,10 @@ impl Edit {
             | Self::RenameBody { .. }
             | Self::SetMaterial { .. }
             | Self::RemoveMaterial { .. }
+            | Self::AddMaterial { .. }
+            | Self::UseMaterial { .. }
+            | Self::EditMaterial { .. }
+            | Self::DeleteMaterial { .. }
             | Self::Rib { .. }
             | Self::ContourFlange { .. } => Vec::new(),
         }
@@ -1276,7 +1331,7 @@ impl Edit {
         }
     }
 
-    fn check(&mut self, visit: impl FnMut(&mut Target) -> bool) -> bool {
+    fn check(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
         match self {
             Self::Extrude { .. } | Self::Revolve { .. } => self.check_profile(visit),
             Self::Mirror { .. }
@@ -1339,9 +1394,30 @@ impl Edit {
             | Self::Flange { .. }
             | Self::ConvertToSheet { .. } => self.check_step(visit),
             Self::SetUnits { .. } => true,
-            Self::SetMaterial { body_steps, .. } | Self::RemoveMaterial { body_steps } => {
-                solid_inputs(body_steps, 1, visit)
+            Self::SetMaterial {
+                body_steps,
+                material,
+            } => solid_inputs(body_steps, 1, &mut visit) && visit(material),
+            Self::RemoveMaterial { body_steps } => solid_inputs(body_steps, 1, visit),
+            Self::AddMaterial { .. }
+            | Self::UseMaterial { .. }
+            | Self::EditMaterial { .. }
+            | Self::DeleteMaterial { .. } => self.check_material(visit),
+        }
+    }
+
+    fn check_material(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        let values = self.material_values();
+        if !values.is_none_or(|values| values.valid() && values.any()) {
+            return false;
+        }
+        match self {
+            Self::AddMaterial { .. } => true,
+            Self::UseMaterial { material } => !material.is_nil(),
+            Self::EditMaterial { material, .. } | Self::DeleteMaterial { material } => {
+                visit(material)
             }
+            _ => false,
         }
     }
 

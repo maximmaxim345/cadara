@@ -4,11 +4,15 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::commands::{part_edit::Edit, sketch_edit};
-use design_tools::{part_edit, sketch_edit as sketch_planner, PlanError};
+use design_tools::{
+    part_edit, sketch_edit as sketch_planner, BranchLibrary, LibraryWrite, PlanError,
+};
+use materials::LibraryChange;
 use model_cache::ModelCache;
 use modeling_module::expression::Expression;
 use modeling_module::persistent_data::{ModelingTransaction as T, PersistentData, Reorder};
 use modeling_module::ModelingModule;
+use project::Change;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -200,6 +204,92 @@ fn giving_bodies_a_material() {
     let none = json!({"action": "remove_material", "body_steps": [step(&part, 1)]});
     same(&mut part, none, choose("none"));
     same(&mut part, edit, choose("PLA"));
+}
+
+/// Checks that what the Material dialog does in `act` writes what the command `edit` does, before
+/// the dialog gives its bodies the material.
+fn same_in_the_library(
+    part: &mut WorkspaceHarness,
+    edit: Value,
+    act: impl FnOnce(&mut WorkspaceHarness),
+) -> Uuid {
+    let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
+    let library = BranchLibrary::of(part.project());
+    let (view, before) = (part.view().clone(), part.project().log().len());
+    act(part);
+    let entries = part.project().log()[before..].iter();
+    let changes = entries.filter_map(|entry| match entry.payload() {
+        project::LogPayload::Changes(changes) => Some(changes),
+        _ => None,
+    });
+    let gives = |change: &Change| {
+        let write = change.transaction::<ModelingModule>();
+        write.is_some_and(|(_, tx)| matches!(tx, T::SetBodyMaterial(set) if set.material.is_some()))
+    };
+    let dialog: Vec<_> = changes.flatten().filter(|change| !gives(change)).collect();
+    // The dialog makes up the ID of a new material.
+    let new = dialog
+        .iter()
+        .find_map(|change| match library.write(change) {
+            Some(LibraryWrite::Change(LibraryChange::Add(material))) => Some(material.id),
+            _ => None,
+        });
+    let plan = part_edit::plan_library(&view, library, &edit, new.unwrap_or(NEW));
+    let plan = plan.expect("the command is planned");
+    let command: Vec<_> = plan.writes.iter().collect();
+    assert_eq!(format!("{dialog:?}"), format!("{command:?}"));
+    plan.id
+}
+
+#[test]
+fn changing_the_materials_of_the_project() {
+    let mut part = part();
+    let open = |part: &mut WorkspaceHarness, messages: &[&str]| {
+        part.msg("material");
+        part.msg("part:0");
+        for message in messages {
+            part.msg(message);
+        }
+        part.msg("accept");
+    };
+    // The first one also makes the library.
+    let add = json!({"action": "add_material", "name": "Frosted glass", "color": "#DDE8EA",
+        "roughness": 0.6, "density_kg_m3": 2500});
+    let glass = same_in_the_library(&mut part, add, |part| {
+        open(
+            part,
+            &[
+                "materialnew",
+                "materialname:Frosted_glass",
+                "materialcolor:#DDE8EA",
+                "value:roughness=0.6",
+                "value:density=2.5",
+            ],
+        );
+    });
+    let edit = json!({"action": "edit_material", "material": glass, "name": "Opal glass",
+        "color": "#F0F0F0", "metalness": 0.1, "roughness": 0.3, "density_kg_m3": 2400});
+    same_in_the_library(&mut part, edit, |part| {
+        open(
+            part,
+            &[
+                "materialedit",
+                "materialname:Opal_glass",
+                "materialcolor:#F0F0F0",
+                "value:metalness=0.1",
+                "value:roughness=0.3",
+                "value:density=2.4",
+            ],
+        );
+    });
+    let delete = json!({"action": "delete_material", "material": glass});
+    same_in_the_library(&mut part, delete, |part| {
+        open(part, &["materialdelete:Opal_glass", "confirmdelete"]);
+    });
+    assert_eq!(data(&part).body_materials()[0].1, None, "the body lost it");
+    let brass = materials::built_in_named("Brass").expect("a built in").id;
+    let add = json!({"action": "use_material", "material": brass});
+    same_in_the_library(&mut part, add, |part| open(part, &["material:Brass"]));
 }
 
 #[test]

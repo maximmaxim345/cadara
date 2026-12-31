@@ -236,3 +236,10 @@ fn what_takes_a_change_back_leaves_added_materials() {
     assert_eq!(new.get(pla), old.get(pla));
     assert!(new.get(built_in("Steel")).is_some_and(|m| !m.deleted));
 }
+
+/// Commands refuse what the library can't hold, before they plan anything.
+#[test]
+fn commands_and_the_library_have_the_same_most_density() {
+    let most = design_commands::part_edit::MAX_DENSITY_KG_M3;
+    assert_eq!(most.to_bits(), materials::MAX_DENSITY.to_bits());
+}

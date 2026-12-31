@@ -508,6 +508,13 @@ pub enum MaterialChange {
   app's list. A material the library lacks is missing, never the built in
   one of that id.
 
+- The commands of an assistant (`mcp.md`) make the same changes through
+  `MaterialDraft`, the draft of the dialog. `plan_added` and `plan_changed`
+  plan its parts one at a time, as each command makes one change. An
+  assistant that may edit a branch may add, change and delete materials
+  there. Taking back its edit restores the values and assignments of a
+  changed or deleted material, and leaves an added one listed, as Undo does.
+
 ### The assignment in the Part
 
 ```rust

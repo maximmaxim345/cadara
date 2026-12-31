@@ -1,7 +1,7 @@
 //! Validate each planned group against its operation and primary data.
 use super::{
-    Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, GeometryKey, ModelCache,
-    ModelingModule, Operation, Part, Project, ProjectView, MAX_WRITES,
+    same, Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, GeometryKey,
+    ModelCache, ModelingModule, Operation, Part, Project, ProjectView, MAX_WRITES,
 };
 #[path = "assembly.rs"]
 mod assembly;
@@ -19,10 +19,10 @@ mod profiles;
 #[path = "permissions/receipts.rs"]
 mod receipts;
 pub(in super::super) use receipts::allowed_steps;
-pub(super) use receipts::check_replacements;
+pub(super) use receipts::{check_replacements, only_materials};
 #[path = "views.rs"]
 mod views;
-use design_tools::{BranchLibrary, LibraryWrite};
+use design_tools::{part_edit::plan_library, BranchLibrary, LibraryWrite};
 use desktop_mcp::policy::{drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit};
 use effects::Declared;
 use std::collections::BTreeMap;
@@ -223,6 +223,7 @@ pub(super) struct Before<'a> {
 /// What a declaration cannot say about a group that keeps to it, which only
 /// [`effects::declared`] hands out. A new command has to be named here with the
 /// check it needs.
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 fn proven(
     before: &Before<'_>,
     (document, primary): (DocumentId, project::DataId),
@@ -277,6 +278,16 @@ fn proven(
             | PartEdit::Chamfer { .. }
             | PartEdit::Shell { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
+            }
+            PartEdit::AddMaterial { .. }
+            | PartEdit::UseMaterial { .. }
+            | PartEdit::EditMaterial { .. }
+            | PartEdit::DeleteMaterial { .. } => {
+                let library = BranchLibrary::of(before.project);
+                plan_library(view, library, edit, seed).is_ok_and(|plan| {
+                    plan.writes.len() == group.len()
+                        && plan.writes.iter().zip(group).all(|(a, b)| same(a, b))
+                })
             }
             PartEdit::AddParameter { .. }
             | PartEdit::EditParameter { .. }
@@ -359,7 +370,9 @@ pub(super) fn check_group(
     if !proven(before, (document, primary), op, seed, &declared) {
         return Err(Error::Denied);
     }
-    if view.open_data_by_id::<ModelingModule>(primary).is_some() {
+    // A material changes nothing a model is built from.
+    let material = matches!(op, Operation::PartEdit { edit, .. } if edit.writes_library());
+    if !material && view.open_data_by_id::<ModelingModule>(primary).is_some() {
         modeling::check_budget(view, primary, group)?;
     }
     Ok(())

@@ -330,7 +330,9 @@ pub fn extras(
 pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
     let mut tampered = Vec::new();
     for (index, change) in group.iter().enumerate() {
-        let (data, tx) = change.transaction::<ModelingModule>().unwrap();
+        let Some((data, tx)) = change.transaction::<ModelingModule>() else {
+            continue;
+        };
         let mut add = |what, tx| {
             let change = Change::new_transaction::<ModelingModule>(data, tx);
             tampered.push((what, index, change));
@@ -668,6 +670,8 @@ pub fn run() -> Bench {
 
     let doc = next(b);
     let block = body(b, doc, [20., 20.]);
+    super::material::first(b, doc);
+    super::material::commands(b, doc, block);
     timeline(b, doc, block);
     parameters(b, doc);
     bench

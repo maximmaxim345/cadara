@@ -5,6 +5,7 @@
 //! under the ID the project fixes for it, and no other data without a document.
 use materials::{Library, LibraryChange, MaterialsModule};
 use modeling_module::ModelingModule;
+use module::DataSection;
 use project::{fixed, Change, DataId, Project, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -79,6 +80,30 @@ impl BranchLibrary {
         }
     }
 
+    /// The library `held` with what `changes` write in it.
+    #[must_use]
+    pub fn after(self, held: &Library, changes: &[Change]) -> Library {
+        let mut after = held.clone();
+        for change in changes {
+            if let Some(LibraryWrite::Change(change)) = self.write(change) {
+                after.apply(change.clone());
+            }
+        }
+        after
+    }
+
+    /// The Parts of any document in which a body has one of `materials`.
+    #[must_use]
+    pub fn named_in(self, view: &ProjectView, materials: &BTreeSet<Uuid>) -> BTreeSet<DataId> {
+        view.open_data_by_type::<ModelingModule>()
+            .filter(|part| {
+                let mut given = part.persistent.body_materials().iter();
+                given.any(|(_, material)| material.is_some_and(|id| materials.contains(&id)))
+            })
+            .map(|part| part.id)
+            .collect()
+    }
+
     /// The Parts whose bodies have a material that differs between the views, and everything that
     /// shows such a Part.
     #[must_use]
@@ -89,14 +114,7 @@ impl BranchLibrary {
             .map(|material| material.id)
             .filter(|id| old.get(*id) != new.get(*id))
             .collect();
-        let mut parts: BTreeSet<DataId> = after
-            .open_data_by_type::<ModelingModule>()
-            .filter(|part| {
-                let mut given = part.persistent.body_materials().iter();
-                given.any(|(_, material)| material.is_some_and(|id| changed.contains(&id)))
-            })
-            .map(|part| part.id)
-            .collect();
+        let mut parts = self.named_in(after, &changed);
         parts.extend(after.readers(parts.iter().copied().collect()));
         parts
     }

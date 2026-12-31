@@ -13,6 +13,8 @@ pub mod design;
 mod drawing;
 #[path = "../src/assistants/authority/typed/permissions/effects.rs"]
 mod host;
+#[path = "assistant_command_effects/material.rs"]
+mod material;
 #[path = "assistant_command_effects/part.rs"]
 mod part;
 #[path = "assistant_command_effects/sketch.rs"]
@@ -213,7 +215,11 @@ impl Bench {
 fn a_part_command_writes_no_more_than_it_declares() {
     let bench = part::run();
     let names = part_edit::Action::ALL.iter().map(|a| a.name());
-    bench.finish("part_edit", names, part::SMUGGLED);
+    bench.finish(
+        "part_edit",
+        names,
+        &[part::SMUGGLED, material::SMUGGLED].concat(),
+    );
 }
 
 #[test]

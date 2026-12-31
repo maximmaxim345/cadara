@@ -24,8 +24,8 @@ use modeling_module::{
     expression::ParameterOverrides, persistent_data::ModelingTransaction as Part, ModelingModule,
 };
 use project::{
-    Change, ChangeBuilder, DataId, DocumentId, LogEntry, LogPayload, ModuleRegistry, Project,
-    ProjectSource, ProjectView,
+    ApplyError, Change, ChangeBuilder, DataId, DocumentId, LogEntry, LogPayload, ModuleRegistry,
+    Project, ProjectSource, ProjectView, WriteRefusal,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -113,7 +113,13 @@ fn apply_exact(
     for write in writes {
         cb.push(write.clone());
     }
-    project.apply_changes(cb, reg).map_err(|_| Error::Failed)?;
+    project
+        .apply_changes(cb, reg)
+        .map_err(|error| match error {
+            // The material library, for whom only looks or edits as a guest.
+            ApplyError::Refused(WriteRefusal::SharedByBranches) => Error::ReadOnly,
+            _ => Error::Failed,
+        })?;
     let delta = &project.log()[start..];
     let actual = changes::session_changes(delta, project.user(), project.current_branch())?;
     if !project.is_same_source_as(view)
@@ -237,11 +243,18 @@ fn reverse(
     let write = |change| Change::new_transaction::<MaterialsModule>(library.id(), change);
     let mut undo: Vec<Change> = undo.into_iter().map(write).collect();
     for id in &ids {
-        let doc = before.owner_of(*id).ok_or(Error::Denied)?;
-        for v in [before, after, &current] {
+        let views = [before, after, &current];
+        // A part whose document was deleted on another branch has none. Only a deleted material
+        // comes off its bodies.
+        let loose = permissions::only_materials(*id, edits)
+            && views.iter().all(|v| v.owner_of(*id).is_none());
+        for v in views.into_iter().filter(|_| !loose) {
+            let doc = before.owner_of(*id).ok_or(Error::Denied)?;
             let primary = v.open_document(doc).ok_or(Error::Stale)?.primary();
-            // A part modeled in an Assembly only goes with the parameters of it.
-            let inline = ids.contains(&primary) && permissions::is_inline(v, primary, *id);
+            // A part modeled in an Assembly only goes with the parameters of it, or with a
+            // deleted material.
+            let inline = (ids.contains(&primary) || permissions::only_materials(*id, edits))
+                && permissions::is_inline(v, primary, *id);
             if v.owner_of(*id) != Some(doc) || (primary != *id && !inline) {
                 return Err(Error::Stale);
             }
@@ -251,8 +264,9 @@ fn reverse(
         }
         restore::append(*id, before, after, &mut undo, edits, later)?;
     }
+    // An added material stays, as a body may have it by now.
     if undo.is_empty() {
-        return Err(Error::Stale);
+        return Ok(undo);
     }
     apply_exact(project, reg, &current, &undo)?;
     let restored = project.create_view(reg).map_err(|_| Error::Failed)?;
@@ -289,13 +303,7 @@ pub(super) fn compensate(
     if !applied.contains(&key) {
         return Err(Error::Denied);
     }
-    let view = |heads: &[_]| {
-        project
-            .view_at_history(reg, branch, heads, project.user())
-            .map_err(|_| Error::Failed)
-    };
-    let before = view(heads)?;
-    let after = view(&[key])?;
+    let (before, after) = super::revert::around(project, reg, branch, entry)?;
     let mut preserve = restore::Later::for_batch(project, &before, edits);
     preserve.keep_library(library, library.undo(&before, &after).ok_or(Error::Stale)?);
     // Check later and concurrent writes by causality, including a change
@@ -329,6 +337,9 @@ pub(super) fn compensate(
     let mut trial = project.fork_replica(project::UserId::new());
     let start = trial.log_len();
     let undo = reverse(&mut trial, reg, &before, &after, edits, &preserve)?;
+    if undo.is_empty() {
+        return Err(Error::Stale);
+    }
     let restored = Arc::new(trial.create_view(reg).map_err(|_| Error::Failed)?);
     permissions::check_restored_budget(&before, &current, &restored, &preserve.pending_overrides)?;
     permissions::check_final(&restored, cache, &undo, &preserve.pending_removals)?;

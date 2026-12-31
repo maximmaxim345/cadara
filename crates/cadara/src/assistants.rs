@@ -1,7 +1,7 @@
 //! Local desktop assistants. The window owns the listener and every project grant.
 
 mod authority;
-pub use authority::revert::is_batch;
+pub use authority::revert::{is_batch, takes_back};
 mod chooser;
 mod design;
 #[cfg(debug_driver)]

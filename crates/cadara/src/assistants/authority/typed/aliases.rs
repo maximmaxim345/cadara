@@ -17,6 +17,7 @@ enum Kind {
     Step,
     Folder,
     Parameter,
+    Material,
     Geometry(Uuid),
     Constraint(Uuid),
     Instance,
@@ -76,6 +77,10 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::LeaveFolder { step } => (step.id()?, Kind::Step),
         P::Remove { step } => (step.id()?, Kind::Removed),
         P::Group { .. } => (seed, Kind::Folder),
+        P::AddMaterial { .. } => (seed, Kind::Material),
+        P::UseMaterial { material } => (*material, Kind::Material),
+        P::EditMaterial { material, .. } => (material.id()?, Kind::Material),
+        P::DeleteMaterial { material } => (material.id()?, Kind::Removed),
         P::AddParameter { .. } => (seed, Kind::Parameter),
         P::Ungroup { folder } => (folder.id()?, Kind::Removed),
         P::RenameFolder { folder, .. } | P::MoveFolder { folder, .. } => {
@@ -596,6 +601,18 @@ impl Aliases {
                 edit: P::EditDatum { step, inputs, .. },
                 ..
             } => self.id(step, Kind::Step).is_some() && self.datum_inputs(inputs),
+            Operation::PartEdit {
+                edit:
+                    P::SetMaterial {
+                        body_steps,
+                        material,
+                    },
+                ..
+            } => {
+                let mut bodies = body_steps.iter();
+                self.id(material, Kind::Material).is_some()
+                    && bodies.all(|body| self.id(body, Kind::Step).is_some())
+            }
             // These name a step and a folder.
             Operation::PartEdit {
                 edit: P::JoinFolder { step, folder },
@@ -625,6 +642,7 @@ impl Aliases {
                     P::EditParameter { .. }
                     | P::RenameParameter { .. }
                     | P::RemoveParameter { .. } => Kind::Parameter,
+                    P::EditMaterial { .. } | P::DeleteMaterial { .. } => Kind::Material,
                     _ => Kind::Step,
                 };
                 edit.clone().resolve(|alias| self.named(alias, kind))
@@ -650,11 +668,11 @@ impl Aliases {
             return Err(Error::Denied);
         }
         if !self.names.is_empty() && !self.inputs(raw) {
-            return Err(Error::input(untranslated("A name of an earlier output stands where another kind of thing belongs. A step takes a step, and a point or curve one drawn in the same sketch.")));
+            return Err(Error::input(untranslated("A name of an earlier output stands where another kind of thing belongs. A step takes a step, a material a material, and a point or curve one drawn in the same sketch.")));
         }
         if let Some(name) = name {
             self.kinds.insert(name.clone(), kind);
-            self.names.insert(name, (document, id));
+            self.names.insert(name, (batch::scope(op, document), id));
         }
         Ok(())
     }

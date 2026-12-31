@@ -369,7 +369,7 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         }
         Edit::SetMaterial { body_steps, .. } | Edit::RemoveMaterial { body_steps } => {
             let material = match edit {
-                Edit::SetMaterial { material, .. } => Some(*material),
+                Edit::SetMaterial { material, .. } => Some(id(material)?),
                 _ => None,
             };
             let steps: Vec<_> = body_steps.iter().collect();
@@ -379,6 +379,11 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
                 .value(Value::Material(material))
                 .most(body_steps.len())])
         }
+        // These write no Part they name.
+        Edit::AddMaterial { .. }
+        | Edit::UseMaterial { .. }
+        | Edit::EditMaterial { .. }
+        | Edit::DeleteMaterial { .. } => None,
         Edit::SetFlatPattern {
             body_step,
             k_factor,

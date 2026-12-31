@@ -1,5 +1,8 @@
 //! The names and materials of bodies, as the Parts panel and the Material dialog save them.
-use super::{json, problem, solids::built_body, Edit, Error, PersistentData, Target, Tx, Value};
+use super::{
+    id as target_id, json, problem, solids::built_body, Edit, Error, PersistentData, Target, Tx,
+    Value,
+};
 use materials::Library;
 use modeling_module::{body::BodyId, persistent_data::BuiltModel, tool::bodies};
 use texts::untranslated;
@@ -20,7 +23,7 @@ pub(super) fn rename(
 }
 
 /// Gives the bodies a material of `library`, or none. A built in material the project never used is
-/// not in there, and adding it would change more than this Part.
+/// not in there, and putting it in is a command of its own.
 pub(super) fn assign(
     part: &PersistentData,
     model: &BuiltModel,
@@ -31,7 +34,7 @@ pub(super) fn assign(
         Edit::SetMaterial {
             body_steps,
             material,
-        } => (body_steps, Some(*material)),
+        } => (body_steps, Some(target_id(material)?)),
         Edit::RemoveMaterial { body_steps } => (body_steps, None),
         _ => return Err(Error::Invalid),
     };
@@ -39,11 +42,11 @@ pub(super) fn assign(
         Some(id) => {
             let held = library.and_then(|library| library.get(id));
             let held = held.ok_or_else(|| {
-                problem(untranslated("This project does not have that material yet. Read the ones it has with inspect section materials, or ask the user to give it to a body in the Material dialog first."))
+                problem(untranslated("The project does not have this material yet. Put a built in one in with use_material first, or add one with add_material."))
             })?;
             if held.deleted {
                 return Err(problem(untranslated(
-                    "That material was deleted. Pick another one.",
+                    "This material was deleted. Put it back with use_material first, or pick another one.",
                 )));
             }
             let name = library.and_then(|library| library.shown_name(id));

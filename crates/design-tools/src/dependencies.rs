@@ -15,7 +15,12 @@ use assembly_module::{build::BuiltAssembly, AssemblyModule};
 use drawing_module::{Drawing, DrawingModule};
 use model_cache::ModelCache;
 use model_io::dimension::{Looking, Trust};
-use modeling_module::{expression::ExpressionError, persistent_data::BuiltModel, ModelingModule};
+use modeling_module::{
+    expression::ExpressionError,
+    persistent_data::{BuiltModel, ModelingTransaction, SetBodyMaterial},
+    ModelingModule,
+};
+use module::DataSection;
 use project::{DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -614,6 +619,27 @@ pub fn report(
     })
 }
 
+/// Whether the bodies of the part `data` have other materials, and nothing else of it changed.
+fn only_materials_differ(before: &ProjectView, after: &ProjectView, data: DataId) -> bool {
+    let part = |view: &ProjectView| {
+        let part = view.open_data_by_id::<ModelingModule>(data)?;
+        Some(part.persistent.clone())
+    };
+    let (Some(mut was), Some(now)) = (part(before), part(after)) else {
+        return false;
+    };
+    if was.body_materials() == now.body_materials() {
+        return false;
+    }
+    for (id, material) in now.body_materials().to_vec() {
+        was.apply(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+            id,
+            material,
+        }));
+    }
+    was == now
+}
+
 fn view_count(view: &ProjectView, data: DataId) -> usize {
     view.open_data_by_id::<DrawingModule>(data)
         .map_or(0, |drawing| {
@@ -647,7 +673,13 @@ fn compare(
             affected.extend(users.filter_map(|user| after.owner_of(user)));
             continue;
         }
-        let owner = after.owner_of(data).ok_or(DependencyError::MissingOwner)?;
+        let Some(owner) = after.owner_of(data) else {
+            // A deleted material also comes off a part whose document is gone, which shows nowhere.
+            if before.owner_of(data).is_none() && only_materials_differ(before, after, data) {
+                continue;
+            }
+            return Err(DependencyError::MissingOwner);
+        };
         affected.insert(owner);
         // An intermediate operation can leave a profile open. Check the
         // completed edit, including standalone changes and resize trials.

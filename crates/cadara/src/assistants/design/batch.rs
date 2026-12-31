@@ -188,4 +188,4 @@ fn dependents_by(
 
 mod planner;
 mod unproven;
-pub use planner::{plan_checked, resolve, seed};
+pub use planner::{plan_checked, resolve, scope, seed};

@@ -44,6 +44,41 @@ pub fn is_batch(user: UserId) -> bool {
             .any(|tag| user.uuid().as_bytes().starts_with(tag))
 }
 
+/// Whether Revert of the batch at `key` changes anything. A batch that writes only the material
+/// library may leave nothing to take back, as what it added stays.
+pub fn takes_back(project: &Project, reg: &ModuleRegistry, branch: BranchId, key: LogKey) -> bool {
+    let entry = project.log().iter().find(|entry| entry.key() == key);
+    let Some((entry, LogPayload::Changes(changes))) = entry.map(|entry| (entry, entry.payload()))
+    else {
+        return false;
+    };
+    let library = BranchLibrary::of(project);
+    changes.iter().any(|change| library.write(change).is_none())
+        || around(project, reg, branch, entry).is_ok_and(|(before, after)| {
+            library
+                .undo(&before, &after)
+                .is_some_and(|undo| !undo.is_empty())
+        })
+}
+
+/// The project right before and right after `entry`, without what happened beside it.
+pub(super) fn around(
+    project: &Project,
+    reg: &ModuleRegistry,
+    branch: BranchId,
+    entry: &LogEntry,
+) -> Result<(ProjectView, ProjectView), Error> {
+    let view = |heads: &[_]| {
+        project
+            .view_at_history(reg, branch, heads, project.user())
+            .map_err(|_| Error::Failed)
+    };
+    Ok((
+        view(entry.seen().ok_or(Error::Stale)?)?,
+        view(&[entry.key()])?,
+    ))
+}
+
 pub fn committed(project: &Project, request: Uuid) -> bool {
     committed_on(project, project.current_branch(), request)
 }

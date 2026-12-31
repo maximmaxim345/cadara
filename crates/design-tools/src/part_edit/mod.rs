@@ -9,6 +9,7 @@ pub(crate) mod field;
 mod flat;
 mod forms;
 mod holes;
+mod materials;
 mod names;
 mod outcome;
 mod parameters;
@@ -22,6 +23,7 @@ mod sheets;
 mod solids;
 mod sweep;
 pub(crate) use combine_changes::missing_cutters;
+pub use materials::{material_values, plan_library, LibraryPlan, MAX_MATERIALS};
 pub use names::{named, Names};
 pub use outcome::{complaint, without_effect};
 pub(crate) use parameters::{check_values, quantity};
@@ -739,7 +741,12 @@ fn plan_with(
         }
         Edit::RenameBody { body_step, name } => bodies::rename(part, model, body_step, name)?,
         // The materials are in the project around the Part.
-        Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. } => return Err(Error::Invalid),
+        Edit::SetMaterial { .. }
+        | Edit::RemoveMaterial { .. }
+        | Edit::AddMaterial { .. }
+        | Edit::UseMaterial { .. }
+        | Edit::EditMaterial { .. }
+        | Edit::DeleteMaterial { .. } => return Err(Error::Invalid),
         Edit::SetUnits { length, angle } => {
             let shown = shown_units(*length, *angle);
             if part.units() == shown {

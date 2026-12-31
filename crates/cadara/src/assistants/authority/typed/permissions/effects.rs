@@ -3,7 +3,7 @@
 //! nothing declares is refused, also when it is new to this file.
 use design_tools::{
     commands::Operation,
-    effects::{self, Action, Allowed, State, Target, Write},
+    effects::{self, Action, Allowed, Field, Item, State, Target, Value, Write},
     BranchLibrary, LibraryWrite,
 };
 use materials::LibraryChange;
@@ -75,8 +75,9 @@ impl Ids {
 }
 
 /// Hands `group` on when it writes only what `op` declares, in the data of its
-/// document the declaration lists and in `library`. Order and content beyond
-/// the declared values are for the checks that plan again.
+/// document the declaration lists and in `library`. A deleted material also
+/// comes off bodies of other documents. Order and content beyond the declared
+/// values are for the checks that plan again.
 pub fn declared<'a>(
     view: &ProjectView,
     library: BranchLibrary,
@@ -87,8 +88,10 @@ pub fn declared<'a>(
     let effects = effects::of(view, op, seed)?;
     let document = DocumentId::from_uuid(effects.document);
     let mut open = BTreeMap::new();
-    for data in &effects.data {
-        if view.owner_of(data.data) != Some(document)
+    for data in effects.data.iter().chain(&effects.cleared) {
+        let clears = effects.cleared.iter().any(|cleared| cleared == data);
+        if (clears && !only_clears(&effects.library, &data.allowed))
+            || (!clears && view.owner_of(data.data) != Some(document))
             || view.module_of(data.data) != Some(data.module)
         {
             return None;
@@ -123,6 +126,17 @@ pub fn declared<'a>(
             open.get_mut(id).is_some_and(|data| data.takes(change))
         });
     covered.then_some(Declared(group))
+}
+
+/// Whether nothing but a deleted material comes off the bodies.
+fn only_clears(library: &[Allowed], allowed: &[Allowed]) -> bool {
+    let clears = |write: &Allowed| {
+        write.action == Action::Edit(Field::Material)
+            && write.item == Item::Body
+            && write.value == Some(Value::Material(None))
+    };
+    let deletes = |write: &Allowed| write.action == Action::Remove;
+    library.iter().any(deletes) && allowed.iter().all(clears)
 }
 
 /// One data the command may write, with what the group wrote in it so far.

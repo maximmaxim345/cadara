@@ -351,6 +351,10 @@ pub(super) fn flat_pattern(schema: &mut Schema) {
         json!([{"required":["k_factor"]},{"required":["base"]}]),
     );
 }
+pub(super) fn material_change(schema: &mut Schema) {
+    let fields = ["name", "color", "metalness", "roughness", "density_kg_m3"];
+    any_of(schema, &fields);
+}
 pub(super) fn linked_side(schema: &mut Schema) {
     schema.insert(
         "anyOf".into(),

@@ -3384,7 +3384,16 @@ These descriptions never read a project or identify a connection. Only
    declares the parts modeled in it that read the parameter, each with its
    own allowed writes. Only a part that lives in the document of the grant
    counts. When a formula to rewrite is in a part another document owns, the
-   command is refused. The planner has no part in that comparison and a
+   command is refused. The material library belongs to no document, so
+   the checks, Revert and the list of affected documents ask
+   `design_tools::BranchLibrary` whether a change is about the library of
+   this branch, and nothing else without a document fits it. Only the four
+   commands on materials declare writes there. A deleted material also
+   comes off bodies of other documents, which `Effects::cleared` lists,
+   and those Parts take nothing but that. `part_edit::plan_library` plans
+   the four through `materials::MaterialDraft`, the draft of the Material
+   dialog, and the window plans them again and compares every write.
+   The planner has no part in that comparison and a
    transaction nobody declared is refused. The checks after it take only
    the `Declared` group it hands out. They plan sketch commands, most solid
    steps, parameters, new sheets and edited views again and compare every

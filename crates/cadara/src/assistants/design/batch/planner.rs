@@ -41,6 +41,16 @@ pub fn seed(project: &Project, index: usize) -> Result<Uuid, Error> {
     Ok(Uuid::new_v5(&project.user().uuid(), &ordinal.to_be_bytes()))
 }
 
+/// The document in which later operations can use the name of the output, nil for all of them.
+pub const fn scope(op: &Operation, document: Uuid) -> Uuid {
+    let shared = matches!(op, Operation::PartEdit { edit, .. } if edit.writes_library());
+    if shared {
+        Uuid::nil()
+    } else {
+        document
+    }
+}
+
 pub fn resolve(
     aliases: &BTreeMap<String, (Uuid, Uuid)>,
     op: &mut Operation,
@@ -69,7 +79,7 @@ pub fn resolve(
     let resolve = |alias: &str| {
         aliases
             .get(alias)
-            .filter(|(root, _)| *root == doc)
+            .filter(|(root, _)| *root == doc || root.is_nil())
             .map(|(_, id)| *id)
     };
     let resolved = match op {
@@ -230,6 +240,23 @@ impl Trial<'_> {
         );
         let seed = seed(&self.project, index)?;
         let next = match &op {
+            Operation::PartEdit { edit, .. } if edit.writes_library() => {
+                let part = document(&current, doc)?.primary();
+                if current.open_data_by_id::<ModelingModule>(part).is_none() {
+                    return Err(no_part());
+                }
+                let library = BranchLibrary::of(&self.project);
+                let plan = part_edit::plan_library(&current, library, edit, seed)?;
+                let parts = plan.writes.iter();
+                let parts = parts.filter_map(Change::transaction::<ModelingModule>);
+                self.edited_parts.extend(parts.map(|(part, _)| part));
+                Step {
+                    writes: plan.writes,
+                    id: plan.id,
+                    changed: BTreeSet::from([plan.id]),
+                    result: plan.result,
+                }
+            }
             Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
                 let data = document(&current, doc)?.primary();
                 // An edit and its inverse can restore the original content hash.
@@ -302,7 +329,7 @@ impl Trial<'_> {
         self.check_feature(&op, next.id)?;
         self.record(index, &next);
         if let Some(name) = name {
-            self.aliases.insert(name, (doc, next.id));
+            self.aliases.insert(name, (scope(&op, doc), next.id));
         }
         Ok(next)
     }
@@ -385,7 +412,17 @@ pub fn plan_checked(
     let aliases = trial
         .aliases
         .into_iter()
-        .map(|(name, (doc, id))| (name, json!({"document":doc,"id":id})))
+        .map(|(name, (doc, id))| {
+            let found = json!({"document":doc,"id":id});
+            (
+                name,
+                if doc.is_nil() {
+                    json!({"id":id})
+                } else {
+                    found
+                },
+            )
+        })
         .collect::<BTreeMap<_, _>>();
     let mut report = json!({"preview":preview,"aliases":aliases,"operations":results,"affected_documents":affected,"changed_ids":changed,"diagnostics":diagnostics});
     if !no_effect.is_empty() {

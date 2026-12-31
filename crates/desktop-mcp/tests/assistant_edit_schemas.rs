@@ -18,7 +18,7 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 52),
+        ("part_edit", schema::part(), 56),
         ("drawing_edit", schema::drawing(), 23),
         ("assembly_edit", schema::assembly(), 58),
     ] {
