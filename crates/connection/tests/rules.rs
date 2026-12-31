@@ -81,7 +81,10 @@ fn a_guest_that_leaves_as_it_comes_back_is_not_shown() {
     });
     bell.wait("that it is back", || {
         let steps = guest.pump();
-        let back = |step: &GuestStep| matches!(step, GuestStep::Control(_));
+        let back = |step: &GuestStep| match step {
+            GuestStep::Refused(why) => panic!("not back, but {why:?}"),
+            step => matches!(step, GuestStep::Control(_)),
+        };
         steps.iter().any(back).then_some(())
     });
     drop(guest);
