@@ -265,11 +265,14 @@ impl PersistentData {
             .repair_only(Some(plan.steps.iter().map(|(step, _)| step.id).collect()));
         for planned in &planned[taken..] {
             state.later_picks.clone_from(&planned.later_picks);
+            if let Some(cache) = cache {
+                cache.count();
+            }
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
-                    // What the clock ended is tried again by the next walk, so it and what follows isn't kept.
-                    let ended = state.ended_by_clock;
+                    // The next walk tries again what the clock or a stop ended, so it and what follows isn't kept.
+                    let ended = state.ended_early;
                     if let Some(cache) = cache.filter(|cache| cache.keeps() && !ended) {
                         links.push(cache::Link::after(planned, &state, &recorder));
                         cache.walked(&state, &links);
@@ -501,8 +504,8 @@ struct WalkState<'a> {
     overlaps: overlaps::Overlaps,
     /// What is left of the time the walk may spend explaining failed fillets and chamfers.
     diagnosis_left: web_time::Duration,
-    /// Whether the clock ended a step the kernel might have built, so another walk may get further.
-    ended_by_clock: bool,
+    /// Whether the clock ended a step the kernel might have built, or a stop the walk, so another walk may get further.
+    ended_early: bool,
 }
 
 impl<'a> WalkState<'a> {
@@ -556,7 +559,7 @@ impl<'a> WalkState<'a> {
             volumes: Rc::default(),
             overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
-            ended_by_clock: false,
+            ended_early: false,
         }
     }
 
@@ -1390,6 +1393,7 @@ impl<'a> WalkState<'a> {
             return;
         }
         let step = &self.take_pieces(step);
+        self.ended_early |= self.sources.ended();
         if let Some(halt) = self.sources.halted(walked) {
             self.fail(step.id, halt);
             self.snapshots.push((step.id, self.body.clone()));

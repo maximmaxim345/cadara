@@ -65,6 +65,12 @@ pub trait ProjectInputs {
         None
     }
 
+    /// Whether nobody takes the model any more. The walk then leaves out the steps from here on
+    /// ([`Self::halted`]), and the cache keeps those before.
+    fn ended(&self) -> bool {
+        false
+    }
+
     /// The parameters among `names` of the assembly the built part sits inline in.
     fn outer_parameters(&self, _names: &[String]) -> Vec<crate::expression::Parameter> {
         Vec::new()

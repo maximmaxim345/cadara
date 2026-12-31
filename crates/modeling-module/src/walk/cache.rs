@@ -14,6 +14,7 @@ use project::{Attachment, AttachmentId};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
@@ -56,6 +57,12 @@ pub struct Walking<'a> {
     sharing: RefCell<Option<RwLockWriteGuard<'a, Chain>>>,
     /// The chain of this walk, published once its result is triangulated.
     kept: RefCell<Option<Chain>>,
+    /// The walks of other caches it may go on from.
+    lent: Vec<Arc<WalkCache>>,
+    /// Whether nobody triangulates its result.
+    bare: bool,
+    /// Counts the steps it applies, for a walk whose inputs don't.
+    steps: Option<&'a AtomicU64>,
 }
 
 /// The running walk that keeps its steps, for the walks beside it that share steps with it.
@@ -64,6 +71,8 @@ struct Ahead {
     suppressed: HashMap<Uuid, String>,
     reserved: BTreeSet<u32>,
     part_names: Vec<(BodyId, String)>,
+    /// Whether a step so far read `reserved` and whether one read `part_names`.
+    read: [bool; 2],
     /// How long each walked step took, zero for those taken from the chain.
     took: Vec<web_time::Duration>,
     since: web_time::Instant,
@@ -73,6 +82,8 @@ struct Ahead {
 /// A walk beside the running one that waits for its state after so many `steps`.
 struct Wanted {
     steps: usize,
+    /// Whether both walks reserve the same part numbers and whether they name the parts alike.
+    same: [bool; 2],
     news: mpsc::Sender<News>,
     /// Dead once that walk stopped waiting.
     waits: Weak<()>,
@@ -91,6 +102,12 @@ struct Handed {
     links: Vec<Link>,
     after: Saved,
     overlaps: Overlaps,
+}
+
+/// The state and links [`Walking::take_leading`] gives, on shapes only the walk taking them holds.
+struct Taken<'a> {
+    links: Vec<Link>,
+    state: WalkState<'a>,
 }
 
 #[derive(Default)]
@@ -119,7 +136,10 @@ pub(super) struct Link {
     later_picks: Vec<TopoRef>,
     /// The attachments the step read, and whether the project held them.
     attachments: Vec<(AttachmentId, bool)>,
-    after: Arc<Saved>,
+    read_reserved: bool,
+    read_part_names: bool,
+    /// `None` for a step before the last one taken from another cache, which only that cache still holds.
+    after: Option<Arc<Saved>>,
 }
 
 /// What a walk carries from one step to the next.
@@ -186,6 +206,10 @@ impl ProjectInputs for Recorder<'_> {
     fn halted(&self, step: crate::inputs::WalkedStep) -> Option<crate::inputs::Halt> {
         self.inner.halted(step)
     }
+
+    fn ended(&self) -> bool {
+        self.inner.ended()
+    }
 }
 
 /// One planned step with its inputs as the walk reads them.
@@ -198,6 +222,14 @@ pub(super) struct Planned<'p, 's> {
 }
 
 impl Chain {
+    /// How many of the `shared` leading steps lie before the last one whose state is held here.
+    fn held(&self, shared: usize) -> usize {
+        let held = self.links[..shared]
+            .iter()
+            .rposition(|link| link.after.is_some());
+        held.map_or(0, |last| last + 1)
+    }
+
     /// How many leading steps of `planned` its walk walked alike.
     fn shared(
         &self,
@@ -238,8 +270,8 @@ fn walked_alike(
                 && link.error == *error
                 && link.previewed == planned.previewed
                 && link.later_picks == planned.later_picks
-                && (same_reserved || !link.after.bodies.read_reserved())
-                && (same_part_names || !link.after.read_part_names)
+                && (same_reserved || !link.read_reserved)
+                && (same_part_names || !link.read_part_names)
                 && link
                     .attachments
                     .iter()
@@ -258,13 +290,15 @@ fn plan<'p>(
         .map(|planned| (planned.walked, planned.previewed))
 }
 
+/// Whether what a walk `read` ([`Ahead::read`]) is what a walk with the `same` ([`Wanted::same`]) would.
+fn reads_alike(read: [bool; 2], same: [bool; 2]) -> bool {
+    read.iter().zip(same).all(|(read, same)| same || !read)
+}
+
 impl Ahead {
-    /// How many leading steps of `planned` this walk walks too.
-    fn shared(&self, state: &WalkState<'_>, planned: &[Planned<'_, '_>]) -> usize {
-        if self.suppressed != state.suppressed
-            || self.reserved != *state.bodies.reserved()
-            || self.part_names != state.part_names
-        {
+    /// How many leading steps of `planned` a walk with the `same` walks too as far as this one knows.
+    fn shared(&self, same: [bool; 2], state: &WalkState<'_>, planned: &[Planned<'_, '_>]) -> usize {
+        if self.suppressed != state.suppressed || !reads_alike(self.read, same) {
             return 0;
         }
         self.plan
@@ -298,6 +332,11 @@ impl WalkCache {
         self.walking(None)
     }
 
+    /// Whether a walk keeping its steps here began, so one that borrows them finds or waits for them.
+    pub fn has_begun(&self) -> bool {
+        self.ahead().is_some() || !self.read().links.is_empty()
+    }
+
     /// Whether no walk keeps its steps in this cache now. Never waits.
     pub fn is_free(&self) -> bool {
         self.try_keep().is_some()
@@ -317,6 +356,9 @@ impl WalkCache {
             keeps,
             sharing: RefCell::new(None),
             kept: RefCell::new(None),
+            lent: Vec::new(),
+            bare: false,
+            steps: None,
         }
     }
 
@@ -333,7 +375,37 @@ impl WalkCache {
     }
 }
 
+impl<'a> Walking<'a> {
+    /// This walk, adding the steps it applies to `steps`.
+    #[must_use]
+    pub const fn counting(mut self, steps: &'a AtomicU64) -> Self {
+        self.steps = Some(steps);
+        self
+    }
+
+    pub(super) fn count(&self) {
+        if let Some(steps) = self.steps {
+            steps.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
 impl Walking<'_> {
+    /// This walk, going on from one of `lent` where that walked more of its steps than the cache holds.
+    #[must_use]
+    pub fn borrowing(mut self, lent: Vec<Arc<WalkCache>>) -> Self {
+        self.lent = lent;
+        self
+    }
+
+    /// This walk, whose result nobody triangulates. A later walk ending where it does goes on
+    /// from copies, so what this one built is never written into.
+    #[must_use]
+    pub const fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
     /// Whether this walk keeps its steps in the cache.
     pub(super) const fn keeps(&self) -> bool {
         self.keeps.is_some()
@@ -349,27 +421,55 @@ impl Walking<'_> {
         recorder: &Recorder<'_>,
     ) -> (usize, Vec<Link>) {
         if !self.keeps() {
-            return (self.resume_beside(state, planned, recorder), Vec::new());
+            return (
+                self.take_leading(0, state, planned, recorder).len(),
+                Vec::new(),
+            );
         }
         let chain = self.cache.read();
-        let shared = chain.shared(state, planned, recorder);
+        let shared = chain.held(chain.shared(state, planned, recorder));
         let links = chain.links[..shared].to_vec();
         let overlaps = chain.overlaps.clone();
         // A walk ending inside the last one shares edges with later models already shown, which meshing this one would write into.
         let copy = shared < planned.len() || shared < chain.links.len() || chain.went_on;
         drop(chain);
+        // Before other walks can wait for this one, so two never wait for each other.
+        let taken = self
+            .lent
+            .iter()
+            .fold(None, |best: Option<Taken<'_>>, lent| {
+                let held = best.as_ref().map_or(shared, |best| best.links.len());
+                lent.lend(held, state, planned, recorder).or(best)
+            });
+        let borrowed = taken.map(|taken| {
+            *state = taken.state;
+            // The states held here serve a later walk that leaves these steps sooner.
+            let mut all = links.clone();
+            all.extend(taken.links.into_iter().skip(shared));
+            all
+        });
+        let shared = borrowed.as_ref().map_or(shared, Vec::len);
+        let taken = borrowed.as_ref().unwrap_or(&links);
+        let read = [
+            taken.iter().any(|link| link.read_reserved),
+            taken.iter().any(|link| link.read_part_names),
+        ];
         *self.cache.ahead() = Some(Ahead {
             plan: plan(planned).collect(),
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
             part_names: state.part_names.clone(),
+            read,
             took: vec![web_time::Duration::ZERO; shared],
             since: web_time::Instant::now(),
             wanted: Vec::new(),
         });
-        if let Some(last) = links.last() {
+        if let Some(links) = borrowed {
+            return (shared, links);
+        }
+        if let Some(last) = links.last().and_then(|link| link.after.as_ref()) {
             let fresh = state.clone();
-            state.restore(&last.after);
+            state.restore(last);
             state.overlaps = overlaps;
             if !copy {
                 *self.sharing.borrow_mut() = Some(self.cache.write());
@@ -385,37 +485,44 @@ impl Walking<'_> {
     }
 
     /// [`Self::resume`] beside the walk keeping its steps, on copies, since that walk may write into its own shapes.
-    fn resume_beside(
+    /// Returns the links of the steps taken, none and without a copy where those are no more than `held`.
+    fn take_leading(
         &self,
+        held: usize,
         state: &mut WalkState<'_>,
         planned: &[Planned<'_, '_>],
         recorder: &Recorder<'_>,
-    ) -> usize {
+    ) -> Vec<Link> {
         let known = self.cache.read().shared(state, planned, recorder);
+        let known = known.max(held);
         if let Some(handed) = self.handed(known, state, planned, recorder) {
             let steps = handed.links.len();
-            if walked_alike(&handed.links, true, true, planned, recorder) == steps {
+            if steps > held && walked_alike(&handed.links, true, true, planned, recorder) == steps {
                 state.restore(&handed.after);
                 state.overlaps = handed.overlaps;
-                return steps;
+                return handed.links;
             }
         }
         let chain = self.cache.read();
-        let shared = chain.shared(state, planned, recorder);
-        let Some(last) = chain.links[..shared].last() else {
-            return 0;
+        let shared = chain.held(chain.shared(state, planned, recorder));
+        if shared <= held {
+            return Vec::new();
+        }
+        let links = chain.links[..shared].to_vec();
+        let Some(last) = links.last().and_then(|link| link.after.as_ref()) else {
+            return Vec::new();
         };
         let fresh = state.clone();
-        state.restore(&last.after);
+        state.restore(last);
         state.overlaps = chain.overlaps.clone();
         // The next chain may only replace this one once its shapes are copied.
         let copied = state.copy_shapes();
         drop(chain);
         if !copied {
             *state = fresh;
-            return 0;
+            return Vec::new();
         }
-        shared
+        links
     }
 
     /// The state the running walk hands over after the last step it shares
@@ -432,7 +539,11 @@ impl Walking<'_> {
     ) -> Option<Handed> {
         let mut ahead = self.cache.ahead();
         let running = ahead.as_mut()?;
-        let shared = running.shared(state, planned);
+        let same = [
+            running.reserved == *state.bodies.reserved(),
+            running.part_names == state.part_names,
+        ];
+        let shared = running.shared(same, state, planned);
         if shared <= known {
             return None;
         }
@@ -444,6 +555,7 @@ impl Walking<'_> {
         let waits = Arc::new(());
         running.wanted.push(Wanted {
             steps: shared,
+            same,
             news,
             waits: Arc::downgrade(&waits),
         });
@@ -454,6 +566,7 @@ impl Walking<'_> {
             let news =
                 limit.map_or_else(|| heard.recv().ok(), |limit| heard.recv_timeout(limit).ok());
             match news? {
+                News::Walks(_) if recorder.ended() => return None,
                 News::Walks(step) => recorder.walking(step),
                 News::Handed(handed) => return Some(*handed),
             }
@@ -468,6 +581,12 @@ impl Walking<'_> {
             return;
         };
         running.took.push(running.since.elapsed());
+        running.read = [state.bodies.read_reserved(), state.read_part_names];
+        let read = running.read;
+        // One that would read something else walks on its own.
+        running
+            .wanted
+            .retain(|wanted| reads_alike(read, wanted.same));
         let ready: Vec<_> = running
             .wanted
             .extract_if(.., |wanted| wanted.steps <= links.len())
@@ -485,8 +604,11 @@ impl Walking<'_> {
             }
             let links = &links[..wanted.steps];
             let mut copy = state.clone();
-            if let Some(last) = links.last() {
-                copy.restore(&last.after);
+            match links.last().map(|link| link.after.as_ref()) {
+                Some(Some(after)) => copy.restore(after),
+                // Only another cache holds the state, so the waiting walk walks there itself.
+                Some(None) => continue,
+                None => {}
             }
             if copy.copy_shapes() {
                 let _ = wanted.news.send(News::Handed(Box::new(Handed {
@@ -503,14 +625,21 @@ impl Walking<'_> {
 
     /// Keeps the links of the walk that ended in `state`, for other walks to read once the result is triangulated.
     pub(super) fn keep(&self, state: &WalkState<'_>, links: Vec<Link>) {
+        if self.sharing.borrow().is_none() && !state.ended_early {
+            let chain = self.cache.read();
+            let old = links.len().checked_sub(1).and_then(|i| chain.links.get(i));
+            // A walk to an earlier step leaves the later ones for the next walk to its end.
+            if links.len() < chain.links.len() && links.last().zip(old).is_some_and(same_state) {
+                return;
+            }
+        }
         // A walk that writes into the last one's chain goes on just as far.
-        let went_on = state.ended_by_clock
+        let went_on = self.bare
+            || state.ended_early
             || (self.sharing.borrow().is_none() && {
                 let chain = self.cache.read();
                 let old = links.len().checked_sub(1).and_then(|i| chain.links.get(i));
-                let same_end = (links.last().zip(old))
-                    .is_some_and(|(new, old)| Arc::ptr_eq(&new.after, &old.after));
-                same_end && (chain.went_on || links.len() < chain.links.len())
+                links.last().zip(old).is_some_and(same_state) && chain.went_on
             });
         *self.kept.borrow_mut() = Some(Chain {
             suppressed: state.suppressed.clone(),
@@ -551,8 +680,42 @@ impl Link {
             previewed: planned.previewed,
             later_picks: planned.later_picks.clone(),
             attachments: recorder.take(),
-            after: Arc::new(state.save()),
+            read_reserved: state.bodies.read_reserved(),
+            read_part_names: state.read_part_names,
+            after: Some(Arc::new(state.save())),
         }
+    }
+}
+
+impl WalkCache {
+    /// The steps of `planned` the walk held here walked alike, for a walk of another cache that has `held` of them, `None` when that is no more.
+    fn lend<'a>(
+        &self,
+        held: usize,
+        state: &WalkState<'a>,
+        planned: &[Planned<'_, '_>],
+        recorder: &Recorder<'_>,
+    ) -> Option<Taken<'a>> {
+        if planned.len() <= held {
+            return None;
+        }
+        let mut state = state.clone();
+        let mut links = self
+            .beside()
+            .take_leading(held, &mut state, planned, recorder);
+        for link in &mut links {
+            link.after = None;
+        }
+        links.last_mut()?.after = Some(Arc::new(state.save()));
+        Some(Taken { links, state })
+    }
+}
+
+/// Whether two links hold the very same state.
+fn same_state((a, b): (&Link, &Link)) -> bool {
+    match (&a.after, &b.after) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        _ => false,
     }
 }
 
