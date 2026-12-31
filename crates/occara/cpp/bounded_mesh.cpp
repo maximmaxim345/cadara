@@ -9,6 +9,7 @@
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepMesh_MeshAlgoFactory.hxx>
 #include <BRep_Tool.hxx>
+#include <GCPnts_TangentialDeflection.hxx>
 #include <IMeshData_Edge.hxx>
 #include <IMeshData_Face.hxx>
 #include <IMeshData_Model.hxx>
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <numeric>
 #include <unordered_set>
 #include <vector>
@@ -39,6 +41,21 @@ constexpr double MOST_TRIANGLES = 300'000;
 // A full circle takes as many at a deflection of 0.01 mm when its radius is 6.3 m. A flat face takes time
 // with the square of the points around it.
 constexpr double MOST_EDGE_POINTS = 5'000;
+
+// A file keeps the triangles of the kernel until all curved faces together take more, or one of them takes
+// more than the second number. Meshing one takes memory with the square of its triangles, about 1.2 GB for so
+// many, and over 6 GB for a million.
+constexpr double UNEVEN_EXACT = 1'000'000;
+constexpr double MOST_IN_KERNEL = 300'000;
+// The kernel looks up triangles of a flat face in a few hundred cells. Of a face with so many points around it
+// each takes gigabytes, so it gets fewer cells.
+constexpr double MANY_AROUND = 5'000;
+// Even so its memory grows with the square of the points of each outline, about 3 GB for so many squares.
+constexpr double MOST_SQUARED_EXACT = 2e9;
+// The kernel lays a grid on a cone, which needs none. One with so many triangles takes over half a gigabyte.
+constexpr double LARGE_CONE = 100'000;
+// Where the outline covers less of the box around it, the number of triangles inside is a guess.
+constexpr double SMALL_PART = 0.1;
 
 using Range = std::array<double, 2>;
 
@@ -158,30 +175,55 @@ public:
   }
 };
 
-Bends bends_of(const IMeshData::IFaceHandle &face, double angle) {
+// The parameters a face lies in.
+struct Outline {
   Range from{RealLast(), RealLast()}, to{RealFirst(), RealFirst()};
-  each_boundary_curve(face, [&](const IMeshData::IPCurveHandle &curve) {
-    for (int i = 0; i < curve->ParametersNb(); ++i) {
-      const gp_Pnt2d &at = curve->GetPoint(i);
-      from = {std::min(from[0], at.X()), std::min(from[1], at.Y())};
-      to = {std::max(to[0], at.X()), std::max(to[1], at.Y())};
+  // Which part of the box from `from` to `to` lies inside the outline.
+  double part = 1.0;
+
+  explicit Outline(const IMeshData::IFaceHandle &face) {
+    double twice = 0.0;
+    each_boundary_curve(face, [&](const IMeshData::IPCurveHandle &curve) {
+      const double way = curve->IsForward() ? 1.0 : -1.0;
+      for (int i = 0; i < curve->ParametersNb(); ++i) {
+        const gp_Pnt2d &at = curve->GetPoint(i);
+        from = {std::min(from[0], at.X()), std::min(from[1], at.Y())};
+        to = {std::max(to[0], at.X()), std::max(to[1], at.Y())};
+        twice += i == 0 ? 0.0 : way * curve->GetPoint(i - 1).XY().Crossed(at.XY());
+      }
+    });
+    const double box = (to[0] - from[0]) * (to[1] - from[1]);
+    if (box > 0.0) {
+      part = std::min(std::abs(twice) / 2.0 / box, 1.0);
     }
-  });
-  return Bends(*face->GetSurface(), from, to, angle);
+  }
+};
+
+Bends bends_of(const IMeshData::IFaceHandle &face, double angle) {
+  const Outline outline(face);
+  return Bends(*face->GetSurface(), outline.from, outline.to, angle);
 }
 
-// Whether the kernel puts points inside a face of the type because it curves.
-bool takes_inner_points(GeomAbs_SurfaceType type) {
-  return type != GeomAbs_Plane && type != GeomAbs_Cylinder && type != GeomAbs_Cone;
+// About how many triangles the kernel makes of a cone, on which it lays a grid (`BRepMesh_ConeRangeSplitter`).
+double cone_triangles(const IMeshData::IFaceHandle &face, const IMeshTools_Parameters &parameters) {
+  const Outline outline(face);
+  const gp_Cone cone = face->GetSurface()->Cone();
+  const auto radius_at = [&](double v) { return std::abs(cone.RefRadius() + v * std::sin(cone.SemiAngle())); };
+  const double radius = std::max(radius_at(outline.from[1]), radius_at(outline.to[1]));
+  const double step = GCPnts_TangentialDeflection::ArcAngularStep(radius, parameters.Deflection, parameters.Angle, parameters.MinSize);
+  const double along = (outline.to[1] - outline.from[1]) / (step * radius);
+  return 2.0 * (outline.to[0] - outline.from[0]) / step * along / std::max(std::log(along), 1.0);
 }
 
-// About how many triangles the kernel makes of a face.
+// Whether the kernel knows how far apart rows on a face of the type may lie.
+bool knows_rows(GeomAbs_SurfaceType type) {
+  return type == GeomAbs_Torus || type == GeomAbs_Sphere || type == GeomAbs_Cone;
+}
+
+// About how many triangles the kernel makes of another face that takes points inside.
 double kernel_triangles(const IMeshData::IFaceHandle &face, const IMeshTools_Parameters &parameters) {
   const Bends bends = bends_of(face, parameters.Angle);
-  const GeomAbs_SurfaceType type = face->GetSurface()->GetType();
-  // Of these it knows how far apart rows may lie.
-  const bool in_rows = type == GeomAbs_Torus || type == GeomAbs_Sphere;
-  return in_rows ? bends.row_triangles(parameters.Deflection) : bends.even_triangles(parameters.Deflection);
+  return knows_rows(face->GetSurface()->GetType()) ? bends.row_triangles(parameters.Deflection) : bends.even_triangles(parameters.Deflection);
 }
 
 // The rows of a face and its parameters in steps between them, so that triangles between rows have even sides.
@@ -209,6 +251,9 @@ protected:
 
 // Meshes a face with the points where its rows cross.
 class RowAlgo : public BRepMesh_DelaunayDeflectionControlMeshAlgo<RowSplitter, BRepMesh_DelaunayBaseMeshAlgo> {
+  static constexpr int ROUNDS = 9;
+  const bool exact;
+
   // Where the boundary crosses each row in u, in order along v. The face lies between every other two.
   std::vector<std::vector<double>> crossings(const std::vector<double> &rows) const {
     std::vector<std::vector<double>> result(rows.size());
@@ -246,13 +291,36 @@ class RowAlgo : public BRepMesh_DelaunayDeflectionControlMeshAlgo<RowSplitter, B
     }
   }
 
+public:
+  explicit RowAlgo(bool exact) : exact(exact) {}
+
 protected:
   // The kernel looks up the circles around triangles in cells. Small ones take gigabytes, since the first
   // triangles reach across the face and lie in all of them.
   std::pair<int, int> getCellsCount(const int) override {
     constexpr size_t STEPS = 32;
     const auto &[u, v] = getRangeSplitter().rows;
+    if (exact) {
+      return {1, 1};
+    }
     return {static_cast<int>(std::max<size_t>(u.size() / STEPS, 2)), static_cast<int>(std::max<size_t>(v.size() / STEPS, 2))};
+  }
+
+  // Inserts every 256th row first, then those between them and so on. The kernel's own order leaves triangles
+  // that reach across the face until the last point, and their circles take memory in every cell.
+  void insert_in_rounds(BRepMesh_Delaun &mesher, std::array<IMeshData::VectorOfInteger, ROUNDS> &points,
+                        const Message_ProgressRange &range) {
+    const auto cells = [](const std::vector<double> &rows, int round) {
+      return std::min(static_cast<int>(rows.size() >> round) / 8, 32);
+    };
+    const auto &[u, v] = getRangeSplitter().rows;
+    Message_ProgressScope steps(range, "Rounds", ROUNDS);
+    for (int round = ROUNDS - 1; round >= 0; --round) {
+      if (!points[round].IsEmpty()) {
+        mesher.InitCirclesTool(cells(u, round), cells(v, round));
+        mesher.AddVertices(points[round], steps.Next());
+      }
+    }
   }
 
   // The kernel holds every point against the whole boundary, which takes most of the time of a long face.
@@ -261,36 +329,61 @@ protected:
     const std::vector<std::vector<double>> crossed = crossings(u);
     // Closer to the boundary a point only makes thin triangles.
     const double gap = 0.2 * getRangeSplitter().GetDelta().second;
-    IMeshData::VectorOfInteger points(256, getAllocator());
+    std::array<IMeshData::VectorOfInteger, ROUNDS> points;
     for (size_t i = 0; i < u.size(); ++i) {
       for (size_t k = 1; k < crossed[i].size(); k += 2) {
         const auto first = std::upper_bound(v.begin(), v.end(), crossed[i][k - 1] + gap);
         for (auto at = first; at != v.end() && *at < crossed[i][k] - gap; ++at) {
           const gp_Pnt2d point(u[i], *at);
-          points.Append(registerNode(getRangeSplitter().Point(point), point, BRepMesh_Free, false));
+          const size_t place = (i + 1) | (at - v.begin() + 1);
+          int round = 0;
+          while (exact && round + 1 < ROUNDS && (place >> round & 1) == 0) {
+            ++round;
+          }
+          points[round].Append(registerNode(getRangeSplitter().Point(point), point, BRepMesh_Free, false));
         }
       }
     }
     Message_ProgressScope steps(range, "Rows", 5);
-    mesher.AddVertices(points, steps.Next());
-    split_far(mesher, steps);
+    if (!exact) {
+      mesher.AddVertices(points[0], steps.Next());
+      split_far(mesher, steps);
+      return;
+    }
+    insert_in_rounds(mesher, points, steps.Next());
+    // Like the kernel this leaves those faces whose rows are exact. Around the pole of a ball it would split
+    // triangles without end.
+    if (!knows_rows(getDFace()->GetSurface()->GetType()) && getStructure()->ElementsOfDomain().Extent() > 0) {
+      optimizeMesh(mesher, steps.Next());
+    }
   }
+};
+
+// Meshes a flat face like the kernel with the fewest cells.
+class FlatAlgo : public BRepMesh_DelaunayNodeInsertionMeshAlgo<BRepMesh_DefaultRangeSplitter, BRepMesh_DelaunayBaseMeshAlgo> {
+protected:
+  std::pair<int, int> getCellsCount(const int) override { return {1, 1}; }
 };
 
 using Faces = std::unordered_set<const IMeshData_Face *>;
 
-// Meshes the faces `in_rows` by rows and the others as the kernel does.
+// Meshes the faces `in_rows` by rows, those `in_few_cells` with fewer cells and the others as the kernel does.
 class ChosenAlgo : public IMeshTools_MeshAlgo {
-  const Faces &in_rows;
+  const Faces &in_rows, &in_few_cells;
+  const bool exact;
   occ::handle<IMeshTools_MeshAlgo> kernel;
 
 public:
-  ChosenAlgo(const Faces &in_rows, const occ::handle<IMeshTools_MeshAlgo> &kernel) : in_rows(in_rows), kernel(kernel) {}
+  ChosenAlgo(const Faces &in_rows, const Faces &in_few_cells, bool exact,
+             const occ::handle<IMeshTools_MeshAlgo> &kernel)
+      : in_rows(in_rows), in_few_cells(in_few_cells), exact(exact), kernel(kernel) {}
 
   void Perform(const IMeshData::IFaceHandle &face, const IMeshTools_Parameters &parameters,
                const Message_ProgressRange &range) override {
     if (in_rows.count(face.get()) != 0) {
-      RowAlgo().Perform(face, parameters, range);
+      RowAlgo(exact).Perform(face, parameters, range);
+    } else if (in_few_cells.count(face.get()) != 0) {
+      FlatAlgo().Perform(face, parameters, range);
     } else {
       kernel->Perform(face, parameters, range);
     }
@@ -299,11 +392,13 @@ public:
 
 class ChosenAlgoFactory : public BRepMesh_MeshAlgoFactory {
 public:
-  Faces in_rows;
+  Faces in_rows, in_few_cells;
+  // Whether the rows stay within the deflection whatever that takes.
+  bool exact = false;
 
   occ::handle<IMeshTools_MeshAlgo> GetAlgo(const GeomAbs_SurfaceType type,
                                            const IMeshTools_Parameters &parameters) const override {
-    return new ChosenAlgo(in_rows, BRepMesh_MeshAlgoFactory::GetAlgo(type, parameters));
+    return new ChosenAlgo(in_rows, in_few_cells, exact, BRepMesh_MeshAlgoFactory::GetAlgo(type, parameters));
   }
 };
 
@@ -320,43 +415,109 @@ double fair_share(std::vector<double> amounts, double most) {
   return RealLast();
 }
 
+// The sum of the largest of `amounts` that a computer with many cores works on at the same time. A fixed
+// number, so that every computer takes the same shapes.
+double largest(std::vector<double> amounts) {
+  std::sort(amounts.begin(), amounts.end(), std::greater<>());
+  amounts.resize(std::min<size_t>(amounts.size(), 16));
+  return std::accumulate(amounts.begin(), amounts.end(), 0.0);
+}
+
+struct Limits {
+  // From how many triangles of all curved faces together the greediest get rows.
+  double uneven_from;
+  // From how many of the rows they get a larger deflection.
+  double coarser_from;
+  // Above how many for the whole shape it gets none.
+  double most;
+  // The most points of an outline squared, summed over the flat faces meshed at the same time, above which no
+  // number of triangles tells what it takes.
+  double squared;
+};
+
 class BoundedFaces : public BRepMesh_FaceDiscret {
+  const Limits limits;
   occ::handle<ChosenAlgoFactory> algos;
 
-  explicit BoundedFaces(const occ::handle<ChosenAlgoFactory> &algos) : BRepMesh_FaceDiscret(algos), algos(algos) {}
+  BoundedFaces(const Limits &limits, const occ::handle<ChosenAlgoFactory> &algos)
+      : BRepMesh_FaceDiscret(algos), limits(limits), algos(algos) {}
 
 public:
-  BoundedFaces() : BoundedFaces(new ChosenAlgoFactory) {}
+  PlannedMesh planned;
+
+  explicit BoundedFaces(const Limits &limits) : BoundedFaces(limits, new ChosenAlgoFactory) {
+    algos->exact = limits.coarser_from == RealLast();
+  }
 
 protected:
   bool performInternal(const occ::handle<IMeshData_Model> &model, const IMeshTools_Parameters &parameters,
                        const Message_ProgressRange &range) override {
-    std::vector<double> kernel(model->FacesNb());
+    // The triangles the kernel makes of each face that takes points inside, and those of its cones, which it
+    // meshes in the same way until one takes a lot of memory.
+    std::vector<double> kernel(model->FacesNb()), cones(kernel.size());
+    std::vector<double> parts(kernel.size(), 1.0);
     OSD_Parallel::For(
         0, model->FacesNb(),
         [&](int i) {
           const IMeshData::IFaceHandle &face = model->GetFace(i);
-          if (!face->IsSet(IMeshData_Failure) && takes_inner_points(face->GetSurface()->GetType())) {
-            try {
+          const GeomAbs_SurfaceType type = face->GetSurface()->GetType();
+          if (face->IsSet(IMeshData_Failure) || type == GeomAbs_Plane || type == GeomAbs_Cylinder) {
+            return;
+          }
+          try {
+            if (type != GeomAbs_Cone) {
               kernel[i] = kernel_triangles(face, parameters);
-            } catch (const Standard_Failure &) {
-              // A surface without curvature somewhere stays with the kernel.
+            } else if (algos->exact) {
+              cones[i] = cone_triangles(face, parameters);
             }
+            parts[i] = Outline(face).part;
+          } catch (const Standard_Failure &) {
+            // A surface without curvature somewhere stays with the kernel.
           }
         },
         !parameters.InParallel);
-    const double kernel_share = fair_share(kernel, MOST_TRIANGLES);
+    const double kernel_share = std::min(fair_share(kernel, limits.uneven_from), MOST_IN_KERNEL);
     std::vector<double> rows(kernel.size());
     for (size_t i = 0; i < kernel.size(); ++i) {
-      if (kernel[i] > kernel_share) {
+      if (kernel[i] > kernel_share || cones[i] > LARGE_CONE) {
         const IMeshData::IFaceHandle &face = model->GetFace(static_cast<int>(i));
         algos->in_rows.insert(face.get());
         rows[i] = bends_of(face, parameters.Angle).row_triangles(parameters.Deflection);
       }
     }
-    const double row_share = fair_share(rows, MOST_TRIANGLES);
+    std::vector<double> inside(kernel.size()), squares(kernel.size());
+    double guessed = 0.0;
     for (size_t i = 0; i < kernel.size(); ++i) {
-      if (kernel[i] > kernel_share) {
+      const IMeshData::IFaceHandle &face = model->GetFace(static_cast<int>(i));
+      const bool flat = face->GetSurface()->GetType() == GeomAbs_Plane;
+      inside[i] = parts[i] * (rows[i] > 0.0 ? rows[i] : kernel[i] + cones[i]);
+      guessed += parts[i] < SMALL_PART ? inside[i] : 0.0;
+      double around = 0.0;
+      for (int j = 0; j < face->WiresNb(); ++j) {
+        double points = 0.0;
+        for (int k = 0; k < face->GetWire(j)->EdgesNb(); ++k) {
+          points += face->GetWire(j)->GetEdge(k)->GetPCurve(face.get(), face->GetWire(j)->GetEdgeOrientation(k))->ParametersNb() - 1.0;
+        }
+        around += points;
+        squares[i] += flat ? points * points : 0.0;
+      }
+      // Flat faces take about a triangle per point around them.
+      planned.all += inside[i] + around;
+      if (algos->exact && flat && around > MANY_AROUND) {
+        algos->in_few_cells.insert(face.get());
+      }
+    }
+    planned.at_once = largest(inside);
+    planned.guessed = guessed > planned.all / 2.0;
+    if (largest(squares) > limits.squared) {
+      planned.all = planned.at_once = RealLast();
+    }
+    if (planned.all > limits.most) {
+      return false;
+    }
+    const double row_share = fair_share(rows, limits.coarser_from);
+    for (size_t i = 0; i < kernel.size(); ++i) {
+      if (rows[i] > 0.0) {
         const IMeshData::IFaceHandle &face = model->GetFace(static_cast<int>(i));
         face->SetDeflection(bends_of(face, parameters.Angle).coarsened(parameters.Deflection, row_share));
       }
@@ -428,14 +589,27 @@ protected:
     return true;
   }
 };
+
+void mesh_in(const occ::handle<BRepMesh_Context> &context, const TopoDS_Shape &shape,
+             const IMeshTools_Parameters &parameters) {
+  BRepMesh_IncrementalMesh mesher;
+  mesher.ChangeParameters() = parameters;
+  mesher.SetShape(shape);
+  mesher.Perform(context);
+}
 } // namespace
 
 void mesh_bounded(const TopoDS_Shape &shape, const IMeshTools_Parameters &parameters) {
   const occ::handle<BRepMesh_Context> context = new BRepMesh_Context(parameters.MeshAlgo);
   context->SetEdgeDiscret(new BoundedEdges);
-  context->SetFaceDiscret(new BoundedFaces);
-  BRepMesh_IncrementalMesh mesher;
-  mesher.ChangeParameters() = parameters;
-  mesher.SetShape(shape);
-  mesher.Perform(context);
+  context->SetFaceDiscret(new BoundedFaces({MOST_TRIANGLES, MOST_TRIANGLES, RealLast(), RealLast()}));
+  mesh_in(context, shape, parameters);
+}
+
+PlannedMesh mesh_exact(const TopoDS_Shape &shape, const IMeshTools_Parameters &parameters, double most) {
+  const occ::handle<BRepMesh_Context> context = new BRepMesh_Context(parameters.MeshAlgo);
+  const occ::handle<BoundedFaces> faces = new BoundedFaces({UNEVEN_EXACT, RealLast(), most, MOST_SQUARED_EXACT});
+  context->SetFaceDiscret(faces);
+  mesh_in(context, shape, parameters);
+  return faces->planned;
 }

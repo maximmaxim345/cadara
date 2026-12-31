@@ -3,10 +3,10 @@ mod common;
 use common::coil_turn;
 use occara::{
     geom::{Direction, Point, Transformation},
-    shape::{AddableToWire, Edge, Loft, MappedMesh, Shape, Wire},
+    shape::{AddableToWire, Compound, Edge, Loft, MappedMesh, Shape, Wire},
 };
 use std::collections::HashMap;
-use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, FRAC_PI_6};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, TAU};
 use wasm_bindgen_test::*;
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -197,10 +197,102 @@ fn a_shape_of_a_usual_size_takes_the_same_triangles_with_bounds() {
     for shape in [rounded(10.0), rounded(500.0), coil_turn()] {
         let free = shape.deep_copy().unwrap().mesh_mapped(0.01).unwrap();
         let bounded = bounded(&shape.deep_copy().unwrap());
-        assert_eq!(free.vertices(), bounded.vertices());
-        assert_eq!(free.indices(), bounded.indices());
-        assert_eq!(free.edge_polylines(), bounded.edge_polylines());
+        let exact = shape.deep_copy().unwrap();
+        exact.triangulate_exact(0.01, f64::INFINITY).unwrap();
+        for limited in [bounded, exact.mesh_mapped(0.01).unwrap()] {
+            assert_eq!(free.vertices(), limited.vertices());
+            assert_eq!(free.indices(), limited.indices());
+            assert_eq!(free.edge_polylines(), limited.edge_polylines());
+        }
     }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_shape_with_too_many_triangles_or_points_tells_so_and_gets_none() {
+    wasm_libc::init();
+    let shape = rounded(500.0);
+    let planned = shape.triangulate_exact(0.01, 1000.0).unwrap().unwrap();
+    assert!(!shape.triangulated(1.0));
+    let made = shape.mesh_mapped(0.01).unwrap().indices().len() / 3;
+    // The kernel adds triangles where the first ones stray too far.
+    assert!(
+        (0.6..1.1).contains(&(planned.all / made as f64)),
+        "{planned:?}, {made}"
+    );
+
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let disc = Shape::cylinder(&axis, 4e6, 10.0).unwrap();
+    assert_eq!(disc.triangulate_exact(0.01, 1e9), Ok(None));
+    assert!(!disc.triangulated(1.0));
+
+    // The holes of a grille have more points together than the disc.
+    let mut holes = Compound::builder();
+    for i in 0..900 {
+        let at = Point::new(f64::from(i % 30) * 6.0, f64::from(i / 30) * 6.0, 0.0);
+        holes.add(&Shape::cylinder(&at.plane_axis_with(&Direction::z()), 2.5, 1.0).unwrap());
+    }
+    let grille = holes.build().triangulate_exact(0.0001, 0.0).unwrap();
+    assert!(
+        grille.is_some_and(|planned| planned.all > 1e6 && planned.at_once == 0.0),
+        "{grille:?}"
+    );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_cone_counts_the_grid_the_kernel_lays_on_it_until_it_is_very_large() {
+    wasm_libc::init();
+    let base = Point::origin().plane_axis_with(&Direction::z());
+    let counted = |radius: f64| {
+        let cone = Shape::cone(&base, radius, radius / 10.0, 2.0 * radius).unwrap();
+        let planned = cone
+            .triangulate_exact(0.01, f64::INFINITY)
+            .unwrap()
+            .unwrap();
+        let mesh = cone.mesh_mapped(0.01).unwrap();
+        assert!(sides(&mesh).values().all(|&count| count == 2), "no gaps");
+        let made = (mesh.indices().len() / 3) as f64;
+        assert!(
+            (0.7..2.0).contains(&(planned.all / made)),
+            "{planned:?}, {made}"
+        );
+        made
+    };
+    assert!(counted(200.0) > 10_000.0);
+    // 550,000 on a grid.
+    assert!(counted(10_000.0) < 20_000.0);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_ball_counts_as_one_large_face_and_a_narrow_strip_of_it_as_a_guess() {
+    wasm_libc::init();
+    let ball = |radius: f64| {
+        let arc = Edge::arc_of_circle(
+            &Point::new(0.0, 0.0, -radius),
+            &Point::new(radius, 0.0, 0.0),
+            &Point::new(0.0, 0.0, radius),
+        );
+        let line = Edge::line(
+            &Point::new(0.0, 0.0, radius),
+            &Point::new(0.0, 0.0, -radius),
+        );
+        let half = Wire::new(&[&arc.unwrap(), &line.unwrap()]).unwrap();
+        let axis = Point::origin().axis_with(&Direction::z());
+        let turned = half.face().unwrap().revolve_op(&axis, TAU);
+        turned.shape().unwrap()
+    };
+    let whole = ball(1000.0).triangulate_exact(0.01, 0.0).unwrap().unwrap();
+    assert!(whole.at_once > 9e5 && !whole.guessed, "{whole:?}");
+
+    // A hoop at an angle, which lies in a box as large as the ball.
+    let shell = ball(1000.0).subtract(&ball(990.0)).unwrap();
+    let slab = Shape::cylinder(
+        &Point::new(0.0, -8.0, -6.0).plane_axis_with(&Direction::new(0.0, 0.8, 0.6).unwrap()),
+        2000.0,
+        20.0,
+    );
+    let hoop = shell.intersect(&slab.unwrap()).unwrap();
+    let hoop = hoop.triangulate_exact(0.01, 0.0).unwrap().unwrap();
+    assert!(hoop.guessed && hoop.all < 1e5, "{hoop:?}");
 }
 
 #[wasm_bindgen_test(unsupported = test)]

@@ -350,6 +350,30 @@ impl Shape {
         Ok(())
     }
 
+    /// [`Self::triangulate`] for a file, which stays within `deflection` whatever that takes. Returns
+    /// about how many triangles it takes, and makes none when they are more than `most`. Large round
+    /// faces get fewer, further apart where the surface curves less, once all together take a
+    /// million, and so does a very large cone. `None` stands for more than any number, when the
+    /// outline of a flat face alone takes gigabytes.
+    ///
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn triangulate_exact(
+        &self,
+        deflection: f64,
+        most: f64,
+    ) -> Result<Option<PlannedTriangles>, MeshError> {
+        let (mut all, mut at_once) = (0.0, 0.0);
+        let guessed =
+            ffi::Shape_triangulate_exact(&self.0, deflection, most, &mut all, &mut at_once)
+                .map_err(KernelError::from)?;
+        Ok((all < f64::MAX).then_some(PlannedTriangles {
+            all,
+            at_once,
+            guessed,
+        }))
+    }
+
     /// Whether [`Shape::mesh_mapped`] at `deflection` only reads the shape.
     #[must_use]
     pub fn triangulated(&self, deflection: f64) -> bool {
@@ -1153,6 +1177,18 @@ pub struct Measures {
     pub area: f64,
     pub volume: f64,
     pub center: [f64; 3],
+}
+
+/// About how many triangles [`Shape::triangulate_exact`] takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlannedTriangles {
+    pub all: f64,
+    /// Those inside the largest curved faces, which are meshed at the same time and take most of
+    /// the memory.
+    pub at_once: f64,
+    /// Whether most of them lie on faces that are narrow strips of their surface, so that `all`
+    /// can be far off.
+    pub guessed: bool,
 }
 
 /// The minimum distance between two shapes and where it is reached.

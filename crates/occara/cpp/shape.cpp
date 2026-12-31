@@ -584,13 +584,8 @@ Handle(Poly_Triangulation) left_out(const TopoDS_Face &face, double deflection) 
   return empty;
 }
 
-// Meshes `shape` and marks the faces it leaves out, since meshing one again can hang the kernel.
-void mesh_faces(const TopoDS_Shape &shape, double deflection, bool bounded) {
-  if (bounded) {
-    mesh_bounded(shape, mapped_parameters(deflection));
-  } else {
-    BRepMesh_IncrementalMesh mesher(shape, mapped_parameters(deflection));
-  }
+// Marks the faces the mesher left out, since meshing one again can hang the kernel.
+void mark_left_out(const TopoDS_Shape &shape, double deflection) {
   const BRep_Builder builder;
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
     const TopoDS_Face &face = TopoDS::Face(it.Current());
@@ -599,6 +594,11 @@ void mesh_faces(const TopoDS_Shape &shape, double deflection, bool bounded) {
       builder.UpdateFace(face, left_out(face, deflection));
     }
   }
+}
+
+void mesh_faces(const TopoDS_Shape &shape, double deflection) {
+  BRepMesh_IncrementalMesh mesher(shape, mapped_parameters(deflection));
+  mark_left_out(shape, deflection);
 }
 
 // Keep the triangulation read-only: instances and other threads share it.
@@ -638,14 +638,23 @@ void append_normals(std::vector<float> &normals, const TopoDS_Face &face,
 
 void Shape::triangulate(double deflection) const {
   if (!holds_triangulation(shape, deflection)) {
-    mesh_faces(shape, deflection, false);
+    mesh_faces(shape, deflection);
   }
 }
 
 void Shape::triangulate_bounded(double deflection) const {
   if (!holds_triangulation(shape, deflection)) {
-    mesh_faces(shape, deflection, true);
+    mesh_bounded(shape, mapped_parameters(deflection));
+    mark_left_out(shape, deflection);
   }
+}
+
+PlannedMesh Shape::triangulate_exact(double deflection, double most) const {
+  const PlannedMesh planned = mesh_exact(shape, mapped_parameters(deflection), most);
+  if (planned.all <= most) {
+    mark_left_out(shape, deflection);
+  }
+  return planned;
 }
 
 bool Shape::triangulated(double deflection) const {
