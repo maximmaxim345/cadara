@@ -8,7 +8,9 @@ mod peers;
 
 use annotations::AnnotationsModule;
 use assembly_module::AssemblyModule;
-use drawing_module::DrawingModule;
+use drawing_module::{
+    Direction, DrawingModule, DrawingTransaction, Finite, Paper, Scale, Sheet, Shows, View,
+};
 use materials::MaterialsModule;
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
@@ -20,12 +22,13 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
 use modules::{copy_document, Copied, CopyDocumentError};
 use peers::{bracket_of, depth, plain_rectangle, sketch_edit, EXTRUDE, SKETCH};
 use project::{
     Access, ChangeBuilder, DataId, DocumentId, ModuleRegistry, PlanDocumentsError, Project,
-    ProjectView, TakeDocumentsError,
+    ProjectView, TakeDocumentsError, WritesState,
 };
 use render_setup::RenderSetupModule;
 use serde_json::Value;
@@ -317,6 +320,78 @@ fn a_drawing_brings_the_models_it_shows() {
             built(&to, source);
         }
     }
+}
+
+/// Adds a new document `path` of the module `M` to `peer` and writes `all` to it.
+fn new_document<M: module::Module>(
+    peer: &mut peers::Peer,
+    reg: &ModuleRegistry,
+    path: &str,
+    all: impl IntoIterator<Item = <M::PersistentData as module::DataSection>::Args>,
+) -> DocumentId {
+    let from = view(&peer.project, reg);
+    let mut cb = ChangeBuilder::from(&from);
+    let made = from.create_document::<M>(&mut cb, path.try_into().unwrap());
+    let (document, primary) = (made.id, made.primary);
+    peer.project.apply_changes(cb, reg).unwrap();
+    let from = view(&peer.project, reg);
+    let mut cb = ChangeBuilder::from(&from);
+    let data = from.open_data_by_id::<M>(primary).unwrap();
+    for args in all {
+        data.apply_persistent(args, &mut cb);
+    }
+    peer.project.apply_changes(cb, reg).unwrap();
+    document
+}
+
+#[test]
+fn a_drawing_of_a_part_modeled_in_an_assembly_brings_the_assembly() {
+    let reg = modules::registry();
+    let mut peer = bracket_of(&reg, plain_rectangle());
+    let table = assemblies::new_assembly(&mut peer, &reg, "/Table");
+    let shown = view(&peer.project, &reg);
+    let mut cb = ChangeBuilder::from(&shown);
+    let leg =
+        assembly_module::new_inline_part(&shown, &mut cb, table, Placement::default()).unwrap();
+    peer.project.apply_changes(cb, &reg).unwrap();
+    let bracket = part(&view(&peer.project, &reg), peer.part);
+    edit(
+        &mut peer.project,
+        &reg,
+        leg,
+        ModelingModule::writes(&bracket),
+    );
+    let paper = Sheet::new("Sheet 1", Paper::A4, Scale::new(1, 1).unwrap());
+    let sheet = paper.id;
+    let drawing = new_document::<DrawingModule>(
+        &mut peer,
+        &reg,
+        "/Leg drawing",
+        [
+            DrawingTransaction::AddSheet(paper),
+            DrawingTransaction::AddView {
+                sheet,
+                view: View::new(Shows::Model {
+                    source: leg,
+                    direction: Direction::Front,
+                    at: [Finite::ZERO; 2],
+                    explosion: None,
+                }),
+            },
+        ],
+    );
+
+    let from = view(&peer.project, &reg);
+    let mut target = Project::new();
+    let copied = copy_document(&from, drawing, &mut target, &reg).unwrap();
+    assert_eq!(copied.count, 2);
+    assert_eq!(from.documents_read_by(drawing).len(), 2);
+    let to = view(&target, &reg);
+    let shows = to.references(primary(&to, copied.document));
+    let table = named(&to, "Table");
+    assert_eq!(to.owner_of(shows[0]), Some(table));
+    assert_ne!(shows, [primary(&to, table)]);
+    assert_eq!(built(&to, shows[0]), built(&from, leg));
 }
 
 #[test]

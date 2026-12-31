@@ -142,12 +142,12 @@ pub struct PlannedCopy {
 }
 
 impl ProjectView {
-    /// `document` and every document it reads, directly or through others, each once. Data that
-    /// is not the main one of a document is only read by its own document.
+    /// `document` and every document it reads, directly or through others, each once. A
+    /// drawing can also read data that is not the main one, as a part modeled in an assembly.
     #[must_use]
     pub fn documents_read_by(&self, document: DocumentId) -> Vec<DocumentId> {
-        let primaries: HashMap<DataId, DocumentId> = (self.documents.iter())
-            .map(|(id, document)| (document.primary, *id))
+        let owners: HashMap<DataId, DocumentId> = (self.documents.iter())
+            .flat_map(|(id, document)| document.data.iter().map(|data| (*data, *id)))
             .collect();
         let mut found = Vec::new();
         let mut seen = HashSet::from([document]);
@@ -158,7 +158,7 @@ impl ProjectView {
             };
             found.push(id);
             let read = document.data.iter().flat_map(|data| self.references(*data));
-            let read = read.filter_map(|data| primaries.get(&data).copied());
+            let read = read.filter_map(|data| owners.get(&data).copied());
             open.extend(read.filter(|id| seen.insert(*id)));
         }
         found
