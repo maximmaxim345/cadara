@@ -1609,8 +1609,7 @@ async fn fate(stores: &Stores, project: &Path, name: &str) -> Result<Option<Fate
 fn settle_aside(state: &mut State, project: &Path, name: &str, fate: Fate) -> Option<PathBuf> {
     match fate {
         Fate::Moved(to) => {
-            move_aside(&log_path(project), &log_path(&to), name);
-            return Some(to);
+            return move_aside(&log_path(project), &log_path(&to), name).then_some(to);
         }
         Fate::Restored(at, records) => {
             drop_aside(&log_path(project), name);

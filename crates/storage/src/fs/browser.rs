@@ -1527,17 +1527,24 @@ fn drop_aside(path: &Path, name: &str) {
 }
 
 /// Follows what is set aside for the file `from` as `name` to the file `to`.
-fn move_aside(from: &Path, to: &Path, name: &str) {
+fn move_aside(from: &Path, to: &Path, name: &str) -> bool {
     let Ok(storage) = local_storage() else {
-        return;
+        return false;
     };
-    let kept = storage.get_item(&aside_key(from, name)).ok().flatten();
-    drop_aside(from, name);
-    if let Some(kept) = kept {
-        if let Err(e) = storage.set_item(&aside_key(to, name), &kept) {
-            log::error!("moving what a tab set aside failed: {}", describe(&e));
-        }
+    let old = aside_key(from, name);
+    let Ok(Some(kept)) = storage.get_item(&old) else {
+        return false;
+    };
+    // This may be the only copy. Even restoring the old key could fail if another
+    // tab took its space, so keep it until the new one fits.
+    if let Err(e) = storage.set_item(&aside_key(to, name), &kept) {
+        log::error!("moving what a tab set aside failed: {}", describe(&e));
+        return false;
     }
+    if from != to && storage.get_item(&old).ok().flatten().as_ref() == Some(&kept) {
+        let _ = storage.remove_item(&old);
+    }
+    true
 }
 
 /// The names and paths of what is set aside inside `folder`.

@@ -1511,6 +1511,49 @@ async fn a_draft_kept_in_a_project_another_tab_renamed_goes_along() {
 }
 
 #[wasm_bindgen_test]
+async fn a_full_store_keeps_the_old_key_until_the_new_one_fits() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut leaving = Writer::open(&old, data, registry(false));
+    fs::swap_tab(&mut other);
+    let mut staying = Writer::open(&old, data, registry(false));
+    staying.add_sketch("First");
+    staying.save();
+    settle(&mut staying).await;
+    let new = dir.join("A considerably longer project name than the original");
+    fs::store().rename(&old, &new).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    leaving.add_sketch("Last");
+    leaving.leave();
+    drop(leaving);
+
+    // The leaving tab looks for its project as well once its last write is refused.
+    leave_room(0);
+    stored_or_told().await;
+    let moved = FolderChange::Moved {
+        from: old.clone(),
+        to: new.clone(),
+    };
+    assert_eq!(told(), [moved]);
+    fs::swap_tab(&mut other);
+    fs::store().find_aside();
+    stored_or_told().await;
+    free_room();
+    assert!(told().is_empty());
+    assert_eq!((aside(&old), aside(&new)), (1, 0));
+
+    fs::store().find_aside();
+    stored_or_told().await;
+    assert_eq!(told(), [FolderChange::Aside(new.clone())]);
+    assert_eq!((aside(&old), aside(&new)), (0, 1));
+    let mut reopened = Writer::open(&new, data, registry(false));
+    reopened.join_aside();
+    reopened.save();
+    settle(&mut reopened).await;
+    assert_eq!(steps(&in_storage(&new).await, data), ["First", "Last"]);
+}
+
+#[wasm_bindgen_test]
 async fn what_a_tab_set_aside_for_a_project_moved_or_deleted_since_is_found() {
     let (dir, mut other, old, data) = two_tabs().await;
     let mut leaving = Writer::open(&old, data, registry(false));
