@@ -1108,7 +1108,7 @@ impl App {
     }
 
     /// What Delete sends in the Delete question on screen, `None` without one.
-    fn delete_answer(&self) -> Option<HomeMessage> {
+    pub(crate) fn delete_answer(&self) -> Option<HomeMessage> {
         if self.delete_dialog().is_some() {
             Some(HomeMessage::Explorer(
                 crate::explorer::ExplorerMessage::ConfirmDelete,
