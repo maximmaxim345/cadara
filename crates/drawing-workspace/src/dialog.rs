@@ -434,7 +434,8 @@ impl DrawingWorkspace {
         self.write(cx);
     }
 
-    /// Writes what the dialog chose and closes it.
+    /// Writes what the dialog chose and closes it, which stays open when the project takes no
+    /// change now.
     pub(crate) fn write(&mut self, cx: &mut Cx<'_>) {
         let read = cx.read();
         if !self.can_accept(&read) {
@@ -451,7 +452,10 @@ impl DrawingWorkspace {
             for change in changes {
                 drawing.apply_persistent(change, &mut cb);
             }
-            cx.commit(cb);
+            if !cx.commit(cb) {
+                self.dialog = Some(dialog);
+                return;
+            }
         }
         match &dialog {
             // The view a new side view belongs to stays selected, so the next one is its side too.

@@ -345,8 +345,10 @@ impl DrawingWorkspace {
         // Another person, an undo or History can take away what a dialog edits.
         let drawing = Self::drawing(cx.view, self.data);
         let read_only = cx.read_only.is_some();
+        // A viewer's stays open, as Accept may store it once they may edit again.
+        let history = cx.read_only == Some(workspace::ReadOnly::HISTORY);
         self.dialog
-            .take_if(|dialog| read_only || !dialog.applies_to(drawing));
+            .take_if(|dialog| history || !dialog.applies_to(drawing));
         let read = cx.read();
         let nothing = self.export_blocker(&read).is_some();
         self.export.take_if(|_| nothing);

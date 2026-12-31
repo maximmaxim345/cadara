@@ -264,8 +264,10 @@ connected, with `Disconnect` and `Connect`.
   access.", in a document as on the page of the project (`+ New document`,
   `+ New folder`, `Import STEP…` and the entries of its menus). A dialog that
   was open when the role was lowered keeps its changes, which `Accept` can't
-  store, and `Cancel` closes it, also that of a text or a drawing in a sketch
-  and that of a comment being edited or deleted.
+  store, and `Cancel` closes it, also that of a text or a drawing in a sketch,
+  that of a comment being edited or deleted and every dialog of a Drawing.
+  `Accept` then says "Robin gave you view only access." and leaves the dialog
+  open, so it stores the changes once the person may edit again.
 - A viewer can open the flat pattern of a part and export it
   (`flat-pattern.md` section 3), slide and play an exploded view
   (`assembly.md` section 12), and open the comments of a document from the

@@ -2,12 +2,15 @@
 //! (`docs/specs/sessions.md` section 3).
 #![cfg(debug_driver)]
 
+#[path = "common/drawing.rs"]
+#[allow(dead_code)]
+mod drawing;
 #[path = "common/fillets.rs"]
 #[allow(dead_code)]
 mod fillets;
 
 use assembly_module::AssemblyModule;
-use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use project::Access;
 
 /// Whether `tool`, or the tool it is an entry of, opens the file window of the system.
@@ -160,4 +163,71 @@ fn every_dialog_inside_a_sketch_cancels_with_view_only_access() {
     assert!(!part.dump().contains(&"debug dump drawing: none".into()));
     cancels_when_lowered(&mut part, "Import drawing");
     assert!(part.dump().contains(&"debug dump drawing: none".into()));
+}
+
+/// Sets the access to the project on screen, which the window takes over with its next message.
+fn set_access(shell: &mut ShellHarness, access: Access) {
+    shell.set_access(access);
+    shell.settle();
+}
+
+const VIEW_ONLY: &str = "You have view only access to this project.";
+
+#[test]
+fn a_dialog_of_a_drawing_keeps_its_changes_with_view_only_access() {
+    let _serial = drawing::serial();
+    let dialogs: [&[&str]; 6] = [
+        &["editview:0", "scale:1:5"],
+        &["baseview"],
+        &["editsheet", "landscape:off"],
+        &["edittitle", "typetitle:Number=17-4"],
+        &["note", "typenote:1=Break all edges"],
+        &["dimension"],
+    ];
+    for changes in dialogs {
+        let dialog = changes[0];
+        let mut shell = drawing::showing("Plate drawing");
+        for change in changes {
+            shell.workspace_msg(change);
+        }
+        assert!(shell.shows_text("Cancel"), "{dialog} opens");
+        set_access(&mut shell, Access::View);
+        assert!(shell.shows_text("Cancel"), "{dialog} stays open");
+        shell.click_text("Cancel");
+        assert!(!shell.shows_text("Cancel"), "Cancel closes {dialog}");
+        assert!(!shell.shows_text(VIEW_ONLY), "without a word");
+    }
+}
+
+#[test]
+fn accept_in_a_drawing_says_why_it_cannot_store_and_keeps_the_dialog() {
+    let _serial = drawing::serial();
+    let mut shell = drawing::showing("Plate drawing");
+    let before = drawing::drawing(&shell);
+    for message in ["note", "typenote:1=Break all edges"] {
+        shell.workspace_msg(message);
+    }
+    set_access(&mut shell, Access::View);
+    shell.click_text("Accept");
+    assert!(shell.shows_text(VIEW_ONLY), "{:#?}", shell.texts());
+    assert!(shell.shows_text("Cancel"), "the dialog stays");
+    assert_eq!(drawing::drawing(&shell), before);
+    // Raised again, it stores what was typed.
+    set_access(&mut shell, Access::Edit);
+    shell.click_text("Accept");
+    assert!(!shell.shows_text("Cancel"));
+    let notes = drawing::drawing(&shell).sheets()[0].notes().len();
+    assert_eq!(notes, before.sheets()[0].notes().len() + 1);
+}
+
+#[test]
+fn a_dialog_of_a_drawing_closes_in_history() {
+    let _serial = drawing::serial();
+    let mut shell = drawing::showing("Plate drawing");
+    shell.workspace_msg("editview:0");
+    assert!(shell.shows_text("Accept"));
+    shell.msg("history");
+    shell.msg("historypoint:1");
+    shell.settle();
+    assert!(!shell.shows_text("Accept"), "{:#?}", shell.texts());
 }
