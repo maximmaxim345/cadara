@@ -114,7 +114,7 @@ impl App {
         });
         let mut cb = project::ChangeBuilder::from(&made);
         for (from, to) in &pairs {
-            kinds.copy_user_state(&made, *from, *to, &mut cb);
+            kinds.copy_user_state([&made, &made], *from, *to, &mut cb);
         }
         project
             .apply_user_state(cb, reg)
