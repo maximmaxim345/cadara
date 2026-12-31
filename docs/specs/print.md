@@ -220,7 +220,8 @@ How it is found:
 - When the project's folder takes no files, the file goes into a folder of
   its own among the system's temporary ones, and the notice ends in "The
   project's folder takes no files, so it lies in the system's temporary
-  folder." When the last print can't be replaced, as Windows refuses while
+  folder." The Flatpak takes its folder of `XDG_RUNTIME_DIR` instead, since
+  no program of the system sees the temporary ones of its sandbox. When the last print can't be replaced, as Windows refuses while
   a program has it open, the dialog says "Lamp.3mf could not be written:"
   with the reason, and "Close it in your slicer if it is open there, or use
   Export to save it elsewhere."
@@ -238,6 +239,9 @@ How it is found:
   start, or ends at once with an error, it says so with the program's name
   and where the file is. On Windows only a chosen slicer can be seen to
   fail, the system tells nothing of its own program.
+- The Flatpak has no list `Slicer`, since its sandbox can start no program
+  of the system. The desktop opens the file and asks for a program the
+  first time.
 - On Linux slicers register one of three names for 3MF files. When the file
   itself would open in an archive program or a browser, a slicer registered
   under another name gets it. Without one the dialog says that no program

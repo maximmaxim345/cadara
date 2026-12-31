@@ -2725,6 +2725,8 @@ instances.
   `DiskStore` (`fs/disk.rs`) writes the file system, `BrowserStore`
   (`fs/browser.rs`) a mirror in memory that `load` fills from IndexedDB and
   writes back, and `MemoryStore` (`fs/memory.rs`) memory alone, for tests.
+  In a Flatpak (`storage::sandbox`) `DiskStore` asks the desktop to move
+  something to the Trash, which lies outside the sandbox.
   `run_cadara` installs `storage::fs::platform()` where the app starts, the
   one `cfg` that picks a store, and `storage::fs::store()` falls back to it
   in tests and tools that install none. A store is `Send + Sync`, since

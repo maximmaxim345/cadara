@@ -242,6 +242,9 @@ fn hold(path: &Path) -> Option<Hold> {
 /// # Errors
 /// Returns an [`io::Error`] with the Trash's error.
 fn discard_dir(path: &Path) -> io::Result<()> {
+    if crate::sandbox::flatpak() {
+        return ask_trash(path);
+    }
     #[cfg(target_os = "macos")]
     let trash = {
         use trash::macos::{DeleteMethod, TrashContextExtMacos};
@@ -253,6 +256,21 @@ fn discard_dir(path: &Path) -> io::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let trash = trash::TrashContext::new();
     trash.delete(path).map_err(io::Error::other)
+}
+
+/// Has the desktop move `path` to its Trash. The sandbox of a Flatpak shows the app a Trash of
+/// its own, which no file manager lists. `gio` is in the runtime and asks the desktop's portal.
+fn ask_trash(path: &Path) -> io::Result<()> {
+    let asked = std::process::Command::new("gio")
+        .args(["trash", "--"])
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if asked.status.success() {
+        return Ok(());
+    }
+    let why = String::from_utf8_lossy(&asked.stderr);
+    Err(io::Error::other(why.trim().to_owned()))
 }
 
 /// # Errors

@@ -18,6 +18,7 @@ pub mod fs;
 pub mod layout;
 pub mod named;
 pub mod recovery;
+pub mod sandbox;
 mod save;
 pub mod shared_json;
 pub mod sorted_json;
