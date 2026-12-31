@@ -5,6 +5,8 @@
 mod aliases;
 #[path = "typed/permissions.rs"]
 mod permissions;
+#[path = "typed/reads.rs"]
+mod reads;
 #[path = "typed/restore.rs"]
 mod restore;
 pub(super) use permissions::{allowed, allowed_steps};
@@ -231,6 +233,11 @@ fn reverse(
         .iter()
         .all(|id| restore::equal(*id, before, &restored, later))
     {
+        return Err(Error::Stale);
+    }
+    // A formula of the designer may have come to read a parameter this one takes away, or a name
+    // it gives back may be one of theirs by now.
+    if !reads::kept(before, &current, &restored) {
         return Err(Error::Stale);
     }
     Ok(undo)

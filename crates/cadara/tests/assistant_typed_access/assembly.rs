@@ -10,12 +10,14 @@ use super::{
 use assembly_module::assembly::{Assembly, AssemblyTransaction as Tx, InlinePart, InstanceChange};
 use assembly_module::number::Number as Place;
 use assembly_module::pattern::InstancePatternKind;
+use model_cache::ModelCache;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number as PartNumber};
 use modeling_module::operation::extrude::ExtrudeMode;
 use modeling_module::persistent_data::PersistentData;
 use project::{DataId, DocumentId, LogKey};
 use serde_json::{json, Value};
+use std::sync::Arc;
 use uuid::Uuid;
 
 fn assembly(w: &Window, data: DataId) -> Assembly {
@@ -448,6 +450,85 @@ fn revert_keeps_a_parameter_the_designer_reads_by_now() {
     assert!(names.any(|name| name == "gap"));
     let plate = &made.instance(PLATE).unwrap().expressions;
     assert_eq!(plate.get(Place::Position(2)).unwrap().text, "twice");
+}
+
+/// The volume of the part inside as it is placed, 1 mm wide and deep and `gap / 2` high.
+fn volume(p: &Parameters) -> f64 {
+    let cache = ModelCache::new(modules::kinds());
+    let built = design_tools::assembly_edit::build(&cache, &Arc::new(p.w.view()), p.data).unwrap();
+    let mut placed = built.model.occurrences.iter();
+    let leg = placed.find(|occurrence| occurrence.id == LEG).unwrap();
+    leg.source.shape.volume()
+}
+
+#[test]
+fn revert_of_a_rename_never_changes_a_size() {
+    let renamed = || {
+        let mut p = parameters();
+        let rename = json!({"action":"rename_parameter","parameter":p.gap,"name":"space"});
+        let key = deliver(&mut p.w, p.document, &[rename]);
+        assert!((volume(&p) - 2.).abs() < 1e-9);
+        (p, key)
+    };
+    let add = |p: &mut Parameters, name: &str, text: &str| {
+        let view = p.w.view();
+        let part = view.open_data_by_id::<ModelingModule>(p.inside).unwrap();
+        let set = ModelingTransaction::SetParameter(Parameter::new(name, text));
+        p.w.manual(&part, set);
+    };
+    // The part has a `gap` of its own by now, which its depth would read, or reads the new name.
+    for (name, text) in [("gap", "1 mm"), ("late", "space")] {
+        let (mut p, key) = renamed();
+        add(&mut p, name, text);
+        let stored = (assembly(&p.w, p.data), p.part());
+        let length = p.w.project.log().len();
+        assert_eq!(p.w.undo_batch(key), Err(Error::Stale), "{name} = {text}");
+        assert_eq!(p.w.project.log().len(), length);
+        assert_eq!((assembly(&p.w, p.data), p.part()), stored);
+        assert!((volume(&p) - 2.).abs() < 1e-9);
+    }
+    // What reads neither name keeps nothing from going back.
+    let (mut p, key) = renamed();
+    add(&mut p, "late", "own * 2");
+    p.w.undo_batch(key).unwrap();
+    assert_eq!(texts(&p.part()), ["gap / 4", "own * 2", "gap / 2"]);
+    assert!((volume(&p) - 2.).abs() < 1e-9);
+}
+
+#[test]
+fn revert_of_a_rename_sees_a_part_that_reads_the_name_since() {
+    // Nothing in the part reads `depth` when the assistant renames it, so the part gets no write.
+    let mut p = parameters();
+    let add = json!({"action":"add_parameter","name":"depth","expression":"3 mm"});
+    deliver(&mut p.w, p.document, &[add]);
+    let table = assembly(&p.w, p.data);
+    let depth = table.parameters().iter().find(|p| p.name == "depth");
+    let rename = json!({"action":"rename_parameter","parameter":depth.unwrap().id,"name":"high"});
+    let key = deliver(&mut p.w, p.document, &[rename]);
+    let view = p.w.view();
+    let part = view.open_data_by_id::<ModelingModule>(p.inside).unwrap();
+    let high = ModelingTransaction::SetExpression {
+        step_id: CUBE,
+        input: Input::Number(PartNumber::Depth),
+        expression: Some(Expression::new("high", Units::default())),
+        settled: None,
+    };
+    p.w.manual(&part, high);
+    assert!((volume(&p) - 3.).abs() < 1e-9);
+    assert_eq!(p.w.undo_batch(key), Err(Error::Stale));
+    assert!((volume(&p) - 3.).abs() < 1e-9);
+}
+
+#[test]
+fn revert_keeps_a_parameter_another_one_reads_by_now() {
+    let mut p = parameters();
+    let add = json!({"action":"add_parameter","name":"depth","expression":"3 mm"});
+    let key = deliver(&mut p.w, p.document, &[add]);
+    let view = p.w.view();
+    let stored = view.open_data_by_id::<AssemblyModule>(p.data).unwrap();
+    let reader = Parameter::new("reader", "depth * 2");
+    p.w.manual(&stored, Tx::SetParameter(reader));
+    assert_eq!(p.w.undo_batch(key), Err(Error::Stale));
 }
 
 #[test]

@@ -3357,7 +3357,11 @@ These descriptions never read a project or identify a connection. Only
    reopening without saving access credentials or changing the format.
    `authority/revert.rs` checks the entry and its original History heads,
    compares later effective edits and builds a compensating change for
-   the designer. A session marker grants no permissions.
+   the designer. A session marker grants no permissions. Afterwards every
+   formula of the project has to read the parameters it reads now, or again
+   those from before the edit (`authority/typed/reads.rs`). Otherwise the
+   Revert is refused, as a name can find another parameter by then. A
+   formula a sketch keeps of a deleted dimension may also find none.
 9. `authority/export.rs` holds one expiring export request and its locally
    chosen destination inside the grant. `design/export.rs` builds STEP
    products, meshes or drawing pages from the scoped replica with the
