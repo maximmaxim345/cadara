@@ -399,7 +399,7 @@ impl ItemTool<'_> {
                     expressions: Expressions::default(),
                     ..instance.clone()
                 }));
-                *next += 1;
+                *next = next.saturating_add(1);
             }
             for joint in self.assembly.joints() {
                 let Some(mut joint) = place.joint_at(joint, end.as_ref()) else {

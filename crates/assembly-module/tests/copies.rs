@@ -228,6 +228,22 @@ fn a_copy_taken_out_is_a_part_at_the_same_place_with_the_same_id() {
 }
 
 #[test]
+fn placements_past_the_highest_number_a_file_can_hold_keep_that_number() {
+    for number in [u32::MAX - 1, u32::MAX] {
+        let mut cubes = Assy::cubes(3);
+        let mut last = instance(9, cubes.assembly.instances()[0].source, 30.0, false);
+        last.number = number;
+        let source = last.source;
+        cubes.assembly.apply(AssemblyTransaction::AddInstance(last));
+        assert_eq!(cubes.assembly.next_number(source), u32::MAX);
+        cubes.apply(|tool, built| tool.take_out(&[copy(1), copy(2)], built));
+        for own in [copy(1), copy(2)] {
+            assert_eq!(cubes.assembly.instance(own).unwrap().number, u32::MAX);
+        }
+    }
+}
+
+#[test]
 fn two_writers_taking_out_the_same_copy_leave_one_part() {
     let spots = [(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0)];
     let mut bolted = Assy::bolted(drilled(&spots), [-20.0, 0.0, 5.0]);

@@ -560,7 +560,7 @@ impl Plan {
                     .entry(source)
                     .or_insert_with(|| data.persistent.next_number(source));
                 let instance = import.instance(assembly.file, place, *number);
-                *number += 1;
+                *number = number.saturating_add(1);
                 data.apply_persistent(AssemblyTransaction::AddInstance(instance), cb);
             }
         }
