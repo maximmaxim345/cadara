@@ -121,6 +121,8 @@ struct App {
     /// The pointer or the ring is on a notice, which stays as long.
     notice_rested_on: bool,
     motion: motion::Motion,
+    /// The last of these notices said why an action did nothing, so the next change ends it.
+    shows_refusal: bool,
     /// The export that goes on without its dialog.
     export: export_notice::ExportState,
     /// Measured height of the title box, to open its menu below it.
@@ -508,6 +510,7 @@ impl App {
             shell_notice: None,
             notice_rested_on: false,
             motion: motion::Motion::default(),
+            shows_refusal: false,
             export: export_notice::ExportState::default(),
             title_height: 40.0,
             toolbar_height: 0.0,

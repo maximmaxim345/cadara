@@ -82,7 +82,10 @@ impl AssemblyWorkspace {
             ParamMessage::Commit => self.commit_parameter(cx),
             ParamMessage::AskDelete(name) => {
                 self.params.menu = None;
-                if Self::parameter_users(&cx.read(), &name).is_empty() {
+                let refused = Self::parameter_tool(&cx.read()).stand_in(&name).err();
+                if let Some(stays) = refused {
+                    cx.request(workspace::Request::Refusal(stays.to_string()));
+                } else if Self::parameter_users(&cx.read(), &name).is_empty() {
                     self.delete_parameter(cx, &name);
                 } else {
                     self.params.confirm_delete = Some(name);
@@ -328,7 +331,7 @@ impl AssemblyWorkspace {
         match Self::parameter_tool(&cx.read()).delete(name) {
             Ok(writes) => Self::commit_host(cx, writes),
             Err(stays) => {
-                cx.request(workspace::Request::Notice(stays.to_string()));
+                cx.request(workspace::Request::Refusal(stays.to_string()));
                 return;
             }
         }

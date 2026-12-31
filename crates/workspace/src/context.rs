@@ -24,6 +24,10 @@ pub enum Request {
     Thumbnails,
     /// Shows a short notice at the bottom of the document page in place of the file error banner.
     Notice(String),
+    /// Shows why an action did nothing, like a notice, until a later change of the project.
+    Refusal(String),
+    /// A change went into the project, which ends the refusal of an action before it.
+    Changed,
     /// Opens the dialog's sheet to its short height when it shows only its title row.
     ShowDialogInputs,
     /// Brings the dialog's bottom sheet back to its short height, so the view shows what to pick.
@@ -124,7 +128,8 @@ impl<S> Context<'_, S> {
     /// # Panics
     /// Panics as [`Context::commit`] does.
     pub fn commit_in(&mut self, cb: ChangeBuilder, scope: DataId) -> bool {
-        if cb.writes_log() && self.tells_read_only() {
+        let writes = cb.writes_log();
+        if writes && self.tells_read_only() {
             return false;
         }
         match self.project.apply_changes_in(cb, scope, self.reg) {
@@ -133,6 +138,9 @@ impl<S> Context<'_, S> {
                 return false;
             }
             applied => applied.expect("changes planned against the current view apply"),
+        }
+        if writes {
+            self.request(Request::Changed);
         }
         self.refresh_view();
         true
@@ -164,6 +172,7 @@ impl<S> Context<'_, S> {
         } else {
             self.project.undo_in(self.data);
         }
+        self.request(Request::Changed);
         self.refresh_view();
     }
 

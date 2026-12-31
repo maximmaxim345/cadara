@@ -2130,9 +2130,9 @@ impl WorkspaceHarness {
         let result = call(&mut self.workspace, lend);
         self.notices
             .extend(requests.into_iter().filter_map(|request| match request {
-                workspace::Request::Notice(says) | workspace::Request::FileError(says) => {
-                    Some(says)
-                }
+                workspace::Request::Notice(says)
+                | workspace::Request::Refusal(says)
+                | workspace::Request::FileError(says) => Some(says),
                 _ => None,
             }));
         result

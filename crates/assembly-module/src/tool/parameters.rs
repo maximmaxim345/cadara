@@ -279,13 +279,13 @@ impl<'a> ParameterTool<'a> {
         writes
     }
 
-    /// Deletes the parameter `name`, putting its value where it was used. One without a value
-    /// leaves its uses unresolved.
+    /// The value [`Self::delete`] puts where the parameter `name` was used, `None` for one
+    /// without a value.
     ///
     /// # Errors
     /// When an expression would get too long with the value in it, or a sketch reading it has no
     /// solution.
-    pub fn delete(&self, name: &str) -> Result<HostWrites, Stays> {
+    pub fn stand_in(&self, name: &str) -> Result<Option<String>, Stays> {
         let value = expression::parameter_literal(name, self.assembly.parameters());
         let stays = |value: &String| !self.may_replace(name, value);
         if value.as_ref().is_some_and(stays) {
@@ -304,6 +304,16 @@ impl<'a> ParameterTool<'a> {
                 part: source_name(self.view, part),
             });
         }
+        Ok(value)
+    }
+
+    /// Deletes the parameter `name`, putting its value where it was used. One without a value
+    /// leaves its uses unresolved.
+    ///
+    /// # Errors
+    /// When [`Self::stand_in`] refuses it.
+    pub fn delete(&self, name: &str) -> Result<HostWrites, Stays> {
+        let value = self.stand_in(name)?;
         let mut writes = HostWrites::default();
         let delete = AssemblyTransaction::DeleteParameter {
             name: name.to_owned(),
