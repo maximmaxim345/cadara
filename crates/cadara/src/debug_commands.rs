@@ -282,10 +282,10 @@ impl App {
         let limit = wait.limit;
         // The view's frames count from the new size on.
         if let Some((size, asked)) = driver.resizing {
-            let arrived = (self.window.width - size.width).abs() < 1.0
-                && (self.window.height - size.height).abs() < 1.0;
+            let arrived = (self.screen.width - size.width).abs() < 1.0
+                && (self.screen.height - size.height).abs() < 1.0;
             if !arrived && asked.elapsed() >= RESIZE_WAIT {
-                log::error!("debug resize: the window kept {:?}", self.window);
+                log::error!("debug resize: the window kept {:?}", self.screen);
             }
             if arrived || asked.elapsed() >= RESIZE_WAIT {
                 driver.resizing = None;
@@ -554,8 +554,10 @@ impl App {
                 if let (Some(width), Some(height)) = (size.next(), size.next()) {
                     let size = iced::Size::new(width, height);
                     driver.resizing = Some((size, iced::time::Instant::now()));
+                    // iced takes the size in pixels of the page.
+                    let page = size * (1.0 / self.interface_scale);
                     return iced::window::latest()
-                        .and_then(move |id| iced::window::resize(id, size));
+                        .and_then(move |id| iced::window::resize(id, page));
                 }
             }
             Some("timing") => Self::debug_timing(parts.next(), parts.next()),

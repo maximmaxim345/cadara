@@ -203,9 +203,19 @@ fn dispatch_ready(mark: Option<iced::Rectangle>) -> Option<()> {
     Some(())
 }
 
+thread_local! {
+    /// CSS pixels per pixel the app lays out in, which grows with the size of the interface.
+    static INTERFACE: Cell<f32> = const { Cell::new(1.0) };
+}
+
+pub fn set_interface_scale(scale: f32) {
+    INTERFACE.set(scale);
+}
+
 /// The rectangle `bounds` of the canvas as an object in the coordinates of the page.
 fn on_page(bounds: iced::Rectangle) -> Option<wasm_bindgen::JsValue> {
     let canvas = canvas()?.get_bounding_client_rect();
+    let bounds = bounds * INTERFACE.get();
     let rectangle = js_sys::Object::new();
     for (name, value) in [
         ("x", canvas.left() + f64::from(bounds.x)),
@@ -339,7 +349,7 @@ fn add_safe_area_probe(window: &web_sys::Window) -> Option<()> {
     Some(())
 }
 
-/// The edges of the page the notch, rounded corners and home indicator cover.
+/// The edges of the page the notch, rounded corners and home indicator cover, in CSS pixels.
 pub fn safe_area() -> iced::Padding {
     let read = || {
         let window = web_sys::window()?;
@@ -388,7 +398,7 @@ fn full_height(window: &web_sys::Window) -> Option<f64> {
     Some(height)
 }
 
-/// Height used to choose the page layout. The canvas still fits the visible viewport.
+/// Height used to choose the page layout, in CSS pixels like `visible`. The canvas still fits the visible viewport.
 #[allow(clippy::cast_possible_truncation)]
 pub fn layout_height(visible: f32) -> f32 {
     web_sys::window()
@@ -707,8 +717,8 @@ fn lifted_at(event: &web_sys::Event) -> Option<iced::Point> {
     let canvas = canvas()?.get_bounding_client_rect();
     #[allow(clippy::cast_possible_truncation)]
     Some(iced::Point::new(
-        (f64::from(touch.client_x()) - canvas.left()) as f32,
-        (f64::from(touch.client_y()) - canvas.top()) as f32,
+        (f64::from(touch.client_x()) - canvas.left()) as f32 / INTERFACE.get(),
+        (f64::from(touch.client_y()) - canvas.top()) as f32 / INTERFACE.get(),
     ))
 }
 
@@ -739,6 +749,7 @@ fn focus(input: &web_sys::HtmlInputElement) {
 impl WebKeyboard {
     fn place(&self, bounds: iced::Rectangle) {
         self.shared.field.set(Some(bounds));
+        let bounds = bounds * INTERFACE.get();
         let _ = self.input.set_attribute(
             "style",
             &format!(

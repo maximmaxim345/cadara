@@ -1,12 +1,16 @@
 //! Keyboard shortcuts of the shell and how Escape backs out.
 
 use crate::project_io::FileMessage;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::settings::SettingsMessage;
 use crate::step_dialog::StepImportMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::{home, App, Message};
 use icara::modifiers::primary_held;
 use iced::keyboard::{key::Named, Key, Modifiers};
 use workspace_kit::kinds::WorkspaceState;
+#[cfg(not(target_arch = "wasm32"))]
+use workspace_kit::ui::library::InterfaceSize;
 
 impl App {
     /// Esc: closes a branch dialog, drops a row dragged from Projects, closes the gallery, the switcher, the tab bar's menu or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
@@ -136,7 +140,10 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
             modifiers,
             ..
         }) if status == iced::event::Status::Ignored => Some(Message::Key(
-            icara::focus::typed_key(key, modified_key, *modifiers),
+            icara::size_key(event).map_or_else(
+                || icara::focus::typed_key(key, modified_key, *modifiers),
+                icara::SizeKey::key,
+            ),
             *modifiers,
         )),
         iced::Event::Window(iced::window::Event::Rescaled(scale_factor)) => {
@@ -153,6 +160,14 @@ fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
         Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),
         Key::Character("z") if primary => Some(Message::Undo),
         Key::Character("y") if primary => Some(Message::Redo),
+        // In a browser these zoom the page (`docs/specs/web.md`, Keys the browser keeps).
+        #[cfg(not(target_arch = "wasm32"))]
+        Key::Character(c @ ("+" | "-" | "0")) if primary && !modifiers.alt() => {
+            Some(Message::Settings(match c {
+                "0" => SettingsMessage::InterfaceSize(InterfaceSize::Usual),
+                _ => SettingsMessage::StepInterfaceSize(c == "+"),
+            }))
+        }
         Key::Character("s") if primary => Some(Message::File(FileMessage::FlushProject)),
         Key::Named(Named::Space) if !primary && !modifiers.alt() && !modifiers.shift() => {
             Some(Message::ToolSearch(ToolSearchMessage::Open))

@@ -652,10 +652,7 @@ impl<M, F: Fn(usize, usize) -> M> canvas::Program<M> for Program<F> {
             }
             iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let at = cursor.position_in(bounds)?;
-                let by = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y * 40.0,
-                    mouse::ScrollDelta::Pixels { y, .. } => y,
-                };
+                let by = icara::zoom_pixels(delta);
                 self.zoom(state, (by / 200.0).exp(), at, bounds.size());
                 state.rolled = Some(Instant::now());
                 Some(redraw_captured())

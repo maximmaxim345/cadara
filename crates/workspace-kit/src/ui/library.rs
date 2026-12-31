@@ -166,6 +166,52 @@ pub struct CollectionMeta {
     pub description: String,
 }
 
+/// How large the interface is drawn beside the size the system asks for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InterfaceSize {
+    #[default]
+    #[serde(rename = "100")]
+    Usual,
+    #[serde(rename = "125")]
+    Large,
+    #[serde(rename = "150")]
+    Larger,
+    #[serde(rename = "200")]
+    Double,
+}
+
+impl InterfaceSize {
+    /// From the smallest up.
+    pub const ALL: [Self; 4] = [Self::Usual, Self::Large, Self::Larger, Self::Double];
+
+    #[must_use]
+    pub const fn percent(self) -> u16 {
+        match self {
+            Self::Usual => 100,
+            Self::Large => 125,
+            Self::Larger => 150,
+            Self::Double => 200,
+        }
+    }
+
+    #[must_use]
+    pub fn scale(self) -> f32 {
+        f32::from(self.percent()) / 100.0
+    }
+
+    /// The next larger size, or the next smaller one, itself at either end.
+    #[must_use]
+    pub fn next(self, larger: bool) -> Self {
+        let mut sizes = Self::ALL.into_iter();
+        let next = if larger {
+            sizes.find(|size| size.percent() > self.percent())
+        } else {
+            sizes.rfind(|size| size.percent() < self.percent())
+        };
+        next.unwrap_or(self)
+    }
+}
+
 /// The user's printer and slicer, in the Print dialog of every document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -216,6 +262,8 @@ pub struct LibraryState {
     /// Controls show at touch size even without a touch.
     #[serde(default)]
     pub touch_density: bool,
+    #[serde(default)]
+    pub interface_size: InterfaceSize,
     /// The length unit a new document starts in.
     #[serde(default)]
     pub new_document_length: modeling_module::expression::LengthUnit,
@@ -404,6 +452,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
         joint_intro_dismissed: field(&mut fields, "joint_intro_dismissed", &mut lossy),
         scroll_input: field(&mut fields, "scroll_input", &mut lossy),
         touch_density: field(&mut fields, "touch_density", &mut lossy),
+        interface_size: field(&mut fields, "interface_size", &mut lossy),
         print: field(&mut fields, "print", &mut lossy),
         export_format: field(&mut fields, "export_format", &mut lossy),
         new_document_length: field(&mut fields, "new_document_length", &mut lossy),
@@ -708,6 +757,16 @@ pub fn change_lessons(
 pub fn set_touch_density(root: &Path, forced: bool) -> Result<(), SaveStateError> {
     change_state(root, |state| {
         state.touch_density = forced;
+    })
+}
+
+/// Remembers how large the interface is drawn.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_interface_size(root: &Path, size: InterfaceSize) -> Result<(), SaveStateError> {
+    change_state(root, |state| {
+        state.interface_size = size;
     })
 }
 

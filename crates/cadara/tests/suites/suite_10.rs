@@ -3,6 +3,8 @@
 
 #[path = "../drawn_contrast.rs"]
 mod drawn_contrast;
+#[path = "../interface_size.rs"]
+mod interface_size;
 #[path = "../thumbnail.rs"]
 mod thumbnail;
 #[path = "../thumbnail_colors.rs"]

@@ -585,6 +585,7 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                     mouse::ScrollDelta::Pixels { x, y } => (x, y),
                 };
                 if icara::modifiers::primary_held(state.modifiers) {
+                    let y = icara::zoom_pixels(*delta);
                     Some(self.zoom(scale, (y / 200.0).exp(), at.x))
                 } else if self.line.scrolls && y.abs() > x.abs() {
                     None

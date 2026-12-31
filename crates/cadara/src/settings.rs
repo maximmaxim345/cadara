@@ -10,7 +10,7 @@ use modeling_module::expression::LengthUnit;
 use modeling_workspace::viewport::gesture::ScrollInput;
 use texts::common::common_close;
 use workspace_kit::export::printer::{PrinterChoice, PrinterList, PrinterMessage};
-use workspace_kit::ui::library;
+use workspace_kit::ui::library::{self, InterfaceSize};
 
 texts::area!(pub(crate) words, "settings");
 
@@ -50,6 +50,10 @@ pub enum SettingsMessage {
     NewDocumentsUse(LengthUnit),
     ScrollInput(ScrollInput),
     TouchSized(bool),
+    InterfaceSize(InterfaceSize),
+    /// Draws the interface one size larger, or one smaller.
+    #[cfg(not(target_arch = "wasm32"))]
+    StepInterfaceSize(bool),
     Printer(PrinterMessage),
     /// Opens the list, or closes it.
     Toggle(PrinterList),
@@ -79,7 +83,7 @@ fn group<'a>(
     .spacing(ROW_GAP)
 }
 
-fn hint<'a>(content: &'static str) -> text::Text<'a> {
+fn hint<'a>(content: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(content).size(TEXT_SMALL).color(DIMMED_INK)
 }
 
@@ -139,6 +143,16 @@ impl App {
             SettingsMessage::TouchSized(on) => {
                 icara::density::set_forced(on);
                 kept(library::set_touch_density(&root, on))
+            }
+            SettingsMessage::InterfaceSize(size) => {
+                self.set_interface_size(size);
+                kept(library::set_interface_size(&root, size))
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            SettingsMessage::StepInterfaceSize(larger) => {
+                let size = self.interface_size.next(larger);
+                self.set_interface_size(size);
+                kept(library::set_interface_size(&root, size))
             }
             SettingsMessage::Printer(message) => {
                 let shown = self.settings.as_mut();
@@ -245,6 +259,27 @@ impl App {
         )
     }
 
+    fn display_settings(&self) -> iced::widget::Column<'_, Message> {
+        let sizes = InterfaceSize::ALL.map(|size| {
+            let name = match size {
+                InterfaceSize::Usual => words::settings_interface_100(),
+                InterfaceSize::Large => words::settings_interface_125(),
+                InterfaceSize::Larger => words::settings_interface_150(),
+                InterfaceSize::Double => words::settings_interface_200(),
+            };
+            (size, name)
+        });
+        let choices = choices(
+            words::settings_interface_size(),
+            sizes,
+            self.interface_size,
+            SettingsMessage::InterfaceSize,
+        );
+        let capped = (self.capped_interface())
+            .map(|percent| hint(words::settings_interface_capped(percent.to_string())));
+        group(words::settings_display(), column![choices].push(capped))
+    }
+
     /// The box over the page, `None` while it is closed.
     pub(crate) fn settings_box(&self) -> Option<Element<'_, Message>> {
         let shown = self.settings.as_ref()?;
@@ -314,9 +349,15 @@ impl App {
             .error
             .clone()
             .map(|error| icara::status_block([icara::StatusLine::error(error)]));
-        let groups = column![documents, input, printing, sessions]
-            .push(error)
-            .spacing(GROUP_GAP);
+        let groups = column![
+            documents,
+            self.display_settings(),
+            input,
+            printing,
+            sessions
+        ]
+        .push(error)
+        .spacing(GROUP_GAP);
         let close = send(SettingsMessage::Close);
         let footer = icara::pill_button(common_close(), Some(close.clone()));
         #[cfg(target_arch = "wasm32")]
@@ -345,6 +386,11 @@ impl App {
             ("assistants", arg) => return self.debug_assistant(arg),
             ("settings", "") => SettingsMessage::Open,
             ("settings", "close") => SettingsMessage::Close,
+            ("interfacesize", percent) => {
+                let mut sizes = InterfaceSize::ALL.into_iter();
+                let size = sizes.find(|size| size.percent().to_string() == percent)?;
+                SettingsMessage::InterfaceSize(size)
+            }
             ("newdocunits", unit) => {
                 let mut units = LengthUnit::ALL.into_iter();
                 SettingsMessage::NewDocumentsUse(units.find(|length| length.suffix() == unit)?)
@@ -379,7 +425,7 @@ impl App {
         let shown = self.settings.as_ref()?;
         let printer = shown.printer.printer();
         Some(format!(
-            "new documents={} scroll={:?} touch={} printer={} x {} x {} slicer={:?} name={:?} error={:?}",
+            "new documents={} scroll={:?} touch={} printer={} x {} x {} slicer={:?} name={:?} error={:?} interface={}%",
             self.new_document_length.suffix(),
             self.scroll_input,
             icara::density::forced(),
@@ -389,6 +435,7 @@ impl App {
             shown.printer.slicer(),
             shown.name,
             shown.error,
+            self.interface_size.percent(),
         ))
     }
 }

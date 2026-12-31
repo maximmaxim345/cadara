@@ -82,7 +82,8 @@ those lines drawn):
   coordinates, viewport only like `press`. `uitouch` takes the same
   arguments and replays into the whole widget tree (see Touch below).
 - `pinch M` (macOS): a native touchpad pinch of magnification M.
-- `resize W H`: resize the window to W x H logical pixels. `wait`, `shot`
+- `resize W H`: resize the window to W x H pixels of the system, which
+  `msg interfacesize` doesn't change. `wait`, `shot`
   and the other lines that wait do so until the window has that size and the
   view drew it. A system that keeps another size ends that after 2 s
   (`debug resize: the window kept Size { width: 1440.0, height: 900.0 }`).
@@ -270,7 +271,8 @@ lines or `up`.
 `msg density:on` turns `Touch-sized controls` of the app's settings on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size
-class, the orientation, the window size, whether touch density is on, the
+class, the orientation, the size of the page, how large the interface is
+drawn (`interface 150%`), whether touch density is on, the
 side panels (`column`, `hidden`, `drawer open`, `drawer closed`), how step
 dialogs show (`dialog`, `bottom sheet`, `side sheet`, `collapsed bottom
 sheet`, `collapsed side sheet`, and `chip open` or `chip closed` while the
@@ -373,9 +375,12 @@ the test from other windows. Use the normal `CADARA_PROJECTS_DIR` and
 them (`docs/specs/settings.md`). `msg settingsname:<name>` types the display
 name (`_` for a space), and while the box is open the messages of the printer
 (`printsize`, `printtyped`, `printsizes`, `printslicers`, `printslicer`) go to
-it. `dump` then
+it. `msg interfacesize:<100|125|150|200>` sets the `Size of the interface`, also
+without the box. Every place the driver takes or logs then counts in the
+larger pixels of the page: at 200% a window of 1440 x 900 is 720 x 450, which
+`dump` says. A shot has the pixels of the screen as always. `dump` then
 logs what it shows (`debug dump settings: new documents=mm scroll=Automatic
-touch=false printer=220 x 220 x 250 slicer=None name="Alex" error=None`).
+touch=false printer=220 x 220 x 250 slicer=None name="Alex" error=None interface=100%`).
 
 `hold [cmd|ctrl|shift]...` holds modifiers until the next `hold`, which
 `hold` alone ends: the viewport and the widget tree see them held for every
