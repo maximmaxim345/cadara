@@ -13,7 +13,8 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   the start and holds each new end on the curve that cut it. A new end takes a
   point already there, but not one that moves with a pattern measured from the
   trimmed curve (`sketch-patterns.md` section 1).
-- Construction curves cut and get trimmed too.
+- Construction curves cut and get trimmed too. Both pieces of a split
+  construction curve stay dashed and form no regions.
 - Trimming a circle changes no other piece of the sketch, so bodies built
   on the regions beside the removed piece stay as they are.
 - What is left of a spline runs exactly where it ran. Points held on it and

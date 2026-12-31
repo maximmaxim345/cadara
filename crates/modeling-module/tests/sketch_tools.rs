@@ -1,6 +1,8 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+mod common;
+
 use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
@@ -1246,4 +1248,71 @@ fn a_wholly_trimmed_line_hands_both_ends_on_with_their_marks() {
     assert!(sketch.is_driven(id(22)));
     assert_eq!(constraint(23), Some(on_line(4)));
     assert_eq!(sketch.snapped(id(23)), Some(id(4)));
+}
+
+#[test]
+fn trimming_a_construction_line_leaves_one_rectangle_region() {
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (20.0, 0.0)),
+            (3, (20.0, 10.0)),
+            (4, (0.0, 10.0)),
+            (5, (-20.0, 5.0)),
+            (6, (30.0, 5.0)),
+            (7, (-10.0, 0.0)),
+            (8, (-10.0, 10.0)),
+        ],
+        &[
+            (11, (1, 2)),
+            (12, (2, 3)),
+            (13, (3, 4)),
+            (14, (4, 1)),
+            (15, (5, 6)),
+            (16, (7, 8)),
+        ],
+    );
+    sketch.construction = vec![Uuid::from_u128(15), Uuid::from_u128(16)];
+    let changes = trimmed(&sketch, 15, (-5.0, 5.0));
+    let edited = common::dialog::sketch_edit(&sketch, changes, vec![]);
+    let ModelingOperation::Sketch(after) = edited.operation else {
+        panic!("the step stays a sketch");
+    };
+    let frame = ResolvedFrame::world(Plane::XY);
+    let regions = compute_regions(Uuid::nil(), &after, &frame, &NoProject).unwrap();
+    assert_eq!(regions.len(), 1);
+    assert_eq!(after.entities.len(), 7);
+    assert_eq!(after.construction.len(), 3);
+}
+
+#[test]
+fn both_pieces_of_a_trimmed_construction_spline_stay_dashed() {
+    use modeling_module::operation::sketch_spline::SplinePoint;
+
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (30.0, 0.0)),
+            (3, (10.0, -5.0)),
+            (4, (10.0, 5.0)),
+            (5, (20.0, -5.0)),
+            (6, (20.0, 5.0)),
+        ],
+        &[(12, (3, 4)), (13, (5, 6))],
+    );
+    sketch.entities.push((
+        id(11),
+        SketchEntity::Spline {
+            through: vec![SplinePoint::new(id(1)), SplinePoint::new(id(2))],
+            closed: false,
+        },
+    ));
+    sketch.construction.push(id(11));
+    let changes = trimmed(&sketch, 11, (15.0, 0.0));
+    let after = applied(sketch, changes);
+    assert_eq!(after.construction.len(), 2);
+    for piece in &after.construction {
+        assert!(after.spline_points(*piece).is_some());
+    }
 }

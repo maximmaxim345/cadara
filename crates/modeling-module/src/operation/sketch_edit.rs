@@ -217,7 +217,7 @@ fn trim_steps(
                     id,
                     entity: piece(resume, *end),
                 });
-                changes.extend(split_fix(sketch, entity, id, &mut next_id));
+                changes.extend(split_marks(sketch, entity, id, &mut next_id));
                 changes.extend(
                     (sketch.circle_of(entity))
                         .map(|circle| SketchChange::SetFromCircle { id, circle }),
@@ -318,7 +318,7 @@ fn trim_spline(
             id,
             entity: open(through),
         });
-        changes.extend(split_fix(sketch, entity, id, &mut next_id));
+        changes.extend(split_marks(sketch, entity, id, &mut next_id));
     }
     changes.push(SketchChange::SetEntity {
         id: entity,
@@ -448,20 +448,29 @@ fn held_along(
         .collect()
 }
 
-/// A Fix for `piece` split off a fixed `entity`.
-fn split_fix(
+/// A new piece inherits Construction and Fix from the curve it came from.
+fn split_marks(
     sketch: &Sketch,
     entity: Uuid,
     piece: Uuid,
     mut next_id: impl FnMut() -> Uuid,
-) -> Option<SketchChange> {
+) -> impl Iterator<Item = SketchChange> {
+    let construction =
+        sketch
+            .construction
+            .contains(&entity)
+            .then_some(SketchChange::SetConstruction {
+                id: piece,
+                construction: true,
+            });
     let fix = |geometry| SketchConstraint::Fix { geometry };
-    sketch
+    let fixed = sketch
         .has_equivalent(&fix(entity))
         .then(|| SketchChange::AddConstraint {
             id: next_id(),
             constraint: fix(piece),
-        })
+        });
+    construction.into_iter().chain(fixed)
 }
 
 /// The constraints that keep the trimmed `entity` where it was and take freedom.

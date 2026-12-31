@@ -1,7 +1,11 @@
 //! A step dialog driven through its tool, on a part in memory and without a UI.
 
+use modeling_module::expression::Expression;
+use modeling_module::number::Input;
+use modeling_module::operation::sketch::{Sketch, SketchChange};
+use modeling_module::operation::sketch_commit::solve_edit;
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::SessionData;
 use modeling_module::tool::{StepDialog, StepTool, Writes};
 use module::tool::Write;
@@ -75,4 +79,24 @@ impl Dialog {
         assert!(built.errors.is_empty(), "{:?}", built.errors);
         built
     }
+}
+
+/// Commits one sketch edit through the draft, checks Undo and returns the edited step.
+pub fn sketch_edit(
+    sketch: &Sketch,
+    changes: Vec<SketchChange>,
+    expressions: Vec<(Input, Expression)>,
+) -> Step {
+    let changes = solve_edit(sketch, None, changes, false).expect("the edit solves");
+    let operation = ModelingOperation::Sketch(sketch.clone());
+    let mut dialog = Dialog::open(&PersistentData::default(), operation);
+    let draft = dialog.session.draft.as_mut().expect("the sketch is open");
+    draft.item.expressions = expressions;
+    let before = draft.item.clone();
+    dialog.write(dialog.tool().edit_sketch(before.id, changes));
+    let edited = dialog.tool().draft().unwrap().item.clone();
+    let undo = StepTool::undo(&mut dialog.dialog, false);
+    dialog.write(undo);
+    assert_eq!(dialog.tool().draft().unwrap().item, before);
+    edited
 }
