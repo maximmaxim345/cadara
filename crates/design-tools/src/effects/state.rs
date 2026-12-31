@@ -130,6 +130,11 @@ impl State {
                 (None, Item::Body) => {
                     part.steps().iter().any(|s| s.id == id)
                         || part.flat_patterns().iter().any(|(body, _)| body.step == id)
+                        || part.body_names().iter().any(|(body, _)| body.step == id)
+                        || part
+                            .body_materials()
+                            .iter()
+                            .any(|(body, _)| body.step == id)
                 }
                 (None, Item::Step) => part.steps().iter().any(|s| s.id == id),
                 (None, Item::Folder) => part.folder(id).is_some(),
@@ -363,13 +368,16 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
                 (pattern.as_ref()).map_or_else(BendAllowance::default, |pattern| pattern.bend);
             edit(Item::Body, Field::FlatPattern, body.step).value(Value::KFactor(share))
         }
-        // Names and materials of bodies, repairs and a step
-        // put elsewhere have no command.
-        Tx::Create(_)
-        | Tx::RenameBody(_)
-        | Tx::SetBodyMaterial(_)
-        | Tx::ReplaceReferences { .. }
-        | Tx::MoveFolder { .. } => return None,
+        Tx::RenameBody(rename) => edit(Item::Body, Field::Name, rename.id.step)
+            .value(Value::Text(rename.new_name.clone())),
+        Tx::SetBodyMaterial(set) => {
+            edit(Item::Body, Field::Material, set.id.step).value(Value::Material(set.material))
+        }
+        // Repairs, a step put elsewhere and what only taking back
+        // a command writes have no command.
+        Tx::Create(_) | Tx::ClearBody(_) | Tx::ReplaceReferences { .. } | Tx::MoveFolder { .. } => {
+            return None
+        }
     })
 }
 

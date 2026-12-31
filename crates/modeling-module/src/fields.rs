@@ -52,7 +52,9 @@ use crate::operation::{
     thread_step::{ThreadChange, ThreadLength},
     ModelingChange, ModelingOperation, Operation,
 };
-use crate::persistent_data::{ModelingTransaction, PersistentData, Rename, SetBodyMaterial, Step};
+use crate::persistent_data::{
+    BodyEntry, ClearBody, ModelingTransaction, PersistentData, Rename, SetBodyMaterial, Step,
+};
 use crate::ModelingModule;
 use project::{ChangeBuilder, DataId, FieldWrite, FieldWrites, ProjectView};
 use serde_json::{json, Value};
@@ -92,6 +94,10 @@ pub fn body_material_target(id: &BodyId) -> Value {
 pub(crate) fn body_of_target(target: &Value) -> Option<BodyId> {
     body_at(target, "body_material")
 }
+
+/// What a write of [`body_material_target`] stores that drops the entry of the body, which is
+/// neither a material nor `null`, no material on purpose.
+const CLEARED: &str = "cleared";
 
 /// The target of how the body stored under `id` is laid flat, `["flat_pattern", <id>]`.
 fn flat_pattern_target(id: &BodyId) -> Value {
@@ -1052,10 +1058,15 @@ impl FieldWrites for ModelingModule {
             ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material }) => {
                 (body_material_target(id), json!(material))
             }
+            ModelingTransaction::ClearBody(ClearBody {
+                id,
+                entry: BodyEntry::Material,
+            }) => (body_material_target(id), json!(CLEARED)),
             ModelingTransaction::SetFlatPattern { body, pattern } => {
                 (flat_pattern_target(body), json!(pattern))
             }
-            ModelingTransaction::Create(_)
+            ModelingTransaction::ClearBody(_)
+            | ModelingTransaction::Create(_)
             | ModelingTransaction::Delete(_)
             | ModelingTransaction::Reorder(_)
             | ModelingTransaction::RenameBody(_)
@@ -1171,6 +1182,10 @@ impl FieldWrites for ModelingModule {
         value: &Value,
     ) -> Option<ModelingTransaction> {
         if let Some(id) = body_of_target(target) {
+            if value == CLEARED {
+                let entry = BodyEntry::Material;
+                return Some(ModelingTransaction::ClearBody(ClearBody { id, entry }));
+            }
             return Some(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
                 id,
                 material: read(value)?,
@@ -1251,7 +1266,9 @@ impl FieldWrites for ModelingModule {
 
     fn field_value(data: &PersistentData, target: &Value, written: &Value) -> Option<Value> {
         if let Some(id) = body_of_target(target) {
-            return data.stored_material(&id).map(|material| json!(material));
+            let held = data.stored_material(&id).map(|material| json!(material));
+            // A body without an entry holds what dropping it stores, so the other side can be chosen.
+            return Some(held.unwrap_or_else(|| json!(CLEARED)));
         }
         if let Some(body) = flat_body_of_target(target) {
             return Some(json!(data.stored_flat_pattern(&body)));

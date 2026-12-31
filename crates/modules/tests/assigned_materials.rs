@@ -1,12 +1,15 @@
 //! A body's material in a project of the app's registry: it undoes as a change of its Part, two
 //! peers setting one body end equal with one review item, deleting a material clears it in one
-//! change that one Undo takes back, and a build of the modeling module's version before refuses
-//! a project holding one (`docs/specs/materials.md` sections 1 to 3).
+//! change that one Undo takes back, a dropped assignment competes with one a peer sets, and a
+//! build of the modeling module's version before refuses a project holding any of these
+//! (`docs/specs/materials.md` sections 1 to 3).
 
 use materials::{built_in_named, library, library_id, plan_delete, plan_use};
 use modeling_module::body::BodyId;
 use modeling_module::fields::{body_material_target, plan_clear_material};
-use modeling_module::persistent_data::{ModelingTransaction, SetBodyMaterial};
+use modeling_module::persistent_data::{
+    BodyEntry, ClearBody, ModelingTransaction, SetBodyMaterial,
+};
 use modeling_module::ModelingModule;
 use module::Module;
 use project::{BranchId, ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, UserId};
@@ -77,6 +80,15 @@ fn assign(project: &mut Project, reg: &ModuleRegistry, part: DataId, id: BodyId,
     });
 }
 
+fn drop_entry(project: &mut Project, reg: &ModuleRegistry, part: DataId, id: BodyId) {
+    let entry = BodyEntry::Material;
+    write(project, reg, part, |view, cb| {
+        view.open_data_by_id::<ModelingModule>(part)
+            .expect("the part")
+            .apply_persistent(ModelingTransaction::ClearBody(ClearBody { id, entry }), cb);
+    });
+}
+
 fn stored(
     project: &Project,
     reg: &ModuleRegistry,
@@ -128,6 +140,41 @@ fn two_peers_setting_one_body_end_equal_with_the_higher_key_and_one_review_item(
             kept.flatten().map(|m| m.to_string()),
             newest.as_str().map(str::to_string)
         );
+    }
+}
+
+#[test]
+fn a_dropped_assignment_undoes_and_competes_with_one_a_peer_sets() {
+    let reg = modules::registry();
+    let (mut base, part) = project(&reg);
+    assign(&mut base, &reg, part, body(1), pla());
+    drop_entry(&mut base, &reg, part, body(1));
+    assert_eq!(stored(&base, &reg, part, &body(1)), None);
+    base.undo_in(part);
+    assert_eq!(stored(&base, &reg, part, &body(1)), Some(Some(pla())));
+
+    let mut a = base.fork_replica(UserId::new());
+    let mut b = base.fork_replica(UserId::new());
+    drop_entry(&mut a, &reg, part, body(1));
+    assign(&mut b, &reg, part, body(1), steel());
+    let mut merged = [a.fork_replica(a.user()), b.fork_replica(b.user())];
+    merged[0].merge_remote(&b, &reg).expect("merges");
+    merged[1].merge_remote(&a, &reg).expect("merges");
+    // One peer keeps the dropped entry, the other one the material.
+    for (peer, kept) in merged.iter_mut().zip([None, Some(steel())]) {
+        let items = peer.review_items(&reg, BranchId::main()).expect("reviews");
+        let [item] = items.as_slice() else {
+            panic!("one item for the body: {items:?}");
+        };
+        assert_eq!(item.target, body_material_target(&body(1)));
+        let as_material = |value: &serde_json::Value| value.as_str()?.parse::<Uuid>().ok();
+        let mut sides = item.alternatives.iter();
+        let (_, value) = sides
+            .find(|(_, value)| as_material(value) == kept)
+            .expect("both sides are there to choose");
+        peer.choose(&reg, item, value)
+            .expect("the item is as shown");
+        assert_eq!(stored(peer, &reg, part, &body(1)), kept.map(Some));
     }
 }
 
@@ -212,11 +259,17 @@ impl<M: Module> Module for Before<M> {
 }
 
 #[test]
-fn a_build_before_the_assignment_refuses_a_project_holding_one() {
+fn a_build_before_refuses_a_project_holding_an_assignment_or_a_dropped_one() {
     let reg = modules::registry();
     let (mut project, part) = project(&reg);
     assign(&mut project, &reg, part, body(1), pla());
-    let bytes = project.to_bytes(&reg).expect("the project saves");
+    refused_by_the_build_before(&project, &reg);
+    drop_entry(&mut project, &reg, part, body(1));
+    refused_by_the_build_before(&project, &reg);
+}
+
+fn refused_by_the_build_before(project: &Project, reg: &ModuleRegistry) {
+    let bytes = project.to_bytes(reg).expect("the project saves");
 
     let mut older = ModuleRegistry::new();
     older.register::<Before<ModelingModule>>();
@@ -225,7 +278,7 @@ fn a_build_before_the_assignment_refuses_a_project_holding_one() {
     assert_eq!(error.to_string(), project::format::NEWER_CADARA);
     materials::register(&mut older);
     assert!(Project::from_bytes(&bytes, &older).is_err());
-    assert!(Project::from_bytes(&bytes, &reg).is_ok());
+    assert!(Project::from_bytes(&bytes, reg).is_ok());
 }
 
 fn baseline(name: &str) -> Vec<u8> {

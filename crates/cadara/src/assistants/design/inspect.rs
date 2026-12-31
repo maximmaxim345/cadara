@@ -69,6 +69,7 @@ pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> 
                 return Ok(rows);
             }
         }
+        Section::Materials if part.is_some() => return Ok(materials(view, offset)),
         Section::Items => {
             if let Some(assembly) = assembly {
                 return Ok(assembly_items(view, assembly, offset));
@@ -85,6 +86,19 @@ pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> 
         _ => {}
     }
     Err(problem(untranslated("Section unavailable. Use steps on Parts, items on Assemblies or Drawings, and geometry on Parts or Assemblies.")))
+}
+
+/// The materials a body can be given, which every Part of the project shares.
+fn materials(view: &ProjectView, offset: usize) -> Value {
+    let library = materials::library_in(view).and_then(|id| materials::library(view, id));
+    let rows = library.into_iter().flat_map(|library| {
+        library.listed().map(|material| {
+            let name = library.shown_name(material.id);
+            json!({"material":material.id,"name":name.as_deref().map(text),
+                "density_kg_m3":material.valid_density()})
+        })
+    });
+    page(offset, rows)
 }
 
 fn assembly_items(view: &ProjectView, assembly: &Assembly, offset: usize) -> Value {

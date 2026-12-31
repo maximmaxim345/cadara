@@ -423,7 +423,7 @@ pub(super) fn matches(
         // Even editing a single number of a pattern writes back its entire
         // definition, including the source, axis and optional second row.
         Operation::PartEdit { edit, .. } => {
-            design_tools::part_edit::plan(part.persistent, &model, edit, seed)
+            design_tools::part_edit::plan_in(&view, primary, &model, edit, seed)
         }
         Operation::SketchEdit { document, edit, .. } => {
             if edit.selections().is_empty() {

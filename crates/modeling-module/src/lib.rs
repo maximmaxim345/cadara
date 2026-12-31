@@ -69,9 +69,9 @@ impl module::Module for ModelingModule {
 
     // Every version from 2 to 73 only added fields with defaults and variants, so older args and drafts read unchanged.
     // Version 74 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too, as
-    // versions 75 to 77 do, which only added fields with defaults.
+    // versions 75 to 78 do, which only added fields with defaults and, in 78, a variant.
     fn version() -> u32 {
-        77
+        78
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {

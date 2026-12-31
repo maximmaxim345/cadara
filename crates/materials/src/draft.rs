@@ -8,9 +8,7 @@ use crate::{
 };
 use modeling_module::body::BodyId;
 use modeling_module::fields::plan_clear_material;
-use modeling_module::persistent_data::{
-    BodyMaterial, BuiltModel, ModelingTransaction, PersistentData, SetBodyMaterial,
-};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
 use module::DataSection;
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -256,22 +254,7 @@ impl MaterialDraft {
             Choice::NoMaterial => None,
             Choice::Material(id) => Some(id),
         };
-        self.bodies
-            .iter()
-            .filter(|id| match part.body_material(model, id) {
-                BodyMaterial::Own(own) => own != material,
-                BodyMaterial::Inherited { .. } => true,
-                BodyMaterial::None => material.is_some() || model.came_from(id).is_some(),
-            })
-            .map(|id| {
-                ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
-                    id: part
-                        .material_entry(model, id)
-                        .map_or_else(|| id.clone(), |(stored, _)| stored.clone()),
-                    material,
-                })
-            })
-            .collect()
+        crate::write::assign(part, model, &self.bodies, material)
     }
 
     /// Whether Accept would write anything for `part`, built as `model`.

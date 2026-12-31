@@ -3,6 +3,8 @@ use super::{Datum, Diagnostic, GeometryKey, Inspection, Item, Kind, LookupError,
 use desktop_mcp::policy::{text, Error, GeometryQuery as Query, Tool};
 use model_cache::ModelCache;
 use model_io::measure::Quantity;
+use modeling_module::body::BodyId;
+use modeling_module::persistent_data::{BodyMaterial, BuiltModel, PersistentData};
 use modeling_module::topo::name::{GeometryKey as Surface, SubshapeKind};
 use modeling_module::ModelingModule;
 use occara::shape::Stop;
@@ -43,6 +45,25 @@ fn surface(s: Surface) -> Value {
     }
 }
 
+/// The material of a body, null for none on purpose. Nothing for a body that was never given one.
+fn material(
+    view: &ProjectView,
+    part: &PersistentData,
+    built: &BuiltModel,
+    id: &BodyId,
+) -> Option<Value> {
+    let (given, inherited) = match part.body_material(built, id) {
+        BodyMaterial::Own(given) => (given, false),
+        BodyMaterial::Inherited { material, .. } => (material, true),
+        BodyMaterial::None => return None,
+    };
+    let library = materials::library_in(view).and_then(|id| materials::library(view, id));
+    Some(given.map_or(Value::Null, |given| {
+        let name = library.and_then(|library| library.shown_name(given));
+        json!({"id":given,"name":name.as_deref().map(text),"inherited":inherited})
+    }))
+}
+
 fn describe(view: &ProjectView, model: &Inspection<'_>, key: &GeometryKey) -> Result<Value, Error> {
     let frame = model.placement();
     Ok(match key.item() {
@@ -67,6 +88,9 @@ fn describe(view: &ProjectView, model: &Inspection<'_>, key: &GeometryKey) -> Re
             if let Some((_, saved)) = part.persistent.flat_pattern_in(built, id) {
                 item["flat_pattern"] = json!({"k_factor":saved.bend.k_factor(),
                     "base":if saved.base.is_some() { "face" } else { "largest" }});
+            }
+            if let Some(own) = material(view, part.persistent, built, id) {
+                item["material"] = own;
             }
             item
         }

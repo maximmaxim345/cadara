@@ -532,8 +532,9 @@ pub struct SetBodyMaterial {
   (JSON `null`) is "no material" chosen by the user and stops rule 2. A
   file written before this field has no entries, so every body in it
   follows rule 2 and, having no assignment anywhere, has no material.
-  Going back from an entry to following the body it came from is an
-  additive change later.
+  `ClearBody` drops an entry, and the body follows the body it came from
+  again (`saved-format.md` section 16). Only taking back a change of an
+  assistant writes it, the dialog has no choice for it.
 - An assignment is found like a body name: the body with that id, else
   the body the stored id resolves to in the built model (`named_as`,
   `Origins::find`). The dialog writes under the id `named_as` finds for

@@ -345,6 +345,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     false. Older args and drafts read unchanged.
   - 77 of the Part module: `RegionRef::whole_sketch` (section 11), left out
     while false. Older args and drafts read unchanged.
+  - 78 of the Part module: `ClearBody`, which drops the name or the material
+    of a body (section 16). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -2724,6 +2726,29 @@ with the stored material, `"P"` or `null`, and no value for a body
 without an entry. Two peers setting one body without having seen each other end with
 the higher key's material and one review item. A `Resolve` of it writes a
 `SetBodyMaterial` as its `args`.
+
+### Dropping what a body was given
+
+Setting a name or a material always leaves an entry, so neither goes back to
+the state before the first one. Version 78 of the modeling module adds the
+transaction that does:
+
+    {"ClearBody":{"id":B,"entry":"Name"}}
+    {"ClearBody":{"id":B,"entry":"Material"}}
+
+It removes the entry stored under exactly `B` and does nothing without one.
+A body without a name shows its default name. One without a material follows
+the body it came from (`materials.md` section 3, rule 2), which a material
+of `null` stops. Only taking back a change of an assistant writes it. The
+persistent data gets no field, so what an older file holds reads unchanged
+and needs no migration step. An older build refuses a file of version 78 with
+"This project was saved by a newer Hinagata. Update Hinagata to open it.",
+also when it holds no `ClearBody`, as with every version.
+
+A field write of the material entry names `["body_material", B]` with the
+value `"cleared"`, so it competes with a material another peer sets, and a
+`Resolve` to it writes a `ClearBody`. A name has no field write, dropped or
+given.
 
 ## 17. What a project says about itself
 

@@ -51,8 +51,8 @@ impl Part {
         Ok((key, reply["result"]["operations"].clone()))
     }
 
-    /// Commits `edits`, reverts them and checks that nothing is left of them. The flat patterns
-    /// of bodies may come back in another order.
+    /// Commits `edits`, reverts them and checks that nothing is left of them. The names and flat
+    /// patterns of bodies may come back in another order.
     pub fn reverts(&mut self, edits: &[Value]) -> Value {
         let before = self.part();
         let (key, reply) = self.run(edits).unwrap();

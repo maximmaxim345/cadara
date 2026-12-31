@@ -415,6 +415,7 @@ impl EditsObjects for ModelingModule {
             ModelingTransaction::Delete(_)
             | ModelingTransaction::RenameBody(_)
             | ModelingTransaction::SetBodyMaterial(_)
+            | ModelingTransaction::ClearBody(_)
             | ModelingTransaction::SetParameter(_)
             | ModelingTransaction::RenameParameter { .. }
             | ModelingTransaction::DeleteParameter { .. }
@@ -614,6 +615,7 @@ impl EditsObjects for ModelingModule {
             | ModelingTransaction::ReplaceReferences { .. }
             | ModelingTransaction::MarkPieces { .. }
             | ModelingTransaction::SetBodyMaterial(_)
+            | ModelingTransaction::ClearBody(_)
             | ModelingTransaction::Group { .. }
             | ModelingTransaction::RenameFolder { .. }
             | ModelingTransaction::Ungroup { .. }

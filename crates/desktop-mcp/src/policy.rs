@@ -99,6 +99,7 @@ pub enum Error {
 pub enum Section {
     Steps,
     Parameters,
+    Materials,
     Geometry,
     Image,
     Issues,

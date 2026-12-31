@@ -12,7 +12,10 @@ use modeling_module::{
     body::BodyId,
     number::Input,
     operation::{sketch::SketchChange, ModelingChange, ModelingOperation},
-    persistent_data::{Create, Delete, PersistentData, Reorder, Settled, Step},
+    persistent_data::{
+        BodyEntry, ClearBody, Create, Delete, PersistentData, RenameBody, Reorder, SetBodyMaterial,
+        Settled, Step,
+    },
 };
 use module::{DataSection, Module};
 use project::FieldWrites;
@@ -191,7 +194,7 @@ pub(super) fn equal(id: DataId, left: &ProjectView, right: &ProjectView, later: 
             .is_ok_and(|wanted| data::<M>(right, id).is_ok_and(|actual| alike(&wanted, actual)))
     }
     let views = [left, right];
-    // Restoring a flat pattern puts it behind those of the other bodies.
+    // Restoring a name or a flat pattern puts it behind those of the other bodies.
     same::<ModelingModule>(id, views, later, PersistentData::same_by_body)
         || same::<AssemblyModule>(id, views, later, PartialEq::eq)
         || same::<DrawingModule>(id, views, later, PartialEq::eq)
@@ -439,6 +442,32 @@ fn entries<'a, T: PartialEq>(
     (added, old.iter().filter(|entry| !new.contains(entry)))
 }
 
+/// The names and materials bodies had.
+fn bodies(old: &PersistentData, new: &PersistentData) -> Vec<P> {
+    let clear = |id: &BodyId, entry| {
+        let id = id.clone();
+        P::ClearBody(ClearBody { id, entry })
+    };
+    let (named, renamed) = entries(old.body_names(), new.body_names());
+    let (assigned, replaced) = entries(old.body_materials(), new.body_materials());
+    named
+        .map(|id| clear(id, BodyEntry::Name))
+        .chain(renamed.map(|(id, name)| {
+            P::RenameBody(RenameBody {
+                id: id.clone(),
+                new_name: name.clone(),
+            })
+        }))
+        .chain(assigned.map(|id| clear(id, BodyEntry::Material)))
+        .chain(replaced.map(|(id, material)| {
+            P::SetBodyMaterial(SetBodyMaterial {
+                id: id.clone(),
+                material: *material,
+            })
+        }))
+        .collect()
+}
+
 fn part(old: &PersistentData, new: &PersistentData) -> Result<Vec<P>, Error> {
     let mut writes = Vec::new();
     if old.units() != new.units() {
@@ -451,6 +480,7 @@ fn part(old: &PersistentData, new: &PersistentData) -> Result<Vec<P>, Error> {
     let (laid, changed) = entries(old.flat_patterns(), new.flat_patterns());
     writes.extend(laid.map(|body| pattern(body, None)));
     writes.extend(changed.map(|(body, saved)| pattern(body, Some(Box::new(saved.clone())))));
+    writes.extend(bodies(old, new));
     let parameters = common(old.parameters(), new.parameters());
     for parameter in &new.parameters()[parameters..] {
         writes.push(P::DeleteParameter {

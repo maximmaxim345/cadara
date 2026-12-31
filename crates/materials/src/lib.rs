@@ -53,7 +53,7 @@ pub use look::{
     in_unit_range, linear_from_srgb, linear_from_srgb_hex, srgb8, srgb_from_linear, srgb_hex, Look,
 };
 pub use write::{
-    check_edit, library, library_id, plan_add, plan_delete, plan_edit, plan_use, AddError,
+    assign, check_edit, library, library_id, plan_add, plan_delete, plan_edit, plan_use, AddError,
     DeleteError, EditError, InvalidValue, UseError,
 };
 

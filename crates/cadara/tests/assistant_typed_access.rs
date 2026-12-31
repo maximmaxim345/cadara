@@ -9,6 +9,8 @@ mod advanced;
 mod assistant_work;
 #[path = "../src/assistants/authority.rs"]
 pub mod authority;
+#[path = "assistant_typed_access/bodies.rs"]
+mod bodies;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
 #[path = "assistant_typed_access/datums.rs"]

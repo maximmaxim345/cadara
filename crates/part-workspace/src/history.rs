@@ -315,7 +315,7 @@ impl PartWorkspace {
                         item: Some(ItemChange::Edited),
                     }),
                     T::SetUnits(units) => Some(workspace_kit::units::change_name(*units).into()),
-                    T::SetBodyMaterial(_) | T::SetFlatPattern { .. } => None,
+                    T::SetBodyMaterial(_) | T::ClearBody(_) | T::SetFlatPattern { .. } => None,
                 };
                 named.unwrap_or_else(|| {
                     let name = PersistentData::undo_history_name(transaction);
