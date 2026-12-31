@@ -286,6 +286,20 @@ fn a_crash_in_a_build_leaves_its_step_out_of_the_next_start() {
     assert_eq!(left_over(&root), closed);
 
     let button = |shell: &ShellHarness| shell.text_bounds("Build again").expect("the notice");
+    next.msg("history");
+    next.settle();
+    assert!(!next.history_dump().is_empty());
+    assert!(next
+        .text_bounds(&format!("{notice} It is left out."))
+        .is_some());
+    assert!(next.text_bounds("Build again").is_none());
+    next.msg("build:again");
+    assert_eq!(left_over(&root), closed);
+    next.msg("present");
+    next.settle();
+    assert!(next.text_bounds(&notice).is_some());
+    assert_eq!(left_over(&root), closed);
+
     let wide = button(&next);
     next.resize(390.0, 844.0);
     let phone = button(&next);

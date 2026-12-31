@@ -20,3 +20,26 @@ building-stop-point = Stop keeps the point on screen.
 
 # Hint while the user looks through the changes of a merge, before it is made.
 building-stop-merge = Stop keeps the model on screen.
+
+## After a crash while building the model
+
+# Notice above the model when the app left out steps it was building when it closed.
+# $steps: one or more step names, for example Shell 1 and Fillet 2.
+building-closed = Hinagata closed while building { $steps }.
+
+# Button beside the notice to retry all the steps that were left out.
+building-again = Build again
+
+# Hint below the notice when one step was left out.
+building-left-out-one = It is left out. You can also edit, suppress or delete it.
+
+# Hint below the notice when several steps were left out.
+building-left-out-many = They are left out. You can also edit, suppress or delete them.
+
+# Notice in read-only History, where the steps cannot be retried.
+# $steps: one or more step names, for example Shell 1 and Fillet 2.
+# $count (number): how many steps were left out, for example 2.
+building-history-left-out = { $count ->
+    [one] Hinagata closed while building { $steps }. It is left out.
+   *[other] Hinagata closed while building { $steps }. They are left out.
+}

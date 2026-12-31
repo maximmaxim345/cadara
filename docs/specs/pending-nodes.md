@@ -348,7 +348,7 @@ What the user sees:
   names the part too ("Fillet 1 in Bracket"), so nobody has to open the
   part. Several steps share one notice and one press. A long name wraps
   before the button. In History, which is read only, the notice says only
-  that the step is left out.
+  that the step is left out. Build again is unavailable until leaving History.
 - A crash under an open dialog leaves its step out too: the dialog reopens
   from the recovery file, and picking the same again shows that sentence in
   it instead of crashing. Other values are tried again.
