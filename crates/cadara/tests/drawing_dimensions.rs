@@ -1007,3 +1007,43 @@ fn a_typed_number_warns_before_an_export() {
         shell.workspace_msg("cancel");
     }
 }
+
+#[test]
+fn a_dimension_on_a_part_left_out_waits_for_it() {
+    let _serial = serial();
+    let (mut shell, _) = with_exploded_view();
+    // The height of the first plate and of the second one, at 1:2.
+    measure(
+        &mut shell,
+        "Front",
+        &[[-25.0, 2.0], [-25.0, -2.0], [-55.0, 0.0]],
+    );
+    measure(
+        &mut shell,
+        "Front",
+        &[[25.0, 2.0], [25.0, -2.0], [55.0, 0.0]],
+    );
+    assert_eq!(numbers(&shell), ["8", "8"]);
+    let leave = |shell: &mut ShellHarness| {
+        shell.workspace_msg("editview:0");
+        shell.workspace_msg("viewpart:1");
+        shell.workspace_msg("accept");
+        shell.settle();
+    };
+    leave(&mut shell);
+    // Its number stays on the sheet, red and struck through, as for one whose edge is gone.
+    assert_eq!(numbers(&shell), ["8", "8"]);
+    assert_eq!(trust(&shell), ["Sure", "Lost(LeftOut)"]);
+    shell.workspace_msg("selectdimension:1");
+    assert!(
+        shell.shows_text("Its part is left out here."),
+        "{:#?}",
+        shell.texts()
+    );
+    shell.workspace_msg("export");
+    assert!(shell.shows_text("1 dimension lost what it measured, so the file has no number there."));
+    shell.workspace_msg("cancel");
+    leave(&mut shell);
+    assert_eq!(numbers(&shell), ["8", "8"]);
+    assert_eq!(trust(&shell), ["Sure"; 2]);
+}

@@ -21,6 +21,7 @@
 //!     direction: Direction::Front,
 //!     at: middle(&sheet),
 //!     explosion: None,
+//!     left_out: std::collections::BTreeSet::new(),
 //! });
 //! let front_id = front.id;
 //! let drawing = tool.applied(tool.add_sheet(sheet, front).unwrap());
@@ -118,6 +119,8 @@ pub enum Refusal {
     LongTitle,
     /// A note without words.
     NoText,
+    /// A view that would leave out every part of its assembly.
+    NothingLeft,
     /// A size that may be off by nothing or by more than [`LARGEST_DEVIATION`].
     Deviation,
     /// A size that may be off by a number no drawing writes in full.
@@ -166,6 +169,7 @@ impl Refusal {
                 texts::untranslated("A text of the title block takes up to 100 letters.")
             }
             Self::NoText => words::drawing_note_empty(),
+            Self::NothingLeft => words::drawing_nothing_left(),
             Self::Deviation => words::drawing_deviation(),
             Self::DeviationDigits => words::drawing_deviation_digits(),
             Self::Limits => words::drawing_limits_order(),

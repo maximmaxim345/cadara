@@ -22,6 +22,7 @@ use modeling_module::{
 };
 use project::{Change, ChangeBuilder, DataId, Project, ProjectView};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -63,6 +64,7 @@ fn the_side_that_crosses_the_top_border_depends_on_the_projection_angle() {
         direction: Direction::Front,
         at: [88., 151.].map(fine),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     let parent = base.id;
     let mut side = View::new(Shows::Side {
@@ -169,6 +171,7 @@ fn a_dimension_uses_the_projected_middle_even_on_a_model_off_the_origin() {
         direction: Direction::Front,
         at: [100., 97.].map(fine),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     let view = base.id;
     let edits = [Tx::AddSheet(page), Tx::AddView { sheet, view: base }];
@@ -203,6 +206,7 @@ fn a_full_diagnostic_report_preserves_every_existing_error_before_layout_advice(
                 direction: Direction::Front,
                 at: [40., 70.].map(fine),
                 explosion: None,
+                left_out: BTreeSet::new(),
             });
             view.id = Uuid::from_u128(id);
             Tx::AddView { sheet, view }
@@ -284,6 +288,7 @@ fn a_parameter_trial_reprojects_its_reader_without_moving_the_saved_view() {
         direction: Direction::Front,
         at: [100., 195.].map(fine),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     let view = base.id;
     let project = edited(
@@ -332,6 +337,7 @@ fn a_scale_label_can_overlap_the_title_block_when_the_view_is_clear() {
         direction: Direction::Front,
         at: [150., 43.].map(fine),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     let view = base.id;
     let mut project = edited(
@@ -391,6 +397,7 @@ fn a_side_inherits_the_scale_label_unless_the_sheet_has_the_same_ratio() {
         direction: Direction::Front,
         at: [50., 60.].map(fine),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     base.scale = Scale::new(20, 1);
     let side = View::new(Shows::Side {
@@ -458,6 +465,7 @@ fn only_the_printed_parts_of_a_view_count_toward_collisions() {
             direction: Direction::Front,
             at: center.map(fine),
             explosion: None,
+            left_out: BTreeSet::new(),
         });
         view.id = id;
         view.scale = Scale::new(20, 1);
@@ -508,6 +516,7 @@ fn a_note_over_a_dimension_label_warns_on_both_rows_and_clears_after_moving() {
         direction: Direction::Front,
         at: [100., 97.].map(fine),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     let view = base.id;
     let mut edits = vec![Tx::AddSheet(page), Tx::AddView { sheet, view: base }];
@@ -609,6 +618,7 @@ fn a_parameter_trial_warns_when_a_longer_dimension_label_reaches_a_note() {
         direction: Direction::Front,
         at: [100., 100.].map(fine),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     let view = base.id;
     let edits = [Tx::AddSheet(page), Tx::AddView { sheet, view: base }];
@@ -677,6 +687,7 @@ fn sheet_limits_and_existing_collisions_still_apply_to_text_checks() {
         direction: Direction::Front,
         at: [100., 97.].map(fine),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     let view = base.id;
     let edits = [Tx::AddSheet(page), Tx::AddView { sheet, view: base }];

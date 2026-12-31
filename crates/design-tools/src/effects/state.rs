@@ -608,6 +608,7 @@ const fn view_field(change: &ViewChange) -> Field {
         ViewChange::SetSmooth(_) => Field::TangentEdges,
         ViewChange::SetCenters(_) => Field::CenterMarks,
         ViewChange::SetExplosion(_) => Field::Explosion,
+        ViewChange::SetPartShown { .. } => Field::HiddenParts,
     }
 }
 
@@ -651,9 +652,14 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
             }),
         Tx::EditView { id, change } => {
             let mut write = edit(Item::View, view_field(change), *id).within(view_page(*id));
-            if let ViewChange::SetExplosion(explosion) = change {
-                write.value = Some(Value::Explosion(*explosion));
-            }
+            write.value = match change {
+                ViewChange::SetExplosion(explosion) => Some(Value::Explosion(*explosion)),
+                ViewChange::SetPartShown { part, shown } => Some(Value::PartShown {
+                    part: *part,
+                    shown: *shown,
+                }),
+                _ => None,
+            };
             write
         }
         Tx::RemoveView(id) => write(Action::Remove, Item::View, *id).within(view_page(*id)),

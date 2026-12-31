@@ -322,7 +322,7 @@ impl DrawingWorkspace {
                 trouble.text(&source, cx.view)
             };
             let (shown, failure) =
-                (self.lines.settled(subject)).map_err(|trouble| ExportError::View {
+                (self.lines.settled(&subject)).map_err(|trouble| ExportError::View {
                     view: name,
                     why: why(trouble),
                 })?;
@@ -534,7 +534,7 @@ impl DrawingWorkspace {
         };
         if let (Some(_), [(view, _)]) = (dialog.alone(), page.views.as_slice()) {
             let subject = subject(Self::drawing(cx.view, self.data), view);
-            let size = subject.and_then(|subject| self.lines.size_of(subject, Scale::FULL));
+            let size = subject.and_then(|subject| self.lines.size_of(&subject, Scale::FULL));
             return format!("{} at full size", across(size.unwrap_or_default()));
         }
         let (name, size) = (paper_name(page.sheet.paper), across(page.sheet.size()));

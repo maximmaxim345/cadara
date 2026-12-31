@@ -191,3 +191,36 @@ drawing-typed-numbers = { $count ->
 
 # State beside a selected dimension, short, that shows a typed text in place of its number.
 drawing-own-text-short = Own text, not measured
+
+# Label of the field that says which parts of an assembly a view shows, and opens their list. One word.
+drawing-parts = Parts
+
+# State in the Parts field of a view that shows every part of its assembly. One word.
+drawing-parts-all = All
+
+# State in the Parts field of a view that leaves out some parts of its assembly. Very short.
+# $count (number): how many parts it leaves out, at least 1, for example 2.
+drawing-parts-left-out = { $count ->
+    [one] 1 left out
+   *[other] { $count } left out
+}
+
+# Hint below the list of the parts of a view, whose parts can be clicked in the list and in the drawing.
+drawing-parts-hint = Click a part here or on the sheet to leave it out.
+    .touch = Tap a part here or on the sheet to leave it out.
+
+# Button below the list of the parts of a view, which shows those left out again. Short.
+drawing-show-all-parts = Show all
+
+# Error in the View dialog that keeps a view without any part from being accepted.
+drawing-nothing-left = Every part is left out. Show at least one.
+
+# State in the middle of a view on the sheet, in place of its lines, that leaves out every part. Short.
+drawing-all-left-out-short = All parts left out
+
+# Error for a view on the sheet that leaves out every part its assembly still has.
+# $name: the name of the assembly, for example Gearbox.
+drawing-all-left-out = Every part of { $name } is left out of this view. Edit the view and show a part again.
+
+# State beside a selected dimension, short, whose number is lost because its part is left out of the view.
+drawing-part-left-out = Its part is left out here.

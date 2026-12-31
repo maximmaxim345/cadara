@@ -21,7 +21,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use module::DataSection;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::FRAC_PI_2;
 use uuid::Uuid;
 use view_lines::{Curve2, Frame, Item};
@@ -160,6 +160,7 @@ fn looking(seen: Seen, factor: f64) -> Looking {
         factor,
         middle: [0.0; 2],
         apart: BTreeMap::new(),
+        left_out: BTreeSet::new(),
     }
 }
 

@@ -131,6 +131,7 @@ impl Editor<'_> {
             looking.frame.up(),
             looking.factor,
             self.drawing.explosion(view.id),
+            self.drawing.left_out(view.id),
         ))
         .map_err(|_| Error::Failed)?;
         let scope = Uuid::new_v5(&snapshot, &scope);

@@ -1012,3 +1012,37 @@ fn a_batch_marker_cannot_authorize_reordering_or_rewriting_multiple_saved_steps(
         assert_eq!(w.undo_batch(key), Err(Error::Denied));
     }
 }
+
+#[test]
+fn reverting_puts_a_part_left_out_back_with_what_another_source_ended() {
+    let mut f = Fixture::new();
+    let (source, _, part) = assembly(&mut f);
+    let (doc, drawing) = f.document::<DrawingModule>();
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let (page, base) = sheet(&mut w, doc, drawing, source);
+    let edit = |w: &mut Window, fields: serde_json::Value| {
+        let mut edit = json!({"action":"edit_view","sheet":page,"view":base});
+        let all = edit.as_object_mut().unwrap();
+        all.extend(fields.as_object().unwrap().clone());
+        let ops = json!([{"op":"drawing_edit","document":doc,"edit":edit}]);
+        w.batch(doc.uuid(), &ops, false, Uuid::new_v4()).unwrap();
+        w.project.log().last().unwrap().key()
+    };
+    let shown = |w: &Window| {
+        let view = w.view();
+        let book = view.open_data_by_id::<DrawingModule>(drawing).unwrap();
+        book.persistent.left_out(base).len()
+    };
+    let part_out = [Uuid::from_u128(11)];
+    let first = edit(&mut w, json!({"left_out":part_out}));
+    assert_eq!(shown(&w), 1);
+    let other = edit(&mut w, json!({"source_document":part}));
+    assert_eq!(shown(&w), 0);
+    refuses_revert(&mut w, first);
+    w.undo_batch(other).unwrap();
+    assert_eq!(shown(&w), 1, "it shows the assembly as before");
+    let more = edit(&mut w, json!({"left_out":[]}));
+    assert_eq!(shown(&w), 0);
+    w.undo_batch(more).unwrap();
+    assert_eq!(shown(&w), 1);
+}

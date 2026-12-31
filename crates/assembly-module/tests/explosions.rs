@@ -376,8 +376,9 @@ fn a_trail_has_a_corner_only_where_a_part_turns() {
         [[0.0; 3], [5.0, 15.0, 0.0], [4.0, 10.0, 0.0]]
     );
     // Each starts in the middle of its cube of 1 mm.
+    let points: Vec<_> = trails.into_iter().map(|(_, points)| points).collect();
     assert_eq!(
-        trails,
+        points,
         [
             vec![[2.5, 0.5, 0.5], [2.5, 15.5, 0.5], [5.5, 15.5, 0.5]],
             vec![[4.5, 0.5, 0.5], [4.5, 10.5, 0.5]],

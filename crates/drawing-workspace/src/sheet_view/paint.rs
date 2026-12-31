@@ -3,7 +3,7 @@
 
 mod raster;
 
-use super::{Place, SheetState};
+use super::{Place, SheetState, Tool};
 use crate::lines::Picture;
 use iced::wgpu::{self, util::DeviceExt};
 use iced::widget::shader;
@@ -201,6 +201,7 @@ fn marked(state: &SheetState, id: Uuid) -> Vec<Stroke> {
     let mut strokes: Vec<_> = picked.map(|ends| line(ends.map(single))).collect();
     // A second line is picked in the view of the first.
     let own = (state.marked.as_ref()).is_none_or(|(view, _)| *view == id);
+    let own = own && state.tool != Some(Tool::Part);
     if let Some((_, hovered)) = state.hovered_line.filter(|(view, _)| own && *view == id) {
         let views = state.sheet.views.iter().filter(|view| view.id == id);
         let shown = views.filter_map(|view| view.picture.0.as_ref());

@@ -13,6 +13,7 @@ use drawing_module::{
     Paper, Ray, Scale, Sheet, SheetChange, Shows, Side, TitleField, Tolerance, View, ViewChange,
 };
 use module::DataSection;
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 const SHEET: Uuid = Uuid::from_u128(1);
@@ -301,11 +302,55 @@ fn each_kind_of_view_takes_its_own_fields_alone() {
         hidden: Some(true),
         ..ViewEdit::default()
     };
-    assert_eq!(count(tool.edit_view(RIGHT, gap)), 2);
+    assert_eq!(count(tool.edit_view(RIGHT, gap.clone())), 2);
     assert_eq!(tool.edit_view(FRONT, gap), Err(Refusal::OtherKind));
     let at = [1.0, 2.0].map(finite);
     assert_eq!(tool.move_view(RIGHT, at), Err(Refusal::OtherKind));
     assert_eq!(tool.set_gap(OTHER, finite(1.0)), Err(Refusal::Gone));
+}
+
+#[test]
+fn a_view_takes_the_parts_to_leave_out_after_another_source() {
+    let drawing = drawn();
+    let [one, two] = [70, 71].map(Uuid::from_u128);
+    let parts: BTreeSet<_> = [one].into();
+    let out = |tool: &DrawingTool<'_>, parts: &BTreeSet<Uuid>| ViewEdit {
+        parts: tool.leaving_out(FRONT, None, parts),
+        ..ViewEdit::default()
+    };
+    let without = edited(&drawing, |tool| tool.edit_view(FRONT, out(&tool, &parts)));
+    assert_eq!(without.left_out(RIGHT), &parts, "its side too");
+    let tool = DrawingTool::new(&without);
+    let first = out(&DrawingTool::new(&drawing), &parts);
+    assert_eq!(tool.edit_view(RIGHT, first), Err(Refusal::OtherKind));
+    // Only the parts that differ, all of them for another source.
+    let other = [two].into();
+    let differ = tool.leaving_out(FRONT, None, &other);
+    assert_eq!(differ, [(one, true), (two, false)].into());
+    let differ = tool.leaving_out(FRONT, Some(data_id(8)), &other);
+    assert_eq!(differ, [(two, false)].into());
+
+    // The dialog with both in one go.
+    let opened = without.view(FRONT).unwrap().1;
+    let mut now = opened.clone();
+    let Shows::Model { source, .. } = &mut now.shows else {
+        panic!("the front view shows a model")
+    };
+    *source = data_id(8);
+    let other = edited(&without, |tool| tool.change_view(opened, &now));
+    assert_eq!(other.left_out(FRONT), &parts);
+    if let Shows::Model { left_out, .. } = &mut now.shows {
+        left_out.clear();
+    }
+    assert_eq!(
+        count(tool.change_view(opened, &now)),
+        1,
+        "the source ends it"
+    );
+    let back = edited(&without, |tool| {
+        tool.edit_view(FRONT, out(&tool, &BTreeSet::new()))
+    });
+    assert_eq!(back, drawing);
 }
 
 #[test]
@@ -317,7 +362,7 @@ fn a_view_with_sides_keeps_from_turning_to_iso() {
         direction: Some(Direction::Iso),
         ..ViewEdit::default()
     };
-    assert_eq!(tool.edit_view(FRONT, iso), Err(Refusal::HasSides));
+    assert_eq!(tool.edit_view(FRONT, iso.clone()), Err(Refusal::HasSides));
 
     // A dialog that chose Iso before someone else added the side writes the rest.
     let opened = drawing.view(FRONT).unwrap().1;
@@ -356,6 +401,7 @@ fn a_side_view_needs_a_view_that_takes_sides() {
             direction: Direction::Iso,
             at: [200.0, 150.0].map(finite),
             explosion: None,
+            left_out: BTreeSet::new(),
         })
     };
     let with_iso = edited(&drawing, |tool| tool.add_view(SHEET, iso, None));

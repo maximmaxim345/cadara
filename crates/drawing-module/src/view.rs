@@ -3,6 +3,7 @@
 use crate::{Finite, Scale};
 use project::DataId;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -33,6 +34,9 @@ pub enum Shows {
         /// once the assembly has none of that id.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         explosion: Option<Uuid>,
+        /// The instances of the assembly it shows nothing of, each with all it places.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        left_out: BTreeSet<Uuid>,
     },
     /// What another view of the sheet shows, seen from one of its sides and in line with it.
     ///

@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 pub use super::sketch_edit::Target;
 
+/// Most parts a command leaves out of a view.
+pub const MAX_LEFT_OUT: usize = 256;
 /// Most sheets in a drawing after adding a sheet, as for PDF export.
 pub const MAX_SHEETS: usize = 32;
 /// Most views across those sheets.
@@ -440,6 +442,12 @@ pub enum Edit {
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "Explosion", default))]
         explosion: Option<Explosion>,
+        /// The direct instances of its Assembly this base view shows nothing of, in place of those
+        /// left out before. An empty list shows all.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Uuid>", default))]
+        #[cfg_attr(feature = "schema", schemars(length(max = 256)))]
+        left_out: Option<Vec<Uuid>>,
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
@@ -784,6 +792,7 @@ impl Edit {
             source_document,
             direction,
             explosion,
+            left_out,
             at_mm,
             side,
             gap_mm,
@@ -799,6 +808,7 @@ impl Edit {
         let model = source_document.is_some()
             || direction.is_some()
             || explosion.is_some()
+            || left_out.is_some()
             || at_mm.is_some();
         let child = side.is_some() || gap_mm.is_some();
         view.valid()
@@ -811,6 +821,9 @@ impl Edit {
                 || centers.is_some())
             && !source_document.is_some_and(|id| id.is_nil())
             && !matches!(explosion,Some(Explosion::Id(id)) if id.is_nil())
+            && left_out
+                .as_ref()
+                .is_none_or(|parts| parts.len() <= MAX_LEFT_OUT && !parts.iter().any(Uuid::is_nil))
             && at_mm.is_none_or(paper_point)
             && gap_mm.is_none_or(|v| (0.0..=5000.0).contains(&v))
             && !matches!(scale,Some(ViewScale::Ratio(s)) if !ratio(*s))

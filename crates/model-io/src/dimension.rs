@@ -15,7 +15,7 @@ use drawing_module::{
 use item::{circle, find, parallel, By, Place, Round, RoundShows};
 use modeling_module::persistent_data::BuiltModel;
 use nalgebra::{Point3, Vector3};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 use view_lines::{Curve2, Frame};
@@ -58,6 +58,8 @@ pub struct Looking {
     /// How far each instance of an assembly stands from its place while the view shows an exploded
     /// view, those that stay left out.
     pub apart: BTreeMap<Uuid, Vector3<f64>>,
+    /// The instances of an assembly the view leaves out.
+    pub left_out: BTreeSet<Uuid>,
 }
 
 /// The kinds of dimension.
@@ -99,6 +101,8 @@ pub enum Unmeasured {
     /// What it measures turned, or the view looks at it from another side.
     #[error("What it measures lies in a way this kind of dimension can't show.")]
     Turned,
+    #[error("The part it measures is left out of the view.")]
+    LeftOut,
     #[error("The parts it measures between stand apart in an exploded view.")]
     Apart,
     #[error("An Iso view shortens lengths, so only a radius, a diameter or one straight edge can be measured there.")]
@@ -231,9 +235,16 @@ impl Looking {
         self.frame.project(along.into())
     }
 
-    /// `items` of `model` as the view shows them, `None` when one of them is gone.
+    fn leaves_out(&self, item: &ItemRef) -> bool {
+        (item.path.first()).is_some_and(|instance| self.left_out.contains(instance))
+    }
+
+    /// `items` of `model` as the view shows them, `None` when one of them is gone or left out.
     #[must_use]
     pub fn items(&self, model: &BuiltModel, items: &[ItemRef]) -> Option<Vec<Flat>> {
+        if items.iter().any(|item| self.leaves_out(item)) {
+            return None;
+        }
         let found = items.iter().map(|item| match find(model, self, item)? {
             (_, By::Memory) => None,
             (flat, _) => Some(flat),
@@ -274,12 +285,13 @@ impl Looking {
             .collect();
         let gone = (found.iter()).any(|found| matches!(found, None | Some((_, By::Memory))));
         let repaired = |found: &Option<(Flat, By)>| matches!(found, Some((_, By::Likeness)));
-        let trust = if gone {
-            Trust::Lost(Unmeasured::Gone)
-        } else if found.iter().any(repaired) {
-            Trust::Repaired
-        } else {
-            Trust::Sure
+        let out = measures.items().any(|item| self.leaves_out(item));
+        let lost =
+            (gone.then_some(Unmeasured::Gone)).or_else(|| out.then_some(Unmeasured::LeftOut));
+        let trust = match lost {
+            Some(why) => Trust::Lost(why),
+            None if found.iter().any(repaired) => Trust::Repaired,
+            None => Trust::Sure,
         };
         let whole = found.iter().all(Option::is_some);
         let items: Vec<Flat> = found.into_iter().flatten().map(|(flat, _)| flat).collect();
@@ -292,7 +304,7 @@ impl Looking {
         };
         match shape {
             Ok((shape, value)) => Measured {
-                value: (!gone && value.is_finite()).then_some(value),
+                value: (lost.is_none() && value.is_finite()).then_some(value),
                 number: shape.words().to_owned(),
                 trust,
                 anchor,
@@ -300,7 +312,7 @@ impl Looking {
                 finer: None,
             },
             Err(why) => Measured {
-                trust: Trust::Lost(if gone { Unmeasured::Gone } else { why }),
+                trust: Trust::Lost(lost.unwrap_or(why)),
                 anchor,
                 shape: Shape::Bare("?".into()),
                 value: None,

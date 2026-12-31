@@ -6,6 +6,7 @@ use drawing_module::{
     Side, ViewChange,
 };
 use module::DataSection;
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 const SHEET: Uuid = Uuid::from_u128(1);
@@ -243,6 +244,7 @@ fn a_moved_view_keeps_what_it_shows() {
             direction: Direction::Front,
             at: [5.0, 6.0].map(finite),
             explosion: None,
+            left_out: BTreeSet::new(),
         }
     );
 }
@@ -260,6 +262,31 @@ fn a_side_view_shows_the_exploded_view_of_the_view_it_belongs_to() {
     let before = drawing.clone();
     drawing.apply(edit(12, ViewChange::SetExplosion(None)));
     assert_eq!(drawing, before, "a side view has none of its own");
+}
+
+#[test]
+fn a_side_view_leaves_out_what_the_view_it_belongs_to_does() {
+    let mut drawing = drawing();
+    let show = |part, shown| {
+        let part = Uuid::from_u128(part);
+        ViewChange::SetPartShown { part, shown }
+    };
+    let shown =
+        |drawing: &Drawing| [10, 11, 12, 20].map(|id| drawing.left_out(Uuid::from_u128(id)).len());
+    assert_eq!(shown(&drawing), [0; 4]);
+    drawing.apply(edit(10, show(70, false)));
+    drawing.apply(edit(10, show(71, false)));
+    assert_eq!(shown(&drawing), [2, 2, 2, 0]);
+
+    let before = drawing.clone();
+    drawing.apply(edit(12, show(70, true)));
+    assert_eq!(drawing, before, "a side view has none of its own");
+    drawing.apply(edit(10, ViewChange::SetSource(data_id(7))));
+    assert_eq!(drawing, before, "the same source");
+    drawing.apply(edit(10, show(70, true)));
+    assert_eq!(shown(&drawing), [1, 1, 1, 0], "the other one stays out");
+    drawing.apply(edit(10, ViewChange::SetSource(data_id(8))));
+    assert_eq!(shown(&drawing), [0; 4], "another one has other parts");
 }
 
 #[test]

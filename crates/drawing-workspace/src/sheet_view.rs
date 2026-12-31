@@ -179,7 +179,17 @@ pub struct Drag {
 pub enum Tool {
     /// A line of a view, or a place beside them.
     Pick,
+    /// A part by one of its lines, which light up together as [`SheetState::marked`].
+    Part,
     Place,
+}
+
+impl Tool {
+    /// Whether a click takes the line under it.
+    #[must_use]
+    pub const fn takes_line(self) -> bool {
+        matches!(self, Self::Pick | Self::Part)
+    }
 }
 
 /// The state of the sheet on screen.
@@ -190,7 +200,7 @@ pub struct SheetState {
     pub hovered: Option<Uuid>,
     pub drag: Option<Drag>,
     pub tool: Option<Tool>,
-    /// The line a click of [`Tool::Pick`] would take, with its view.
+    /// The line a click of [`Tool::Pick`] or [`Tool::Part`] would take, with its view.
     pub hovered_line: Option<(Uuid, Source)>,
     /// Lines to point out, from the middle of that view.
     pub marked: Option<(Uuid, Vec<Vec<Place>>)>,
@@ -530,13 +540,14 @@ impl SheetState {
             (GestureKind::Hover, tool) if pointer == PointerKind::Mouse => {
                 self.cursor = Some(self.under(at));
                 self.hovered = tool.is_none().then(|| self.hit(at, pointer)).flatten();
-                self.hovered_line = (tool == Some(Tool::Pick))
+                self.hovered_line = tool
+                    .is_some_and(Tool::takes_line)
                     .then(|| self.line_at(at, pointer))
                     .flatten();
                 return;
             }
             (GestureKind::Tap | GestureKind::LongPress | GestureKind::DoubleTap, Some(tool)) => {
-                let line = (tool == Tool::Pick).then(|| self.line_at(at, pointer));
+                let line = tool.takes_line().then(|| self.line_at(at, pointer));
                 self.requests.push(SheetRequest::Clicked {
                     line: line.flatten(),
                     at: self.under(at),

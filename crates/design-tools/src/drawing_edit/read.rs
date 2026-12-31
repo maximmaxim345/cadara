@@ -192,6 +192,7 @@ fn dimension_row(
             row["reason"] = json!(match why {
                 Unmeasured::Gone => "gone",
                 Unmeasured::Turned => "turned",
+                Unmeasured::LeftOut => "left_out",
                 Unmeasured::Apart => "apart",
                 Unmeasured::Shortened => "shortened",
             });
@@ -236,6 +237,10 @@ fn view_row(
         row["effective_direction"] = effective_direction(seen);
         let explosion = drawing.explosion(view.id);
         row["effective_explosion"] = json!(explosion);
+        let left_out = drawing.left_out(view.id);
+        if !left_out.is_empty() {
+            row["left_out"] = json!(left_out);
+        }
         if let Some(saved) = explosion.and_then(|id| {
             editor
                 .view

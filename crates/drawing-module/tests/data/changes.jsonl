@@ -73,3 +73,7 @@
 {"EditDimension":{"id":"00000000-0000-0000-0000-000000000106","change":{"SetTolerance":{"on":"Angle","off":{"Symmetric":0.5}}}}}
 {"EditDimension":{"id":"00000000-0000-0000-0000-000000000106","change":{"SetTolerance":null}}}
 {"EditDimension":{"id":"00000000-0000-0000-0000-000000000108","change":{"SetText":null}}}
+{"EditView":{"id":"00000000-0000-0000-0000-000000000010","change":{"SetPartShown":{"part":"00000000-0000-0000-0002-000000000002","shown":false}}}}
+{"EditView":{"id":"00000000-0000-0000-0000-000000000010","change":{"SetPartShown":{"part":"00000000-0000-0000-0002-000000000004","shown":false}}}}
+{"EditView":{"id":"00000000-0000-0000-0000-000000000010","change":{"SetPartShown":{"part":"00000000-0000-0000-0002-000000000003","shown":false}}}}
+{"EditView":{"id":"00000000-0000-0000-0000-000000000010","change":{"SetPartShown":{"part":"00000000-0000-0000-0002-000000000004","shown":true}}}}

@@ -6,6 +6,7 @@
 
 mod common;
 
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
     drawing, number, on_screen, serial, showing, source_of, with_exploded_view, LID_OFF,
@@ -396,6 +397,19 @@ fn another_model_in_a_view_is_the_same() {
             ..
         }]
     ));
+}
+
+#[test]
+fn leaving_parts_out_is_the_same() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    let view = shell.project_view().expect("a tab is on screen");
+    let placed = view.open_data_by_id::<AssemblyModule>(assembly);
+    let second = placed.expect("the Assembly").persistent.instances()[1].id;
+    let made = edited(&mut shell, &["editview:0", "viewpart:1", "accept"]);
+    made.agrees(json!({"action": "edit_view", "view": made.view(0), "left_out": [second]}));
+    let made = edited(&mut shell, &["editview:0", "viewpart:all", "accept"]);
+    made.agrees(json!({"action": "edit_view", "view": made.view(0), "left_out": []}));
 }
 
 /// Drags the middle of the view `name` by pixels.

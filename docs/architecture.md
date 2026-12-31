@@ -3170,7 +3170,7 @@ view and the views of a drawing use it.
 
 `ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
 lines of bodies, of placed instances, of all of a built model or of an
-assembly apart as one of its exploded views shows it (`ViewParts`) where the
+assembly as a view on a sheet shows it, apart or without some parts (`ViewParts`), where the
 cache builds, reading a part that stands in several places once. It gives an `AskedLines`
 that holds them once they are there. Dropping it stops the work. One async
 loop (`LinesTask::run`) serves all three places, asking its caller every few

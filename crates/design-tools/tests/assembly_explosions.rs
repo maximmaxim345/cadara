@@ -17,7 +17,7 @@ use design_commands::{
     PlanError as Error, PAGE_SIZE,
 };
 use design_tools::assembly_edit::{self, validate_explosion, Plan};
-use model_cache::ModelCache;
+use model_cache::{ModelCache, ViewParts};
 use nalgebra::Vector3;
 use project::{Change, ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use serde_json::{json, Value};
@@ -78,7 +78,10 @@ impl Hinge {
             .drawing_projection(
                 &self.view(),
                 self.data,
-                explosion,
+                &ViewParts::OnSheet {
+                    explosion,
+                    left_out: BTreeSet::new(),
+                },
                 Direction::Front.frame(),
                 false,
             )

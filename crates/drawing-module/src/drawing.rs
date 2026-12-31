@@ -6,6 +6,7 @@ use crate::{
 use module::DataSection;
 use project::DataId;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +98,20 @@ impl Drawing {
             match view.shows {
                 Shows::Model { explosion, .. } => return explosion,
                 Shows::Side { of, .. } => view = self.view(of)?.1,
+            }
+        }
+    }
+
+    /// The instances the view `id` leaves out of its assembly, those of the view it is a side of.
+    #[must_use]
+    pub fn left_out(&self, id: Uuid) -> &BTreeSet<Uuid> {
+        static NONE: BTreeSet<Uuid> = BTreeSet::new();
+        let mut view = self.view(id);
+        loop {
+            match view.map(|(_, view)| &view.shows) {
+                Some(Shows::Model { left_out, .. }) => return left_out,
+                Some(Shows::Side { of, .. }) => view = self.view(*of),
+                None => return &NONE,
             }
         }
     }

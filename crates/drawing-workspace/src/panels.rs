@@ -31,12 +31,13 @@ pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, 
 }
 
 /// Why a number can't be trusted, in the few words the bar has room for.
-const fn short(trust: Trust) -> Option<&'static str> {
+fn short(trust: Trust) -> Option<&'static str> {
     match trust {
         Trust::Sure => None,
         Trust::Repaired => Some("May be of another edge now."),
         Trust::Lost(Unmeasured::Gone) => Some("What it measured is gone."),
         Trust::Lost(Unmeasured::Turned) => Some("What it measures turned."),
+        Trust::Lost(Unmeasured::LeftOut) => Some(says::drawing_part_left_out()),
         Trust::Lost(Unmeasured::Apart) => Some("Its parts stand apart here."),
         Trust::Lost(Unmeasured::Shortened) => Some("Iso views shorten it."),
     }

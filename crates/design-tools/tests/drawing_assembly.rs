@@ -757,3 +757,59 @@ fn only_the_sheet_and_view_bind_aliases_and_string_fields_reject_maps() {
     add["name"] = json!("板".repeat(100));
     assert!(valid(add));
 }
+
+#[test]
+fn parts_left_out_go_from_a_view_and_its_sides_and_come_back() {
+    let mut f = Fixture::new();
+    let (part, solid) = f.part(0.);
+    let (source, _) = pair(&mut f, solid);
+    let mut book = Book::new(&mut f);
+    let (sheet, base) = book.start(source);
+    let side = book
+        .apply(json!({"action":"add_side","sheet":sheet,"parent":base,"side":"above"}))
+        .id;
+    let whole = book.projection(base).size;
+    let [first, second] = [11, 12].map(Uuid::from_u128);
+    let edit = |view: Uuid, parts: Value| json!({"action":"edit_view","sheet":sheet,"view":view,"left_out":parts});
+    assert!(book.rows()[1].get("left_out").is_none());
+
+    let done = book.apply(edit(base, json!([second])));
+    assert_eq!(done.result["left_out"], json!([second]));
+    let rows = book.rows();
+    for row in [1, 2] {
+        assert_eq!(rows[row]["left_out"], json!([second]), "{rows:#}");
+        assert_eq!(rows[row]["status"], "projected");
+    }
+    assert!(book.projection(base).size[0] < whole[0]);
+    assert!(book.projection(side).size[0] < whole[0]);
+
+    let original = book.drawing();
+    let refused = |edit| book.plan(edit, Uuid::new_v4()).err().unwrap();
+    assert!(matches!(
+        refused(edit(base, json!([Uuid::new_v4()]))),
+        Error::Stale
+    ));
+    assert!(matches!(
+        refused(edit(base, json!([first, second]))),
+        Error::Design(_)
+    ));
+    // A side view takes them from its view, and nothing changes nothing.
+    assert!(matches!(
+        refused(edit(side, json!([first]))),
+        Error::Invalid
+    ));
+    assert!(matches!(
+        refused(edit(base, json!([second]))),
+        Error::Invalid
+    ));
+    assert_eq!(book.drawing(), original);
+
+    let done = book.apply(edit(base, json!([])));
+    assert_eq!(done.result["left_out"], json!([]));
+    assert_eq!(book.projection(base).size, whole);
+    assert!(book.rows()[2].get("left_out").is_none());
+    // Another model has other parts.
+    book.apply(edit(base, json!([second])));
+    book.apply(json!({"action":"edit_view","sheet":sheet,"view":base,"source_document":part}));
+    assert!(book.drawing().left_out(side).is_empty());
+}

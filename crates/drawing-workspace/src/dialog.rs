@@ -104,6 +104,8 @@ pub enum List {
     Sources,
     /// The exploded views of the assembly a view shows.
     Explosions,
+    /// The parts of the assembly a view shows, to leave some out.
+    Parts,
     /// The views a side view can belong to.
     Views,
     Scales,
@@ -254,7 +256,7 @@ impl Dialog {
         let scale = read_scale(&typed);
         match self {
             Self::View(dialog) => {
-                let now = dialog.choices.now;
+                let now = dialog.choices.now.clone();
                 let choice = scale.map(|_| view_dialog::Choice { scale, ..now });
                 dialog.choices.type_in(choice);
             }
@@ -286,7 +288,7 @@ impl Dialog {
     fn set_scale(&mut self, scale: Option<Scale>) {
         match self {
             Self::View(dialog) => {
-                let mut choice = dialog.choices.now;
+                let mut choice = dialog.choices.now.clone();
                 choice.scale = scale;
                 dialog.choices.set(choice);
             }
@@ -339,7 +341,10 @@ impl DrawingWorkspace {
             }
             DialogMessage::TypeScale(typed) => dialog.type_scale(typed),
             DialogMessage::View(message) => {
-                dialog.close_list();
+                // Several parts are left out one after the other.
+                if !matches!(message, ViewMessage::Part(_) | ViewMessage::AllParts) {
+                    dialog.close_list();
+                }
                 if let Dialog::View(dialog) = dialog {
                     dialog.update(message);
                 }

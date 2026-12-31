@@ -1358,11 +1358,12 @@ the Assembly, `dump` logs each instance whose part keeps a draft
 
 `msg newdrawing` makes a drawing of the Part, inline part or Assembly on
 screen like `New drawing` in its title menu. In a Drawing: `msg baseview` and `msg sideview`
-(open the View dialog for a new view), `msg viewlist:<sources|exploded|views|scales|papers>`
+(open the View dialog for a new view), `msg viewlist:<sources|exploded|parts|views|scales|papers>`
 (toggles a list of the dialog), `msg viewsource:<n>` (what the view shows, the
 n-th of the list, from 0: documents by name, each Assembly followed by its
 inline parts), `msg viewexploded:<n|off>` (the n-th exploded view of that
-Assembly or its parts together), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
+Assembly or its parts together), `msg viewpart:<n|all>` (leaves out the n-th part of the
+Assembly or brings it back, or shows all of them), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
 `left`, `right`, `iso`), `msg viewof:<n>` and `msg viewside:<side>` (`right`,
 `above`, `left`, `below`) for a side view, `msg hidden:<on|off>`,
 `msg tangent:<on|off>`, `msg centers:<on|off>`, `msg scale:<paper>:<model>` (`msg scale` takes that of

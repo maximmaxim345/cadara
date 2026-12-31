@@ -41,6 +41,7 @@ pub const SMUGGLED: &[&str] = &[
     "another precision",
     "another tolerance",
     "another own text",
+    "another left out part",
     "another moved sheet",
     "another projection",
     "another unit",
@@ -50,6 +51,8 @@ pub const SMUGGLED: &[&str] = &[
     "another text",
     "another name",
     "another place in the order",
+    "another part left out",
+    "the opposite of a part",
     "a text in place of the number",
     "another fit",
     "a tolerance nobody asked for",
@@ -142,6 +145,13 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
                     own(ViewChange::SetExplosion(Some(EXPLODED))),
                 ),
                 ("another moved view", own(ViewChange::SetPlace(at))),
+                (
+                    "another left out part",
+                    own(ViewChange::SetPartShown {
+                        part: new,
+                        shown: false,
+                    }),
+                ),
             ]);
         }
         for note in sheet.notes() {
@@ -290,6 +300,16 @@ pub fn tampered(edit: &Edit, group: &[Change]) -> Vec<(&'static str, usize, Chan
                 let before = before.is_none().then_some(id);
                 add("another place in the order", Tx::MoveSheet { id, before });
             }
+            Tx::EditView {
+                id,
+                change: ViewChange::SetPartShown { part, shown },
+            } => {
+                let change = ViewChange::SetPartShown { part: new, shown };
+                add("another part left out", Tx::EditView { id, change });
+                let shown = !shown;
+                let change = ViewChange::SetPartShown { part, shown };
+                add("the opposite of a part", Tx::EditView { id, change });
+            }
             Tx::EditNote {
                 id,
                 change: NoteChange::SetText(text),
@@ -375,6 +395,10 @@ pub fn run() -> Bench {
     let shown = |explosion: Value| json!({"action":"set_explosion","sheet":sheet,"view":whole,"source_document":placed,"explosion":explosion});
     run(shown(json!(EXPLODED)));
     run(shown(json!("assembled")));
+    let [one, two] = [10, 11].map(Uuid::from_u128);
+    for left_out in [json!([two]), json!([one]), json!([])] {
+        run(json!({"action":"edit_view","sheet":sheet,"view":whole,"left_out":left_out}));
+    }
     run(json!({"action":"rename_sheet","sheet":sheet,"name":" Housing "}));
     run(json!({"action":"move_sheet","sheet":sheet,"position":2}));
     run(json!({"action":"move_sheet","sheet":sheet,"position":1}));

@@ -67,7 +67,7 @@ impl Dimensions {
     pub fn read(
         &mut self,
         lines: &Lines,
-        (subject, scale): (Subject, Scale),
+        (subject, scale): (&Subject, Scale),
         unit: LengthUnit,
         dimension: &Dimension,
     ) -> Option<Arc<Measured>> {
@@ -77,7 +77,7 @@ impl Dimensions {
         let same = |kept: &&Kept| {
             let (known, at, how, what) = &kept.of;
             (shown.as_ref()).is_none_or(|shown| Arc::ptr_eq(shown, &kept.lines))
-                && (*known, *at, *how) == (subject, scale, unit)
+                && (known, *at, *how) == (subject, scale, unit)
                 && reads_as(what, dimension)
         };
         if let Some(kept) = kept.filter(same) {
@@ -93,7 +93,7 @@ impl Dimensions {
         };
         let kept = Kept {
             lines: shown,
-            of: (subject, scale, unit, dimension.clone()),
+            of: (subject.clone(), scale, unit, dimension.clone()),
             model,
             measured: Arc::clone(&measured),
         };

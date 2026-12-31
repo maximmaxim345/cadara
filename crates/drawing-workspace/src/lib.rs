@@ -24,6 +24,7 @@ pub mod lines;
 mod measured;
 mod note_dialog;
 mod panels;
+mod parts;
 pub mod place;
 mod sheet_dialog;
 pub mod sheet_view;

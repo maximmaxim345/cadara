@@ -189,6 +189,7 @@ fn drawing_issues(
                 factor: drawing.scale_of(item.id).unwrap_or(sheet.scale).factor(),
                 middle: [0.; 2],
                 apart: BTreeMap::new(),
+                left_out: drawing.left_out(item.id).clone(),
             };
             let exploded = drawing.explosion(item.id);
             let saved = exploded.and_then(|id| {

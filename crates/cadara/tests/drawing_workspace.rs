@@ -7,6 +7,7 @@ mod common;
 
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTarget};
 use assembly_module::explosion::ExplosionChange;
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
     at, change_drawing, drawing, explode, lifted, line, number, on_screen, open, pair, pick,
@@ -2769,4 +2770,118 @@ fn a_pdf_of_all_sheets_says_which_one_has_a_fault() {
         texts.iter().any(|text| text.contains(refused)),
         "{texts:#?}"
     );
+}
+
+/// Clicks `off` millimeters of paper from the middle of the view `name`.
+fn click_in(shell: &mut ShellHarness, name: &str, off: [f64; 2]) {
+    let middle = on_screen(shell, name);
+    let zoom = number(&shell.dump()[0], "zoom=");
+    #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+    let [x, y] = off.map(|off| (off * zoom) as f32);
+    shell.click_view(Point::new(middle.x + x, middle.y - y));
+    shell.settle();
+}
+
+/// How many parts the first view leaves out as saved.
+fn left_out(shell: &ShellHarness) -> usize {
+    let drawing = drawing(shell);
+    drawing.left_out(drawing.sheets()[0].views()[0].id).len()
+}
+
+#[test]
+fn parts_are_left_out_by_a_click_on_the_sheet_and_come_back_from_the_list() {
+    let _serial = serial();
+    let (mut shell, _) = with_exploded_view();
+    add_side(&mut shell, 0, "above");
+    let whole = size(&shell, "Top");
+    assert_eq!(whole[0], 90.0);
+
+    shell.workspace_msg("editview:0");
+    let hint = "Click a part here or on the sheet to leave it out.";
+    assert!(shell.shows_text("Parts") && shell.shows_text("All"));
+    assert!(!shell.shows_text(hint), "the list opens on demand");
+    shell.workspace_msg("viewlist:parts");
+    assert!(shell.shows_text(hint) && shell.shows_text("Show all"));
+    // The second plate, by its lower edge, then nothing beside the view.
+    click_in(&mut shell, "Front", [25.0, -2.0]);
+    click_in(&mut shell, "Front", [0.0, -30.0]);
+    assert!(shell.shows_text("1 left out"), "{:#?}", shell.texts());
+    assert!(
+        shell.shows_text(hint),
+        "the list stays open for the next one"
+    );
+    assert_eq!(size(&shell, "Front"), [40.0, 4.0]);
+    assert_eq!(left_out(&shell), 0, "nothing is written before Accept");
+
+    // Without the last one there is no view.
+    let nothing = "Every part is left out. Show at least one.";
+    shell.workspace_msg("viewpart:0");
+    shell.settle();
+    assert!(shell.shows_text(nothing), "{:#?}", shell.texts());
+    shell.workspace_msg("accept");
+    assert!(shell.shows_text(nothing), "the dialog stays");
+    assert_eq!(left_out(&shell), 0);
+    shell.workspace_msg("viewpart:0");
+    shell.settle();
+    assert!(!shell.shows_text(nothing));
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(left_out(&shell), 1);
+    for name in ["Front", "Top"] {
+        assert_eq!(size(&shell, name)[0], 40.0, "a side leaves out the same");
+        assert!(line(&shell, name).contains(" left out=1"));
+    }
+
+    shell.msg("undo");
+    shell.settle();
+    assert_eq!((left_out(&shell), size(&shell, "Top")), (0, whole));
+    shell.msg("redo");
+    shell.settle();
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewlist:parts");
+    shell.click_text("Show all");
+    shell.settle();
+    assert!(shell.shows_text("All"));
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!((left_out(&shell), size(&shell, "Top")), (0, whole));
+}
+
+#[test]
+fn only_an_assembly_has_parts_to_leave_out() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewpart:1");
+    shell.settle();
+    assert!(shell.shows_text("1 left out"));
+    // The plate has none, and the assembly again shows all.
+    shell.workspace_msg("viewsource:0");
+    shell.settle();
+    assert!(!shell.shows_text("Parts"), "{:#?}", shell.texts());
+    shell.workspace_msg("viewsource:1");
+    shell.settle();
+    assert!(shell.shows_text("Parts") && shell.shows_text("All"));
+    shell.workspace_msg("viewpart:1");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+
+    // The assembly loses the part that was left, so the view has nothing to draw and says why.
+    let view = shell.project_view().unwrap();
+    let placed = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+    let first = placed.persistent.instances()[0].id;
+    shell.change_assembly(assembly, AssemblyTransaction::RemoveInstance(first));
+    shell.settle();
+    assert!(line(&shell, "Front").contains("trouble=LeftOut"));
+    let texts = shell.texts();
+    assert!(
+        texts.iter().any(|text| text.contains("All parts left out")),
+        "{texts:#?}"
+    );
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewpart:0");
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [40.0, 4.0]);
 }

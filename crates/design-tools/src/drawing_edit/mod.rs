@@ -104,7 +104,8 @@ fn refused(why: Refusal) -> Error {
         | Refusal::FitKind
         | Refusal::ToleranceOfText
         | Refusal::NoOwnText
-        | Refusal::HiddenLetters => Error::Design(why.text().to_owned()),
+        | Refusal::HiddenLetters
+        | Refusal::NothingLeft => Error::Design(why.text().to_owned()),
     }
 }
 
@@ -318,6 +319,15 @@ fn apply_changes(
     Ok((after, writes, changed_ids))
 }
 
+/// The views and dimensions of `old` that `after` lacks.
+fn removed(old: &Sheet, after: &Drawing) -> Vec<Uuid> {
+    let views = old.views().iter().map(|view| view.id);
+    let dimensions = old.dimensions().iter().map(|dimension| dimension.id);
+    (views.filter(|id| after.view(*id).is_none()))
+        .chain(dimensions.filter(|id| after.dimension(*id).is_none()))
+        .collect()
+}
+
 /// Plans one edit without changing the project. The caller supplies an ID
 /// for creations and uses the same ID when validating the writes.
 ///
@@ -391,10 +401,17 @@ pub fn plan(
             result["explosion"] = json!(after.explosion(target));
         }
         Edit::EditView {
-            explosion: Some(input::Explosion::Id(_)),
+            explosion,
+            left_out,
             ..
         } => {
-            current.check_base(after.view(target).ok_or(Error::Failed)?.1)?;
+            let apart = matches!(explosion, Some(input::Explosion::Id(_)));
+            if apart || left_out.as_ref().is_some_and(|parts| !parts.is_empty()) {
+                current.check_base(after.view(target).ok_or(Error::Failed)?.1)?;
+            }
+            if left_out.is_some() {
+                result["left_out"] = json!(after.left_out(target));
+            }
         }
         Edit::AddBase { .. } => {
             let (_, view) = after.view(target).ok_or(Error::Failed)?;
@@ -403,19 +420,7 @@ pub fn plan(
             }
         }
         Edit::DeleteView { .. } => {
-            let old = drawing.sheet(sheet).ok_or(Error::Failed)?;
-            let removed = old
-                .views()
-                .iter()
-                .filter(|v| after.view(v.id).is_none())
-                .map(|v| v.id)
-                .chain(
-                    old.dimensions()
-                        .iter()
-                        .filter(|d| after.dimension(d.id).is_none())
-                        .map(|d| d.id),
-                );
-            changed_ids = removed.collect();
+            changed_ids = removed(drawing.sheet(sheet).ok_or(Error::Failed)?, &after);
             if changed_ids.len() > design_commands::MAX_OPERATIONS {
                 return Err(Error::TooLarge);
             }

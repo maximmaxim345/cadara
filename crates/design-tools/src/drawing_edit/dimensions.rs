@@ -5,11 +5,11 @@ use crate::layout::lines::frame_of;
 use assembly_module::{explosion::Extent, AssemblyModule};
 use drawing_module::tool::{place::fine, DimensionEdit};
 use drawing_module::{Area, Dimension, DimensionText, ItemRef, Measures, Seen, Tolerance, View};
-use model_cache::{LinesError, ModelCache, ProjectionBudget};
+use model_cache::{LinesError, ModelCache, ProjectionBudget, ViewParts};
 use model_io::dimension::{self, Kind, Looking, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -74,10 +74,11 @@ pub fn own_text(value: &input::DimensionText) -> Option<DimensionText> {
 }
 
 /// Paper position, scale and hidden lines do not change the projected outline.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct ProjectionSource {
     pub source: DataId,
     pub explosion: Option<Uuid>,
+    pub left_out: BTreeSet<Uuid>,
     pub seen: Seen,
     pub smooth: bool,
 }
@@ -94,7 +95,10 @@ impl ProjectionSource {
             .drawing_projection_bounded(
                 view,
                 self.source,
-                self.explosion,
+                &ViewParts::OnSheet {
+                    explosion: self.explosion,
+                    left_out: self.left_out,
+                },
                 frame_of(self.seen),
                 self.smooth,
                 budget,
@@ -123,6 +127,10 @@ impl Projection {
     pub(super) fn references(&self, hidden: bool) -> Result<Vec<ItemRef>, Error> {
         let mut items = Vec::new();
         let mut used = std::collections::HashSet::new();
+        let parts = ViewParts::OnSheet {
+            explosion: None,
+            left_out: self.looking.left_out.clone(),
+        };
         for line in self
             .lines
             .iter()
@@ -131,9 +139,7 @@ impl Projection {
             if !used.insert(line.from) {
                 continue;
             }
-            let Some((instance, body)) =
-                model_cache::ViewParts::All.body(&self.model, line.from.solid)
-            else {
+            let Some((instance, body)) = parts.body(&self.model, line.from.solid) else {
                 continue;
             };
             if let Some(reference) =
@@ -187,9 +193,11 @@ impl Editor<'_> {
         } else {
             BTreeMap::new()
         };
+        let left_out = self.drawing.left_out(view.id).clone();
         let (lines, area) = ProjectionSource {
             source,
             explosion,
+            left_out: left_out.clone(),
             seen,
             smooth: view.smooth,
         }
@@ -200,6 +208,7 @@ impl Editor<'_> {
             factor,
             middle: area.middle(),
             apart,
+            left_out,
         };
         Ok(Projection {
             lines,

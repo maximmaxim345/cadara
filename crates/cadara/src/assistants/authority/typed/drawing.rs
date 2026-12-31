@@ -3,6 +3,7 @@
 use super::{Change, DataId, Drawing, DrawingModule, D};
 use drawing_module::{DimensionChange, NoteChange, SheetChange, Shows, ViewChange};
 use module::DataSection;
+use std::iter::once;
 
 pub(super) fn inverse(
     id: DataId,
@@ -128,19 +129,29 @@ fn view_field(
         (ViewChange::SetExplosion(_), Shows::Model { explosion, .. }) => {
             ViewChange::SetExplosion(*explosion)
         }
+        (&ViewChange::SetPartShown { part, .. }, Shows::Model { left_out, .. }) => {
+            let shown = !left_out.contains(&part);
+            ViewChange::SetPartShown { part, shown }
+        }
         (
             ViewChange::SetSource(_),
             Shows::Model {
-                source, explosion, ..
+                source,
+                explosion,
+                left_out,
+                ..
             },
         ) => {
-            // Changing the source also clears its exploded view.
-            let source = D::EditView {
-                id,
-                change: ViewChange::SetSource(*source),
-            };
-            trial.apply(source.clone());
-            writes.push(source);
+            // Changing the source also clears its exploded view and what is left out.
+            let hidden = left_out.iter().map(|part| ViewChange::SetPartShown {
+                part: *part,
+                shown: false,
+            });
+            for change in once(ViewChange::SetSource(*source)).chain(hidden) {
+                let write = D::EditView { id, change };
+                trial.apply(write.clone());
+                writes.push(write);
+            }
             ViewChange::SetExplosion(*explosion)
         }
         _ => return None,

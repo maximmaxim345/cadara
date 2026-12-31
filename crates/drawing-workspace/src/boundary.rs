@@ -372,6 +372,8 @@ impl DrawingWorkspace {
                 SheetRequest::Clicked { line, at } => {
                     if let Some(Dialog::Note(dialog)) = &mut self.dialog {
                         dialog.place(at.map(fine));
+                    } else if self.picks_parts() {
+                        self.pick_part(&cx.read(), line);
                     } else {
                         self.pick(cx, line, at);
                     }
@@ -416,6 +418,9 @@ impl DrawingWorkspace {
         let (tool, marked) = match &self.dialog {
             Some(Dialog::Dimension(dialog)) => (dialog.tool(), self.marked(&read, dialog)),
             Some(Dialog::Note(_)) => (Some(Tool::Place), None),
+            Some(Dialog::View(_)) if self.picks_parts() => {
+                (Some(Tool::Part), self.marked_part(&read, &sheet))
+            }
             _ => (None, None),
         };
         let still = matches!(self.dialog, Some(Dialog::Sheet(_) | Dialog::Title(_)));
@@ -428,12 +433,16 @@ impl DrawingWorkspace {
                     s.eye = None;
                 }
                 s.sheet = sheet;
+                // The number of a part's line can be another part's in the new lines.
+                if tool == Some(Tool::Part) {
+                    s.hovered_line = None;
+                }
             }
             s.free = free(s.view_size(), &layout, dialog);
             s.fixed = fixed;
             s.only = edited;
             s.tool = tool;
-            if tool != Some(Tool::Pick) {
+            if !tool.is_some_and(Tool::takes_line) {
                 s.hovered_line = None;
             }
             s.marked = marked;

@@ -842,8 +842,10 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
                 ViewChange::SetHidden(_) => a.hidden == b.hidden,
                 ViewChange::SetSmooth(_) => a.smooth == b.smooth,
                 ViewChange::SetCenters(_) => a.centers == b.centers,
-                // Switching a source clears its explosion too.
-                ViewChange::SetExplosion(_) | ViewChange::SetSource(_) => a.shows == b.shows,
+                // Switching a source clears its explosion and what is left out too.
+                ViewChange::SetExplosion(_)
+                | ViewChange::SetPartShown { .. }
+                | ViewChange::SetSource(_) => a.shows == b.shows,
                 _ => same_view(*id),
             }
         }

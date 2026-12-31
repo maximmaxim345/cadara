@@ -76,8 +76,8 @@ pub enum SheetChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ViewChange {
-    /// Does nothing to a side view, like the next two. Another source ends the exploded view, which
-    /// belongs to the old one.
+    /// Does nothing to a side view, like the next two. Another source ends the exploded view and
+    /// brings back what was left out, which belong to the old one.
     SetSource(DataId),
     /// [`Direction::Iso`] does nothing to a view that has sides either.
     SetDirection(Direction),
@@ -91,6 +91,12 @@ pub enum ViewChange {
     SetCenters(bool),
     /// Does nothing to a side view, which shows that of the view it is a side of.
     SetExplosion(Option<Uuid>),
+    /// Leaves an instance out or shows it again, one at a time, so that two people can each leave
+    /// out their own. Does nothing to a side view either.
+    SetPartShown {
+        part: Uuid,
+        shown: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -175,15 +181,26 @@ impl ViewChange {
             (
                 Self::SetSource(new),
                 Shows::Model {
-                    source, explosion, ..
+                    source,
+                    explosion,
+                    left_out,
+                    ..
                 },
             ) => {
                 if *source != new {
                     *explosion = None;
+                    left_out.clear();
                 }
                 *source = new;
             }
             (Self::SetExplosion(new), Shows::Model { explosion, .. }) => *explosion = new,
+            (Self::SetPartShown { part, shown }, Shows::Model { left_out, .. }) => {
+                if shown {
+                    left_out.remove(&part);
+                } else {
+                    left_out.insert(part);
+                }
+            }
             (Self::SetDirection(new), Shows::Model { direction, .. }) => *direction = new,
             (Self::SetPlace(new), Shows::Model { at, .. }) => *at = new,
             (Self::SetSide(new), Shows::Side { side, .. }) => *side = new,
@@ -196,7 +213,8 @@ impl ViewChange {
                 Self::SetSource(_)
                 | Self::SetDirection(_)
                 | Self::SetPlace(_)
-                | Self::SetExplosion(_),
+                | Self::SetExplosion(_)
+                | Self::SetPartShown { .. },
                 Shows::Side { .. },
             )
             | (Self::SetSide(_) | Self::SetGap(_), Shows::Model { .. }) => {}

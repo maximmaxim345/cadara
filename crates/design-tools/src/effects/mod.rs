@@ -217,6 +217,8 @@ pub enum Field {
     TangentEdges,
     CenterMarks,
     Explosion,
+    /// The parts of an Assembly a view leaves out.
+    HiddenParts,
     Text,
     Measures,
     Decimals,
@@ -269,6 +271,11 @@ pub enum Value {
     Length(u64),
     /// `None` for no material on purpose.
     Material(Option<Uuid>),
+    /// Whether a view shows one of the placed parts of its Assembly.
+    PartShown {
+        part: Uuid,
+        shown: bool,
+    },
     /// The exact tolerance of a dimension with what it is of, `None` for none.
     Tolerance(Option<GivenTolerance>),
     /// The text beside or in place of the number of a dimension.

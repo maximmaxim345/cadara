@@ -102,6 +102,10 @@ yet" lists the rest.
   straight toward the viewer is none, and an exploded view whose trails are off has
   none here either. The row in the Sheets panel names it after the Assembly
   ("Lamp, Exploded 1").
+- A part a view leaves out is not drawn, hides nothing and has no trail. The view
+  and its side views lie around what is left. Once the Assembly has none of
+  the other parts any more the view says "All parts left out", and its row "Every
+  part of Lamp is left out of this view. Edit the view and show a part again."
 - When the exploded view is gone, the view shows the parts together with an
   amber frame and "Front showed an exploded view that is gone, so its parts
   stand together. Edit it and choose another one or Assembled." on the sheet, as
@@ -212,6 +216,14 @@ yet" lists the rest.
   (`assembly.md` section 12). It offers `Assembled`, which a new view starts
   with, and each of them by name. Side views show the same one. Picking
   something else under `Shows` goes back to `Assembled`.
+- `Parts` is there for an Assembly and says `All` or how many it leaves out ("1 left
+  out"). Opened, it lists the parts and sub-assemblies the Assembly places, each with an
+  eye, and a click on a row or on a line of a part in the view leaves that part out.
+  The part under the pointer is marked there as a whole. The list stays open for the
+  next one, a click on a row left out brings it back, and `Show all` all of them.
+  A sub-assembly goes as a whole. Side views leave out the same, and picking something
+  else under `Shows` shows all parts again. With every part left out the dialog says
+  "Every part is left out. Show at least one." and `Accept` waits.
 - `Scale` offers the scale of the sheet and the ones above, or one typed as
   `3:4`, with whole numbers up to 1000. A decimal is taken as the same scale in
   whole numbers, `1:2.5` as 2:5.
@@ -411,6 +423,8 @@ follows the part, and moving the part in its assembly changes nothing.
   with a `?` until the view shows them together again, and a new one says "These two
   parts stand apart in the exploded view, so no dimension fits between them." Parts that
   moved by the same way still have one. A trail can't be picked.
+- A dimension on a part its view leaves out is red with its number struck through, and
+  says "Its part is left out here." It is black again once the part is back.
 - What it measures can also turn so that its kind no longer fits, or its view can
   be set to Iso. The dimension is then red with a `?`.
 - While lines are worked out the dimension keeps its last number.
@@ -529,8 +543,12 @@ follows the part, and moving the part in its assembly changes nothing.
   part modeled inside an assembly, from the front, back, top, bottom, left,
   right or the Iso corner between front, right and top. Z is up and the front
   faces -Y, as on the view cube. It stores the place of its middle on the sheet,
-  and the exploded view it shows as `explosion`, which is left out for none.
-  Setting another source ends it.
+  the exploded view it shows as `explosion`, and the instances of its Assembly it
+  shows nothing of as `left_out`, a sorted list. Both are left out when there are none,
+  and setting another source ends both. Each instance is left out and shown again by a
+  change of its own (`SetPartShown`), so two people who each leave one out keep both,
+  and Undo brings back only one's own. An instance the Assembly no longer has changes
+  nothing.
 - The middle of a view is the middle of the box around its visible lines, as
   they lie on the paper, trails too. Hidden lines don't count, so showing them moves
   nothing, and neither do the edges between smooth faces, which never reach
@@ -604,7 +622,7 @@ later one counts.
   does adding a side of a view its sheet does not hold. So a side added while
   someone else deleted its view goes with it.
 - A change to a missing sheet, view, dimension or note does nothing, nor does a place for a
-  side view, an exploded view for one, a gap for a view of a model or a paper without a size.
+  side view, an exploded view or parts to leave out for one, a gap for a view of a model or a paper without a size.
 - No number is written unless it is finite, which `Finite` makes sure of.
 
 A drawing names the models of its views as its references
@@ -617,6 +635,7 @@ show it.
     {"AddView":{"sheet":"S1","view":{"id":"V2","shows":{"Side":{"of":"V1","side":"Right","gap":20.0}},"scale":null,"hidden":false,"smooth":false,"centers":true}}}
     {"EditView":{"id":"V1","change":{"SetPlace":[90.25,140.0]}}}
     {"EditView":{"id":"V1","change":{"SetExplosion":"X1"}}}
+    {"EditView":{"id":"V1","change":{"SetPartShown":{"part":"I2","shown":false}}}}
     {"AddDimension":{"id":"D1","view":"V1","measures":{"Diameter":{"path":[],"on":{"name":...},"alike":1,"holes":[{"count":2,"axes":[null,[10.0,10.0,0.0],[25.0,10.0,0.0]]}]}},"at":[12.0,8.0],"decimals":null}}
     {"EditDimension":{"id":"D1","change":{"SetDecimals":1}}}
     {"EditDimension":{"id":"D1","change":{"SetTolerance":{"on":"Size","off":{"Limits":{"upper":0.2,"lower":-0.1}}}}}}
@@ -639,6 +658,5 @@ Some of the approved form of the data waits for what uses it, each added
 later without a migration:
 
 - A view from any direction, `Direction::Free`.
-- The parts a view of an Assembly leaves out, `left_out`.
 - The user data, which sheet is open with its pan and zoom, and the session
   data, the draft of an open dialog.

@@ -2021,6 +2021,25 @@ async def exploded_workflow(call, assembly, drawing):
     cleared = await apply_edits(call, page, show("assembled"))
     assert cleared["operations"][0]["explosion"] is None
     page = await check("Lid off", False, 16, assembled=True)
+
+    # Leave the lid out of both views, then put it back.
+    def leave(parts):
+        return draw("edit_view", sheet=sheet, view=base, left_out=parts)
+
+    alone = await apply_edits(call, page, leave([lid]))
+    assert alone["operations"][0]["left_out"] == [lid]
+    rows = [r for r in (await read_drawing())["result"]["items"] if r["sheet"] == sheet]
+    assert [r.get("left_out") for r in rows] == [None, [lid], [lid]]
+    page = await read_drawing()
+    unknown = await call("batch", revision=page["revision"], expect_error=True,
+                         operations=[leave([str(uuid.uuid4())])])
+    assert unknown["code"] == "stale"
+    everything = await call("batch", revision=page["revision"], expect_error=True,
+                            operations=[leave([r["instance"] for r in placed
+                                               if "instance" in r and "joint" not in r])])
+    assert everything["code"] == "design"
+    await apply_edits(call, page, leave([]))
+    page = await check("Lid off", False, 16, assembled=True)
     removed = await apply_edits(call, page, explode("remove_step", explosion=explosion,
                                                     step=slide["step"]), show(explosion))
     assert removed["operations"][0]["id"] == slide["step"]

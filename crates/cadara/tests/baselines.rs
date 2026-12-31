@@ -270,10 +270,11 @@ fn drawing_record(
                     seen,
                     smooth: shown.smooth,
                     explosion: drawing.explosion(shown.id),
+                    left_out: drawing.left_out(shown.id).clone(),
                 };
-                lines.catch_up(&cache, view, &[(shown.id, subject)]);
+                lines.catch_up(&cache, view, &[(shown.id, subject.clone())]);
                 let scale_now = scale.expect("the view is on a sheet");
-                let drawn = lines.drawn(shown, subject, scale_now);
+                let drawn = lines.drawn(shown, &subject, scale_now);
                 ViewRecord {
                     shows: shown.shows.clone(),
                     scale,

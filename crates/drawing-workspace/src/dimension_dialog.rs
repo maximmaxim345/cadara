@@ -13,7 +13,6 @@ use drawing_module::tool::{DimensionEdit, DrawingTool, Refusal, Writes};
 use drawing_module::{Area, Dimension, Drawing, Finite, ItemRef, Measures, Ray};
 use iced::widget::column;
 use iced::Element;
-use model_cache::ViewParts;
 use model_io::dimension::{self, Flat, Kind, Looking, Measured, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
 use std::sync::Arc;
@@ -294,17 +293,22 @@ impl DrawingWorkspace {
 
     /// The model the view `id` on the sheet shows and how it shows it, `None` while its lines are
     /// worked out.
-    fn shown_in(&self, drawing: &Drawing, id: Uuid) -> Option<(Arc<BuiltModel>, Looking)> {
+    pub(crate) fn shown_in(
+        &self,
+        drawing: &Drawing,
+        id: Uuid,
+    ) -> Option<(Arc<BuiltModel>, Looking)> {
         let (_, view) = drawing.view(id)?;
         let subject = subject(drawing, view)?;
-        self.lines.settled(subject).ok()?.0?;
-        self.lines.looking(subject, drawing.scale_of(id)?)
+        self.lines.settled(&subject).ok()?.0?;
+        self.lines.looking(&subject, drawing.scale_of(id)?)
     }
 
     /// The items `source` stands for in the view `id`, `None` for nothing a dimension measures.
     fn item_of(&self, drawing: &Drawing, id: Uuid, source: Source) -> Option<ItemRef> {
         let (model, _) = self.shown_in(drawing, id)?;
-        let (instance, body) = ViewParts::All.body(&model, source.solid)?;
+        let parts = subject(drawing, drawing.view(id)?.1)?.parts();
+        let (instance, body) = parts.body(&model, source.solid)?;
         dimension::reference(&model, instance, &body, source.item)
     }
 

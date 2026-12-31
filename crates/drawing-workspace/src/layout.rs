@@ -23,6 +23,7 @@ pub fn subject(drawing: &Drawing, view: &View) -> Option<Subject> {
         seen,
         smooth: view.smooth,
         explosion: drawing.explosion(view.id),
+        left_out: drawing.left_out(view.id).clone(),
     })
 }
 
@@ -79,7 +80,7 @@ impl Lines {
     /// Width and height on paper of `view` of `drawing`, [`UNKNOWN`] until its model is built.
     pub(crate) fn size_on_paper(&self, drawing: &Drawing, view: &View) -> [f64; 2] {
         (subject(drawing, view).zip(drawing.scale_of(view.id)))
-            .and_then(|(subject, scale)| self.size_of(subject, scale))
+            .and_then(|(subject, scale)| self.size_of(&subject, scale))
             .unwrap_or(UNKNOWN)
     }
 
@@ -105,10 +106,10 @@ impl Lines {
                 let parent = views.iter().find(|view| view.id == of)?;
                 drawing.rail(view, size, parent.size)
             });
-            let drawn = self.drawn(view, subject, scale);
+            let drawn = self.drawn(view, &subject, scale);
             let own = (sheet.dimensions().iter()).filter(|dimension| dimension.view == view.id);
             let read = own.filter_map(|dimension| {
-                let read = dimensions.read(self, (subject, scale), drawing.length(), dimension);
+                let read = dimensions.read(self, (&subject, scale), drawing.length(), dimension);
                 Some(PlacedDimension {
                     id: dimension.id,
                     measured: read?,

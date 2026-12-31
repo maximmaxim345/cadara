@@ -8,11 +8,12 @@ use crate::explosion::{explosion_of, explosions_of};
 use crate::export::{ExportMessage, Format};
 use crate::panels::{misfit_text, view_name};
 use crate::sheet_dialog::{SheetMessage, PAPERS};
+use crate::sheet_view::{PlacedNote, SheetState};
 use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
 use drawing_module::{LengthUnit, ProjectionAngle, Scale, TitleField};
-use model_io::page::{Pen, TextAs};
+use model_io::page::{Pen, Text, TextAs};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
 
@@ -20,6 +21,22 @@ fn format_named(extension: &str) -> Option<Format> {
     [Format::Pdf, Format::Dxf]
         .into_iter()
         .find(|format| format.extension() == extension)
+}
+
+/// A line per note of the sheet on screen.
+fn note_lines(state: &SheetState) -> Vec<String> {
+    let line = |(note, lines): (&PlacedNote, Vec<Text>)| {
+        let at = state.on_screen(lines.first().map_or(note.at, |line| line.at));
+        let chosen = state.selected == Some(note.id);
+        format!(
+            "note {:?} screen=({:.1}, {:.1}){}",
+            lines.iter().map(Text::words).collect::<Vec<_>>(),
+            at.x,
+            at.y,
+            if chosen { " selected" } else { "" },
+        )
+    };
+    state.notes().map(line).collect()
 }
 
 impl DrawingWorkspace {
@@ -49,6 +66,7 @@ impl DrawingWorkspace {
             "viewlist" => Message::Dialog(DialogMessage::List(match arg {
                 "sources" => List::Sources,
                 "exploded" => List::Explosions,
+                "parts" => List::Parts,
                 "views" => List::Views,
                 "scales" => List::Scales,
                 "papers" => List::Papers,
@@ -60,6 +78,8 @@ impl DrawingWorkspace {
                 view(ViewMessage::Show(listed.data))
             }
             "viewexploded" => view(ViewMessage::Explode(self.debug_explosion(cx, arg)?)),
+            "viewpart" if arg == "all" => view(ViewMessage::AllParts),
+            "viewpart" => view(ViewMessage::Part(self.debug_part(cx, arg)?)),
             "viewfrom" => {
                 let (_, direction) = DIRECTIONS.iter().find(|(name, _)| named(name))?;
                 view(ViewMessage::From(*direction))
@@ -246,6 +266,13 @@ impl DrawingWorkspace {
         Some(Some(shown.id))
     }
 
+    /// The part of the assembly in the view of the open dialog that `arg` counts to from 0.
+    fn debug_part(&self, cx: &ViewCx<'_>, arg: &str) -> Option<Uuid> {
+        let (source, _) = self.preview(cx).seen(self.dialog.as_ref()?.item()?)?;
+        let parts = self.parts_of(cx, source);
+        Some(parts.get(arg.parse::<usize>().ok()?)?.0)
+    }
+
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>) -> Vec<String> {
         let Some(state) = Self::state(cx) else {
             return Vec::new();
@@ -261,7 +288,7 @@ impl DrawingWorkspace {
             self.lines.pictures(),
         )];
         if state.sheet.id.is_some() {
-            let texts = state.sheet.texts.iter().map(model_io::page::Text::words);
+            let texts = state.sheet.texts.iter().map(Text::words);
             out.push(format!("texts={:?}", texts.collect::<Vec<_>>()));
         }
         if let Some(refused) = (self.export.as_ref()).and_then(|e| self.export_notes(cx, e).refused)
@@ -282,7 +309,7 @@ impl DrawingWorkspace {
                 explosion_of(cx.view, source, id).map_or("gone", |shown| &shown.name)
             });
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}",
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}{}",
                 (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
@@ -296,6 +323,10 @@ impl DrawingWorkspace {
                     .map_or_else(String::new, |label| format!(" label={}", label.words())),
                 of.map_or_else(String::new, |of| format!(" side of {of}")),
                 apart.map_or_else(String::new, |name| format!(" exploded={name:?} trails={trails}")),
+                match drawing.left_out(view.id).len() {
+                    0 => String::new(),
+                    count => format!(" left out={count}"),
+                },
                 if state.selected == Some(view.id) { " selected" } else { "" },
                 misfit_text(&drawing, view)
                     .map_or_else(String::new, |text| format!(" misfit={text:?}")),
@@ -327,23 +358,7 @@ impl DrawingWorkspace {
                 },
             ));
         }
-        for (note, lines) in state.notes() {
-            let at = state.on_screen(lines.first().map_or(note.at, |line| line.at));
-            out.push(format!(
-                "note {:?} screen=({:.1}, {:.1}){}",
-                lines
-                    .iter()
-                    .map(model_io::page::Text::words)
-                    .collect::<Vec<_>>(),
-                at.x,
-                at.y,
-                if state.selected == Some(note.id) {
-                    " selected"
-                } else {
-                    ""
-                },
-            ));
-        }
+        out.extend(note_lines(&state));
         out
     }
 }

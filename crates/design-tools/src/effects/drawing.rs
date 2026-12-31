@@ -3,7 +3,7 @@
 use super::{id, primary, Action, Allowed, Field, Item, Target, Value};
 use crate::drawing_edit::{dimensions as asked, title_field};
 use design_commands::drawing_edit::{self as input, base_view_id, Edit};
-use drawing_module::tool::{self, Refusal};
+use drawing_module::tool::{self, DrawingTool, Refusal};
 use drawing_module::{DimensionText, Drawing, GivenTolerance, Tolerance};
 use project::ProjectView;
 use uuid::Uuid;
@@ -144,8 +144,9 @@ fn add_dimension(edit: &Edit, page: Uuid, new: Target) -> Option<Vec<Allowed>> {
 }
 
 /// The fields a view edit gives. Another model resets the exploded view, and
-/// the layout keeps the views on the sheet.
-fn edit_view(edit: &Edit) -> Option<Vec<Allowed>> {
+/// the layout keeps the views on the sheet. Each part that is to show or not
+/// and does not yet is a write of its own.
+fn edit_view(project: &ProjectView, drawing: &Drawing, edit: &Edit) -> Option<Vec<Allowed>> {
     let Edit::EditView {
         sheet,
         view,
@@ -159,6 +160,7 @@ fn edit_view(edit: &Edit) -> Option<Vec<Allowed>> {
         hidden,
         tangent,
         centers,
+        left_out,
     } = edit
     else {
         return None;
@@ -179,7 +181,20 @@ fn edit_view(edit: &Edit) -> Option<Vec<Allowed>> {
     ];
     let given = given.into_iter().filter(|(given, _)| *given);
     let own = |field| Allowed::edit(Item::View, field, Target::Id(view)).within(sheet);
-    Some(given.map(|(_, field)| own(field)).collect())
+    let mut allowed: Vec<_> = given.map(|(_, field)| own(field)).collect();
+    if let Some(parts) = left_out {
+        let source = match source_document {
+            Some(document) => Some(primary(project, *document)?),
+            None => None,
+        };
+        let parts = parts.iter().copied().collect();
+        let differ = DrawingTool::new(drawing).leaving_out(view, source, &parts);
+        allowed.extend(differ.into_iter().map(|(part, shown)| {
+            let shown = Value::PartShown { part, shown };
+            own(Field::HiddenParts).value(shown).once()
+        }));
+    }
+    Some(allowed)
 }
 
 pub(super) fn effects(
@@ -287,7 +302,7 @@ pub(super) fn effects(
         } => Some(vec![on_page(Item::View, Field::Explosion, on)?
             .value(Value::Explosion(explosion.id()))
             .once()]),
-        Edit::EditView { .. } => edit_view(edit),
+        Edit::EditView { .. } => edit_view(view, drawing, edit),
         Edit::DeleteView { view: on, .. } => delete(Item::View, on),
     }
 }

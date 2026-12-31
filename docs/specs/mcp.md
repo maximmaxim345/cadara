@@ -904,6 +904,14 @@ use `"explosion":"assembled"`. Side views inherit the change. Inspect
 sheet. A dimension between parts that move apart can lose its measurement.
 Repair or remove it in the same batch.
 
+To leave parts out of a view, use `edit_view` on a base view of an Assembly
+with `left_out`, a list of placement IDs from `inspect` section `assembly`. The
+list replaces the one before, and `[]` shows every part again. A sub-assembly
+goes as a whole, at least one placement has to stay, and an unknown ID is refused as
+`stale`. Side views leave out the same, and another `source_document` shows all of
+its parts. Rows of views give `left_out` when there is one. A dimension on a part left
+out has the trust `lost` with the reason `left_out` until the part is back.
+
 #### Picks and examples
 
 For features that depend on existing geometry, read the current selections
