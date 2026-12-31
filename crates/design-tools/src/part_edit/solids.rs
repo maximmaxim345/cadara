@@ -14,7 +14,7 @@ use modeling_module::{
     },
     placement::Placement,
     profile::build_profile,
-    tool::{combine, loft, move_body},
+    tool::{combine, loft, move_body, scale},
 };
 use texts::untranslated;
 use uuid::Uuid;
@@ -183,17 +183,17 @@ pub(super) fn create(
             center,
             factor,
         } => {
-            let scale = Scale {
-                bodies: body_steps
-                    .iter()
-                    .map(|t| body(part, model, t))
-                    .collect::<Result<_, _>>()?,
-                center: match center {
-                    wire::ScaleCenter::Bodies => ScaleCenter::Bodies,
-                    wire::ScaleCenter::Origin => ScaleCenter::Origin,
-                },
+            let bodies = body_steps.iter().map(|t| body(part, model, t));
+            let mut scale = Scale {
+                bodies: bodies.collect::<Result<_, _>>()?,
                 factor: *factor,
+                ..Scale::default()
             };
+            let center = match center {
+                wire::ScaleCenter::Bodies => ScaleCenter::Bodies,
+                wire::ScaleCenter::Origin => ScaleCenter::Origin,
+            };
+            scale::set_center(&mut scale, &center);
             (name, ModelingOperation::Scale(scale))
         }
         _ => return Err(Error::Invalid),

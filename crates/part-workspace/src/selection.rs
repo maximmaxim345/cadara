@@ -55,6 +55,7 @@ use modeling_module::tool::{
     move_body::{self, MoveInput},
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
+    scale::{self, ScaleInput},
     sweep::{self, SweepInput},
     StepTool,
 };
@@ -168,7 +169,9 @@ impl PickField {
             StepInput::Datum(DatumInput::Cylinder) => Self::Cylinder,
             StepInput::Shell => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
-            StepInput::Pattern(PatternInput::Bodies) => Self::Bodies,
+            StepInput::Pattern(PatternInput::Bodies) | StepInput::Scale(ScaleInput::Bodies) => {
+                Self::Bodies
+            }
             StepInput::Sweep(SweepInput::Path) => Self::Path,
             StepInput::Sweep(SweepInput::GuideRail) => Self::GuideRail,
             StepInput::Loft(LoftInput::Sections) => Self::Sections,
@@ -178,6 +181,7 @@ impl PickField {
             StepInput::Move(MoveInput::Body) => Self::MoveBody,
             StepInput::Move(MoveInput::From) => Self::AlignFrom,
             StepInput::Move(MoveInput::To) => Self::AlignTo,
+            StepInput::Scale(ScaleInput::Vertex) => Self::Vertex,
         }
     }
 
@@ -766,9 +770,6 @@ impl PickField {
             Self::Bodies if matches!(operation, ModelingOperation::Split(_)) => {
                 "Pick the bodies to split."
             }
-            Self::Bodies if matches!(operation, ModelingOperation::Scale(_)) => {
-                "Pick the bodies to scale."
-            }
             Self::Axis => match operation {
                 ModelingOperation::Coil(_) => "Pick the axis for the coil.",
                 ModelingOperation::MoveFace(m) => match m.kind {
@@ -806,7 +807,6 @@ impl PickField {
             Self::Curve => "Pick a sketch curve for the rib.",
             Self::Rim => "Pick the flat rim around an opening.",
             Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
-            Self::Vertex => "Pick the vertex that stays in place.",
             _ => "",
         }
     }
@@ -869,11 +869,6 @@ impl PickField {
             ModelingOperation::Split(_) => vec![Self::Bodies, Self::Splitter],
             ModelingOperation::Draft(_) => vec![Self::Faces, Self::Plane],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
-            ModelingOperation::Scale(Scale {
-                center: ScaleCenter::Vertex(_),
-                ..
-            }) => vec![Self::Bodies, Self::Vertex],
-            ModelingOperation::Scale(_) => vec![Self::Bodies],
             _ => vec![],
         }
     }
@@ -1100,8 +1095,6 @@ impl PickField {
             (Self::Splitter, ModelingOperation::Split(s)) => s.tool = None,
             (Self::Curve, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
-            (Self::Bodies, ModelingOperation::Scale(s)) => s.bodies.clear(),
-            (Self::Vertex, ModelingOperation::Scale(s)) => s.center = ScaleCenter::Vertex(None),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
@@ -1703,7 +1696,7 @@ impl PickField {
                     return;
                 };
                 if let Some(vertex) = (context.vertex_of)(&corner) {
-                    s.center = ScaleCenter::Vertex(Some(Box::new(vertex)));
+                    scale::take_vertex(s, vertex);
                 }
                 state.view.picked_snaps = vec![corner];
             }

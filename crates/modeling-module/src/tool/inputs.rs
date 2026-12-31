@@ -10,10 +10,11 @@ use super::loft::LoftInput;
 use super::move_body::MoveInput;
 use super::pattern::PatternInput;
 use super::revolve::RevolveInput;
+use super::scale::ScaleInput;
 use super::sweep::SweepInput;
 use super::{
-    chamfer, combine, datum, extrude, fillet, hole, loft, move_body, pattern, revolve, sweep,
-    StepDialog,
+    chamfer, combine, datum, extrude, fillet, hole, loft, move_body, pattern, revolve, scale,
+    sweep, StepDialog,
 };
 use crate::body::Body;
 use crate::built_model::BuiltModel;
@@ -40,6 +41,7 @@ pub enum StepInput {
     Loft(LoftInput),
     Combine(CombineInput),
     Move(MoveInput),
+    Scale(ScaleInput),
     Datum(DatumInput),
 }
 
@@ -63,6 +65,7 @@ impl StepInput {
             ModelingOperation::Loft(_) => all(&LoftInput::ALL, Self::Loft),
             ModelingOperation::Combine(_) => all(&CombineInput::ALL, Self::Combine),
             ModelingOperation::Move(m) => all(move_body::inputs(m), Self::Move),
+            ModelingOperation::Scale(s) => all(scale::inputs(s), Self::Scale),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -83,6 +86,7 @@ impl StepInput {
             (Self::Loft(input), ModelingOperation::Loft(l)) => input.hint(l),
             (Self::Combine(input), _) => input.hint(),
             (Self::Move(input), _) => input.hint(),
+            (Self::Scale(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -121,6 +125,9 @@ impl StepInput {
             }
             (Self::Move(input), ModelingOperation::Move(m)) => {
                 move_body::clear(m, input);
+            }
+            (Self::Scale(input), ModelingOperation::Scale(s)) => {
+                scale::clear(s, input);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
@@ -241,6 +248,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Loft(l) => loft::missing(l).map(StepInput::Loft),
         ModelingOperation::Combine(c) => combine::missing(c).map(StepInput::Combine),
         ModelingOperation::Move(m) => move_body::missing(m).map(StepInput::Move),
+        ModelingOperation::Scale(s) => scale::missing(s).map(StepInput::Scale),
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),

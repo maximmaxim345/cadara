@@ -48,6 +48,7 @@ pub mod loft;
 pub mod move_body;
 pub mod pattern;
 pub mod revolve;
+pub mod scale;
 pub mod shell;
 pub mod sizes;
 pub mod sweep;

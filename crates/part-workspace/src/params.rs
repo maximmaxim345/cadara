@@ -50,6 +50,7 @@ use modeling_module::tool::loft;
 use modeling_module::tool::move_body;
 use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
+use modeling_module::tool::scale;
 use modeling_module::tool::sweep::{self, BuiltPath};
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -1083,13 +1084,7 @@ impl PartWorkspace {
                 ModelingOperation::ConvertToSheet(ConvertToSheet::default()),
                 "Convert to sheet",
             ),
-            StepKind::Scale => (
-                ModelingOperation::Scale(Scale {
-                    bodies: Self::only_body(cx),
-                    ..Scale::default()
-                }),
-                "Scale",
-            ),
+            StepKind::Scale => (ModelingOperation::Scale(Self::new_scale(cx)), "Scale"),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })
@@ -1484,9 +1479,7 @@ impl PartWorkspace {
         let mut vertex = false;
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Scale(s) = op {
-                if std::mem::discriminant(&s.center) != std::mem::discriminant(center) {
-                    s.center = center.clone();
-                }
+                scale::set_center(s, center);
                 vertex = s.center == ScaleCenter::Vertex(None);
             }
         });
@@ -1501,6 +1494,13 @@ impl PartWorkspace {
     fn new_move(cx: &ViewCx<'_>) -> MoveBody {
         let mut new = MoveBody::default();
         move_body::start(&mut new, Self::shown_model(cx).as_deref());
+        new
+    }
+
+    /// A scale of the only body, until a pick chooses others.
+    fn new_scale(cx: &ViewCx<'_>) -> Scale {
+        let mut new = Scale::default();
+        scale::start(&mut new, Self::shown_model(cx).as_deref());
         new
     }
 

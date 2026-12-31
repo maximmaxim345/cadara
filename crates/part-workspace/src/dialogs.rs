@@ -1908,10 +1908,6 @@ impl PartWorkspace {
             ModelingOperation::Split(s) if s.tool.is_none() => Some(PickField::Splitter),
             ModelingOperation::Draft(d) if d.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Draft(d) if d.neutral.is_none() => Some(PickField::Plane),
-            ModelingOperation::Scale(s) if s.bodies.is_empty() => Some(PickField::Bodies),
-            ModelingOperation::Scale(s) if s.center == ScaleCenter::Vertex(None) => {
-                Some(PickField::Vertex)
-            }
             ModelingOperation::Coil(c) if c.axis.is_none() => Some(PickField::Axis),
             ModelingOperation::Coil(c)
                 if c.section == CoilSection::Sketch && c.profile.is_none() =>
