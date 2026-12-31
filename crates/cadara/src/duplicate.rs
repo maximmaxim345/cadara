@@ -187,8 +187,9 @@ impl App {
         copies.find_map(|copy| {
             let document = view.open_document(copy)?;
             let owned: BTreeSet<_> = document.data().iter().copied().collect();
-            (project.edited_in(&owned) || owned.iter().any(|d| kinds.has_draft(view, *d)))
-                .then(|| document.name().into_owned())
+            (project.edited_in(&self.reg, &owned)
+                || owned.iter().any(|d| kinds.has_draft(view, *d)))
+            .then(|| document.name().into_owned())
         })
     }
 }

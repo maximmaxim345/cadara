@@ -3,7 +3,15 @@
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
 
+mod session_shells;
+
 use cadara_lib::harness::ShellHarness;
+use modeling_module::expression::Parameter;
+use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::ModelingModule;
+use project::{BranchId, ChangeBuilder, DataId, Project, ProjectView};
+use session_shells::common::App;
+use session_shells::{is_all_stored, Hosted};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 fn serial() -> MutexGuard<'static, ()> {
@@ -238,4 +246,92 @@ fn undo_on_the_page_takes_back_a_copy_whose_camera_alone_moved() {
         shell.shown_notice().as_deref(),
         Some("Undid creating Table (2)")
     );
+}
+
+const COPY: &str = "Workshop (2)";
+
+fn copy_in(view: &ProjectView) -> Option<DataId> {
+    let mut documents = view.documents();
+    let copy = documents.find(|document| document.name() == COPY)?;
+    Some(copy.primary())
+}
+
+/// The value of the parameter `width` of the copy the shell shows.
+fn width(shell: &ShellHarness) -> Option<String> {
+    let view = shell.project_view()?;
+    let part = view.open_data_by_id::<ModelingModule>(copy_in(&view)?)?;
+    let width = part.persistent.parameters().first()?;
+    Some(width.expression.text.clone())
+}
+
+fn guest(alex: &mut App) -> &mut Project {
+    alex.project.as_mut().unwrap()
+}
+
+/// The shell hosts a Part and its copy. Alex sets the copy's width on a branch of their own,
+/// merges that into Main and takes the width back on the branch. Gives the branch as well.
+fn copy_edited_through_a_merge(test: &str) -> (Hosted, DataId, BranchId) {
+    let mut both = Hosted::joined(test, "shared");
+    both.shell.msg("tab:0");
+    both.shell.msg("duplicaterow:0");
+    both.until("the copy", |_, alex, _| alex.parts().len() == 2);
+
+    let reg = modules::registry();
+    let project = guest(&mut both.alex);
+    let copy = copy_in(&project.create_view(&reg).unwrap()).unwrap();
+    let tall = BranchId::new();
+    project.create_branch(tall, "Tall", &reg).unwrap();
+    project.open_branch(tall);
+    let view = project.create_view(&reg).unwrap();
+    let mut changes = ChangeBuilder::from(&view);
+    let part = view.open_data_by_id::<ModelingModule>(copy).unwrap();
+    let width = Parameter::new("width", "12 mm");
+    part.apply_persistent(ModelingTransaction::SetParameter(width), &mut changes);
+    project.apply_changes_in(changes, copy, &reg).unwrap();
+    project.open_branch(BranchId::main());
+    let taken = project.heads();
+    project
+        .merge_branch_at(tall, BranchId::main(), taken)
+        .unwrap();
+    project.open_branch(tall);
+    project.undo_in(copy);
+    both.alex.save();
+    arrived(&mut both);
+    (both, copy, tall)
+}
+
+/// Waits until the shell has everything Alex wrote.
+fn arrived(both: &mut Hosted) {
+    both.until("the work of Alex", |_, alex, guest| {
+        is_all_stored(alex, guest)
+    });
+}
+
+#[test]
+fn undo_on_the_page_keeps_a_copy_with_work_of_another_person_that_a_merge_brought() {
+    let _serial = serial();
+    let (mut both, _, tall) = copy_edited_through_a_merge("duplicate-merged-work");
+    assert_eq!(width(&both.shell).as_deref(), Some("12 mm"));
+
+    both.shell.msg("tab:0");
+    both.shell.command_key("z");
+    let kept = format!(
+        "{COPY} was changed since it was made, so Undo can't take it back. Delete it instead."
+    );
+    assert_eq!(both.shell.shown_notice(), Some(kept));
+    assert_eq!(width(&both.shell).as_deref(), Some("12 mm"));
+
+    // Main takes what Alex undid on Tall too, and nothing changes the copy anymore.
+    let project = guest(&mut both.alex);
+    project.open_branch(BranchId::main());
+    let taken = project.heads();
+    project
+        .merge_branch_at(tall, BranchId::main(), taken)
+        .unwrap();
+    both.alex.save();
+    arrived(&mut both);
+    assert_eq!(width(&both.shell), None);
+    both.shell.command_key("z");
+    let names = both.shell.document_names();
+    assert!(!names.iter().any(|name| name == COPY), "{names:?}");
 }

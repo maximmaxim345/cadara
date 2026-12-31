@@ -199,7 +199,9 @@ page and opening as "Leg (in Table (2))".
 - Undo takes the copy back only while nothing the copy owns has changed:
   its primary data, each of its inline parts, its render setup and its
   comments. A change still in effect, by anyone, that this device holds
-  counts, and so does a draft open on any of them that this device knows: in a tab, kept in the
+  counts. So does one that a merge brought to the open branch and its writer
+  undid only on their own branch since, as the copy still shows it here.
+  And so does a draft open on any of them that this device knows: in a tab, kept in the
   recovery file, or another person's draft it shows (`sessions.md`
   section 4). The view seeded with the copy (section 4) and later camera,
   section and eye changes are user state and don't count.

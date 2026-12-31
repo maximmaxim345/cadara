@@ -1531,23 +1531,28 @@ impl Project {
     }
 
     /// Whether a change of any session that is still in effect was made in the undo history of
-    /// one of `data`. User state counts not.
+    /// one of `data`, in its own session or on the open branch, which keeps what a merge took
+    /// whatever its writer undid since. User state counts not.
     #[must_use]
-    pub fn edited_in(&self, data: &BTreeSet<DataId>) -> bool {
+    pub fn edited_in(&self, reg: &ModuleRegistry, data: &BTreeSet<DataId>) -> bool {
+        let edits = |entry: &LogEntry| {
+            matches!(entry.payload, LogPayload::Changes(_))
+                && entry.scope.is_some_and(|scope| data.contains(&scope))
+        };
         let mut sessions: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
         for entry in &self.log {
             sessions.entry(entry.session).or_default().push(entry);
         }
-        sessions.into_values().any(|mut entries| {
+        let active = sessions.into_values().any(|mut entries| {
             entries.sort_by_key(|entry| entry.lamport);
-            resolve::per_session_active_set(&entries)
-                .into_iter()
-                .map(|i| entries[i])
-                .any(|entry| {
-                    matches!(entry.payload, LogPayload::Changes(_))
-                        && entry.scope.is_some_and(|scope| data.contains(&scope))
-                })
-        })
+            let mut active = resolve::per_session_active_set(&entries).into_iter();
+            active.any(|i| edits(entries[i]))
+        });
+        active || {
+            let applied = self.applied_changes(reg, self.branch);
+            let mut entries = self.log.iter();
+            entries.any(|entry| edits(entry) && applied.contains(&entry.key()))
+        }
     }
 
     /// The position in the log of the entry of this session an Undo in `scope` would reach next,
