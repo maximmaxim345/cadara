@@ -99,6 +99,8 @@ pub enum BoxMessage {
     CopyCode,
     /// Shows the field for the signaling service of the host.
     OtherService,
+    /// Shows or hides the rest of what a session shows of the user.
+    OthersSee(bool),
     /// Whether the browser put the code on the clipboard.
     #[cfg(target_arch = "wasm32")]
     Copied(bool),
@@ -119,6 +121,10 @@ pub enum BoxMessage {
     /// Says from now on what the boxes say in a browser.
     #[cfg(debug_driver)]
     AsInBrowser,
+    /// Shows what the Join box says when the devices could not reach each other over the server of
+    /// the settings, with the name of the host once it is known.
+    #[cfg(debug_driver)]
+    NoWay(Option<Name>),
 }
 
 /// Whom the request box showed when one of its buttons was drawn. A press answers only them.
@@ -242,6 +248,8 @@ pub struct Boxes {
     shown: Option<Shown>,
     /// The connection settings show, over the box they were opened from.
     settings: bool,
+    /// The rest of what others can see shows below its link.
+    others_see: bool,
     #[cfg(target_arch = "wasm32")]
     saving: bool,
     form: Form,
@@ -313,6 +321,7 @@ impl Boxes {
     pub fn close(&mut self) {
         self.shown = None;
         self.settings = false;
+        self.others_see = false;
         self.error = None;
         self.copied = None;
         self.changing = None;
@@ -415,14 +424,46 @@ fn is_hinagatas(service: &ServiceAddress) -> bool {
     endpoint == Some("wss://signal.hinagata.app/")
 }
 
-fn hinagata_notice(service: &ServiceAddress) -> Option<&'static str> {
-    is_hinagatas(service).then(words::sessions_hinagata_notice)
+/// Who runs the signaling service, by what the boxes say of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Server {
+    None,
+    Hinagatas,
+    Other,
 }
 
-/// That nothing carries the project where devices can't connect directly. Hinagata runs no relay.
-fn direct_notice(service: Option<&ServiceAddress>, settings: &Settings) -> Option<&'static str> {
-    let alone = settings.relay.is_none() && service.is_some_and(is_hinagatas);
-    alone.then(words::sessions_direct)
+impl Server {
+    fn of(service: Option<&ServiceAddress>) -> Self {
+        match service {
+            None => Self::None,
+            Some(service) if is_hinagatas(service) => Self::Hinagatas,
+            Some(_) => Self::Other,
+        }
+    }
+
+    /// The one at `address` as the user types it.
+    fn typed(address: &str) -> Self {
+        match address.trim() {
+            "" => Self::None,
+            address => ServiceAddress::parse(address)
+                .map_or(Self::Other, |address| Self::of(Some(&address))),
+        }
+    }
+
+    /// What it learns, and what it can still do once a guest is removed.
+    fn notice(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Hinagatas => Some(words::sessions_hinagata_notice()),
+            Self::Other => Some(words::sessions_server_notice()),
+        }
+    }
+
+    /// Whether only devices that reach each other by themselves can connect. Hinagata runs no
+    /// relay and tells no device its public address.
+    fn needs_same_network(self, settings: &Settings) -> bool {
+        self == Self::Hinagatas && settings.relay.is_none()
+    }
 }
 
 /// An address as people read it.
@@ -437,6 +478,20 @@ fn about(
     unnamed: impl Fn() -> &'static str,
 ) -> String {
     host.map_or_else(|| unnamed().to_owned(), |host| named(host.as_str()))
+}
+
+/// That the devices could not reach each other, which found each other over `server`.
+fn no_way(host: Option<&Name>, server: Server, settings: &Settings) -> String {
+    if settings.relay.is_some() {
+        let named = |host: &str| words::sessions_no_way_over_relay(host);
+        return about(host, named, words::sessions_no_way_over_relay_unnamed);
+    }
+    if server.needs_same_network(settings) {
+        let named = |host: &str| words::sessions_no_way_free(host);
+        return about(host, named, words::sessions_no_way_free_unnamed);
+    }
+    let named = |host: &str| words::sessions_no_way(host);
+    about(host, named, words::sessions_no_way_unnamed)
 }
 
 /// Why `guest` is not in a session.
@@ -454,23 +509,9 @@ pub fn not_joined(why: NotJoined, guest: &GuestSession, settings: &Settings) -> 
                 |host| words::sessions_no_host_service(host.as_str(), address),
             );
         }
-        NotJoined::NoWay { .. } if settings.relay.is_some() => {
-            let named = |host: &str| words::sessions_no_way_over_relay(host);
-            return about(host, named, words::sessions_no_way_over_relay_unnamed);
-        }
-        NotJoined::NoWay { nearby: false } if guest.service().is_some_and(is_hinagatas) => {
-            return about(
-                host,
-                |h| words::sessions_no_way_free(h),
-                words::sessions_no_way_free_unnamed,
-            );
-        }
-        NotJoined::NoWay { .. } => {
-            return about(
-                host,
-                |h| words::sessions_no_way(h),
-                words::sessions_no_way_unnamed,
-            );
+        NotJoined::NoWay { nearby } => {
+            let server = Server::of(guest.service().filter(|_| !nearby));
+            return no_way(host, server, settings);
         }
         NotJoined::Refused(refusal) => refusal,
     };
@@ -646,6 +687,7 @@ impl App {
                 return icara::system_keyboard::focus(HOST_SERVICE_ID)
                     .chain(icara::scrollable::show_focused());
             }
+            BoxMessage::OthersSee(open) => self.boxes.others_see = open,
             BoxMessage::PasswordlessRelay(on) => {
                 self.boxes.error = None;
                 self.boxes.form.passwordless_relay = on;
@@ -693,6 +735,12 @@ impl App {
             BoxMessage::Fold(folded) => self.boxes.folded = folded,
             #[cfg(debug_driver)]
             BoxMessage::AsInBrowser => self.boxes.in_browser = InBrowser(true),
+            #[cfg(debug_driver)]
+            BoxMessage::NoWay(host) => {
+                let settings = self.sessions.settings();
+                let server = Server::of(settings.service.as_ref());
+                self.boxes.error = Some(no_way(host.as_ref(), server, &settings));
+            }
         }
         iced::Task::none()
     }
@@ -1092,16 +1140,25 @@ impl App {
             words::sessions_start()
         };
         let settings = self.sessions.settings();
-        let service = settings.service.as_ref();
+        let server = Server::of(settings.service.as_ref());
+        let direct = server
+            .needs_same_network(&settings)
+            .then(|| hint(words::sessions_same_network_guests()));
+        let address = match server {
+            Server::None => words::sessions_invite_address(),
+            Server::Hinagatas => words::sessions_invite_address_hinagata(),
+            Server::Other => words::sessions_invite_address_server(),
+        };
+        let rest = std::iter::once(words::sessions_invite_shares()).chain(server.notice());
         let ready =
             !starts && !self.boxes.form.name.trim().is_empty() && !settings.needs_relay_password();
         session_modal(
             words::sessions_invite(title),
             column![said(words::sessions_invite_explained())]
-                .push(service.and_then(hinagata_notice).map(hint))
-                .push(direct_notice(service, &settings).map(hint))
                 .push(self.keep_open_line())
                 .push(self.name_field())
+                .push(direct)
+                .push(self.others_see(address, rest))
                 .push(self.error_line())
                 .push(self.reach_line())
                 .push(settings_link()),
@@ -1336,6 +1393,27 @@ impl App {
             .then(words::sessions_nearby_ip)
     }
 
+    /// Who sees the IP `address` of the user, and behind a link the `rest` of what others see.
+    fn others_see(
+        &self,
+        address: &'static str,
+        rest: impl Iterator<Item = &'static str>,
+    ) -> Element<'_, Message> {
+        let open = self.boxes.others_see;
+        let link = icara::disclosure_link(
+            words::sessions_others_see(),
+            open,
+            boxed(BoxMessage::OthersSee(!open)),
+        );
+        let seen = column![hint(address)]
+            .push(self.nearby_notice().map(hint))
+            .push(link)
+            .spacing(4);
+        // Below the link, which so keeps its place and the keyboard.
+        let rest = open.then(|| column(rest.map(|text| hint(text).into())).spacing(8));
+        column![seen].push(rest).spacing(4).into()
+    }
+
     fn join_box(&self) -> Element<'_, Message> {
         let title = words::sessions_join().to_owned();
         if self.asks_for_code() {
@@ -1418,18 +1496,30 @@ impl App {
         } else {
             None
         };
-        let address = if host.is_empty() {
-            self.sessions.settings().service
+        let settings = self.sessions.settings();
+        let server = if host.is_empty() {
+            Server::of(settings.service.as_ref())
         } else {
-            ServiceAddress::parse(host).ok()
+            Server::typed(host)
         };
-        let notice = address.as_ref().and_then(hinagata_notice).map(hint);
+        let simple = server == Server::Hinagatas
+            && form.host_service.is_none()
+            && !paused
+            && error.is_none();
         // An error after a try says it with what to do now.
-        let direct = direct_notice(address.as_ref(), &self.sessions.settings())
-            .filter(|_| error.is_none())
-            .map(hint);
+        let direct = error.or_else(|| {
+            let direct = server.needs_same_network(&settings);
+            direct.then(|| hint(words::sessions_same_network()).into())
+        });
+        let address = match server {
+            Server::None => words::sessions_join_address(),
+            Server::Hinagatas => words::sessions_join_address_hinagata(),
+            Server::Other => words::sessions_join_address_server(),
+        };
+        let rest = std::iter::once(words::sessions_join_shares())
+            .chain(server.notice())
+            .chain([words::sessions_guest_ip()]);
         let has_service = service.is_some();
-        let simple = notice.is_some() && !has_service && !paused && error.is_none();
         let other_server = (!has_service).then(|| {
             let label = if simple {
                 words::sessions_advanced()
@@ -1449,18 +1539,12 @@ impl App {
         };
         session_modal(
             title,
-            column![
-                said(words::sessions_join_explained()),
-                fields,
-                hint(words::sessions_guest_ip())
-            ]
-            .push(self.nearby_notice().map(hint))
-            .push(notice)
-            .push(direct)
-            .push(error)
-            .push(reach)
-            .push(other_server)
-            .push((!simple).then(settings_link)),
+            column![said(words::sessions_join_explained()), fields]
+                .push(direct)
+                .push(self.others_see(address, rest))
+                .push(reach)
+                .push(other_server)
+                .push((!simple).then(settings_link)),
             icara::dialog_footer(
                 (common_cancel(), Some(boxed(BoxMessage::Close))),
                 (
@@ -1511,11 +1595,10 @@ impl App {
             &form.service,
             "wss://",
         );
-        let typed = ServiceAddress::parse(&form.service).ok();
-        let service_hint = typed
-            .as_ref()
-            .and_then(hinagata_notice)
-            .unwrap_or_else(words::sessions_service_hint);
+        let server = Server::typed(&form.service);
+        let service_hint = server
+            .notice()
+            .unwrap_or_else(words::sessions_server_notice);
         let relay = field(
             words::sessions_relay(),
             RELAY_ID,
@@ -1547,7 +1630,7 @@ impl App {
         } else {
             words::sessions_relay_hint()
         };
-        let direct = form.relay.trim().is_empty() && typed.as_ref().is_some_and(is_hinagatas);
+        let direct = form.relay.trim().is_empty() && server == Server::Hinagatas;
         let direct = direct.then(|| hint(words::sessions_direct_explained()));
         let fields = column![
             column![service, hint(service_hint)].push(direct).spacing(4),

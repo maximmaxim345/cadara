@@ -60,13 +60,10 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
     let mut shell = Hosted::workshop(&service);
     shell.msg("invite");
     assert!(shell.shows_text("Invite to Workshop"));
+    assert!(says(&shell, "Anyone who asks to join sees your name"));
     assert!(says(
         &shell,
-        "Anyone who asks to join sees your display name"
-    ));
-    assert!(says(
-        &shell,
-        "Everyone you admit receives the whole project"
+        "Everyone you admit gets a full copy of the project"
     ));
     // Nobody hosts without a name.
     shell.msg("boxtype:name: ");
@@ -476,11 +473,11 @@ fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
     shell.resize(PHONE.width, PHONE.height);
     shell.msg("connection");
     shell.msg("boxtype:service:wss://SIGNAL.hinagata.app:443/");
-    assert!(says(&shell, "Both services see your IP address"));
+    assert!(says(&shell, "so both see your IP address"));
     assert!(says(&shell, "Cloudflare may log"));
-    assert!(says(&shell, "keeps no connection history"));
+    assert!(says(&shell, "doesn't keep connection history"));
     assert!(says(&shell, "never receives your project"));
-    assert!(says(&shell, "encrypted edit IDs and receipts"));
+    assert!(says(&shell, "encrypted edit IDs and delivery receipts"));
     fits(&shell, "Connection settings");
     shell.msg("boxtype:service:wss://signal.hinagata.app/#example");
     assert!(says(&shell, "Cloudflare may log"));
@@ -497,34 +494,32 @@ fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
         shell.msg(&format!("boxtype:service:{address}"));
         assert!(!says(&shell, "Cloudflare"), "{address}");
         assert!(says(&shell, "the first half of the session code"));
-        assert!(says(&shell, "encrypted edit IDs and receipts"));
+        assert!(says(&shell, "encrypted edit IDs and delivery receipts"));
     }
 }
 
-/// What the boxes say of Hinagata's server, which passes no project on.
-const DIRECT: &str = "never through Hinagata's free server";
+/// What the Join box says of Hinagata's server, which passes no project on.
+const SAME_NETWORK: &str = "Usually only works when both devices are on the same network.";
+/// The same in the Invite box.
+const GUESTS_NETWORK: &str = "Guests usually need to be on the same network as you.";
 
 /// Neither for another service nor with a relay, which carries what can't go directly.
 #[test]
-fn the_boxes_say_that_hinagatas_server_carries_no_project() {
-    let explained = "Hinagata's server only brings your devices together";
+fn only_hinagatas_server_without_a_relay_needs_everybody_on_one_network() {
+    let explained = "To stay free, Hinagata's server only helps your devices find each other";
     let mut shell = Hosted::workshop(&Here::start());
     shell.resize(PHONE.width, PHONE.height);
     for (service, relay, says_so) in [
-        ("wss://signal.hinagata.app/", "", true),
-        (
-            "wss://signal.hinagata.app/",
-            "turn:relay.example.com:me:secret",
-            false,
-        ),
+        (HINAGATAS, "", true),
+        (HINAGATAS, "turn:relay.example.com:me:secret", false),
         ("wss://meet.example.com", "", false),
         ("", "", false),
     ] {
         shell.msg(&format!("signaling:{service}"));
         shell.msg(&format!("relay:{relay}"));
-        for open in ["invite", "join"] {
+        for (open, text) in [("invite", GUESTS_NETWORK), ("join", SAME_NETWORK)] {
             shell.msg(open);
-            assert_eq!(says(&shell, DIRECT), says_so, "{open} {service} {relay}");
+            assert_eq!(shell.shows_text(text), says_so, "{open} {service} {relay}");
             fits(&shell, open);
             shell.key("Escape");
         }
@@ -543,32 +538,205 @@ fn the_boxes_say_that_hinagatas_server_carries_no_project() {
     shell.key("Escape");
     shell.msg("join");
     shell.msg("boxtype:code:4K7P_WQ2M,_signaling_service_wss://signal.hinagata.app/");
-    assert!(says(&shell, DIRECT));
+    assert!(shell.shows_text(SAME_NETWORK));
 }
 
+const HINAGATAS: &str = "wss://signal.hinagata.app/";
+const OTHERS_SEE: &str = "What others can see";
+/// The start of what only shows below the link, in the box of a guest and of a host.
+const REST: [(&str, &str); 2] = [
+    (
+        "join",
+        "Asking to join shares your display name and user ID",
+    ),
+    ("invite", "Everyone you admit gets every branch"),
+];
+const SIZES: [(f32, f32); 2] = [(1440.0, 900.0), (390.0, 844.0)];
+
 #[test]
-fn the_host_sees_the_notice_before_starting_a_session() {
+fn what_others_can_see_opens_and_closes_by_mouse_touch_and_keyboard() {
     let mut shell = Hosted::workshop(&Here::start());
-    shell.resize(PHONE.width, PHONE.height);
-    shell.msg("signaling:wss://signal.hinagata.app/");
-    shell.msg("invite");
-    assert!(says(&shell, "Cloudflare may log"));
-    assert!(!says(&shell, "signaling"));
-    shell.key("Escape");
-    shell.msg("signaling:wss://meet.example.com");
-    shell.msg("invite");
-    assert!(!says(&shell, "Cloudflare"));
+    shell.msg(&format!("signaling:{HINAGATAS}"));
+    for (width, height) in SIZES {
+        shell.resize(width, height);
+        for (open, rest) in REST {
+            let at = format!("{open} at {width}x{height}");
+            shell.msg(open);
+            assert!(!says(&shell, rest), "{at} starts closed");
+            for shows in [true, false] {
+                shell.click_text(OTHERS_SEE);
+                assert_eq!(says(&shell, rest), shows, "{at} by mouse");
+            }
+            for shows in [true, false] {
+                shell.tap_at(shell.text_bounds(OTHERS_SEE).unwrap().center());
+                assert_eq!(says(&shell, rest), shows, "{at} by touch");
+            }
+            let reached = (0..12).any(|_| {
+                shell.ui_key("Tab");
+                shell.ui_ring().as_deref() == Some(OTHERS_SEE)
+            });
+            assert!(reached, "{at}: Tab never reaches the link");
+            for (key, shows) in [("Enter", true), ("Space", false), ("Space", true)] {
+                shell.ui_key(key);
+                assert_eq!(says(&shell, rest), shows, "{at} by {key}");
+                assert_eq!(shell.ui_ring().as_deref(), Some(OTHERS_SEE), "{at}");
+            }
+            assert_eq!(dumped(&shell, "box "), 1, "{at}");
+            // The next time it is closed again.
+            shell.key("Escape");
+            shell.msg(open);
+            assert!(!says(&shell, rest), "{at} opens closed again");
+            shell.key("Escape");
+        }
+    }
 }
 
 #[test]
-fn the_join_notice_follows_the_service_of_the_host() {
+fn the_closed_boxes_need_no_scrolling_on_a_phone() {
+    let mut shell = Hosted::workshop(&Here::start());
+    for (width, height) in SIZES {
+        shell.resize(width, height);
+        for service in [HINAGATAS, "wss://meet.example.com", ""] {
+            for nearby in ["off", "on"] {
+                shell.msg(&format!("signaling:{service}"));
+                shell.msg(&format!("localnetwork:{nearby}"));
+                for (open, _) in REST {
+                    let at = format!("{open} over {service}, nearby {nearby}, {width}x{height}");
+                    shell.msg(open);
+                    let link = shell.text_bounds(OTHERS_SEE).unwrap().center();
+                    let scrolls = shell.scrollers();
+                    let scrolls = scrolls.iter().any(|scrolls| scrolls.contains(link));
+                    assert!(!scrolls, "{at}");
+                    fits_at(&shell, &at, width);
+                    shell.key("Escape");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_boxes_say_in_sight_who_gets_the_name_and_the_ip_address() {
+    let mut shell = Hosted::workshop(&Here::start());
+    for (service, sees) in [
+        (
+            HINAGATAS,
+            "Hinagata's server and Cloudflare see your IP address, and",
+        ),
+        (
+            "wss://meet.example.com",
+            "The session server sees your IP address, and",
+        ),
+        ("", ""),
+    ] {
+        shell.msg(&format!("signaling:{service}"));
+        for (open, name, admitted) in [
+            ("join", "The host sees your name", "once you're admitted."),
+            ("invite", "sees your name.", "once you admit them."),
+        ] {
+            shell.msg(open);
+            assert!(says(&shell, name), "{open} {service}");
+            let texts = shell.texts();
+            let mut lines = texts.iter().filter(|text| text.ends_with(admitted));
+            let line = lines.next().expect("the box says it");
+            assert!(line.starts_with(sees), "{open} {service}: {line}");
+            assert_eq!(line.contains("server"), !service.is_empty(), "{line}");
+            shell.key("Escape");
+        }
+    }
+}
+
+#[test]
+fn what_left_the_sight_of_the_boxes_is_behind_the_link() {
+    let mut shell = Hosted::workshop(&Here::start());
+    let of_hinagata = [
+        "so both see your IP address",
+        "Cloudflare may log connection details",
+        "first half of the session code",
+        "doesn't keep connection history",
+        "never receives your project",
+        "encrypted edit IDs and delivery receipts",
+    ];
+    let of_others = [
+        "The session server sees your IP address and the first half of the session code",
+        "encrypted edit IDs and delivery receipts",
+    ];
+    let of_guests = [
+        "your display name and user ID with the host",
+        "shows you their name",
+        "every branch, full history, and all attachments",
+        "the host chooses what you can edit",
+        "Everyone sees your name and open drafts",
+        "history keeps your name on your changes",
+        "you and the host may see each other's IP addresses",
+    ];
+    let of_hosts = [
+        "every branch, full history, and all attachments",
+        "sees your open drafts",
+        "Even viewers can keep their copy after you remove them or end the session",
+    ];
+    for (service, of_server) in [
+        (HINAGATAS, &of_hinagata[..]),
+        ("wss://meet.example.com", &of_others[..]),
+        ("", &[]),
+    ] {
+        shell.msg(&format!("signaling:{service}"));
+        for (open, of_people) in [("join", &of_guests[..]), ("invite", &of_hosts[..])] {
+            shell.msg(open);
+            shell.click_text(OTHERS_SEE);
+            for fact in of_server.iter().chain(of_people) {
+                assert!(says(&shell, fact), "{open} over {service}: {fact}");
+            }
+            assert_eq!(says(&shell, "first half"), !service.is_empty());
+            assert_eq!(says(&shell, "Cloudflare"), service == HINAGATAS);
+            shell.key("Escape");
+        }
+    }
+}
+
+#[test]
+fn devices_that_could_not_connect_read_what_helps_in_place_of_the_network_hint() {
+    let mut shell = Hosted::workshop(&Here::start());
+    let free = "Your devices are probably on different networks. Use the same network, or set up a relay in Connection settings.";
+    let other = "Try another network, or set up a relay in Connection settings.";
+    for (width, height) in SIZES {
+        shell.resize(width, height);
+        for (service, help) in [(HINAGATAS, free), ("wss://meet.example.com", other)] {
+            shell.msg(&format!("signaling:{service}"));
+            for (host, called) in [(":Robin", "Robin"), ("", "the host")] {
+                shell.msg("join");
+                assert_eq!(shell.shows_text(SAME_NETWORK), service == HINAGATAS);
+                shell.msg(&format!("noway{host}"));
+                let why = format!("Couldn't connect to {called}. {help}");
+                assert!(shell.shows_text(&why), "{:#?}", shell.texts());
+                assert!(!shell.shows_text(SAME_NETWORK));
+                fits_at(&shell, "the error", width);
+                // What it names is one press away.
+                shell.click_text("Connection settings\u{2026}");
+                assert_eq!(dumped(&shell, "box settings"), 1);
+                shell.key("Escape");
+                shell.key("Escape");
+            }
+        }
+    }
+    shell.msg("relay:turn:relay.example.com:me:secret");
+    shell.msg("join");
+    shell.msg("noway:Robin");
+    assert!(says(
+        &shell,
+        "Couldn't connect to Robin, even through the relay."
+    ));
+}
+
+#[test]
+fn the_join_box_follows_the_service_of_the_host() {
     let mut shell = ShellHarness::new();
     shell.resize(PHONE.width, PHONE.height);
     shell.msg("signaling:");
     shell.msg("join");
     assert!(!says(&shell, "Cloudflare"));
     shell.msg("boxtype:code:4K7P_WQ2M,_signaling_service_wss://signal.hinagata.app/#example");
-    assert!(says(&shell, "Cloudflare may log"));
+    assert!(says(&shell, "Hinagata's server and Cloudflare"));
     assert!(says(
         &shell,
         "This address applies only to this session. Your saved settings won't change."
@@ -577,24 +745,22 @@ fn the_join_notice_follows_the_service_of_the_host() {
     shell.key("Escape");
     shell.msg("signaling:wss://signal.hinagata.app");
     shell.msg("join");
-    assert!(says(&shell, "the host gets your display name and user ID"));
-    assert!(says(&shell, "Once admitted, you and the host"));
-    assert!(says(&shell, "Cloudflare may log"));
-    assert!(says(&shell, "encrypted edit IDs and receipts"));
+    assert!(says(&shell, "Hinagata's server and Cloudflare"));
     assert!(!says(&shell, "signaling"));
     assert!(!says(&shell, "Connection settings"));
     assert!(!shell.shows_text(HOSTS_SERVICE));
     shell.click_text("Advanced");
     assert!(shell.shows_text(HOSTS_SERVICE));
     assert!(says(&shell, "Connection settings"));
-    assert!(says(&shell, "Cloudflare may log"));
-    shell.msg("boxtype:hostservice:wss://meet.example.com");
-    assert!(!says(&shell, "Cloudflare"));
-    assert!(says(&shell, "Once admitted, you and the host"));
-    shell.msg("boxtype:hostservice:invalid");
-    assert!(!says(&shell, "Cloudflare"));
+    assert!(says(&shell, "Hinagata's server and Cloudflare"));
+    for other in ["wss://meet.example.com", "invalid"] {
+        shell.msg(&format!("boxtype:hostservice:{other}"));
+        assert!(!says(&shell, "Cloudflare"), "{other}");
+        assert!(!shell.shows_text(SAME_NETWORK), "{other}");
+        assert!(says(&shell, "The session server sees your IP address"));
+    }
     shell.msg("boxtype:hostservice:");
-    assert!(says(&shell, "Cloudflare may log"));
+    assert!(says(&shell, "Hinagata's server and Cloudflare"));
 }
 
 #[test]
@@ -687,7 +853,7 @@ fn a_browser_offers_no_way_over_the_local_network() {
     // No session runs or is looked for here, so nothing is announced.
     shell.msg("localnetwork:on");
     shell.msg("join");
-    assert!(says(&shell, "Local discovery can reveal local addresses"));
+    assert!(says(&shell, "On your local network, IP addresses may"));
     shell.key("Escape");
     shell.msg("invite");
     assert!(says(
@@ -943,8 +1109,8 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
         both.shell.msg("canceljoin");
         let code = both.host.code().unwrap().text();
         both.shell.click_text("Join with a code");
-        assert!(says(&both.shell, "The host chooses what you can edit."));
-        assert!(says(&both.shell, "Once admitted, you and the host"));
+        assert!(says(&both.shell, "chooses what you can edit."));
+        assert!(says(&both.shell, "the host may too once you're admitted"));
         both.shell.msg(&format!("boxtype:code:{code}"));
         both.shell.msg("boxtype:name:Alex");
         both.shell.click_text("Request to join");
@@ -1015,12 +1181,16 @@ fn a_guest_who_is_not_let_in_reads_why() {
 
 /// Every text of the window lies in it.
 fn fits(shell: &ShellHarness, what: &str) {
+    fits_at(shell, what, PHONE.width);
+}
+
+fn fits_at(shell: &ShellHarness, what: &str, width: f32) {
     for text in shell.texts() {
         let Some(bounds) = shell.text_bounds(&text) else {
             continue;
         };
         assert!(
-            bounds.x >= 0.0 && bounds.x + bounds.width <= PHONE.width,
+            bounds.x >= 0.0 && bounds.x + bounds.width <= width,
             "{what}: {text} at {bounds:?}"
         );
     }

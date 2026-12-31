@@ -65,6 +65,14 @@ impl App {
             }
             "join" if arg.is_empty() => return Some(Message::SessionBox(BoxMessage::Join)),
             "browserboxes" => return Some(Message::SessionBox(BoxMessage::AsInBrowser)),
+            "noway" => {
+                let host = if arg.is_empty() {
+                    None
+                } else {
+                    Some(name(arg)?)
+                };
+                return Some(Message::SessionBox(BoxMessage::NoWay(host)));
+            }
             "connection" => return Some(Message::SessionBox(BoxMessage::Settings)),
             "boxtype" => {
                 let (field, typed) = arg.split_once(':')?;
