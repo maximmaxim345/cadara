@@ -149,14 +149,16 @@ packages() {
     printf "hinagata-$1-%s\n" linux-x86_64.tar.gz macos-arm64.dmg windows-x64.zip windows-x64-setup.exe web.zip licenses.zip flatpak-repository.tar
 }
 
+fail_missing() { fail "This run published nothing, since a package is missing: $*. Press Run workflow, which builds all of them again."; }
+
 publish() {
     local version=$1 parent=$2 commit=$3 last=$4 notes=$5 dist=$6
     local tag=v$version
     dist=$(cd "$dist" && pwd)
 
     local files=() file name missing=
-    for name in $(packages "$version"); do [ -f "$dist/$name" ] || missing="$missing $name"; done
-    [ -z "$missing" ] || fail "This run published nothing, since a package is missing:$missing. Press Run workflow, which builds all of them again."
+    for name in $(packages "$version"); do [ -f "$dist/$name" ] || missing="$missing${missing:+ }$name"; done
+    [ -z "$missing" ] || fail_missing "$missing"
     for file in "$dist"/*; do
         case $file in
             *.sha256 | */SHA256SUMS) ;;
@@ -313,6 +315,7 @@ pages_take() {
 }
 
 fits() {
+    [ -f "$2" ] || fail_missing "$(basename "$2")"
     cp -R "$1" "$work/site"
     tar -xf "$2" -C "$work/site"
     # Less than the final check allows, which also counts release.json.

@@ -454,6 +454,7 @@ tar -xf "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar" -C "$scratch/toge
 together=$(du -sk "$scratch/together" | cut -f1)
 expect "a site just below what Pages takes passes before the release" env DU_MORE=$((939999 - together)) "$github" fits "$hosted" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
 refuse "one with 1 KB more is refused before the release" "Keep fewer versions" env DU_MORE=$((940000 - together)) "$github" fits "$hosted" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
+refuse "a missing Flatpak repository asks for a new run there too" "is missing: gone.tar. Press Run workflow" "$github" fits "$hosted" "$scratch/gone.tar"
 holds "the check adds nothing to the web app" test "$(ls "$hosted")" = index.html
 fresh
 export GITHUB_OUTPUT=$scratch/output
