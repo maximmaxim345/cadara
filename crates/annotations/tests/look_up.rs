@@ -6,11 +6,13 @@ use annotations::{PartPins, PinState, Target};
 use common::part::*;
 use modeling_module::body::PartId;
 use modeling_module::operation::extrude::ExtrudeMode;
-use modeling_module::operation::sketch::SketchChange;
+use modeling_module::operation::sketch::{Plane, SketchChange, SketchPlane};
 use modeling_module::operation::ModelingChange;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::session_data::{Rollback, ShownDraft, ShownSession, Splice};
 use module::DataSection;
+use occara::shape::Shape;
+use project::DataId;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -31,6 +33,30 @@ fn a_pin_moves_with_its_face_and_edge_when_a_number_changes() {
     move_point(&mut part, BASE, 102, (60.0, 50.0));
     assert_found(&part, &top, [0.0, 12.0, 48.0]);
     assert_found(&part, &edge, [60.0, 20.0, 48.0]);
+}
+
+#[test]
+fn a_pin_clicked_on_a_coarse_triangle_of_a_round_face_stays_when_the_face_grows() {
+    let mut part = PersistentData::default();
+    let disc = circle(SketchPlane::World(Plane::XY), 100, (0.0, 0.0), 4500.0);
+    add(&mut part, BASE, disc);
+    add(&mut part, PLATE, extrude(BASE, 30.0, ExtrudeMode::Add));
+    let built = part.build();
+    let wall = built
+        .shape
+        .faces()
+        .find(|f| f.surface().as_plane().is_none());
+    let hidden = BTreeSet::new();
+    let pin = PartPins::new(&part, &built, shown(Rollback::End, &hidden))
+        .pin(
+            DataId::from_uuid(Uuid::from_u128(9)),
+            &Shape::from_face(&wall.unwrap()),
+            [-4499.9, 0.0, 10.0],
+        )
+        .unwrap();
+    assert_found(&part, &pin, [-4500.0, 0.0, 10.0]);
+    set_depth(&mut part, PLATE, 48.0);
+    assert_found(&part, &pin, [-4500.0, 0.0, 10.0]);
 }
 
 #[test]
