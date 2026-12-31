@@ -164,7 +164,7 @@ fn in_parallel<T: Sync>(
 }
 
 /// Every size with every play from none to the most two halves hold with, both hands of the common ones.
-/// `cargo nextest run --release -p modeling-module --test thread_step --ignore-default-filter every_size`
+/// `cargo make geometry-sweeps` runs it.
 #[test]
 fn every_size_turns_together_with_every_play() {
     let mut cases = Vec::new();
@@ -1284,7 +1284,7 @@ fn a_left_handed_lid_fits_without_play() {
 }
 
 /// Every pitch the dialog starts with, on the necks around it, with every play a lid holds with.
-/// `cargo nextest run --release -p modeling-module --test thread_step --ignore-default-filter every_lid`
+/// `cargo make geometry-sweeps` runs it.
 #[test]
 fn every_lid_turns_onto_its_neck_with_every_play() {
     let mut cases = Vec::new();
