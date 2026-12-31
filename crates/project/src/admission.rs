@@ -109,7 +109,7 @@ pub enum Denial {
     SharedByBranches,
     #[error("A branch with this id exists already.")]
     BranchExists,
-    /// It writes in a session or as a user that is not the guest's.
+    /// It writes in a session, as a user or under a name that is not the guest's.
     #[error("The change is not in one of your sessions.")]
     NotYours,
     #[error("It builds on an edit that was refused.")]
@@ -510,8 +510,12 @@ impl Participant {
         if !self.key.made(session, project.uuid, branch) {
             return Err(Denial::NotYours);
         }
-        if let LogPayload::NewSession { root, .. } = &entry.payload {
+        if let LogPayload::NewSession { root, name, .. } = &entry.payload {
             judged.sessions.insert(session, (key, branch));
+            // Everybody sees the name beside what they wrote. A build that knows none gives none.
+            if name.as_ref().is_some_and(|name| *name != self.name) {
+                return Err(Denial::NotYours);
+            }
             // The start with the lowest key would move every fixed id of the project.
             if root.is_some_and(|root| root != project.indexed_root()) {
                 return Err(Denial::Invalid);

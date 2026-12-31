@@ -2383,7 +2383,7 @@ folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
     host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"},"withheld":["<file>"]}
-    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"],"withheld":["<file>"]}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","name":"Sam","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"],"withheld":["<file>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
@@ -2447,7 +2447,9 @@ nothing of them reaches the log:
   doesn't come back any more, why. `host_id` is the public key of the host the
   copy came from, by which a guest who joins with a code finds the copy to go
   on in. It may be missing, as in files of older builds, until a host with one
-  takes the pass. `told` is what the host said to have
+  takes the pass. `name` is what the guest called themselves when they were let
+  in, under which they go on writing. Without one, as in older files, that is the
+  last name they wrote under. `told` is what the host said to have
   stored, to hold aside and to have refused, per session as runs of clocks,
   and whether it spoke of the guest's own entries only. From it the guest
   knows after a restart which changes still wait. It holds no secret. It is

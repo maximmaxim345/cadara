@@ -72,7 +72,11 @@ impl Host {
         let id = self
             .admission
             .admit(&self.project, user, "Alex".into(), access);
-        let id = id.unwrap();
+        self.guest_of(id.unwrap(), user)
+    }
+
+    /// The guest let in as `id` with a new copy of the project.
+    fn guest_of(&self, id: ParticipantId, user: UserId) -> Guest {
         let mut project = Project::for_guest(self.project.uuid(), self.project.root(), user);
         project.receive(self.project.log(), &self.reg);
         let mut guest = Guest {
@@ -574,6 +578,60 @@ fn an_entry_the_project_refused_leaves_nothing_for_the_checks() {
     other.project.open_branch(host.tall);
     host.edit(&mut other.project, 7).unwrap();
     assert_eq!(host.submit(&mut other), BTreeMap::new());
+}
+
+/// The name in a start of a session shows beside all that is written in it, to everybody.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_guest_writes_under_the_name_they_were_let_in_under() {
+    for (name, takes) in [
+        ("Alex", true),
+        ("Robin", false),
+        ("alex", false),
+        ("Alex ", false),
+        ("", false),
+        ("Alex\u{202e}\n(host)", false),
+    ] {
+        let mut host = Host::new();
+        let mut guest = host.admit(Access::Edit);
+        let user = guest.project.user();
+        guest.project.set_user(user, Some(name.into()));
+        host.edit(&mut guest.project, 7).unwrap();
+        let refused = host.submit(&mut guest);
+        let names = host.project.user_names();
+        if takes {
+            assert_eq!(refused, BTreeMap::new(), "{name:?}");
+            assert_eq!(names[&user], name);
+            continue;
+        }
+        // The edit too, which its start would sign.
+        let mut denials: Vec<Denial> = refused.values().copied().collect();
+        let edit = denials.pop().unwrap();
+        assert_eq!(denials, [Denial::NotYours], "{name:?}");
+        assert!(matches!(edit, Denial::BuildsOn(_)), "{name:?}: {edit}");
+        assert_eq!(names.get(&user), None, "{name:?}");
+        assert_eq!(host.shown(&host.project, BranchId::main()), 0);
+
+        // Under their own name the next session gets in.
+        let mut again = host.guest_of(guest.id, user);
+        host.edit(&mut again.project, 8).unwrap();
+        assert_eq!(host.submit(&mut again), BTreeMap::new(), "{name:?}");
+    }
+}
+
+/// What an older app wrote under another name stays, and goes on.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_session_taken_under_another_name_goes_on() {
+    let mut host = Host::new();
+    let mut guest = host.admit(Access::Edit);
+    let user = guest.project.user();
+    guest.project.set_user(user, Some("Alexandra".into()));
+    host.edit(&mut guest.project, 7).unwrap();
+    // As a host of an older build did.
+    let missing = guest.project.missing_in(&host.project);
+    host.project.receive(&missing, &host.reg);
+    host.edit(&mut guest.project, 8).unwrap();
+    assert_eq!(host.submit(&mut guest), BTreeMap::new());
+    assert_eq!(host.shown(&host.project, BranchId::main()), 8);
 }
 
 /// An entry of a session that never starts would show on no branch and name no author.

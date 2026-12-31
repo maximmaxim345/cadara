@@ -40,7 +40,9 @@ document, and the box never shows it.
 - Each choice counts at once, in every tab, and is stored for the next start.
   There is no `Save` and no `Cancel`.
 - The name counts on Enter or when the box closes, also by quitting the app, and
-  a session that runs takes it over for whoever connects next. An empty one, or one no
+  a session that runs takes it over for whoever connects next. In a project
+  joined from somebody else the user goes on under the name they joined with
+  while its session lasts, since that is the one the host let in. An empty one, or one no
   session takes, leaves the name as it was, and the line under the field says so
   while it is typed: "Use 1 to 60 characters on one line. Your name stays Alex."
 - A choice that could not be stored counts until the app quits, and the box

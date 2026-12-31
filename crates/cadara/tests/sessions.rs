@@ -565,6 +565,56 @@ fn joining_again_goes_on_in_the_same_folder() {
     assert!(!both.folder("Workshop (2)").exists());
 }
 
+/// The host takes nothing written under a name it did not let somebody in under, and a guest may
+/// call themselves something else meanwhile.
+#[test]
+fn a_guest_goes_on_under_the_name_they_joined_with() {
+    let mut both = Joining::joined("shell-renames", "Workshop", Access::Edit);
+    let folder = both.folder("Workshop");
+    let names = |project: &Project| -> Vec<String> { project.user_names().into_values().collect() };
+    both.shell.msg("settings");
+    both.shell.msg("settingsname:Alexandra");
+    both.shell.msg("settings:close");
+    both.shell.msg("newdoc");
+    both.until("the part", |_, robin, _| robin.parts().len() == 2);
+    // Each start of the app begins a session of its own.
+    both.shell.quit();
+    both.shell.restart();
+    use_service(&mut both.shell, &both.service);
+    both.shell.msg("openproject:0");
+    both.shell.msg("newdoc");
+    both.until("the next part", |_, robin, _| robin.parts().len() == 3);
+    both.until("its receipt", |shell, _, _| {
+        dumped(shell, "sync waiting=0 refused=0") == 1
+    });
+    assert_eq!(names(both.robin.project()), ["Alex B"]);
+
+    // A copy of an older build does not say the name.
+    both.shell.quit();
+    let way = storage::layout::join_state_path(&folder);
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&way).unwrap()).unwrap();
+    assert!(file.as_object_mut().unwrap().remove("name").is_some());
+    std::fs::write(&way, serde_json::to_vec(&file).unwrap()).unwrap();
+    both.shell.restart();
+    use_service(&mut both.shell, &both.service);
+    both.shell.msg("openproject:0");
+    both.shell.msg("newdoc");
+    both.until("one more part", |_, robin, _| robin.parts().len() == 4);
+
+    // Once the session is over, they write as who they are now.
+    end_session(&mut both);
+    both.shell.quit();
+    both.shell.restart();
+    use_service(&mut both.shell, &both.service);
+    both.shell.msg("openproject:0");
+    both.shell.msg("newdoc");
+    both.shell.quit();
+    let log = std::fs::read(storage::layout::log_path(&folder)).unwrap();
+    let project = Project::from_bytes(&log, &modules::registry()).unwrap();
+    assert_eq!(names(&project), ["Alexandra"]);
+}
+
 /// Everything in the folder of a project, by path.
 fn all_files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();

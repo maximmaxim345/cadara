@@ -43,6 +43,13 @@ struct File {
         skip_serializing_if = "Option::is_none"
     )]
     host_id: Option<HostId>,
+    /// What the guest called themselves when they were let in, missing in files of older builds.
+    #[serde(
+        default,
+        deserialize_with = "if_it_reads",
+        skip_serializing_if = "Option::is_none"
+    )]
+    name: Option<Name>,
     /// The code of its request.
     code: Option<RequestCode>,
     /// Why it doesn't come back any more.
@@ -184,6 +191,7 @@ pub struct GuestSession {
     title: Option<Name>,
     host: Option<Name>,
     host_id: Option<HostId>,
+    name: Option<Name>,
     code: Option<RequestCode>,
     /// Where the project is, once it is there.
     folder: Option<PathBuf>,
@@ -268,6 +276,7 @@ impl GuestSession {
             peer,
             host: Some(file.host),
             host_id: file.host_id,
+            name: file.name,
             code: file.code,
             folder: Some(folder.to_path_buf()),
             project: Some(file.project),
@@ -286,6 +295,7 @@ impl GuestSession {
             title: None,
             host: None,
             host_id: None,
+            name: None,
             code: None,
             folder: None,
             project: None,
@@ -340,6 +350,14 @@ impl GuestSession {
     #[must_use]
     pub const fn host(&self) -> Option<&Name> {
         self.host.as_ref()
+    }
+
+    /// The name the host let this guest in under. It takes no work under another one, so the caller
+    /// has the project write under it, whatever the user calls themselves since. `None` when a copy
+    /// of an older build does not say.
+    #[must_use]
+    pub const fn name(&self) -> Option<&Name> {
+        self.name.as_ref()
     }
 
     /// The code of the request this guest was let in with.
@@ -453,6 +471,7 @@ impl GuestSession {
             pass: pass.clone(),
             host: host.clone(),
             host_id: self.host_id.clone(),
+            name: self.name.clone(),
             code: self.code.clone(),
             over: match self.stage {
                 Stage::Over(over) => Some(over),
@@ -605,6 +624,7 @@ impl GuestSession {
             GuestEvent::Admitted { pass, project, id } => {
                 self.way = Way::Pass(pass);
                 self.host_id = id;
+                self.name = Some(self.me.name.clone());
                 self.title = Some(project);
                 self.enter();
             }

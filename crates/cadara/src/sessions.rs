@@ -794,6 +794,7 @@ impl App {
     /// Goes back to the session the open project at `path` is from, if it is from one.
     pub(crate) fn join_again(&mut self, path: &Path) {
         if self.sessions.guests.contains_key(path) {
+            self.write_as_admitted(path);
             return;
         }
         match GuestSession::resume(path, self.known_person(), &self.reg) {
@@ -802,9 +803,31 @@ impl App {
                     guest.restore_access(project);
                 }
                 self.sessions.guests.insert(path.to_path_buf(), guest);
+                self.write_as_admitted(path);
             }
             Ok(None) => {}
             Err(e) => self.say_session_unreadable(path, &e.to_string()),
+        }
+    }
+
+    /// Has the project at `path` write under the name its host let the user in under, while it is
+    /// in a session. The host takes no work under another one, also when the user goes by another
+    /// name since.
+    pub(crate) fn write_as_admitted(&mut self, path: &Path) {
+        let Some(guest) = self.sessions.guests.get(path) else {
+            return;
+        };
+        if matches!(guest.stage(), Stage::Over(_)) {
+            return;
+        }
+        let name = guest.name().map(|name| name.as_str().to_owned());
+        let Some((project, _, _)) = self.open_project_mut(path) else {
+            return;
+        };
+        let user = project.user();
+        // A copy of an older build does not say it, but mostly wrote under it last.
+        if let Some(name) = name.or_else(|| project.user_names().remove(&user)) {
+            project.set_user(user, Some(name));
         }
     }
 
@@ -994,6 +1017,8 @@ impl App {
         if is_taken {
             self.say_session_taken(path);
         } else if let Some(over) = over {
+            // What they write from now on is theirs alone.
+            self.write_as_user();
             let what = match over {
                 Over::Ended => format!("{host} ended the session of {name}."),
                 Over::Removed => format!("{host} ended your access to {name}."),
@@ -1060,6 +1085,7 @@ impl App {
             Ok(path) => {
                 guest.keep_in(path.clone());
                 self.sessions.guests.insert(path.clone(), guest);
+                self.write_as_admitted(&path);
                 self.sessions.arriving = Some(path);
             }
             Err(e) => {
@@ -1198,7 +1224,9 @@ impl App {
         let who = match refused {
             AdmitError::Taken(who) | AdmitError::Removed(who) => who,
             AdmitError::Wrote { name } => {
-                return Some(name.clone().unwrap_or_else(|| "Somebody".into()));
+                let name = name.clone().and_then(|name| Name::try_from(name).ok());
+                let name = name.map(|name| name.as_str().to_owned());
+                return Some(name.unwrap_or_else(|| "Somebody".into()));
             }
             AdmitError::Host | AdmitError::Nobody => return None,
         };

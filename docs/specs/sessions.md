@@ -183,6 +183,10 @@ word.
   past change and attachment. Ending access can't take those back."
 - `Decline` sends "Robin declined your request." and the guest's device
   receives no project data. The session stays open for others.
+- What a guest writes carries the name the host let them in under, and the
+  host takes nothing under another one, so nobody can sign as somebody else
+  later. A name shows only when a session would take it: 1 to 60 characters
+  on one line, none of which turns the text around it.
 - The host approves each guest (5.1A). A display name is what the guest
   typed and grants nothing. Two guests may use the same name, and the
   host tells them apart by their request codes. Neither does the user id

@@ -7680,6 +7680,7 @@ dependencies = [
  "glam 0.34.4",
  "icara",
  "iced",
+ "joining",
  "js-sys",
  "libc",
  "log",

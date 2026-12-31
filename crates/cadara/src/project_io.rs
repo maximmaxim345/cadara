@@ -340,7 +340,8 @@ impl App {
         }
     }
 
-    /// Has every open project write as the user of the install.
+    /// Has every open project write as the user of the install, one in a session under the name its
+    /// host knows.
     pub(crate) fn write_as_user(&mut self) {
         let open = self
             .open_projects
@@ -355,6 +356,10 @@ impl App {
                     .create_view(&self.reg)
                     .expect("modules of a loaded project are registered"),
             );
+        }
+        let joined: Vec<_> = self.sessions.taking_part().collect();
+        for path in joined {
+            self.write_as_admitted(&path);
         }
     }
 

@@ -373,7 +373,10 @@ impl App {
             .branches
             .iter()
             .map(|branch| {
-                let made = branch.author_name.as_ref().map(words::history_author);
+                // A project may hold any text for one.
+                let author = branch.author_name.clone();
+                let author = author.and_then(|name| session::Name::try_from(name).ok());
+                let made = author.map(|name| words::history_author(name.as_str()));
                 let open = (branch.id == history.open).then(|| words::history_current().to_owned());
                 let detail: Vec<_> = open.into_iter().chain(made).collect();
                 let item = icara::menu_item(

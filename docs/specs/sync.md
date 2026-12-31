@@ -335,7 +335,8 @@ before its files are asked for:
 2. The stored form, the clock and the bounds of section 7 hold, and the entry
    says what its writer had seen.
 3. It belongs to a session of this guest, which starts once, under the guest's
-   user id, with the root of the project. User state therefore always counts
+   user id, with the root of the project. A name it gives has to be the one the
+   host let the guest in under. User state therefore always counts
    for the guest themselves. The start is in the project or was accepted before,
    so no entry gets in whose writer nobody knows.
 4. The role allows it now: with `View only` nothing, with `Edit own branch` only
@@ -398,8 +399,11 @@ host's device (`Admission::to_bytes`, `saved-format.md` section 14.16).
 - The summary compares keys, not content. Two peers that already stored
   different content under one key, which no build writes, don't find out.
 - A guest can't check the roles of others. It takes what the host passes on.
-- The name and the time an entry records are its writer's word. The host
-  doesn't compare the name with the one it admitted the guest by.
+- The time an entry records is its writer's word.
+- A guest who calls themselves something else after they were let in goes on
+  under the name from then in this project, which their app does by itself.
+  An app from before that starts its next session under the new name. The host
+  refuses it, and the work moves into the guest's offline copy.
 - A guest sees the unsaved values of all others over its one connection to
   the host, so many guests with many values share its bound there.
 - A host whose files were restored from an older backup refuses what guests
