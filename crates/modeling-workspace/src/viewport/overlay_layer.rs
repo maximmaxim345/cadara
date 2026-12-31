@@ -64,6 +64,8 @@ use planes::PlanePickBuffers;
 pub use reference_images::decodable;
 #[cfg(debug_driver)]
 pub use reference_images::decoding as image_decoding;
+#[cfg(all(debug_driver, not(target_arch = "wasm32")))]
+pub use reference_images::hold_decoding;
 use reference_images::ImageRenderer;
 #[cfg(not(target_arch = "wasm32"))]
 pub use reference_images::{KeptImage, KeptImages};

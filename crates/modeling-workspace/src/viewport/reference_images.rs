@@ -7,6 +7,8 @@ use std::sync::Arc;
 use viewport::ProjectState;
 
 pub use super::overlay_layer::decodable;
+#[cfg(all(debug_driver, not(target_arch = "wasm32")))]
+pub use super::overlay_layer::hold_decoding;
 #[cfg(debug_driver)]
 pub use super::overlay_layer::image_decoding;
 #[cfg(not(target_arch = "wasm32"))]

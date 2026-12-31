@@ -4,9 +4,12 @@ mod claimed_png;
 
 use image::imageops::{resize, FilterType};
 use image::{ColorType, DynamicImage, ImageEncoder, RgbaImage};
-use modeling_workspace::viewport::reference_images::{decodable, KeptImage, KeptImages};
+use modeling_workspace::viewport::reference_images::{
+    decodable, hold_decoding, KeptImage, KeptImages,
+};
 use project::Attachment;
 use std::sync::Arc;
+use std::time::Duration;
 
 fn file(image: &image::RgbImage) -> Arc<Attachment> {
     let mut bytes = std::io::Cursor::new(Vec::new());
@@ -99,6 +102,21 @@ fn an_image_goes_with_its_file() {
     drop(closed);
     kept.of(&open);
     assert_eq!(kept.bytes(), one);
+}
+
+#[test]
+fn an_image_waits_until_the_one_the_window_decodes_is_done() {
+    let held = hold_decoding();
+    let (send, done) = std::sync::mpsc::channel();
+    let picture = std::thread::spawn(move || {
+        let read = KeptImages::new(usize::MAX).of(&plain(16, 0)).0.is_ok();
+        send.send(read).unwrap();
+    });
+    let early = done.recv_timeout(Duration::from_millis(300));
+    assert!(early.is_err(), "two images decode at once");
+    drop(held);
+    assert_eq!(done.recv_timeout(Duration::from_secs(20)), Ok(true));
+    picture.join().unwrap();
 }
 
 /// The levels `image` had when the image crate scaled them.

@@ -525,6 +525,31 @@ fn images_that_cover_the_picture_too_often_are_named() {
 }
 
 #[test]
+fn a_picture_shows_no_more_images_than_it_lists() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.part(0.);
+    let red = png(&image::RgbImage::from_pixel(8, 8, image::Rgb([255, 0, 0])));
+    // A row of 40, 2 mm apart from X = 2 on, right of the cube.
+    for place_in_row in 0..40 {
+        let image = ReferenceImage {
+            pixels: [8, 8],
+            center: [f64::from(place_in_row).mul_add(2., 3.), 0.5],
+            width: 1.,
+            ..on(SketchPlane::World(Plane::XY))
+        };
+        let step = STEP + place_in_row as u128;
+        place(&mut f, data, step, red.clone(), image);
+    }
+    let crop = json!({"center_mm":[42,0.5,0],"width_mm":80});
+    let (_, picture) = render_size(&f, doc, json!({"crop":crop}), 640, 64).unwrap();
+    let shown = (0..40).filter(|i| {
+        let [r, g, _, _] = picture.get_pixel(8 + 16 * i, 32).0;
+        r > 200 && g < 60
+    });
+    assert_eq!(shown.count(), 32);
+}
+
+#[test]
 fn a_list_of_images_that_is_cut_starts_with_those_in_the_picture() {
     let mut f = Fixture::new();
     let (doc, data) = f.part(0.);

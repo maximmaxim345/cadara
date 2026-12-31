@@ -105,6 +105,14 @@ pub fn decoding() -> bool {
     AWAITED.load(Ordering::SeqCst) > 0
 }
 
+/// Keeps image files from decoding until it is dropped, for tests.
+#[cfg(all(debug_driver, not(target_arch = "wasm32")))]
+pub fn hold_decoding() -> impl Drop {
+    native::TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Counts a file until it lands or no view waits for it any more, whichever comes first, and once
 /// more while it uploads.
 #[derive(Debug)]

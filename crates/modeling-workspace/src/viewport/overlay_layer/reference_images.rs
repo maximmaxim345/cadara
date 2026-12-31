@@ -18,6 +18,8 @@ mod decode;
 
 #[cfg(debug_driver)]
 pub use decode::decoding;
+#[cfg(all(debug_driver, not(target_arch = "wasm32")))]
+pub use decode::hold_decoding;
 
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
