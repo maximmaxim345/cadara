@@ -715,6 +715,7 @@ fn render_shape(shape: &occara::shape::Shape, bases: &[[f32; 3]]) -> Option<Vec<
         // Threads of the native build mesh a copy, never the triangulations the views share.
         #[cfg(not(target_arch = "wasm32"))]
         let shape = &shape.deep_copy().ok()?;
+        shape.triangulate_bounded(deflection).ok()?;
         shape.mesh_mapped(deflection)
     }
     .ok()?;

@@ -98,6 +98,7 @@ impl Solid {
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
     pub fn read(shape: &Shape) -> Result<Self, MeshError> {
+        shape.triangulate_bounded(crate::DEFLECTION)?;
         let mesh = shape.mesh_mapped_with_normals(crate::DEFLECTION)?;
         let (vertices, mut normals) = (mesh.vertices().to_vec(), mesh.normals().to_vec());
         let mut triangles: Vec<[u32; 3]> = mesh

@@ -1,4 +1,5 @@
 #include "shape.hpp"
+#include "bounded_mesh.hpp"
 #include "failure.hpp"
 #include "fillet_corner.hpp"
 #include "section_match.hpp"
@@ -584,8 +585,12 @@ Handle(Poly_Triangulation) left_out(const TopoDS_Face &face, double deflection) 
 }
 
 // Meshes `shape` and marks the faces it leaves out, since meshing one again can hang the kernel.
-void mesh_faces(const TopoDS_Shape &shape, double deflection) {
-  BRepMesh_IncrementalMesh mesher(shape, mapped_parameters(deflection));
+void mesh_faces(const TopoDS_Shape &shape, double deflection, bool bounded) {
+  if (bounded) {
+    mesh_bounded(shape, mapped_parameters(deflection));
+  } else {
+    BRepMesh_IncrementalMesh mesher(shape, mapped_parameters(deflection));
+  }
   const BRep_Builder builder;
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
     const TopoDS_Face &face = TopoDS::Face(it.Current());
@@ -633,7 +638,13 @@ void append_normals(std::vector<float> &normals, const TopoDS_Face &face,
 
 void Shape::triangulate(double deflection) const {
   if (!holds_triangulation(shape, deflection)) {
-    mesh_faces(shape, deflection);
+    mesh_faces(shape, deflection, false);
+  }
+}
+
+void Shape::triangulate_bounded(double deflection) const {
+  if (!holds_triangulation(shape, deflection)) {
+    mesh_faces(shape, deflection, true);
   }
 }
 
