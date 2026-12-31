@@ -6,7 +6,7 @@ use model_io::step_reader::Reader;
 use modeling_module::expression::LengthUnit;
 use modeling_module::operation::import::FileFormat;
 use modeling_module::persistent_data::BuiltModel;
-use project::{Attachment, ChangeBuilder, FolderPath, Project};
+use project::{Attachment, ChangeBuilder, DataId, FolderPath, Project, ProjectView};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,13 +19,29 @@ pub fn is_child() -> bool {
 
 /// This program, running only the test `name` in place of the app's reader.
 pub fn reader(name: &str) -> Reader {
-    let args = ["--exact", name, AS_CHILD, "--ignored", "--nocapture"];
+    reader_with(name, &[])
+}
+
+/// Like [`reader`], with `more` behind [`AS_CHILD`].
+pub fn reader_with(name: &str, more: &[&str]) -> Reader {
+    let args = [
+        &["--exact", name, AS_CHILD],
+        more,
+        &["--ignored", "--nocapture"],
+    ]
+    .concat();
     let program = std::env::current_exe().expect("the test runs");
-    Reader::new(program, args.map(Into::into).to_vec())
+    Reader::new(program, args.into_iter().map(Into::into).collect())
 }
 
 /// The triangulated model of a Part that imports `file`.
 pub fn built(file: &str) -> Arc<BuiltModel> {
+    let (cache, view, part) = part_of(file);
+    cache.built(&view, part).unwrap()
+}
+
+/// A project with a Part that imports `file`, not built yet.
+pub fn part_of(file: &str) -> (Arc<ModelCache>, Arc<ProjectView>, DataId) {
     let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).unwrap();
@@ -43,7 +59,5 @@ pub fn built(file: &str) -> Arc<BuiltModel> {
     .unwrap();
     project.apply_changes(changes, &reg).unwrap();
     let view = Arc::new(project.create_view(&reg).unwrap());
-    ModelCache::new(modules::kinds())
-        .built(&view, part)
-        .unwrap()
+    (Arc::new(ModelCache::new(modules::kinds())), view, part)
 }

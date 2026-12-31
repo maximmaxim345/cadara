@@ -18,6 +18,28 @@ pub fn end() -> ! {
     std::process::abort()
 }
 
+/// Closes what the app had open beside the pipes and let its children have, as a library may do
+/// with a connection.
+#[cfg(unix)]
+pub fn close_inherited() {
+    const MOST: libc::rlim_t = 1 << 16;
+    let mut limit = libc::rlimit {
+        rlim_cur: MOST,
+        rlim_max: MOST,
+    };
+    // SAFETY: nothing here has opened a file yet, so nobody uses what closes.
+    unsafe {
+        libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit);
+        for file in 3..limit.rlim_cur.min(MOST) {
+            libc::close(libc::c_int::try_from(file).unwrap_or(-1));
+        }
+    }
+}
+
+/// Rust gives a child on Windows only its pipes.
+#[cfg(windows)]
+pub const fn close_inherited() {}
+
 /// Has a crash end the process without a report of the system or a dialog that the app closed.
 #[cfg(unix)]
 pub fn end_quietly() {

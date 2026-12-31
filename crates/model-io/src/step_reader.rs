@@ -7,17 +7,19 @@
 //! kernel prints there too, so each part of an answer starts with a mark.
 
 mod confine;
+mod turns;
 
 use modeling_module::operation::import::{answer, AWAY};
 use modeling_module::step_error::ImportError;
 use occara::step::ReadWatch;
 use std::ffi::OsString;
 use std::io::{self, BufReader, Read, Write};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+use turns::Turn;
 
 pub use confine::confine;
 
@@ -33,8 +35,15 @@ const ERROR: u8 = b'e';
 
 /// How often a waiting read looks whether it is stopped.
 const TICK: Duration = Duration::from_millis(50);
-/// Reads at once at most, since a large file takes gigabytes of memory while it is read.
-const AT_ONCE: usize = 4;
+/// How long a child whose answers ended gets to end too, which tells why.
+const ENDING: Duration = Duration::from_secs(1);
+/// The largest error a child may answer.
+const ERROR_LIMIT: u64 = 64 << 10;
+/// What a child read may take [`TREE_AT_LEAST`] bytes and this many more for each byte of its file.
+/// Healthy files gave 0.2 to 0.6 bytes for each of theirs, the smallest one 1.3.
+const TREE_TIMES_THE_FILE: u64 = 8;
+/// Enough for a small file that places a part hundreds of thousands of times.
+const TREE_AT_LEAST: u64 = 64 << 20;
 /// Enough for the deep recursions of the kernel, like the main thread has on most systems.
 const STACK: usize = 8 << 20;
 
@@ -46,12 +55,19 @@ const VARIABLES: [&str; 4] = [
     "SYSTEMROOT",
 ];
 
+/// Held while a child starts. On macOS one started at the same time could get the pipes of the
+/// other, which would then never close.
+static STARTS: Mutex<()> = Mutex::new(());
+
 /// The program that reads STEP files, which calls [`serve`].
 #[derive(Debug, Clone)]
 pub struct Reader {
     program: PathBuf,
     args: Vec<OsString>,
+    /// Whether `program` is the one that runs, which may move meanwhile.
+    own: bool,
     patience: Option<Duration>,
+    memory: Option<u64>,
 }
 
 /// The one [`Reader::install`] set.
@@ -63,7 +79,9 @@ impl Reader {
         Self {
             program,
             args,
+            own: false,
             patience: None,
+            memory: None,
         }
     }
 
@@ -78,7 +96,10 @@ impl Reader {
             log::error!("STEP files can't be read, this program doesn't know where it lies: {e}");
             PathBuf::new()
         });
-        Self::new(program, vec![ARGUMENT.into()])
+        Self {
+            own: true,
+            ..Self::new(program, vec![ARGUMENT.into()])
+        }
     }
 
     /// Gives a read up that got no percent further for `patience`, in place of a time that grows
@@ -86,6 +107,13 @@ impl Reader {
     #[must_use]
     pub const fn with_patience(mut self, patience: Duration) -> Self {
         self.patience = Some(patience);
+        self
+    }
+
+    /// Lets as many reads run at once as fit a computer with `memory` bytes, in place of this one.
+    #[must_use]
+    pub const fn with_memory(mut self, memory: u64) -> Self {
+        self.memory = Some(memory);
         self
     }
 
@@ -109,7 +137,8 @@ impl Reader {
         as_kernel: bool,
         watch: &ReadWatch,
     ) -> Result<Vec<u8>, ImportError> {
-        let turn = Turn::wait(watch).ok_or(ImportError::Unreadable)?;
+        let memory = self.memory.unwrap_or_else(turns::memory);
+        let turn = Turn::wait(file.len(), memory, watch).ok_or(ImportError::Unreadable)?;
         let mut child = self.start().map_err(|e| {
             log::error!("starting the reader of STEP files failed: {e}");
             ImportError::NoReader
@@ -120,13 +149,14 @@ impl Reader {
         let patience = self
             .patience
             .unwrap_or_else(|| Duration::from_secs(30 + (file.len() as u64 >> 19)));
+        let tree_limit = TREE_AT_LEAST + TREE_TIMES_THE_FILE * file.len() as u64;
         let (tell, told) = mpsc::channel();
         let read = std::thread::scope(|scope| {
-            scope.spawn(move || {
+            let talk = std::thread::Builder::new().spawn_scoped(scope, move || {
                 // A child that is gone already answers nothing below.
                 let _ = ask(&mut stdin, file, as_kernel);
                 let mut answers = BufReader::new(stdout);
-                while let Ok(part) = Part::next(&mut answers) {
+                while let Ok(part) = Part::next(&mut answers, tree_limit) {
                     if tell.send(part).is_err() {
                         break;
                     }
@@ -134,32 +164,45 @@ impl Reader {
                 // The child ends once this closes.
                 drop(stdin);
             });
-            let (mut started, mut still) = (false, Duration::ZERO);
+            if let Err(e) = talk {
+                log::error!("starting a thread for the reader of STEP files failed: {e}");
+                return Err(ImportError::NoReader);
+            }
+            let (mut started, mut furthest) = (false, None);
+            let mut still = Duration::ZERO;
             let read = loop {
                 if watch.stopped() {
                     break Err(ImportError::Unreadable);
                 }
-                match told.recv_timeout(TICK) {
+                let since = Instant::now();
+                let answer = told.recv_timeout(TICK);
+                // No more than a tick each time, as the clock may go on while the computer sleeps.
+                still += since.elapsed().min(TICK);
+                match answer {
                     Ok(Part::Ready) => started = true,
-                    Ok(Part::Percent(percent)) => {
+                    Ok(Part::Read(read)) => break read,
+                    // Only a new one counts, so that a child can't answer for good.
+                    Ok(Part::Percent(percent)) if Some(percent) > furthest => {
                         watch.reach(percent);
+                        furthest = Some(percent);
                         still = Duration::ZERO;
                     }
-                    Ok(Part::Read(read)) => break read,
-                    // Counted here, as a clock may go on while the computer sleeps.
-                    Err(RecvTimeoutError::Timeout) if still < patience => still += TICK,
-                    Err(RecvTimeoutError::Timeout) => {
-                        log::error!("reading a STEP file stood still for {patience:?}");
-                        break Err(ImportError::TooSlow);
-                    }
+                    Ok(Part::Percent(_)) | Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => {
-                        log::error!("the reader of a STEP file ended: {:?}", child.0.wait());
-                        break Err(if started {
+                        let status = child.ended_within(ENDING);
+                        log::error!("the reader of a STEP file ended: {status:?}");
+                        break Err(if status.is_some_and(is_cut_off) {
+                            ImportError::NoMemory
+                        } else if started {
                             ImportError::Damaged
                         } else {
                             ImportError::NoReader
                         });
                     }
+                }
+                if still >= patience {
+                    log::error!("reading a STEP file stood still for {patience:?}");
+                    break Err(ImportError::TooSlow);
                 }
             };
             drop(child);
@@ -170,7 +213,11 @@ impl Reader {
     }
 
     fn start(&self) -> io::Result<Running> {
-        let mut command = Command::new(&self.program);
+        let mut command = Command::new(if self.own {
+            now_at(&self.program)
+        } else {
+            self.program.clone()
+        });
         command.args(&self.args).env_clear();
         for name in VARIABLES {
             if let Some(value) = std::env::var_os(name) {
@@ -186,51 +233,76 @@ impl Reader {
             use std::os::windows::process::CommandExt;
             command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         }
-        // On macOS a child started at the same time could get the pipes of this one, which would
-        // then never close.
-        let _alone = READS.lock().unwrap_or_else(PoisonError::into_inner);
+        let _alone = STARTS.lock().unwrap_or_else(PoisonError::into_inner);
         command.spawn().map(Running)
     }
+}
+
+/// Where the running program lies that was started from `program`. Somebody may have moved it, as
+/// from Downloads to Applications.
+#[cfg(target_os = "macos")]
+fn now_at(program: &Path) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    let mut path = vec![0_u8; 4096];
+    // SAFETY: the system writes no more than the length it is told.
+    let length = unsafe {
+        let length = u32::try_from(path.len()).unwrap_or(0);
+        libc::proc_pidpath(libc::getpid(), path.as_mut_ptr().cast(), length)
+    };
+    path.truncate(usize::try_from(length).unwrap_or(0));
+    let now = PathBuf::from(std::ffi::OsStr::from_bytes(&path));
+    if now.is_file() {
+        now
+    } else {
+        program.to_owned()
+    }
+}
+
+/// Where the running program lies that was started from `program`, which on Linux names it wherever
+/// it lies. Windows doesn't say where it was moved.
+#[cfg(not(target_os = "macos"))]
+fn now_at(program: &Path) -> PathBuf {
+    program.to_owned()
+}
+
+/// Whether somebody else ended the process, as the system does when memory runs out, and no crash.
+#[cfg(unix)]
+fn is_cut_off(status: ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal() == Some(libc::SIGKILL)
+}
+
+/// Whether the process found no memory or somebody else ended it, and no other crash.
+#[cfg(windows)]
+fn is_cut_off(status: ExitStatus) -> bool {
+    use windows_sys::Win32::Foundation::{STATUS_COMMITMENT_LIMIT, STATUS_NO_MEMORY};
+    // The Task Manager ends a process with 1.
+    [STATUS_NO_MEMORY, STATUS_COMMITMENT_LIMIT, 1].contains(&status.code().unwrap_or(0))
 }
 
 /// A child, ended once this is dropped.
 struct Running(Child);
 
+impl Running {
+    /// How the child ended by itself, `None` when it still runs after `patience`.
+    fn ended_within(&mut self, patience: Duration) -> Option<ExitStatus> {
+        const LOOK: Duration = Duration::from_millis(5);
+        let mut waited = Duration::ZERO;
+        loop {
+            let status = self.0.try_wait().ok().flatten();
+            if status.is_some() || waited >= patience {
+                return status;
+            }
+            std::thread::sleep(LOOK);
+            waited += LOOK;
+        }
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
-    }
-}
-
-/// How many reads run.
-static READS: Mutex<usize> = Mutex::new(0);
-static ENDED: Condvar = Condvar::new();
-
-/// One of the [`AT_ONCE`] reads.
-struct Turn;
-
-impl Turn {
-    /// `None` once `watch` stopped the read.
-    fn wait(watch: &ReadWatch) -> Option<Self> {
-        let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
-        while *reads >= AT_ONCE {
-            if watch.stopped() {
-                return None;
-            }
-            let waited = ENDED.wait_timeout(reads, TICK);
-            reads = waited.unwrap_or_else(PoisonError::into_inner).0;
-        }
-        *reads += 1;
-        drop(reads);
-        Some(Self)
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        *READS.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
-        ENDED.notify_one();
     }
 }
 
@@ -243,8 +315,9 @@ enum Part {
 }
 
 impl Part {
-    /// The next one, past all the kernel printed.
-    fn next(from: &mut impl Read) -> io::Result<Self> {
+    /// The next one, past all the kernel printed. A child that went wrong may answer anything, so
+    /// what it read takes `tree_limit` bytes at most.
+    fn next(from: &mut impl Read, tree_limit: u64) -> io::Result<Self> {
         let mut byte = [0];
         let mut matched = 0;
         while matched < MARK.len() {
@@ -256,8 +329,15 @@ impl Part {
             };
         }
         from.read_exact(&mut byte)?;
-        let bytes = sized(from)?;
         let unknown = || io::Error::from(io::ErrorKind::InvalidData);
+        let limit = match byte[0] {
+            READY => 0,
+            PERCENT => 1,
+            TREE => tree_limit,
+            ERROR => ERROR_LIMIT,
+            _ => return Err(unknown()),
+        };
+        let bytes = sized(from, limit)?;
         match (byte[0], bytes.as_slice()) {
             (READY, _) => Ok(Self::Ready),
             (PERCENT, [percent]) => Ok(Self::Percent(*percent)),
@@ -275,11 +355,14 @@ fn write_sized(to: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
     to.flush()
 }
 
-/// The bytes [`write_sized`] wrote.
-fn sized(from: &mut impl Read) -> io::Result<Vec<u8>> {
+/// The bytes [`write_sized`] wrote, an error for more than `limit`.
+fn sized(from: &mut impl Read, limit: u64) -> io::Result<Vec<u8>> {
     let mut length = [0; 8];
     from.read_exact(&mut length)?;
     let length = u64::from_le_bytes(length);
+    if length > limit {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     let mut bytes = Vec::new();
     if from.take(length).read_to_end(&mut bytes)? as u64 == length {
         Ok(bytes)
@@ -325,6 +408,7 @@ pub fn serve() -> ! {
         }
     }
 
+    confine::close_inherited();
     confine::end_quietly();
     let (hand, handed) = mpsc::channel::<(bool, Vec<u8>)>();
     // Before the limits below, which allow no new threads.
@@ -350,7 +434,7 @@ pub fn serve() -> ! {
         let mut as_kernel = [0];
         let file = from
             .read_exact(&mut as_kernel)
-            .and_then(|()| sized(&mut from));
+            .and_then(|()| sized(&mut from, u64::MAX));
         if let Ok(file) = file {
             let _ = hand.send((as_kernel != [0], file));
             // The app holds the pipe open while it waits, so this returns once the app is gone.

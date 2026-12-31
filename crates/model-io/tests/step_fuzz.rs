@@ -7,9 +7,13 @@
 #[allow(dead_code)]
 mod altered;
 #[path = "common/reader.rs"]
+#[allow(dead_code)]
 mod reader;
 
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::step_error::{ImportError, WalkError};
+use occara::shape::Shape;
+use occara::step::{Content, Product};
 use reader::{built, is_child, reader};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -29,8 +33,31 @@ struct Counts {
     built: AtomicU64,
     /// The reader ended or stood still.
     damaged: AtomicU64,
-    /// The kernel took the file but the build of it stood still, which Stop in the app is for.
+    /// The kernel took the file but the build of it or a later step stood still, which Stop in the
+    /// app is for.
     hung: AtomicU64,
+}
+
+/// What a user may do next with the bodies of a file, which crashes on some shapes.
+fn go_on_with(built: &BuiltModel) {
+    for body in &built.bodies {
+        let part = Product {
+            name: String::new(),
+            content: Content::Part(body.shape.clone(), None),
+        };
+        let _ = occara::step::write(&part);
+        for edge in body.shape.edges().take(3) {
+            let fillet = body.shape.fillet().and_then(|mut fillet| {
+                fillet.add(0.5, &edge)?;
+                fillet.build()
+            });
+            drop(fillet);
+        }
+        for face in body.shape.faces().take(3) {
+            let face = Shape::from_face(&face);
+            let _ = body.shape.offset_faces_op(&[face], 0.3).shape();
+        }
+    }
 }
 
 /// Runs 100 files, or those of the seeds asked for:
@@ -61,6 +88,7 @@ fn no_altered_file_ends_the_app() {
                 let (tell, told) = mpsc::channel();
                 std::thread::spawn(move || {
                     let built = built(&altered::altered(seed));
+                    go_on_with(&built);
                     let _ = tell.send(built.errors.iter().any(|error| {
                         [ImportError::Damaged, ImportError::TooSlow]
                             .map(WalkError::from)

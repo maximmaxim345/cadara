@@ -6,16 +6,18 @@
 #[allow(dead_code)]
 mod altered;
 #[path = "common/reader.rs"]
+#[allow(dead_code)]
 mod reader;
 
-use altered::{without, FILES};
+use altered::{altered, without, FILES};
 use model_io::step_reader::{confine, serve, Reader};
 use modeling_module::operation::import::{answer, read_ahead};
 use modeling_module::step_error::{ImportError, WalkError};
 use occara::step::ReadWatch;
 use project::Attachment;
 use reader::{built, is_child, reader, AS_CHILD};
-use std::time::Duration;
+use std::io::Write;
+use std::time::{Duration, Instant};
 
 const PLATE: &str = FILES[0].1;
 
@@ -32,6 +34,49 @@ fn child_that_reads() {
 fn child_that_hangs() {
     while is_child() {
         std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Answers a part of `kind` that says it holds `length` bytes.
+fn say(kind: u8, length: u64, bytes: &[u8]) {
+    let mut out = std::io::stdout().lock();
+    let head = [b"\0STEP:\xff\x01", &[kind][..], &length.to_le_bytes()].concat();
+    // The reader may have ended this process already.
+    let _ = out.write_all(&head).and_then(|()| out.write_all(bytes));
+    let _ = out.flush();
+}
+
+#[test]
+#[ignore = "the other tests start it"]
+fn child_that_answers_nonsense() {
+    if is_child() {
+        say(b'r', 0, &[]);
+        say(b'x', 3, b"???");
+        std::thread::sleep(Duration::from_secs(600));
+    }
+}
+
+#[test]
+#[ignore = "the other tests start it"]
+fn child_that_never_stops_answering() {
+    if is_child() {
+        say(b'r', 0, &[]);
+        say(b't', u64::MAX, &[]);
+    }
+    while is_child() {
+        say(b' ', 0, &[0; 1 << 16]);
+    }
+}
+
+#[test]
+#[ignore = "the other tests start it"]
+fn child_that_repeats_its_percent() {
+    if is_child() {
+        say(b'r', 0, &[]);
+    }
+    while is_child() {
+        say(b'p', 1, &[7]);
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -84,6 +129,22 @@ fn a_file_that_crashes_the_kernel_is_damaged() {
     }
 }
 
+/// The kernel reads and draws it, but a fillet on it crashes.
+#[test]
+fn a_file_with_points_that_are_no_numbers_is_damaged() {
+    assert_eq!(read(&altered(336)), Err(ImportError::Damaged));
+}
+
+/// The kernel's own check calls its solid invalid.
+#[test]
+fn a_file_of_triangles_still_reads() {
+    let file = include_str!("../../occara/tests/data/triangles-only.step");
+    let away = read(file);
+    assert!(away.is_ok(), "{away:?}");
+    let here = answer(file.as_bytes(), false, &ReadWatch::new());
+    assert!(away == here);
+}
+
 #[test]
 fn a_file_the_kernel_refuses_says_so_as_before() {
     assert_eq!(read("no STEP file"), Err(ImportError::Unreadable));
@@ -130,6 +191,71 @@ fn a_reader_that_stands_still_or_does_not_start_is_given_up() {
     assert_eq!(read(reader("no_such_test")), Err(ImportError::NoReader));
     let missing = Reader::new("/no/such/program".into(), Vec::new());
     assert_eq!(read(missing), Err(ImportError::NoReader));
+}
+
+/// Logs, as the app does, since that once waited for the child.
+#[test]
+fn a_child_that_went_wrong_is_ended() {
+    struct Logs;
+    impl log::Log for Logs {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record<'_>) {
+            eprintln!("{}", record.args());
+        }
+        fn flush(&self) {}
+    }
+    let _ = log::set_logger(&Logs);
+    log::set_max_level(log::LevelFilter::Info);
+
+    let read = |name| {
+        let since = Instant::now();
+        let reader = reader(name).with_patience(Duration::from_secs(3));
+        let read = reader.read(PLATE.as_bytes(), false, &ReadWatch::new());
+        assert!(since.elapsed() < Duration::from_secs(60), "{name}");
+        read
+    };
+    let damaged = Err(ImportError::Damaged);
+    assert_eq!(read("child_that_answers_nonsense"), damaged);
+    assert_eq!(read("child_that_never_stops_answering"), damaged);
+    let slow = Err(ImportError::TooSlow);
+    assert_eq!(read("child_that_repeats_its_percent"), slow);
+}
+
+#[test]
+fn files_that_don_t_fit_the_memory_together_are_read_one_after_another() {
+    let patience = Duration::from_secs(1);
+    let since = Instant::now();
+    std::thread::scope(|threads| {
+        for _ in 0..3 {
+            threads.spawn(|| {
+                let reader = reader("child_that_hangs").with_patience(patience);
+                let read = reader.with_memory(1).read(b"", false, &ReadWatch::new());
+                assert_eq!(read, Err(ImportError::TooSlow));
+            });
+        }
+    });
+    assert!(since.elapsed() >= patience * 3);
+}
+
+#[test]
+fn a_read_that_waits_for_its_turn_can_be_stopped() {
+    let [first, second, third] = std::array::from_fn(|_| ReadWatch::new());
+    let read = |name, watch| reader(name).with_memory(1).read(b"", false, watch);
+    std::thread::scope(|threads| {
+        let hangs = threads.spawn(|| read("child_that_hangs", &first));
+        std::thread::sleep(Duration::from_millis(200));
+        let waits = threads.spawn(|| read("child_that_reads", &second));
+        let after = threads.spawn(|| read("child_that_reads", &third));
+        second.stop();
+        assert!(waits.join().unwrap().is_err());
+        assert!(!hangs.is_finished());
+        first.stop();
+        assert!(hangs.join().unwrap().is_err());
+        // It holds nothing, but it had its turn.
+        assert_eq!(after.join().unwrap(), Err(ImportError::Unreadable));
+    });
 }
 
 #[test]
