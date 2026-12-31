@@ -202,11 +202,11 @@ other=$(git commit-tree "$parent^{tree}" -p "$parent" -m other)
 github=$ci/release-github.sh
 tags() { git -C "$remote" for-each-ref --format='%(refname) %(objectname)' refs/tags; }
 
-# Writes six packages with their .sha256 into the folder $1, their content marked by $2.
+# Writes the seven packages with their .sha256 into the folder $1, their content marked by $2.
 packages() {
     local name
     mkdir -p "$1"
-    for name in hinagata-0.2.0-macos-arm64.dmg hinagata-0.2.0-windows-x64.zip hinagata-0.2.0-linux-x86_64.tar.gz hinagata-0.2.0-web.zip hinagata-0.2.0-licenses.zip hinagata-0.2.0-flatpak-repository.tar; do
+    for name in hinagata-0.2.0-macos-arm64.dmg hinagata-0.2.0-windows-x64.zip hinagata-0.2.0-windows-x64-setup.exe hinagata-0.2.0-linux-x86_64.tar.gz hinagata-0.2.0-web.zip hinagata-0.2.0-licenses.zip hinagata-0.2.0-flatpak-repository.tar; do
         printf '%s %s\n' "$name" "$2" > "$1/$name"
         case $name in *.tar) echo "$2" > "$scratch/repository/flatpak/build" && tar -cf "$1/$name" -C "$scratch/repository" flatpak ;; esac
         (cd "$1" && if command -v sha256sum > /dev/null; then sha256sum "$name"; else shasum -a 256 "$name"; fi) > "$1/$name.sha256"
@@ -241,8 +241,8 @@ publish() { "$github" publish 0.2.0 "$parent" "${2:-$built}" "$scratch/notes.md"
 released() { query "[(r['draft'], r['prerelease'], r['target_commitish'], r.get('make_latest')) for r in state['releases'] if r['body'] != 'kept']"; }
 public="[(False, False, '$parent', 'true')]"
 hidden="[(True, True, '$parent', None)]"
-all_seven="['SHA256SUMS:uploaded', 'hinagata-0.2.0-flatpak-repository.tar:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
-no_sums="['hinagata-0.2.0-flatpak-repository.tar:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
+everything="['SHA256SUMS:uploaded', 'hinagata-0.2.0-flatpak-repository.tar:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64-setup.exe:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
+no_sums="['hinagata-0.2.0-flatpak-repository.tar:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64-setup.exe:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
 
 state
 expect "last gives nothing when no release exists" "$github" last
@@ -272,7 +272,7 @@ add_release v0.2.0 draft normal someone
 expect "a first run uploads, tags and publishes" publish dist1
 holds "the tag points at the version commit" test "$(tags)" = "refs/tags/v0.2.0 $built"
 holds "the release is public, the latest and no pre-release" test "$(released)" = "$public"
-holds "it holds the packages and SHA256SUMS" test "$(ours)" = "$all_seven"
+holds "it holds the packages and SHA256SUMS" test "$(ours)" = "$everything"
 holds "it turns public after everything else" grep -q "^publish release" <(tail -n 1 "$FAKE_GH_LOG")
 holds "release-drafter's and a person's draft stay untouched" test "$(query "[(r['author']['login'], r['body'], r['draft'], r['prerelease']) for r in state['releases'] if r['body'] == 'kept']")" = "[('github-actions[bot]', 'kept', True, False), ('someone', 'kept', True, False)]"
 : > "$FAKE_GH_LOG"
@@ -298,7 +298,7 @@ holds "the draft holds one asset and no SHA256SUMS" test "$(ours)" = "['hinagata
 holds "nothing is public or tagged" test "$(released)$(tags)" = "$hidden"
 expect "a second attempt of the same run publishes" publish dist1
 holds "the second attempt keeps the uploaded asset" grep -q "Kept hinagata-0.2.0-flatpak-repository.tar" "$scratch/out"
-holds "the draft holds everything" test "$(ours)" = "$all_seven"
+holds "the draft holds everything" test "$(ours)" = "$everything"
 holds "a person's pre-release draft stays untouched" test "$(query "[(r['body'], len(r['assets'])) for r in state['releases'] if r['author']['login'] == 'someone']")" = "[('kept', 0)]"
 holds "there is one release of this workflow" test "$(released)" = "$public"
 
@@ -309,12 +309,12 @@ expect "a dry run on a broken draft passes" env RELEASE_DRY_RUN=1 "$github" publ
 holds "and changes nothing" cmp -s "$FAKE_GH_STATE" "$scratch/before.json"
 expect "the next attempt replaces the broken asset" publish dist1
 holds "the broken asset was deleted" grep -q "delete asset hinagata-0.2.0-web.zip" "$FAKE_GH_LOG"
-holds "the release holds everything after the broken upload" test "$(ours)" = "$all_seven"
+holds "the release holds everything after the broken upload" test "$(ours)" = "$everything"
 
 state
 refuse "a run that breaks off before it publishes fails" "502" env FAKE_GH_FAIL_PUBLISH=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
 holds "it leaves the tag and a complete draft" test "$(released)$(tags)" = "${hidden}refs/tags/v0.2.0 $built"
-rm "$scratch/dist2/hinagata-0.2.0-licenses.zip" "$scratch/dist2/hinagata-0.2.0-licenses.zip.sha256"
+change "state['releases'][0]['assets'].append({'id': 1, 'name': 'hinagata-0.2.0-old.zip', 'size': 0, 'state': 'uploaded', 'digest': 'sha256:0', 'data': ''})"
 : > "$FAKE_GH_LOG"
 refuse "refuses to move a tag" "never moves a tag" publish dist2 "$other"
 holds "and writes nothing then" test ! -s "$FAKE_GH_LOG"
@@ -323,8 +323,8 @@ holds "SHA256SUMS goes before anything else changes" test "$(head -n 1 "$FAKE_GH
 holds "SHA256SUMS comes last" test "$(grep -v '^publish' "$FAKE_GH_LOG" | tail -n 1)" = "upload SHA256SUMS"
 holds "the new run makes no other release" test "$(released)" = "$public"
 holds "the new run leaves the tag" test "$(tags)" = "refs/tags/v0.2.0 $built"
-holds "the asset the new run did not build is deleted" grep -q "delete asset hinagata-0.2.0-licenses.zip" "$FAKE_GH_LOG"
-holds "the new run uploads 5 packages and SHA256SUMS" test "$(grep -c '^upload ' "$FAKE_GH_LOG")" = 6
+holds "the asset the new run did not build is deleted" grep -q "delete asset hinagata-0.2.0-old.zip" "$FAKE_GH_LOG"
+holds "the new run uploads the packages and SHA256SUMS" test "$(grep -c '^upload ' "$FAKE_GH_LOG")" = 8
 
 state
 git push -q "$remote" "$other:refs/tags/v0.2.0"
@@ -336,7 +336,7 @@ refuse "a failed final check fails the run" "do not match SHA256SUMS" env FAKE_G
 holds "and leaves the draft without SHA256SUMS" test "$(ours)" = "$no_sums"
 holds "not public and not tagged" test "$(released)$(tags)" = "$hidden"
 expect "the next attempt replaces the corrupted asset" publish dist1
-holds "the draft holds everything after the corrupted upload" test "$(ours)" = "$all_seven"
+holds "the draft holds everything after the corrupted upload" test "$(ours)" = "$everything"
 
 state
 refuse "an asset SHA256SUMS does not list fails the run" "does not list" env FAKE_GH_STRAY_ASSET=stray.txt "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
@@ -354,6 +354,24 @@ packages "$scratch/dist3" "third build"
 echo tampered >> "$scratch/dist3/hinagata-0.2.0-web.zip"
 refuse "refuses a package that does not match its .sha256" "does not match" publish dist3
 holds "a refused package writes nothing" test ! -s "$FAKE_GH_LOG"
+
+state
+refuse "a run leaves a draft behind" "502" env FAKE_GH_FAIL_PUBLISH=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+: > "$FAKE_GH_LOG"
+for name in "$scratch"/dist1/*.sha256; do
+    name=$(basename "$name" .sha256)
+    rm -rf "$scratch/fewer"
+    cp -R "$scratch/dist1" "$scratch/fewer"
+    rm "$scratch/fewer/$name" "$scratch/fewer/$name.sha256"
+    refuse "refuses to publish without $name" "is missing: $name" publish fewer
+done
+rm -rf "$scratch/fewer"
+cp -R "$scratch/dist1" "$scratch/fewer"
+rm "$scratch/fewer/hinagata-0.2.0-windows-x64.zip.sha256"
+refuse "refuses a package without its .sha256" "has no .sha256" publish fewer
+echo more > "$scratch/fewer/hinagata-0.2.0-more.zip"
+refuse "refuses a package nobody asked for" "not in the list of packages" publish fewer
+holds "and none of them changes the draft" test ! -s "$FAKE_GH_LOG"
 
 state
 add_release v0.2.0 draft pre 'github-actions[bot]'
@@ -374,7 +392,7 @@ expect "the site takes the Flatpak repository of the release" "$github" site "$h
 holds "as the folder flatpak" test "$(cat "$hosted/flatpak/repo/summary")" = summary
 holds "release.json names the version and its page" test "$(jq -r '.version + " " + .date + " " + .page' "$hosted/release.json")" = "0.2.0 2026-12-31 https://github.com/owner/repo/releases/tag/v0.2.0"
 holds "and every package with its size and checksum" test "$(jq -r '.files[] | select(.name | endswith(".dmg")) | "\(.size) \(.sha256) \(.url)"' "$hosted/release.json")" = "$(wc -c < "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg" | tr -d ' ') $(cut -d' ' -f1 "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg.sha256") https://github.com/owner/repo/releases/download/v0.2.0/hinagata-0.2.0-macos-arm64.dmg"
-holds "but not SHA256SUMS" test "$(jq '.files | length' "$hosted/release.json")" = 6
+holds "but not SHA256SUMS" test "$(jq '.files | length' "$hosted/release.json")" = 7
 fresh
 refuse "refuses a site for another version than the last release" "not v0.3.0" "$github" site "$hosted" 0.3.0
 expect "the next release takes the repository of this one" "$github" previous "$scratch/previous"

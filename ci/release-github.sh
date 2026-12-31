@@ -12,7 +12,7 @@
 #   ci/release-github.sh site DIR [VERSION]  adds the Flatpak repository and release.json of the last
 #                                            release, which must be VERSION, to the web app in DIR
 #
-# publish works on a draft of its own, marked as a pre-release so that release-drafter leaves it alone.
+# publish takes all seven packages of a version or nothing. It works on a draft of its own, marked as a pre-release so that release-drafter leaves it alone.
 # Other drafts of the tag stay as they are. A run replaces the draft's whole set of assets with its
 # own: an asset with the same name and sha256 stays, every other one is deleted or replaced. Then it
 # downloads every asset and checks it against SHA256SUMS. Only after that it pushes the tag, and the
@@ -112,23 +112,30 @@ verify() {
     return "$status"
 }
 
+# The names of the packages of the version $1. A release has all of them and nothing else.
+packages() {
+    printf "hinagata-$1-%s\n" linux-x86_64.tar.gz macos-arm64.dmg windows-x64.zip windows-x64-setup.exe web.zip licenses.zip flatpak-repository.tar
+}
+
 publish() {
     local version=$1 parent=$2 commit=$3 notes=$4 dist=$5
     local tag=v$version
     dist=$(cd "$dist" && pwd)
 
-    local files=() file
+    local files=() file name missing=
+    for name in $(packages "$version"); do [ -f "$dist/$name" ] || missing="$missing $name"; done
+    [ -z "$missing" ] || fail "This run published nothing, since a package is missing:$missing. Press Run workflow, which builds all of them again."
     for file in "$dist"/*; do
         case $file in
             *.sha256 | */SHA256SUMS) ;;
             *)
+                grep -qxF "$(basename "$file")" <<< "$(packages "$version")" || fail "$(basename "$file") is not in the list of packages in ci/release-github.sh."
                 [ -f "$file.sha256" ] || fail "$(basename "$file") has no .sha256 beside it."
                 [ "$(sha256 "$file")" = "$(cut -d' ' -f1 "$file.sha256")" ] || fail "$(basename "$file") does not match its .sha256."
                 files+=("$file")
                 ;;
         esac
     done
-    [ ${#files[@]} -gt 0 ] || fail "$dist holds no packages."
     for file in "${files[@]}"; do cat "$file.sha256"; done > "$dist/SHA256SUMS"
 
     local releases published ours
@@ -176,7 +183,7 @@ publish() {
 
     asset_ok() { awk -F'\t' -v name="$1" -v digest="sha256:$2" '$2 == name && $3 == "uploaded" && $4 == digest { found = 1 } END { exit !found }' <<< "$assets"; }
 
-    local aid name keep
+    local aid keep
     while IFS=$'\t' read -r aid name _; do
         [ -n "$aid" ] && [ "$name" != SHA256SUMS ] || continue
         keep=
