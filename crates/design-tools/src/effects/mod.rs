@@ -23,6 +23,7 @@ use design_commands::{sketch_edit::Target as Named, Operation};
 use drawing_module::DrawingModule;
 use drawing_module::TitleField;
 use modeling_module::{
+    expression::Units,
     number::Number,
     operation::{
         sketch::SketchEntity,
@@ -79,7 +80,8 @@ pub enum Action {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
-    // A Part.
+    // A Part. The first is the settings of the Part itself.
+    Part,
     Step,
     Folder,
     Parameter,
@@ -109,7 +111,8 @@ pub enum Field {
     Name,
     /// The formula of a sketch dimension, a placement or a joint.
     Formula,
-    // A step of a Part and its parameters.
+    // A Part, a step of it and its parameters.
+    Units,
     Suppressed,
     /// The definition of a feature, which its number inputs belong to.
     Inputs(StepKind),
@@ -221,6 +224,7 @@ pub enum Value {
     /// The view a side view or a dimension belongs to.
     Beside(Uuid),
     Explosion(Option<Uuid>),
+    Units(Units),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

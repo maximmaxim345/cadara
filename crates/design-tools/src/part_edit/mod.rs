@@ -29,7 +29,7 @@ use super::wire::{
     sketch_edit::Target,
 };
 use modeling_module::{
-    expression::{Expression, Units},
+    expression::{AngleUnit, Expression, LengthUnit, Units},
     number::{Input, Number, Unit},
     operation::{
         extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
@@ -52,7 +52,7 @@ use modeling_module::{
         folders::{self, RowMove},
         hole,
         kind::Kind,
-        revolve, steps, StepDialog, StepTool,
+        revolve, steps, units, StepDialog, StepTool,
     },
 };
 use module::{tool::Write, DataSection};
@@ -142,6 +142,28 @@ const fn unit(number: Number) -> wire::Unit {
         Unit::Turns => wire::Unit::Turns,
         Unit::Percent => wire::Unit::Percent,
     }
+}
+
+/// The units a command names.
+pub(crate) const fn shown_units(length: wire::LengthUnit, angle: wire::AngleUnit) -> Units {
+    Units {
+        length: match length {
+            wire::LengthUnit::Mm => LengthUnit::Millimeter,
+            wire::LengthUnit::Cm => LengthUnit::Centimeter,
+            wire::LengthUnit::M => LengthUnit::Meter,
+            wire::LengthUnit::In => LengthUnit::Inch,
+        },
+        angle: match angle {
+            wire::AngleUnit::Deg => AngleUnit::Degree,
+            wire::AngleUnit::Rad => AngleUnit::Radian,
+        },
+    }
+}
+
+/// The units a Part shows its numbers in, as a command names them.
+#[must_use]
+pub fn units_report(units: Units) -> Value {
+    json!({"length":units.suffix(Unit::Millimeter),"angle":units.suffix(Unit::Degree)})
 }
 
 const fn whole(model: &BuiltModel) -> Result<(), Error> {
@@ -432,6 +454,8 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
 ///
 /// # Errors
 /// Reject stale or ambiguous targets, malformed units, invalid changes and no-ops.
+///
+/// The returned ID is nil for a command on the Part itself.
 pub fn plan(
     part: &PersistentData,
     model: &BuiltModel,
@@ -479,6 +503,16 @@ fn plan_with_regions(
             let (id, writes, result) = parameters::edit(part, edit, seed)?;
             report = Some(result);
             (id, writes)
+        }
+        Edit::SetUnits { length, angle } => {
+            let shown = shown_units(*length, *angle);
+            if part.units() == shown {
+                return Err(problem(texts::untranslated(
+                    "The part shows its numbers in these units already.",
+                )));
+            }
+            report = Some(json!({ "shown_units": units_report(shown) }));
+            (Uuid::nil(), units::switch(shown).into_persistent())
         }
         _ => tree(part, edit, seed)?,
     };

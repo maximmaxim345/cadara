@@ -139,6 +139,26 @@ pub enum Unit {
     Turns,
 }
 
+/// The unit a Part shows its lengths in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LengthUnit {
+    Mm,
+    Cm,
+    M,
+    In,
+}
+
+/// The unit a Part shows its angles in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AngleUnit {
+    Deg,
+    Rad,
+}
+
 crate::named::commands! {
 /// One Part command without its fields.
 Action, "action",
@@ -363,6 +383,14 @@ pub enum Edit {
     RemoveParameter {
         parameter: Target,
     },
+    /// Shows the numbers of the Part in other units. No size changes, and
+    /// commands keep reading millimeters and degrees.
+    SetUnits {
+        #[serde(deserialize_with = "crate::string_enum")]
+        length: LengthUnit,
+        #[serde(deserialize_with = "crate::string_enum")]
+        angle: AngleUnit,
+    },
 }
 }
 
@@ -397,7 +425,8 @@ impl Action {
             | Self::AddParameter
             | Self::EditParameter
             | Self::RenameParameter
-            | Self::RemoveParameter => Exposure::Open,
+            | Self::RemoveParameter
+            | Self::SetUnits => Exposure::Open,
         }
     }
 }
@@ -613,6 +642,7 @@ impl Edit {
                 text(name) && (1..=256).contains(&steps.len()) && steps.iter_mut().all(visit)
             }
             Self::AddParameter { name, expression } => text(name) && text(expression),
+            Self::SetUnits { .. } => true,
         }
     }
 }

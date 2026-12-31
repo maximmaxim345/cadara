@@ -29,7 +29,7 @@ enum Kind {
     Removed,
 }
 
-fn part(edit: &P, seed: Uuid) -> Option<(Uuid, Kind)> {
+fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
         P::Extrude { .. }
         | P::LinearPattern { .. }
@@ -59,6 +59,8 @@ fn part(edit: &P, seed: Uuid) -> Option<(Uuid, Kind)> {
             (parameter.id()?, Kind::Parameter)
         }
         P::RemoveParameter { parameter } => (parameter.id()?, Kind::Removed),
+        // The Part itself, which no later command names by an alias.
+        P::SetUnits { .. } => (document, Kind::Removed),
     })
 }
 
@@ -217,7 +219,7 @@ fn drawing(edit: &D, seed: Uuid) -> Option<(Uuid, Kind)> {
 
 fn output(op: &Operation, seed: Uuid) -> Option<(Uuid, Kind)> {
     match op {
-        Operation::PartEdit { edit, .. } => part(edit, seed),
+        Operation::PartEdit { document, edit, .. } => part(edit, *document, seed),
         Operation::AssemblyEdit { edit, .. } => assembly(edit, seed),
         Operation::SketchEdit { edit, .. } => sketch(edit, seed),
         Operation::DrawingEdit { edit, .. } => drawing(edit, seed),

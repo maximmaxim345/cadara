@@ -419,6 +419,9 @@ fn create(s: &Step, before: Option<uuid::Uuid>, writes: &mut Vec<P>) {
 
 fn part(old: &PersistentData, new: &PersistentData) -> Result<Vec<P>, Error> {
     let mut writes = Vec::new();
+    if old.units() != new.units() {
+        writes.push(P::SetUnits(old.units()));
+    }
     let parameters = common(old.parameters(), new.parameters());
     for parameter in &new.parameters()[parameters..] {
         writes.push(P::DeleteParameter {

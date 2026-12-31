@@ -648,6 +648,23 @@ async def part_commands(call, doc):
     print("part_commands passed. Resized a fillet, chamfer and shell and rejected stale picks.")
 
 
+async def part_tree_workflow(call, doc):
+    """Change the units of the Bracket and put them back."""
+    def part(action, alias=None, **fields):
+        return op("part", doc, action, alias, **fields)
+
+    async def steps():
+        return await call("inspect", document=doc, section="steps")
+
+    for length, angle in [("in", "rad"), ("mm", "deg")]:
+        result = await apply_edits(call, await steps(), part("set_units", length=length, angle=angle))
+        assert result["operations"][0]["shown_units"] == {"length": length, "angle": angle}
+        shown = await call("inspect", document=doc, section="parameters")
+        assert shown["result"]["shown_units"] == {"length": length, "angle": angle}
+
+    print("part_tree_workflow passed. Changed the units.")
+
+
 async def sketch_workflow(call, doc):
     """Continue desktop_workflow on the 40 x 25 x 12 mm Bracket."""
     async def read(section, **kwargs):
@@ -1969,6 +1986,7 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(exact_geometry, box)
         await run_case(render_views, box)
         await run_case(part_commands, box)
+        await run_case(part_tree_workflow, box)
         await run_case(sketch_workflow, box)
         await run_case(profile_workflow, box)
         await run_case(curve_workflow, box)

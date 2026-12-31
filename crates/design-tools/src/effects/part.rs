@@ -260,6 +260,11 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             Allowed::edit(Item::Parameter, Field::Name, Target::Id(self::id(id)?))
                 .value(text(name)),
         )),
+        Edit::SetUnits { length, angle } => {
+            let write = Allowed::edit(Item::Part, Field::Units, Target::Id(Uuid::nil()));
+            let units = crate::part_edit::shown_units(*length, *angle);
+            Some(vec![write.value(Value::Units(units)).once()])
+        }
         Edit::RemoveParameter { parameter: id } => Some(parameter(Allowed::remove(
             Item::Parameter,
             Target::Id(self::id(id)?),

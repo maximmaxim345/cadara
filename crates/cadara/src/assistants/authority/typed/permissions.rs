@@ -92,6 +92,7 @@ fn permitted(change: &Change) -> bool {
             | Part::Group { .. }
             | Part::Ungroup { .. }
             | Part::RenameFolder { .. }
+            | Part::SetUnits(_)
             | Part::MarkPieces { .. } => true,
             _ => false,
         };
@@ -286,7 +287,8 @@ fn proven(
             | PartEdit::Reorder { .. }
             | PartEdit::Group { .. }
             | PartEdit::Ungroup { .. }
-            | PartEdit::RenameFolder { .. } => true,
+            | PartEdit::RenameFolder { .. }
+            | PartEdit::SetUnits { .. } => true,
         },
         Operation::DrawingEdit { edit, .. } => match edit {
             DrawingEdit::StartSheet { .. }

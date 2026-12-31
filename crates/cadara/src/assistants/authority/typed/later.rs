@@ -610,7 +610,7 @@ pub(super) fn part<'a>(
         | P::MarkPieces { step_id, .. }
         | P::Suppress { step_id, .. } => unchanged(*step_id),
         P::Delete(d) => unchanged(d.id),
-        P::SetUnits(_) => true,
+        P::SetUnits(_) => old.units() == written.units(),
         _ => false,
     }
 }

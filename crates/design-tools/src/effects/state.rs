@@ -124,6 +124,7 @@ impl State {
         match self {
             Self::Part { data: part, .. } => match (write.within, write.item) {
                 (Some(step), item) => sketch(part, step).is_some_and(|s| in_sketch(s, item, id)),
+                (None, Item::Part) => id.is_nil(),
                 (None, Item::Step) => part.steps().iter().any(|s| s.id == id),
                 (None, Item::Folder) => part.folder(id).is_some(),
                 (None, Item::Parameter) => part.parameters().iter().any(|p| p.id == id),
@@ -332,12 +333,14 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
             edit(Item::Folder, Field::Name, *id).value(Value::Text(new_name.clone()))
         }
         Tx::Ungroup { id, .. } => write(Action::Remove, Item::Folder, *id),
-        // Names and materials of bodies, the units, repairs, flat patterns,
+        Tx::SetUnits(units) => {
+            edit(Item::Part, Field::Units, Uuid::nil()).value(Value::Units(*units))
+        }
+        // Names and materials of bodies, repairs, flat patterns,
         // moves of whole folders and a step put elsewhere have no command.
         Tx::Create(_)
         | Tx::RenameBody(_)
         | Tx::SetBodyMaterial(_)
-        | Tx::SetUnits(_)
         | Tx::ReplaceReferences { .. }
         | Tx::SetFlatPattern { .. }
         | Tx::MoveFolder { .. } => return None,

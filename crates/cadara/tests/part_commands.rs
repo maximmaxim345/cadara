@@ -495,3 +495,15 @@ fn typing_what_is_stored_already_changes_nothing() {
     let planned = sketch_planner::plan(&data(&part), &part.built(), &edit, NEW);
     assert!(matches!(planned, Err(PlanError::Design(_))), "{planned:?}");
 }
+
+#[test]
+fn changing_the_units() {
+    let mut part = part();
+    let edit = json!({"action": "set_units", "length": "in", "angle": "deg"});
+    same(&mut part, edit, |part| part.msg("units:in"));
+    let edit = json!({"action": "set_units", "length": "in", "angle": "rad"});
+    same(&mut part, edit, |part| part.msg("units:rad"));
+    let edit = json!({"action": "set_units", "length": "in", "angle": "rad"});
+    let refusal = planned(&part, edit, NEW);
+    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+}

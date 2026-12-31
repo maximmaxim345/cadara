@@ -62,7 +62,11 @@ pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> 
                 .or_else(|| assembly.map(Assembly::parameters))
             {
                 let values = Values::new(table);
-                return Ok(page(offset, table.iter().map(|p| parameter(p, &values))));
+                let mut rows = page(offset, table.iter().map(|p| parameter(p, &values)));
+                if let Some(part) = part {
+                    rows["shown_units"] = super::part_edit::units_report(part.units());
+                }
+                return Ok(rows);
             }
         }
         Section::Items => {

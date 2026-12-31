@@ -7,7 +7,7 @@ use super::{
 };
 use modeling_module::{
     body::BodyId,
-    expression::{Expression, Parameter, Units},
+    expression::{Expression, LengthUnit, Parameter, Units},
     number::{Input, Number},
     operation::{
         extrude::{ExtrudeChange, ExtrudeMode},
@@ -71,6 +71,7 @@ pub const SMUGGLED: &[&str] = &[
     "the opposite switch",
     "another place in the timeline",
     "another folder of steps",
+    "another unit",
 ];
 
 fn part(view: &ProjectView, data: DataId) -> &PersistentData {
@@ -396,6 +397,13 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                     },
                 );
             }
+            Tx::SetUnits(units) => add(
+                "another unit",
+                Tx::SetUnits(Units {
+                    length: LengthUnit::Meter,
+                    ..units
+                }),
+            ),
             _ => {}
         }
     }
@@ -576,6 +584,7 @@ fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
         json!({"action":"suppress","step":block,"suppressed":false}),
         json!({"action":"reorder","step":first}),
         json!({"action":"reorder","step":first,"before":block}),
+        json!({"action":"set_units","length":"in","angle":"rad"}),
         json!({"action":"remove","step":block}),
     ] {
         b.run("part_edit", doc, edit);
