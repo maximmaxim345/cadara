@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use occara::geom::{Axis, Direction, PlaneAxis, Point, Transformation, Vector};
-use occara::shape::{AddableToWire, Edge, PlanarFace, Shape, ShapeType, Vertex, Wire};
+use occara::shape::{AddableToWire, Distance, Edge, PlanarFace, Shape, ShapeType, Vertex, Wire};
 use wasm_bindgen_test::*;
 
 const REACH: f64 = 1e-6;
@@ -629,7 +629,13 @@ fn check_long_lines(seed: u64, pairs: usize) -> Compared {
             compared.farther += 1;
             continue;
         }
-        assert!((within.value - gap).abs() < 1e-10, "{what}: {within:?}");
+        // Places up to 1e-7 farther apart count as equally near.
+        assert!(
+            (-1e-10..1e-7).contains(&(within.value - gap)),
+            "{what}: {within:?}"
+        );
+        let off = (between_places(&within) - within.value).abs();
+        assert!(off < 1e-15, "{what}: {within:?} is {off} off");
         for (shape, [x, y, z]) in [(&first, within.on_self), (&second, within.on_other)] {
             let at = Shape::from_vertex(&Vertex::from_point(&Point::new(x, y, z)));
             let off = shape.distance(&at).unwrap().value;
@@ -650,6 +656,32 @@ fn long_lines_that_are_nearly_parallel_are_found_where_they_cross() {
             compared.near > 200 && compared.farther > 100,
             "{compared:?}"
         );
+    }
+}
+
+/// How far the two places a search gives lie from each other.
+fn between_places(found: &Distance) -> f64 {
+    let [x, y, z] = std::array::from_fn(|i| found.on_other[i] - found.on_self[i]);
+    x.hypot(y).hypot(z)
+}
+
+/// Edges of 2 meters whose ends lie nearly as near each other as their middles, where they are nearest.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_crossing_little_nearer_than_the_corners_is_found_at_its_own_place() {
+    wasm_libc::init();
+    for (aside, gap, reach) in [(5e-8, 0.0, 1e-8), (4e-7, 9.5e-7, 1e-6)] {
+        let edge = |y: f64, z: f64| {
+            let [from, to] = [-1.0, 1.0].map(|side| Point::new(side * 1e3, side * y, z));
+            Shape::from_edge(&Edge::line(&from, &to).unwrap())
+        };
+        let (straight, tilted) = (edge(0.0, 0.0), edge(aside, gap));
+        for (a, b) in [(&straight, &tilted), (&tilted, &straight)] {
+            let found = a.distance_within(b, reach).unwrap();
+            assert!((found.value - gap).abs() < 1e-12, "{gap}: {found:?}");
+            let off = (between_places(&found) - found.value).abs();
+            assert!(off < 1e-15, "{gap}: {found:?} is {off} off");
+            assert!(found.on_self[0].abs() < 1.0, "{gap}: {found:?}");
+        }
     }
 }
 

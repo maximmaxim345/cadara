@@ -582,6 +582,7 @@ struct Side {
 };
 
 class Search {
+  double reach;
   double farthest;
   double best;
   bool has_found = false;
@@ -618,24 +619,26 @@ class Search {
   }
 
 public:
-  explicit Search(double reach) : farthest(reach + BEYOND), best(farthest) {}
+  explicit Search(double reach) : reach(reach), farthest(reach + BEYOND), best(farthest) {}
 
   bool found() const { return has_found; }
   double value() const { return best; }
   const gp_Pnt &first() const { return on_a; }
   const gp_Pnt &second() const { return on_b; }
 
-  // Nothing nearer can follow.
-  bool touches() const { return has_found && best <= EQUAL; }
+  // Nothing that counts as nearer can follow.
+  bool touches() const { return has_found && best <= std::min(EQUAL, reach); }
 
-  void found_at(const gp_Pnt &a, const gp_Pnt &b, double distance) {
-    // Of places equally near the kernel takes the first.
-    if (!has_found || distance < best - EQUAL) {
+  // `best` always is the distance between `on_a` and `on_b`.
+  void found_at(const gp_Pnt &a, const gp_Pnt &b) {
+    const double distance = a.Distance(b);
+    // Of places equally near the kernel takes the first, but one beyond the reach must not stand for one within it.
+    if (distance < (has_found && best <= reach ? best - EQUAL : best)) {
       on_a = a;
       on_b = b;
+      best = distance;
+      has_found = true;
     }
-    has_found = true;
-    best = std::min(best, distance);
   }
 
   // Measures two straight edges, `false` when one of them isn't. The kernel loses the place where nearly parallel lines
@@ -647,11 +650,8 @@ public:
     if (!of_a || !of_b || of_a->size() != 1 || of_b->size() != 1) {
       return false;
     }
-    const auto [on_a, on_b] = nearest(of_a->front(), of_b->front());
-    const double distance = (on_a - on_b).Modulus();
-    if (distance < best + EQUAL) {
-      found_at(gp_Pnt(on_a), gp_Pnt(on_b), distance);
-    }
+    const auto [at_a, at_b] = nearest(of_a->front(), of_b->front());
+    found_at(gp_Pnt(at_a), gp_Pnt(at_b));
     return true;
   }
 
@@ -683,8 +683,14 @@ public:
       const BRepExtrema_DistanceSS measured(a.shapes(static_cast<int>(pair.a) + 1),
                                             b.shapes(static_cast<int>(pair.b) + 1), a.boxes[pair.a],
                                             b.boxes[pair.b], best, EQUAL);
-      if (measured.IsDone() && !measured.Seq1Value().IsEmpty() && measured.DistValue() < best + EQUAL) {
-        found_at(measured.Seq1Value().First().Point(), measured.Seq2Value().First().Point(), measured.DistValue());
+      if (!measured.IsDone()) {
+        continue;
+      }
+      // All of them, as the kernel's distance is the one of its nearest places and not of its first ones.
+      const auto &on_first = measured.Seq1Value();
+      const auto &on_second = measured.Seq2Value();
+      for (int i = 1; i <= std::min(on_first.Length(), on_second.Length()); i++) {
+        found_at(on_first.Value(i).Point(), on_second.Value(i).Point());
       }
     }
   }
