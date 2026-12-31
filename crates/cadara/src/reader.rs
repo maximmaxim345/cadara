@@ -1,6 +1,7 @@
-//! Tells a screen reader on Linux what is on screen, through `AccessKit` and AT-SPI.
+//! Tells a screen reader what is on screen, through `AccessKit`: on Linux over AT-SPI, where the
+//! adapter listens in a thread of its own, on macOS through the view of the window (`macos.rs`).
 //!
-//! The adapter listens for a screen reader in a thread of its own. The page is walked only while
+//! The page is walked only while
 //! an assistive tool asks for it (`docs/specs/ux-core.md` 6.6).
 
 use accesskit::{
@@ -11,6 +12,13 @@ use icara::dialog::key_of;
 use icara::focus::{Area, Part, Role as Control, Seen};
 use iced::futures::channel::mpsc::{self, UnboundedSender};
 use iced::futures::{stream, StreamExt};
+
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "linux")]
+use accesskit_unix::Adapter;
+#[cfg(target_os = "macos")]
+use macos::Adapter;
 
 /// What the thread of the adapter, the page and the window tell the [`Reader`].
 #[derive(Debug, Clone)]
@@ -32,7 +40,7 @@ pub enum ReaderMessage {
 /// The connection to a screen reader.
 #[derive(Default)]
 pub struct Reader {
-    adapter: Option<accesskit_unix::Adapter>,
+    adapter: Option<Adapter>,
     asked: bool,
     seen: Vec<Seen>,
     focused: bool,
@@ -45,8 +53,7 @@ impl Reader {
         match message {
             ReaderMessage::Listening(sender) => {
                 let handler = Handler(sender);
-                let mut adapter =
-                    accesskit_unix::Adapter::new(handler.clone(), handler.clone(), handler);
+                let mut adapter = Adapter::new(handler.clone(), handler.clone(), handler);
                 adapter.update_window_focus_state(self.focused);
                 self.adapter = Some(adapter);
             }
@@ -232,6 +239,12 @@ impl Shown<'_> {
             nodes.extend(text);
         }
         let mut node = Node::new(role);
+        let around = (self.inside.iter().filter_map(|seen| seen.bounds))
+            .reduce(|around, bounds| around.union(&bounds));
+        // An area without a size counts as hidden on macOS.
+        if let Some(around) = around {
+            node.set_bounds(rect(around));
+        }
         if let Some(name) = name {
             node.set_label(name);
         }
@@ -241,6 +254,15 @@ impl Shown<'_> {
         }
         nodes.push((self.id(), node));
         nodes
+    }
+}
+
+fn rect(at: iced::Rectangle) -> Rect {
+    Rect {
+        x0: at.x.into(),
+        y0: at.y.into(),
+        x1: (at.x + at.width).into(),
+        y1: (at.y + at.height).into(),
     }
 }
 
@@ -265,12 +287,7 @@ fn control(seen: &Seen) -> (Node, Option<(NodeId, Node)>) {
     };
     let mut node = Node::new(role);
     // What is scrolled out of its list has no place on screen, so only its order leads to it.
-    let bounds = seen.bounds.map(|at| Rect {
-        x0: at.x.into(),
-        y0: at.y.into(),
-        x1: (at.x + at.width).into(),
-        y1: (at.y + at.height).into(),
-    });
+    let bounds = seen.bounds.map(rect);
     if let Some(bounds) = bounds {
         node.set_bounds(bounds);
     }

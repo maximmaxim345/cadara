@@ -50,7 +50,7 @@ mod page_undo;
 mod place_drop;
 mod project_import;
 mod project_io;
-#[cfg(target_os = "linux")]
+#[cfg(reader)]
 mod reader;
 mod recent;
 mod refresh;
@@ -231,7 +231,7 @@ struct App {
     shown_row: Option<history_mode::ShownRow>,
     lessons: lessons::Lessons,
     /// What tells a screen reader the page.
-    #[cfg(target_os = "linux")]
+    #[cfg(reader)]
     reader: reader::Reader,
     goals: goals::Goals,
     /// File-driven UI automation, `None` outside debug sessions.
@@ -380,7 +380,7 @@ enum Message {
     #[cfg(target_arch = "wasm32")]
     FrameDrawn,
     /// Of a screen reader.
-    #[cfg(target_os = "linux")]
+    #[cfg(reader)]
     Reader(reader::ReaderMessage),
     Undo,
     Redo,
@@ -558,7 +558,7 @@ impl App {
             branch_dialog: None,
             shown_row: None,
             lessons: lessons::Lessons::new(library_state.lessons),
-            #[cfg(target_os = "linux")]
+            #[cfg(reader)]
             reader: reader::Reader::default(),
             goals: goals::Goals::default(),
             #[cfg(debug_driver)]
@@ -741,10 +741,10 @@ impl App {
             Message::OpenLamp => self.open_lamp(),
             Message::ScaleFactor(scale_factor) => {
                 self.scale_factor = Some(scale_factor);
-                #[cfg(target_os = "linux")]
+                #[cfg(reader)]
                 self.reader.tell(self.page_scale());
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(reader)]
             Message::Reader(message) => {
                 let scale = self.page_scale();
                 return self.reader.update(message, scale);
@@ -872,7 +872,7 @@ impl App {
         )]
         .push(self.closing_question());
         let page = icara::focus::root(page);
-        #[cfg(target_os = "linux")]
+        #[cfg(reader)]
         let page = page.on_seen_maybe(self.reader.on_seen());
         let page = icara::interface_size(page, self.interface_scale);
         let content =
@@ -956,7 +956,7 @@ impl App {
         if self.thumbnail_outdated() {
             subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(reader)]
         subscriptions.push(reader::subscription().map(Message::Reader));
         #[cfg(target_os = "macos")]
         subscriptions.push(native_pinch::subscription().map(Message::Pinch));

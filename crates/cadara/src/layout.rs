@@ -615,7 +615,7 @@ impl App {
     }
 
     /// Physical pixels per pixel of the page.
-    #[cfg(target_os = "linux")]
+    #[cfg(reader)]
     pub(crate) fn page_scale(&self) -> f32 {
         self.scale_factor.unwrap_or(1.0) * self.interface_scale
     }
@@ -668,7 +668,7 @@ impl App {
             height - edges.top - edges.bottom,
         );
         let scale = interface_scale(self.interface_size, room);
-        #[cfg(target_os = "linux")]
+        #[cfg(reader)]
         let rescaled = (scale - self.interface_scale).abs() > f32::EPSILON;
         self.screen = screen;
         self.interface_scale = scale;
@@ -681,7 +681,7 @@ impl App {
             left: edges.left / scale,
         };
         self.resize_viewport(screen * (1.0 / scale), height / scale);
-        #[cfg(target_os = "linux")]
+        #[cfg(reader)]
         if rescaled {
             self.reader.tell(self.page_scale());
         }
