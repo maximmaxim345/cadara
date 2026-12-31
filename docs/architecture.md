@@ -1165,9 +1165,12 @@ functions beside it. `src/tool/inputs.rs` has one table of the kinds, at
 and a switch of any kind, and what asks a step of any kind, without a
 catch-all arm. The hints are in `texts/en/inputs.ftl`. The Part dialogs and
 the assistant commands of `design-tools` build their steps with these
-functions. Reading the view's picks into references stays in
-`crates/part-workspace/src/selection.rs` (section 3.8), and turning a button
-of a dialog into the switch it sets in `switches.rs` there.
+functions. `NewDraft` (`design-tools/src/part_edit/dialog.rs`) fills a new
+step for a command the way its dialog does: the start values, the picks, the
+size they give, the switches, then the typed numbers. Reading the view's
+picks into references stays in `crates/part-workspace/src/selection.rs`
+(section 3.8), and turning a button of a dialog into the switch it sets in
+`switches.rs` there.
 `src/tool/sizes.rs` and `src/tool/last_sizes.rs` size a new step from the
 part and from the sizes accepted last. Tests: `tests/step_tools/`, where
 `every_input.rs` fills and empties every input and sets every switch of

@@ -1,5 +1,7 @@
 //! Reconstruct derived body identities and solver writes on the same intermediate
 //! model. A step ID alone does not identify a piece or a sketch correction.
+#[path = "steps.rs"]
+mod steps;
 use super::super::PlacedSource;
 use super::{
     AssemblyModule, Change, Error, GeometryKey, ModelCache, ModelingModule, Operation, Part,
@@ -280,14 +282,17 @@ fn sweep(c: &Create, sweep: &Sweep) -> bool {
         && sweep.profile_sketch != c.id
 }
 
+fn named(c: &Create) -> bool {
+    c.name.len() <= MAX_TEXT_BYTES
+        && !c.name.trim().is_empty()
+        && !c.name.chars().any(char::is_control)
+        && desktop_mcp::policy::text(&c.name) == c.name
+}
+
 // Region references are checked against the sketch as it stood at this
 // point in History by permissions::profiles, after earlier writes replay.
 fn profile(c: &Create) -> bool {
-    if c.name.len() > MAX_TEXT_BYTES
-        || c.name.trim().is_empty()
-        || c.name.chars().any(char::is_control)
-        || desktop_mcp::policy::text(&c.name) != c.name
-    {
+    if !named(c) {
         return false;
     }
     let source = |sketch: Uuid, regions: &RegionSelection| {
@@ -391,7 +396,7 @@ pub(super) fn solid(c: &Create) -> bool {
                 && s.factor.to_bits() != 1f64.to_bits()
         }
         Feature::Datum(d) => datum::missing(d).is_none(),
-        _ => false,
+        _ => steps::added(c),
     }
 }
 
@@ -416,21 +421,8 @@ pub(super) fn matches(
     let expected = match op {
         // Recreate even the omitted selection. No other command may turn
         // All into a subset or substitute a different valid pick or probe.
-        Operation::PartEdit {
-            document,
-            edit:
-                edit @ (PartEdit::Extrude { .. }
-                | PartEdit::Revolve { .. }
-                | PartEdit::Datum { .. }
-                | PartEdit::EditDatum { .. }
-                | PartEdit::SetFlatPattern { .. }),
-            ..
-        } => {
-            if edit.selections().is_empty() {
-                design_tools::part_edit::plan(part.persistent, &model, edit, seed)
-            } else {
-                design_tools::part_edit::plan_selected(&view, cache, *document, edit, seed, keys)
-            }
+        Operation::PartEdit { document, edit, .. } if !edit.selections().is_empty() => {
+            design_tools::part_edit::plan_selected(&view, cache, *document, edit, seed, keys)
         }
         // Even editing a single number of a pattern writes back its entire
         // definition, including the source, axis and optional second row.

@@ -775,6 +775,39 @@ async def datum_workflow(call, doc):
     print("datum_workflow passed. Placed planes, an axis and a point, moved them and refused a stale pick.")
 
 
+async def step_commands(call, doc):
+    """Add each step to the same 40 x 25 x 12 mm Bracket, check its volume and remove it."""
+    top, bore = [20, 12.5, 12], dict(kind="round", diameter_mm=6)
+    cases = [
+        ("hole", lambda face, edge: dict(
+            place=dict(kind="face", face=face(top), at_mm=[10, 10, 12], from_edges=[
+                dict(edge=edge([0, 12.5, 12]), distance_mm=8)]),
+            shape=bore, end=dict(kind="through")), 12000 - math.pi * 9 * 12),
+    ]
+    for action, fields, expected in cases:
+        page = await call("geometry", document=doc, query="faces")
+        edges = await call("geometry", document=doc, query="edges", snapshot=page["snapshot"])
+
+        def near(rows):
+            def pick(center):
+                found, = [r["selection"] for r in rows["result"]["items"]
+                          if math.dist(r["centroid_mm"], center) < 1e-6]
+                return found
+            return pick
+
+        edit = dict(action=action, name="Step", **fields(near(page), near(edges)))
+        result = await call("batch", revision=page["revision"], operations=[
+            dict(op="part_edit", document=doc, edit=edit)])
+        size = await call("inspect", document=doc, section="geometry")
+        volume = sum(r["volume_mm3"] for r in size["result"]["items"])
+        assert math.isclose(volume, expected, rel_tol=1e-6), (action, volume, expected)
+        assert not (await call("inspect", document=doc, section="issues"))["result"]["items"]
+        await call("batch", revision=size["revision"], operations=[
+            dict(op="part_edit", document=doc,
+                 edit=dict(action="remove", step=result["result"]["operations"][0]["object"]))])
+    print("step_commands passed. Added, checked and removed each step.")
+
+
 async def sketch_workflow(call, doc):
     """Continue desktop_workflow on the 40 x 25 x 12 mm Bracket."""
     async def read(section, **kwargs):
@@ -2115,6 +2148,7 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(part_commands, box)
         await run_case(part_tree_workflow, box)
         await run_case(datum_workflow, box)
+        await run_case(step_commands, box)
         await run_case(sketch_workflow, box)
         await run_case(profile_workflow, box)
         await run_case(curve_workflow, box)

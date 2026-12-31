@@ -789,6 +789,19 @@ the app gave one a formula, change it there.
   same batch, use its alias. When a cut consumes its tools, each one
   must remove material. Moving a tool clear of the target in an earlier
   step can invalidate the cut even if another tool still hits.
+- For `hole`, `place` says where it drills: a `face` with a point of it in
+  Part coordinates (`at_mm`), flat or a cylinder, the center of a round
+  `edge`, which the hole then follows, or up to 64 `points` of one sketch.
+  On a flat face, `from_edges` holds it at a distance from one or two
+  straight edges. `shape` is `round`, `hexagon` or `d_shaft` with its sizes,
+  or `sized` for a metric screw, a heat set insert, a wood screw, a hex nut
+  or a D shaft. The refusal of an unknown size lists the sizes. Only a metric
+  screw takes a `fit`, and `tapped` drills its tap hole and marks its
+  thread. `head` adds a `counterbore` or a `countersink`, whose sizes follow
+  the screw or the diameter when you leave them out. `end` is `through`,
+  `blind`, a `face` or a `datum`. `flip` drills out of the face.
+  The step is the one the Hole dialog makes from the same picks and
+  numbers, and it is refused in the dialog's words.
 - For `linear_pattern`, `circular_pattern` or `mirror`, pick a `step` in
   the Part. Use `"source":"body"` for separate copies of one whole body.
   Use `"source":"feature"` to repeat material added or cut by an Extrude
@@ -855,6 +868,8 @@ before the batch.
 - Use `geometry` on the Part and give `fillet` or `chamfer` the selected
   `edges`. Give `shell` the `faces` to leave open. Use 1 to 32 distinct
   selections from one snapshot and make this the first edit to the Part.
+  An edit that takes faces and edges needs both from one snapshot, so pass
+  `snapshot` of the first reply to the second query.
 - For `create_joint`, read the Assembly's faces or edges with the direct
   Part placement as the path. Supply one pick per selected side in `picks`.
   Omit a side to use its origin. Use `repick_snap` to change one side.

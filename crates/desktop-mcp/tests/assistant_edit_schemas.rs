@@ -18,7 +18,7 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 37),
+        ("part_edit", schema::part(), 38),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 58),
     ] {
@@ -1179,4 +1179,74 @@ fn a_datum_takes_the_inputs_and_the_number_of_its_kind() {
         false,
         false,
     );
+}
+
+fn selection(kind: &str, snapshot: Uuid, document: Uuid) -> Value {
+    json!({"snapshot":snapshot,"document":document,"id":Uuid::new_v4(),"kind":kind,"path":[]})
+}
+
+#[test]
+fn a_hole_takes_one_place_shape_and_end_with_picks_of_one_reading() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind| selection(kind, snapshot, document);
+    let hole = Sample::new(
+        &part,
+        json!({"action":"hole","name":"Bore","place":{"kind":"face","face":pick("face"),
+            "at_mm":[1,2,3],"from_edges":[{"edge":pick("edge"),"distance_mm":4}]},
+            "shape":{"kind":"round","diameter_mm":5},"end":{"kind":"through"}}),
+    );
+    for (field, value, valid) in [
+        ("place", json!({"kind":"edge","edge":pick("edge")}), true),
+        ("place", json!({"kind":"edge","edge":pick("face")}), false),
+        ("place", json!({"kind":"face","face":pick("face")}), false),
+        (
+            "place",
+            json!({"kind":"points","sketch":{"ref":"plate"},"points":[{"ref":"a"},{"ref":"b"}]}),
+            true,
+        ),
+        (
+            "place",
+            json!({"kind":"points","sketch":{"ref":"plate"},"points":[{"ref":"a"},{"ref":"a"}]}),
+            false,
+        ),
+        (
+            "place",
+            json!({"kind":"points","sketch":{"ref":"plate"},"points":[]}),
+            false,
+        ),
+        (
+            "shape",
+            json!({"kind":"sized","standard":"metric_screw","size":"M5","fit":"tapped"}),
+            true,
+        ),
+        (
+            "shape",
+            json!({"kind":"sized","standard":"wood_screw","size":"4 mm","fit":"tapped"}),
+            false,
+        ),
+        (
+            "shape",
+            json!({"kind":"sized","standard":"hex_nut","size":"M3","fit":null}),
+            false,
+        ),
+        ("head", json!({"kind":"counterbore"}), true),
+        ("head", json!({"kind":"countersink","angle_deg":90}), true),
+        ("head", json!({"kind":"countersink","depth_mm":1}), false),
+        ("head", Value::Null, false),
+        (
+            "end",
+            json!({"kind":"blind","depth_mm":3,"flat":true}),
+            true,
+        ),
+        ("end", json!({"kind":"face","face":pick("face")}), true),
+        (
+            "end",
+            json!({"kind":"face","face":selection("face", Uuid::new_v4(), document)}),
+            false,
+        ),
+        ("end", json!({"kind":"datum","step":{"ref":"plane"}}), true),
+    ] {
+        hole.check_field(field, value, valid);
+    }
 }

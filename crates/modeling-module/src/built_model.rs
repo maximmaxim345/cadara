@@ -768,6 +768,16 @@ impl BuiltModel {
         )
     }
 
+    /// What the datum step `datum` gives an axis field, its axis or the normal of its plane.
+    #[must_use]
+    pub fn datum_axis(&self, datum: Uuid) -> AxisRef {
+        if self.datum_axes.iter().any(|(id, _)| *id == datum) {
+            AxisRef::DatumAxis(datum)
+        } else {
+            AxisRef::Datum(datum)
+        }
+    }
+
     /// `held` once `reference` is picked into its field. Another axis drops the flip, and the
     /// face it holds, by whatever name, keeps running the way it did. An axis saved before
     /// [`Axis::oriented`] whose face is gone keeps the way it ran when that face was picked, and

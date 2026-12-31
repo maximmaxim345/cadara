@@ -6,7 +6,7 @@ use super::kind::{Kind, NewStep, Takes};
 use super::last_sizes::{LastHole, StartSizes};
 use super::sizes::Rounding;
 use super::StepTool;
-use crate::built_model::BuiltModel;
+use crate::built_model::{BuiltModel, RoundSeat};
 use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::hole::{
     EdgeDistance, EdgeLine, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
@@ -211,6 +211,55 @@ pub fn take_face_spot(
     };
     hole.centers = vec![center];
     hole.concentric = edge.map(Box::new);
+}
+
+/// Why no hole drills into a face that is not flat, a `cylinder` or not, where `pocket` is a hexagon
+/// or a D. `None` for a round hole on a cylinder.
+#[must_use]
+pub fn refused_face(cylinder: bool, pocket: bool) -> Option<&'static str> {
+    match (cylinder, pocket) {
+        (true, false) => None,
+        (true, true) => Some(words::inputs_hole_pocket_face()),
+        (false, _) => Some(words::inputs_hole_other_face()),
+    }
+}
+
+/// Where a hole at the center of a round edge drills.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CircleCenter {
+    /// At the sketch point the hole of the edge drills at.
+    Point { sketch: Uuid, point: Uuid },
+    /// At `at` on `face`, following the edge while `follows`.
+    Spot {
+        face: Box<TopoRef>,
+        at: [f64; 3],
+        follows: bool,
+    },
+}
+
+/// The center of the round `edge` of `model`, built from `steps`, on `face` or a flat face the
+/// edge bounds. `None` for any other edge.
+#[must_use]
+pub fn circle_center(
+    model: &BuiltModel,
+    steps: &[Step],
+    edge: &TopoRef,
+    face: Option<&TopoRef>,
+) -> Option<CircleCenter> {
+    let (seat, at) = model.circle_seat(edge)?;
+    let face = face.unwrap_or(&seat);
+    let follows = match model.round_seat(edge, face, steps) {
+        RoundSeat::SketchPoint { sketch, point } => {
+            return Some(CircleCenter::Point { sketch, point })
+        }
+        RoundSeat::Edge => true,
+        RoundSeat::Place => false,
+    };
+    Some(CircleCenter::Spot {
+        face: Box::new(face.clone()),
+        at,
+        follows,
+    })
 }
 
 /// Lines the pocket `hole` became or was moved to since `before` up with the face it lands on in

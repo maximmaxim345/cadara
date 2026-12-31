@@ -126,6 +126,16 @@ pub enum SketchPlane {
 }
 
 impl SketchPlane {
+    /// The plane of the flat face `reference`, with its origin in the middle of the face.
+    #[must_use]
+    pub fn on_face(reference: TopoRef) -> Self {
+        let middle = reference.fingerprint.centroid;
+        Self::Face {
+            reference: Box::new(reference),
+            frame_hint: PlaneFrame::new(middle, [1.0, 0.0, 0.0]),
+        }
+    }
+
     /// The plane this one is offset from, else itself.
     #[must_use]
     pub fn base(&self) -> &Self {

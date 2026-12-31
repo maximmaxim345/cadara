@@ -2,8 +2,8 @@
 //! operation in the batch, before constructing the same draft as a manual pick.
 use super::super::inspection::{GeometryKey, Inspection, Source};
 use super::{
-    checked, create_feature, datum, flat, id, plan_with_regions, profiles, step, wire, Edit, Error,
-    ModelingOperation, PersistentData, Sketch, Tx,
+    checked, create_feature, datum, dialog::Picks, flat, id, plan_with, profiles, step, wire, Edit,
+    Error, ModelingOperation, PersistentData, Sketch, Tx,
 };
 use design_commands::Selection;
 use model_cache::{ModelCache, PartStep};
@@ -86,11 +86,11 @@ pub struct Picked<'a> {
 ///
 /// # Errors
 /// Reject picks of another document and those the host did not bind.
-pub fn picked<'a>(
+pub fn picked<'a, 'b>(
     view: &'a Arc<ProjectView>,
     cache: &ModelCache,
     document: Uuid,
-    picks: &[Selection],
+    picks: impl IntoIterator<Item = &'b Selection>,
     keys: &'a BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Picked<'a>, Error> {
     let root = DocumentId::from_uuid(document);
@@ -100,7 +100,7 @@ pub fn picked<'a>(
         .ok_or(Error::Invalid)?
         .persistent;
     let keys = picks
-        .iter()
+        .into_iter()
         .map(|pick| {
             if pick.document != document {
                 return Err(Error::Stale);
@@ -173,12 +173,13 @@ pub fn plan_selected(
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
+    let held = keys;
     let selections = edit.selections();
     let Picked {
         part,
         inspection,
         keys,
-    } = picked(view, cache, document, &selections, keys)?;
+    } = picked(view, cache, document, selections.iter().copied(), keys)?;
     if let Edit::Extrude { sketch, .. } | Edit::Revolve { sketch, .. } = edit {
         if keys.is_empty() {
             return Err(Error::Invalid);
@@ -188,12 +189,13 @@ pub fn plan_selected(
         let refs = inspection
             .pick_regions(sketch, &source, &keys)
             .map_err(|_| Error::Stale)?;
-        return plan_with_regions(
+        return plan_with(
             part,
             inspection.model(),
             edit,
             seed,
             RegionSelection::Regions(refs),
+            Picks::default(),
         );
     }
     if let (Edit::SetFlatPattern { .. }, [key]) = (edit, &keys[..]) {
@@ -207,7 +209,7 @@ pub fn plan_selected(
     }
     if matches!(edit, Edit::Datum { .. } | Edit::EditDatum { .. }) {
         let pick = |pick: &Selection, kind| {
-            let place = selections.iter().position(|other| other == pick);
+            let place = selections.iter().position(|other| *other == pick);
             let key = keys[place.ok_or(Error::Stale)?];
             let placed = inspection.placed_subshape(key, kind);
             placed.map_err(|_| Error::Stale)
@@ -225,6 +227,15 @@ pub fn plan_selected(
         };
         let made = datum::plan(part, &inputs, edit, seed)?;
         return checked(part, shown, made);
+    }
+    let finishes = matches!(
+        edit,
+        Edit::Fillet { .. } | Edit::Chamfer { .. } | Edit::Shell { .. }
+    );
+    if !finishes && !keys.is_empty() {
+        let picks = Picks::new(&inspection, held);
+        let model = inspection.model();
+        return plan_with(part, model, edit, seed, RegionSelection::All, picks);
     }
     let kind = match edit {
         Edit::Fillet { .. } | Edit::Chamfer { .. } => SubshapeKind::Edge,

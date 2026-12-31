@@ -137,6 +137,32 @@ impl Bench {
         self.picks(document, path, kind).remove(0)
     }
 
+    /// Faces or edges of the part of `document` by where their middles lie, all from one reading.
+    fn near<const N: usize>(
+        &mut self,
+        document: DocumentId,
+        at: [(SubshapeKind, [f64; 3]); N],
+    ) -> [Selection; N] {
+        let snapshot = Uuid::new_v4();
+        at.map(|(kind, at)| {
+            let picks = self.picks(document, &[], kind);
+            let view = self.view();
+            let part = Source::Definition(view.open_document(document).unwrap().primary());
+            let inspected = Inspection::open(&view, &self.cache, document, part).unwrap();
+            let apart = |pick: &Selection| {
+                let middle = inspected.geometry(&self.keys[&pick.id]).unwrap().centroid;
+                (0..3).map(|i| (middle[i] - at[i]).powi(2)).sum::<f64>()
+            };
+            let near = picks
+                .into_iter()
+                .min_by(|a, b| apart(a).total_cmp(&apart(b)));
+            Selection {
+                snapshot,
+                ..near.unwrap()
+            }
+        })
+    }
+
     fn picks(&mut self, document: DocumentId, path: &[Uuid], kind: SubshapeKind) -> Vec<Selection> {
         let view = self.view();
         let source = match path {

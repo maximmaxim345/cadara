@@ -14,8 +14,9 @@ use modeling_module::operation::{
     sweep::{CurveChain, PathCurve, Sweep},
     ModelingOperation,
 };
-use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
+use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::{shown_profile, Profile, RegionLookup, RegionRef};
+use modeling_module::tool::hole::CircleCenter;
 use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{gear, hole, loft};
 use modeling_module::topo::name::{NameTag, RegionKey, SubshapeKind, TopoName, TopoRef};
@@ -731,19 +732,13 @@ pub(super) fn circle_center(
     edge: &TopoRef,
     face: Option<&TopoRef>,
 ) -> Option<PointPick> {
-    let (seat, at) = model.circle_seat(edge)?;
-    let face = face.unwrap_or(&seat);
-    let round = match model.round_seat(edge, face, steps) {
-        RoundSeat::SketchPoint { sketch, point } => {
-            return Some(PointPick::Sketch { sketch, point })
-        }
-        RoundSeat::Edge => Some(Box::new(to_pick(edge, SubshapeKind::Edge))),
-        RoundSeat::Place => None,
-    };
-    Some(PointPick::Face {
-        face: Box::new(to_pick(face, SubshapeKind::Face)),
-        at,
-        round,
+    Some(match hole::circle_center(model, steps, edge, face)? {
+        CircleCenter::Point { sketch, point } => PointPick::Sketch { sketch, point },
+        CircleCenter::Spot { face, at, follows } => PointPick::Face {
+            face: Box::new(to_pick(&face, SubshapeKind::Face)),
+            at,
+            round: follows.then(|| Box::new(to_pick(edge, SubshapeKind::Edge))),
+        },
     })
 }
 

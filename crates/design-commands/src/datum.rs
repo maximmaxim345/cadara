@@ -158,7 +158,7 @@ pub struct Datum<'a> {
     pub flip: bool,
 }
 
-impl Datum<'_> {
+impl<'a> Datum<'a> {
     /// The offset or angle it is given.
     #[must_use]
     pub const fn value(&self) -> Option<f64> {
@@ -169,15 +169,15 @@ impl Datum<'_> {
         }
     }
 
-    fn picks(&self) -> impl Iterator<Item = &Selection> {
+    fn picks(self) -> impl Iterator<Item = &'a Selection> {
         self.inputs.iter().filter_map(|input| match input {
             DatumInput::Pick { pick } => Some(pick),
             _ => None,
         })
     }
 
-    pub(super) fn selections(&self) -> Vec<Selection> {
-        self.picks().cloned().collect()
+    pub(super) fn selections(self) -> Vec<&'a Selection> {
+        self.picks().collect()
     }
 
     /// Whether the inputs and numbers belong to the kind.

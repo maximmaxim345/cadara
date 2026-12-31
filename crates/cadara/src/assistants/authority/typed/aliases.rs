@@ -48,7 +48,8 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::Fillet { .. }
         | P::Chamfer { .. }
         | P::Shell { .. }
-        | P::Datum { .. } => (seed, Kind::Step),
+        | P::Datum { .. }
+        | P::Hole { .. } => (seed, Kind::Step),
         P::Number { step, .. }
         | P::Expression { step, .. }
         | P::Rename { step, .. }
@@ -564,6 +565,17 @@ impl Aliases {
             } => {
                 let step = |before| self.id(before, Kind::Step).is_some();
                 self.id(folder, Kind::Folder).is_some() && before.as_ref().is_none_or(step)
+            }
+            Operation::PartEdit { edit, .. } if edit.drawn_in().is_some() => {
+                let sketch = edit.drawn_in().and_then(|owner| self.id(owner, Kind::Step));
+                let Some(owner) = sketch else {
+                    return false;
+                };
+                let input = |alias: &str| {
+                    let step = self.named(alias, Kind::Step);
+                    step.or_else(|| self.named(alias, Kind::Geometry(owner)))
+                };
+                edit.clone().resolve(input)
             }
             Operation::PartEdit { edit, .. } => {
                 let kind = match edit {

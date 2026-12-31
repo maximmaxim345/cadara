@@ -2,8 +2,10 @@
 mod bodies;
 mod combine_changes;
 mod datum;
+mod dialog;
 pub(crate) mod field;
 mod flat;
+mod holes;
 mod parameters;
 mod pattern_changes;
 mod patterns;
@@ -28,6 +30,8 @@ pub(crate) use selected::picked;
 pub use selected::{check_region_picks, plan_selected};
 pub use sweep::check_sweep_result;
 
+use dialog::{New, Picks};
+
 use super::wire::{
     part_edit::{self as wire, Edit, Field, Mode},
     sketch_edit::Target,
@@ -38,7 +42,7 @@ use modeling_module::{
     operation::{
         extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
         hole::Hole,
-        pattern::{AxisRef, WorldAxis},
+        pattern::AxisRef,
         revolve::Revolve,
         sketch::{Point2D, Sketch},
     },
@@ -245,11 +249,7 @@ fn feature(
             ..
         } => {
             let mode = mode(*choice);
-            let axis = AxisRef::World(match axis {
-                wire::Axis::X => WorldAxis::X,
-                wire::Axis::Y => WorldAxis::Y,
-                wire::Axis::Z => WorldAxis::Z,
-            });
+            let axis = AxisRef::World(patterns::axis(*axis));
             let mut revolve = Revolve {
                 angle: angle_deg.to_radians(),
                 ..Revolve::default()
@@ -513,7 +513,14 @@ pub fn plan(
     if !edit.selections().is_empty() {
         return Err(Error::Invalid);
     }
-    plan_with_regions(part, model, edit, seed, RegionSelection::All)
+    plan_with(
+        part,
+        model,
+        edit,
+        seed,
+        RegionSelection::All,
+        Picks::default(),
+    )
 }
 
 /// The same for the Part `data` of `view`, also for an edit that takes something from the project
@@ -556,17 +563,24 @@ fn checked(
     Ok((writes, id, result))
 }
 
-fn plan_with_regions(
+fn plan_with(
     part: &PersistentData,
     model: &BuiltModel,
     edit: &Edit,
     seed: Uuid,
     regions: RegionSelection,
+    picks: Picks,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
     let mut report = None;
+    let new = New {
+        part,
+        model,
+        id: seed,
+        picks,
+    };
     let (id, writes) = match edit {
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
             (seed, feature(part, model, edit, seed, regions)?)
@@ -578,6 +592,7 @@ fn plan_with_regions(
         Edit::Loft { .. } | Edit::Combine { .. } | Edit::Move { .. } | Edit::Scale { .. } => {
             (seed, solids::create(part, model, edit, seed)?)
         }
+        Edit::Hole { .. } => (seed, holes::create(new, edit)?),
         Edit::Number {
             step, field, unit, ..
         }

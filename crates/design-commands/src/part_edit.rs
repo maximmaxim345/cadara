@@ -6,8 +6,10 @@ use super::datum::{self, Datum, DatumInput, DatumKind};
 use super::sketch_edit::{coordinate, length, text, Plane, Target};
 use super::{Exposure, Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use uuid::Uuid;
+
+mod inputs;
+pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
 
 /// Number of instances including the source in one Part pattern.
 pub const MAX_PATTERN_COUNT: u32 = 32;
@@ -23,6 +25,8 @@ pub enum PatternSource {
 
 /// Maximum number of distinct regions, openings or edges on one feature.
 pub const MAX_PICKS: usize = 32;
+/// The most centers or sketch points of one Hole.
+pub const MAX_HOLES: usize = 64;
 
 /// Maximum number of Loft sections, Sweep curves, Combine tools or bodies to scale together.
 pub const MAX_SOLID_INPUTS: usize = 16;
@@ -511,6 +515,20 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
         body_steps: Vec<Target>,
     },
+    Hole {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        place: HolePlace,
+        shape: HoleShape,
+        /// Omit for the head of its size, else none.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "HoleHead", default))]
+        head: Option<HoleHead>,
+        end: HoleEnd,
+        /// Drills out of the face instead of into it.
+        #[serde(default)]
+        flip: bool,
+    },
 }
 }
 
@@ -555,7 +573,8 @@ impl Action {
             | Self::SetFlatPattern
             | Self::RenameBody
             | Self::SetMaterial
-            | Self::RemoveMaterial => Exposure::Open,
+            | Self::RemoveMaterial
+            | Self::Hole => Exposure::Open,
         }
     }
 }
@@ -572,23 +591,29 @@ impl Edit {
         }
     }
 
+    /// Every pick of the command, whatever input it is for.
     #[must_use]
-    pub fn selections(&self) -> Cow<'_, [Selection]> {
-        Cow::Borrowed(match self {
-            Self::Datum { .. } | Self::EditDatum { .. } => {
-                return Cow::Owned(self.datum().map_or_default(|d| d.selections()));
-            }
+    pub fn selections(&self) -> Vec<&Selection> {
+        match self {
             Self::Extrude { regions, .. } | Self::Revolve { regions, .. } => {
-                regions.as_deref().unwrap_or_default()
+                regions.iter().flatten().collect()
             }
-            Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges,
-            Self::Shell { faces, .. } => faces,
+            Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges.iter().collect(),
+            Self::Shell { faces, .. } => faces.iter().collect(),
+            Self::Datum { .. } | Self::EditDatum { .. } => {
+                self.datum().map_or_default(Datum::selections)
+            }
             Self::SetFlatPattern {
                 base: Some(FlatBase::Face { face }),
                 ..
-            } => std::slice::from_ref(face),
-            _ => &[],
-        })
+            } => vec![face],
+            Self::Hole { place, end, .. } => {
+                let mut picks = place.selections();
+                picks.extend(end.selection());
+                picks
+            }
+            _ => Vec::new(),
+        }
     }
 
     #[must_use]
@@ -733,7 +758,7 @@ impl Edit {
         }
     }
 
-    fn check(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+    fn check_profile(&mut self, visit: impl FnOnce(&mut Target) -> bool) -> bool {
         match self {
             Self::Extrude {
                 name,
@@ -768,6 +793,13 @@ impl Edit {
                         .is_none_or(|r| picks(r, &[SelectionKind::Region]))
                     && (0.001..=360.).contains(&angle_deg.abs())
             }
+            _ => false,
+        }
+    }
+
+    fn check(&mut self, visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::Extrude { .. } | Self::Revolve { .. } => self.check_profile(visit),
             Self::Mirror { .. }
             | Self::LinearPattern { .. }
             | Self::CircularPattern { .. }
@@ -783,7 +815,7 @@ impl Edit {
                 ..
             } => {
                 text(name)
-                    && (1..=64).contains(&centers_mm.len())
+                    && (1..=MAX_HOLES).contains(&centers_mm.len())
                     && centers_mm.iter().flatten().copied().all(coordinate)
                     && length(*diameter_mm)
             }
@@ -821,6 +853,7 @@ impl Edit {
             | Self::Group { .. }
             | Self::AddParameter { .. }
             | Self::SetFlatPattern { .. } => self.check_tree(visit),
+            Self::Hole { .. } => self.check_step(visit),
             Self::SetUnits { .. } => true,
             Self::SetMaterial { body_steps, .. } | Self::RemoveMaterial { body_steps } => {
                 solid_inputs(body_steps, 1, visit)
@@ -878,6 +911,41 @@ impl Edit {
                         }
                         Some(FlatBase::Largest {}) | None => true,
                     }
+            }
+            _ => false,
+        }
+    }
+
+    /// The sketch whose points or curves a new step names besides other steps.
+    #[must_use]
+    pub const fn drawn_in(&self) -> Option<&Target> {
+        match self {
+            Self::Hole { place, .. } => place.drawn_in(),
+            _ => None,
+        }
+    }
+
+    /// The steps a dialog fills from picks of several kinds. A size of zero or less passes, since
+    /// the tool refuses it in the words of its dialog.
+    fn check_step(&mut self, visit: impl FnMut(&mut Target) -> bool) -> bool {
+        inputs::one_snapshot(&self.selections()) && self.check_faces(visit)
+    }
+
+    fn check_faces(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::Hole {
+                name,
+                place,
+                shape,
+                head,
+                end,
+                ..
+            } => {
+                text(name)
+                    && place.check(&mut visit)
+                    && shape.valid()
+                    && head.as_ref().is_none_or(HoleHead::valid)
+                    && end.check(&mut visit)
             }
             _ => false,
         }

@@ -227,7 +227,7 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         Edit::Combine { name, .. } => create(StepKind::Combine, name),
         Edit::Move { name, .. } => create(StepKind::Move, name),
         Edit::Scale { name, .. } => create(StepKind::Scale, name),
-        Edit::ThroughHole { name, .. } => create(StepKind::Hole, name),
+        Edit::ThroughHole { name, .. } | Edit::Hole { name, .. } => create(StepKind::Hole, name),
         Edit::Fillet { name, .. } => create(StepKind::Fillet, name),
         Edit::Chamfer { name, .. } => create(StepKind::Chamfer, name),
         Edit::Shell { name, .. } => create(StepKind::Shell, name),

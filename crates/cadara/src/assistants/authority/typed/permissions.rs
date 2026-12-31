@@ -52,8 +52,7 @@ fn permitted(change: &Change) -> bool {
                                 ..Sketch::default()
                             }
                 }
-                ModelingOperation::Hole(_)
-                | ModelingOperation::Fillet(_)
+                ModelingOperation::Fillet(_)
                 | ModelingOperation::Chamfer(_)
                 | ModelingOperation::Shell(_) => true,
                 _ => modeling::solid(c),
@@ -296,7 +295,8 @@ fn proven(
             | PartEdit::SetFlatPattern { .. }
             | PartEdit::RenameBody { .. }
             | PartEdit::SetMaterial { .. }
-            | PartEdit::RemoveMaterial { .. } => {
+            | PartEdit::RemoveMaterial { .. }
+            | PartEdit::Hole { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
             PartEdit::AddParameter { .. }

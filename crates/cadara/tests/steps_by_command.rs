@@ -5,24 +5,28 @@
 #[allow(dead_code)]
 #[path = "common/fillets.rs"]
 mod fillets;
+#[path = "steps_by_command/holes.rs"]
+mod holes;
 
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::commands::part_edit::Edit;
 use design_tools::inspection::{GeometryKey, Inspection, Item, Kind, Source};
-use design_tools::part_edit;
+use design_tools::{part_edit, PlanError};
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::pattern::PatternSource;
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
 use modeling_module::tool::inputs::StepInput;
-use modeling_module::topo::name::SubshapeKind;
+use modeling_module::topo::name::{SubshapeKind, TopoRef};
 use modeling_module::ModelingModule;
 use module::DataSection;
-use project::DocumentId;
+use occara::shape::Shape;
+use project::{DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use uuid::Uuid;
 
 fn data(part: &WorkspaceHarness) -> PersistentData {
@@ -73,53 +77,163 @@ fn both_picked(
     dialog: &[&str],
     command: impl FnOnce(Vec<Value>) -> Value,
 ) -> (Step, Step) {
-    let before = data(part);
-    let document = document_of(part);
-    let opened = part.view().clone();
-    let source = Source::Definition(part.data());
-    let cache = ModelCache::new(modules::kinds());
-    let inspection = Inspection::open(&opened, &cache, document, source).expect("the part opens");
-    for message in dialog {
-        part.msg(message);
-    }
-    part.msg("accept");
-    let step = data(part).steps().last().expect("a step").clone();
+    let messages = |part: &mut WorkspaceHarness| dialog.iter().for_each(|m| part.msg(m));
+    let (step, commanded, _) = both_shapes(part, messages, |step, pick| {
+        let input = StepInput::of(&step.operation, false)[0];
+        let picks: Vec<_> = input.held(&step.operation).iter().map(pick).collect();
+        assert!(!picks.is_empty(), "the dialog's step holds picks");
+        command(picks)
+    });
+    (step, commanded)
+}
 
-    let (mut keys, mut picks) = (BTreeMap::new(), Vec::new());
-    let snapshot = Uuid::new_v4();
-    let input = StepInput::of(&step.operation, false)[0];
-    for reference in input.held(&step.operation) {
-        let kind = Kind::Topology(reference.name.kind);
+/// The step the dialog adds that `dialog` opens and fills, the one a command adds to the same part
+/// and the part with it. `command` gets the dialog's step and what turns a face or edge it holds
+/// into the selection that stands for it.
+fn both_shapes(
+    part: &mut WorkspaceHarness,
+    dialog: impl FnOnce(&mut WorkspaceHarness),
+    command: impl FnOnce(&Step, &mut dyn FnMut(&TopoRef) -> Value) -> Value,
+) -> (Step, Step, PersistentData) {
+    let before = data(part);
+    let opened = part.view().clone();
+    let shapes = Shapes::of(part);
+    dialog(part);
+    part.msg("accept");
+    let after = data(part);
+    assert_eq!(after.steps().len(), before.steps().len() + 1);
+    let step = after.steps().last().expect("a step").clone();
+
+    let mut keys = BTreeMap::new();
+    let mut command = command(&step, &mut |held| shapes.pick(&opened, held, &mut keys));
+    command["name"] = json!(step.name);
+    let edit: Edit = serde_json::from_value(command).expect("the command is well formed");
+    let planned = shapes.plan(&opened, &edit, step.id, &keys);
+    let mut commanded = before;
+    for write in planned.expect("the command is accepted") {
+        commanded.apply(write);
+    }
+    let last = commanded.steps().last().expect("the command adds a step");
+    (step, last.clone(), commanded)
+}
+
+/// Picks the faces and edges of an open part like an assistant does.
+struct Shapes {
+    cache: ModelCache,
+    document: DocumentId,
+    data: DataId,
+    snapshot: Uuid,
+}
+
+impl Shapes {
+    fn of(part: &WorkspaceHarness) -> Self {
+        Self {
+            cache: ModelCache::new(modules::kinds()),
+            document: document_of(part),
+            data: part.data(),
+            snapshot: Uuid::new_v4(),
+        }
+    }
+
+    /// The selection standing for `held`, bound to its shape in `keys`.
+    fn pick(
+        &self,
+        view: &Arc<ProjectView>,
+        held: &TopoRef,
+        keys: &mut BTreeMap<Uuid, GeometryKey>,
+    ) -> Value {
+        let source = Source::Definition(self.data);
+        let inspection = Inspection::open(view, &self.cache, self.document, source);
+        let inspection = inspection.expect("the part opens");
+        let kind = Kind::Topology(held.name.kind);
         let (found, _) = inspection.page(kind, 0).expect("the part has a first page");
         let is_held = |key: &GeometryKey| {
             matches!(inspection.resolve(key, kind), Ok(Item::Subshape { reference: r, .. })
-                if r.name == reference.name)
+                if r.name == held.name)
         };
         let key = found.into_iter().find(is_held);
         let id = Uuid::new_v4();
         keys.insert(id, key.expect("the pick is on the first page"));
-        let kind = match reference.name.kind {
+        let kind = match held.name.kind {
             SubshapeKind::Face => "face",
             SubshapeKind::Edge => "edge",
             SubshapeKind::Vertex => "vertex",
         };
-        picks.push(
-            json!({"snapshot": snapshot, "document": document.uuid(), "id": id,
-            "path": [], "kind": kind}),
-        );
+        json!({"snapshot": self.snapshot, "document": self.document.uuid(), "id": id,
+            "path": [], "kind": kind})
     }
-    assert!(!picks.is_empty(), "the dialog's step holds picks");
-    let mut command = command(picks);
-    command["name"] = json!(step.name);
+
+    fn plan(
+        &self,
+        view: &Arc<ProjectView>,
+        edit: &Edit,
+        seed: Uuid,
+        keys: &BTreeMap<Uuid, GeometryKey>,
+    ) -> Result<Vec<ModelingTransaction>, PlanError> {
+        let planned = if edit.selections().is_empty() {
+            let part = view.open_data_by_id::<ModelingModule>(self.data);
+            let part = part.expect("the part is open").persistent;
+            part_edit::plan(part, &part.build(), edit, seed)
+        } else {
+            part_edit::plan_selected(view, &self.cache, self.document.uuid(), edit, seed, keys)
+        };
+        planned.map(|(writes, _, _)| writes)
+    }
+}
+
+/// Why `command` is refused for `part`, whose name and picks it gets like in [`both_shapes`].
+fn refusal(
+    part: &WorkspaceHarness,
+    command: impl FnOnce(&BuiltModel, &mut dyn FnMut(&TopoRef) -> Value) -> Value,
+) -> String {
+    let view = part.view().clone();
+    let shapes = Shapes::of(part);
+    let mut keys = BTreeMap::new();
+    let model = data(part).build();
+    let mut command = command(&model, &mut |held| shapes.pick(&view, held, &mut keys));
+    command["name"] = json!("Refused");
     let edit: Edit = serde_json::from_value(command).expect("the command is well formed");
-    let planned = part_edit::plan_selected(&opened, &cache, document.uuid(), &edit, step.id, &keys);
+    let planned = shapes.plan(&view, &edit, Uuid::new_v4(), &keys);
+    planned.expect_err("the command is refused").to_string()
+}
+
+/// `part` with the step `command` adds, which takes no picks.
+fn after(part: &WorkspaceHarness, command: &Value) -> PersistentData {
+    let mut after = data(part);
+    let edit: Edit = serde_json::from_value(command.clone()).expect("the command is well formed");
+    let planned = part_edit::plan(&after, &after.build(), &edit, Uuid::new_v4());
     let (writes, _, _) = planned.expect("the command is accepted");
-    let mut commanded = before;
     for write in writes {
-        commanded.apply(write);
+        after.apply(write);
     }
-    let commanded = commanded.steps().last().expect("the command adds a step");
-    (step, commanded.clone())
+    after
+}
+
+/// The face or edge of `model` whose middle lies nearest to `at`.
+fn near(model: &BuiltModel, kind: SubshapeKind, at: [f64; 3]) -> TopoRef {
+    let shapes: Vec<Shape> = match kind {
+        SubshapeKind::Face => model.shape.faces().map(|f| Shape::from_face(&f)).collect(),
+        _ => model.shape.edges().map(|e| Shape::from_edge(&e)).collect(),
+    };
+    let around = model.neighbors();
+    let named = shapes.iter().filter_map(|shape| around.reference(shape));
+    let apart = |reference: &TopoRef| {
+        let middle = reference.fingerprint.centroid;
+        (0..3).map(|i| (middle[i] - at[i]).powi(2)).sum::<f64>()
+    };
+    let nearest = named.min_by(|a, b| apart(a).total_cmp(&apart(b)));
+    nearest.expect("the model has shapes")
+}
+
+/// The volume of `part`, whose steps all build.
+fn volume(part: &PersistentData) -> f64 {
+    let model = part.build();
+    assert!(model.errors.is_empty(), "{:?}", model.errors);
+    let solids = model.bodies.iter().map(|body| {
+        assert!(body.shape.is_valid() && body.shape.is_closed_solid());
+        body.shape.volume()
+    });
+    solids.sum()
 }
 
 fn document_of(part: &WorkspaceHarness) -> DocumentId {

@@ -193,7 +193,7 @@ impl Scope {
                         edit,
                         output,
                     } => {
-                        self.bind_geometry(*document, &edit.selections(), &mut keys)
+                        self.bind_geometry(*document, edit.selections(), &mut keys)
                             .map_err(|e| e.at(index))?;
                         output
                     }
@@ -265,10 +265,10 @@ impl Scope {
 
     // Check every use, even when another operation already requested this ID.
     // Scope::evidence compares the entire issued selection and live snapshot.
-    fn bind_geometry(
+    fn bind_geometry<'a>(
         &self,
         document: Uuid,
-        selections: &[Selection],
+        selections: impl IntoIterator<Item = &'a Selection>,
         keys: &mut BTreeMap<Uuid, GeometryKey>,
     ) -> Result<(), Error> {
         for pick in selections {

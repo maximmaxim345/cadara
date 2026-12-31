@@ -618,6 +618,16 @@ pub fn run() -> Bench {
         json!({"action":"through_hole","name":"Bore","plane":"xy","centers_mm":[[5.5,0.5]],"diameter_mm":0.2}),
     );
 
+    let doc = next(b);
+    let top = [5.5, 0.5, 1.];
+    let [face] = b.near(doc, [(SubshapeKind::Face, top)]);
+    edit(
+        b,
+        doc,
+        json!({"action":"hole","name":"Bore","place":{"kind":"face","face":face,"at_mm":top},
+            "shape":{"kind":"round","diameter_mm":0.2},"end":{"kind":"blind","depth_mm":0.3}}),
+    );
+
     for (action, kind, picks, size) in [
         ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
         ("chamfer", SubshapeKind::Edge, "edges", "distance_mm"),

@@ -70,6 +70,7 @@ pub fn share_targets(schema: &mut Value) {
         let kind = json!({"const":kind});
         Value::from(picks(kind, (1, part_edit::MAX_PICKS), (0, 0)))
     };
+    let one = |kind: &str| Value::from(pick(json!({"const":kind})));
     let target = inline::<sketch_edit::Target>();
     let picks = json!({"type":"array","items":&target,"minItems":1,
         "maxItems":sketch_edit::MAX_PICKS,"uniqueItems":true});
@@ -83,6 +84,8 @@ pub fn share_targets(schema: &mut Value) {
         ("field", inline::<part_edit::Field>(), 2),
         ("faces", shapes("face"), 2),
         ("edges", shapes("edge"), 2),
+        ("face", one("face"), 2),
+        ("edge", one("edge"), 2),
         ("picks", picks, 2),
         ("target", target, 2),
         ("coordinate", inline::<sketch_edit::Coordinate>(), 3),
@@ -191,6 +194,9 @@ pub(super) fn face(_: &mut SchemaGenerator) -> Schema {
 }
 pub(super) fn datum_pick(_: &mut SchemaGenerator) -> Schema {
     pick(json!({"enum":["face","edge","vertex"]}))
+}
+pub(super) fn edge(_: &mut SchemaGenerator) -> Schema {
+    pick(json!({"const":"edge"}))
 }
 pub(super) fn joint_picks(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"enum":["face","edge"]}), (0, 2), (1, 1))
