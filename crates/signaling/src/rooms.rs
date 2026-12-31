@@ -45,6 +45,9 @@ pub struct Limits {
     pub absence: u64,
     /// Whether only hosts on the machine of the service may open rooms. Another one is let go.
     pub only_own_hosts: bool,
+    /// Connections kept for peers of this machine. With any, `connections_per_address` holds for
+    /// others alone.
+    pub kept_for_own: usize,
 }
 
 impl Default for Limits {
@@ -65,6 +68,29 @@ impl Default for Limits {
             link_time: 2 * MINUTE,
             absence: 10 * MINUTE,
             only_own_hosts: false,
+            kept_for_own: 0,
+        }
+    }
+}
+
+impl Limits {
+    /// For the service inside an app, which other devices on its local network come to.
+    #[must_use]
+    pub fn inside_an_app() -> Self {
+        Self {
+            // An app started from the Finder of macOS has 256 file handles for everything. Each
+            // guest needs one or two, and a few devices of the network must not fill it, nor all
+            // of them keep the app itself from its rooms.
+            connections: 100,
+            connections_per_address: 8,
+            kept_for_own: 40,
+            // The app itself opens them all.
+            rooms: 5_000,
+            rooms_per_address: 5_000,
+            opens_per_minute: 5_000,
+            misses_per_minute: 5_000,
+            only_own_hosts: true,
+            ..Self::default()
         }
     }
 }
@@ -83,6 +109,8 @@ pub enum Action {
 
 struct Peer {
     address: IpAddr,
+    /// Whether it is on the machine of the service.
+    is_own: bool,
     may_open: bool,
     rooms: HashSet<Room>,
     links: BTreeSet<LinkId>,
@@ -187,11 +215,28 @@ impl Rooms {
 
     /// Takes a new peer from `address`, or `None` when there are too many.
     pub fn connect(&mut self, address: IpAddr, now: u64) -> Option<Conn> {
-        let may_open = !self.limits.only_own_hosts || address.to_canonical().is_loopback();
+        let is_own = address.to_canonical().is_loopback();
         let address = counted(address);
-        let most = self.limits.connections_per_address;
-        if self.peers.len() >= self.limits.connections
-            || self.is_at(address, now, most, |usage| usage.connections)
+        let Limits {
+            connections,
+            connections_per_address,
+            only_own_hosts,
+            kept_for_own,
+            ..
+        } = self.limits;
+        let is_full = if kept_for_own == 0 || is_own {
+            self.peers.len() >= connections
+        } else {
+            let others = self.peers.values().filter(|peer| !peer.is_own);
+            others.count() + kept_for_own >= connections
+        };
+        // Whoever is on this machine could stop the app anyway.
+        let is_counted = kept_for_own == 0 || !is_own;
+        if is_full
+            || is_counted
+                && self.is_at(address, now, connections_per_address, |usage| {
+                    usage.connections
+                })
         {
             return None;
         }
@@ -200,7 +245,8 @@ impl Rooms {
         let (rooms, links) = (HashSet::new(), BTreeSet::new());
         let peer = Peer {
             address,
-            may_open,
+            is_own,
+            may_open: is_own || !only_own_hosts,
             rooms,
             links,
         };

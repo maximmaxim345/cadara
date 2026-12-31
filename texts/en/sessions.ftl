@@ -219,6 +219,10 @@ sessions-host-service = Host's server address
 # Hint below that field, in the box where a guest joins with a code.
 sessions-host-service-hint = This address applies only to this session. Your saved settings won't change.
 
+# Error below a field for the address of the signaling service. ws:// and wss:// are typed as they
+# stand here. An address with ws:// is not encrypted.
+sessions-service-unencrypted = An address that starts with ws:// only works on your local network. Enter one that starts with wss://.
+
 # Button that asks the host to let the user in. A few short words.
 sessions-ask = Request to join
 

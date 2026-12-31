@@ -31,7 +31,9 @@ The desktop app looks for others and can be called only while a session of
 it runs or while someone joins. The system may ask whether Hinagata may use
 the local network or accept connections. After a no, the service still
 works. The desktop app of a host refuses web pages that call it, also one open
-in a browser on the same machine.
+in a browser on the same machine. It takes 100 connections, at most 8 of each
+other device and 60 of all others together, so the app itself always reaches
+its own listener.
 
 | When | What it says |
 |---|---|
@@ -156,7 +158,15 @@ project's files.
   Off, the app neither looks there nor can be found there.
 - An address the app can't use says so in the box: "Enter an address
   that starts with wss://." or "Enter an address that starts with turn: or
-  turns:." The desktop app also takes `ws://`, a browser doesn't.
+  turns:." A browser takes only `wss://`. The desktop app also takes `ws://`,
+  which is not encrypted, for an address that can only be local: this
+  device, a private or link-local address, one of a VPN (`100.64.0.0/10`), a
+  name of one word or one ending in `.local`, `.lan`, `.internal`
+  or `.home.arpa`. For any other it says "An address that starts with ws://
+  only works on your local network. Enter one that starts with wss://." Saved
+  settings with such an address count as settings with an invalid one, and
+  a project joined over one says so when it opens and does not go back to
+  its session.
 
 On first use the hosted editor at `cad.hinagata.app` uses
 `wss://signal.hinagata.app/`, so the code alone is enough. Desktop and

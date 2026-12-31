@@ -1543,3 +1543,30 @@ fn removal_survives_failed_viewer_and_final_receipt_writes() {
     assert_eq!(table.alex.parts().len(), 2);
     assert_eq!(table.robin.parts().len(), 1);
 }
+
+#[test]
+fn a_way_back_over_an_unencrypted_service_on_the_internet_is_not_taken() {
+    let mut table = Table::joined("unencrypted-way", Access::Edit);
+    table.guest.disconnect();
+    let path = storage::layout::join_state_path(&table.alex.folder);
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut resume = |address: &str, over: Option<&str>| {
+        file["service"] = address.into();
+        file["over"] = over.into();
+        std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+        GuestSession::resume(&table.alex.folder, table.alex.me.clone(), &table.alex.reg)
+    };
+    let Err(error) = resume("ws://example.org/", None) else {
+        panic!("it would send the room of the pass unencrypted");
+    };
+    let text =
+        "An address that starts with ws:// only works on your local network. Enter one that \
+                starts with wss://.";
+    assert_eq!(error.to_string(), text);
+    // Nobody is looked for in a session that is over, and its copy opens as before.
+    let over = resume("ws://example.org/", Some("ended")).unwrap().unwrap();
+    assert!(matches!(over.stage(), Stage::Over(Over::Ended)));
+    let kept = resume("ws://192.168.1.7:8900/", None).unwrap().unwrap();
+    assert_eq!(kept.service().unwrap().as_str(), "ws://192.168.1.7:8900/");
+}

@@ -495,3 +495,31 @@ fn the_rooms_of_an_address_are_counted_until_they_close() {
         assert_eq!(rooms.tell(again, &open(name, 1), 11 * MINUTE), [opened]);
     }
 }
+
+/// The listener of an app takes few connections, which others on the network share.
+#[test]
+#[wasm_bindgen_test]
+fn a_few_devices_do_not_fill_the_service_of_one_device() {
+    let mut rooms = Rooms::new(Limits::inside_an_app());
+    let device = |n: u8| IpAddr::from([192, 168, 1, n]);
+    let fill = |rooms: &mut Rooms, devices: std::ops::Range<u8>| {
+        let all = devices.flat_map(|n| std::iter::repeat_n(device(n), 40));
+        all.filter(|from| rooms.connect(*from, 0).is_some()).count()
+    };
+    assert_eq!(fill(&mut rooms, 0..3), 24);
+    let host = rooms.connect([127, 0, 0, 1].into(), 0).unwrap();
+    rooms.tell(host, &open("4K7P", 1), 0);
+    let guest = rooms.connect(device(3), 0).unwrap();
+    rooms.introduce(host, guest, "4K7P", 0);
+
+    // A whole network leaves the app itself its share.
+    assert_eq!(fill(&mut rooms, 4..200), 60 - 24 - 1);
+    for _ in 0..39 {
+        let own = rooms.connect([127, 0, 0, 1].into(), 0).unwrap();
+        assert_eq!(
+            rooms.tell(own, &open(LONG, 1), 0).last(),
+            Some(&Action::Send(own, FromService::Opened { room: room(LONG) }))
+        );
+    }
+    assert_eq!(rooms.connect([127, 0, 0, 1].into(), 0), None);
+}

@@ -89,17 +89,7 @@ impl Nearby {
             behind_proxy: false,
             // The web app reaches no listener without TLS, and other pages have no business here.
             refuse_pages: true,
-            limits: Limits {
-                // Anybody on the network may use them up, and an app started from the Finder of
-                // macOS has 256 file handles for everything.
-                connections: 100,
-                rooms: 5_000,
-                rooms_per_address: 5_000,
-                opens_per_minute: 5_000,
-                misses_per_minute: 5_000,
-                only_own_hosts: true,
-                ..Limits::default()
-            },
+            limits: Limits::inside_an_app(),
         };
         let (started, starts) = std::sync::mpsc::sync_channel(1);
         let (stop, stopped) = oneshot::channel::<()>();

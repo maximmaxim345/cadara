@@ -1,7 +1,7 @@
 //! Taking part in the session of somebody else.
 
 use crate::{read_state, Device, ReadStateError, RequestCode};
-use connection::{GuestEvent, NotJoined, ServiceAddress, Visiting};
+use connection::{BadAddress, GuestEvent, NotJoined, ServiceAddress, Visiting};
 use joining::{Code, Inquiry, Name, Pass, Person, Receipt, Refusal, Way, MAX_RECEIPTS};
 use project::{Access, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
 use serde::de::DeserializeOwned;
@@ -232,7 +232,12 @@ impl GuestSession {
             return Ok(None);
         };
         let service = file.service.as_deref().map(ServiceAddress::parse);
-        let service = service.transpose().map_err(|_| ReadStateError::Damaged)?;
+        let service = match service.transpose() {
+            // Nobody is looked for any more.
+            Err(_) if file.over.is_some() => None,
+            Err(BadAddress::Service) => return Err(ReadStateError::Damaged),
+            service => service?,
+        };
         let stage = file.over.map_or(Stage::Looking, Stage::Over);
         let again = file.over.is_none().then(Instant::now);
         let mut peer = Peer::new(reg);

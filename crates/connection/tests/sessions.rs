@@ -469,6 +469,47 @@ fn an_address_is_checked_as_it_is_typed() {
             "{bad}"
         );
     }
+    for local in [
+        "localhost:8900",
+        "127.0.0.2",
+        "10.1.2.3:8900/cadara",
+        "172.31.0.1",
+        "192.168.1.7",
+        "169.254.3.4",
+        "100.64.0.1",
+        "[fd00::7]:8900",
+        "[fe80::1]",
+        "[::ffff:192.168.1.7]",
+        "server",
+        "server.local.",
+        "Server.Local",
+        "server.lan",
+        "server.home.arpa",
+        "server.corp.internal",
+    ] {
+        let parsed = ServiceAddress::parse(&format!("ws://{local}"));
+        assert!(parsed.is_ok(), "{local}");
+    }
+    for public in [
+        "example.org",
+        "local.example.org",
+        "localhost.example.org",
+        "home.arpa.example.org",
+        "93.184.216.34",
+        "100.128.0.1",
+        "172.32.0.1",
+        "0.0.0.0",
+        "[2001:db8::1]",
+        "[::ffff:93.184.216.34]",
+        "1572395042",
+    ] {
+        assert_eq!(
+            ServiceAddress::parse(&format!("ws://{public}")),
+            Err(BadAddress::Unencrypted),
+            "{public}"
+        );
+        assert!(ServiceAddress::parse(&format!("wss://{public}")).is_ok());
+    }
     let relay = |address| Relay::new(address, "alex", "secret");
     for good in [
         "turn:example.org",
