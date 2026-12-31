@@ -2208,6 +2208,8 @@ pub struct ShellHarness {
     held_meshes: Option<Arc<HeldWork>>,
     /// The window's widget tree between the events of the `ui_*` input and [`Self::page_event`].
     ui: Ui,
+    /// The window's widget tree between the calls of [`Self::draw_window`].
+    drawn: iced_runtime::user_interface::Cache,
 }
 
 /// What a frame of [`ShellHarness`] draws while it settles.
@@ -2357,6 +2359,7 @@ impl ShellHarness {
             closes: false,
             held_meshes: None,
             ui: Ui::new(),
+            drawn: iced_runtime::user_interface::Cache::default(),
         }
     }
 
@@ -2393,6 +2396,7 @@ impl ShellHarness {
             closes: false,
             held_meshes: None,
             ui: Ui::new(),
+            drawn: iced_runtime::user_interface::Cache::default(),
         }
     }
 
@@ -2408,6 +2412,7 @@ impl ShellHarness {
             closes: false,
             held_meshes: None,
             ui: Ui::new(),
+            drawn: iced_runtime::user_interface::Cache::default(),
         }
     }
 
@@ -3124,6 +3129,7 @@ impl ShellHarness {
     pub fn restart(&mut self) {
         self.app = crate::App::new(false);
         self.ui = Ui::new();
+        self.drawn = iced_runtime::user_interface::Cache::default();
     }
 
     /// Starts the shell again on the same projects folder outside a debug session, as the user
@@ -3131,6 +3137,7 @@ impl ShellHarness {
     pub fn launch(&mut self) {
         self.app = crate::App::new(true);
         self.ui = Ui::new();
+        self.drawn = iced_runtime::user_interface::Cache::default();
     }
 
     /// Lets the shell open projects holding data of `M`, until it starts again.
@@ -3148,6 +3155,7 @@ impl ShellHarness {
             closes: false,
             held_meshes: None,
             ui: Ui::new(),
+            drawn: iced_runtime::user_interface::Cache::default(),
         }
     }
 
@@ -5293,16 +5301,16 @@ impl ShellHarness {
         self.run(crate::Message::Poll);
     }
 
-    /// Draws the window once as after a message: its widgets laid out by `renderer`, and what the
-    /// view computes before it renders.
+    /// Draws the window once as after a message: its widgets laid out by `renderer`, keeping the
+    /// state of those drawn before, and what the view computes before it renders.
     ///
     /// # Panics
     /// Panics when the view fails to compute.
     pub fn draw_window(&mut self, renderer: &mut iced::Renderer) {
-        let cache = iced_runtime::user_interface::Cache::default();
+        let cache = std::mem::take(&mut self.drawn);
         let ui =
             iced_runtime::UserInterface::build(self.app.view(), self.app.window, cache, renderer);
-        drop(ui);
+        self.drawn = ui.into_cache();
         self.frame();
         if let Some(tab) = self.app.tab() {
             let computed = tab.viewport.compute_primitive();
