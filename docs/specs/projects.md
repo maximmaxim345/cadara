@@ -266,7 +266,7 @@ document explorer.
   right press on it or on the project's breadcrumb segment (a long press on
   the title) opens the project's menu, as on its card.
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`
-  (`duplicate.md`), `Move to ▸`, `Delete`. On an inline part: `Open`,
+  (`duplicate.md`), `Copy to project…` (`copy-to-project.md`), `Move to ▸`, `Delete`. On an inline part: `Open`,
   `Rename`, `Move to own document`, `Delete`. On folders: `New part here`,
   `New assembly here`, `New drawing here`, `New folder here`, `Import STEP or
   STL here…`, `Open folder`, `Rename`, `Delete`. On empty space the same up
@@ -304,7 +304,8 @@ document explorer.
 
 What was done on the page in this session is undone there, step by step:
 creating, renaming, moving and deleting documents and folders,
-duplicating documents (`duplicate.md` section 6.1), and renaming,
+duplicating documents (`duplicate.md` section 6.1), copies from another
+project (`copy-to-project.md` section 3), and renaming,
 deleting and moving out inline parts. So is a merge of a branch into the
 open one (`branches.md` section 8), which reads `Undo merge of Tall`.
 Changes inside a document belong to that document's own Undo.

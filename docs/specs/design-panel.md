@@ -663,6 +663,7 @@ Replaces the always-visible text input.
   - `Rename` (F2 when the title has focus)
   - `Duplicate` (`duplicate.md`), not for a part modeled in an Assembly,
     which has `Move to own document` and `Show assembly` here
+  - `Copy to project…` (`copy-to-project.md`), wherever `Duplicate` is
   - `Replace file…` for an Assembly imported from a file
     (`attachments-and-step-import.md`, Part 4)
   - `Length: Millimeters ▸` and `Angle: Degrees ▸`, submenus with every

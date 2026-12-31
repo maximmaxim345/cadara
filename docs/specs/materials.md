@@ -623,6 +623,7 @@ material still resolves.
 | An inline part in an Assembly | Its assignments are in its own data, edited in its own tab ("Part 1 (in Table)"). The library is the project's, the same for every document. |
 | A part placed in an Assembly | Its instances draw in the source Part's materials. A change in the Part's tab shows in every open Assembly without a rebuild. An instance with parameter overrides resolves the same rules on its own build. Setting a material on an instance alone comes later (open question 8). |
 | A pinned instance (plan step 36, not built yet) | The pin freezes which material each body has and the library as the pinned history holds it, since the library lies in the same log (plan decision 28): editing PLA later changes neither the pinned part's look nor its mass until the pin is updated (open question 16). |
+| A document is copied into another project | The materials it uses come along or are found there (`copy-to-project.md` section 2). |
 | A document is duplicated | The copy's Part holds the same assignments and uses the same library. |
 | A project is copied, exported as `.cadara` or opened on another machine | The library travels in the log. The other app's built in list changes nothing in it. |
 | An imported STEP body with a color | No material, and it shows the color of the file (section 1, Import). |

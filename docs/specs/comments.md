@@ -76,6 +76,7 @@ History timeline.
 | --- | --- |
 | The document is renamed or moved | Nothing. |
 | The document is duplicated | The copy has the threads too, pinned to the copy's own part and its inline parts. From then on the two lists are separate. Comments about a part that moved to its own document stay with the original, and the others keep their numbers. |
+| The document is copied into another project | The comments stay behind (`copy-to-project.md`). |
 | The document is deleted | Goes with it and comes back with Undo. Comments it holds on a part that moved to its own document go too, and the question before says how many (`Also deletes 2 comments on Leg.`). The part's own comments, which counted on from those, then count from 1 again. The question says that too (`Later ones get new numbers.`). |
 | An inline part moves to its own document | Its comments stay where they are saved, and its tab goes on showing them with their numbers. New ones are saved in its own document and count on from there. An answer goes to the document of its thread. |
 | Undo takes that move back | The comments written since stay with the part, after those of its Assembly, and can still be answered. No document owns them until Redo. A later comment in the Assembly can raise their numbers, and so can one on the part after it moved out again. |
