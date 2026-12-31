@@ -4,7 +4,7 @@ use crate::number::Unit;
 use crate::number_text::with_unit;
 use crate::operation::coil::MAX_TURNS;
 use crate::operation::gear::Gear;
-use crate::operation::import::TRIANGLES;
+use crate::operation::import::{Damage, TRIANGLES};
 use crate::operation::open_chain::ChainError;
 use crate::operation::pattern::MAX_COUNT;
 use crate::operation::sketch::ComputeRegionsError;
@@ -118,6 +118,27 @@ pub struct StepWarning {
     pub accept: Vec<ModelingTransaction>,
     /// A failure naming the input that picking again repairs.
     pub pick_again: Option<WalkError>,
+}
+
+/// What an Import step could not bring in as its file means it, parts by their names, which are
+/// empty for one without. One of a single part knows only the bodies that part lacks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOut {
+    /// The name of the file.
+    pub file: String,
+    /// Bodies without a shape.
+    pub damaged: Vec<Damage>,
+    /// Lie at the origin of their assembly.
+    pub misplaced: Vec<String>,
+    /// Files it refers to that hold parts of it.
+    pub other_files: Vec<String>,
+}
+
+impl LeftOut {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.damaged.is_empty() && self.misplaced.is_empty() && self.other_files.is_empty()
+    }
 }
 
 /// An entry of a list a step picks into that the step found nothing for.

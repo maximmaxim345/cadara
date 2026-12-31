@@ -2,7 +2,7 @@ use super::{body_is_empty, WalkState};
 use crate::body::{FileColor, Given};
 use crate::operation::import::names::{BodyNames, FileName};
 use crate::operation::import::{self, Damage, Import, ImportNames};
-use crate::step_error::{ImportError, StepWarning};
+use crate::step_error::{ImportError, LeftOut, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, OperationError, Shape};
@@ -46,7 +46,8 @@ impl WalkState<'_> {
             self.names.note_damaged(step, bodies.collect());
         }
         let tree = contents.as_ref().as_ref().ok();
-        for message in tree.map_or_default(|tree| warnings(import, tree, &solids)) {
+        let left_out = tree.map_or_default(|tree| left_out(import, tree, &solids));
+        for message in tree.map_or_default(|tree| warnings(import, tree, &left_out)) {
             self.warnings.push(StepWarning {
                 step,
                 message,
@@ -54,6 +55,8 @@ impl WalkState<'_> {
                 pick_again: None,
             });
         }
+        self.left_out
+            .extend(Some(left_out).filter(|left_out| !left_out.is_empty()));
         let whole = (names.iter().zip(&solids)).filter(|(_, solid)| !solid.is_damaged());
         // Meshing writes into shapes, so every walk gets its own copy of the cached ones.
         let Ok(copies) = whole
@@ -109,8 +112,8 @@ impl WalkState<'_> {
     }
 }
 
-/// What `import` lacks of its file or reads wrong, `solids` being those it brings in.
-fn warnings(import: &Import, tree: &StepTree, solids: &import::Solids) -> Vec<String> {
+/// What `import` reads wrong of its file or lacks, `left_out` of it.
+fn warnings(import: &Import, tree: &StepTree, left_out: &LeftOut) -> Vec<String> {
     let mut messages = Vec::new();
     if tree.distorts && !import.placed_as_written {
         messages.push(
@@ -137,13 +140,23 @@ fn warnings(import: &Import, tree: &StepTree, solids: &import::Solids) -> Vec<St
             tree.missing_files.join(", ")
         ));
     }
-    // Neither does a part tell where the file places it.
-    let misplaced = import.part.is_none().then_some(&tree.misplaced[..]);
-    // Nor does it lack another part the kernel made nothing of.
-    let unmade = import.part.is_none().then_some(&tree.unmade[..]);
-    let damaged = Damage::of(solids, unmade.unwrap_or_default());
-    messages.extend(import::damages(&damaged, misplaced.unwrap_or_default()));
+    messages.extend(import::damages(&left_out.damaged, &left_out.misplaced));
     messages
+}
+
+/// What `import` lacks of its file, `solids` being those it brings in. A step of one part doesn't
+/// use where the file places it.
+fn left_out(import: &Import, tree: &StepTree, solids: &import::Solids) -> LeftOut {
+    let whole = |names: &Vec<String>| match import.part {
+        None => names.clone(),
+        Some(_) => Vec::new(),
+    };
+    LeftOut {
+        file: import.file_name.clone(),
+        damaged: Damage::of(solids, &whole(&tree.unmade)),
+        misplaced: whole(&tree.misplaced),
+        other_files: whole(&tree.missing_files),
+    }
 }
 
 const fn imported(step: Uuid, kind: SubshapeKind, name: FileName) -> TopoName {

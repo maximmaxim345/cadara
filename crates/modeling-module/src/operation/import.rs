@@ -590,8 +590,9 @@ pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportErro
     Ok(tree)
 }
 
-/// `names` as a list, where the empty one stands for the parts without a name.
-fn listed(names: &[String]) -> String {
+/// `names` of parts of a file as a list, where the empty one stands for the parts without a name.
+#[must_use]
+pub fn part_names(names: &[String]) -> String {
     let unnamed = words::import_unnamed_parts();
     let names = names.iter().map(|name| match name.as_str() {
         "" => unnamed,
@@ -651,15 +652,21 @@ impl std::fmt::Display for Damage {
     }
 }
 
+/// `damaged` as a list.
+#[must_use]
+pub fn damaged_parts(damaged: &[Damage]) -> String {
+    let parts: Vec<_> = damaged.iter().map(ToString::to_string).collect();
+    parts.join(", ")
+}
+
 /// Says which bodies come in without a shape and which parts away from their place.
 pub(crate) fn damages(damaged: &[Damage], misplaced: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     if !damaged.is_empty() {
-        let damaged: Vec<_> = damaged.iter().map(ToString::to_string).collect();
-        lines.push(words::import_damaged_parts(damaged.join(", ")));
+        lines.push(words::import_damaged_parts(damaged_parts(damaged)));
     }
     if !misplaced.is_empty() {
-        lines.push(words::import_misplaced_parts(listed(misplaced)));
+        lines.push(words::import_misplaced_parts(part_names(misplaced)));
     }
     lines
 }

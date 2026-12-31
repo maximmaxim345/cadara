@@ -7,7 +7,7 @@ use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
 use crate::operation::import::was_cut_off;
 use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
-use crate::step_error::{InputError, WalkError};
+use crate::step_error::{InputError, LeftOut, WalkError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::{NameRegistry, StoredNames};
 use occara::shape::{Compound, Shape};
@@ -132,6 +132,7 @@ pub(super) struct Saved {
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
     lost_picks: Vec<LostPick>,
+    left_out: Vec<LeftOut>,
     next_sides: Vec<NextSide>,
     sketch_outputs: HashMap<Uuid, Arc<SketchOutput>>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
@@ -585,6 +586,7 @@ impl WalkState<'_> {
             warnings: self.warnings.clone(),
             notes: self.notes.clone(),
             lost_picks: self.lost_picks.clone(),
+            left_out: self.left_out.clone(),
             next_sides: self.next_sides.clone(),
             sketch_outputs: self.sketch_outputs.clone(),
             datum_frames: self.datum_frames.clone(),
@@ -691,6 +693,7 @@ impl WalkState<'_> {
         self.warnings.clone_from(&saved.warnings);
         self.notes.clone_from(&saved.notes);
         self.lost_picks.clone_from(&saved.lost_picks);
+        self.left_out.clone_from(&saved.left_out);
         self.next_sides.clone_from(&saved.next_sides);
         self.sketch_outputs.clone_from(&saved.sketch_outputs);
         self.datum_frames.clone_from(&saved.datum_frames);
