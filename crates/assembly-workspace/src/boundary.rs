@@ -2002,13 +2002,13 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
+        if self.asks() {
+            return None;
+        }
         self.stop_animation(cx);
         Self::cancel_part_drag(cx);
         self.cancel_pull(cx);
         self.cancel_pattern_drag(cx);
-        if self.confirm_delete.is_some() {
-            return None;
-        }
         let undone = self.undo_redo(cx, redo);
         Self::close_deleted_explosion(cx);
         undone
