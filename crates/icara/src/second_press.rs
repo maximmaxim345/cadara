@@ -1,14 +1,15 @@
 //! The second press of a double click on something the first press replaced or covered.
 
-use crate::pointer::{self, NotedPress};
+use crate::pointer::{self, Gesture, Kind, NotedPress, Tracker};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{Element, Event, Length, Rectangle, Size, Vector};
 
-/// Wraps `content` that opens on a press, so the second press of a double click with the mouse or
-/// a finger sends `on_second` in place of pressing what `content` has there. With `None` that
-/// press does nothing.
+/// Sends `on_second` for the second press of a double click on `content`, which the first opened.
+///
+/// That press does nothing to what `content` has there. A finger sends it with its second tap, once
+/// it lifts. With `None` a second press does nothing at all.
 pub fn second_press<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_second: Option<Message>,
@@ -24,8 +25,12 @@ struct SecondPress<'a, Message> {
     on_second: Option<Message>,
 }
 
-/// The press that opened the content, until the next one.
-struct State(Option<NotedPress>);
+struct State {
+    /// The press that opened the content, until the next one.
+    first: Option<NotedPress>,
+    /// The second press of a finger, until it lifts or can't become a tap anymore.
+    second: Tracker,
+}
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SecondPress<'_, Message> {
     fn tag(&self) -> tree::Tag {
@@ -33,7 +38,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SecondPres
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State(pointer::last_press()))
+        tree::State::new(State {
+            first: pointer::last_press(),
+            second: Tracker::default(),
+        })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -107,14 +115,26 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SecondPres
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let state = tree.state.downcast_mut::<State>();
+        let bounds = layout.bounds();
         if let Some(press) = pointer::press_of(event) {
-            let first = tree.state.downcast_mut::<State>().0.take();
-            let second = first.is_some_and(|first| first.doubled_by(&press));
-            if second && cursor.is_over(layout.bounds()) && !shell.is_event_captured() {
-                if let Some(message) = &self.on_second {
+            state.second = Tracker::default();
+            let second = (state.first.take()).is_some_and(|first| first.doubled_by(&press));
+            if second && cursor.is_over(bounds) && !shell.is_event_captured() {
+                if press.kind() == Kind::Touch {
+                    let _ = (state.second).update(event, cursor, bounds, (true, false), shell);
+                } else if let Some(message) = &self.on_second {
                     shell.publish(message.clone());
                 }
                 shell.capture_event();
+                return;
+            }
+        } else if state.second.press().is_some() {
+            let gesture = (state.second).update(event, cursor, bounds, (true, false), shell);
+            if matches!(gesture, Some(Gesture::Tap { .. })) {
+                if let Some(message) = &self.on_second {
+                    shell.publish(message.clone());
+                }
                 return;
             }
         }

@@ -329,7 +329,7 @@ impl App {
             Message::HoverMenu,
             Message::CloseMenu,
         );
-        // The first press of a double click on the title already opened its menu.
+        // The first press or tap of a double one on the title already opened its menu.
         let rename = Message::Title(crate::title::TitleMessage::StartDocRename);
         Some(match target {
             ShellMenu::Title => icara::second_press(menu, Some(rename)),

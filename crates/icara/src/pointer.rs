@@ -40,6 +40,10 @@ pub(crate) struct NotedPress {
 }
 
 impl NotedPress {
+    pub(crate) const fn kind(&self) -> Kind {
+        self.kind
+    }
+
     /// Whether `next` makes this press the first one of a double click.
     pub(crate) fn doubled_by(&self, next: &Self) -> bool {
         self.kind == next.kind
