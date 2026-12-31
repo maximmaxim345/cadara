@@ -70,6 +70,37 @@ impl RefusedWork {
 }
 
 impl Project {
+    /// Work a guest can move into an offline copy once the session is over.
+    /// `waiting` lists only its own refused or unconfirmed entries. A lost receipt
+    /// can leave a shared change among them. Keep everything a confirmed entry
+    /// or another writer's work builds on, even indirectly.
+    #[must_use]
+    pub fn offline_work(&self, waiting: impl Iterator<Item = LogKey>) -> Option<RefusedWork> {
+        let mut pending: HashSet<_> = waiting.collect();
+        if pending.is_empty() {
+            return None;
+        }
+        let index = Index::new(&self.log);
+        // A host edit can have arrived and still be waiting for replay.
+        for entry in self.waiting() {
+            for named in index.names(entry) {
+                pending.remove(&named);
+            }
+        }
+        // Every entry names only lower keys, so a single backward pass suffices.
+        let mut out = BTreeMap::new();
+        for (key, entry) in index.entries.iter().rev() {
+            if pending.contains(key) {
+                out.insert(*key, Denial::Removed);
+            } else {
+                for named in index.names(entry) {
+                    pending.remove(&named);
+                }
+            }
+        }
+        self.copy_work(out)
+    }
+
     /// The entries of this project's log among `refused` with everything that builds on them,
     /// and the copy that keeps them. `None` when the log holds none of them.
     ///
@@ -81,7 +112,10 @@ impl Project {
         if refused.is_empty() {
             return None;
         }
-        let refused = self.with_what_builds_on(refused);
+        self.copy_work(self.with_what_builds_on(refused))
+    }
+
+    fn copy_work(&self, refused: BTreeMap<LogKey, Denial>) -> Option<RefusedWork> {
         if refused.is_empty() {
             return None;
         }
@@ -169,10 +203,7 @@ impl Project {
             .history
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        *self
-            .replay
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.replays = std::sync::Mutex::default();
         self.snapshots = std::sync::Mutex::default();
         let named = self.attachment_ids();
         std::sync::Arc::make_mut(&mut self.attachments).retain(|id, _| named.contains(id));

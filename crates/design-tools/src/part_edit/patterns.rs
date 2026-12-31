@@ -1,13 +1,13 @@
 //! Copy a whole body or the material changed by one earlier feature.
 use super::{
-    create_feature, dialog::New, id, problem, profiles, solids, step, whole, wire, BuiltModel,
-    Edit, Error, ModelingOperation, PersistentData, Step, Target, Tx,
+    create_feature, dialog::New, id, problem, profiles, solids, step, whole, whole_part, wire,
+    BuiltModel, Edit, Error, ModelingOperation, PersistentData, Step, Target, Tx,
 };
 use design_commands::valid_distance_mm;
 use modeling_module::{
     body::BodyId,
     expression::{Parameter, Values},
-    inputs::ProjectInputs,
+    inputs::{Halt, ProjectInputs, WalkedStep},
     number::Input,
     operation::pattern::{Pattern, PatternSource, WorldAxis},
     persistent_data::WalkCache,
@@ -17,7 +17,9 @@ use modeling_module::{
     topo::name::{NameTag, TopoName},
 };
 use occara::shape::Shape;
+use project::{Attachment, AttachmentId};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -323,11 +325,23 @@ fn check_names(model: &BuiltModel, instances: u64) -> Result<(), Error> {
     Ok(())
 }
 
-struct Host<'a>(&'a [Parameter]);
+/// What the checked Part reads: the parameters of the Assembly around it and the files of its project.
+struct Host<'a> {
+    outer: &'a [Parameter],
+    files: &'a dyn ProjectInputs,
+}
 
 impl ProjectInputs for Host<'_> {
+    fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
+        self.files.attachment(id)
+    }
+
+    fn halted(&self, step: WalkedStep) -> Option<Halt> {
+        self.files.halted(step)
+    }
+
     fn outer_parameters(&self, _: &[String]) -> Vec<Parameter> {
-        self.0.to_vec()
+        self.outer.to_vec()
     }
 }
 
@@ -336,14 +350,13 @@ impl ProjectInputs for Host<'_> {
 // A shared cache reuses the already checked leading steps.
 fn check_prefixes(
     part: &PersistentData,
-    host: &[Parameter],
+    inputs: &Host<'_>,
     budget: &Budget,
     last: Uuid,
 ) -> Result<(), Error> {
     if part.steps().len() > MAX_PREFIX_STEPS {
         return Err(Error::TooLarge);
     }
-    let inputs = Host(host);
     let cache = WalkCache::default();
     let mut previous = Rollback::Start;
     let mut remaining = MAX_PREFIX_PATTERNS;
@@ -359,8 +372,8 @@ fn check_prefixes(
                 hidden_parts: &BTreeSet::new(),
                 handle_drag: false,
             };
-            let prefix = part.build_shown_cached(session, &inputs, &cache.walk());
-            whole(&prefix)?;
+            let prefix = part.build_shown_cached(session, inputs, &cache.walk());
+            whole_part(part, &prefix)?;
             check_names(&prefix, demand.instances)?;
             if step.id == last {
                 return Ok(());
@@ -374,7 +387,7 @@ fn check_prefixes(
 pub(super) fn check_budget(
     before: &PersistentData,
     after: &PersistentData,
-    host: &[Parameter],
+    (host, files): (&[Parameter], &dyn ProjectInputs),
     model: Option<&BuiltModel>,
 ) -> Result<(), Error> {
     if !after
@@ -426,7 +439,8 @@ pub(super) fn check_budget(
             return Ok(());
         }
     }
-    check_prefixes(after, host, &next, last)
+    let inputs = Host { outer: host, files };
+    check_prefixes(after, &inputs, &next, last)
 }
 
 /// Check the build immediately after appending the pattern, before any
@@ -539,7 +553,7 @@ pub(super) fn create(new: New, edit: &Edit) -> Result<Vec<Tx>, Error> {
         id: seed,
         ..
     } = new;
-    whole(model)?;
+    whole_part(part, model)?;
     check_names(
         model,
         u64::from(edit.pattern_count().ok_or(Error::Invalid)?),

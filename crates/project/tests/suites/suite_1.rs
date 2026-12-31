@@ -17,6 +17,8 @@ mod branch_lines;
 mod branching;
 #[path = "../clocks.rs"]
 mod clocks;
+#[path = "../copying.rs"]
+mod copying;
 #[path = "../damaged.rs"]
 mod damaged;
 #[path = "../data_management.rs"]
@@ -31,6 +33,8 @@ mod float_round_trip;
 mod folders;
 #[path = "../follower.rs"]
 mod follower;
+#[path = "../given.rs"]
+mod given;
 #[path = "../growing_log.rs"]
 mod growing_log;
 #[path = "../history.rs"]

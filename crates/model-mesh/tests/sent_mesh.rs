@@ -1,3 +1,4 @@
+use model_mesh::names_around::NamesAround;
 use model_mesh::rich_mesh::{mesh_with, rich_mesh, RichMesh};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::sketch::{
@@ -122,14 +123,15 @@ fn a_mesh_read_from_bytes_keeps_no_room_to_grow() {
         list.capacity() - list.len()
     }
     let read = RichMesh::from_bytes(&rich_mesh(&previewed_block()).to_bytes()).unwrap();
+    let around = |names: &NamesAround| names.iter().map(|name| spare(&name.parents)).sum::<usize>();
     let faces = read
         .faces
         .iter()
-        .map(|face| spare(&face.adjacency) + spare(&face.edges) + spare(&face.name.parents));
+        .map(|face| around(&face.adjacency) + around(&face.edges) + spare(&face.name.parents));
     let edges = read
         .edges
         .iter()
-        .map(|edge| spare(&edge.adjacency) + spare(&edge.polyline) + spare(&edge.name.parents));
+        .map(|edge| around(&edge.adjacency) + spare(&edge.polyline) + spare(&edge.name.parents));
     let unnamed = read.unnamed_edges.iter().map(spare);
     assert_eq!(faces.chain(edges).chain(unnamed).sum::<usize>(), 0);
 }

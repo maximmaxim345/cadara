@@ -5,13 +5,13 @@ use crate::boundary::DialogMessage;
 use crate::dimension_dialog::DimensionDialog;
 use crate::list_dialog::ListDialog;
 use crate::note_dialog::NoteDialog;
-use crate::panels::note;
+use crate::panels::{name_of, note};
 use crate::sheet_dialog::SheetDialog;
 use crate::title_dialog::TitleDialog;
 use crate::view_dialog::{self, ViewDialog, ViewMessage};
 use crate::{says, Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::tool::{self, DrawingTool, Refusal, Writes};
-use drawing_module::{Drawing, Scale};
+use drawing_module::{Drawing, DrawingModule, Scale};
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
 use model_io::sheet::scale_name;
@@ -131,6 +131,28 @@ pub enum Dialog {
     List(ListDialog),
 }
 
+/// What a dialog can't do without.
+#[derive(Clone, Copy)]
+enum Item {
+    Sheet(uuid::Uuid),
+    View(uuid::Uuid),
+    Dimension(uuid::Uuid),
+    Note(uuid::Uuid),
+    List(uuid::Uuid),
+}
+
+impl Item {
+    fn is_in(self, drawing: &Drawing) -> bool {
+        match self {
+            Self::Sheet(id) => drawing.sheet(id).is_some(),
+            Self::View(id) => drawing.view(id).is_some(),
+            Self::Dimension(id) => drawing.dimension(id).is_some(),
+            Self::Note(id) => drawing.note(id).is_some(),
+            Self::List(id) => drawing.parts_table(id).is_some(),
+        }
+    }
+}
+
 impl Dialog {
     pub fn can_step(&self, redo: bool) -> bool {
         match self {
@@ -201,6 +223,51 @@ impl Dialog {
             Self::Note(dialog) => drawing.note(dialog.id).is_some(),
             Self::List(dialog) => dialog.applies_to(drawing),
         }
+    }
+
+    /// What was chosen and typed in it, and which sheet, view, dimension, note or parts list
+    /// of `drawing`, the data `data`, it is for. `None` while Accept would save nothing.
+    pub fn typed(&self, drawing: &Drawing, data: project::DataId) -> Option<workspace::Typed> {
+        if self.idle() || !self.changed() {
+            return None;
+        }
+        let first_line = |id| {
+            let note = drawing.note(id)?;
+            Some(note.text.lines().next().unwrap_or_default().to_owned())
+        };
+        let (item, text) = match self {
+            Self::View(dialog) => (Item::View(dialog.stands_on()?), String::new()),
+            Self::Sheet(dialog) => (Item::Sheet(dialog.id), dialog.typed_name()),
+            Self::Title(dialog) => (Item::Sheet(dialog.id), dialog.typed()),
+            Self::Dimension(dialog) if dialog.new => {
+                (Item::View(dialog.view()?), dialog.typed_texts())
+            }
+            Self::Dimension(dialog) => (Item::Dimension(dialog.id), dialog.typed_texts()),
+            Self::Note(dialog) => {
+                let item = if dialog.new {
+                    Item::Sheet(dialog.sheet())
+                } else {
+                    Item::Note(dialog.id)
+                };
+                (item, dialog.choices.now.text.clone())
+            }
+            Self::List(dialog) if dialog.new => (Item::View(dialog.view), String::new()),
+            Self::List(dialog) => (Item::List(dialog.id), String::new()),
+        };
+        let about = match item {
+            Item::Sheet(id) => drawing.sheet(id)?.name.clone(),
+            Item::View(id) => name_of(drawing, id).into(),
+            Item::Dimension(_) | Item::List(_) => self.title(),
+            Item::Note(id) => first_line(id)?,
+        };
+        Some(workspace::Typed {
+            about: Some(about),
+            text,
+            held: Box::new(move |_, view| {
+                view.open_data_by_id::<DrawingModule>(data)
+                    .is_some_and(|drawing| item.is_in(drawing.persistent))
+            }),
+        })
     }
 
     /// Nothing is lost when another dialog takes its place.
@@ -471,7 +538,8 @@ impl DrawingWorkspace {
         self.write(cx);
     }
 
-    /// Writes what the dialog chose and closes it.
+    /// Writes what the dialog chose and closes it, which stays open when the project takes no
+    /// change now.
     pub(crate) fn write(&mut self, cx: &mut Cx<'_>) {
         let read = cx.read();
         if !self.can_accept(&read) {
@@ -484,8 +552,9 @@ impl DrawingWorkspace {
         let Some(dialog) = self.dialog.take() else {
             return;
         };
-        if !writes.is_empty() {
-            self.commit(cx, writes);
+        if !writes.is_empty() && !self.commit(cx, writes) {
+            self.dialog = Some(dialog);
+            return;
         }
         self.sheet = dialog.new_sheet().or(self.sheet);
         match &dialog {

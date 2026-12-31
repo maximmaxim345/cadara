@@ -238,14 +238,30 @@ use desktop_mcp::policy::{Call, Error, Role};
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
 use modeling_module::{
+    operation::{
+        import::{FileFormat, Import},
+        ModelingOperation,
+    },
     persistent_data::{ModelingTransaction, Rename},
     ModelingModule,
 };
 use module::{DataSection, Module};
-use project::{ChangeBuilder, DataView, Project, ProjectView, UserId};
+use project::{AttachmentId, ChangeBuilder, DataView, Project, ProjectView, UserId};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// The step that imports the STEP file `attachment`.
+fn imported(attachment: AttachmentId) -> ModelingOperation {
+    ModelingOperation::Import(Import {
+        attachment,
+        file_name: "plate.step".into(),
+        placed_as_written: true,
+        part: None,
+        names: None,
+        format: FileFormat::Step,
+    })
+}
 
 struct Window {
     project: Project,

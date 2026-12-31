@@ -235,6 +235,42 @@ proposal: where the text below depends on one, it names the open point.
 - A mouse pointer resting on a mark shows its description and time as a
   tip, in place of the names it lies over.
 
+### While the changes are read
+
+Reading the changes of a large project can take seconds (`architecture.md`
+section 5, debt 1), so nothing waits for it:
+
+- History opens at once: the tag, the buttons and the project as it is now
+  show, `Present` is selected, and "Reading the changes…" stands in small
+  grey type where the line will be. The timeline has its full height from
+  the start, with room for the row of each branch, so nothing moves when the
+  line comes. The branch menu, the legend and the button to resolve
+  conflicts come with it.
+- Changes read within 0.1 s show with the first frame, without that text.
+- Everything else works meanwhile: the camera, the panels, Measure, Section,
+  Export, `Create branch from here`, which takes `Present`, Esc and leaving
+  History. `‹` and `›` are grey and the keys that step do nothing.
+- The line always shows the whole history up to one state of the project,
+  never parts of two. A change made while a line is read doesn't start the
+  reading again: that line shows once it is read, then the next one is, so
+  steady edits of somebody else never keep the line away. While the first
+  one is read the view shows the new present.
+- A line that lacks changes stays with its selection, zoom and scroll until
+  the next one is read. Once it lacked some for 0.1 s, "Reading new
+  changes…" follows the time in the top row. Every point on the line can be
+  picked meanwhile. Whoever picked none since History opened stays at
+  `Present` until a line holds every change.
+- `Create branch from here` at `Present` takes the whole project as it is
+  then, with changes the line still lacks.
+- Settling a conflict at `Present` shows the chosen value at once, also after
+  the review closes. The button to resolve conflicts hides until the next
+  line counted those left.
+- Leaving History drops what is still being read.
+- In a browser the page reads for 12 ms per frame and draws in between, so
+  the same takes longer there.
+- Should the changes not be readable, also later ones, History closes with
+  "History could not read the changes of this project."
+
 ## 3. Which changes show
 
 - Solid: every change of this document's own data, made from any tab.
@@ -281,7 +317,10 @@ proposal: where the text below depends on one, it names the open point.
   2), `›` on the newest mark goes on to `Present` and `‹` from `Present`
   comes back to it.
 - The Left and Right arrow keys step like `‹` and `›`, Home goes to the
-  first change and End to `Present`, while no field takes typing.
+  first change and End to `Present`, while no field takes typing. Tab reaches
+  the button that leaves History too. Once Tab has brought the keyboard's ring
+  into the timeline, Left and Right move the ring instead, until Esc takes it
+  away.
 - Over the timeline the wheel and a touchpad's sideways swipe scroll it
   sideways, and Ctrl or Cmd with the wheel and a pinch zoom it around
   the pointer. Dragging the selection past either end of what shows
@@ -474,6 +513,8 @@ Debug messages (`docs/debug-driver.md`, History):
   `msg historyrest` lets go of it.
 - `msg historyzoom:<factor>` zooms the timeline around the selection.
 - `msg historytools` opens the gallery of `Tools` on Phone.
+- `msg historyhold:<on|off>` keeps the changes from landing on the timeline,
+  to look at what stands in for them (section 2).
 - `dump` names the selected point (change n of N, its description and
   time, or `present`), the point whose model is on screen when that is
   another one, the log position of each and of `Present`, and lists the

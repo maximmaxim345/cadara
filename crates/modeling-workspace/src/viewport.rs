@@ -112,8 +112,8 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             scene_nodes::ModelNode {
                 data_uuid: self.data_uuid,
                 cache: self.cache.clone(),
-                hosting: self.embedding.hosting,
-                in_place: self.embedding.in_place,
+                hosting: self.embedding.hosting.clone(),
+                in_place: self.embedding.in_place.clone(),
             },
             "model".to_string(),
         )
@@ -131,7 +131,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             scene_nodes::BeforeDraftNode {
                 data_uuid: self.data_uuid,
                 cache: self.cache.clone(),
-                in_place: self.embedding.in_place,
+                in_place: self.embedding.in_place.clone(),
             },
             "before_draft".to_string(),
         )

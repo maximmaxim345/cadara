@@ -131,12 +131,12 @@ fn record_of_mesh(mesh: &RichMesh) -> (Value, Value) {
     let faces = labelled(&mesh.faces, |face| {
         key(&json!([
             key(&face.name),
-            keys(&face.adjacency),
+            keys(&face.adjacency.to_vec()),
             face.planar,
             face.axial,
             face.cylinder.map(|c| format!("{c:?}")),
             face.snap.as_ref().map(|s| format!("{:?}", s.kind)),
-            keys(&face.edges),
+            keys(&face.edges.to_vec()),
             bodies_of(face),
             geometry_kind(&face.fingerprint),
         ]))
@@ -144,7 +144,7 @@ fn record_of_mesh(mesh: &RichMesh) -> (Value, Value) {
     let edges = labelled(&mesh.edges, |edge| {
         key(&json!([
             key(&edge.name),
-            keys(&edge.adjacency),
+            keys(&edge.adjacency.to_vec()),
             edge.axial,
             edge.snaps
                 .iter()
@@ -176,12 +176,12 @@ fn record_of_mesh(mesh: &RichMesh) -> (Value, Value) {
             "size": size,
             "centroid": centroid.to_array(),
             "geometry": geometry_kind(&face.fingerprint),
-            "adjacency": keys(&face.adjacency),
+            "adjacency": keys(&face.adjacency.to_vec()),
             "planar": face.planar,
             "axial": face.axial,
             "cylinder": face.cylinder.map(|c| format!("{c:?}")),
             "snap": face.snap.as_ref().map(|s| snap(s, at)),
-            "edges": keys(&face.edges),
+            "edges": keys(&face.edges.to_vec()),
             "bodies": bodies_of(face),
         }));
         meshed_faces.push(json!({
@@ -206,7 +206,7 @@ fn record_of_mesh(mesh: &RichMesh) -> (Value, Value) {
             "count": group.len(),
             "size": group.iter().map(|edge| edge.fingerprint.size).sum::<f64>(),
             "geometry": geometry_kind(&edge.fingerprint),
-            "adjacency": keys(&edge.adjacency),
+            "adjacency": keys(&edge.adjacency.to_vec()),
             "axial": edge.axial,
             "snaps": edge.snaps.iter().zip(snaps).map(|(s, at)| snap(s, at)).collect::<Vec<_>>(),
         }));
@@ -272,12 +272,12 @@ fn record_of_placed(mesh: &RichMesh) -> (Value, Value) {
             .map(|face| {
                 key(&json!([
                     key(&face.name),
-                    keys(&face.adjacency),
+                    keys(&face.adjacency.to_vec()),
                     face.planar,
                     face.axial,
                     face.cylinder.map(|c| format!("{c:?}")),
                     face.snap.as_ref().map(|s| format!("{:?}", s.kind)),
-                    keys(&face.edges),
+                    keys(&face.edges.to_vec()),
                     geometry_kind(&face.fingerprint),
                 ]))
             })
@@ -287,7 +287,7 @@ fn record_of_placed(mesh: &RichMesh) -> (Value, Value) {
             .map(|edge| {
                 key(&json!([
                     key(&edge.name),
-                    keys(&edge.adjacency),
+                    keys(&edge.adjacency.to_vec()),
                     edge.axial,
                     edge.snaps
                         .iter()

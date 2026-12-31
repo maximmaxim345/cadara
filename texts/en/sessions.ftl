@@ -20,7 +20,7 @@ sessions-invite = Invite to { $project }
 # Sentence at the top of the box that starts a session. It has to say clearly what the user gives
 # away. To admit somebody is to let them into the session. A branch is another line of changes in
 # the project, a draft is a dialog that is open and not accepted yet.
-sessions-invite-explained = Everyone you admit receives the whole project, including every branch, past change and attachment. Ending their access can't take those back. Even viewers can keep a copy after the session ends. People in the session see your display name and your open drafts.
+sessions-invite-explained = Anyone who asks to join sees your display name. Everyone you admit receives the whole project, including every branch, past change and attachment. They can also see your open drafts. Even viewers can keep a copy after you remove them or end the session.
 
 # Sentence below that one and in the box of the host, only in a browser. "You" is the host. The page
 # is the tab of the browser with Hinagata in it.
@@ -91,17 +91,17 @@ sessions-network-unreachable = People on your local network can't find this sess
 
 # Notice in the box of the host. The signaling service is a server in the internet through which the
 # devices of a session find each other. The app tries again by itself.
-sessions-service-unreachable = Can't reach the signaling service. Only people on your local network can join while we retry.
+sessions-service-unreachable = Can't reach the session server. Only people on your local network can join while we retry.
 
 # Notice in the box of a host whom people on the local network can't find either, as in a browser. It
 # shows in the place of the one above. To come back is to join again after the connection broke.
-sessions-service-unreachable-alone = Can't reach the signaling service. Nobody can join or reconnect while we retry. Check your internet connection and the address in { sessions-connection }.
+sessions-service-unreachable-alone = Can't reach the session server. Nobody can join or reconnect while we retry. Check your internet connection and the address in { sessions-connection }.
 
 # Notice in the box of the host: the signaling service is newer than this app.
-sessions-service-newer = Update Hinagata to reach people over the signaling service.
+sessions-service-newer = Update Hinagata to connect to the session server.
 
 # Notice in the box of the host: the signaling service is older than this app.
-sessions-service-older = This version of the signaling service is too old. Ask the operator to update it.
+sessions-service-older = The session server needs an update. Ask whoever runs it to update it.
 
 ## A guest in the list of the host
 
@@ -202,21 +202,26 @@ sessions-join = Join a session
 
 # Sentence at the top of the box in which the user joins. "Drafts" are dialogs that are open and not
 # accepted yet.
-sessions-join-explained = The host chooses what you can edit. You get a copy of every branch, the full history and all attachments. Everyone sees your display name and open drafts. Your name stays with your changes in History.
+sessions-join-explained = When you ask to join, the host gets your display name and user ID. You see the host's name. Once you join, you get every branch, the full history and all attachments. The host chooses what you can edit. Everyone sees your name and open drafts. History keeps your name with your changes.
 
 # Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
 
-# Link below the text field for the code. It shows one more field, for the address of the signaling
-# service of the host. "Service" is the signaling service, a server in the internet through which
-# the devices of a session find each other.
-sessions-other-service = Enter the host's signaling address
+# Link in the Join dialog that reveals the host's server address field and Connection settings.
+sessions-advanced = Advanced
+
+# Link when the app has no default server, uses another one or couldn't connect.
+sessions-other-service = Use a different server
 
 # Label over the text field for the address of the signaling service that the host uses.
-sessions-host-service = Host's signaling service
+sessions-host-service = Host's server address
 
 # Hint below that field, in the box where a guest joins with a code.
 sessions-host-service-hint = This address applies only to this session. Your saved settings won't change.
+
+# Error below a field for the address of the signaling service. ws:// and wss:// are typed as they
+# stand here. An address with ws:// is not encrypted.
+sessions-service-unencrypted = An address that starts with ws:// only works on your local network. Enter one that starts with wss://.
 
 # Button that asks the host to let the user in. A few short words.
 sessions-ask = Request to join
@@ -346,17 +351,17 @@ sessions-looking-for-host-unnamed = Looking for the host…
 ## Why the user is not in the session
 
 # Error: no server in the internet through which the devices find each other answers.
-sessions-no-service = Can't reach the signaling service. Check your internet connection or the address in { sessions-connection }.
+sessions-no-service = Can't reach the session server. Check your internet connection or the address in { sessions-connection }.
 
 # Error of a guest: the signaling service of the host, whose address the guest typed or pasted, does
 # not answer.
 # $host: the host, for example "Robin".
 # $address: the address of the service, for example "wss://meet.example.com".
-sessions-no-host-service = Can't reach { $host }'s signaling service ({ $address }). Check your internet connection or ask { $host } if the address is right.
+sessions-no-host-service = Can't reach { $host }'s server ({ $address }). Check your internet connection or ask { $host } if the address is right.
 
 # Error of a guest, the same as the one above, where the name of the host is not known.
 # $address: the address of the service, for example "wss://meet.example.com".
-sessions-no-host-service-unnamed = Can't reach the host's signaling service ({ $address }). Check your internet connection or ask the host if the address is right.
+sessions-no-host-service-unnamed = Can't reach the host's server ({ $address }). Check your internet connection or ask the host if the address is right.
 
 # Error: the two devices can't reach each other. A relay is a server that passes data on between
 # devices which can't connect directly.
@@ -375,6 +380,15 @@ sessions-no-way = Couldn't connect directly to { $host }. Try another network or
 # Error: the two devices can't connect directly, and the name of the host is not known. A relay is a
 # server that passes data on between them.
 sessions-no-way-unnamed = Couldn't connect directly to the host. Try another network or add a relay in { sessions-connection }.
+
+# Error: the two devices can't connect directly after they found each other through Hinagata's own
+# server, which passes no project data on. A relay is a server of the user's that does. "The same
+# network" is the one the other device is in, such as one Wi-Fi.
+# $host: the host, for example "Robin".
+sessions-no-way-free = Couldn't connect directly to { $host }. The project never goes through Hinagata's free server. { sessions-other-networks } Use the same network or add a relay in { sessions-connection }.
+
+# Error, the same as the one above, where the name of the host is not known.
+sessions-no-way-free-unnamed = Couldn't connect directly to the host. The project never goes through Hinagata's free server. { sessions-other-networks } Use the same network or add a relay in { sessions-connection }.
 
 # Error after the user pressed Enter before the code had all its signs. A code is written in two
 # groups of four with a dash between, as in the example.
@@ -450,27 +464,66 @@ sessions-open-connection = { sessions-connection }…
 
 # Label over the text field for the address of the signaling service, a server in the internet
 # through which the devices of a session find each other.
-sessions-service = Signaling service
+sessions-service = Session server
 
-# Hint below the address of the signaling service. "It" is the service.
-sessions-service-hint = Helps devices find each other. It sees network addresses and the first half of the session code, but does not carry project data.
+# Hint below the address of the signaling service.
+sessions-service-hint = Sees network addresses and the first half of the session code. After a guest is removed, the server can still carry encrypted edit IDs and receipts.
 
-# Notice in Connection settings and Join only for Hinagata's signaling service.
+# Notice in Connection settings, Invite and Join only for Hinagata's signaling service.
 # "Our server" is Hinagata's. Cloudflare may keep separate logs.
-sessions-hinagata-notice = Hinagata uses Cloudflare to help your devices connect. Both services see your IP address. Cloudflare may log connection details. Our server sees the first half of the session code, keeps no connection history and never receives your project.
+sessions-hinagata-notice = Hinagata uses Cloudflare to help your devices connect. Both services see your IP address. Cloudflare may log connection details. Our server sees the first half of the session code, keeps no connection history and never receives your project. After a guest is removed, the server can still carry encrypted edit IDs and receipts.
+
+# Sentence inside the three notices and errors that name Hinagata's free server. A relay is a server
+# of a user's own that passes the data on. "Usually" matters: some networks allow it.
+sessions-other-networks = Devices on different networks usually can't connect without a relay.
+
+# Notice in Invite and Join, below the one above, only for Hinagata's signaling service and while the
+# user has no relay. It should inform, not scare.
+sessions-direct = The project goes from device to device, never through Hinagata's free server. { sessions-other-networks } Use the same network or a relay of your own.
+
+# Notice in Connection settings, the same as the one above but longer. It shows below the hint of the
+# session server and above the field for the relay.
+sessions-direct-explained = Hinagata's server only brings your devices together. The project goes from device to device, never through the server, which keeps it free. { sessions-other-networks } Use the same network or enter a relay of your own below.
 
 # Label over the text field for the address of the relay, a server that passes data on between
 # devices which can't connect directly.
 sessions-relay = Relay address
 
 # Hint below the address of the relay. "It" is the relay.
-sessions-relay-hint = Only needed on networks that block direct connections. All session traffic passes through it, encrypted.
+sessions-relay-hint = Only needed when devices can't connect directly. Session traffic then passes through it, encrypted.
 
 # Label over the text field for the user name the relay asks for.
 sessions-relay-user = Relay username
 
 # Label over the text field for the password the relay asks for.
 sessions-relay-password = Relay password
+
+# Hint below Relay password in the browser's Connection settings.
+sessions-relay-password-hint = This tab keeps the password in memory if you enter one. Enter it here again after a reload or in a new tab. Close older versions that may still save it.
+
+# Notice on opening a page that could not read or clean the connection settings.
+sessions-connection-unchecked = Connections are paused. An old relay password may still be saved. Close older tabs, reload and check { sessions-connection }.
+
+# Notice when the stored relay address is invalid or contained credentials.
+sessions-relay-invalid = Connections are paused. Fix or clear the relay address in { sessions-connection }.
+
+# Hint below the address when a saved relay needs repair.
+sessions-relay-repair = Enter a valid relay address, or clear the address to remove the relay.
+
+# Error after another tab changed the connection settings.
+sessions-connection-changed = Another tab changed the connection settings. Connections are paused. Reload to review the new settings before saving.
+
+# Error if checking or saving the settings failed in browser storage.
+sessions-connection-save-failed = Couldn’t check or save the connection settings. Connections are paused. Close older tabs and reload to try again.
+
+# Notice in the session boxes after the page forgot a relay password.
+sessions-relay-paused = Connections are paused. Enter your relay password or change the relay in { sessions-connection }.
+
+# Label for the browser checkbox that explicitly replaces a protected relay.
+sessions-relay-without-password = Use this relay without a password
+
+# Error on saving Connection settings with a previously protected relay and no password.
+sessions-relay-required = Enter the relay password or clear the address to remove the relay. If the relay needs no password, check the box.
 
 # Label of a checkbox. With it people on the same local network find each other without the signaling
 # service.
@@ -485,11 +538,11 @@ sessions-connection-unread = Your saved connection settings could not be read. {
 sessions-save = Save
 
 # Notice in the boxes that start and join a session, while no server is set in Connection settings.
-sessions-only-nearby = Only people on your local network can connect. To reach others, add a signaling service in { sessions-connection }.
+sessions-only-nearby = Only people on your local network can connect. To reach others, enter a server address in { sessions-connection }.
 
 # Notice in the boxes that start and join a session, while no server is set in Connection settings and
 # people on the local network can't be found either.
-sessions-no-reach = To connect, add a signaling service in { sessions-connection }. Use the same address on both devices.
+sessions-no-reach = To connect, enter a server address in { sessions-connection }. Use the same address on both devices.
 
 ## The box that asks the host to let somebody in
 
@@ -534,3 +587,68 @@ sessions-request-place = { $at } of { $count }
 
 # Link that shows the request of the next person. Two short words.
 sessions-next-request = Next request
+
+# Notice in Join, before the guest sends a request. Only the two devices connect directly.
+sessions-guest-ip = Once admitted, you and the host may see each other's IP addresses.
+
+# Notice on a request, before the host decides whether to admit the guest.
+sessions-host-ip = If you admit this guest, you may see each other's IP addresses.
+
+# Notice on desktop when local network discovery is enabled, below the IP address notice.
+sessions-nearby-ip = Local discovery can reveal local addresses before admission.
+
+## What a host hears while the session runs
+
+# Notice for the host of a session, once, when the people in it have added as many files, such as
+# imported parts and pictures, as one session takes, 2 GB together. "It" is the session. What they
+# add from then on is kept on their own devices, in a separate project. The two sentences have to
+# say what still works and how to go on.
+# $project: the name of the project, for example "Desk lamp".
+sessions-files-full = Guests can't add more files to { $project } in this session. To take more, end it and start a new one. Files they add until then stay in copies on their devices.
+
+## What was typed for something another person deleted
+
+# Sentence of a notice. The user typed a new name for this thing, an answer to this comment, or a
+# text into the dialog of this note, and it was deleted before that was saved.
+# $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
+# $name: who deleted it, for example "Robin".
+sessions-deleted-by = “{ $thing }” was deleted by { $name }.
+
+# Sentence, the same when nobody knows the name of who deleted it.
+# $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
+sessions-deleted-by-somebody = “{ $thing }” was deleted by another person.
+
+# Sentence, the same when the user deleted it in another window of Hinagata.
+# $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
+sessions-deleted-in-window = “{ $thing }” was deleted in another window.
+
+# Sentence, the same when it can't be told who deleted it.
+# $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
+sessions-deleted = “{ $thing }” was deleted.
+
+# Sentence, where the user typed something into a part inside an assembly and what placed that part
+# there now places another one, so editing the part ended.
+# $thing: the name of the placed part or assembly, cut after 40 letters, for example "Pedestal".
+sessions-replaced = “{ $thing }” was replaced.
+
+# Label over the typed text, below one of the sentences above. "It" is the deleted thing.
+sessions-typed-for-it = What you typed for it:
+
+# Hint below one of the sentences above, where the user typed nothing but changed something
+# in a dialog about the thing.
+sessions-choices-lost = Its dialog closed, and what you changed there was not saved.
+
+# Button below the typed text. It puts the text on the clipboard. One word.
+sessions-typed-copy = Copy
+
+# Button in the place of "Copy" right after the text was copied. One word.
+sessions-typed-copied = Copied
+
+# Button in the place of "Copy" when the browser did not let the text be copied. Another press tries
+# again. Two or three short words.
+sessions-typed-not-copied = Couldn't copy
+
+# Hint beside the buttons of such a notice when more of them wait. The next shows once this one is
+# closed.
+# $count (number): how many wait, for example 2.
+sessions-more-deleted = { $count } more

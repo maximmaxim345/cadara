@@ -17,6 +17,8 @@ mod closest_in_a_mold;
 mod coil;
 #[path = "../distance.rs"]
 mod distance;
+#[path = "../distance_within.rs"]
+mod distance_within;
 #[path = "../draft.rs"]
 mod draft;
 #[path = "../edge_part.rs"]

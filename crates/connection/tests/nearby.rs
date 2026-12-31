@@ -72,7 +72,7 @@ fn a_guest_finds_the_host_without_a_service() {
     let mut guest = visit(Way::Pass(pass.clone()));
     let robin = name("Robin");
     let event = says(&bell, &mut host, &mut guest);
-    assert_eq!(event, GuestEvent::Welcome { host: robin });
+    assert!(matches!(&event, GuestEvent::Welcome { host, .. } if *host == robin));
     drop(guest);
 
     // Nobody finds it any more, or only until the announcement is taken back.

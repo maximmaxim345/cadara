@@ -421,8 +421,13 @@ pub(super) fn changes(before: &Shape, after: &Shape, checked: bool) -> Option<Ch
     let (added, removed) = (cut(after, before), cut(before, after));
     let (old, new) = (before.solids(), after.solids());
     let touching = may_touch(&old) || may_touch(&new);
-    let doubtful =
-        checked && !touching && !explained(before, after, (added.as_ref(), removed.as_ref()));
+    // The piece removed around a rounded rim can have the right volume and
+    // a broken face. Cutting with copies of that piece repeats the defect.
+    let broken_cut = |cut: &Shape| cut.faces().any(|face| face.is_spline()) && !sound_side(cut);
+    let doubtful = checked
+        && !touching
+        && (!explained(before, after, (added.as_ref(), removed.as_ref()))
+            || removed.as_ref().is_some_and(broken_cut));
     let better = if touching || doubtful {
         better_sides(&old, &new, (added.as_ref(), removed.as_ref()))
     } else {
@@ -469,9 +474,17 @@ fn fuzzy_sides(
         shape.subtract_all_fuzzy_op(tools, fuzzy).shape().ok()
     };
     let (added, removed) = without_specks((cut(after, before)?, cut(before, after)?));
-    let sound = |side: &Shape| side.solids().iter().all(Shape::is_valid);
-    (sound(&added) && sound(&removed) && explained(before, after, (Some(&added), Some(&removed))))
-        .then_some((added, removed))
+    (sound_side(&added)
+        && sound_side(&removed)
+        && explained(before, after, (Some(&added), Some(&removed))))
+    .then_some((added, removed))
+}
+
+fn sound_side(side: &Shape) -> bool {
+    // The kernel's checks can crash on a solid without volume.
+    side.solids()
+        .iter()
+        .all(|solid| solid.volume() > 0.0 && solid.is_valid())
 }
 
 /// The sides without one that is only a speck beside the other, which the kernel leaves where a small fillet

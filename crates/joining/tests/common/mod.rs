@@ -2,8 +2,8 @@
 #![allow(dead_code)]
 
 use joining::{
-    Caller, Code, Description, Guest, GuestStep, Host, HostState, HostStep, Name, Pass, Person,
-    Refusal, Via, Way,
+    Caller, Code, Description, Guest, GuestStep, Host, HostId, HostState, HostStep, Name, Pass,
+    Person, Refusal, Via, Way,
 };
 use signaling::{Action, Conn, FromService, Limits, Rooms, Sealed, ToService};
 use std::collections::VecDeque;
@@ -102,6 +102,14 @@ impl Visitor {
         })
     }
 
+    /// Who the host proved to be when it let the guest in last.
+    pub fn host_id(&self) -> Option<HostId> {
+        self.steps.iter().rev().find_map(|step| match step {
+            GuestStep::Admitted { id, .. } | GuestStep::Welcome { id, .. } => id.clone(),
+            _ => None,
+        })
+    }
+
     /// With what it comes back.
     pub fn way_back(&self) -> Way {
         Way::Pass(self.pass().expect("it was admitted"))
@@ -117,7 +125,7 @@ impl Visitor {
         };
         let is_in = self.caller.is_some() && self.steps.last().is_some_and(is_in);
         let pass = match &self.way {
-            Way::Pass(pass) => Some(pass.clone()),
+            Way::Pass(pass) | Way::Receipts(pass, _) => Some(pass.clone()),
             Way::Code(_) => self.pass(),
         };
         let pass = pass.filter(|_| is_in);
@@ -152,6 +160,8 @@ pub struct World {
     queue: VecDeque<Message>,
     /// What the service makes of the `n`th message it passes on.
     pub meddler: Option<Meddler>,
+    /// Whether the host says nothing of who it is, like one of an earlier build.
+    pub is_older: bool,
     passed: usize,
 }
 
@@ -173,6 +183,7 @@ impl World {
             log: String::new(),
             queue: VecDeque::new(),
             meddler: None,
+            is_older: false,
             passed: 0,
         };
         world.go_online();
@@ -395,7 +406,7 @@ impl World {
         }
     }
 
-    fn host_does(&mut self, steps: Vec<HostStep>) {
+    pub fn host_does(&mut self, steps: Vec<HostStep>) {
         for step in steps {
             self.log += &format!("{step:?}\n");
             match step {
@@ -409,6 +420,20 @@ impl World {
                         self.queue.push_back(Message::Service(conn, message));
                     }
                 }
+                HostStep::Allow(caller) => {
+                    let steps = self.host.stored(caller);
+                    self.host_does(steps);
+                }
+                HostStep::Reject(via, link, data) => {
+                    self.host_does(vec![
+                        HostStep::Service(via, ToService::Pass { link, data }),
+                        HostStep::Service(via, ToService::Leave { link }),
+                    ]);
+                }
+                HostStep::SendAnswer(caller, answer) => {
+                    let steps = self.host.dispatch_answer(caller, answer);
+                    self.host_does(steps);
+                }
                 HostStep::MakeAnswer(caller, offer) => {
                     let number = device(&offer);
                     let guest = self.guests.iter_mut().find(|guest| guest.number == number);
@@ -417,7 +442,13 @@ impl World {
                     self.host_does(steps);
                 }
                 HostStep::Control(caller, message) => {
-                    let message = message.as_bytes().to_vec();
+                    let mut message = message.as_bytes().to_vec();
+                    if self.is_older {
+                        let mut json: serde_json::Value = serde_json::from_slice(&message).unwrap();
+                        let told = json.as_object_mut().unwrap().values_mut().next().unwrap();
+                        assert!(told.as_object_mut().unwrap().remove("identity").is_some());
+                        message = serde_json::to_vec(&json).unwrap();
+                    }
                     self.queue.push_back(Message::ToGuest(caller, message));
                 }
                 HostStep::Close(caller) => self.queue.push_back(Message::Closed(caller)),
@@ -430,7 +461,9 @@ impl World {
         for step in steps {
             self.log += &format!("{step:?}\n");
             match step {
-                GuestStep::Service(message) => {
+                GuestStep::Service(message)
+                | GuestStep::Confirm(message)
+                | GuestStep::Identify(message) => {
                     if let Some(conn) = self.guests[i].conn {
                         self.queue.push_back(Message::Service(conn, message));
                     }

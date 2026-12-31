@@ -125,6 +125,17 @@ impl DimensionDialog {
         self.new && self.choices.now.items.is_empty()
     }
 
+    /// The view it measures, `None` before the first pick.
+    pub const fn view(&self) -> Option<Uuid> {
+        self.choices.now.view
+    }
+
+    /// The changed texts beside its number or in its place, one on each line.
+    pub fn typed_texts(&self) -> String {
+        let Steps { now, opened, .. } = &self.choices;
+        now.written.typed_since(&opened.written)
+    }
+
     /// What a click on the sheet gives it.
     pub const fn tool(&self) -> Option<Tool> {
         let choice = &self.choices.now;

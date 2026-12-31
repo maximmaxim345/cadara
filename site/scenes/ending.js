@@ -42,22 +42,22 @@ function phoneLook([x, y, w]) {
   return { ...look, scale: look.scale * ratio, center: [x + look.center[0] * ratio, y + look.center[1] * ratio] };
 }
 
-export function ending(at, layout, lamp, developed) {
-  const { front, start, photo } = layout;
-  if (developed && at < PHONE_FADE[0]) return { views: [] };
+export function ending(at, layout, lamp) {
+  const { front, start } = layout;
+  if (at < PHONE_FADE[0]) return { views: [] };
   // The phone fades over a solid model seen through the exact camera on its screen. Only
   // once the photo is gone does the camera turn back to the front, pivoting about the lamp.
   const opening = { ...front, scale: start.scale, center: start.foot };
-  const from = developed ? phoneLook(handset(at, layout)) : photo;
-  const turn = ramp(at, developed ? PHONE_FADE[1] : 7.88, 8.5);
+  const from = phoneLook(handset(at, layout));
+  const turn = ramp(at, PHONE_FADE[1], 8.5);
   const look = between(layout, from, opening, turn, SCREEN.look.target);
   return { views: [model(lamp, look, { line: mix(0.65, 1.5, turn) })] };
 }
 
 /** The photo comes in behind a line, over the drawing it matches, then turns out to be on a phone. */
-export function photograph(at, layout, developed, { shot, photo, screen }) {
+export function photograph(at, layout, { shot, photo, screen }) {
   const { width, height, cover } = layout;
-  const open = developed ? ramp(at, 7.21, 7.39) : 0;
+  const open = ramp(at, 7.21, 7.39);
   if (!fade(shot, open > 0 ? 1 - ramp(at, ...PHONE_FADE) : 0)) return;
   const out = ramp(at, 7.42, 7.64);
   const { size } = PHOTO;

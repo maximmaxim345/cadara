@@ -144,10 +144,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   dialogs.
 - A line of the block is an error (a red `!` in a circle, text in `INK`), a
   warning (an amber triangle, text in the same dark amber `WARNING_INK`,
-  5.97:1 on the panel, 4.30:1 on a selected row and 3.66:1 on a hovered
-  selected row, which also draws the triangles of Design rows and of a
-  Phone dialog chip) or an info line (an "i" in a circle, icon and text in
-  the grey `DIMMED_INK`, 4.60:1 on the panel). An info line says what the
+  which also draws the triangles of Design rows and of a Phone dialog
+  chip) or an info line (an "i" in a circle, icon and text in
+  the grey `DIMMED_INK`, `ux-core.md` 6.7). An info line says what the
   step did that needs nothing done ("Doesn't touch the body, so this
   becomes a separate part."), after the errors, warnings and number hints.
   Errors and warnings also mark the step's Design row, info lines mark
@@ -1151,11 +1150,13 @@ in whole millimeters or twentieths of an inch.
   without the other steps.".
 - A copy of a cut whose faces are freeform, like a cut with a Fillet in a wall
   revolved from a spline, counts only once the body lost all of the copy and
-  nothing else. The kernel tries again with faces up to 0.001 mm apart taken
-  as touching. When that doesn't help either, the copies are cut without the
-  look, since the kernel measures a tiny change on a large body badly. Where
-  the volume of the body then can't come from the copies, the Pattern fails
-  and leaves the body as it was: "The pattern copies could not be combined
+  nothing else. The piece the original cut removed can have a broken face
+  even when its volume is right. In that case the kernel works out the piece
+  again before copying it. For both the piece and the cut it retries with
+  faces up to 0.001 mm apart taken as touching. A tiny change on a large
+  body can be hard to measure, so a last try checks the whole Pattern.
+  If the volume can't come from the copies or a valid body becomes invalid,
+  the Pattern fails and leaves the body as it was: "The pattern copies could not be combined
   with the body. Try another spacing or count.".
 - A Pattern copy that lands on its original adds nothing and shows an info
   line: "The mirrored copy lands on the original, so this adds nothing.",

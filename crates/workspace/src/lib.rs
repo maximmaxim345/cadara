@@ -16,12 +16,14 @@ mod embedding;
 mod facts;
 mod layout;
 mod panels;
+mod typed;
 
 pub use context::{Context, Read, ReadOnly, Request, ViewContext};
 pub use embedding::{DrawMode, Embedding, Hosting, InPlace};
 pub use facts::{Facts, NamedNumber};
 pub use layout::{Card, Column, DialogPlace, Layout, CONTROLS_GAP};
 pub use panels::{Controls, Dialog, History, Notice, Panels, SidePanel, Suggestion, SuggestionBar};
+pub use typed::{Held, Typed};
 
 use iced::keyboard::{Key, Modifiers};
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -120,6 +122,10 @@ pub trait Workspace {
     fn facts(&self, _cx: &ViewContext<'_, Self::Shared>) -> Facts {
         Facts::default()
     }
+    /// What the user typed for things of the data and did not save yet, but for the numbers and
+    /// texts of a draft, which stay with it. The shell reads it before it takes in what others
+    /// wrote, and keeps what was typed for a thing they deleted.
+    fn typed(&self, cx: &ViewContext<'_, Self::Shared>) -> Vec<Typed>;
     /// Undo or redo of the open draft, else of the data's history through
     /// [`Context::step_history`], naming what it changed for a notice.
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
@@ -133,6 +139,11 @@ pub trait Workspace {
     }
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
+    /// When the notice of the workspace goes, which the shell moves while the pointer or the ring is
+    /// on it, `None` when it shows none that goes by itself.
+    fn notice_end(&mut self) -> Option<&mut iced::time::Instant> {
+        None
+    }
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The tab shows another point in History: `cx` holds a new copy of the project, whose

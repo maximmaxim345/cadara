@@ -5,11 +5,12 @@ use crate::branch::BranchId;
 use crate::graph::Index;
 use crate::history::LogKey;
 use crate::oplog::{LogEntry, LogPayload};
+use crate::replay::names_ahead;
 use crate::resolve;
 use crate::rules::History;
 use crate::user::SessionId;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 /// The number of entries a history holds of each session, by the place of the session.
@@ -117,8 +118,15 @@ pub struct Reach {
     places: HashMap<SessionId, usize>,
     sessions: Vec<Session>,
     imports: HashMap<BranchId, BTreeMap<LogKey, Import>>,
+    /// The places of the sessions that wrote an import.
+    importers: HashSet<usize>,
+    /// Whether an entry names one with no lower key, which the counts leave out.
+    names_ahead: bool,
     /// What the branch of the writer of an entry showed them.
     shown: RefCell<HashMap<LogKey, Counts>>,
+    /// The same of a session that wrote no import, without its own entries, by the place of the
+    /// session and what it had, which its entries share while it takes nothing in.
+    around: RefCell<HashMap<(usize, *const u32), Counts>>,
 }
 
 impl Reach {
@@ -156,9 +164,13 @@ impl Reach {
             sessions: sessions.collect(),
             places: ids.iter().enumerate().map(|(i, id)| (*id, i)).collect(),
             imports: HashMap::new(),
+            importers: HashSet::new(),
+            names_ahead: false,
             shown: RefCell::default(),
+            around: RefCell::default(),
         };
         for (key, entry) in &index.entries {
+            reach.names_ahead |= names_ahead(entry);
             let session = reach.places[&key.session];
             let own = &reach.sessions[session];
             let place = own.had.len();
@@ -187,6 +199,7 @@ impl Reach {
                     taken: reach.counts(taken.as_ref()?),
                 };
                 reach.imports.entry(*into).or_default().insert(*key, import);
+                reach.importers.insert(session);
             }
         }
         Some(reach)
@@ -219,6 +232,23 @@ impl Reach {
             counts[session] = counts[session].max(place + 1);
         }
         counts.into()
+    }
+
+    /// The entries of `index`, whose log this is, that `heads` reach, `None` where only a walk
+    /// over what each entry names tells.
+    pub fn reached(&self, index: &Index, heads: &[LogKey]) -> Option<BTreeSet<LogKey>> {
+        if self.names_ahead {
+            return None;
+        }
+        let mut left = self.counts(heads).to_vec();
+        // The entries of a session come in the order of their places.
+        let reached = index.entries.keys().filter(|key| {
+            let left = &mut left[self.places[&key.session]];
+            let reached = *left > 0;
+            *left = left.saturating_sub(1);
+            reached
+        });
+        Some(reached.copied().collect())
     }
 
     /// The entries of each session `branch` applies at a history, as `Rules::routes` finds them.
@@ -272,13 +302,35 @@ impl Reach {
             return Some(Rc::clone(shown));
         }
         let (session, place) = self.place(key);
-        let mut had = self.sessions[session].had[place as usize].to_vec();
-        had[session] = place;
-        let shown: Counts = self
-            .applied(self.sessions[session].branch?, had.into())
-            .into();
+        let branch = self.sessions[session].branch?;
+        let had = &self.sessions[session].had[place as usize];
+        let shown: Counts = if let Some(around) = self.around(session, had, branch) {
+            let mut shown = around.to_vec();
+            shown[session] = shown[session].max(place);
+            shown.into()
+        } else {
+            let mut had = had.to_vec();
+            had[session] = place;
+            self.applied(branch, had.into()).into()
+        };
         self.shown.borrow_mut().insert(*key, Rc::clone(&shown));
         Some(shown)
+    }
+
+    /// What `branch` shows a writer of `session` who had `had`, but for the entries of the session,
+    /// of which it counts only those an import took. `None` for a session that wrote an import,
+    /// whose own entries decide what else shows.
+    fn around(&self, session: usize, had: &Counts, branch: BranchId) -> Option<Counts> {
+        if self.importers.contains(&session) {
+            return None;
+        }
+        let mut around = self.around.borrow_mut();
+        let around = around.entry((session, had.as_ptr())).or_insert_with(|| {
+            let mut others = had.to_vec();
+            others[session] = 0;
+            self.applied(branch, others.into()).into()
+        });
+        Some(Rc::clone(around))
     }
 
     /// Whether the branch of the writer of `later` applied the entry at `earlier`, which holds
@@ -418,6 +470,33 @@ impl Reach {
         self.applied(branch, counts.into())
     }
 
+    /// The changes and user state `branch` applies at `history`, entries of `index`, whose log this
+    /// is. `None` where only a walk over the routes into the branch tells.
+    pub fn effective(
+        &self,
+        index: &Index,
+        branch: BranchId,
+        history: &History,
+    ) -> Option<BTreeSet<LogKey>> {
+        if self.names_ahead {
+            return None;
+        }
+        let applied = self.applied_at(branch, history);
+        let mut places = vec![0; self.sessions.len()];
+        // The entries of a session come in the order of their places.
+        let effective = index.entries.iter().filter(|(key, entry)| {
+            let session = self.places[&key.session];
+            let place = places[session];
+            places[session] += 1;
+            match entry.payload {
+                LogPayload::Changes(_) => self.sessions[session].active(place, applied[session]),
+                LogPayload::UserState(_) => place < applied[session],
+                _ => false,
+            }
+        });
+        Some(effective.map(|(key, _)| *key).collect())
+    }
+
     /// The entries at `keys`, sorted.
     pub fn marks(&self, keys: &[LogKey]) -> Marks {
         let mut sessions: BTreeMap<usize, SessionMarks> = BTreeMap::new();
@@ -463,10 +542,15 @@ impl Reach {
         let Some(branch) = self.sessions[own].branch else {
             return false;
         };
+        let had = &self.sessions[own].had[place as usize];
+        if let Some(around) = self.around(own, had, branch) {
+            return around[own].max(place) == counts[own]
+                && around[..own] == counts[..own]
+                && around[own + 1..] == counts[own + 1..];
+        }
         if self.imports.contains_key(&branch) {
             return self.shown(key).is_some_and(|shown| *shown == *counts);
         }
-        let had = &self.sessions[own].had[place as usize];
         self.sessions.iter().enumerate().all(|(i, session)| {
             let shown = match session.branch {
                 Some(on) if on == branch && i == own => place,

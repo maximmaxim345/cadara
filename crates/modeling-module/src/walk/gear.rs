@@ -54,6 +54,10 @@ impl WalkState<'_> {
                 direction: [frame.normal.x, frame.normal.y, frame.normal.z],
             });
         }
+        if gear.teeth > Gear::MOST_BUILT_TEETH {
+            self.fail(step, GearError::TooManyTeeth);
+            return;
+        }
         if gear.kind == GearType::Ring && gear.teeth < RingTooth::FEWEST {
             self.fail(step, GearError::FewTeeth);
             return;

@@ -227,6 +227,18 @@ impl Written {
         [self.before.as_str(), self.after.as_str()].concat()
     }
 
+    /// Those of its texts that are others than `before`, one on each line.
+    pub fn typed_since(&self, before: &Self) -> String {
+        let texts = if self.own {
+            vec![(&self.instead, &before.instead)]
+        } else {
+            vec![(&self.before, &before.before), (&self.after, &before.after)]
+        };
+        let changed = texts.into_iter().filter(|(now, before)| now != before);
+        let changed: Vec<_> = changed.map(|(now, _)| now.as_str()).collect();
+        changed.join("\n").trim().to_owned()
+    }
+
     pub const fn is_own(&self) -> bool {
         self.own
     }

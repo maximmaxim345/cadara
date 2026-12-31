@@ -170,9 +170,9 @@ impl<'a> Inputs<'a> {
     }
 
     fn source(&self, data: DataId, with: PlacedWith<'_>) -> Built {
-        if self.showing == Some(data) {
+        if let Some(edited) = self.showing {
             // Whether a draft is open decides the build, so a draft opening or closing is a change.
-            self.note(Read::Session(data));
+            self.note(Read::Session(edited));
         }
         let build = crate::shown_source_build(self.view, data, with, self.showing);
         let found = self.cache.entry(self.view, data, build, with, self.chain);

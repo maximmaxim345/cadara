@@ -195,7 +195,7 @@ impl Analysis {
 fn note<'a>(line: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
     text(line)
         .size(icara::theme::TEXT_SMALL)
-        .color(icara::theme::DISABLED_INK)
+        .color(icara::theme::DIMMED_INK)
 }
 
 /// The line over the list of [`Found::order`] `list`, that none was found only once the check is

@@ -221,6 +221,7 @@ fn a_file_of_the_log_stays_one_when_held_again() {
 
     // Held again before storage gave its bytes back.
     let mut reloaded = reload(&project, &reg);
+    reloaded.take_given([id]);
     assert_eq!(reloaded.hold_attachment(b"font".to_vec()), id);
     assert!(!reloaded.is_unlogged(id) && reloaded.missing_attachments().is_empty());
 }

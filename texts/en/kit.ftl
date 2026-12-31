@@ -18,6 +18,13 @@ kit-list = { $names } and { $last }
 # $count (number): how many names are left out, at least 2, for example 3.
 kit-list-short = { $first }, { $second } and { $count } others
 
+# Name of a part that lies inside an assembly placed in another one, for example "Bolt 2 in Gearbox".
+# It shows where the name alone could mean several parts, such as under the title or in a list.
+# $name: the name of the part, for example "Bolt 2".
+# $assembly: the name of the assembly it lies in, for example "Gearbox", or "Gearbox in Table" when
+# that lies in another one itself.
+kit-placed-in = { $name } in { $assembly }
+
 ## Days and times, in the timeline of History and beside comments
 
 # Name of January, short, right after or before a day as in "17 Jan". Three letters, up to five are fine.

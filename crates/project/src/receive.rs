@@ -529,6 +529,7 @@ impl Project {
     pub(crate) fn forget_lookup(&mut self) {
         self.lookup = Lookup::default();
         self.indexed = 0;
+        self.recorded_root = std::sync::Mutex::default();
     }
 
     /// Drops the waiting entries with the highest keys and the oldest refused keys above their

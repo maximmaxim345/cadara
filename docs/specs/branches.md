@@ -659,10 +659,14 @@ say what a session is here and where a merge and its choices undo.
   Projects page while it shows the project. A tab's Undo never takes back
   a merge.
 - Undo of a merge takes back everything it brought, and the items it
-  made go with it. Redo brings back what it took and the items no choice
-  settled, except that where a later merge took the same source further,
-  the later merge decides (`history-semantics.md` section 4 and point 10 of
-  its section 15).
+  made go with it. What was written after the merge stays: comments, saved
+  views and materials, also a material a body got since, and a copy of a
+  document with the materials of its bodies. What somebody did since to
+  what the merge brought goes with it: an answer to its comment, an edit
+  of its view or its material. Redo brings back what it took and the
+  items no choice settled, except that where a later merge took the same
+  source further, the later merge decides (`history-semantics.md` section 4
+  and point 10 of its section 15).
 - Each choice made in the review, or later on a left item, is a change of
   its own in the data holding its field, written after the merge. Undo in
   that data's tab takes it back, for an inline part its own tab or `Edit in

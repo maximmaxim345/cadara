@@ -643,9 +643,7 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
 }
 
 /// Visibility toggle without chrome: an open eye, or a struck one while
-/// `hidden`. Inert in [`DISABLED_INK`] without `on_press`.
-///
-/// [`DISABLED_INK`]: crate::theme::DISABLED_INK
+/// `hidden`. Greyed and inert without `on_press`.
 pub fn eye_toggle<'a, Message: Clone + 'a>(
     hidden: bool,
     on_press: Option<Message>,

@@ -58,6 +58,23 @@ impl ParamEdit {
         self.expression = text;
         self.refused = false;
     }
+
+    /// The row as typed so far, `None` while it says what is saved. A parameter that is deleted
+    /// meanwhile keeps its row, so only the document takes it along.
+    #[must_use]
+    pub fn typed(&self) -> Option<workspace::Typed> {
+        let saved = self.original.as_deref().unwrap_or_default();
+        if self.name == saved && self.expression == self.opened {
+            return None;
+        }
+        let filled = [&self.name, &self.expression];
+        let filled: Vec<_> = filled
+            .iter()
+            .map(|t| t.trim())
+            .filter(|t| !t.is_empty())
+            .collect();
+        workspace::Typed::of_document(&filled.join(" = "))
+    }
 }
 
 /// The field of a parameter row an [`EditError`] is about.
@@ -670,7 +687,7 @@ pub struct Panel<'a, M> {
 impl<'a, M: Clone + 'a> Panel<'a, M> {
     /// The name and value fields of the row being typed, with why it cannot be saved.
     fn editor(&self, edit: &'a ParamEdit) -> iced::Element<'a, M> {
-        use icara::theme::{DANGER, DISABLED_INK, TEXT_CAPTION};
+        use icara::theme::{DANGER, DIMMED_INK, TEXT_CAPTION};
         use iced::widget::{column, row, text};
 
         let wrap = self.wrap;
@@ -729,11 +746,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             .clone()
             .filter(|_| !edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
             .filter(|error| edit.refused || !error.unfinished);
-        let color = if error.is_some() {
-            DANGER
-        } else {
-            DISABLED_INK
-        };
+        let color = if error.is_some() { DANGER } else { DIMMED_INK };
         let line = error
             .map(|error| error.message)
             .or_else(|| self.note.clone());
@@ -778,7 +791,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             .push(
                 text(row.value.clone().unwrap_or_default())
                     .size(icara::theme::TEXT_BODY)
-                    .color(icara::theme::DISABLED_INK)
+                    .color(icara::theme::DIMMED_INK)
                     .wrapping(text::Wrapping::None),
             )
             .spacing(12)
@@ -793,7 +806,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         container(
             text(note.to_string())
                 .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK)
+                .color(icara::theme::DIMMED_INK)
                 .width(iced::Length::Fill)
                 .wrapping(text::Wrapping::WordOrGlyph),
         )
@@ -909,7 +922,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 container(
                     text(outer.heading.clone())
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 )
                 .padding([4, 6]),
             );
