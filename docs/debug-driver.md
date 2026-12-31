@@ -1367,8 +1367,12 @@ Assembly or its parts together), `msg viewfrom:<direction>` (`front`, `back`, `t
 `above`, `left`, `below`) for a side view, `msg hidden:<on|off>`,
 `msg tangent:<on|off>`, `msg centers:<on|off>`, `msg scale:<paper>:<model>` (`msg scale` takes that of
 the sheet or the view it belongs to), `msg typescale:<text>` and
-`msg submitscale` (Enter in the field of a typed scale), `msg editsheet`
-(opens the Sheet dialog, which takes `scale` too), `msg paper:<name>` (`A4`,
+`msg submitscale` (Enter in the field of a typed scale), `msg newsheet`
+(opens the dialog for the first view of another sheet), `msg showsheet:<n>`,
+`msg deletesheet:<n>` and `msg movesheet:<n>` (puts the sheet on screen at that
+place; sheets count from 0), `msg editsheet` or `msg editsheet:<n>`
+(opens the Sheet dialog, which takes `scale` too), `msg typesheetname:<text>`,
+`msg paper:<name>` (`A4`,
 `ANSI B`, `custom`), `msg landscape:<on|off>`, `msg typewidth:<text>` and
 `msg typeheight:<text>` for custom paper, `msg angle:<first|third>`,
 `msg lengths:<mm|inch>`,
@@ -1388,12 +1392,15 @@ new note, `msg typenote:<line>=<text>` types a line of it, counted from 1, and
 `msg selectnote:<n>`, `msg editnote:<n>` and `msg deletenote:<n>` act on the n-th.
 
 `msg export` opens the Export dialog of a drawing and `msg cancel` closes it.
-`msg exportformat:<pdf|dxf>`, `msg exportlist` (toggles the list of contents),
+`msg exportformat:<pdf|dxf>`, `msg exportsheets:<all|shown>` (what a PDF holds),
+`msg exportlist` (toggles the list of contents),
 `msg exportcontents:<sheet|n>` (the n-th view at full size) and
 `msg exporttext:<text|lines>` set its choices, and `msg export:<pdf|dxf>:<path>`
 writes the file right away with them. Put a `wait` before it, since it refuses a
-sheet whose lines are still worked out. `msg exportto:<path>` keeps the dialog
-open and lets its `Export` button and `key Enter` write there without asking.
+sheet whose lines are still worked out. The lines of the sheets that are not on
+screen are worked out once the dialog is open, so with several sheets open it
+first. `msg exportto:<path>` keeps the dialog open and lets its `Export` button
+and `key Enter` write there without asking.
 
 `dump` prints the number of sheets, the size of the one on screen in
 millimeters, the zoom in pixels per millimeter, how often the tab asked for

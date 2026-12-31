@@ -808,6 +808,9 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
         D::SetLength(_) => old.length() == written.length(),
         D::AddSheet(sheet) => old.sheet(sheet.id) == written.sheet(sheet.id),
         D::RemoveSheet(id) => old.sheet(*id) == written.sheet(*id),
+        D::MoveSheet { id, .. } => {
+            super::drawing::follower(old, *id) == super::drawing::follower(written, *id)
+        }
         D::EditSheet { id, change } => {
             let (Some(a), Some(b)) = (old.sheet(*id), written.sheet(*id)) else {
                 return same_sheet_presence(*id);

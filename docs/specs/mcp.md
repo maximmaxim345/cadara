@@ -889,9 +889,13 @@ from saved data. Other views in the same Assembly stay editable.
 
 Use `start_sheet` on an empty Drawing. For another sheet, use `add_sheet`
 with a Part or Assembly `source_document`, a direction and optionally a
-name. Omit `sheet`. The model must fit a landscape A4 sheet at an automatic
-scale. The alias identifies the sheet. The receipt also gives its base view.
-The tool accepts up to 32 sheets and 128 views per Drawing.
+name. Omit `sheet`. The new sheet has the paper and the title block of the last
+one, and the model must fit it at an automatic scale. The alias identifies the
+sheet. The receipt also gives its base view.
+The tool accepts up to 32 sheets and 128 views per Drawing. `rename_sheet` takes a
+`name` no other sheet has. `move_sheet` takes the `position` the sheet gets, from 1,
+and the receipt lists the `sheets` in their new order. Only the user can delete a
+sheet.
 
 In a later batch, use `set_explosion` on a base view of the same Assembly.
 Pass the sheet, view, source document and explosion UUID. To clear it,

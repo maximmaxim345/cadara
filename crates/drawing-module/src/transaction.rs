@@ -23,6 +23,12 @@ pub enum DrawingTransaction {
     },
     /// Removes the sheet and what is on it.
     RemoveSheet(Uuid),
+    /// Puts the sheet right before another one, or last without one. Does nothing when either is
+    /// gone.
+    MoveSheet {
+        id: Uuid,
+        before: Option<Uuid>,
+    },
     /// Does nothing when a view of the drawing has its id, or when it is the side of an Iso view
     /// or of one the sheet does not hold.
     AddView {
@@ -125,6 +131,7 @@ impl DrawingTransaction {
                 SheetChange::SetTitle { .. } => "Edit title block",
             },
             Self::RemoveSheet(_) => "Delete sheet",
+            Self::MoveSheet { .. } => "Move sheet",
             Self::AddView { .. } => "Add view",
             Self::EditView { change, .. } => match change {
                 ViewChange::SetPlace(_) | ViewChange::SetGap(_) => "Move view",

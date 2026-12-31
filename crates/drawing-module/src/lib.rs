@@ -78,7 +78,7 @@ impl module::Module for DrawingModule {
 
     // Each version only added fields with defaults and variants, so older args read unchanged.
     fn version() -> u32 {
-        3
+        4
     }
 }
 

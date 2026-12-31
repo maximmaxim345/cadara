@@ -612,6 +612,17 @@ async def drawing_workflow(call, doc, part):
     assert image["result"]["paper_mm"] == [297, 420]
     assert image["result"]["mm_per_px"] >= .5
     await call("render_sheet", document=doc, sheet=str(uuid.uuid4()), expect_error=True)
+    # A second sheet gets a name and goes first, which leaves the first sheet as it is.
+    await call("batch", revision=spans["revision"], operations=[
+        {"op": "drawing_edit", "document": doc, "as": "holes",
+         "edit": {"action": "add_sheet", "source_document": part, "direction": "top"}},
+        change("rename_sheet", sheet={"ref": "holes"}, name="Hole pattern"),
+        change("move_sheet", sheet={"ref": "holes"}, position=1),
+    ])
+    spans = await read()
+    pages = [r for r in spans["result"]["items"] if r["type"] == "sheet"]
+    assert [r["name"] for r in pages] == ["Hole pattern", sheet["name"]]
+    assert pages[0]["paper_mm"] == [297, 420] and pages[1]["sheet"] == sheet["sheet"]
     low, high = auto["bounds_mm"]
     for row in rows:
         if row != auto and "bounds_mm" in row:

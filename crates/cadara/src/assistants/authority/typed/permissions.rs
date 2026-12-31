@@ -301,6 +301,8 @@ fn proven(
             // with the command, only that they belong to its item.
             DrawingEdit::SetSheet { .. }
             | DrawingEdit::SetTitle { .. }
+            | DrawingEdit::RenameSheet { .. }
+            | DrawingEdit::MoveSheet { .. }
             | DrawingEdit::AddNote { .. }
             | DrawingEdit::EditNote { .. }
             | DrawingEdit::DeleteNote { .. }

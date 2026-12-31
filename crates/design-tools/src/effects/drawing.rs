@@ -1,6 +1,6 @@
 //! What the commands on a Drawing may write. No command writes the model a
 //! view shows.
-use super::{id, primary, Allowed, Field, Item, Target, Value};
+use super::{id, primary, Action, Allowed, Field, Item, Target, Value};
 use crate::drawing_edit::title_field;
 use design_commands::drawing_edit::{base_view_id, Edit};
 use drawing_module::Drawing;
@@ -51,6 +51,19 @@ fn set_sheet(edit: &Edit) -> Option<Vec<Allowed>> {
         allowed.extend([moved(Item::Note), moved(Item::View)]);
     }
     Some(allowed)
+}
+
+/// Where the sheet `page` goes to stand at `position`, counted from 1.
+fn order(drawing: &Drawing, page: Uuid, position: usize) -> Option<Value> {
+    let place = position.checked_sub(1)?;
+    let sheets = drawing.sheets();
+    let mut others = (sheets.iter())
+        .map(|sheet| sheet.id)
+        .filter(|id| *id != page);
+    (place < sheets.len()).then(|| Value::Order {
+        before: others.nth(place),
+        folder: None,
+    })
 }
 
 /// The fields a view edit gives. Another model resets the exploded view, and
@@ -120,6 +133,20 @@ pub(super) fn effects(
             Target::Id(page),
         )
         .value(Value::Text(text.clone()))
+        .once()]),
+        Edit::RenameSheet { name, .. } => Some(vec![Allowed::edit(
+            Item::Sheet,
+            Field::Name,
+            Target::Id(page),
+        )
+        .value(Value::Text(name.trim().to_owned()))
+        .once()]),
+        Edit::MoveSheet { position, .. } => Some(vec![Allowed::new(
+            Action::Reorder,
+            Item::Sheet,
+            Target::Id(page),
+        )
+        .value(order(drawing, page, *position)?)
         .once()]),
         Edit::AddNote { text: written, .. } => Some(vec![Allowed::create(Item::Note, new)
             .within(page)

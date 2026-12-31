@@ -282,7 +282,10 @@ fn drawing(edit: &D, seed: Uuid) -> Option<(Uuid, Kind)> {
         D::AddBase { sheet, .. } | D::AddSide { sheet, .. } => (seed, Kind::View(sheet.id()?)),
         D::AddNote { sheet, .. } => (seed, Kind::Note(sheet.id()?)),
         D::AddDimension { sheet, .. } => (seed, Kind::Dimension(sheet.id()?)),
-        D::SetSheet { sheet, .. } | D::SetTitle { sheet, .. } => (sheet.id()?, Kind::Sheet),
+        D::SetSheet { sheet, .. }
+        | D::SetTitle { sheet, .. }
+        | D::RenameSheet { sheet, .. }
+        | D::MoveSheet { sheet, .. } => (sheet.id()?, Kind::Sheet),
         D::EditView { sheet, view, .. } | D::SetExplosion { sheet, view, .. } => {
             (view.id()?, Kind::View(sheet.id()?))
         }
@@ -533,6 +536,8 @@ impl Aliases {
             | D::AddSheet { .. }
             | D::SetSheet { .. }
             | D::SetTitle { .. }
+            | D::RenameSheet { .. }
+            | D::MoveSheet { .. }
             | D::AddBase { .. }
             | D::AddNote { .. } => true,
         }

@@ -8,8 +8,8 @@ use crate::layout::subject;
 use crate::lines::{Subject, Trouble};
 use crate::panels::{misfit_text, name_of, note, view_name};
 use crate::place::{clear_place, fine, over, Over};
-use crate::sheet_view::UNKNOWN;
-use crate::{Cx, DrawingWorkspace, Message, ViewCx};
+use crate::sheet_view::{PlacedView, UNKNOWN};
+use crate::{says, Cx, DrawingWorkspace, Message, ViewCx};
 use assembly_module::AssemblyModule;
 use design_tools::layout::extent;
 use drawing_module::tool::{middle, DrawingTool, Moved, Refusal, Writes, SIDE_GAP};
@@ -204,8 +204,10 @@ pub enum ViewMessage {
 #[derive(Debug)]
 pub struct ViewDialog {
     pub id: Uuid,
-    /// The sheet a first view brings along.
+    /// The sheet the first view of it brings along.
     sheet: Uuid,
+    /// The view comes with that sheet although the drawing has others.
+    on_new_sheet: bool,
     /// The view is not on the sheet yet.
     pub new: bool,
     pub choices: Steps<Choice>,
@@ -218,6 +220,7 @@ impl ViewDialog {
         Self {
             id,
             sheet: Uuid::new_v4(),
+            on_new_sheet: false,
             new,
             choices: Steps::new(choice),
             dropped: Dropped::default(),
@@ -235,6 +238,11 @@ impl ViewDialog {
 
     pub fn title(&self) -> String {
         self.title.clone()
+    }
+
+    /// The sheet that comes with the view.
+    pub fn new_sheet(&self) -> Option<Uuid> {
+        self.on_new_sheet.then_some(self.sheet)
     }
 
     pub fn applies_to(&self, drawing: &Drawing) -> bool {
@@ -307,6 +315,15 @@ impl DrawingWorkspace {
 
     /// Opens the dialog for a new view, of what the views on the sheet show.
     pub(crate) fn add_view(&mut self, cx: &mut Cx<'_>) {
+        self.open_new_view(cx, false);
+    }
+
+    /// Opens the dialog for the first view of a new sheet.
+    pub(crate) fn add_sheet(&mut self, cx: &mut Cx<'_>) {
+        self.open_new_view(cx, true);
+    }
+
+    fn open_new_view(&mut self, cx: &mut Cx<'_>, on_new_sheet: bool) {
         if self.busy() {
             return;
         }
@@ -324,7 +341,13 @@ impl DrawingWorkspace {
             at: None,
             explosion: None,
         });
-        let mut dialog = ViewDialog::new(Uuid::new_v4(), true, "Base view".into(), choice);
+        let title = if on_new_sheet {
+            says::drawing_new_sheet()
+        } else {
+            "Base view"
+        };
+        let mut dialog = ViewDialog::new(Uuid::new_v4(), true, title.into(), choice);
+        dialog.on_new_sheet = on_new_sheet;
         dialog.dropped.list = source.is_none().then_some(List::Sources);
         self.open_dialog(cx, dialog);
     }
@@ -445,7 +468,8 @@ impl DrawingWorkspace {
         };
         let known = source.map(|source| cx.view.module_of(source).is_some());
         let extent = || self.extent(cx, source?, direction);
-        let blocker = self.tool(cx).source_blocker(known, extent);
+        let first = dialog.on_new_sheet || self.sheet(cx).is_none();
+        let blocker = DrawingTool::source_blocker(known, first, extent);
         blocker.map(Refusal::text)
     }
 
@@ -477,7 +501,7 @@ impl DrawingWorkspace {
                 direction,
                 ..
             } => {
-                if let Some(sheet) = self.sheet(cx) {
+                if let Some(sheet) = self.sheet(cx).filter(|_| !dialog.on_new_sheet) {
                     let free = || self.default_place(cx, sheet, source, choice);
                     let view = choice.view(dialog.id, free);
                     return view.map_or_else(none, |view| tool.add_view(sheet.id, view, None));
@@ -605,7 +629,8 @@ impl DrawingWorkspace {
         let choice = dialog.choices.now;
         let (what, scale) = match choice.showing {
             Showing::Model { .. } => {
-                let sheet = self.sheet(cx).map(|sheet| scale_name(sheet.scale));
+                let sheet = self.sheet(cx).filter(|_| !dialog.on_new_sheet);
+                let sheet = sheet.map(|sheet| scale_name(sheet.scale));
                 let follows = sheet.map_or_else(|| "Fits the sheet".into(), of_the("Sheet's"));
                 (self.model_rows(cx, dialog), Some(follows))
             }
@@ -794,39 +819,7 @@ impl DrawingWorkspace {
     pub(crate) fn misplaced(&self, cx: &ViewCx<'_>, of: Option<Uuid>) -> Option<String> {
         let preview = self.preview(cx);
         let (state, sheet) = Self::state(cx).zip(self.sheet_of(&preview))?;
-        let mut along: Vec<Uuid> = of.into_iter().collect();
-        let mut views = state.sheet.views.clone();
-        views.retain(|view| {
-            // A view comes before its sides.
-            if view.rail.is_some_and(|rail| along.contains(&rail.of)) {
-                along.push(view.id);
-            }
-            of.is_none() || along.contains(&view.id)
-        });
-        if let Some(text) = views.iter().find_map(|view| misfit_text(&preview, view)) {
-            return Some(text);
-        }
-        let (id, over) =
-            (views.iter()).find_map(|view| Some((view.id, over(sheet, &view.area())?)))?;
-        let name = if of == Some(id) {
-            "It"
-        } else {
-            name_of(&preview, id)
-        };
-        let does = match over {
-            Over::Border => "passes the border of the sheet",
-            Over::TitleBlock => "lies on the title block",
-        };
-        Some(format!("{name} {does}."))
-    }
-
-    /// Why each view the sheet on screen has no room for does not fit.
-    pub(crate) fn misfits(&self, cx: &ViewCx<'_>) -> Vec<String> {
-        let preview = self.preview(cx);
-        let state = Self::state(cx);
-        (state.iter().flat_map(|state| &state.sheet.views))
-            .filter_map(|view| misfit_text(&preview, view))
-            .collect()
+        misplaced_on(&preview, sheet, &state.sheet.views, of)
     }
 
     /// What is wrong with the view of `dialog`, and why Accept is off.
@@ -856,6 +849,38 @@ impl DrawingWorkspace {
         (!status.is_empty() || below.is_some())
             .then(|| column![icara::status_block(status)].push(below).into())
     }
+}
+
+/// [`DrawingWorkspace::misplaced`] for the views of `sheet` of `drawing`, placed as `views`.
+pub fn misplaced_on(
+    drawing: &Drawing,
+    sheet: &Sheet,
+    views: &[PlacedView],
+    of: Option<Uuid>,
+) -> Option<String> {
+    let mut along: Vec<Uuid> = of.into_iter().collect();
+    let mut views: Vec<_> = views.iter().collect();
+    views.retain(|view| {
+        // A view comes before its sides.
+        if view.rail.is_some_and(|rail| along.contains(&rail.of)) {
+            along.push(view.id);
+        }
+        of.is_none() || along.contains(&view.id)
+    });
+    if let Some(text) = views.iter().find_map(|view| misfit_text(drawing, view)) {
+        return Some(text);
+    }
+    let (id, over) = (views.iter()).find_map(|view| Some((view.id, over(sheet, &view.area())?)))?;
+    let name = if of == Some(id) {
+        "It"
+    } else {
+        name_of(drawing, id)
+    };
+    let does = match over {
+        Over::Border => "passes the border of the sheet",
+        Over::TitleBlock => "lies on the title block",
+    };
+    Some(format!("{name} {does}."))
 }
 
 /// The name of the assembly `source` is modeled inside, `None` for one with its own document.

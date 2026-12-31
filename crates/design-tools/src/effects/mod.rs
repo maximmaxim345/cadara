@@ -248,7 +248,7 @@ pub enum Value {
     Font(SketchFont),
     Align(TextAlign),
     Stands(TextPlace),
-    /// Where a step goes in the timeline.
+    /// Where a step goes in the timeline, or a sheet in its Drawing.
     Order {
         before: Option<Uuid>,
         folder: Option<Uuid>,

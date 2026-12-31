@@ -634,8 +634,14 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
                 SheetChange::SetTitle { field, text } => {
                     edit(Field::Title(*field)).value(Value::Text(text.clone()))
                 }
-                SheetChange::Rename(_) => return None,
+                SheetChange::Rename(name) => edit(Field::Name).value(Value::Text(name.clone())),
             }
+        }
+        Tx::MoveSheet { id, before } => {
+            write(Action::Reorder, Item::Sheet, *id).value(Value::Order {
+                before: *before,
+                folder: None,
+            })
         }
         Tx::AddView { sheet, view } => write(Action::Create, Item::View, view.id)
             .within(Some(*sheet))

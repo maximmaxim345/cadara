@@ -87,6 +87,8 @@ fn sheets_have_names_of_their_own_and_are_removed_with_what_is_on_them() {
     assert_eq!(tool.new_sheet(OTHER, None, seen).unwrap().name, "Sheet 2");
     let taken = tool.new_sheet(OTHER, Some(" Sheet 1 "), seen);
     assert_eq!(taken, Err(Refusal::NameTaken));
+    let empty = tool.new_sheet(OTHER, Some(" "), seen);
+    assert_eq!(empty, Err(Refusal::NoName));
     assert_eq!(tool.new_sheet(NOTE, None, seen), Err(Refusal::Taken));
 
     let named = tool.new_sheet(OTHER, Some("Details"), seen).unwrap();
@@ -105,6 +107,48 @@ fn sheets_have_names_of_their_own_and_are_removed_with_what_is_on_them() {
         DrawingTool::new(&one).remove_sheet(SHEET),
         Err(Refusal::Gone)
     );
+}
+
+#[test]
+fn another_sheet_has_the_paper_and_the_title_block_of_the_last_one() {
+    let first = edited(&drawn(), |tool| {
+        tool.set_title(SHEET, TitleField::Author, "Kim".into())
+    });
+    let large = edited(&first, |tool| {
+        let opened = SheetChoice::of(tool.drawing(), &tool.drawing().sheets()[0]);
+        let now = SheetChoice {
+            landscape: false,
+            ..opened.on(Paper::A2)
+        };
+        tool.set_sheet(SHEET, &opened, &now)
+    });
+    let tool = DrawingTool::new(&large);
+    let sheet = tool.new_sheet(OTHER, None, Some([10.0; 3])).unwrap();
+    assert_eq!((sheet.paper, sheet.landscape), (Paper::A2, false));
+    assert_eq!(sheet.title.author, "Kim");
+    assert_eq!(sheet.scale, Scale::new(10, 1).unwrap(), "its own view's");
+}
+
+#[test]
+fn a_sheet_moves_to_a_place_among_the_others() {
+    let mut drawing = Drawing::default();
+    for id in 1..=3 {
+        drawing.apply(DrawingTransaction::AddSheet(common::sheet(id)));
+    }
+    let moved = |id, place| {
+        let tool = DrawingTool::new(&drawing);
+        let writes = tool.move_sheet(Uuid::from_u128(id), place)?;
+        let count = writes.iter().count();
+        let sheets = tool.applied(writes);
+        let order: Vec<_> = sheets.sheets().iter().map(|s| s.id.as_u128()).collect();
+        Ok((order, count))
+    };
+    assert_eq!(moved(1, 1), Ok((vec![2, 1, 3], 1)));
+    assert_eq!(moved(1, 2), Ok((vec![2, 3, 1], 1)));
+    assert_eq!(moved(3, 0), Ok((vec![3, 1, 2], 1)));
+    assert_eq!(moved(2, 1), Ok((vec![1, 2, 3], 0)));
+    assert_eq!(moved(3, 9), Ok((vec![1, 2, 3], 0)));
+    assert_eq!(moved(9, 0), Err(Refusal::Gone));
 }
 
 #[test]
@@ -222,6 +266,9 @@ fn a_drawing_saved_out_of_bounds_stays_editable() {
     let mut now = opened;
     now.length = LengthUnit::Inches;
     assert_eq!(count(tool.set_sheet(SHEET, &opened, &now)), 1);
+    let next = tool.new_sheet(OTHER, None, Some([80.0; 3])).unwrap();
+    assert_eq!(next.paper, paper);
+    assert!(tool.add_sheet(next, front(98, data_id(1))).is_ok());
     let hidden = ViewEdit {
         scale: Some(Some(tiny)),
         hidden: Some(true),
@@ -375,19 +422,17 @@ fn a_side_view_takes_the_first_side_with_room_and_else_moves_its_view() {
 
 #[test]
 fn a_view_waits_for_a_model_it_can_show() {
-    let empty = Drawing::default();
-    let tool = DrawingTool::new(&empty);
     let nothing = || None;
-    assert_eq!(tool.source_blocker(None, nothing), Some(Refusal::NoSource));
-    let gone = tool.source_blocker(Some(false), nothing);
+    let blocker = DrawingTool::source_blocker;
+    assert_eq!(blocker(None, true, nothing), Some(Refusal::NoSource));
+    let gone = blocker(Some(false), true, nothing);
     assert_eq!(gone, Some(Refusal::SourceGone));
-    let unbuilt = tool.source_blocker(Some(true), nothing);
+    let unbuilt = blocker(Some(true), true, nothing);
     assert_eq!(unbuilt, Some(Refusal::NotBuilt));
-    assert_eq!(tool.source_blocker(Some(true), || Some([1.0; 3])), None);
+    let built = DrawingTool::source_blocker(Some(true), true, || Some([1.0; 3]));
+    assert_eq!(built, None);
     // A sheet that is there has its scale.
-    let drawing = drawn();
-    let tool = DrawingTool::new(&drawing);
-    assert_eq!(tool.source_blocker(Some(true), nothing), None);
+    assert_eq!(blocker(Some(true), false, nothing), None);
 }
 
 #[test]

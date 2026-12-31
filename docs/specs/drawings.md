@@ -162,9 +162,11 @@ yet" lists the rest.
   the suggestion bar, clear of the views. While a view is dragged and while a
   dialog is open, which says it itself, the sheet doesn't.
 - The Sheets panel lists the sheets with paper and scale and under each its
-  views with what they show, a side view under the one it belongs to. A double
-  click on a sheet opens its dialog. A right press on a row opens `Edit`,
-  `Open what it shows` and `Delete`. The suggestion bar offers `Edit`,
+  views with what they show, a side view under the one it belongs to. A click on
+  a sheet or on something of it shows that sheet, which the panel then marks when
+  there are several. A double click on a sheet opens its dialog. A right press on
+  a view opens `Edit`, `Open what it shows` and `Delete`, one on a sheet `Edit`
+  and `Delete` ("Several sheets"). The suggestion bar offers `Edit`,
   `Side view`, `Open` and `Delete` for the selected view, `Edit` and `Delete` for a
   dimension or a note, and `Base view` and `Dimension` when nothing is selected.
 - Deleting a Part or Assembly that a drawing shows, directly or in an
@@ -176,6 +178,26 @@ yet" lists the rest.
   of one placement. `Move to own document` keeps its views.
 - At an earlier point of History the sheet shows as it was, with the models of
   that point, and nothing on it moves (`history.md`).
+
+### Several sheets
+
+- `+ Sheet` below the list of the Sheets panel adds one once the drawing has a
+  sheet. It opens the View dialog as `New sheet`, since a sheet comes with its
+  first view, and the sheet shows with it as it will be.
+- The new sheet lies last. It has the paper, its orientation and the texts of the
+  title block of the one that was last, and its scale fits its view by the rule of
+  the first sheet. `Scale` in the dialog says "Fits the sheet". It is called
+  "Sheet" with the next free number. Accept shows it and writes one change, and
+  `Cancel` goes back to the sheet that was on screen.
+- With several sheets a right press on one also offers `Move up` and `Move down`,
+  greyed at the ends. The title blocks count the sheets in their order ("2/3").
+  Each move is one undo entry.
+- An assistant adds up to 32 sheets to a drawing (`mcp.md`). For people there is no limit.
+- With several sheets the Sheet dialog has the `Name` of the sheet, up to 100
+  letters. An empty name and one that another sheet has are refused below the
+  field, and `Accept` waits.
+- Deleting a sheet deletes all that is on it, and one undo brings it back. When it
+  was on screen the next one shows, or the one before the last.
 
 ## The View dialog
 
@@ -412,15 +434,18 @@ follows the part, and moving the part in its assembly changes nothing.
 
 ## Export
 
-- `Export` in the toolbar opens the dialog for the sheet on screen. It is greyed
-  with its reason without a view and while another dialog is open. It works at an
+- `Export` in the toolbar opens the dialog. It is greyed
+  with its reason in a drawing without a view and while another dialog is open. It works at an
   earlier point of History too, whose date and time then end the file name.
 - `PDF` is the sheet at its paper size with everything as on screen, except that
   hidden lines are black, since their gray on screen only keeps dashes apart from
-  afar. Lines are curves of the exact pen width, and text can be searched and
+  afar. A drawing with several sheets gives one page for each, in their order and
+  each at its own paper size. `Sheets` picks `All` of them, which it starts with, or
+  `This one`, the sheet on screen. A sheet without a view is a page too. Lines are
+  curves of the exact pen width, and text can be searched and
   copied. The file holds only the letters it uses, and is named after the
   document, also in its title.
-- `DXF` has `Contents`: the sheet in millimeters of paper, or one of its views at
+- `DXF` has `Contents`: the sheet on screen in millimeters of paper, or one of its views at
   full size, whatever its scale, for a laser cutter or another CAD tool.
 - A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `CENTER`, `TRAIL`,
   `DIMENSIONS`, `BORDER`, `TITLE` and `TEXT` with their pen widths, each only when
@@ -431,12 +456,15 @@ follows the part, and moving the part in its assembly changes nothing.
 - A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
   the trails of an exploded view. Tangent edges, center marks and dimensions are left
   out, since a cutter would follow them.
-- The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.") and
+- The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.", for
+  several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
+  size when they differ) and
   above that, as warnings, what to know first: a failed step in what a view shows,
   dimensions that lost what they measured ("1 dimension lost what it measured, so
   the file has no number there.") or may measure something else, every view the sheet
   has no room for, which the file cuts off at the edge of the paper, else a view on
-  the border or the title block, and letters the font lacks.
+  the border or the title block, and letters the font lacks. In a file of several
+  sheets each names its sheet ("Sheet 2: Front is too large for the sheet. ...").
 - Enter exports like the `Export` button, and does nothing while that is grey. Esc
   closes the open list of `Contents` first, then the dialog.
 - While lines are worked out `Export` waits. A view that shows no lines, for one
@@ -448,7 +476,7 @@ follows the part, and moving the part in its assembly changes nothing.
 ## The data
 
 - A Drawing is a document whose primary data is of the Drawing module
-  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 3 (`saved-format.md`). It holds sheets,
+  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 4 (`saved-format.md`). It holds sheets,
   the projection angle and the unit its lengths are written in, all shared
   by everyone and undone like any change. It has no user, session or shared
   data.
@@ -527,6 +555,9 @@ later one counts.
 
 - Removing a view removes its sides and theirs, each with its dimensions.
   Removing a sheet removes everything on it.
+- A new sheet lies last. `MoveSheet` puts one right before another one, or last,
+  and does nothing when either is gone. So the order comes out the same for
+  everyone, whatever else happened to the sheets meanwhile.
 - A dimension is added to the sheet of its view, and does nothing without that
   view.
 - Adding a sheet, view, dimension or note under an id the drawing holds does nothing, nor
@@ -549,6 +580,7 @@ show it.
     {"AddDimension":{"id":"D1","view":"V1","measures":{"Diameter":{"path":[],"on":{"name":...},"alike":1,"holes":[{"count":2,"axes":[null,[10.0,10.0,0.0],[25.0,10.0,0.0]]}]}},"at":[12.0,8.0],"decimals":null}}
     {"EditDimension":{"id":"D1","change":{"SetDecimals":1}}}
     {"AddNote":{"sheet":"S1","note":{"id":"N1","at":[25.0,60.0],"text":"Deburr all edges"}}}
+    {"MoveSheet":{"id":"S2","before":"S1"}}
     {"RemoveView":"V1"}
 
 The log of `crates/cadara/tests/every_change.rs` holds every kind of change as
@@ -558,7 +590,6 @@ project with a drawing, and opens every other one.
 
 ## Not built yet
 
-- More than one sheet, and renaming one.
 - Center lines of holes seen from the side.
 - Tolerances, and text of one's own in a dimension.
 

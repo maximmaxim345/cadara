@@ -22,7 +22,8 @@ fn format_named(extension: &str) -> Option<Format> {
 }
 
 impl DrawingWorkspace {
-    /// Maps a debug command name to a message of the drawing. Views count from 0 over all sheets.
+    /// Maps a debug command name to a message of the drawing. Sheets count from 0, and so do views
+    /// over all sheets.
     pub(crate) fn debug_drawing_message(
         &self,
         cx: &ViewCx<'_>,
@@ -35,7 +36,6 @@ impl DrawingWorkspace {
             Some(all.nth(arg.parse().ok()?)?.id)
         };
         let view = |message| Message::Dialog(DialogMessage::View(message));
-        let sheet = |message| Message::Dialog(DialogMessage::Sheet(message));
         let on = || match arg {
             "on" => Some(true),
             "off" => Some(false),
@@ -45,8 +45,6 @@ impl DrawingWorkspace {
         Some(match name {
             "baseview" => Message::AddView,
             "sideview" => Message::AddSide,
-            "editsheet" => Message::EditSheet(self.sheet(cx)?.id),
-            "edittitle" => Message::EditTitle,
             "viewlist" => Message::Dialog(DialogMessage::List(match arg {
                 "sources" => List::Sources,
                 "exploded" => List::Explosions,
@@ -81,31 +79,16 @@ impl DrawingWorkspace {
             }
             "typescale" => Message::Dialog(DialogMessage::TypeScale(arg.into())),
             "submitscale" => Message::Dialog(DialogMessage::SubmitScale),
-            "angle" => sheet(SheetMessage::Angle(match arg {
-                "first" => ProjectionAngle::First,
-                "third" => ProjectionAngle::Third,
-                _ => return None,
-            })),
-            "lengths" => sheet(SheetMessage::Length(match arg {
-                "mm" => LengthUnit::Millimeters,
-                "inch" => LengthUnit::Inches,
-                _ => return None,
-            })),
-            "paper" if named("custom") => sheet(SheetMessage::Custom),
-            "paper" => {
-                let paper = PAPERS
-                    .into_iter()
-                    .find(|paper| model_io::sheet::paper_name(*paper).is_some_and(named))?;
-                sheet(SheetMessage::Paper(paper))
-            }
-            "landscape" => sheet(SheetMessage::Landscape(on()?)),
-            "typewidth" => sheet(SheetMessage::TypeSide(0, arg.into())),
-            "typeheight" => sheet(SheetMessage::TypeSide(1, arg.into())),
             "export" => Message::Export(match arg.split_once(':') {
                 None => ExportMessage::Open,
                 Some((format, path)) => ExportMessage::SaveTo(format_named(format)?, path.into()),
             }),
             "exportformat" => Message::Export(ExportMessage::Format(format_named(arg)?)),
+            "exportsheets" => Message::Export(ExportMessage::All(match arg {
+                "all" => true,
+                "shown" => false,
+                _ => return None,
+            })),
             "exportcontents" if arg == "sheet" => Message::Export(ExportMessage::View(None)),
             "exportcontents" => Message::Export(ExportMessage::View(Some(nth()?))),
             "exportto" => Message::Export(ExportMessage::To(arg.into())),
@@ -123,6 +106,51 @@ impl DrawingWorkspace {
             "deleteview" => Message::Delete(nth()?),
             "opensource" => Message::OpenSource(nth()?),
             "fit" => Message::Fit,
+            _ => return self.debug_sheet_message(cx, name, arg),
+        })
+    }
+
+    /// The messages of the sheets and their dialog.
+    fn debug_sheet_message(&self, cx: &ViewCx<'_>, name: &str, arg: &str) -> Option<Message> {
+        let nth_sheet = || -> Option<Uuid> {
+            let sheets = Self::drawing(cx.view, self.data).sheets();
+            Some(sheets.get(arg.parse::<usize>().ok()?)?.id)
+        };
+        let sheet = |message| Message::Dialog(DialogMessage::Sheet(message));
+        let named = |name: &str| name.eq_ignore_ascii_case(arg);
+        Some(match name {
+            "newsheet" => Message::AddSheet,
+            "showsheet" => Message::ShowSheet(nth_sheet()?),
+            "editsheet" if arg.is_empty() => Message::EditSheet(self.sheet(cx)?.id),
+            "editsheet" => Message::EditSheet(nth_sheet()?),
+            "typesheetname" => sheet(SheetMessage::Name(arg.into())),
+            "movesheet" => Message::MoveSheet(self.sheet(cx)?.id, arg.parse().ok()?),
+            "deletesheet" => Message::Delete(nth_sheet()?),
+            "edittitle" => Message::EditTitle,
+            "angle" => sheet(SheetMessage::Angle(match arg {
+                "first" => ProjectionAngle::First,
+                "third" => ProjectionAngle::Third,
+                _ => return None,
+            })),
+            "lengths" => sheet(SheetMessage::Length(match arg {
+                "mm" => LengthUnit::Millimeters,
+                "inch" => LengthUnit::Inches,
+                _ => return None,
+            })),
+            "paper" if named("custom") => sheet(SheetMessage::Custom),
+            "paper" => {
+                let paper = PAPERS
+                    .into_iter()
+                    .find(|paper| model_io::sheet::paper_name(*paper).is_some_and(named))?;
+                sheet(SheetMessage::Paper(paper))
+            }
+            "landscape" => sheet(SheetMessage::Landscape(match arg {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            })),
+            "typewidth" => sheet(SheetMessage::TypeSide(0, arg.into())),
+            "typeheight" => sheet(SheetMessage::TypeSide(1, arg.into())),
             _ => return self.debug_written_message(cx, name, arg),
         })
     }

@@ -38,12 +38,15 @@ pub const SMUGGLED: &[&str] = &[
     "another new dimension",
     "another deleted dimension",
     "another precision",
+    "another moved sheet",
     "another projection",
     "another unit",
     // What the command says itself.
     "another ID",
     "another sheet",
     "another text",
+    "another name",
+    "another place in the order",
     "the opposite exploded view",
 ];
 
@@ -83,6 +86,7 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
         let id = sheet.id;
         let own = |change| Tx::EditSheet { id, change };
         extras.extend([
+            ("another moved sheet", Tx::MoveSheet { id, before: None }),
             (
                 "another sheet scale",
                 own(SheetChange::SetScale(sheet.scale)),
@@ -209,6 +213,17 @@ pub fn tampered(edit: &Edit, group: &[Change]) -> Vec<(&'static str, usize, Chan
                 let change = SheetChange::SetTitle { field, text };
                 add("another text", Tx::EditSheet { id, change });
             }
+            Tx::EditSheet {
+                id,
+                change: SheetChange::Rename(name),
+            } => {
+                let change = SheetChange::Rename(name + "2");
+                add("another name", Tx::EditSheet { id, change });
+            }
+            Tx::MoveSheet { id, before } => {
+                let before = before.is_none().then_some(id);
+                add("another place in the order", Tx::MoveSheet { id, before });
+            }
             Tx::EditNote {
                 id,
                 change: NoteChange::SetText(text),
@@ -284,6 +299,9 @@ pub fn run() -> Bench {
     let shown = |explosion: Value| json!({"action":"set_explosion","sheet":sheet,"view":whole,"source_document":placed,"explosion":explosion});
     run(shown(json!(EXPLODED)));
     run(shown(json!("assembled")));
+    run(json!({"action":"rename_sheet","sheet":sheet,"name":" Housing "}));
+    run(json!({"action":"move_sheet","sheet":sheet,"position":2}));
+    run(json!({"action":"move_sheet","sheet":sheet,"position":1}));
     run(json!({"action":"edit_view","sheet":sheet,"view":whole,"source_document":part}));
     confirm(b);
     bench

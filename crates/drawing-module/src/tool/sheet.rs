@@ -26,7 +26,8 @@ pub const SCALES: [(u32, u32); 10] = [
 pub const LARGEST_SCALE: u32 = 1000;
 /// The shortest and the longest side of paper in millimeters, the longest one a PDF file can have.
 pub const PAPER_SIDES: [f64; 2] = [50.0, 5000.0];
-/// How many letters a text of the title block takes, more than its place there shows.
+/// How many letters a text of the title block takes, more than its place there shows, and the name
+/// of a sheet.
 pub const TITLE_LETTERS: usize = 100;
 /// The share of the room above the title block that the first view with one beside and one below it
 /// fill at most either way.
@@ -199,8 +200,9 @@ impl DrawingTool<'_> {
         }
     }
 
-    /// A level A4 sheet for a first view of a model of `extent`, its width, height and depth as
-    /// that view sees it. Its scale leaves room for a view beside and one below.
+    /// A sheet for a first view of a model of `extent`, its width, height and depth as that view
+    /// sees it. Its scale leaves room for a view beside and one below. The first sheet is a level
+    /// A4, and any other has the paper and the title block of the last one.
     ///
     /// # Errors
     /// Refuses a model without an extent, an id in use and a name another sheet has.
@@ -214,6 +216,11 @@ impl DrawingTool<'_> {
         let mut sheet = Sheet::new(self.sheet_name(name)?, Paper::A4, Scale::FULL);
         sheet.id = id;
         sheet.landscape = true;
+        if let Some(last) = self.drawing.sheets().last() {
+            sheet.paper = last.paper;
+            sheet.landscape = last.landscape;
+            sheet.title = last.title.clone();
+        }
         let [width, height, depth] = extent.ok_or(Refusal::NoShape)?;
         sheet.scale = fitting([width + depth, height + depth], sheet.room().size());
         Ok(sheet)
@@ -234,7 +241,11 @@ impl DrawingTool<'_> {
             return Err(Refusal::OtherKind);
         }
         sheet.name = self.sheet_name(Some(&sheet.name))?;
-        check_paper(sheet.paper)?;
+        // A new sheet has the paper of the last one, also of one saved out of bounds.
+        let mut sheets = self.drawing.sheets().iter();
+        if !sheets.any(|known| known.paper == sheet.paper) {
+            check_paper(sheet.paper)?;
+        }
         check_scale(sheet.scale)?;
         first.scale.map_or(Ok(()), check_scale)?;
         let id = sheet.id;
@@ -328,6 +339,23 @@ impl DrawingTool<'_> {
         }
         let change = SheetChange::Rename(self.sheet_name(Some(name))?);
         Ok(written([DrawingTransaction::EditSheet { id, change }]))
+    }
+
+    /// Puts the sheet `id` at `place`, counted from 0, or last for a greater one.
+    ///
+    /// # Errors
+    /// Returns [`Refusal::Gone`] without that sheet.
+    pub fn move_sheet(&self, id: Uuid, place: usize) -> Result<Writes, Refusal> {
+        self.sheet(id)?;
+        let sheets = self.drawing.sheets();
+        let mut others = sheets.iter().map(|sheet| sheet.id).filter(|it| *it != id);
+        let stays = sheets.iter().position(|sheet| sheet.id == id) == Some(place);
+        let before = others.nth(place);
+        let last = before.is_none() && sheets.last().is_some_and(|sheet| sheet.id == id);
+        if stays || last {
+            return Ok(Writes::new());
+        }
+        Ok(written([DrawingTransaction::MoveSheet { id, before }]))
     }
 
     /// Removes the sheet `id` with all that is on it.

@@ -200,6 +200,16 @@ impl<'a> Editor<'a> {
                 let writes = tool.set_title(key, title_field(*field), text.clone());
                 Ok((key, writes.map_err(refused)?))
             }
+            Edit::RenameSheet { name, .. } => {
+                Ok((key, tool.rename_sheet(key, name).map_err(refused)?))
+            }
+            Edit::MoveSheet { position, .. } => {
+                let place = position.checked_sub(1).ok_or(Error::Invalid)?;
+                if place >= self.drawing.sheets().len() {
+                    return Err(Error::Invalid);
+                }
+                Ok((key, tool.move_sheet(key, place).map_err(refused)?))
+            }
             Edit::AddNote { text, at_mm, .. } => {
                 let at = at_mm
                     .map(|p| point(sheet, p))
@@ -357,6 +367,11 @@ pub fn plan(
             result["view"] = json!(current.fitted_base(updated)?);
             result["source_document"] = json!(source_document);
             result["name"] = json!(updated.name);
+        }
+        Edit::RenameSheet { .. } => result["name"] = json!(updated.name),
+        Edit::MoveSheet { .. } => {
+            let order = after.sheets().iter().map(|sheet| sheet.id);
+            result["sheets"] = json!(order.collect::<Vec<_>>());
         }
         Edit::SetExplosion {
             source_document, ..

@@ -26,6 +26,8 @@ fn the_schema_and_parser_accept_the_same_action_names() {
         json!({"action":"delete_dimension","dimension":key}),
         json!({"action":"start_sheet","source_document":key,"direction":"iso"}),
         json!({"action":"add_sheet","source_document":key,"direction":"iso","name":"Detail"}),
+        json!({"action":"rename_sheet","name":"Detail"}),
+        json!({"action":"move_sheet","position":2}),
         json!({"action":"add_base","source_document":key,"direction":"front","at_mm":[150,110]}),
         json!({"action":"add_side","parent":key,"side":"above"}),
         json!({"action":"set_explosion","view":key,"source_document":key,"explosion":key}),

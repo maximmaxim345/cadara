@@ -125,8 +125,8 @@ impl Refusal {
         match self {
             Self::Gone => texts::untranslated("The drawing no longer holds this."),
             Self::Taken => texts::untranslated("The drawing already holds something of this id."),
-            Self::NameTaken => texts::untranslated("Another sheet has this name."),
-            Self::NoName => texts::untranslated("Give the sheet a name."),
+            Self::NameTaken => words::drawing_sheet_name_taken(),
+            Self::NoName => words::drawing_sheet_no_name(),
             Self::NoShape => words::drawing_no_shape(),
             Self::NotBuilt => words::drawing_not_built(),
             Self::NoSource => words::drawing_no_source(),

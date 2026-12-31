@@ -28,6 +28,7 @@ pub(super) fn permitted(tx: &Tx) -> bool {
         Tx::SetAngle(_)
         | Tx::SetLength(_)
         | Tx::EditSheet { .. }
+        | Tx::MoveSheet { .. }
         | Tx::EditView { .. }
         | Tx::RemoveView(_)
         | Tx::AddNote { .. }

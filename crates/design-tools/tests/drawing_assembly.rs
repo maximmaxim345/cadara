@@ -182,6 +182,38 @@ fn adding_a_sheet_is_one_reversible_edit_with_a_fitted_model_view() {
         json!({"action":"add_sheet","source_document":part,"direction":"iso","name":"  Detail  "}),
     );
     assert_eq!(part_page.result["name"], "Detail");
+
+    let moved = book.apply(json!({"action":"move_sheet","sheet":part_page.id,"position":1}));
+    let order = [part_page.id, first, second.id];
+    assert_eq!(moved.result["sheets"], json!(order));
+    assert_eq!(
+        book.drawing()
+            .sheets()
+            .iter()
+            .map(|s| s.id)
+            .collect::<Vec<_>>(),
+        order
+    );
+    for position in [0, 4] {
+        let edit = json!({"action":"move_sheet","sheet":first,"position":position});
+        assert!(matches!(
+            book.plan(edit, Uuid::new_v4()),
+            Err(Error::Invalid)
+        ));
+    }
+    let named = book.apply(json!({"action":"rename_sheet","sheet":first,"name":" Overview "}));
+    assert_eq!(
+        (named.id, &named.result["name"]),
+        (first, &json!("Overview"))
+    );
+    for name in ["", " ", "Detail"] {
+        let edit = json!({"action":"rename_sheet","sheet":first,"name":name});
+        assert!(
+            matches!(book.plan(edit, Uuid::new_v4()), Err(Error::Invalid)),
+            "{name:?}"
+        );
+    }
+    book.apply(json!({"action":"move_sheet","sheet":part_page.id,"position":3}));
     assert_eq!(book.rows()[6]["status"], "projected");
 }
 

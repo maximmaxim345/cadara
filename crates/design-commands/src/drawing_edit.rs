@@ -293,6 +293,17 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 100)))]
         name: Option<String>,
     },
+    RenameSheet {
+        sheet: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 100)))]
+        name: String,
+    },
+    /// The first sheet has the position 1.
+    MoveSheet {
+        sheet: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 32)))]
+        position: usize,
+    },
     AddBase {
         sheet: Target,
         source_document: Uuid,
@@ -379,7 +390,9 @@ impl Action {
             | Self::AddSide
             | Self::SetExplosion
             | Self::EditView
-            | Self::DeleteView => Exposure::Open,
+            | Self::DeleteView
+            | Self::RenameSheet
+            | Self::MoveSheet => Exposure::Open,
         }
     }
 }
@@ -393,6 +406,10 @@ fn note_text(text: &str) -> bool {
         && text.len() <= 8192
         && text.split('\n').count() <= 8
         && !text.chars().any(|c| super::hidden(c) && c != '\n')
+}
+
+fn sheet_name(name: &str) -> bool {
+    super::sketch_edit::text(name) && name.chars().count() <= 100
 }
 
 fn ratio(scale: [u32; 2]) -> bool {
@@ -454,6 +471,8 @@ impl Edit {
         match self {
             Self::SetSheet { sheet, .. }
             | Self::SetTitle { sheet, .. }
+            | Self::RenameSheet { sheet, .. }
+            | Self::MoveSheet { sheet, .. }
             | Self::AddNote { sheet, .. }
             | Self::EditNote { sheet, .. }
             | Self::DeleteNote { sheet, .. }
@@ -476,6 +495,8 @@ impl Edit {
             Self::StartSheet { .. } | Self::AddSheet { .. } => true,
             Self::SetSheet { sheet, .. }
             | Self::SetTitle { sheet, .. }
+            | Self::RenameSheet { sheet, .. }
+            | Self::MoveSheet { sheet, .. }
             | Self::AddNote { sheet, .. }
             | Self::AddBase { sheet, .. } => sheet.resolve(&mut resolve),
             Self::EditNote {
@@ -595,12 +616,9 @@ impl Edit {
                 source_document,
                 name,
                 ..
-            } => {
-                !source_document.is_nil()
-                    && name
-                        .as_deref()
-                        .is_none_or(|s| super::sketch_edit::text(s) && s.chars().count() <= 100)
-            }
+            } => !source_document.is_nil() && name.as_deref().is_none_or(sheet_name),
+            Self::RenameSheet { name, .. } => sheet_name(name),
+            Self::MoveSheet { position, .. } => (1..=MAX_SHEETS).contains(position),
             Self::AddBase {
                 source_document,
                 at_mm,

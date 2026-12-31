@@ -73,7 +73,8 @@ impl Edited {
     /// What the command `edit` writes in place of the workspace, for something new with the id
     /// `new`.
     fn commanded(&self, mut edit: Value, new: Uuid) -> Vec<Tx> {
-        if let Some(sheet) = self.drawing.sheets().first() {
+        let sheet = self.drawing.sheets().first();
+        if let Some(sheet) = sheet.filter(|_| edit["action"] != "add_sheet") {
             edit["sheet"] = json!(sheet.id);
         }
         let cache = ModelCache::new(modules::kinds());
@@ -805,4 +806,27 @@ fn commands_keep_the_bounds_of_the_tool() {
         valid(json!({"action": "add_note", "sheet": id, "text": text}))
     };
     assert!(note(NOTE_LINES) && !note(NOTE_LINES + 1));
+}
+
+#[test]
+fn sheets_are_added_named_and_moved_alike() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let source = document_of(&shell, "Plate");
+    let dialog = ["newsheet", "viewfrom:top", "accept"];
+    let mut made = edited(&mut shell, &dialog);
+    let [Tx::AddSheet(sheet), Tx::AddView { view, .. }] = &mut made.written[..] else {
+        panic!("a sheet and its view: {:?}", made.written)
+    };
+    view.id = base_view_id(sheet.id);
+    let sheet = sheet.id;
+    let command = json!({"action": "add_sheet", "source_document": source, "direction": "top"});
+    assert_eq!(made.written, made.commanded(command, sheet));
+
+    // The commands of these name the first sheet.
+    let dialog = ["editsheet:0", "typesheetname:Overview", "accept"];
+    let made = edited(&mut shell, &dialog);
+    made.agrees(json!({"action": "rename_sheet", "name": "Overview"}));
+    let made = edited(&mut shell, &["showsheet:0", "movesheet:1"]);
+    made.agrees(json!({"action": "move_sheet", "position": 2}));
 }

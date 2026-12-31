@@ -34,6 +34,8 @@ mod tool_help;
 mod view_dialog;
 mod words;
 
+texts::area!(pub(crate) says, "drawing");
+
 pub use boundary::{DialogMessage, Message};
 pub use design_tools::layout::SheetLines;
 pub use dialog::List;
@@ -66,6 +68,8 @@ pub struct DrawingWorkspace {
     troubles: layout::Troubles,
     /// The sheet on screen, the first one while it is `None` or gone.
     sheet: Option<Uuid>,
+    /// The other sheets while a PDF file of all of them is about to be written.
+    others: Vec<layout::Laid>,
     dialog: Option<dialog::Dialog>,
     export: Option<export::ExportDialog>,
     dialog_height: f32,
@@ -93,6 +97,7 @@ impl DrawingWorkspace {
             frame: layout::Framed::default(),
             troubles: Vec::new(),
             sheet: None,
+            others: Vec::new(),
             dialog: None,
             export: None,
             dialog_height: 0.0,
@@ -115,8 +120,11 @@ impl DrawingWorkspace {
         workspace_kit::documents::source_name(cx.view, self.data)
     }
 
-    /// The sheet of `drawing` that is on screen.
+    /// The sheet of `drawing` that is on screen, first of all the one the open dialog adds.
     fn sheet_of<'a>(&self, drawing: &'a Drawing) -> Option<&'a drawing_module::Sheet> {
-        (self.sheet.and_then(|id| drawing.sheet(id))).or_else(|| drawing.sheets().first())
+        let new = self.dialog.as_ref().and_then(dialog::Dialog::new_sheet);
+        (new.into_iter().chain(self.sheet))
+            .find_map(|id| drawing.sheet(id))
+            .or_else(|| drawing.sheets().first())
     }
 }

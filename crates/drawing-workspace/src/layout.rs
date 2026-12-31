@@ -6,7 +6,7 @@ use crate::place::misfit;
 use crate::sheet_view::{PlacedDimension, PlacedNote, PlacedView, Sheet, Shown, UNKNOWN};
 use crate::DrawingWorkspace;
 use drawing_module::{Drawing, Finite, View};
-use model_io::page::{Page, Text};
+use model_io::page::Page;
 use model_io::sheet::{scale_below, Frame};
 use project::ProjectView;
 use std::sync::Arc;
@@ -33,6 +33,22 @@ pub fn wanted(drawing: &Drawing, sheet: &drawing_module::Sheet) -> Vec<(Uuid, Su
         .collect()
 }
 
+/// A sheet that isn't on screen as it would show.
+#[derive(Debug)]
+pub struct Laid {
+    pub id: Uuid,
+    pub sheet: Sheet,
+    frame: Framed,
+}
+
+impl Laid {
+    pub fn new(id: Uuid, mut sheet: Sheet, made_of: Frame, before: Option<Self>) -> Self {
+        let mut frame = before.map_or_default(|before| before.frame);
+        frame.put_around(&mut sheet, made_of);
+        Self { id, sheet, frame }
+    }
+}
+
 /// The border and the title block of a sheet, what they were made from and what draws them.
 #[derive(Debug, Default)]
 pub struct Framed(Option<(Frame, Page, Arc<Picture>)>);
@@ -54,11 +70,6 @@ impl Framed {
         sheet.texts.clone_from(&page.texts);
     }
 
-    /// What is written into the title block.
-    pub fn texts(&self) -> &[Text] {
-        self.0.as_ref().map_or(&[], |(_, page, _)| &page.texts)
-    }
-
     pub fn clear(&mut self) {
         self.0 = None;
     }
@@ -72,9 +83,8 @@ impl Lines {
             .unwrap_or(UNKNOWN)
     }
 
-    /// `sheet` of `drawing` with the newest lines there are and what its dimensions read by them,
-    /// dropping the pictures it no longer shows. The border and the title block come from
-    /// [`Framed`].
+    /// `sheet` of `drawing` with the newest lines there are and what its dimensions read by them.
+    /// The border and the title block come from [`Framed`].
     pub(crate) fn lay_out(
         &mut self,
         dimensions: &mut Dimensions,
@@ -127,8 +137,6 @@ impl Lines {
         for (view, misfit) in views.iter_mut().zip(misfits) {
             view.misfit = misfit;
         }
-        self.keep_shown();
-        dimensions.keep(|id| (sheet.dimensions().iter()).any(|dimension| dimension.id == id));
         let notes = sheet.notes().iter().map(|note| PlacedNote {
             id: note.id,
             at: note.at.map(Finite::get),

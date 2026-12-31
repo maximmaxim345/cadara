@@ -72,11 +72,22 @@ pub(super) fn inverse(
                 }
             }
             D::RemoveSheet(id) => D::AddSheet(old.sheet(id)?.clone()),
+            D::MoveSheet { id, .. } => D::MoveSheet {
+                id,
+                before: follower(old, id),
+            },
         };
         trial.apply(write.clone());
         writes.push(write);
     }
     (trial == *old).then_some(writes)
+}
+
+/// The sheet right after the sheet `id`, which keeps its place in the order.
+pub(super) fn follower(drawing: &Drawing, id: uuid::Uuid) -> Option<uuid::Uuid> {
+    let mut sheets = drawing.sheets().iter().map(|sheet| sheet.id);
+    sheets.find(|sheet| *sheet == id)?;
+    sheets.next()
 }
 
 pub(super) fn sheet_field(sheet: &drawing_module::Sheet, change: &SheetChange) -> SheetChange {

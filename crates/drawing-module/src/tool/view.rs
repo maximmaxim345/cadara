@@ -188,19 +188,19 @@ impl DrawingTool<'_> {
     }
 
     /// Why a view of a model can't be written yet, `None` when it can. `known` says whether the
-    /// project holds the model, `None` while none is picked, and `extent` how large it is built.
+    /// project holds the model, `None` while none is picked, `brings_sheet` whether it is the first
+    /// of its sheet, and `extent` how large the model is built.
     #[must_use]
     pub fn source_blocker(
-        &self,
         known: Option<bool>,
+        brings_sheet: bool,
         extent: impl FnOnce() -> Option<[f64; 3]>,
     ) -> Option<Refusal> {
         match known {
             None => Some(Refusal::NoSource),
             Some(false) => Some(Refusal::SourceGone),
-            // The scale of the first sheet comes from what its view shows.
-            Some(true) => (self.drawing.sheets().is_empty() && extent().is_none())
-                .then_some(Refusal::NotBuilt),
+            // The scale of a new sheet comes from what its view shows.
+            Some(true) => (brings_sheet && extent().is_none()).then_some(Refusal::NotBuilt),
         }
     }
 

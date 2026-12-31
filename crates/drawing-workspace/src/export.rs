@@ -1,12 +1,13 @@
-//! The Export dialog: a sheet as PDF or DXF, and one of its views as DXF at full size.
+//! The Export dialog: the sheets as PDF, or one as DXF, and one of its views as DXF at full size.
 
 use crate::dialog::{drop_down, lines, segments};
 use crate::explosion::gone_text;
 use crate::layout::subject;
 use crate::lines::Trouble;
-use crate::panels::{paper_name, view_name};
+use crate::panels::{misfit_text, paper_name, view_name};
 use crate::title_dialog::missing_letters;
-use crate::{Cx, DrawingWorkspace, Message, SheetLines, ViewCx};
+use crate::view_dialog::misplaced_on;
+use crate::{says, Cx, DrawingWorkspace, Message, SheetLines, ViewCx};
 use drawing_module::{Drawing, Finite, Scale, Sheet, Shows, View};
 use iced::widget::column;
 use model_io::dimension::{Mark, Trust};
@@ -48,6 +49,8 @@ impl Format {
 #[derive(Debug, Default)]
 pub struct ExportDialog {
     pub format: Format,
+    /// A PDF file holds only the sheet on screen, instead of all of them.
+    shown_only: bool,
     /// The view a DXF file holds at full size, `None` for the sheet.
     pub view: Option<Uuid>,
     text: TextAs,
@@ -66,6 +69,8 @@ pub struct ExportDialog {
 pub enum ExportMessage {
     Open,
     Format(Format),
+    /// Whether a PDF file holds all sheets.
+    All(bool),
     /// Opens the list of views, or closes it.
     List,
     /// `None` for the sheet.
@@ -90,6 +95,9 @@ enum ExportError {
     /// A view that shows nothing, with what is wrong with it.
     #[error("{view} shows no lines. {why}")]
     View { view: &'static str, why: String },
+    /// What is wrong on one of several sheets.
+    #[error("{}", says::drawing_sheet_warning(sheet, error.to_string()))]
+    OnSheet { sheet: String, error: Box<Self> },
     #[error(transparent)]
     Number(#[from] NotFinite),
     #[error(transparent)]
@@ -106,19 +114,29 @@ pub struct Written {
 
 /// What a file is made of.
 struct Contents<'a> {
+    pages: Vec<Contained<'a>>,
+    /// What to know before it is used.
+    warnings: Vec<String>,
+}
+
+/// What a file holds of one sheet.
+struct Contained<'a> {
     sheet: &'a Sheet,
     /// The views it holds with their lines.
     views: Vec<(&'a View, SheetLines)>,
     /// The dimensions of the views, without those that lost what they measured, and the notes.
     written: Written,
-    /// What to know before it is used.
-    warnings: Vec<String>,
 }
 
 impl ExportDialog {
     /// Closes the open list of views, `false` without one.
     pub(crate) const fn close_list(&mut self) -> bool {
         std::mem::replace(&mut self.listing, false)
+    }
+
+    /// Whether the file holds every sheet.
+    pub(crate) fn holds_all(&self) -> bool {
+        self.format == Format::Pdf && !self.shown_only
     }
 
     /// The view the file holds at full size.
@@ -141,8 +159,9 @@ impl DrawingWorkspace {
         if self.busy() {
             return Some(workspace_kit::views::open_dialog_tip());
         }
-        let views = self.sheet(cx).map_or(&[][..], Sheet::views);
-        views.is_empty().then_some("Add a view first")
+        let sheets = Self::drawing(cx.view, self.data).sheets();
+        let blank = sheets.iter().all(|sheet| sheet.views().is_empty());
+        blank.then_some("Add a view first")
     }
 
     // Only the message the debug driver adds is consumed.
@@ -180,6 +199,7 @@ impl DrawingWorkspace {
         let listing = std::mem::take(&mut dialog.listing);
         match message {
             ExportMessage::Format(format) => dialog.format = format,
+            ExportMessage::All(all) => dialog.shown_only = !all,
             ExportMessage::List => dialog.listing = !listing,
             ExportMessage::View(view) => dialog.view = view,
             ExportMessage::Text(text) => dialog.text = text,
@@ -239,11 +259,56 @@ impl DrawingWorkspace {
         cx: &ViewCx<'a>,
         dialog: &ExportDialog,
     ) -> Result<Contents<'a>, ExportError> {
+        let sheets: Vec<_> = if dialog.holds_all() {
+            Self::drawing(cx.view, self.data).sheets().iter().collect()
+        } else {
+            self.sheet(cx).into_iter().collect()
+        };
+        let several = sheets.len() > 1;
+        let mut pages = Vec::new();
+        let mut warnings = Vec::new();
+        let mut words = String::new();
+        for sheet in sheets {
+            let mut said = Vec::new();
+            let page = self.contained(cx, dialog, sheet, &mut said, &mut words);
+            pages.push(page.map_err(|error| match error {
+                ExportError::View { .. } if several => ExportError::OnSheet {
+                    sheet: sheet.name.clone(),
+                    error: Box::new(error),
+                },
+                error => error,
+            })?);
+            said.dedup();
+            warnings.extend(said.into_iter().map(|warning| {
+                if several {
+                    says::drawing_sheet_warning(&sheet.name, &warning)
+                } else {
+                    warning
+                }
+            }));
+        }
+        if pages.iter().all(|page| page.views.is_empty()) {
+            return Err(ExportError::NoSheet);
+        }
+        if dialog.format == Format::Pdf || dialog.text == TextAs::Lines {
+            warnings.extend(missing_letters(&words));
+        }
+        Ok(Contents { pages, warnings })
+    }
+
+    /// What `dialog` writes of `sheet`, with what to know about it in `warnings` and the texts on
+    /// it in `words`.
+    fn contained<'a>(
+        &self,
+        cx: &ViewCx<'a>,
+        dialog: &ExportDialog,
+        sheet: &'a Sheet,
+        warnings: &mut Vec<String>,
+        words: &mut String,
+    ) -> Result<Contained<'a>, ExportError> {
         let drawing = Self::drawing(cx.view, self.data);
-        let sheet = self.sheet(cx).ok_or(ExportError::NoSheet)?;
         let alone = dialog.alone();
         let mut views = Vec::new();
-        let mut warnings = Vec::new();
         for view in sheet.views() {
             if alone.is_some_and(|alone| alone != view.id) {
                 continue;
@@ -269,75 +334,88 @@ impl DrawingWorkspace {
             warnings.extend(failure.map(|failure| why(Trouble::Part(failure))));
             views.push((view, shown.ok_or(ExportError::Working)?));
         }
-        if views.is_empty() {
-            return Err(ExportError::NoSheet);
-        }
-        warnings.dedup();
         let mut written = Written::default();
-        if alone.is_none() {
-            let dimensions = sheet.dimensions();
-            for dimension in dimensions {
-                // Refused rather than left out unsaid.
-                let measured = (self.dimensions.last(dimension.id)).ok_or(ExportError::Working)?;
-                if !matches!(measured.trust, Trust::Lost(_)) {
-                    let mark = measured.mark(dimension.at.map(Finite::get));
-                    written.marks.push((dimension.view, mark));
-                }
-            }
-            for note in sheet.notes() {
-                let lines = model_io::sheet::note(note, note.at.map(Finite::get));
-                written.notes.extend(lines);
-            }
-            let says = [
-                ", so the file has no number there.",
-                ". Check before you export.",
-            ];
-            let doubts = self.dimensions.doubts(dimensions.iter());
-            warnings.extend(doubts.text(says));
-            // The file cuts such a view off at the edge of the paper.
-            let misfits = self.misfits(cx);
-            // It names the first of those again.
-            let misplaced = misfits.is_empty().then(|| self.misplaced(cx, None));
-            warnings.extend(misfits.into_iter().chain(misplaced.flatten()));
-            let as_lines = |dialog: &ExportDialog| {
-                dialog.format == Format::Pdf || dialog.text == TextAs::Lines
-            };
-            let words = self.frame.texts().iter();
-            let words = words.chain(&written.notes);
-            let words: String = words.map(page::Text::words).collect();
-            warnings.extend(missing_letters(&words).filter(|_| as_lines(dialog)));
+        if alone.is_some() {
+            return Ok(Contained {
+                sheet,
+                views,
+                written,
+            });
         }
-        Ok(Contents {
+        let dimensions = sheet.dimensions();
+        for dimension in dimensions {
+            // Refused rather than left out unsaid.
+            let measured = (self.dimensions.last(dimension.id)).ok_or(ExportError::Working)?;
+            if !matches!(measured.trust, Trust::Lost(_)) {
+                let mark = measured.mark(dimension.at.map(Finite::get));
+                written.marks.push((dimension.view, mark));
+            }
+        }
+        for note in sheet.notes() {
+            let lines = model_io::sheet::note(note, note.at.map(Finite::get));
+            written.notes.extend(lines);
+        }
+        let says = [
+            ", so the file has no number there.",
+            ". Check before you export.",
+        ];
+        let doubts = self.dimensions.doubts(dimensions.iter());
+        warnings.extend(doubts.text(says));
+        let state = Self::state(cx);
+        let on_screen = state.iter().map(|state| &state.sheet);
+        let laid = (on_screen.filter(|shown| shown.id == Some(sheet.id)))
+            .chain(
+                (self.others.iter())
+                    .filter_map(|laid| (laid.id == sheet.id).then_some(&laid.sheet)),
+            )
+            .next()
+            .ok_or(ExportError::Working)?;
+        // The file cuts such a view off at the edge of the paper.
+        let misfits: Vec<_> = (laid.views.iter())
+            .filter_map(|view| misfit_text(drawing, view))
+            .collect();
+        // It names the first of those again.
+        let misplaced = (misfits.is_empty())
+            .then(|| misplaced_on(drawing, sheet, &laid.views, None))
+            .flatten();
+        warnings.extend(misfits.into_iter().chain(misplaced));
+        let texts = laid.texts.iter().chain(&written.notes);
+        words.extend(texts.map(page::Text::words));
+        Ok(Contained {
             sheet,
             views,
             written,
-            warnings,
         })
     }
 
     fn file(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
-        let Contents {
-            sheet,
-            views,
-            written,
-            ..
-        } = self.contents(cx, dialog)?;
-        if let (Some(_), [(view, shown)]) = (dialog.alone(), views.as_slice()) {
-            // Edges between smooth faces are none a cutter should follow.
-            let sharp: Vec<_> = (shown.iter())
-                .filter(|line| line.kind != LineKind::Smooth)
-                .cloned()
-                .collect();
-            return Ok(ViewDrawing::of(&sharp).dxf(view.hidden)?.into_bytes());
-        }
+        let Contents { pages, .. } = self.contents(cx, dialog)?;
         let drawing = Self::drawing(cx.view, self.data);
         let document = self.document_name(cx);
-        let page = page_of(drawing, sheet, &views, written, &document, |view| {
-            self.lines.size_on_paper(drawing, view)
-        });
-        Ok(match dialog.format {
-            Format::Pdf => page::pdf(&[page], &document)?,
-            Format::Dxf => page.dxf(dialog.text)?.into_bytes(),
+        let mut made = Vec::new();
+        for page in pages {
+            if let (Some(_), [(view, shown)]) = (dialog.alone(), page.views.as_slice()) {
+                // Edges between smooth faces are none a cutter should follow.
+                let sharp: Vec<_> = (shown.iter())
+                    .filter(|line| line.kind != LineKind::Smooth)
+                    .cloned()
+                    .collect();
+                return Ok(ViewDrawing::of(&sharp).dxf(view.hidden)?.into_bytes());
+            }
+            let size_of = |view: &View| self.lines.size_on_paper(drawing, view);
+            made.push(page_of(
+                drawing,
+                page.sheet,
+                &page.views,
+                page.written,
+                &document,
+                size_of,
+            ));
+        }
+        Ok(match (dialog.format, made.as_slice()) {
+            (Format::Pdf, pages) => page::pdf(pages, &document)?,
+            (Format::Dxf, [page, ..]) => page.dxf(dialog.text)?.into_bytes(),
+            (Format::Dxf, []) => return Err(ExportError::NoSheet),
         })
     }
 
@@ -360,6 +438,17 @@ impl DrawingWorkspace {
             Some(ExportMessage::Format(format))
         })]
         .spacing(8);
+        let several = Self::drawing(cx.view, self.data).sheets().len() > 1;
+        if dialog.format == Format::Pdf && several {
+            let ways = [
+                (says::drawing_export_all(), true),
+                (says::drawing_export_shown(), false),
+            ];
+            let label = says::drawing_export_sheets();
+            body = body.push(segments(label, !dialog.shown_only, ways, |all| {
+                Some(ExportMessage::All(all))
+            }));
+        }
         if dialog.format == Format::Dxf {
             body = body.push(self.contents_field(cx, dialog));
             if dialog.alone().is_none() {
@@ -410,12 +499,18 @@ impl DrawingWorkspace {
             },
             Err(error) => refused(error.to_string()),
             Ok(contents) => {
-                let file = format!(
-                    "{}.{}, {}.",
-                    self.file_stem(cx, dialog),
-                    dialog.format.extension(),
-                    self.measured(cx, &contents, dialog)
-                );
+                let stem = self.file_stem(cx, dialog);
+                let file = format!("{stem}.{}", dialog.format.extension());
+                let sizes: Vec<_> = (contents.pages.iter())
+                    .map(|page| self.measured(cx, page, dialog))
+                    .collect();
+                let file = match sizes.as_slice() {
+                    [size] => format!("{file}, {size}."),
+                    [size, others @ ..] if others.iter().all(|other| other == size) => {
+                        says::drawing_export_file_sized(&file, sizes.len(), size)
+                    }
+                    _ => says::drawing_export_file(&file, sizes.len()),
+                };
                 ExportNotes {
                     refused: None,
                     warnings: contents.warnings,
@@ -425,21 +520,18 @@ impl DrawingWorkspace {
         }
     }
 
-    /// How large what `dialog` writes is.
-    fn measured(&self, cx: &ViewCx<'_>, contents: &Contents<'_>, dialog: &ExportDialog) -> String {
+    /// How large what `dialog` writes of a sheet is.
+    fn measured(&self, cx: &ViewCx<'_>, page: &Contained<'_>, dialog: &ExportDialog) -> String {
         let across = |size: [f64; 2]| {
             let [width, height] = size.map(format_value);
             format!("{width} x {height} mm")
         };
-        if let (Some(_), [(view, _)]) = (dialog.alone(), contents.views.as_slice()) {
+        if let (Some(_), [(view, _)]) = (dialog.alone(), page.views.as_slice()) {
             let subject = subject(Self::drawing(cx.view, self.data), view);
             let size = subject.and_then(|subject| self.lines.size_of(subject, Scale::FULL));
             return format!("{} at full size", across(size.unwrap_or_default()));
         }
-        let (name, size) = (
-            paper_name(contents.sheet.paper),
-            across(contents.sheet.size()),
-        );
+        let (name, size) = (paper_name(page.sheet.paper), across(page.sheet.size()));
         if name == size {
             size
         } else {
