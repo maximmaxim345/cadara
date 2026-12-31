@@ -16,7 +16,7 @@ pub(crate) use pattern_changes::missing_copies;
 pub use patterns::check_result;
 pub use placements::{
     check_budget, check_budget_with_host, check_placed_budget, check_sweep_profiles_for,
-    needs_placement_check,
+    needs_check, needs_placement_check,
 };
 pub use profile_cuts::check_profile_result;
 pub(crate) use profile_cuts::missing_regions;

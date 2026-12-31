@@ -1,6 +1,7 @@
 //! Typed sketch operations. All sketch coordinates are in the plane's local XY frame.
 use super::Exposure;
 use serde::Deserialize;
+use texts::untranslated;
 use uuid::Uuid;
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -144,6 +145,163 @@ impl Coordinate {
             Self::Expression(expression) => text(expression),
         }
     }
+}
+
+/// Most curves, points or corners one edit names.
+pub const MAX_PICKS: usize = 64;
+/// Most copies of a pattern, the original among them, in both directions together.
+pub const MAX_INSTANCES: u32 = 500;
+/// Most characters of a text.
+pub const MAX_LETTERS: usize = 200;
+
+/// Missing fields keep their values. An explicit null must never fill a hole.
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
+}
+
+/// As [`present`], for a name of a list.
+fn named<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    crate::string_enum(input).map(Some)
+}
+
+/// The second row of a linear pattern.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    pub line: Target,
+    #[cfg_attr(feature = "schema", schemars(range(min = 2, max = 500)))]
+    pub count: u32,
+    #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000), transform = crate::schema::nonzero))]
+    pub spacing_mm: f64,
+}
+
+crate::named::commands! { "kind",
+/// How a pattern places its copies. A stored pattern keeps its kind.
+pub enum Layout {
+    /// Copies at a distance. A negative one goes to the other side.
+    Offset {
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000), transform = crate::schema::nonzero))]
+        distance_mm: f64,
+    },
+    Mirror {
+        line: Target,
+    },
+    Linear {
+        line: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = 500)))]
+        count: u32,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000), transform = crate::schema::nonzero))]
+        spacing_mm: f64,
+        #[serde(default, deserialize_with = "crate::named::object")]
+        #[cfg_attr(feature = "schema", schemars(with = "Row", default))]
+        second: Option<Row>,
+    },
+    Circular {
+        center: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = 500)))]
+        count: u32,
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360), transform = crate::schema::nonzero))]
+        angle_deg: f64,
+        /// The angle lies between two copies, not across all of them.
+        #[serde(default)]
+        per_copy: bool,
+    },
+}
+}
+
+crate::named::commands! { "kind",
+/// What a corner becomes. A stored fillet stays a fillet and a chamfer a chamfer.
+pub enum Corner {
+    Fillet {
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        radius_mm: f64,
+    },
+    Chamfer {
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        distance_mm: f64,
+    },
+    ChamferDistances {
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        first_mm: f64,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        second_mm: f64,
+        /// Swaps the two curves of each corner.
+        #[serde(default)]
+        flip: bool,
+    },
+    ChamferAngle {
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        distance_mm: f64,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.1, max = 179.9)))]
+        angle_deg: f64,
+        /// Swaps the two curves of each corner.
+        #[serde(default)]
+        flip: bool,
+    },
+}
+}
+
+crate::named::commands! { "kind",
+/// What a driven dimension measures.
+#[derive(Eq)]
+pub enum Measure {
+    Distance {
+        a: Target,
+        b: Target,
+        axis: Axis,
+    },
+    PointLineDistance {
+        point: Target,
+        line: Target,
+    },
+    Radius {
+        entity: Target,
+    },
+    Angle {
+        a: Target,
+        b: Target,
+        reversed: bool,
+    },
+}
+}
+
+/// A font every copy of the app has.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Font {
+    #[default]
+    Sans,
+    Serif,
+    Stencil,
+    Mono,
+}
+
+/// Where along its curve a text sits.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// Where across its curve a text sits.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stands {
+    #[default]
+    OnLine,
+    Middle,
+    Under,
 }
 
 crate::named::commands! {
@@ -310,6 +468,125 @@ pub enum Edit {
         entity: Target,
         endpoint: Target,
     },
+    /// Points, curves and polygons, or one pattern or fillet on its own.
+    Delete {
+        sketch: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 64), transform = crate::schema::pair))]
+        geometry: Vec<Target>,
+    },
+    /// The radius of a circle, or the short one of an ellipse, that no dimension sets.
+    Resize {
+        sketch: Target,
+        entity: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        radius_mm: f64,
+    },
+    Pattern {
+        sketch: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 64), transform = crate::schema::pair))]
+        curves: Vec<Target>,
+        layout: Layout,
+    },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pattern_change))]
+    EditPattern {
+        sketch: Target,
+        pattern: Target,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Target>", default, length(min = 1, max = 64), transform = crate::schema::pair))]
+        curves: Option<Vec<Target>>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Layout", default))]
+        layout: Option<Layout>,
+    },
+    /// Corners are the points where two curves meet.
+    Corner {
+        sketch: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 64), transform = crate::schema::pair))]
+        corners: Vec<Target>,
+        shape: Corner,
+    },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::corner_change))]
+    EditCorner {
+        sketch: Target,
+        fillet: Target,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Target>", default, length(min = 1, max = 64), transform = crate::schema::pair))]
+        corners: Option<Vec<Target>>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Corner", default))]
+        shape: Option<Corner>,
+    },
+    /// Leaves plain arcs or lines with their constraints.
+    ReleaseCorner {
+        sketch: Target,
+        fillet: Target,
+    },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::transform_change))]
+    Transform {
+        sketch: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 64), transform = crate::schema::pair))]
+        geometry: Vec<Target>,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        move_mm: [f64; 2],
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360)))]
+        angle_deg: f64,
+        #[serde(default = "same_size")]
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1000)))]
+        scale: f64,
+        /// The point it turns and scales about, else the middle of the geometry.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Target", default))]
+        about: Option<Target>,
+        #[serde(default)]
+        copy: bool,
+    },
+    DrivenDimension {
+        sketch: Target,
+        measure: Measure,
+    },
+    /// Letters along a line, an arc or a spline of the sketch.
+    Text {
+        sketch: Target,
+        curve: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 200)))]
+        content: String,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        height_mm: f64,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        font: Font,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        align: Align,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        stands: Stands,
+        /// Runs from the end of its curve to the start, on its other side.
+        #[serde(default)]
+        turned: bool,
+    },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::text_change))]
+    EditText {
+        sketch: Target,
+        text: Target,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "String", default, length(min = 1, max = 200)))]
+        content: Option<String>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        height_mm: Option<f64>,
+        #[serde(default, deserialize_with = "named")]
+        #[cfg_attr(feature = "schema", schemars(with = "Font", default))]
+        font: Option<Font>,
+        #[serde(default, deserialize_with = "named")]
+        #[cfg_attr(feature = "schema", schemars(with = "Align", default))]
+        align: Option<Align>,
+        #[serde(default, deserialize_with = "named")]
+        #[cfg_attr(feature = "schema", schemars(with = "Stands", default))]
+        stands: Option<Stands>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        turned: Option<bool>,
+    },
 }
 }
 
@@ -342,7 +619,19 @@ impl Action {
             | Self::Plane
             | Self::Offset
             | Self::Trim
-            | Self::Extend => Exposure::Open,
+            | Self::Extend
+            | Self::Delete
+            | Self::Resize
+            | Self::Corner
+            | Self::EditCorner
+            | Self::ReleaseCorner
+            | Self::Transform
+            | Self::DrivenDimension
+            | Self::Text
+            | Self::EditText => Exposure::Open,
+            Self::Pattern | Self::EditPattern => Exposure::Reserved(untranslated(
+                "Patterns and offsets of a sketch can only be made in the window of the app so far.",
+            )),
         }
     }
 }
@@ -493,6 +782,102 @@ impl Relation {
     }
 }
 
+const fn same_size() -> f64 {
+    1.
+}
+
+/// Up to [`MAX_PICKS`] of them, each once. Distinct names can designate the same one.
+fn several(items: &mut [Target], visit: &mut impl FnMut(&mut Target) -> bool) -> bool {
+    (1..=MAX_PICKS).contains(&items.len())
+        && items.iter_mut().all(visit)
+        && items
+            .iter()
+            .enumerate()
+            .all(|(index, item)| !items[..index].contains(item))
+}
+
+fn letters(content: &str) -> bool {
+    !content.trim().is_empty()
+        && content.chars().count() <= MAX_LETTERS
+        && !content.chars().any(super::hidden)
+}
+
+fn signed(x: f64) -> bool {
+    length(x.abs())
+}
+
+fn count(instances: u32) -> bool {
+    (2..=MAX_INSTANCES).contains(&instances)
+}
+
+impl Layout {
+    fn visit(&mut self, visit: &mut impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::Offset { .. } => true,
+            Self::Mirror { line } => visit(line),
+            Self::Linear { line, second, .. } => {
+                visit(line) && second.as_mut().is_none_or(|row| visit(&mut row.line))
+            }
+            Self::Circular { center, .. } => visit(center),
+        }
+    }
+
+    fn valid(&self) -> bool {
+        match self {
+            Self::Offset { distance_mm } => signed(*distance_mm),
+            Self::Mirror { .. } => true,
+            Self::Linear {
+                count: first,
+                spacing_mm,
+                second,
+                ..
+            } => {
+                count(*first)
+                    && signed(*spacing_mm)
+                    && second.as_ref().is_none_or(|row| {
+                        count(row.count)
+                            && signed(row.spacing_mm)
+                            && first.saturating_mul(row.count) <= MAX_INSTANCES
+                    })
+            }
+            Self::Circular {
+                count: copies,
+                angle_deg,
+                ..
+            } => count(*copies) && (0.001..=360.).contains(&angle_deg.abs()),
+        }
+    }
+}
+
+impl Corner {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Fillet { radius_mm: size } | Self::Chamfer { distance_mm: size } => length(*size),
+            Self::ChamferDistances {
+                first_mm,
+                second_mm,
+                ..
+            } => length(*first_mm) && length(*second_mm),
+            Self::ChamferAngle {
+                distance_mm,
+                angle_deg,
+                ..
+            } => length(*distance_mm) && (0.1..=179.9).contains(angle_deg),
+        }
+    }
+}
+
+impl Measure {
+    fn visit(&mut self, visit: &mut impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::Distance { a, b, .. }
+            | Self::PointLineDistance { point: a, line: b }
+            | Self::Angle { a, b, .. } => visit(a) && visit(b),
+            Self::Radius { entity } => visit(entity),
+        }
+    }
+}
+
 impl Edit {
     #[must_use]
     pub fn valid(&self) -> bool {
@@ -508,6 +893,7 @@ impl Edit {
         self.visit_targets(&mut visit) && self.valid_values()
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per edit")]
     fn visit_targets(&mut self, visit: &mut impl FnMut(&mut Target) -> bool) -> bool {
         match self {
             Self::Create { .. } => true,
@@ -573,9 +959,66 @@ impl Edit {
                 entity,
                 endpoint,
             } => visit(sketch) && visit(entity) && visit(endpoint),
+            Self::Delete { sketch, geometry } => visit(sketch) && several(geometry, visit),
+            Self::Pattern {
+                sketch,
+                curves,
+                layout,
+            } => visit(sketch) && several(curves, visit) && layout.visit(visit),
+            Self::EditPattern {
+                sketch,
+                pattern,
+                curves,
+                layout,
+            } => {
+                visit(sketch)
+                    && visit(pattern)
+                    && curves.as_mut().is_none_or(|curves| several(curves, visit))
+                    && layout.as_mut().is_none_or(|layout| layout.visit(visit))
+            }
+            Self::Corner {
+                sketch, corners, ..
+            } => visit(sketch) && several(corners, visit),
+            Self::EditCorner {
+                sketch,
+                fillet,
+                corners,
+                ..
+            } => {
+                visit(sketch)
+                    && visit(fillet)
+                    && corners
+                        .as_mut()
+                        .is_none_or(|corners| several(corners, visit))
+            }
+            Self::Resize {
+                sketch,
+                entity: item,
+                ..
+            }
+            | Self::ReleaseCorner {
+                sketch,
+                fillet: item,
+            }
+            | Self::Text {
+                sketch,
+                curve: item,
+                ..
+            }
+            | Self::EditText {
+                sketch, text: item, ..
+            } => visit(sketch) && visit(item),
+            Self::Transform {
+                sketch,
+                geometry,
+                about,
+                ..
+            } => visit(sketch) && several(geometry, visit) && about.as_mut().is_none_or(visit),
+            Self::DrivenDimension { sketch, measure } => visit(sketch) && measure.visit(visit),
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per edit")]
     fn valid_values(&self) -> bool {
         match self {
             Self::Create {
@@ -625,6 +1068,7 @@ impl Edit {
                 .all(|(i, point)| !through[..i].contains(point)),
             Self::SetCoordinate { offset_mm, .. } => offset_mm.valid(),
             Self::Circle { radius_mm, .. }
+            | Self::Resize { radius_mm, .. }
             | Self::Ellipse {
                 minor_mm: radius_mm,
                 ..
@@ -635,7 +1079,52 @@ impl Edit {
                 ..
             } => coordinate(*along_mm) && coordinate(*across_mm),
             Self::Offset { offset_mm, .. } => coordinate(*offset_mm),
-            Self::ReleaseFix { .. }
+            Self::Pattern { layout, .. } => layout.valid(),
+            Self::EditPattern { curves, layout, .. } => {
+                (curves.is_some() || layout.is_some()) && layout.as_ref().is_none_or(Layout::valid)
+            }
+            Self::Corner { shape, .. } => shape.valid(),
+            Self::EditCorner { corners, shape, .. } => {
+                (corners.is_some() || shape.is_some()) && shape.as_ref().is_none_or(Corner::valid)
+            }
+            Self::Transform {
+                move_mm,
+                angle_deg,
+                scale,
+                ..
+            } => {
+                xy(*move_mm)
+                    && angle_deg.abs() <= 360.
+                    && (0.001..=1000.).contains(scale)
+                    && (move_mm.iter().any(|by| *by != 0.)
+                        || *angle_deg != 0.
+                        || (*scale - 1.).abs() > 0.)
+            }
+            Self::Text {
+                content, height_mm, ..
+            } => letters(content) && length(*height_mm),
+            Self::EditText {
+                content,
+                height_mm,
+                font,
+                align,
+                stands,
+                turned,
+                ..
+            } => {
+                (content.is_some()
+                    || height_mm.is_some()
+                    || font.is_some()
+                    || align.is_some()
+                    || stands.is_some()
+                    || turned.is_some())
+                    && content.as_deref().is_none_or(letters)
+                    && height_mm.is_none_or(length)
+            }
+            Self::Delete { .. }
+            | Self::ReleaseCorner { .. }
+            | Self::DrivenDimension { .. }
+            | Self::ReleaseFix { .. }
             | Self::Line { .. }
             | Self::Arc { .. }
             | Self::Construction { .. }

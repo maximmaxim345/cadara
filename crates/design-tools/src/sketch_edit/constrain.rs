@@ -1,12 +1,12 @@
 use super::{
     conflicts, problem, reserved,
-    wire::{Axis, Relation},
+    wire::{Axis, Measure, Relation},
     Change, Constraint as C, Editor, Entity, Error, Target, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::{
     operation::{
         sketch::DistanceAxis,
-        sketch_commit::{add_constraints, AddError, Adding},
+        sketch_commit::{add_constraints, driven_dimension, AddError, Adding},
         sketch_solve::{line_between, touches_inside},
     },
     session_data::ConstraintKind as Kind,
@@ -14,14 +14,14 @@ use modeling_module::{
 use uuid::Uuid;
 
 impl Editor<'_> {
-    fn point_or_origin(&self, t: &Target) -> Result<Uuid, Error> {
+    pub(super) fn point_or_origin(&self, t: &Target) -> Result<Uuid, Error> {
         match t.id() {
             Some(ORIGIN) => Ok(ORIGIN),
             _ => self.point(t),
         }
     }
 
-    fn line_or_axis(&self, t: &Target) -> Result<Uuid, Error> {
+    pub(super) fn line_or_axis(&self, t: &Target) -> Result<Uuid, Error> {
         match t.id() {
             Some(axis @ (X_AXIS | Y_AXIS)) => Ok(axis),
             _ => self.line(t),
@@ -301,6 +301,60 @@ impl Editor<'_> {
                 if *id != added {
                     return Err(Error::Invalid);
                 }
+                *id = self.seed;
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Adds a dimension that measures without holding anything.
+    pub(super) fn driven(&self, measure: &Measure) -> Result<Vec<Change>, Error> {
+        // The number only fills the relation. The dimension takes what it measures below.
+        let relation = match measure.clone() {
+            Measure::Distance { a, b, axis } => Relation::Distance {
+                a,
+                b,
+                axis,
+                distance_mm: 1.,
+            },
+            Measure::PointLineDistance { point, line } => Relation::PointLineDistance {
+                point,
+                line,
+                distance_mm: 1.,
+            },
+            Measure::Radius { entity } => Relation::Radius {
+                entity,
+                radius_mm: 1.,
+            },
+            Measure::Angle { a, b, reversed } => Relation::Angle {
+                a,
+                b,
+                angle_deg: 1.,
+                reversed,
+            },
+        };
+        let (_, relation) = self.relation(&relation)?;
+        let refs = relation.refs();
+        if matches!(refs.as_slice(), [a, b] if a == b) || refs.iter().copied().all(reserved) {
+            return Err(Error::Invalid);
+        }
+        let measured = relation.measured(self.shown).ok_or(Error::Invalid)?;
+        if self.shown.has_equivalent(&measured) {
+            return Err(problem(texts::untranslated(
+                "The sketch already has a dimension of this.",
+            )));
+        }
+        let mut changes = driven_dimension(self.shown, &measured, None).ok_or_else(|| {
+            problem(texts::untranslated(
+                "The sketch does not define this measure yet. Use constrain to add a driving dimension.",
+            ))
+        })?;
+        // As in constrain, the id must not be random.
+        for change in &mut changes {
+            if let Change::AddConstraint { id, .. }
+            | Change::SetDriven { id, .. }
+            | Change::PlaceDimension { id, .. } = change
+            {
                 *id = self.seed;
             }
         }

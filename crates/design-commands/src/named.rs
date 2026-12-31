@@ -59,6 +59,29 @@ pub fn snake(variant: &str) -> String {
     name
 }
 
+/// Reads a part of an edit without a tag, which must name its fields as well.
+///
+/// The field may be missing with `default`, but an explicit null is refused.
+pub fn object<'de, T: serde::Deserialize<'de>, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    struct Named<T>(std::marker::PhantomData<T>);
+    impl<'de, T: serde::Deserialize<'de>> serde::de::Visitor<'de> for Named<T> {
+        type Value = T;
+
+        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.write_str(texts::untranslated("an object with named fields"))
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, input: A) -> Result<T, A::Error> {
+            T::deserialize(MapAccessDeserializer::new(input))
+        }
+    }
+    input
+        .deserialize_map(Named(std::marker::PhantomData))
+        .map(Some)
+}
+
 // Use a private Serde mirror so callers always reach the same tag checks,
 // even when calling Edit::deserialize directly. Describe the variants only
 // once. Both the derived parser and the public schema see the same fields.

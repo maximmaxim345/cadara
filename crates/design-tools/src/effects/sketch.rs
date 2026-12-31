@@ -363,5 +363,17 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         }
         Edit::Trim { sketch, .. } => Some(scope(sketch)?.trim()),
         Edit::Extend { sketch, entity, .. } => Some(scope(sketch)?.extend(id(entity)?)),
+        // Not declared yet, so nothing they write passes.
+        Edit::Delete { .. }
+        | Edit::Resize { .. }
+        | Edit::Pattern { .. }
+        | Edit::EditPattern { .. }
+        | Edit::Corner { .. }
+        | Edit::EditCorner { .. }
+        | Edit::ReleaseCorner { .. }
+        | Edit::Transform { .. }
+        | Edit::DrivenDimension { .. }
+        | Edit::Text { .. }
+        | Edit::EditText { .. } => None,
     }
 }

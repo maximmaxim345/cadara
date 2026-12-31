@@ -1,0 +1,112 @@
+//! Edges of the model projected into a sketch, decided by the tool the desktop uses.
+use super::{problem, Change, Editor, Entity, Error, PersistentData, SubshapeKind, TopoRef, Tx};
+use modeling_module::{
+    operation::sketch::{projected_point_ids, projection_points, Sketch},
+    tool::sketch_projection,
+};
+use module::DataSection;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use texts::untranslated;
+use uuid::Uuid;
+
+/// `shown` for the projections `edited` keeps, each on points of its own where the edit deleted
+/// the projection that placed a corner they shared. The next build puts them there as well.
+pub(super) fn kept_projections(shown: &Sketch, edited: &Sketch) -> Sketch {
+    let mut out = shown.clone();
+    let projections = |sketch: &Sketch| -> HashSet<Uuid> {
+        let edges = sketch.entities.iter();
+        edges
+            .filter(|(_, entity)| matches!(entity, Entity::Projected { .. }))
+            .map(|(id, _)| *id)
+            .collect()
+    };
+    let kept = projections(edited);
+    let placed: HashSet<Uuid> = kept.iter().flat_map(|id| projection_points(*id)).collect();
+    let mut own = Vec::new();
+    for (id, entity) in &mut out.entities {
+        if !kept.contains(id) {
+            continue;
+        }
+        let ends = match entity {
+            Entity::Line { start, end }
+            | Entity::Arc { start, end, .. }
+            | Entity::EllipticalArc { start, end, .. } => [start, end],
+            Entity::Curve(curve) => match &mut curve.ends {
+                Some([start, end]) => [start, end],
+                None => continue,
+            },
+            _ => continue,
+        };
+        for (end, own_id) in ends.into_iter().zip(projected_point_ids(*id)) {
+            if placed.contains(end) {
+                continue;
+            }
+            if let Some((_, point)) = shown.points.iter().find(|(point, _)| point == end) {
+                own.push((own_id, *point));
+                *end = own_id;
+            }
+        }
+    }
+    out.points.extend(own);
+    out
+}
+
+impl Editor<'_> {
+    pub(super) fn projection(
+        &self,
+        part: &PersistentData,
+        picks: &[(SubshapeKind, TopoRef)],
+    ) -> Result<(Uuid, Vec<Tx>, Value), Error> {
+        // The sketch only sees what the steps before it made, so the picks have to be there as
+        // they are now. The desktop shows that state while it edits the sketch.
+        let mut earlier = part.clone();
+        let later = part.steps().iter().skip_while(|s| s.id != self.step.id);
+        for step in later.skip(1).filter(|s| !s.suppressed) {
+            earlier.apply(Tx::Suppress {
+                step_id: step.id,
+                suppressed: true,
+            });
+        }
+        let built = earlier.build();
+        for (_, reference) in picks {
+            let there = built.names.resolve(&reference.name).iter();
+            if !there
+                .clone()
+                .any(|live| live.fingerprint.distance(&reference.fingerprint) < 1e-9)
+            {
+                return Err(problem(untranslated(
+                    "A picked edge or face does not exist yet where the sketch is in the tree.",
+                )));
+            }
+        }
+        let mut first = Some(self.seed);
+        let mut next = self.profile().sub_ids();
+        let (mut changes, refusals) = sketch_projection::project(
+            self.stored,
+            self.step.id,
+            &built,
+            picks.iter().cloned(),
+            || first.take().unwrap_or_else(&mut next),
+        );
+        if let Some(refusal) = refusals.into_iter().next() {
+            return Err(Error::Design(refusal));
+        }
+        if changes.is_empty() {
+            return Err(problem(untranslated(
+                "The sketch holds these edges already.",
+            )));
+        }
+        // As the desktop does, give each edge the place that its later repair holds to.
+        if !sketch_projection::place(&built, &mut changes) {
+            return Err(Error::Stale);
+        }
+        let added = |change: &Change| match change {
+            Change::AddEntity { id, .. } => Some(*id),
+            _ => None,
+        };
+        let curves: Vec<Uuid> = changes.iter().filter_map(added).collect();
+        let writes = self.transactions(part, changes, vec![])?;
+        Ok((self.seed, writes, json!({ "curves": curves })))
+    }
+}

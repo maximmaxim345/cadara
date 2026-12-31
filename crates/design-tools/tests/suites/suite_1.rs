@@ -35,6 +35,8 @@ mod round_profile;
 mod sketch_edit;
 #[path = "../sketch_health.rs"]
 mod sketch_health;
+#[path = "../sketch_modify.rs"]
+mod sketch_modify;
 #[path = "../sketch_quality.rs"]
 mod sketch_quality;
 #[path = "../sketch_relations.rs"]
