@@ -293,8 +293,9 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
   gone.` with `Pick again`, or `Its part is gone.` An edge is called an edge.
   One that is not built says `The model is still building`, or that a step
   fails.
-- When its part goes while a new comment is written, its card says so too,
-  and `Post` still works.
+- A new comment follows its pin while it is being written. If its face,
+  edge or part goes, the card says so, keeps the text and still lets the
+  writer press `Post`.
 - `Pick again` is grey while a dialog, a sketch, Section, Measure or
   Interference is open, and its tip says what to close. `Looks right` is
   grey until the finished model is built.

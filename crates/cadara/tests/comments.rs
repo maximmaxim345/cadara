@@ -397,6 +397,25 @@ fn escape_closes_the_card_and_keeps_what_was_typed() {
 }
 
 #[test]
+fn a_new_comment_reports_a_missing_face_before_posting_and_follows_undo() {
+    let _serial = serial();
+    let mut part = block();
+    part.click_world(TOP);
+    part.msg("comment");
+    part.msg("commenttext:Too thin");
+    part.msg("suppress:1");
+    assert!(part.ui_text("Its face is gone.").is_some());
+    assert_has(&line(&part, "comments"), r#"text=Some("Too thin")"#);
+    part.msg("undo");
+    assert!(part.ui_text("Its face is gone.").is_none());
+    assert!(part.ui_text("Face of Extrude 1").is_some());
+    part.msg("commentpost");
+    assert_has(&line(&part, "comment 1"), "state=Found");
+    assert_has(&line(&part, "comment 1"), "screen=Some((");
+    assert_has(&line(&part, "comment 1"), r#"first="Too thin""#);
+}
+
+#[test]
 fn a_pin_follows_its_face_and_says_when_the_face_is_gone() {
     let _serial = serial();
     let mut part = block();
