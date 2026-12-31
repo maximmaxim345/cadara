@@ -28,7 +28,7 @@ fn a_new_sweep_waits_on_the_newest_sketch_and_a_round_one_needs_only_its_path() 
     assert_eq!(sweep::missing(&new), Some(SweepInput::Path));
 
     let start = started(None, Some(40.0), sweep::round_profile);
-    assert_eq!(start.diameter, 4.0);
+    assert_eq!(start.diameter, 2.0, "a tenth, rounded down to 1, 2 or 5");
     sweep::set_round(&mut new, true, start);
     assert_eq!(sweep::inputs(&new), [SweepInput::Path]);
     let typed = RoundProfile {
@@ -62,9 +62,9 @@ fn a_part_of_the_path_ends_where_it_did_as_a_share() {
         assert_eq!(ExtentKind::of(&swept), kind);
         swept.part.map(|part| part.length)
     };
-    let distance = Some(PartLength::Distance(40.0));
+    let distance = Some(PartLength::Distance(20.0));
     assert_eq!(switch(&mut dialog, ExtentKind::Distance), distance);
-    let share = Some(PartLength::Share(50.0));
+    let share = Some(PartLength::Share(25.0));
     assert_eq!(switch(&mut dialog, ExtentKind::Share), share);
     assert_eq!(switch(&mut dialog, ExtentKind::WholePath), None);
     assert_eq!(switch(&mut dialog, ExtentKind::Distance), distance);

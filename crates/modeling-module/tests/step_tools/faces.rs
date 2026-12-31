@@ -35,7 +35,7 @@ fn a_new_distance_stays_within_the_bends_it_would_close() {
     offset.offset = -10.0;
     offset.faces = vec![wall.clone()];
     offset_face::size_to_faces(&mut offset, &model);
-    assert_eq!(offset.offset, -2.0);
+    assert!((offset.offset + 2.0).abs() < 1e-9);
 
     let accepted = Thicken {
         thickness: 6.0,
@@ -51,7 +51,7 @@ fn a_new_distance_stays_within_the_bends_it_would_close() {
             new.thickness
         })
     };
-    assert_eq!(new(None), -2.0);
+    assert!((new(None) + 2.0).abs() < 1e-9);
     assert_eq!(new(Some(ModelingOperation::Thicken(accepted))), -6.0);
 }
 

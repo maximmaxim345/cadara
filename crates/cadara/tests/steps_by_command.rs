@@ -12,6 +12,7 @@ use design_tools::inspection::{GeometryKey, Inspection, Item, Kind, Source};
 use design_tools::part_edit;
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::RegionSelection;
+use modeling_module::operation::pattern::PatternSource;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
 use modeling_module::tool::inputs::StepInput;
@@ -191,7 +192,7 @@ fn a_chamfer_of_picked_edges_is_the_same() {
 #[test]
 fn a_shell_of_picked_faces_is_the_same() {
     let mut part = fillets::block();
-    part.click_world([30.0, 20.0, 20.0]);
+    part.click_world([15.0, 12.0, 20.0]);
     let (step, commanded) = both_picked(
         &mut part,
         &["add:shell", "value:-3"],
@@ -223,7 +224,7 @@ fn two_plates() -> WorkspaceHarness {
 }
 
 #[test]
-fn an_extrude_is_the_same_but_for_its_regions_and_its_picked_mode() {
+fn an_extrude_is_the_same_but_for_its_regions() {
     for (extent, symmetric) in [("extent:blind", false), ("extent:symmetric", true)] {
         let mut part = beside_the_axis();
         let dialog = ["add:extrude", extent, "emode:newbody", "value:12"];
@@ -235,15 +236,17 @@ fn an_extrude_is_the_same_but_for_its_regions_and_its_picked_mode() {
     }
 }
 
+/// The copies of a body stay bodies of their own in a command, always so, while the dialog joins them
+/// until New body is on.
 #[test]
-fn a_pattern_of_a_body_is_the_same() {
+fn a_pattern_of_a_body_is_the_same_but_for_a_command_making_new_bodies() {
     let cases = [
         (
             vec![
                 "ptype:linear",
                 "axis:y",
                 "value:count=4",
-                "value:distance=30",
+                "value:spacing=30",
             ],
             json!({"action": "linear_pattern", "axis": "y", "count": 4, "spacing_mm": 30}),
         ),
@@ -265,11 +268,18 @@ fn a_pattern_of_a_body_is_the_same() {
         let mut part = fillets::block();
         let mut dialog = vec!["add:pattern", "psource:bodies", "part:0"];
         dialog.extend(messages);
-        let (step, commanded) = both(&mut part, &dialog, |part| {
+        let (mut step, commanded) = both(&mut part, &dialog, |part| {
             command["source"] = json!("body");
             command["step"] = json!(part.steps()[1].id);
             command
         });
+        let ModelingOperation::Pattern(pattern) = &mut step.operation else {
+            panic!("a pattern");
+        };
+        let PatternSource::Bodies { new_body, .. } = pattern.source_mut() else {
+            panic!("a pattern of bodies");
+        };
+        assert!(!std::mem::replace(new_body, true));
         assert_eq!(step, commanded);
     }
 }

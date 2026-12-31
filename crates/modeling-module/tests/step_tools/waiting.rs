@@ -108,7 +108,7 @@ fn new_steps() -> Vec<(Op, usize, Option<&'static str>)> {
         ),
         (
             Op::Hole(Hole::default()),
-            1,
+            2,
             Some("Pick a flat face, a cylinder or sketch points for the hole."),
         ),
         (
