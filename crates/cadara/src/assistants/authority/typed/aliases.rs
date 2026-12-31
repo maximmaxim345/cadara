@@ -2,7 +2,7 @@
 //! Keep the originating object alongside each alias for scoped operations.
 use super::{batch, Error, Operation, Uuid};
 use desktop_mcp::policy::{
-    assembly_edit::Edit as A,
+    assembly_edit::{Edit as A, NumberField},
     datum::DatumInput,
     drawing_edit::Edit as D,
     part_edit::{Edit as P, SweepProfile},
@@ -19,9 +19,11 @@ enum Kind {
     Geometry(Uuid),
     Constraint(Uuid),
     Instance,
+    InlinePart,
     Joint,
     Link,
     Explosion,
+    Pattern,
     Motion(Uuid),
     Sheet,
     View(Uuid),
@@ -77,14 +79,39 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
     })
 }
 
+/// What a number belongs to, the first when nothing else tells.
+const fn numbered(field: NumberField) -> &'static [Kind] {
+    match field {
+        NumberField::XMm
+        | NumberField::YMm
+        | NumberField::ZMm
+        | NumberField::RotateXDeg
+        | NumberField::RotateYDeg
+        | NumberField::RotateZDeg => &[Kind::Instance],
+        NumberField::AngleDeg => &[Kind::Joint, Kind::Pattern],
+        NumberField::Count | NumberField::SpacingMm => &[Kind::Pattern],
+        NumberField::OffsetMm
+        | NumberField::FirstAcrossMm
+        | NumberField::SecondAcrossMm
+        | NumberField::TiltDeg
+        | NumberField::DirectionDeg => &[Kind::Joint],
+    }
+}
+
 fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
-        A::Insert { .. } => (seed, Kind::Instance),
+        A::Insert { .. } | A::PlaceInline { .. } => (seed, Kind::Instance),
+        A::RenameInline { inline_part, .. } => (*inline_part, Kind::InlinePart),
         A::CreateJoint { .. } => (seed, Kind::Joint),
         A::CreateLink { .. } => (seed, Kind::Link),
-        A::CreateExplosion { .. } => (seed, Kind::Explosion),
+        A::CreateExplosion { .. } | A::DuplicateExplosion { .. } | A::SuggestExplosion { .. } => {
+            (seed, Kind::Explosion)
+        }
         A::AddStep { explosion, .. } => (seed, Kind::Motion(explosion.id()?)),
         A::EditStep {
+            explosion, step, ..
+        }
+        | A::ReorderStep {
             explosion, step, ..
         } => (step.id()?, Kind::Motion(explosion.id()?)),
         A::RemoveStep { step, .. } => (step.id()?, Kind::Removed),
@@ -95,19 +122,49 @@ fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
         | A::Ground { instance, .. }
         | A::RenameInstance { instance, .. }
         | A::SetOverride { instance, .. }
+        | A::SetFlexible { instance, .. }
+        | A::SetPosition { instance, .. }
+        | A::ResetPosition { instance, .. }
         | A::ResetOverride { instance, .. } => (instance.id()?, Kind::Instance),
+        A::AddParameter { .. } => (seed, Kind::Parameter),
+        A::EditParameter { parameter, .. } | A::RenameParameter { parameter, .. } => {
+            (parameter.id()?, Kind::Parameter)
+        }
+        A::RemoveParameter { parameter } => (parameter.id()?, Kind::Removed),
+        A::SetExpression { item, field, .. } | A::ClearExpression { item, field } => {
+            (item.id()?, *numbered(*field).first()?)
+        }
+        A::CreateLinearPattern { .. } | A::CreateCircularPattern { .. } | A::FillHoles { .. } => {
+            (seed, Kind::Pattern)
+        }
+        A::EditPattern { pattern, .. }
+        | A::ChangePatternKind { pattern, .. }
+        | A::FlipPattern { pattern }
+        | A::RenamePattern { pattern, .. }
+        | A::LeaveOutCopies { pattern, .. }
+        | A::RestoreCopies { pattern } => (pattern.id()?, Kind::Pattern),
+        // The copy goes on as a placement under its ID.
+        A::TakeOutCopy { copy, .. } => (*copy, Kind::Instance),
+        A::RemovePattern { pattern } | A::BreakUpPattern { pattern } => {
+            (pattern.id()?, Kind::Removed)
+        }
         A::RemoveInstance { instance } => (instance.id()?, Kind::Removed),
         A::RepickSnap { joint, .. }
         | A::RenameJoint { joint, .. }
         | A::ChangeJointKind { joint, .. }
         | A::SetAxis { joint, .. }
         | A::FlipJoint { joint }
+        | A::OtherFace { joint, .. }
         | A::SetLimit { joint, .. }
         | A::ClearLimit { joint, .. }
         | A::DriveJoint { joint, .. }
         | A::SolveTogether { joint } => (joint.id()?, Kind::Joint),
         A::RemoveJoint { joint } => (joint.id()?, Kind::Removed),
-        A::RenameLink { link, .. } | A::ReverseLink { link } => (link.id()?, Kind::Link),
+        A::RenameLink { link, .. }
+        | A::ReverseLink { link }
+        | A::EditLink { link, .. }
+        | A::UseTeeth { link }
+        | A::InterlockTeeth { link } => (link.id()?, Kind::Link),
         A::RemoveLink { link } => (link.id()?, Kind::Removed),
     })
 }
@@ -326,8 +383,12 @@ impl Aliases {
         edit.resolve(|alias| self.named(alias, child(id)))
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     fn assembly_inputs(&self, edit: &A) -> bool {
         let placement = |t| self.id(t, Kind::Instance).is_some();
+        let copying = |t| self.id(t, Kind::Pattern).is_some();
+        // A pattern copies placements and earlier patterns.
+        let copied = |t| placement(t) || copying(t);
         let explosion = |t| self.id(t, Kind::Explosion);
         let joint = |t| self.id(t, Kind::Joint).is_some();
         let motion = |owner, target| {
@@ -347,7 +408,16 @@ impl Aliases {
                 ..
             } => motion(explosion, step) && instances.iter().all(placement),
             A::RemoveStep { explosion, step } => motion(explosion, step),
-            A::SetTrails {
+            A::ReorderStep {
+                explosion,
+                step,
+                before,
+            } => {
+                let before = before.as_ref();
+                motion(explosion, step) && before.is_none_or(|next| motion(explosion, next))
+            }
+            A::DuplicateExplosion { explosion: owner }
+            | A::SetTrails {
                 explosion: owner, ..
             }
             | A::RenameExplosion {
@@ -360,8 +430,38 @@ impl Aliases {
             | A::RenameInstance { instance, .. }
             | A::SetOverride { instance, .. }
             | A::ResetOverride { instance, .. }
+            | A::SetFlexible { instance, .. }
+            | A::SetPosition { instance, .. }
+            | A::ResetPosition { instance, .. }
             | A::Ground { instance, .. }
             | A::RemoveInstance { instance } => placement(instance),
+            // The planner looks up a part modeled in the Assembly, which no
+            // command creates.
+            A::AddParameter { .. }
+            | A::SuggestExplosion { .. }
+            | A::PlaceInline { .. }
+            | A::RenameInline { .. } => true,
+            A::EditParameter { parameter, .. }
+            | A::RenameParameter { parameter, .. }
+            | A::RemoveParameter { parameter } => self.id(parameter, Kind::Parameter).is_some(),
+            A::SetExpression { item, field, .. } | A::ClearExpression { item, field } => {
+                let mut kinds = numbered(*field).iter();
+                kinds.any(|kind| self.id(item, *kind).is_some())
+            }
+            A::CreateLinearPattern { items, .. }
+            | A::CreateCircularPattern { items, .. }
+            | A::FillHoles { items } => items.iter().all(copied),
+            A::EditPattern { pattern, items, .. } => {
+                copying(pattern) && items.iter().flatten().all(copied)
+            }
+            A::ChangePatternKind { pattern, .. }
+            | A::FlipPattern { pattern }
+            | A::RenamePattern { pattern, .. }
+            | A::RemovePattern { pattern }
+            | A::LeaveOutCopies { pattern, .. }
+            | A::RestoreCopies { pattern }
+            | A::TakeOutCopy { pattern, .. }
+            | A::BreakUpPattern { pattern } => copying(pattern),
             A::CreateJoint { first, second, .. } => placement(first) && placement(second),
             A::DriveJoint {
                 joint: owner,
@@ -374,13 +474,17 @@ impl Aliases {
                 ..
             } => joint(owner) && placement(instance),
             A::CreateLink { sides, .. } => sides.iter().all(|side| joint(&side.joint)),
-            A::RenameLink { link, .. } | A::ReverseLink { link } | A::RemoveLink { link } => {
-                self.id(link, Kind::Link).is_some()
-            }
+            A::RenameLink { link, .. }
+            | A::ReverseLink { link }
+            | A::EditLink { link, .. }
+            | A::UseTeeth { link }
+            | A::InterlockTeeth { link }
+            | A::RemoveLink { link } => self.id(link, Kind::Link).is_some(),
             A::RenameJoint { joint: owner, .. }
             | A::ChangeJointKind { joint: owner, .. }
             | A::SetAxis { joint: owner, .. }
             | A::FlipJoint { joint: owner }
+            | A::OtherFace { joint: owner, .. }
             | A::SetLimit { joint: owner, .. }
             | A::ClearLimit { joint: owner, .. }
             | A::RemoveJoint { joint: owner }

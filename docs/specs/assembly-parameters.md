@@ -25,6 +25,9 @@ Parameters panel of an Assembly tab:
   assembly and the steps of its inline parts that read it, directly or
   through other parameters ("Revolute 1 and Extrude 1 in Leg use it and
   keep its current value."). Every use then holds the parameter's value.
+  When a sketch of an inline part reads it and its sizes contradict each
+  other, the parameter stays and a notice names the part, as the value in
+  its place would hide that the sketch has no solution.
 - Show uses selects the rows of the instances, joints and patterns that read it in
   the Parts and Joints panels.
 - Plain numbers read in the units of the Assembly (`design-panel.md`,
@@ -69,9 +72,11 @@ Inline parts:
   hides shows "hidden by own" in place of its value.
 - Typing a name in its number fields offers both, its own first.
 - A part in its own document reads only its own parameters.
-- Move to own document copies the assembly parameters the part reads,
-  with the ones those read in turn, as parameters of the new Part
-  document, so every number keeps its value and its expression.
+- Move to own document copies the assembly parameters that the part or an
+  override of one of its instances reads, with the ones those read in turn,
+  as parameters of the new Part document, so every number keeps its value
+  and its expression. Where a copied one reads a name the part has a
+  parameter of its own for, it gets the value the assembly had there.
 
 Undo:
 - Every parameter change (add, edit, rename, delete) is one undo step of
@@ -79,10 +84,18 @@ Undo:
   which then undo with it from the assembly tab.
 - Typing an expression into an assembly dialog is a dialog edit like typing
   a value, accepted with the dialog.
+- A rename or delete also reaches the expression a sketch keeps of a deleted
+  dimension, so undoing that deletion brings the dimension back with the new
+  name or the value.
 - Known limit: undoing a rename or delete in the assembly tab takes back
   its rewrite of the inline parts, but not the edits made in their own
   tabs since. An inline part edit that typed the new name then reads a
-  name that no longer exists, and its step shows the unknown name.
+  name that no longer exists, and its step shows the unknown name. The
+  same goes for a dimension that read it and was deleted, once it comes
+  back.
+- Known limit: a part that gets a parameter of its own with the old name of
+  a renamed one, undoes that and redoes it after the rename was reverted
+  reads its own from then on, which can change its size.
 
 ## 2. What is stored
 
@@ -97,6 +110,12 @@ Undo:
   and `JointChange::SetExpression`.
 - Nothing new is stored in parts: an inline part finds its assembly
   through the document it sits in.
+- A rename or a deletion writes the new text into each expression of an
+  inline part that reads the parameter (the part's `SetParameter` and
+  `SetExpression`). Another person's text typed at the same time into one
+  of them competes with that write like any two edits of one field: the
+  later one stays. A deletion writes its value the same way into the other
+  parameters of the assembly that read it, with their `SetParameter`.
 
 ## 3. Choices made like Fusion 360
 

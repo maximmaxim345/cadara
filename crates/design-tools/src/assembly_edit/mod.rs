@@ -2,8 +2,11 @@
 //! it accepts are returned to the batch. Neither drafts nor visibility travel.
 mod diagnostics;
 mod explosions;
+mod flexible;
 mod joints;
 mod overrides;
+mod parameters;
+mod patterns;
 mod picks;
 mod report;
 
@@ -16,20 +19,22 @@ use assembly_module::{
     freedom::Freedom,
     joint::Snap,
     references::insertable,
-    session::{AssemblySession, DraftItem, SessionChange},
-    tool::{numbers::moved_instance, ItemId, ItemTool, Writes},
+    session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange},
+    tool::{motion_link::LinkTeeth, numbers::moved_instance, ItemId, ItemTool, Writes},
     AssemblyModule,
 };
 pub use diagnostics::Failures;
-pub use explosions::validate_explosion;
+pub use explosions::{duplicated_explosion, suggested_explosion, validate_explosion};
 use model_cache::ModelCache;
-use modeling_module::placement::Placement;
+use modeling_module::{persistent_data::ModelingTransaction, placement::Placement, ModelingModule};
 use module::{
     tool::{Batches, Write},
     DataSection,
 };
 pub use overrides::override_unit_conflict;
-use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
+pub use parameters::{check_inline_budget, inline_part, number_of};
+use patterns::pattern_edit;
+use project::{ChangeBuilder, DataId, DataView, DocumentId, ModuleRegistry, Project, ProjectView};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -41,6 +46,8 @@ use uuid::Uuid;
 pub struct Plan {
     pub data: DataId,
     pub writes: Vec<Tx>,
+    /// What goes with them into the parts modeled in the assembly, each in its own data.
+    pub parts: Vec<(DataId, ModelingTransaction)>,
     pub id: Uuid,
     pub changed_ids: BTreeSet<Uuid>,
     pub result: Value,
@@ -136,6 +143,52 @@ pub fn plan_selected(
     new_id: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Plan, Error> {
+    let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
+    prepared.checked(reg, cache, document, edit)
+}
+
+/// The writes of one edit to the assembly itself and to the parts modeled in it.
+pub type Split = (Vec<Tx>, Vec<(DataId, ModelingTransaction)>);
+
+/// What [`plan_selected`] writes for the same input, with the data of the assembly, without
+/// looking at the model it makes.
+///
+/// # Errors
+/// As for [`plan_selected`], but for failures of the edited model.
+pub fn writes(
+    project: &Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    new_id: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<(DataId, Split), Error> {
+    let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
+    Ok((prepared.data, (prepared.writes, prepared.parts)))
+}
+
+/// An edit with everything it writes, on the replica it was made on.
+struct Prepared {
+    scratch: Project,
+    view: Arc<ProjectView>,
+    data: DataId,
+    before: Arc<BuiltAssembly>,
+    previous: Failures,
+    id: Uuid,
+    writes: Vec<Tx>,
+    parts: Vec<(DataId, ModelingTransaction)>,
+}
+
+fn prepare(
+    project: &Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    new_id: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<Prepared, Error> {
     if !edit.valid() {
         return Err(Error::Invalid);
     }
@@ -153,6 +206,8 @@ pub fn plan_selected(
         built: &before,
         failures: &previous,
         snaps: picks::resolve(&view, cache, document, &before, edit, keys)?,
+        shown: (cache, &view),
+        parts: Vec::new(),
     };
     if let Edit::DriveJoint {
         check_pair: Some(pair),
@@ -164,62 +219,128 @@ pub fn plan_selected(
         }
     }
     let (id, mut writes) = dialog.prepare(edit, new_id, &view, data)?;
-    let mut cb = ChangeBuilder::from(&owner);
+    let parts = std::mem::take(&mut dialog.parts);
     if let Some(draft) = dialog.session.draft.take() {
-        let mut session_cb = ChangeBuilder::from(&owner);
-        owner.apply_session(SessionChange::OpenDraft(draft), &mut session_cb);
-        scratch
-            .apply_changes(session_cb, reg)
-            .map_err(|_| Error::Failed)?;
-        let drafted = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
-        // Only this build includes the dialog that the planner just opened.
-        let preview = cache
-            .shown(&drafted, data)
-            .and_then(|shown| shown.output::<BuiltAssembly>())
-            .ok_or(Error::Failed)?;
-        let data = drafted
+        writes.extend(accepted(&mut scratch, reg, cache, &owner, draft)?);
+    }
+    Ok(Prepared {
+        scratch,
+        view,
+        data,
+        before,
+        previous,
+        id,
+        writes,
+        parts,
+    })
+}
+
+impl Prepared {
+    /// Applies the writes and checks the model they make.
+    fn checked(
+        mut self,
+        reg: &ModuleRegistry,
+        cache: &ModelCache,
+        document: Uuid,
+        edit: &Edit,
+    ) -> Result<Plan, Error> {
+        let (view, data, id) = (self.view, self.data, self.id);
+        let (writes, parts) = (self.writes, self.parts);
+        let owner = view
             .open_data_by_id::<AssemblyModule>(data)
             .ok_or(Error::Failed)?;
-        let tool = ItemTool::of(&data);
-        check_draft(tool, &preview)?;
-        writes.extend(persistent(tool.accept(Some(&preview))));
+        let mut cb = ChangeBuilder::from(&owner);
+        // The replica still has the dialog open that made the writes.
         owner.apply_session(SessionChange::CloseDraft, &mut cb);
+        for tx in &writes {
+            owner.apply_persistent(tx.clone(), &mut cb);
+        }
+        for (part, tx) in &parts {
+            view.open_data_by_id::<ModelingModule>(*part)
+                .ok_or(Error::Stale)?
+                .apply_persistent(tx.clone(), &mut cb);
+        }
+        self.scratch
+            .apply_changes(cb, reg)
+            .map_err(|_| Error::Failed)?;
+        let updated = Arc::new(self.scratch.create_view(reg).map_err(|_| Error::Failed)?);
+        let after = build(cache, &updated, data)?;
+        let assembly = updated
+            .open_data_by_id::<AssemblyModule>(data)
+            .ok_or(Error::Failed)?
+            .persistent;
+        if let Edit::SetPosition { instance, .. } | Edit::ResetPosition { instance, .. } = edit {
+            let id = target(instance)?;
+            let old = (&*self.before, owner.persistent.instance(id));
+            let new = (&*after, assembly.instance(id));
+            if let Some(failure) = flexible::position_failure(&updated, old, new) {
+                return Err(failure);
+            }
+        }
+        let failures = Failures::collect(cache, &updated, assembly, &after)?;
+        failures.check(&self.previous)?;
+        validate(&self.before, &after)?;
+        let mut changed_ids = report::changes(owner.persistent, assembly, &self.before, &after);
+        // Where a changed part of the assembly itself is placed.
+        let placed = assembly.instances().iter();
+        let placed = placed.filter(|i| parts.iter().any(|(part, _)| *part == i.source));
+        changed_ids.extend(placed.map(|i| i.id));
+        if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
+            return Err(problem(untranslated(
+                "The requested edit would leave the assembly unchanged.",
+            )));
+        }
+        let mut result = report::result(
+            document,
+            id,
+            assembly,
+            &after,
+            &failures,
+            edit,
+            &changed_ids,
+        )?;
+        let state = (assembly, &*after);
+        if let Some((key, inputs)) = report::inputs(&updated, owner.persistent, state, edit, id) {
+            result[key] = inputs;
+        }
+        Ok(Plan {
+            data,
+            writes,
+            parts,
+            id,
+            changed_ids,
+            result,
+        })
     }
-    for tx in &writes {
-        owner.apply_persistent(tx.clone(), &mut cb);
-    }
+}
+
+/// What Accept writes for `draft`, opened in the assembly `owner` of `scratch`.
+fn accepted(
+    scratch: &mut Project,
+    reg: &ModuleRegistry,
+    cache: &ModelCache,
+    owner: &DataView<'_, AssemblyModule>,
+    draft: AssemblyDraft,
+) -> Result<Vec<Tx>, Error> {
+    let mut cb = ChangeBuilder::from(owner);
+    owner.apply_session(SessionChange::OpenDraft(draft), &mut cb);
     scratch.apply_changes(cb, reg).map_err(|_| Error::Failed)?;
-    let updated = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
-    let after = build(cache, &updated, data)?;
-    let assembly = updated
-        .open_data_by_id::<AssemblyModule>(data)
-        .ok_or(Error::Failed)?
-        .persistent;
-    let failures = Failures::collect(cache, &updated, assembly, &after)?;
-    failures.check(&previous)?;
-    validate(&before, &after)?;
-    let changed_ids = report::changes(owner.persistent, assembly, &before, &after);
-    if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
-        return Err(problem(untranslated(
-            "The requested edit would leave the assembly unchanged.",
-        )));
+    let drafted = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
+    // Only this build includes the dialog that the planner just opened.
+    let preview = cache
+        .shown(&drafted, owner.id)
+        .and_then(|shown| shown.output::<BuiltAssembly>())
+        .ok_or(Error::Failed)?;
+    let data = drafted
+        .open_data_by_id::<AssemblyModule>(owner.id)
+        .ok_or(Error::Failed)?;
+    let tool = ItemTool::of(&data);
+    check_draft(tool, &preview)?;
+    let mut writes = persistent(tool.accept(Some(&preview)));
+    if let Some(open) = tool.draft() {
+        writes.extend(data.persistent.kept_accepting(&open.draft.item, &preview));
     }
-    let result = report::result(
-        document,
-        id,
-        assembly,
-        &after,
-        &failures,
-        edit,
-        &changed_ids,
-    )?;
-    Ok(Plan {
-        data,
-        writes,
-        id,
-        changed_ids,
-        result,
-    })
+    Ok(writes)
 }
 
 fn check_draft(tool: ItemTool<'_>, preview: &BuiltAssembly) -> Result<(), Error> {
@@ -248,7 +369,18 @@ fn check_draft(tool: ItemTool<'_>, preview: &BuiltAssembly) -> Result<(), Error>
             "The motion link cannot hold. Check the selected motions, ratios and joint limits.",
         )));
     }
-    if !status.pattern_errors.is_empty() || tool.joint_blocker(Some(preview)).is_some() {
+    if let Some(error) = status.pattern_errors.first() {
+        return Err(Error::Design(error.to_string()));
+    }
+    if let Some(blocker) = tool.pattern_blocker(Some(preview)) {
+        let message = blocker.message();
+        return Err(problem(if message.is_empty() {
+            untranslated("The pattern cannot place its copies. Inspect its items and its axis.")
+        } else {
+            message
+        }));
+    }
+    if tool.joint_blocker(Some(preview)).is_some() {
         return Err(problem(untranslated(
             "The assembly cannot accept this edit. Check the source, values and constraints.",
         )));
@@ -322,12 +454,35 @@ fn validate(before: &BuiltAssembly, after: &BuiltAssembly) -> Result<(), Error> 
     Ok(())
 }
 
+fn apply_session(session: &mut AssemblySession, writes: Writes) {
+    for write in writes {
+        let Write::Session(change) = write else {
+            unreachable!("only Accept writes to the assembly")
+        };
+        session.apply(change);
+    }
+}
+
+fn edit(
+    session: &mut AssemblySession,
+    assembly: &Assembly,
+    built: &BuiltAssembly,
+    changes: Vec<Tx>,
+) {
+    let tool = ItemTool::new(assembly, session);
+    let writes = tool.edit(&mut Batches::<()>::default(), None, changes, Some(built));
+    apply_session(session, writes);
+}
+
 struct Dialog<'a> {
     assembly: &'a Assembly,
     built: &'a BuiltAssembly,
     failures: &'a Failures,
     session: AssemblySession,
     snaps: Vec<Snap>,
+    /// What the parts of the assembly build to, asked for by their data.
+    shown: (&'a ModelCache, &'a Arc<ProjectView>),
+    parts: Vec<(DataId, ModelingTransaction)>,
 }
 
 impl Dialog<'_> {
@@ -336,21 +491,35 @@ impl Dialog<'_> {
     }
 
     fn session(&mut self, writes: Writes) {
-        for write in writes {
-            let Write::Session(change) = write else {
-                unreachable!("only Accept writes to the assembly")
-            };
-            self.session.apply(change);
-        }
+        apply_session(&mut self.session, writes);
     }
 
     fn edit(&mut self, changes: Vec<Tx>) {
-        self.session(self.tool().edit(
-            &mut Batches::<()>::default(),
-            None,
-            changes,
-            Some(self.built),
-        ));
+        edit(&mut self.session, self.assembly, self.built, changes);
+    }
+
+    /// Plans a command on a pattern, whose draft goes on like the one of every dialog.
+    fn change_pattern(
+        &mut self,
+        view: &ProjectView,
+        edit: &Edit,
+        new_id: Uuid,
+    ) -> Result<(Uuid, Vec<Tx>), Error> {
+        if matches!(
+            edit,
+            Edit::CreateLinearPattern { .. }
+                | Edit::CreateCircularPattern { .. }
+                | Edit::FillHoles { .. }
+        ) {
+            self.check_new(new_id)?;
+        }
+        let planned = pattern_edit(view, self.assembly, self.built, edit, new_id)?;
+        let planned = planned.ok_or(Error::Invalid)?;
+        self.session = planned.draft;
+        let drafted = self.session.draft.is_some();
+        // Accept writes a draft once its build is checked.
+        let writes = if drafted { Vec::new() } else { planned.writes };
+        Ok((planned.id, writes))
     }
 
     fn check_new(&self, id: Uuid) -> Result<(), Error> {
@@ -390,8 +559,31 @@ impl Dialog<'_> {
         source_document: &Target,
         placement: Placement,
     ) -> Result<(), Error> {
-        self.check_new(new_id)?;
         let source = primary(view, target(source_document)?)?;
+        self.place(view, data, new_id, source, placement)
+    }
+
+    /// The part modeled in this assembly that `id` names, one that lives in its document.
+    fn inline_part(&self, view: &ProjectView, data: DataId, id: Uuid) -> Result<DataId, Error> {
+        let mut parts = self.assembly.parts().iter().map(|part| part.data);
+        let part = parts.find(|part| part.uuid() == id).ok_or(Error::Stale)?;
+        if view.owner_of(part) != view.owner_of(data) {
+            return Err(problem(untranslated(
+                "This part lives in another document. Open that document to change it.",
+            )));
+        }
+        Ok(part)
+    }
+
+    fn place(
+        &mut self,
+        view: &ProjectView,
+        data: DataId,
+        new_id: Uuid,
+        source: DataId,
+        placement: Placement,
+    ) -> Result<(), Error> {
+        self.check_new(new_id)?;
         insertable(view, data, source).map_err(|_| {
             problem(untranslated(
                 "Choose a Part or Assembly whose sources do not include this assembly.",
@@ -461,11 +653,45 @@ impl Dialog<'_> {
                 self.edit(self.tool().link_reversed(Some(self.built)));
                 Vec::new()
             }
+            Edit::EditLink {
+                side, field, per, ..
+            } => {
+                self.session(ItemTool::open(DraftItem::MotionLink(item), false, false));
+                self.edit_link(*side, *field, *per)?;
+                Vec::new()
+            }
+            Edit::UseTeeth { .. } | Edit::InterlockTeeth { .. } => {
+                let pair = self.built.gear_pair(&item.motion).ok_or_else(|| {
+                    problem(untranslated(
+                        "The joints of this link turn no two gears that run with each other.",
+                    ))
+                })?;
+                let used = LinkTeeth::of(&item.motion, self.built);
+                let used = matches!(used, Some(LinkTeeth::Used(_)));
+                self.session(ItemTool::open(DraftItem::MotionLink(item), false, false));
+                let changes = if matches!(edit, Edit::UseTeeth { .. }) {
+                    if used {
+                        return Err(problem(untranslated(
+                            "The link already turns by the teeth of its gears.",
+                        )));
+                    }
+                    self.tool().with_teeth_used(Some(self.built))
+                } else if pair.interlocked() == Some(false) {
+                    self.tool().interlocked(Some(self.built))
+                } else {
+                    return Err(problem(untranslated(
+                        "The teeth mesh already, or no turn of the second gear makes them.",
+                    )));
+                };
+                self.edit(changes);
+                Vec::new()
+            }
             _ => return Err(Error::Invalid),
         };
         Ok((id, writes))
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     fn prepare(
         &mut self,
         edit: &Edit,
@@ -480,7 +706,13 @@ impl Dialog<'_> {
             | Edit::EditStep { .. }
             | Edit::RemoveStep { .. }
             | Edit::RenameExplosion { .. }
+            | Edit::DuplicateExplosion { .. }
+            | Edit::ReorderStep { .. }
+            | Edit::SuggestExplosion { .. }
             | Edit::SetTrails { .. } => return self.prepare_explosion(view, edit, new_id),
+            Edit::SetFlexible { .. } | Edit::SetPosition { .. } | Edit::ResetPosition { .. } => {
+                return self.change_flexible(view, edit)
+            }
             Edit::Insert {
                 source_document,
                 translation_mm,
@@ -498,6 +730,24 @@ impl Dialog<'_> {
                 )?;
                 new_id
             }
+            Edit::PlaceInline {
+                inline_part,
+                translation_mm,
+                rotation_deg,
+            } => {
+                let source = self.inline_part(view, data, *inline_part)?;
+                let placement = Placement {
+                    translation: *translation_mm,
+                    rotation_deg: *rotation_deg,
+                };
+                self.place(view, data, new_id, source, placement)?;
+                new_id
+            }
+            Edit::RenameInline { inline_part, name } => {
+                let part = self.inline_part(view, data, *inline_part)?;
+                writes = persistent(self.tool().rename_part(part, name));
+                *inline_part
+            }
             Edit::Move {
                 instance,
                 translation_mm,
@@ -512,6 +762,32 @@ impl Dialog<'_> {
                 instance,
                 parameter,
             } => self.change_override(view, instance, *parameter, None)?,
+            Edit::AddParameter { .. }
+            | Edit::EditParameter { .. }
+            | Edit::RenameParameter { .. }
+            | Edit::RemoveParameter { .. } => {
+                return self.change_parameter(view, data, edit, new_id)
+            }
+            Edit::SetExpression {
+                item,
+                field,
+                expression,
+            } => return self.change_expression(item, *field, Some(expression)),
+            Edit::ClearExpression { item, field } => {
+                return self.change_expression(item, *field, None)
+            }
+            Edit::CreateLinearPattern { .. }
+            | Edit::CreateCircularPattern { .. }
+            | Edit::FillHoles { .. }
+            | Edit::EditPattern { .. }
+            | Edit::ChangePatternKind { .. }
+            | Edit::FlipPattern { .. }
+            | Edit::RenamePattern { .. }
+            | Edit::RemovePattern { .. }
+            | Edit::LeaveOutCopies { .. }
+            | Edit::RestoreCopies { .. }
+            | Edit::TakeOutCopy { .. }
+            | Edit::BreakUpPattern { .. } => return self.change_pattern(view, edit, new_id),
             Edit::RenameInstance { instance, name } => {
                 let id = self.instance(instance)?.id;
                 // The source keeps its name, also where this placement alone shows it.
@@ -553,6 +829,9 @@ impl Dialog<'_> {
             }
             Edit::RenameLink { link, .. }
             | Edit::ReverseLink { link }
+            | Edit::EditLink { link, .. }
+            | Edit::UseTeeth { link }
+            | Edit::InterlockTeeth { link }
             | Edit::RemoveLink { link } => {
                 return self.prepare_link(view, edit, link);
             }
@@ -596,7 +875,9 @@ pub fn sample(
     Ok(serde_json::json!({"document":document,"samples":samples,"continuous":false}))
 }
 
-/// Page through direct placements, joints, links, overrides and exploded views.
+/// Page through direct placements, joints, links, overrides, exploded views, parameters,
+/// patterns with their copies, the joints inside flexible placements and the parts modeled in the
+/// assembly.
 ///
 /// # Errors
 /// Rejects a missing document, a non-assembly or a failed build.

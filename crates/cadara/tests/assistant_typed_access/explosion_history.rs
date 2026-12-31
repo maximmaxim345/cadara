@@ -977,14 +977,17 @@ fn a_batch_marker_cannot_authorize_reordering_or_rewriting_multiple_saved_steps(
     let mut second = exploded.steps[0].clone();
     second.id = Uuid::from_u128(2);
     second.instances = [Uuid::from_u128(11)].into();
-    exploded.steps.push(second);
+    let mut third = second.clone();
+    third.id = Uuid::from_u128(3);
+    exploded.steps.extend([second, third]);
     f.change(data, A::AddExplosion(exploded.clone()));
     let request = Uuid::new_v4();
     let author = revert::typed_author(f.project().uuid(), f.project().current_branch(), request);
     let before = f.view();
     let assembly = before.open_data_by_id::<AssemblyModule>(data).unwrap();
+    // One step at a time can move, not all of them.
     let mut reordered = exploded.steps.clone();
-    reordered.swap(0, 1);
+    reordered.reverse();
     let mut rewritten = exploded.steps.clone();
     rewritten[0].distance = 2.;
     rewritten[1].distance = 3.;

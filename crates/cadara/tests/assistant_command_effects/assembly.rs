@@ -1,22 +1,30 @@
 //! The commands on the parts, joints and exploded views of an Assembly.
 use super::{
-    common::{self, Fixture},
+    common::{
+        machine::{Machine, APART, DOOR, HINGE, LINK, PLATE as MACHINE_PLATE, SEAT, STEPS},
+        Fixture,
+    },
     json,
     smuggle::{Extra, Named},
-    Bench, Change, DataId, ProjectView, SubshapeKind, Uuid, Value,
+    Bench, Change, DataId, DocumentId, ProjectView, SubshapeKind, Uuid, Value,
 };
 use assembly_module::{
-    assembly::{Assembly, AssemblyTransaction as Tx, InstanceChange, InstanceTarget},
+    assembly::{Assembly, AssemblyTransaction as Tx, InlinePart, InstanceChange, InstanceTarget},
     explosion::ExplosionChange,
+    flexible::Position,
     joint::{JointChange, JointKind},
     motion_link::MotionLinkChange,
     number::Number,
-    pattern::{InstancePattern, InstancePatternKind},
+    pattern::{
+        copy_id, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis,
+    },
     AssemblyModule,
 };
 use desktop_mcp::policy::assembly_edit::Edit;
 use modeling_module::{
     expression::{AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units},
+    number::{Input, Number as PartNumber},
+    operation::{extrude::ExtrudeMode, pattern::WorldAxis},
     persistent_data::ModelingTransaction,
     ModelingModule,
 };
@@ -26,6 +34,12 @@ const ARM: Uuid = Uuid::from_u128(11);
 /// Two parts far away with a joint of their own, which no command names.
 const POST: Uuid = Uuid::from_u128(900);
 const FLAG: Uuid = Uuid::from_u128(901);
+/// Places the part modeled in the Assembly.
+const INSIDE: Uuid = Uuid::from_u128(12);
+const PLATE: Uuid = Uuid::from_u128(13);
+const PIN: Uuid = Uuid::from_u128(14);
+/// A parameter no command names.
+const GUARD: &str = "guard";
 
 pub const SMUGGLED: &[&str] = &[
     "a write to another document",
@@ -42,7 +56,11 @@ pub const SMUGGLED: &[&str] = &[
     "a formula of another part",
     "another shown state",
     "a flexible part",
+    "a position in another part",
     "a file origin",
+    "another new inline part",
+    "another renamed inline part",
+    "another deleted inline part",
     "another new joint",
     "another deleted joint",
     "another renamed joint",
@@ -60,8 +78,23 @@ pub const SMUGGLED: &[&str] = &[
     "another deleted exploded view",
     "another renamed exploded view",
     "steps of another exploded view",
-    "a pattern",
-    "a parameter",
+    "another new pattern",
+    "another deleted pattern",
+    "another renamed pattern",
+    "another flipped pattern",
+    "items of another pattern",
+    "another pattern kind",
+    "a number of another pattern",
+    "a formula of another pattern",
+    "a copy left out of another pattern",
+    "a new part under the ID of a copy",
+    "another new parameter",
+    "another edited parameter",
+    "another renamed parameter",
+    "another deleted parameter",
+    "a write to a part inside",
+    "a write to a part inside of another document",
+    "a formula in place of a number",
     "other units",
     // What the command says itself.
     "another ID",
@@ -76,6 +109,19 @@ fn assembly(view: &ProjectView, data: DataId) -> &Assembly {
         .persistent
 }
 
+/// Whether `edit` makes parts of the copies in holes, which only a build knows by their IDs, with
+/// joints of their own. The window compares those with the ones its own build makes.
+fn parts_of_holes(assembly: &Assembly, edit: &Edit) -> bool {
+    let (Edit::BreakUpPattern { pattern } | Edit::TakeOutCopy { pattern, .. }) = edit else {
+        return false;
+    };
+    let named = format!("{pattern:?}");
+    let mut patterns = assembly.patterns().iter();
+    let of = patterns.find(|p| named.contains(&p.id.to_string()));
+    let of = of.expect("a planned command names its pattern");
+    matches!(of.kind, InstancePatternKind::Holes { .. })
+}
+
 #[allow(clippy::too_many_lines, reason = "one line per kind of write")]
 pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> Vec<Extra> {
     let assembly = assembly(view, data);
@@ -86,6 +132,9 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
     let formula = || Some(Expression::new("4", Units::default()));
     let mut placed = post.clone();
     placed.id = new;
+    if parts_of_holes(assembly, edit) {
+        placed.source = data;
+    }
     let mut extras = vec![
         (
             "a missing part",
@@ -122,7 +171,14 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
         ("a flexible part", part(InstanceChange::SetFlexible(true))),
         ("a file origin", part(InstanceChange::SetOrigin(None))),
         (
-            "a pattern",
+            "another new inline part",
+            Tx::AddInlinePart(InlinePart {
+                data: post.source,
+                name: "Smuggled".into(),
+            }),
+        ),
+        (
+            "another new pattern",
             Tx::AddPattern(InstancePattern {
                 id: new,
                 name: String::new(),
@@ -133,19 +189,100 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
             }),
         ),
         (
-            "a parameter",
+            "another new parameter",
             Tx::SetParameter(Parameter::new("smuggled", "1 mm")),
         ),
         ("other units", Tx::SetLengthUnit(LengthUnit::Inch)),
         ("other units", Tx::SetAngleUnit(AngleUnit::default())),
     ];
+    // A solve may move the joints inside of any part, and these solve nothing.
+    if matches!(
+        edit,
+        Edit::RenameInstance { .. } | Edit::RenameInline { .. } | Edit::ReorderStep { .. }
+    ) {
+        let position = Position {
+            path: Vec::new(),
+            joint: HINGE,
+            number: Number::Angle,
+            value: Some(4.),
+        };
+        extras.push((
+            "a position in another part",
+            part(InstanceChange::SetPosition(position)),
+        ));
+    }
+    if let Some(other) = (assembly.parts().iter()).find(|p| named.none_of(p.data.uuid())) {
+        extras.extend([
+            (
+                "another renamed inline part",
+                Tx::RenameInlinePart {
+                    data: other.data,
+                    name: "Smuggled".into(),
+                },
+            ),
+            (
+                "another deleted inline part",
+                Tx::RemoveInlinePart(other.data),
+            ),
+        ]);
+    }
+    if let Some(other) = assembly.patterns().iter().find(|p| p.parts == [POST]) {
+        assert!(named.none_of(other.id), "{edit:?} names a guard");
+        let mut turned = other.kind.axis().unwrap().clone();
+        turned.flip = !turned.flip;
+        let pattern = |change| Tx::EditPattern {
+            id: other.id,
+            change,
+        };
+        let mut copy = post.clone();
+        copy.id = assembly.copies_of(other.id).unwrap()[0];
+        let holes = InstancePatternKind::Holes { joint: None };
+        let read = Expression::new(GUARD, Units::default());
+        extras.extend([
+            ("another deleted pattern", Tx::RemovePattern(other.id)),
+            (
+                "another renamed pattern",
+                pattern(InstancePatternChange::Rename("Smuggled".into())),
+            ),
+            (
+                "another flipped pattern",
+                pattern(InstancePatternChange::SetAxis(turned)),
+            ),
+            (
+                "items of another pattern",
+                pattern(InstancePatternChange::SetParts(vec![FLAG])),
+            ),
+            (
+                "another pattern kind",
+                pattern(InstancePatternChange::SetKind(holes)),
+            ),
+            (
+                "a number of another pattern",
+                pattern(InstancePatternChange::SetCount(9)),
+            ),
+            (
+                "a formula of another pattern",
+                pattern(InstancePatternChange::SetExpression(
+                    Number::Spacing,
+                    Some(read),
+                )),
+            ),
+            (
+                "a copy left out of another pattern",
+                pattern(InstancePatternChange::SetSkipped(CopyKey::Index(1), true)),
+            ),
+            ("a new part under the ID of a copy", Tx::AddInstance(copy)),
+        ]);
+    }
     if let Some(other) = assembly.joints().iter().find(|j| named.none_of(j.id)) {
         let id = other.id;
         let joint = |change| Tx::EditJoint { id, change };
         let mut copy = other.clone();
         copy.id = new;
+        if !parts_of_holes(assembly, edit) {
+            extras.push(("another new joint", Tx::AddJoint(copy)));
+        }
         extras.extend([
-            ("another new joint", Tx::AddJoint(copy)),
             ("another deleted joint", Tx::RemoveJoint(id)),
             (
                 "another renamed joint",
@@ -219,16 +356,124 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
             ),
         ]);
     }
+    if let Some(guard) = assembly.parameters().iter().find(|p| p.name == GUARD) {
+        let mut edited = guard.clone();
+        edited.expression = Expression::new("9 mm", Units::default());
+        extras.extend([
+            ("another edited parameter", Tx::SetParameter(edited)),
+            (
+                "another renamed parameter",
+                Tx::RenameParameter {
+                    from: GUARD.into(),
+                    to: "smuggled".into(),
+                },
+            ),
+            (
+                "another deleted parameter",
+                Tx::DeleteParameter {
+                    name: GUARD.into(),
+                    value: None,
+                },
+            ),
+        ]);
+    }
     let extras = extras.into_iter();
     extras
         .map(|(what, tx)| (what, Change::new_transaction::<AssemblyModule>(data, tx)))
+        .chain(inside(view, data))
         .collect()
 }
 
-pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
+/// Writes to the parts modeled in the Assembly, and to one listed there that lives elsewhere.
+fn inside(view: &ProjectView, data: DataId) -> Vec<Extra> {
+    let mut extras = Vec::new();
+    for inline in assembly(view, data).parts() {
+        let what = if view.owner_of(inline.data) == view.owner_of(data) {
+            "a write to a part inside"
+        } else {
+            "a write to a part inside of another document"
+        };
+        let part = view.open_data_by_id::<ModelingModule>(inline.data).unwrap();
+        let step = part.persistent.steps()[0].id;
+        let (name, from, to) = (GUARD.into(), GUARD.into(), "smuggled".into());
+        let writes = [
+            ModelingTransaction::Suppress {
+                step_id: step,
+                suppressed: true,
+            },
+            ModelingTransaction::SetParameter(Parameter::new("smuggled", "1 mm")),
+            ModelingTransaction::SetExpression {
+                step_id: step,
+                input: Input::Number(PartNumber::Depth),
+                expression: Some(Expression::new("4", Units::default())),
+                settled: None,
+            },
+            ModelingTransaction::RenameParameter { from, to },
+            ModelingTransaction::DeleteParameter {
+                name,
+                value: Some("1 mm".into()),
+                settled: None,
+            },
+        ];
+        let writes = writes.map(|tx| Change::new_transaction::<ModelingModule>(inline.data, tx));
+        extras.extend(writes.map(|change| (what, change)));
+    }
+    extras
+}
+
+/// The texts a parameter writes into a part reading it, with something else in their place.
+fn tampered_inside(tx: &ModelingTransaction) -> Vec<(&'static str, ModelingTransaction)> {
+    let new = Uuid::new_v4();
+    match tx.clone() {
+        ModelingTransaction::SetParameter(p) => {
+            let mut other = p.clone();
+            other.id = new;
+            let mut named = p;
+            named.name.push('2');
+            vec![
+                ("another ID", ModelingTransaction::SetParameter(other)),
+                ("another name", ModelingTransaction::SetParameter(named)),
+            ]
+        }
+        ModelingTransaction::SetExpression {
+            step_id,
+            input,
+            expression,
+            settled,
+        } => {
+            let set = |step_id, expression| ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression,
+                settled: settled.clone(),
+            };
+            let cleared = set(step_id, flipped(expression.clone()));
+            vec![
+                ("another ID", set(new, expression)),
+                ("a formula in place of a number", cleared),
+            ]
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub fn tampered(
+    view: &ProjectView,
+    data: DataId,
+    edit: &Edit,
+    group: &[Change],
+) -> Vec<(&'static str, usize, Change)> {
+    let of_holes = parts_of_holes(assembly(view, data), edit);
     let mut tampered = Vec::new();
     for (index, change) in group.iter().enumerate() {
-        let (data, tx) = change.transaction::<AssemblyModule>().unwrap();
+        let Some((data, tx)) = change.transaction::<AssemblyModule>() else {
+            let (part, tx) = change.transaction::<ModelingModule>().unwrap();
+            tampered.extend(tampered_inside(tx).into_iter().map(|(what, tx)| {
+                let change = Change::new_transaction::<ModelingModule>(part, tx);
+                (what, index, change)
+            }));
+            continue;
+        };
         let mut add = |what, tx| {
             let change = Change::new_transaction::<AssemblyModule>(data, tx);
             tampered.push((what, index, change));
@@ -238,10 +483,13 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
             Tx::AddInstance(mut i) => {
                 let mut other = i.clone();
                 other.id = new;
-                add("another ID", Tx::AddInstance(other));
+                if !of_holes {
+                    add("another ID", Tx::AddInstance(other));
+                }
                 i.source = data;
                 add("another model", Tx::AddInstance(i));
             }
+            Tx::AddJoint(_) if of_holes => {}
             Tx::AddJoint(mut j) => {
                 let mut other = j.clone();
                 other.id = new;
@@ -260,15 +508,26 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                 e.name.push('2');
                 add("another name", Tx::AddExplosion(e));
             }
+            Tx::RenameInlinePart { data, name } => {
+                let name = name + "2";
+                add("another name", Tx::RenameInlinePart { data, name });
+            }
             Tx::EditInstance { id, change } => {
                 let mut edit = |what, change| add(what, Tx::EditInstance { id, change });
                 match change {
+                    InstanceChange::SetFlexible(set) => {
+                        edit("the opposite switch", InstanceChange::SetFlexible(!set));
+                    }
                     InstanceChange::Rename(name) => {
                         edit("another name", InstanceChange::Rename(name + "2"));
                     }
                     InstanceChange::SetGrounded(set) => {
                         edit("the opposite switch", InstanceChange::SetGrounded(!set));
                     }
+                    InstanceChange::SetExpression(number, set) => edit(
+                        "a formula in place of a number",
+                        InstanceChange::SetExpression(number, flipped(set)),
+                    ),
                     _ => {}
                 }
             }
@@ -280,6 +539,59 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                 Tx::EditJoint {
                     id,
                     change: JointChange::SetTogether(!set),
+                },
+            ),
+            Tx::EditJoint {
+                id,
+                change: JointChange::SetExpression(number, set),
+            } => add(
+                "a formula in place of a number",
+                Tx::EditJoint {
+                    id,
+                    change: JointChange::SetExpression(number, flipped(set)),
+                },
+            ),
+            Tx::AddPattern(mut p) => {
+                p.id = new;
+                add("another ID", Tx::AddPattern(p));
+            }
+            Tx::EditPattern { id, change } => {
+                let mut edit = |what, change| add(what, Tx::EditPattern { id, change });
+                match change {
+                    InstancePatternChange::Rename(name) => {
+                        edit("another name", InstancePatternChange::Rename(name + "2"));
+                    }
+                    InstancePatternChange::SetSkipped(key, out) => edit(
+                        "the opposite switch",
+                        InstancePatternChange::SetSkipped(key, !out),
+                    ),
+                    InstancePatternChange::SetExpression(number, set) => {
+                        // A plain number is what the command states.
+                        let formula = set.is_none_or(|e| e.is_plain());
+                        let read = formula.then(|| Expression::new(GUARD, Units::default()));
+                        edit(
+                            "a formula in place of a number",
+                            InstancePatternChange::SetExpression(number, read),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            Tx::SetParameter(mut p) => {
+                let mut other = p.clone();
+                other.id = new;
+                add("another ID", Tx::SetParameter(other));
+                p.name.push('2');
+                add("another name", Tx::SetParameter(p));
+            }
+            Tx::RenameParameter { from, to } => {
+                add("another name", Tx::RenameParameter { from, to: to + "2" })
+            }
+            Tx::DeleteParameter { value, .. } => add(
+                "another deleted parameter",
+                Tx::DeleteParameter {
+                    name: GUARD.into(),
+                    value,
                 },
             ),
             Tx::EditMotionLink {
@@ -310,39 +622,141 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
     tampered
 }
 
+fn flipped(formula: Option<Expression>) -> Option<Expression> {
+    match formula {
+        Some(_) => None,
+        None => Some(Expression::new("4", Units::default())),
+    }
+}
+
+/// What no command names in the assembly `data`.
+fn guards(f: &mut Fixture, data: DataId, part: DataId) {
+    f.stand(data, POST, part, 1000., true);
+    f.stand(data, FLAG, part, 1010., false);
+    f.change(data, Tx::SetParameter(Parameter::new(GUARD, "3 mm")));
+    f.change(
+        data,
+        Tx::AddPattern(InstancePattern {
+            id: Uuid::from_u128(40),
+            name: "Guard".into(),
+            parts: vec![POST],
+            kind: InstancePatternKind::Linear {
+                direction: PatternAxis::world(WorldAxis::Z),
+                count: 3,
+                spacing: 50.,
+            },
+            skipped: Vec::new(),
+            expressions: Default::default(),
+        }),
+    );
+}
+
+fn link(joint: Uuid) -> Value {
+    json!({"action":"create_link","reversed":false,"sides":[
+        {"joint":joint,"field":"angle_deg","per":360},{"joint":joint,"field":"offset_mm","per":2}]})
+}
+
+/// Makes a joint, a link and an exploded view of [`FLAG`], the first of each kind but for those of
+/// the fixture, as a guard of the ones after it.
+fn guard_items(b: &mut Bench, doc: DocumentId, base: Uuid) {
+    let own = b.run(
+        "assembly_edit",
+        doc,
+        json!({"action":"create_joint","first":FLAG,"second":base,"kind":"cylindrical","axis":"z","flip":false}),
+    );
+    b.run("assembly_edit", doc, link(own));
+    b.run(
+        "assembly_edit",
+        doc,
+        json!({"action":"create_explosion","name":"Guard","instances":[FLAG],"translation_mm":[0,0,9]}),
+    );
+}
+
+/// The commands on flexible placements, gears, edge snaps and whole exploded views.
+fn machine(b: &mut Bench, machine: &Machine) {
+    let doc = machine.document;
+    guard_items(b, doc, MACHINE_PLATE);
+    for edit in [
+        json!({"action":"edit_link","link":LINK,"side":"second","per":3}),
+        json!({"action":"use_teeth","link":LINK}),
+        json!({"action":"interlock_teeth","link":LINK}),
+        json!({"action":"set_flexible","instance":DOOR,"flexible":true}),
+        json!({"action":"set_position","instance":DOOR,"joint":HINGE,"field":"angle_deg","value":75}),
+        json!({"action":"reset_position","instance":DOOR,"joint":HINGE,"field":"angle_deg"}),
+        json!({"action":"set_position","instance":DOOR,"joint":HINGE,"field":"angle_deg","value":45}),
+        json!({"action":"set_flexible","instance":DOOR,"flexible":false}),
+        json!({"action":"other_face","joint":SEAT,"side":"first"}),
+        json!({"action":"duplicate_explosion","explosion":APART}),
+        json!({"action":"reorder_step","explosion":APART,"step":STEPS[1],"before":STEPS[0]}),
+        json!({"action":"reorder_step","explosion":APART,"step":STEPS[1]}),
+        json!({"action":"suggest_explosion","name":" Suggested "}),
+        json!({"action":"place_inline","inline_part":machine.leg.uuid(),"translation_mm":[0,60,0],"rotation_deg":[0,0,90]}),
+        json!({"action":"rename_inline","inline_part":machine.leg.uuid(),"name":" Foot "}),
+    ] {
+        b.run("assembly_edit", doc, edit);
+    }
+}
+
 pub fn run() -> Bench {
     let mut f = Fixture::new();
     let (source, part) = f.part(0.);
     let depth = Parameter::new("depth", "1 mm");
     f.modeling(part, ModelingTransaction::SetParameter(depth.clone()));
     f.assembly();
+    let moving = f.machine();
+    guards(&mut f, moving.data, part);
     let (doc, data) = f.document::<AssemblyModule>();
-    for (id, x, grounded) in [
-        (BASE, 0., true),
-        (ARM, 10., false),
-        (POST, 1000., true),
-        (FLAG, 1010., false),
-    ] {
-        let mut placed = common::instance(id.as_u128(), part, x);
-        placed.grounded = grounded;
-        f.change(data, Tx::AddInstance(placed));
+    f.stand(data, BASE, part, 0., true);
+    f.stand(data, ARM, part, 10., false);
+    guards(&mut f, data, part);
+    // One part in the Assembly reads its parameter, the other one is listed there but lives in
+    // the first document, as a merge can leave it.
+    let inside = f.inline_part(doc);
+    let elsewhere = f.inline_part(source);
+    for (data_inside, name) in [(inside, "Inside"), (elsewhere, "Elsewhere")] {
+        f.change(
+            data,
+            Tx::AddInlinePart(InlinePart {
+                data: data_inside,
+                name: name.into(),
+            }),
+        );
     }
+    f.modeling(
+        inside,
+        ModelingTransaction::SetParameter(Parameter::new("wall", "size / 2")),
+    );
+    f.modeling(
+        inside,
+        ModelingTransaction::SetExpression {
+            step_id: Uuid::from_u128(2),
+            input: Input::Number(PartNumber::Depth),
+            expression: Some(Expression::new("size / 4", Units::default())),
+            settled: None,
+        },
+    );
+    f.stand(data, INSIDE, inside, 100., false);
+    // A pin in one of three holes.
+    let (_, plate) = f.document::<ModelingModule>();
+    f.bar(plate, [0., 6.], 1, ExtrudeMode::Add);
+    f.drill(plate, &[(1., 0.5), (3., 0.5), (5., 0.5)], 3);
+    f.place(data, PLATE.as_u128(), plate, 0.);
+    f.place(data, PIN.as_u128(), part, 200.);
+    let change = InstanceChange::SetGrounded(false);
+    f.change(data, Tx::EditInstance { id: PIN, change });
+    let held = f.joined_in_hole(30, PIN.as_u128(), (PLATE.as_u128(), plate), [1., 0.5, 1.]);
+    f.change(data, held);
+    let wall = {
+        let view = f.view();
+        let part = view.open_data_by_id::<ModelingModule>(inside).unwrap();
+        let wall = part.persistent.parameters().iter().next().unwrap().id;
+        wall
+    };
     let mut bench = Bench::new(f.project());
     let b = &mut bench;
+    machine(b, &moving);
+    guard_items(b, doc, BASE);
     let mut run = |edit: Value| b.run("assembly_edit", doc, edit);
-
-    // The first of each kind is the guard of the ones after it.
-    let own = run(
-        json!({"action":"create_joint","first":FLAG,"second":BASE,"kind":"cylindrical","axis":"z","flip":false}),
-    );
-    let link = |joint: Uuid| {
-        json!({"action":"create_link","reversed":false,"sides":[
-            {"joint":joint,"field":"angle_deg","per":360},{"joint":joint,"field":"offset_mm","per":2}]})
-    };
-    run(link(own));
-    run(
-        json!({"action":"create_explosion","name":"Guard","instances":[FLAG],"translation_mm":[0,0,9]}),
-    );
 
     let loose = run(
         json!({"action":"insert","source_document":source,"translation_mm":[30,0,0],"rotation_deg":[0,0,0]}),
@@ -357,6 +771,51 @@ pub fn run() -> Bench {
     ] {
         run(edit);
     }
+
+    let size = run(json!({"action":"add_parameter","name":"size","expression":"4 mm"}));
+    for edit in [
+        json!({"action":"add_parameter","name":"double","expression":"size * 2"}),
+        json!({"action":"set_expression","item":loose,"field":"y_mm","expression":"size * 2"}),
+        json!({"action":"set_override","instance":INSIDE,"parameter":wall,"expression":"size * 3"}),
+        json!({"action":"edit_parameter","parameter":size,"expression":"5 mm"}),
+        json!({"action":"rename_parameter","parameter":size,"name":"length"}),
+        json!({"action":"clear_expression","item":loose,"field":"y_mm"}),
+        json!({"action":"set_expression","item":loose,"field":"y_mm","expression":"length"}),
+        json!({"action":"remove_parameter","parameter":size}),
+    ] {
+        run(edit);
+    }
+    let turn = run(json!({"action":"add_parameter","name":"turn","expression":"5 deg"}));
+    run(json!({"action":"rename_inline","inline_part":inside.uuid(),"name":" Within "}));
+
+    let row = run(
+        json!({"action":"create_linear_pattern","items":[loose],"axis":"x","count":4,"spacing_mm":8}),
+    );
+    for edit in [
+        json!({"action":"rename_pattern","pattern":row,"name":" Row "}),
+        json!({"action":"flip_pattern","pattern":row}),
+        json!({"action":"edit_pattern","pattern":row,"items":[loose, INSIDE],"axis":"y","count":3,"spacing_mm":9}),
+        json!({"action":"set_expression","item":row,"field":"spacing_mm","expression":"guard * 4"}),
+        json!({"action":"clear_expression","item":row,"field":"spacing_mm"}),
+    ] {
+        run(edit);
+    }
+    let around = run(
+        json!({"action":"create_circular_pattern","items":[row],"axis":"z","count":2,"angle_deg":180}),
+    );
+    let copy = |pattern: Uuid, index, of: Uuid| copy_id(pattern, &CopyKey::Index(index), of);
+    for edit in [
+        json!({"action":"leave_out_copies","pattern":row,"copies":[copy(row, 1, loose)]}),
+        json!({"action":"restore_copies","pattern":row}),
+        json!({"action":"take_out_copy","pattern":row,"copy":copy(row, 2, loose)}),
+        json!({"action":"break_up_pattern","pattern":row}),
+        json!({"action":"change_pattern_kind","pattern":around,"kind":"linear"}),
+        json!({"action":"remove_pattern","pattern":around}),
+    ] {
+        run(edit);
+    }
+    let filling = run(json!({"action":"fill_holes","items":[PIN]}));
+    run(json!({"action":"break_up_pattern","pattern":filling}));
 
     let exploded = run(
         json!({"action":"create_explosion","name":" Apart ","instances":[ARM],"translation_mm":[0,0,5]}),
@@ -386,6 +845,9 @@ pub fn run() -> Bench {
         json!({"action":"drive_joint","joint":joint,"field":"angle_deg","value":20}),
         json!({"action":"clear_limit","joint":joint,"field":"angle_deg","bound":"max"}),
         json!({"action":"change_joint_kind","joint":joint,"kind":"revolute"}),
+        json!({"action":"set_expression","item":joint,"field":"angle_deg","expression":"turn"}),
+        json!({"action":"edit_parameter","parameter":turn,"expression":"7 deg"}),
+        json!({"action":"clear_expression","item":joint,"field":"angle_deg"}),
         json!({"action":"set_axis","joint":joint,"axis":"x"}),
         json!({"action":"flip_joint","joint":joint}),
     ] {

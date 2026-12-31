@@ -13,10 +13,26 @@ pub const MAX_EXPLOSION_STEPS: usize = 64;
 /// Total placement references across all steps, including repeated parts.
 pub const MAX_EXPLOSION_REFERENCES: usize = 256;
 
+/// Placements and patterns one pattern copies.
+pub const MAX_PATTERN_ITEMS: usize = 32;
+/// The places of a pattern, the one of the copied parts included.
+pub const MAX_PATTERN_COUNT: u32 = 100;
+/// Copies one command leaves out.
+pub const MAX_COPIES: usize = 64;
+/// Flexible placements one inside the other down to a joint.
+pub const MAX_POSITION_PATH: usize = 8;
+
 /// Creating a view returns its ID. Its initial step needs a second stable ID.
 #[must_use]
 pub fn first_explosion_step(explosion: Uuid) -> Uuid {
     Uuid::new_v5(&explosion, b"first_step")
+}
+
+/// The IDs of the steps of the exploded view `explosion` that a command makes with all its steps,
+/// in order.
+pub fn explosion_steps(explosion: Uuid) -> impl Iterator<Item = Uuid> {
+    let next = |previous: &Uuid| Some(Uuid::new_v5(previous, b"next_step"));
+    std::iter::successors(Some(explosion), next).skip(1)
 }
 
 /// Convert an XYZ displacement in millimeters to an assembly direction and
@@ -70,6 +86,37 @@ pub enum Field {
     SecondAcrossMm,
     TiltDeg,
     DirectionDeg,
+}
+
+/// How a pattern lays out its copies.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternKind {
+    Linear,
+    Circular,
+    Holes,
+}
+
+/// A number a formula can give: of a placement, a joint or a pattern.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NumberField {
+    XMm,
+    YMm,
+    ZMm,
+    RotateXDeg,
+    RotateYDeg,
+    RotateZDeg,
+    AngleDeg,
+    OffsetMm,
+    FirstAcrossMm,
+    SecondAcrossMm,
+    TiltDeg,
+    DirectionDeg,
+    Count,
+    SpacingMm,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -242,6 +289,69 @@ pub enum Edit {
     RemoveLink {
         link: Target,
     },
+    // Changes which motion one side of a link takes, or how far it goes.
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::linked_side))]
+    EditLink {
+        link: Target,
+        side: SnapSide,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::linked_field", default))]
+        field: Option<Field>,
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.000_001, max = 1_000_000)))]
+        per: Option<f64>,
+    },
+    // Takes the numbers of a link from the teeth of the gears its joints turn.
+    UseTeeth {
+        link: Target,
+    },
+    // Turns the second gear of a link until the teeth mesh.
+    InterlockTeeth {
+        link: Target,
+    },
+    // Puts the snap of an edge on the other face along it.
+    OtherFace {
+        joint: Target,
+        side: SnapSide,
+    },
+    SetFlexible {
+        instance: Target,
+        flexible: bool,
+    },
+    // Moves a joint inside a flexible placement, for that placement alone.
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::drive))]
+    SetPosition {
+        instance: Target,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = MAX_POSITION_PATH)))]
+        path: Vec<Uuid>,
+        joint: Uuid,
+        field: Field,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
+        value: f64,
+    },
+    // Lets a joint inside a flexible placement follow its document again.
+    ResetPosition {
+        instance: Target,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = MAX_POSITION_PATH)))]
+        path: Vec<Uuid>,
+        joint: Uuid,
+        field: Field,
+    },
+    DuplicateExplosion {
+        explosion: Target,
+    },
+    ReorderStep {
+        explosion: Target,
+        step: Target,
+        #[cfg_attr(feature = "schema", schemars(with = "Target", default))]
+        before: Option<Target>,
+    },
+    // A new view whose steps take the assembly apart.
+    SuggestExplosion {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
     CreateExplosion {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
@@ -281,6 +391,123 @@ pub enum Edit {
         explosion: Target,
         trails: bool,
     },
+    AddParameter {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        expression: String,
+    },
+    EditParameter {
+        parameter: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        expression: String,
+    },
+    RenameParameter {
+        parameter: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
+    RemoveParameter {
+        parameter: Target,
+    },
+    SetExpression {
+        item: Target,
+        field: NumberField,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        expression: String,
+    },
+    ClearExpression {
+        item: Target,
+        field: NumberField,
+    },
+    CreateLinearPattern {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_PATTERN_ITEMS)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        items: Vec<Target>,
+        axis: Axis,
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = MAX_PATTERN_COUNT)))]
+        count: u32,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
+        spacing_mm: f64,
+    },
+    CreateCircularPattern {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_PATTERN_ITEMS)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        items: Vec<Target>,
+        axis: Axis,
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = MAX_PATTERN_COUNT)))]
+        count: u32,
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360)))]
+        angle_deg: f64,
+    },
+    FillHoles {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_PATTERN_ITEMS)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        items: Vec<Target>,
+    },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pattern))]
+    EditPattern {
+        pattern: Target,
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Target>", default))]
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_PATTERN_ITEMS)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        items: Option<Vec<Target>>,
+        #[cfg_attr(feature = "schema", schemars(with = "Axis", default))]
+        axis: Option<Axis>,
+        #[cfg_attr(feature = "schema", schemars(with = "u32", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = MAX_PATTERN_COUNT)))]
+        count: Option<u32>,
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
+        spacing_mm: Option<f64>,
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360)))]
+        angle_deg: Option<f64>,
+    },
+    ChangePatternKind {
+        pattern: Target,
+        kind: PatternKind,
+    },
+    FlipPattern {
+        pattern: Target,
+    },
+    RenamePattern {
+        pattern: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
+    RemovePattern {
+        pattern: Target,
+    },
+    LeaveOutCopies {
+        pattern: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_COPIES)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        copies: Vec<Uuid>,
+    },
+    RestoreCopies {
+        pattern: Target,
+    },
+    TakeOutCopy {
+        pattern: Target,
+        copy: Uuid,
+    },
+    BreakUpPattern {
+        pattern: Target,
+    },
+    // Places a part modeled in this Assembly once more.
+    PlaceInline {
+        inline_part: Uuid,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        translation_mm: [f64; 3],
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        rotation_deg: [f64; 3],
+    },
+    RenameInline {
+        inline_part: Uuid,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
 }
 }
 
@@ -316,7 +543,37 @@ impl Action {
             | Self::EditStep
             | Self::RemoveStep
             | Self::RenameExplosion
-            | Self::SetTrails => Exposure::Open,
+            | Self::SetTrails
+            | Self::AddParameter
+            | Self::EditParameter
+            | Self::RenameParameter
+            | Self::RemoveParameter
+            | Self::SetExpression
+            | Self::ClearExpression
+            | Self::CreateLinearPattern
+            | Self::CreateCircularPattern
+            | Self::FillHoles
+            | Self::EditPattern
+            | Self::ChangePatternKind
+            | Self::FlipPattern
+            | Self::RenamePattern
+            | Self::RemovePattern
+            | Self::LeaveOutCopies
+            | Self::RestoreCopies
+            | Self::TakeOutCopy
+            | Self::BreakUpPattern
+            | Self::EditLink
+            | Self::UseTeeth
+            | Self::InterlockTeeth
+            | Self::OtherFace
+            | Self::SetFlexible
+            | Self::SetPosition
+            | Self::ResetPosition
+            | Self::DuplicateExplosion
+            | Self::ReorderStep
+            | Self::SuggestExplosion
+            | Self::PlaceInline
+            | Self::RenameInline => Exposure::Open,
         }
     }
 }
@@ -325,14 +582,34 @@ const fn size(value: f64) -> bool {
     value.abs() <= 1_000_000.
 }
 
+fn different<T: PartialEq>(items: &[T]) -> bool {
+    let mut numbered = items.iter().enumerate();
+    numbered.all(|(index, item)| !items[..index].contains(item))
+}
+
 // Two different aliases can resolve to the same placement.
 fn step_instances(instances: &mut [Target], visit: impl FnMut(&mut Target) -> bool) -> bool {
     (1..=MAX_STEP_INSTANCES).contains(&instances.len())
         && instances.iter_mut().all(visit)
-        && instances
-            .iter()
-            .enumerate()
-            .all(|(index, item)| !instances[..index].contains(item))
+        && different(instances)
+}
+
+fn pattern_items(items: &mut [Target], visit: impl FnMut(&mut Target) -> bool) -> bool {
+    (1..=MAX_PATTERN_ITEMS).contains(&items.len())
+        && items.iter_mut().all(visit)
+        && different(items)
+}
+
+fn spacing(value: f64) -> bool {
+    super::valid_distance_mm(value.abs())
+}
+
+fn sweep(value: f64) -> bool {
+    (0.001..=360.).contains(&value.abs())
+}
+
+fn places(count: u32) -> bool {
+    (2..=MAX_PATTERN_COUNT).contains(&count)
 }
 
 impl Edit {
@@ -359,12 +636,50 @@ impl Edit {
                 ..
             } => visit(explosion) && visit(step) && step_instances(instances, visit),
             Self::RemoveStep { explosion, step } => visit(explosion) && visit(step),
-            Self::RenameExplosion { explosion, .. } | Self::SetTrails { explosion, .. } => {
+            Self::RenameExplosion { explosion, .. }
+            | Self::SetTrails { explosion, .. }
+            | Self::DuplicateExplosion { explosion } => visit(explosion),
+            Self::ReorderStep {
+                explosion,
+                step,
+                before,
+            } => {
                 visit(explosion)
+                    && visit(step)
+                    && before.as_mut().is_none_or(&mut visit)
+                    && before.as_ref() != Some(step)
             }
+            Self::AddParameter { .. }
+            | Self::SuggestExplosion { .. }
+            | Self::PlaceInline { .. }
+            | Self::RenameInline { .. } => true,
+            Self::EditParameter { parameter, .. }
+            | Self::RenameParameter { parameter, .. }
+            | Self::RemoveParameter { parameter } => visit(parameter),
+            Self::SetExpression { item, .. } | Self::ClearExpression { item, .. } => visit(item),
+            Self::CreateLinearPattern { items, .. }
+            | Self::CreateCircularPattern { items, .. }
+            | Self::FillHoles { items } => pattern_items(items, visit),
+            Self::EditPattern { pattern, items, .. } => {
+                visit(pattern)
+                    && items
+                        .as_mut()
+                        .is_none_or(|items| pattern_items(items, visit))
+            }
+            Self::ChangePatternKind { pattern, .. }
+            | Self::FlipPattern { pattern }
+            | Self::RenamePattern { pattern, .. }
+            | Self::RemovePattern { pattern }
+            | Self::LeaveOutCopies { pattern, .. }
+            | Self::RestoreCopies { pattern }
+            | Self::TakeOutCopy { pattern, .. }
+            | Self::BreakUpPattern { pattern } => visit(pattern),
             Self::CreateLink { sides, .. } => sides.iter_mut().all(|side| visit(&mut side.joint)),
             Self::RenameLink { link, .. }
             | Self::ReverseLink { link }
+            | Self::EditLink { link, .. }
+            | Self::UseTeeth { link }
+            | Self::InterlockTeeth { link }
             | Self::RemoveLink { link } => visit(link),
             Self::Insert {
                 source_document, ..
@@ -374,6 +689,9 @@ impl Edit {
             | Self::SetOverride { instance, .. }
             | Self::ResetOverride { instance, .. }
             | Self::Ground { instance, .. }
+            | Self::SetFlexible { instance, .. }
+            | Self::SetPosition { instance, .. }
+            | Self::ResetPosition { instance, .. }
             | Self::RemoveInstance { instance } => visit(instance),
             Self::CreateJoint { first, second, .. } => visit(first) && visit(second),
             Self::DriveJoint {
@@ -386,6 +704,7 @@ impl Edit {
             | Self::ChangeJointKind { joint, .. }
             | Self::SetAxis { joint, .. }
             | Self::FlipJoint { joint }
+            | Self::OtherFace { joint, .. }
             | Self::SetLimit { joint, .. }
             | Self::ClearLimit { joint, .. }
             | Self::RemoveJoint { joint }
@@ -399,12 +718,18 @@ impl Edit {
     }
 
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     pub fn valid(&self) -> bool {
         // Check the list bound before copying targets for validation.
         if matches!(self,
             Self::CreateExplosion { instances, .. }
             | Self::AddStep { instances, .. }
             | Self::EditStep { instances, .. } if instances.len() > MAX_STEP_INSTANCES
+        ) || matches!(self,
+            Self::CreateLinearPattern { items, .. }
+            | Self::CreateCircularPattern { items, .. }
+            | Self::FillHoles { items }
+            | Self::EditPattern { items: Some(items), .. } if items.len() > MAX_PATTERN_ITEMS
         ) {
             return false;
         }
@@ -425,6 +750,15 @@ impl Edit {
                 rotation_deg,
                 ..
             } => translation_mm.iter().chain(rotation_deg).copied().all(size),
+            Self::PlaceInline {
+                inline_part,
+                translation_mm,
+                rotation_deg,
+            } => {
+                !inline_part.is_nil()
+                    && translation_mm.iter().chain(rotation_deg).copied().all(size)
+            }
+            Self::RenameInline { inline_part, name } => !inline_part.is_nil() && text(name),
             Self::Move {
                 translation_mm,
                 rotation_deg,
@@ -441,7 +775,43 @@ impl Edit {
             Self::RenameInstance { name, .. }
             | Self::RenameJoint { name, .. }
             | Self::RenameExplosion { name, .. }
+            | Self::RenameParameter { name, .. }
+            | Self::RenamePattern { name, .. }
+            | Self::SuggestExplosion { name }
             | Self::RenameLink { name, .. } => text(name),
+            Self::CreateLinearPattern {
+                count, spacing_mm, ..
+            } => places(*count) && spacing(*spacing_mm),
+            Self::CreateCircularPattern {
+                count, angle_deg, ..
+            } => places(*count) && sweep(*angle_deg),
+            Self::EditPattern {
+                items,
+                axis,
+                count,
+                spacing_mm,
+                angle_deg,
+                ..
+            } => {
+                (items.is_some()
+                    || axis.is_some()
+                    || count.is_some()
+                    || spacing_mm.is_some()
+                    || angle_deg.is_some())
+                    && count.is_none_or(places)
+                    && spacing_mm.is_none_or(spacing)
+                    && angle_deg.is_none_or(sweep)
+            }
+            Self::LeaveOutCopies { copies, .. } => {
+                (1..=MAX_COPIES).contains(&copies.len())
+                    && copies.iter().all(|id| !id.is_nil())
+                    && different(copies)
+            }
+            Self::TakeOutCopy { copy, .. } => !copy.is_nil(),
+            Self::AddParameter { name, expression } => text(name) && text(expression),
+            Self::EditParameter { expression, .. } | Self::SetExpression { expression, .. } => {
+                text(expression)
+            }
             Self::SetOverride {
                 parameter,
                 expression,
@@ -461,7 +831,21 @@ impl Edit {
                 sides.iter().all(Side::valid)
                     && (sides[0].joint != sides[1].joint || sides[0].field != sides[1].field)
             }
-            Self::SetLimit { field, value, .. } | Self::DriveJoint { field, value, .. } => {
+            Self::EditLink { field, per, .. } => {
+                (field.is_some() || per.is_some())
+                    && field.is_none_or(|f| matches!(f, Field::AngleDeg | Field::OffsetMm))
+                    && per.is_none_or(|per| (0.000_001..=1_000_000.).contains(&per))
+            }
+            Self::SetPosition { path, joint, .. } | Self::ResetPosition { path, joint, .. }
+                if joint.is_nil()
+                    || path.len() > MAX_POSITION_PATH
+                    || path.iter().any(Uuid::is_nil) =>
+            {
+                false
+            }
+            Self::SetLimit { field, value, .. }
+            | Self::SetPosition { field, value, .. }
+            | Self::DriveJoint { field, value, .. } => {
                 size(*value)
                     && (*field != Field::TiltDeg || (0.0..=180.0).contains(value))
                     && !matches!(

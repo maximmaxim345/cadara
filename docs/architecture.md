@@ -1481,7 +1481,8 @@ Every other edit of an assembly is a tool too, so the Assembly workspace and
 `design-tools` call the same function: `ItemTool::rename` and
 `ItemTool::remove` for any item (`ItemId`), `src/tool/insert.rs`,
 `src/tool/overrides.rs` (`OverrideTool`, the parameters an instance sets for
-itself), `src/tool/positions.rs` (the joints inside a flexible instance) and
+itself), `src/tool/positions.rs` (the joints inside a flexible instance, and
+`moving_joints`, the list of them the dialog and the commands show) and
 `src/tool/parameters.rs` (`ParameterTool`, which also reaches the parts made
 in the assembly). Four rules stand elsewhere: where a drag leaves a part or a
 joint is worked out in `crates/assembly-workspace/src/drag.rs`, that a placement
@@ -3352,17 +3353,23 @@ These descriptions never read a project or identify a connection. Only
    discovery already leave out. `typed/permissions/effects.rs` then compares
    each planned transaction with what `design_tools::effects::of` declares
    for the command: the document, data, item, field and, where the command
-   states it, the value. The planner has no part in that comparison and a
+   states it, the value. A command on a parameter of an Assembly also
+   declares the parts modeled in it that read the parameter, each with its
+   own allowed writes. Only a part that lives in the document of the grant
+   counts. When a formula to rewrite is in a part another document owns, the
+   command is refused. The planner has no part in that comparison and a
    transaction nobody declared is refused. The checks after it take only
    the `Declared` group it hands out. They plan sketch commands, most solid
    steps, parameters, new sheets and edited views again and compare every
-   write. They compare the size and the count of picks of a fillet, chamfer
-   or shell, rebuild overrides and exploded steps, and look up the picks
-   of joints. Three things stay the planner's word: the positions and joint
-   values an assembly solve writes, the plane and size of `through_hole`,
-   and the places, numbers and measures in a drawing outside new sheets and
-   edited views. For those the window only proves which items and fields
-   are written.
+   write. A command on an Assembly is planned again on a replica that holds
+   the groups which passed so far (`assembly_edit::writes`), and its writes
+   have to be the same in the same order, with solved positions and joint
+   values. Without the planner they compare the size and the count of picks
+   of a fillet, chamfer or shell, rebuild overrides and exploded steps, and
+   look up formulas and the picks of joints. Two things stay the planner's
+   word: the plane and size of `through_hole`, and the places, numbers and
+   measures in a drawing outside new sheets and edited views. For those the
+   window only proves which items and fields are written.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
    and IDs. It checks a sketch pattern by its own fields and by what the
@@ -3376,7 +3383,11 @@ These descriptions never read a project or identify a connection. Only
    reopening without saving access credentials or changing the format.
    `authority/revert.rs` checks the entry and its original History heads,
    compares later effective edits and builds a compensating change for
-   the designer. A session marker grants no permissions.
+   the designer. A session marker grants no permissions. Afterwards every
+   formula of the project has to read the parameters it reads now, or again
+   those from before the edit (`authority/typed/reads.rs`). Otherwise the
+   Revert is refused, as a name can find another parameter by then. A
+   formula a sketch keeps of a deleted dimension may also find none.
 9. `authority/export.rs` holds one expiring export request and its locally
    chosen destination inside the grant. `design/export.rs` builds STEP
    products, meshes or drawing pages from the scoped replica with the
@@ -4342,8 +4353,10 @@ Construct an edit from `design_tools::commands`,
 check its inputs and resolve references against earlier results in the same
 document. Give the planner fresh IDs and the build for that project view.
 Apply its transactions to a private copy and rebuild before planning the
-next edit. `design_tools::effects::of` says at most what the edit may write,
-and `effects::State` reads what a transaction does write, for a front end
+next edit. The plan of an Assembly also lists writes to the parts modeled in
+it (`Plan::parts`), which are applied together with its own.
+`design_tools::effects::of` says at most what the edit may write, for each
+data it reaches, and `effects::State` reads what a transaction does write, for a front end
 that does not trust its planner alone. The front end owns access, stale view
 checks, validation of the
 finished model and recording the accepted changes in the project.

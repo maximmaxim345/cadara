@@ -553,7 +553,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
 | `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
-| `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints, link motion and edit exploded views |
+| `assembly` | `assembly_edit` | Place whole documents and again the Parts modeled in the Assembly, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
 A `datum` makes a plane, an axis or a point from the ordered `inputs` of its

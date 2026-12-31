@@ -5,6 +5,7 @@ use crate::build::BuiltAssembly;
 use crate::flexible::{self, Flexible};
 use crate::joint::Joint;
 use crate::linkage::JointValue;
+use crate::names::instance_name;
 use crate::number::{Number, Numbered};
 use crate::session::DraftItem;
 use crate::swing::BallTurn;
@@ -12,10 +13,114 @@ use crate::tool::ItemTool;
 use crate::AssemblyModule;
 use modeling_module::expression::Values;
 use project::{DataId, ProjectView};
+use std::borrow::Cow;
 use std::sync::Arc;
 use uuid::Uuid;
 
 pub use crate::held::FOLLOWED;
+
+/// The numbers of a joint in dialog order.
+const POSITIONS: [Number; 6] = [
+    Number::Across(0),
+    Number::Across(1),
+    Number::Tilt,
+    Number::Direction,
+    Number::Angle,
+    Number::Offset,
+];
+
+/// A joint of a placed assembly that can move, as the Positions dialog lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovingJoint {
+    /// See [`PlacedNumber::path`].
+    pub path: Vec<Uuid>,
+    /// The joint with the values of its document.
+    pub own: Joint,
+    /// The joint with the values of the instance.
+    pub set: Joint,
+    /// The joint's name, after those of the instances leading to it.
+    pub name: String,
+}
+
+impl MovingJoint {
+    /// The numbers the joint leaves free, the shifts and turns in the order of the joint dialog.
+    pub fn positions(&self) -> impl Iterator<Item = PlacedNumber> + '_ {
+        let free = POSITIONS.into_iter().filter(|n| self.own.frees(*n));
+        free.map(|number| PlacedNumber {
+            path: self.path.clone(),
+            joint: self.own.id,
+            number,
+        })
+    }
+
+    /// What the joint calls `number`.
+    #[must_use]
+    pub fn label(&self, number: Number) -> &'static str {
+        self.own.label(number)
+    }
+
+    /// The value of `number` in the document and for the instance.
+    #[must_use]
+    pub fn values(&self, number: Number) -> [f64; 2] {
+        [&self.own, &self.set].map(|joint| joint.value(number).unwrap_or_default())
+    }
+}
+
+/// Adds the joints that can move of the assembly `source`, which the instances of `path` place,
+/// with the values its document `own` and the instance `set` give them.
+fn collect(
+    view: &ProjectView,
+    source: DataId,
+    [own, set]: [&Flexible; 2],
+    (path, within): (&[Uuid], &str),
+    moving: &mut Vec<MovingJoint>,
+) {
+    let Some(document) = view.open_data_by_id::<AssemblyModule>(source) else {
+        return;
+    };
+    let assembly = document.persistent;
+    let [own, set]: [Cow<'_, Assembly>; 2] = [own, set].map(|values| assembly.flexed(values));
+    let named = |name: String| {
+        if within.is_empty() {
+            name
+        } else {
+            format!("{within}, {name}")
+        }
+    };
+    for joint in assembly.joints() {
+        let frees = Number::JOINT.into_iter().any(|n| joint.frees(n));
+        let (Some(of_own), Some(of_set)) = (own.joint(joint.id), set.joint(joint.id)) else {
+            continue;
+        };
+        if frees {
+            moving.push(MovingJoint {
+                path: path.to_vec(),
+                own: resolved(&own, of_own),
+                set: resolved(&set, of_set),
+                name: named(joint.name.clone()),
+            });
+        }
+    }
+    for instance in assembly.instances() {
+        let positions = |of: &Assembly| of.instance(instance.id)?.flexible.clone();
+        if let (Some(own), Some(set)) = (positions(&own), positions(&set)) {
+            let path = [path, &[instance.id]].concat();
+            let name = named(instance_name(view, assembly.instances(), instance.id));
+            collect(view, instance.source, [&own, &set], (&path, &name), moving);
+        }
+    }
+}
+
+/// The joints `instance` moves for itself, or would once it is flexible, none for a part.
+#[must_use]
+pub fn moving_joints(view: &ProjectView, instance: &Instance) -> Vec<MovingJoint> {
+    let document = Flexible::default();
+    let set = instance.flexible.as_ref().unwrap_or(&document);
+    let mut moving = Vec::new();
+    let source = instance.source;
+    collect(view, source, [&document, set], (&[], ""), &mut moving);
+    moving
+}
 
 /// A number of a joint inside a flexible instance.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

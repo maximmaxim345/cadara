@@ -11,7 +11,7 @@ use crate::tool::host::HostWrites;
 use crate::tool::Writes;
 use crate::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter};
-use modeling_module::persistent_data::{Fitted, Formulas, InnerFormulas, ModelingTransaction};
+use modeling_module::persistent_data::{Fitted, Formulas, InnerFormulas};
 use modeling_module::session_data::SessionChange as PartSessionChange;
 use modeling_module::ModelingModule;
 use project::{DataId, DataView, ProjectView};
@@ -32,11 +32,17 @@ pub enum RenameRefusal {
     PartsOwn { part: String, name: String },
 }
 
-/// Why the parameter of this name stays: the expressions reading it would get too long with its
-/// value in its place.
+/// Why the parameter of this name can't be deleted.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{}", words::assembly_parameter_stays(.0))]
-pub struct Stays(pub String);
+pub enum Stays {
+    /// The expressions reading it would get too long with its value in its place.
+    #[error("{}", words::assembly_parameter_stays(.0))]
+    TooLong(String),
+    /// A sketch of a part made in the assembly reads it and has no solution. With the value in its
+    /// place the sketch would keep its lines beside numbers they don't have, and say nothing.
+    #[error("{}", words::assembly_parameter_unsolved(.name, .part))]
+    Unsolved { name: String, part: String },
+}
 
 /// The inline parts of `assembly` whose steps or parameters read its parameter `name`.
 #[must_use]
@@ -256,11 +262,7 @@ impl<'a> ParameterTool<'a> {
             to: to.clone(),
         };
         self.settle(&mut writes, set.into_iter().chain([rename]).collect());
-        let in_part = ModelingTransaction::RenameParameter {
-            from: from.clone(),
-            to: to.clone(),
-        };
-        self.rewrite_uses(&mut writes, &from, &to, &in_part);
+        self.rewrite_uses(&mut writes, &from, &to);
         Ok(writes)
     }
 
@@ -281,12 +283,26 @@ impl<'a> ParameterTool<'a> {
     /// leaves its uses unresolved.
     ///
     /// # Errors
-    /// When an expression would get too long with the value in it.
+    /// When an expression would get too long with the value in it, or a sketch reading it has no
+    /// solution.
     pub fn delete(&self, name: &str) -> Result<HostWrites, Stays> {
         let value = expression::parameter_literal(name, self.assembly.parameters());
         let stays = |value: &String| !self.may_replace(name, value);
         if value.as_ref().is_some_and(stays) {
-            return Err(Stays(name.to_owned()));
+            return Err(Stays::TooLong(name.to_owned()));
+        }
+        let unsolved = |value: &String| {
+            let mut parts = self.assembly.parts().iter().map(|part| part.data);
+            parts.find(|part| {
+                let part = self.view.open_data_by_id::<ModelingModule>(*part);
+                part.is_some_and(|part| part.persistent.unsolved_without_outer(name, value))
+            })
+        };
+        if let Some(part) = value.as_ref().and_then(unsolved) {
+            return Err(Stays::Unsolved {
+                name: name.to_owned(),
+                part: source_name(self.view, part),
+            });
         }
         let mut writes = HostWrites::default();
         let delete = AssemblyTransaction::DeleteParameter {
@@ -295,12 +311,16 @@ impl<'a> ParameterTool<'a> {
         };
         self.settle(&mut writes, vec![delete]);
         if let Some(value) = value {
-            let in_part = ModelingTransaction::DeleteParameter {
-                name: name.to_owned(),
-                value: Some(value.clone()),
-                settled: None,
-            };
-            self.rewrite_uses(&mut writes, name, &value, &in_part);
+            // The deletion puts the value into the numbers of the assembly alone.
+            for parameter in self.assembly.parameters().iter() {
+                if let Some(expression) = parameter.expression.replaced(name, &value) {
+                    writes.assembly(AssemblyTransaction::SetParameter(Parameter {
+                        expression,
+                        ..parameter.clone()
+                    }));
+                }
+            }
+            self.rewrite_uses(&mut writes, name, &value);
         }
         Ok(writes)
     }
@@ -329,15 +349,10 @@ impl<'a> ParameterTool<'a> {
         }
     }
 
-    /// Writes `to` in place of the parameter `from` into the overrides reading it, and `in_part`
-    /// into the inline parts that do, with their open drafts.
-    fn rewrite_uses(
-        &self,
-        writes: &mut HostWrites,
-        from: &str,
-        to: &str,
-        in_part: &ModelingTransaction,
-    ) {
+    /// Writes `to` in place of the parameter `from` into the overrides reading it and into the
+    /// inline parts that do, with their open drafts. Also into the formula a sketch keeps of a
+    /// deleted dimension, as undoing the deletion brings back a dimension reading it.
+    fn rewrite_uses(&self, writes: &mut HostWrites, from: &str, to: &str) {
         for instance in self.assembly.instances() {
             if !self.override_reads(instance, from) {
                 continue;
@@ -351,14 +366,20 @@ impl<'a> ParameterTool<'a> {
                 change: InstanceChange::SetOverrides(overrides),
             });
         }
-        for data in self.reading_parts(from) {
+        let reading = self.reading_parts(from);
+        for data in self.assembly.parts().iter().map(|part| part.data) {
             let Some(part) = self.view.open_data_by_id::<ModelingModule>(data) else {
                 continue;
             };
-            for change in part.persistent.settled(vec![in_part.clone()]) {
+            let reads = reading.contains(&data);
+            // Only a kept formula is left to read it, which must not find another parameter.
+            if !reads && part.persistent.parameters().iter().any(|p| p.name == to) {
+                continue;
+            }
+            for change in part.persistent.outer_replaced(from, to) {
                 writes.part(data, change);
             }
-            if part.session_data.draft.is_some() {
+            if reads && part.session_data.draft.is_some() {
                 let change = PartSessionChange::ReplaceParameter {
                     from: from.to_owned(),
                     to: to.to_owned(),

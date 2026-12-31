@@ -1,8 +1,8 @@
-use assembly_module::assembly::{AssemblyTransaction, InlinePart};
+use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
 use assembly_module::joint::{Joint, Snap, Turn};
 use assembly_module::references::insertable;
 use assembly_module::{move_to_own_document, AssemblyModule};
-use modeling_module::expression::Parameter;
+use modeling_module::expression::{parameter_value, Expression, Parameter, Units};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::snap::SnapGeometry;
@@ -169,6 +169,88 @@ fn a_moved_part_keeps_the_assembly_parameters_it_reads() {
         .map(|p| p.name.as_str())
         .collect();
     assert_eq!(names, ["depth", "gap", "wide"]);
+}
+
+/// The value of the parameter `name` of `leg` in its only placement in `table`.
+fn placed_value(view: &ProjectView, table: DataId, leg: DataId, name: &str) -> f64 {
+    let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    let part = view.open_data_by_id::<ModelingModule>(leg).unwrap();
+    let placed = part
+        .persistent
+        .overridden(&assembly.persistent.instances()[0].overrides);
+    // An inline part reads the parameters of its assembly behind its own.
+    let own = placed.parameters();
+    let outer = assembly.persistent.parts().iter().any(|p| p.data == leg);
+    let outer = outer.then(|| assembly.persistent.parameters().iter());
+    let outer = outer.into_iter().flatten();
+    let outer = outer.filter(|p| own.iter().all(|own| own.name != p.name));
+    let all: Vec<Parameter> = own.iter().chain(outer).cloned().collect();
+    parameter_value(name, &all).unwrap().value
+}
+
+#[test]
+fn an_override_reading_the_assembly_keeps_its_value_and_its_expression() {
+    let mut f = Fixture::new();
+    let (table, leg) = f.table();
+    let depth = Parameter::new("depth", "3 mm");
+    let view = f.view();
+    let mut cb = ChangeBuilder::from(&view);
+    let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    for (name, text) in [("gap", "4 mm"), ("wide", "gap * 2"), ("unused", "1 mm")] {
+        let set = AssemblyTransaction::SetParameter(Parameter::new(name, text));
+        assembly.apply_persistent(set, &mut cb);
+    }
+    let text = Expression::new("wide + 1 mm", Units::default());
+    assembly.apply_persistent(
+        AssemblyTransaction::EditInstance {
+            id: Uuid::from_u128(1),
+            change: InstanceChange::SetOverrides([(depth.id, text.clone())].into()),
+        },
+        &mut cb,
+    );
+    view.open_data_by_id::<ModelingModule>(leg)
+        .unwrap()
+        .apply_persistent(ModelingTransaction::SetParameter(depth.clone()), &mut cb);
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    let before = placed_value(&f.view(), table, leg, "depth");
+    assert!((before - 9.0).abs() < 1e-9);
+
+    f.own_document(table, leg);
+    let view = f.view();
+    let after = placed_value(&view, table, leg, "depth");
+    assert!((after - before).abs() < 1e-9);
+    let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    assert_eq!(
+        assembly.persistent.instances()[0].overrides[&depth.id],
+        text
+    );
+    let part = view.open_data_by_id::<ModelingModule>(leg).unwrap();
+    let names = part.persistent.parameters().iter().map(|p| p.name.as_str());
+    assert_eq!(names.collect::<Vec<_>>(), ["depth", "gap", "wide"]);
+}
+
+#[test]
+fn a_copied_parameter_keeps_its_value_beside_one_of_the_part() {
+    let mut f = Fixture::new();
+    let (table, leg) = f.table();
+    let view = f.view();
+    let mut cb = ChangeBuilder::from(&view);
+    let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    // The part has a `size` too, which the `wide` of the assembly does not read.
+    for (name, text) in [("size", "10 mm"), ("wide", "size * 3")] {
+        let set = AssemblyTransaction::SetParameter(Parameter::new(name, text));
+        assembly.apply_persistent(set, &mut cb);
+    }
+    let part = view.open_data_by_id::<ModelingModule>(leg).unwrap();
+    for (name, text) in [("size", "2 mm"), ("depth", "wide + size")] {
+        let set = ModelingTransaction::SetParameter(Parameter::new(name, text));
+        part.apply_persistent(set, &mut cb);
+    }
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    f.own_document(table, leg);
+    let view = f.view();
+    assert!((placed_value(&view, table, leg, "depth") - 32.0).abs() < 1e-9);
+    assert!((placed_value(&view, table, leg, "size") - 2.0).abs() < 1e-9);
 }
 
 #[test]

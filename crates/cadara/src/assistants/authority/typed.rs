@@ -5,10 +5,12 @@
 mod aliases;
 #[path = "typed/permissions.rs"]
 mod permissions;
+#[path = "typed/reads.rs"]
+mod reads;
 #[path = "typed/restore.rs"]
 mod restore;
-use permissions::check_group;
 pub(super) use permissions::{allowed, allowed_steps};
+use permissions::{check_group, Before};
 
 use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
@@ -123,6 +125,8 @@ pub(super) fn apply(
     let mut writes = Vec::new();
     let mut ends = Vec::new();
     let mut aliases = aliases::Aliases::default();
+    // The groups that passed, for the plans the check makes itself.
+    let mut checked = project.fork_replica(project.user());
     let (result, groups) = batch::plan_checked(
         project,
         &reg,
@@ -134,11 +138,23 @@ pub(super) fn apply(
             let index = ends.len();
             let requested = operations.get(index).ok_or(Error::Denied)?;
             let seed = batch::seed(project, index)?;
+            let before = Before {
+                project: &checked,
+                view,
+                cache,
+                keys,
+            };
+            check_group(&before, op, seed, group)?;
             aliases.check(requested, op, seed, output)?;
-            check_group(view, cache, op, seed, group, keys)?;
             if writes.len() + group.len() > MAX_WRITES {
                 return Err(Error::TooLarge);
             }
+            let now = checked.create_view(&reg).map_err(|_| Error::Failed)?;
+            let mut cb = ChangeBuilder::from(&now);
+            for write in group {
+                cb.push(write.clone());
+            }
+            checked.apply_changes(cb, &reg).map_err(|_| Error::Failed)?;
             writes.extend_from_slice(group);
             ends.push(writes.len());
             Ok(())
@@ -196,9 +212,10 @@ fn reverse(
     for id in &ids {
         let doc = before.owner_of(*id).ok_or(Error::Denied)?;
         for v in [before, after, &current] {
-            if v.owner_of(*id) != Some(doc)
-                || v.open_document(doc).is_none_or(|d| d.primary() != *id)
-            {
+            let primary = v.open_document(doc).ok_or(Error::Stale)?.primary();
+            // A part modeled in an Assembly only goes with the parameters of it.
+            let inline = ids.contains(&primary) && permissions::is_inline(v, primary, *id);
+            if v.owner_of(*id) != Some(doc) || (primary != *id && !inline) {
                 return Err(Error::Stale);
             }
         }
@@ -216,6 +233,11 @@ fn reverse(
         .iter()
         .all(|id| restore::equal(*id, before, &restored, later))
     {
+        return Err(Error::Stale);
+    }
+    // A formula of the designer may have come to read a parameter this one takes away, or a name
+    // it gives back may be one of theirs by now.
+    if !reads::kept(before, &current, &restored) {
         return Err(Error::Stale);
     }
     Ok(undo)

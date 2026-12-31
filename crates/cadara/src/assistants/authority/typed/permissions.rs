@@ -1,7 +1,7 @@
 //! Validate each planned group against its operation and primary data.
 use super::{
     Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, GeometryKey, ModelCache,
-    ModelingModule, Operation, Part, ProjectView, MAX_WRITES,
+    ModelingModule, Operation, Part, Project, ProjectView, MAX_WRITES,
 };
 #[path = "assembly.rs"]
 mod assembly;
@@ -13,6 +13,7 @@ pub(super) use explosions::check_final;
 #[path = "modeling.rs"]
 mod modeling;
 pub(super) use modeling::{check_restored_budget, needs_budget};
+pub(super) use receipts::is_inline;
 #[path = "permissions/profiles.rs"]
 mod profiles;
 #[path = "permissions/receipts.rs"]
@@ -78,6 +79,8 @@ fn permitted(change: &Change) -> bool {
                             | S::BreakPolygon { .. }
                     )
             ),
+            // The declaration tells the parameters of the Part from those of
+            // the Assembly a part is modeled in.
             Part::Delete(_)
             | Part::Rename(_)
             | Part::Reorder(_)
@@ -103,10 +106,12 @@ fn permitted(change: &Change) -> bool {
     }
     if let Some((_, tx)) = change.transaction::<AssemblyModule>() {
         return explosions::permitted(tx)
-            || matches!(tx, Assembly::AddInstance(i) if i.overrides.is_empty())
             || matches!(
                 tx,
-                Assembly::EditInstance { .. }
+                // Inputs a new placement comes with are those of one it was
+                // a copy of, as the receipts check.
+                Assembly::AddInstance(_)
+                    | Assembly::EditInstance { .. }
                     | Assembly::RemoveInstance(_)
                     | Assembly::AddJoint(_)
                     | Assembly::EditJoint { .. }
@@ -114,6 +119,13 @@ fn permitted(change: &Change) -> bool {
                     | Assembly::AddMotionLink(_)
                     | Assembly::EditMotionLink { .. }
                     | Assembly::RemoveMotionLink(_)
+                    | Assembly::SetParameter(_)
+                    | Assembly::RenameParameter { .. }
+                    | Assembly::DeleteParameter { .. }
+                    | Assembly::AddPattern(_)
+                    | Assembly::EditPattern { .. }
+                    | Assembly::RemovePattern(_)
+                    | Assembly::RenameInlinePart { .. }
             );
     }
     change
@@ -239,21 +251,30 @@ fn matches_parameter(
             .all(|(tx, change)| change.transaction::<ModelingModule>() == Some((primary, tx)))
 }
 
+/// What a group is checked against: the project with the groups before it.
+pub(super) struct Before<'a> {
+    pub project: &'a Project,
+    pub view: &'a ProjectView,
+    pub cache: &'a ModelCache,
+    pub keys: &'a BTreeMap<Uuid, GeometryKey>,
+}
+
 /// What a declaration cannot say about a group that keeps to it, which only
 /// [`effects::declared`] hands out. A new command has to be named here with the
 /// check it needs.
 fn proven(
-    view: &ProjectView,
-    cache: &ModelCache,
+    before: &Before<'_>,
     (document, primary): (DocumentId, project::DataId),
     op: &Operation,
     seed: Uuid,
     group: &Declared,
-    keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> bool {
+    let (view, cache, keys) = (before.view, before.cache, before.keys);
     let group = group.changes();
     match op {
-        Operation::AssemblyEdit { edit, .. } => assembly::matches(view, edit, seed, group),
+        Operation::AssemblyEdit { edit, .. } => {
+            assembly::matches(before, document.uuid(), edit, seed, group)
+        }
         Operation::SketchEdit { .. } => {
             modeling::matches(view, cache, primary, op, seed, group, keys)
         }
@@ -331,13 +352,12 @@ fn proven(
 }
 
 pub(super) fn check_group(
-    view: &ProjectView,
-    cache: &ModelCache,
+    before: &Before<'_>,
     op: &Operation,
     seed: Uuid,
     group: &[Change],
-    keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<(), Error> {
+    let view = before.view;
     let (Operation::SketchEdit { document, .. }
     | Operation::PartEdit { document, .. }
     | Operation::AssemblyEdit { document, .. }
@@ -351,7 +371,7 @@ pub(super) fn check_group(
         return Err(Error::Denied);
     }
     let declared = effects::declared(view, op, seed, group).ok_or(Error::Denied)?;
-    if !proven(view, cache, (document, primary), op, seed, &declared, keys) {
+    if !proven(before, (document, primary), op, seed, &declared) {
         return Err(Error::Denied);
     }
     if view.open_data_by_id::<ModelingModule>(primary).is_some() {

@@ -1060,7 +1060,10 @@ Where the user sets them:
   that unit ("= 120 mm"). An expression that names a unit itself, like `80 mm`,
   shows none after it. An overridden field notes the part's own value ("In Leg:
   60 mm") with `Reset` beside it. What is typed is read and noted like in a
-  row of the Parameters panel (`design-panel.md`). Typing the part's own text back or clearing the field resets it.
+  row of the Parameters panel (`design-panel.md`). Typing the part's own text back, a text that reads as the part's own formula or clearing
+  the field resets it, so the instance follows the part when that value changes.
+  A reset that would make a parameter read itself through another override is
+  refused, and the field says why.
   Enter in a field keeps what was typed with the dialog open, Enter with
   nothing typed since the field took the focus accepts the dialog, as in
   the placement numbers.
@@ -1103,7 +1106,8 @@ When the part changes:
 - Renaming a parameter keeps its id, so the override follows and shows
   under the new name.
 - Deleting a parameter leaves its override stored but unused: the build
-  ignores it and the dialog no longer lists it. Undoing the delete brings
+  ignores it and the dialog no longer lists it. An assistant can reset it, which
+  drops it. Undoing the delete brings
   the parameter back with its id and the override applies again. A new
   parameter with the old name is another parameter, not overridden.
 - A parameter whose kind changes (a length becomes an angle) makes the

@@ -34,3 +34,9 @@ assembly-parameter-own = { $part } has its own parameter “{ $name }”.
 # formula that reads it, and here those would get longer than the app keeps.
 # $name: the name of the parameter, for example width.
 assembly-parameter-stays = “{ $name }” stays, too many values use it to write its value into each.
+
+# Notice after deleting a parameter of the assembly did nothing. A sketch in a part made in the assembly
+# reads it, and the sizes in that sketch contradict each other, so there is no shape to keep.
+# $name: the name of the parameter, for example width.
+# $part: the name of the part, for example Bracket.
+assembly-parameter-unsolved = “{ $name }” stays, a sketch in { $part } reads it and its sizes contradict each other.

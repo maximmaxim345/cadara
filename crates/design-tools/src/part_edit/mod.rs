@@ -14,6 +14,7 @@ mod selected;
 mod solids;
 mod sweep;
 pub(crate) use combine_changes::missing_cutters;
+pub(crate) use parameters::{check_values, quantity};
 pub use pattern_changes::check_source_regions;
 pub(crate) use pattern_changes::missing_copies;
 pub use patterns::check_result;

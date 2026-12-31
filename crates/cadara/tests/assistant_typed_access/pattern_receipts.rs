@@ -5,12 +5,14 @@ use super::{
     ModelingModule, ModelingOperation, ModelingTransaction, Parameter, Pattern, PatternSource,
     ProjectSource, Units, Uuid, Window, WorldAxis,
 };
+use assembly_module::assembly::InlinePart;
 use modeling_module::{
     expression::ParameterOverrides,
     number::{Input, Number},
     operation::{pattern::PatternChange, ModelingChange},
     persistent_data::TypedNote,
 };
+use project::ChangeBuilder;
 use serde_json::json;
 
 fn marked(f: &Fixture) -> (Window, Uuid) {
@@ -552,4 +554,65 @@ fn receipt_checks_follow_prior_edits_and_survive_reopening() {
         .persistent
         .instances()
         .is_empty());
+}
+
+#[test]
+fn a_marked_rename_writes_just_the_new_name_into_the_parts_inside() {
+    let mut f = Fixture::new();
+    let (doc, assembly) = f.document::<AssemblyModule>();
+    let inside = f.inline_part(doc);
+    let listed = InlinePart {
+        data: inside,
+        name: "Leg".into(),
+    };
+    f.change(assembly, AssemblyTransaction::AddInlinePart(listed));
+    let gap = Parameter::new("gap", "4 mm");
+    f.change(assembly, AssemblyTransaction::SetParameter(gap));
+    let own = Parameter::new("own", "gap + 1 mm");
+    let text = |text| Expression::new(text, Units::default());
+    let own = |new| Parameter {
+        expression: text(new),
+        ..own.clone()
+    };
+    let depth = |new| ModelingTransaction::SetExpression {
+        step_id: Uuid::from_u128(2),
+        input: Input::Number(Number::Depth),
+        expression: Some(text(new)),
+        settled: None,
+    };
+    let set = ModelingTransaction::SetParameter;
+    f.modeling(inside, set(own("gap + 1 mm")));
+    f.modeling(inside, depth("gap * 2"));
+
+    let (own_new, depth_new) = (set(own("play + 1 mm")), depth("play * 2"));
+    let written = |writes: &[&ModelingTransaction]| {
+        let (mut w, request) = marked(&f);
+        let view = f.view();
+        let mut cb = ChangeBuilder::from(&w.project);
+        let table = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        let rename = AssemblyTransaction::RenameParameter {
+            from: "gap".into(),
+            to: "play".into(),
+        };
+        table.apply_persistent(rename, &mut cb);
+        let part = view.open_data_by_id::<ModelingModule>(inside).unwrap();
+        for write in writes {
+            part.apply_persistent((*write).clone(), &mut cb);
+        }
+        let registry = modules::registry();
+        w.project.apply_changes(cb, &registry).unwrap();
+        (w, request)
+    };
+    let (w, request) = written(&[&own_new, &depth_new]);
+    assert!(revert::committed(&w.project, request));
+    for writes in [
+        vec![&set(own("play + 2 mm")), &depth_new],
+        vec![&own_new, &depth("play * 3")],
+        vec![&own_new, &depth_new, &depth_new],
+        vec![&own_new, &depth_new, &set(Parameter::new("more", "1 mm"))],
+        vec![&depth_new],
+    ] {
+        let (mut w, request) = written(&writes);
+        refused(&mut w, request);
+    }
 }

@@ -1,7 +1,10 @@
 #![allow(dead_code)]
 
+pub mod machine;
+
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::explosion::{Along, ExplodeStep, Explosion};
+use assembly_module::joint::{Joint, JointKind, Snap};
 use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::AssemblyModule;
 use model_cache::{PartStep, WalkedStep};
@@ -9,7 +12,8 @@ use modeling_module::expression::{Expression, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::pattern::{Axis, AxisRef};
+use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::pattern::{Axis, AxisRef, WorldAxis};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -19,8 +23,10 @@ use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
 use modeling_module::placement::Placement;
 use modeling_module::session_data;
 use modeling_module::shared_data::{OthersDraft, SharedChange};
+use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
 use module::DataSection;
+use occara::shape::Shape;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -227,6 +233,54 @@ impl Fixture {
                 taper: 0.0,
             }),
         );
+    }
+
+    /// Drills holes of 0.4 mm through `data` at `centers` as step `step`.
+    pub fn drill(&mut self, data: DataId, centers: &[(f64, f64)], step: u128) {
+        let centers = centers.iter().map(|(x, y)| Point2D::new(*x, *y));
+        self.step(
+            data,
+            step,
+            ModelingOperation::Hole(Hole {
+                plane: SketchPlane::World(Plane::XY),
+                centers: centers.collect(),
+                kind: HoleKind::Simple { diameter: 0.4 },
+                extent: ExtrudeExtent::ThroughAll,
+                drill: None,
+                ..Hole::default()
+            }),
+        );
+    }
+
+    /// Joins the origin of the placement `part` rigidly to the rim at `center` of a hole in
+    /// `source`, which the placement `plate` places.
+    pub fn joined_in_hole(
+        &self,
+        id: u128,
+        part: u128,
+        (plate, source): (u128, DataId),
+        center: [f64; 3],
+    ) -> AssemblyTransaction {
+        let view = self.view();
+        let built = view.open_data_by_id::<ModelingModule>(source).unwrap();
+        let built = built.persistent.build();
+        let mut edges = built.shape.edges().map(|e| Shape::from_edge(&e));
+        let rim = edges.find(|edge| {
+            let at = edge.as_edge().unwrap().centroid().unwrap();
+            let [x, y, z] = center;
+            (at.x() - x).hypot(at.y() - y).hypot(at.z() - z) < 1e-6
+        });
+        let rim = built.names.reference(&rim.unwrap(), &built.shape).unwrap();
+        let snap = |on, at| Some(Box::new(Snap::new(Uuid::from_u128(on), at, None)));
+        AssemblyTransaction::AddJoint(Joint {
+            id: Uuid::from_u128(id),
+            name: "Rigid 1".into(),
+            kind: JointKind::Rigid,
+            first: snap(part, SnapGeometry::Origin { axis: WorldAxis::Z }),
+            second: snap(plate, SnapGeometry::CircleCenter(rim)),
+            together: true,
+            ..Joint::default()
+        })
     }
 
     /// Adds as steps `step` and `step + 1` half a turn of a circle of `radius` in the XZ plane

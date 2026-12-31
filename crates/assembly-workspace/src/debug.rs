@@ -325,17 +325,12 @@ impl AssemblyWorkspace {
             "partparams" => Message::Row(RowMessage::Parameters(nth_instance(arg)?)),
             "override" => {
                 let (name, text) = arg.split_once('=')?;
-                let instance = Self::draft_instance(cx)?;
-                let part = cx
-                    .view
-                    .open_data_by_id::<modeling_module::ModelingModule>(instance.source)?;
-                let id = part
-                    .persistent
-                    .parameters()
-                    .iter()
-                    .find(|p| p.name == name)?
-                    .id;
+                let id = Self::overridden_parameter(cx, name)?;
                 Message::Draft(DraftMessage::Override(id, text.into()))
+            }
+            "overridereset" => {
+                let id = Self::overridden_parameter(cx, arg)?;
+                Message::Draft(DraftMessage::ResetOverride(id))
             }
             "explode" if arg.is_empty() => Message::Explode,
             "explode" => Message::Row(RowMessage::EditExplosion(nth_explosion(arg)?)),
@@ -439,6 +434,16 @@ impl AssemblyWorkspace {
             "openviews" => Message::OpenLookUp(LookUp::Views),
             _ => return None,
         })
+    }
+
+    /// The parameter `name` of the part the open dialog places.
+    fn overridden_parameter(cx: &ViewCx<'_>, name: &str) -> Option<uuid::Uuid> {
+        let source = Self::draft_instance(cx)?.source;
+        let part = Self::placed_part(cx, source)?;
+        part.parameters()
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| p.id)
     }
 
     /// The number of a joint in the open Positions dialog that `name` stands for, `Hinge` its first

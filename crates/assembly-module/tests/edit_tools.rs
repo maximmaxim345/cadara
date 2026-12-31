@@ -1,6 +1,6 @@
 //! The edits of an assembly's items, numbers and parameters through its tools, without a UI.
 
-use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::explosion::{Exploded, Extent};
 use assembly_module::joint::{Joint, JointChange, JointKind, Snap};
 use assembly_module::number::Number;
@@ -9,10 +9,14 @@ use assembly_module::tool::host::HostWrite;
 use assembly_module::tool::insert::inserted_at;
 use assembly_module::tool::joint::edit_joint;
 use assembly_module::tool::numbers::{limit_refusal, with_limit, LimitEnd, LimitRefusal};
+use assembly_module::tool::overrides::{OverrideRefusal, OverrideTool};
 use assembly_module::tool::parameters::{ParameterTool, RenameRefusal};
 use assembly_module::tool::{ItemId, ItemTool, Writes};
 use assembly_module::{new_inline_part, AssemblyModule};
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{
+    Expression, ExpressionError, LengthUnit, Parameter, ParameterOverrides, Units,
+};
+use modeling_module::number::Unit;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::placement::Placement;
@@ -50,6 +54,12 @@ impl Table {
         let mut reg = ModuleRegistry::new();
         reg.register::<ModelingModule>();
         reg.register_references::<AssemblyModule>();
+        // As the app registers them, which changes how a rename is replayed.
+        reg.register_field_writes::<ModelingModule>();
+        reg.register_edits_objects::<ModelingModule>();
+        reg.register_solves_parts::<ModelingModule>();
+        reg.register_field_writes::<AssemblyModule>();
+        reg.register_edits_objects::<AssemblyModule>();
         let mut project = Project::new();
         let view = project.create_view(&reg).unwrap();
         let mut cb = ChangeBuilder::from(&view);
@@ -425,4 +435,172 @@ fn a_deleted_parameter_leaves_its_value() {
         "{}",
         set.text
     );
+}
+
+/// The value of the parameter `name` as a length, an angle or a plain number.
+fn value_of(assembly: &Assembly, name: &str) -> (Unit, f64) {
+    let parameters = assembly.parameters();
+    let read = parameters.iter().find(|p| p.name == name).unwrap();
+    let units = [Unit::Factor, Unit::Millimeter, Unit::Degree].into_iter();
+    let mut values = units.filter_map(|unit| {
+        let value = read.expression.evaluate(unit, parameters);
+        Some((unit, value.ok()?))
+    });
+    let shown = &read.expression.text;
+    let value = values.next();
+    value.unwrap_or_else(|| panic!("{name} = {shown} has no value"))
+}
+
+#[test]
+fn a_deleted_parameter_leaves_its_value_in_the_parameters_reading_it() {
+    let mut table = Table::new();
+    let inches = Units {
+        length: LengthUnit::Inch,
+        ..Units::default()
+    };
+    let read = [
+        ("gap", "4 mm"),
+        ("n", "3"),
+        // A name with the other one in it.
+        ("gap_2", "1 mm"),
+        ("twice", "gap * 2 + gap_2"),
+        // Reads it through another one alone.
+        ("chain", "twice + 1 mm"),
+        ("ratio", "gap / 2 mm"),
+        ("lean", "gap / 1 mm * 5 deg"),
+        ("turn", "n * 10 deg"),
+        ("area", "gap * n"),
+        ("sum", "gap + n"),
+    ];
+    for (id, (name, text)) in (30..).zip(read) {
+        table.edit(AssemblyTransaction::SetParameter(parameter(id, name, text)));
+    }
+    for (id, name, text) in [(50, "wide", "gap + n"), (51, "tall", "gap + 1")] {
+        let mut read = parameter(id, name, text);
+        read.expression.units = inches;
+        table.edit(AssemblyTransaction::SetParameter(read));
+    }
+
+    for (gone, reading) in [
+        (
+            "gap",
+            &["twice", "ratio", "lean", "area", "sum", "wide", "tall"][..],
+        ),
+        ("n", &["turn", "area", "sum", "wide"]),
+    ] {
+        let before = table.assembly();
+        let entries = table.project.log_len();
+        let view = table.view();
+        let data = view.open_data_by_id::<AssemblyModule>(table.table).unwrap();
+        let writes = ParameterTool::of(&view, &data).delete(gone).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        writes.record(&view, &data, &mut cb);
+        drop(view);
+        let applied = table.project.apply_changes_in(cb, table.table, &table.reg);
+        applied.unwrap();
+        assert_eq!(table.project.log_len(), entries + 1, "one undo step");
+
+        let after = table.assembly();
+        assert_eq!(after.parameters().len(), before.parameters().len() - 1);
+        for old in before.parameters().iter().filter(|p| p.name != gone) {
+            let name = old.name.as_str();
+            let new = after.parameters().iter().find(|p| p.id == old.id).unwrap();
+            assert_eq!(new.name, name);
+            assert_eq!(new.expression != old.expression, reading.contains(&name));
+            assert_eq!(new.expression.units, old.expression.units);
+            let ((unit, value), (was_unit, was)) =
+                (value_of(&after, name), value_of(&before, name));
+            assert_eq!(unit, was_unit, "{name}");
+            assert!((value - was).abs() < 1e-9, "{name}: {value} was {was}");
+        }
+
+        table.project.undo_in(table.table);
+        assert_eq!(table.assembly(), before);
+        table.project.redo_in(table.table);
+        assert_eq!(table.assembly(), after);
+    }
+}
+
+/// What an override of `width` and `depth` of the part reads, `depth` being `width` by itself.
+fn overridden_part(set: &[(u128, &str)]) -> (Table, Instance) {
+    let mut table = Table::new();
+    for p in [
+        parameter(21, "width", "10"),
+        parameter(22, "depth", "width"),
+    ] {
+        table.edit_part(ModelingTransaction::SetParameter(p));
+    }
+    let overrides = set.iter().map(|(id, text)| {
+        (
+            Uuid::from_u128(*id),
+            Expression::new(*text, Units::default()),
+        )
+    });
+    let mut instance = table.assembly().instances()[0].clone();
+    instance.overrides = overrides.collect();
+    (table, instance)
+}
+
+#[test]
+fn the_formula_of_the_part_is_no_override() {
+    let (table, instance) = overridden_part(&[(21, "12"), (22, "7")]);
+    let view = table.view();
+    let part = view.open_data_by_id::<ModelingModule>(table.part).unwrap();
+    let tool = OverrideTool::new(part.persistent, &[], &instance);
+    let depth = Uuid::from_u128(22);
+    let kept = [Uuid::from_u128(21)];
+    let left = |set: &ParameterOverrides| set.keys().copied().collect::<Vec<_>>();
+    let own = Expression::new("width", Units::default());
+    assert_eq!(left(&tool.with(depth, own)), kept);
+    for text in ["", "width", " width "] {
+        let set = tool.typed(depth, text, Units::default()).unwrap();
+        assert_eq!(left(&set), kept, "{text:?}");
+    }
+    let set = tool.typed(depth, "width * 1", Units::default()).unwrap();
+    assert_eq!(set[&depth].text, "width * 1", "another formula is one");
+}
+
+#[test]
+fn a_reset_that_closes_a_circle_is_refused() {
+    let (table, instance) = overridden_part(&[(21, "depth"), (22, "7")]);
+    let view = table.view();
+    let part = view.open_data_by_id::<ModelingModule>(table.part).unwrap();
+    let tool = OverrideTool::new(part.persistent, &[], &instance);
+    let (width, depth) = (Uuid::from_u128(21), Uuid::from_u128(22));
+    let circle = |refused: &Result<_, OverrideRefusal>| {
+        matches!(
+            refused,
+            Err(OverrideRefusal::Value(ExpressionError::Cycle(_)))
+        )
+    };
+    assert!(circle(&tool.reset(depth)));
+    assert!(circle(&tool.typed(depth, "", Units::default())));
+    let own = tool.own_text(depth, Units::default()).unwrap();
+    assert!(circle(&tool.typed(depth, &own, Units::default())));
+    assert_eq!(tool.reset(width).unwrap().len(), 1);
+}
+
+#[test]
+fn a_reset_ignores_other_faults_of_the_part() {
+    let (mut table, instance) = overridden_part(&[(22, "7")]);
+    table.edit_part(ModelingTransaction::SetParameter(parameter(
+        22, "depth", "missing",
+    )));
+    let view = table.view();
+    let part = view.open_data_by_id::<ModelingModule>(table.part).unwrap();
+    let tool = OverrideTool::new(part.persistent, &[], &instance);
+    assert!(tool.reset(Uuid::from_u128(22)).unwrap().is_empty());
+}
+
+#[test]
+fn an_override_goes_when_its_parameter_is_gone() {
+    let (table, instance) = overridden_part(&[(21, "12"), (99, "gone")]);
+    let view = table.view();
+    let part = view.open_data_by_id::<ModelingModule>(table.part).unwrap();
+    let tool = OverrideTool::new(part.persistent, &[], &instance);
+    let gone = Uuid::from_u128(99);
+    let set = Expression::new("3", Units::default());
+    assert_eq!(tool.reset(gone).unwrap().len(), 1);
+    assert_eq!(tool.with(gone, set).len(), 1);
+    assert_eq!(tool.typed(gone, "3", Units::default()).unwrap().len(), 1);
 }

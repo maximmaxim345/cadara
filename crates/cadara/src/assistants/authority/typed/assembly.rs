@@ -1,17 +1,20 @@
 //! Assembly edits may carry the positions and joint values from the same
 //! solve. They never authorize changing another placement's source or inputs.
-use super::{Assembly as Tx, AssemblyModule, Change, ProjectView, Uuid};
+use super::{Assembly as Tx, AssemblyModule, Before, Change, ProjectView, Uuid};
 use assembly_module::{
     assembly::{InstanceChange as I, InstanceTarget},
     joint::{JointChange as J, Snap},
+    number::Number,
+    pattern::InstancePatternChange,
 };
+use design_tools::assembly_edit::{number_of, writes};
 use desktop_mcp::policy::{
     assembly_edit::{Edit, Target},
     Selection, SelectionKind,
 };
 use modeling_module::{
-    expression::{Expression, Parameter, ParameterOverrides, Units},
-    persistent_data::{PersistentData, TypedNote},
+    expression::{Expression, ExpressionError, Parameter, ParameterOverrides, Units},
+    persistent_data::{ModelingTransaction, PersistentData, TypedNote},
     snap::SnapGeometry,
     ModelingModule,
 };
@@ -47,11 +50,12 @@ pub(super) fn override_effect(
     let mut others = next.clone();
     let changed = others.remove(&source.id);
     let value = changed.as_ref().unwrap_or(&source.expression);
+    // A fault of the Part's own formula is there with or without the reset.
+    let refused = part.check_override(source.id, value, &others, outer);
+    let holds = changed.is_none() && !matches!(refused, Err(ExpressionError::Cycle(_)));
     if source.id.is_nil()
         || changed.is_some() && (value == &source.expression || value.units != Units::default())
-        || part
-            .check_override(source.id, value, &others, outer)
-            .is_err()
+        || refused.is_err() && !holds
     {
         return false;
     }
@@ -87,6 +91,20 @@ pub(super) fn override_effect(
     design_tools::part_edit::check_budget_with_host(before, &after, outer).is_ok()
 }
 
+/// Whether `next` only leaves out the override of a parameter the Part no longer has, which
+/// changes no build.
+pub(super) fn drops_unused(
+    part: &PersistentData,
+    old: &ParameterOverrides,
+    next: &ParameterOverrides,
+    parameter: Uuid,
+) -> bool {
+    let mut rest = old.clone();
+    rest.remove(&parameter).is_some()
+        && rest == *next
+        && part.parameters().iter().all(|p| p.id != parameter)
+}
+
 /// The request states one parameter. Fit it again and compare the whole table.
 fn overrides_match(
     view: &ProjectView,
@@ -109,8 +127,13 @@ fn overrides_match(
     };
     let part = data.persistent;
     let mut matching = part.parameters().iter().filter(|p| p.id == *parameter);
-    let (Some(source), None) = (matching.next(), matching.next()) else {
-        return false;
+    let source = match (matching.next(), matching.next()) {
+        (Some(source), None) => source,
+        (None, _) => {
+            return matches!(edit, Edit::ResetOverride { .. })
+                && drops_unused(part, &item.overrides, next, *parameter);
+        }
+        _ => return false,
     };
     let before = part.overridden(&item.overrides);
     let outer = model_cache::outer_parameters(view, item.source);
@@ -136,45 +159,134 @@ fn overrides_match(
         && override_effect(part, &before, &outer, source, next)
 }
 
-/// Beyond the declared items and fields: an added part comes whole and without
-/// inputs of its own, a snap sits on the kind of geometry the command picks,
-/// and an override is the typed value and fits the part.
-pub(super) fn matches(view: &ProjectView, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
-    if matches!(
-        edit,
-        Edit::CreateExplosion { .. }
+#[derive(PartialEq)]
+enum Written<'a> {
+    Assembly(&'a Tx),
+    Part(&'a ModelingTransaction),
+}
+
+/// A formula is the one the command states, for the number it names. Other commands only clear
+/// the formulas of what they move.
+fn formula_matches(edit: &Edit, number: Number, formula: Option<&Expression>) -> bool {
+    match edit {
+        Edit::SetExpression {
+            field, expression, ..
+        } => {
+            number_of(*field) == number
+                && formula == Some(&Expression::new(expression.trim(), Units::default()))
+        }
+        Edit::ClearExpression { field, .. } => number_of(*field) == number && formula.is_none(),
+        _ => formula.is_none(),
+    }
+}
+
+/// What the planner writes for the command on the same state, in the same order and nothing else.
+/// This compares the solved positions and the numbers, which nothing but the planner states.
+fn planned(before: &Before<'_>, document: Uuid, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
+    let reg = modules::registry();
+    let (project, cache, keys) = (before.project, before.cache, before.keys);
+    let Ok((primary, (own, parts))) = writes(project, &reg, cache, document, edit, seed, keys)
+    else {
+        return false;
+    };
+    let own = own.iter().map(|tx| (primary, Written::Assembly(tx)));
+    let parts = parts.iter().map(|(part, tx)| (*part, Written::Part(tx)));
+    let written = group.iter().map(|change| {
+        let assembly = change.transaction::<AssemblyModule>();
+        let part = || change.transaction::<ModelingModule>();
+        assembly
+            .map(|(data, tx)| (data, Written::Assembly(tx)))
+            .or_else(|| part().map(|(data, tx)| (data, Written::Part(tx))))
+    });
+    own.chain(parts).map(Some).eq(written)
+}
+
+/// Whether `group` is the plan of the command. What the command itself states is compared once
+/// more without the planner, see [`stated`].
+pub(super) fn matches(
+    before: &Before<'_>,
+    document: Uuid,
+    edit: &Edit,
+    seed: Uuid,
+    group: &[Change],
+) -> bool {
+    planned(before, document, edit, seed, group)
+        && match edit {
+            Edit::CreateExplosion { .. }
             | Edit::AddStep { .. }
             | Edit::EditStep { .. }
             | Edit::RemoveStep { .. }
             | Edit::RenameExplosion { .. }
-            | Edit::SetTrails { .. }
-    ) {
-        return super::explosions::matches(view, edit, seed, group);
-    }
-    group.iter().all(|change| {
-        let Some((data, tx)) = change.transaction::<AssemblyModule>() else {
-            return false;
-        };
-        match tx {
-            Tx::AddInstance(i) => {
-                i.origin.is_none()
-                    && i.target == InstanceTarget::Whole
-                    && i.overrides.is_empty()
-                    && i.flexible.is_none()
+            | Edit::DuplicateExplosion { .. }
+            | Edit::ReorderStep { .. }
+            | Edit::SuggestExplosion { .. }
+            | Edit::SetTrails { .. } => {
+                super::explosions::matches(before.view, before.cache, edit, seed, group)
             }
-            Tx::EditInstance {
-                id,
-                change: I::SetOverrides(next),
-            } => overrides_match(view, data, edit, *id, next),
-            Tx::AddJoint(j) => matches!(edit, Edit::CreateJoint {first, second, picks, ..}
-                if j.first.as_ref().is_some_and(|s| snap_matches(s, first, picks))
-                    && j.second.as_ref().is_some_and(|s| snap_matches(s, second, picks))),
-            Tx::EditJoint {
-                change: J::SetFirst(snap) | J::SetSecond(snap),
-                ..
-            } => matches!(edit, Edit::RepickSnap {instance, picks, ..}
-                if snap.as_ref().is_some_and(|s| snap_matches(s, instance, picks))),
-            _ => true,
+            // These also write what the command does not name: formulas and overrides that read a
+            // parameter, snaps on a switched part, and copies with the inputs of their original.
+            Edit::AddParameter { .. }
+            | Edit::EditParameter { .. }
+            | Edit::RenameParameter { .. }
+            | Edit::RemoveParameter { .. }
+            | Edit::SetFlexible { .. }
+            | Edit::CreateLinearPattern { .. }
+            | Edit::CreateCircularPattern { .. }
+            | Edit::FillHoles { .. }
+            | Edit::EditPattern { .. }
+            | Edit::ChangePatternKind { .. }
+            | Edit::FlipPattern { .. }
+            | Edit::RenamePattern { .. }
+            | Edit::RemovePattern { .. }
+            | Edit::LeaveOutCopies { .. }
+            | Edit::RestoreCopies { .. }
+            | Edit::TakeOutCopy { .. }
+            | Edit::BreakUpPattern { .. } => true,
+            _ => stated(before.view, edit, group),
         }
+}
+
+/// A snap sits on the kind of geometry the command picks, a formula and an override are the typed
+/// ones, the override fits the part, and an added part comes whole and without inputs of its own.
+fn stated(view: &ProjectView, edit: &Edit, group: &[Change]) -> bool {
+    let mut own = group
+        .iter()
+        .filter_map(Change::transaction::<AssemblyModule>);
+    own.all(|(data, tx)| match tx {
+        Tx::AddInstance(i) => {
+            i.origin.is_none()
+                && i.target == InstanceTarget::Whole
+                && i.overrides.is_empty()
+                && i.flexible.is_none()
+        }
+        Tx::EditInstance {
+            id,
+            change: I::SetOverrides(next),
+        } => overrides_match(view, data, edit, *id, next),
+        Tx::EditInstance {
+            change: I::SetExpression(number, formula),
+            ..
+        }
+        | Tx::EditJoint {
+            change: J::SetExpression(number, formula),
+            ..
+        }
+        | Tx::EditPattern {
+            change: InstancePatternChange::SetExpression(number, formula),
+            ..
+        } => formula_matches(edit, *number, formula.as_ref()),
+        Tx::AddJoint(j) => matches!(edit, Edit::CreateJoint {first, second, picks, ..}
+            if j.first.as_ref().is_some_and(|s| snap_matches(s, first, picks))
+                && j.second.as_ref().is_some_and(|s| snap_matches(s, second, picks))),
+        Tx::EditJoint {
+            change: J::SetFirst(Some(snap)) | J::SetSecond(Some(snap)),
+            ..
+        } => match edit {
+            Edit::RepickSnap {
+                instance, picks, ..
+            } => snap_matches(snap, instance, picks),
+            _ => matches!(edit, Edit::OtherFace { .. }),
+        },
+        _ => true,
     })
 }

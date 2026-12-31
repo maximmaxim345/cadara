@@ -1,15 +1,38 @@
 //! Evidence from the accepted assembly, rebuilt without the tool draft.
 use super::{
-    joints::number, problem, target, Assembly, BTreeSet, BuiltAssembly, Edit, Error, Failures,
-    Target, Uuid, Value,
+    joints::number,
+    parameters::{field_of, number_of},
+    problem, target, Assembly, BTreeSet, BuiltAssembly, Edit, Error, Failures, Target, Uuid, Value,
 };
+use crate::part_edit::quantity;
 use assembly_module::{
+    assembly::{InlinePart, Instance},
     explosion::{ExplodeStep, Places},
+    gears::Misfit,
     interference::{compare, Overlap, Piece, CONTACT_TOLERANCE},
     joint::JointAxis,
+    motion_link::MotionLink,
+    number::{Expressions, Number, Numbered},
+    pattern::{InstancePattern, InstancePatternKind, PlacedCopy},
+    tool::parameters::ParameterTool,
+    tool::{
+        joint::kind_label,
+        motion_link::LinkTeeth,
+        positions::{moving_joints, MovingJoint},
+    },
 };
-use design_commands::assembly_edit::{first_explosion_step, MAX_STEP_INSTANCES};
-use modeling_module::occurrence::placement;
+use design_commands::{
+    assembly_edit::{
+        first_explosion_step, Field, MAX_COPIES, MAX_PATTERN_ITEMS, MAX_STEP_INSTANCES,
+    },
+    text,
+};
+use modeling_module::{
+    expression::{is_literal, parameter_literal, Parameter, Values},
+    number::Unit,
+    occurrence::placement,
+    operation::pattern::{AxisRef, WorldAxis},
+};
 use serde_json::json;
 use std::{cell::LazyCell, collections::BTreeMap};
 
@@ -42,6 +65,8 @@ pub(super) fn changes(
 ) -> BTreeSet<Uuid> {
     let mut ids = BTreeSet::new();
     differences(&mut ids, a.instances(), b.instances(), |i| i.id);
+    differences(&mut ids, a.parts(), b.parts(), |p| p.data.uuid());
+    differences(&mut ids, a.parameters(), b.parameters(), |p| p.id);
     differences(&mut ids, a.joints(), b.joints(), |j| j.id);
     differences(&mut ids, a.patterns(), b.patterns(), |p| p.id);
     differences(&mut ids, a.motion_links(), b.motion_links(), |l| l.id);
@@ -133,9 +158,13 @@ pub(super) fn result(
     let mut result = json!({"document":document,"id":id,"changed_ids":changed});
     let explosion = match edit {
         Edit::CreateExplosion { .. } => Some((id, Some(first_explosion_step(id)))),
-        Edit::RenameExplosion { .. } | Edit::SetTrails { .. } => Some((id, None)),
+        Edit::RenameExplosion { .. }
+        | Edit::SetTrails { .. }
+        | Edit::DuplicateExplosion { .. }
+        | Edit::SuggestExplosion { .. } => Some((id, None)),
         Edit::AddStep { explosion, .. }
         | Edit::EditStep { explosion, .. }
+        | Edit::ReorderStep { explosion, .. }
         | Edit::RemoveStep { explosion, .. } => Some((target(explosion)?, Some(id))),
         _ => None,
     };
@@ -146,6 +175,16 @@ pub(super) fn result(
         result["trails"] = json!(view.trails);
         if let Some(step) = step {
             result["step"] = json!(step);
+        }
+        if matches!(
+            edit,
+            Edit::DuplicateExplosion { .. }
+                | Edit::SuggestExplosion { .. }
+                | Edit::ReorderStep { .. }
+        ) {
+            let steps = view.steps.iter().map(|step| step.id).collect::<Vec<_>>();
+            result["name"] = json!(text(&view.name));
+            result["step_ids"] = json!(steps);
         }
     }
     let mut poses = Vec::new();
@@ -190,14 +229,191 @@ pub(super) fn result(
     Ok(result)
 }
 
+const fn kind(kind: &InstancePatternKind) -> &'static str {
+    match kind {
+        InstancePatternKind::Linear { .. } => "linear",
+        InstancePatternKind::Circular { .. } => "circular",
+        InstancePatternKind::Holes { .. } => "holes",
+    }
+}
+
+fn pattern_state(pattern: &InstancePattern, built: &BuiltAssembly) -> Value {
+    let id = pattern.id;
+    let axis = pattern.kind.axis();
+    let line = axis.map(|axis| {
+        let world = match axis.reference {
+            AxisRef::World(WorldAxis::X) => Some("x"),
+            AxisRef::World(WorldAxis::Y) => Some("y"),
+            AxisRef::World(WorldAxis::Z) => Some("z"),
+            _ => None,
+        };
+        json!({"world":world,"instance":axis.on,"flip":axis.flip})
+    });
+    let joint = match pattern.kind {
+        InstancePatternKind::Holes { joint } => joint,
+        InstancePatternKind::Linear { .. } | InstancePatternKind::Circular { .. } => None,
+    };
+    let errors = built.pattern_errors.iter();
+    let mut errors = errors.filter(|(p, _)| *p == id);
+    let error = errors.next_back().map(|(_, e)| e.to_string());
+    let row = json!({"pattern":id,"name":text(&pattern.name),"kind":kind(&pattern.kind),
+        "items":pattern.parts.iter().take(MAX_PATTERN_ITEMS).collect::<Vec<_>>(),
+        "item_count":pattern.parts.len(),"axis":line,"count":pattern.kind.count(),
+        "spacing_mm":pattern.value(Number::Spacing),"angle_deg":pattern.value(Number::Angle),
+        "joint":joint,"copies":built.copies.iter().filter(|copy| copy.pattern == id).count(),
+        "left_out":pattern.skipped.len(),"error":error,
+        "axis_found_by_position":built.pattern_warnings.contains(&id)});
+    with_formulas(row, &pattern.expressions)
+}
+
+/// The parts a build places for the patterns, which no command but those on copies takes.
+fn copy_state(copy: &PlacedCopy, built: &BuiltAssembly) -> Value {
+    json!({"copy":copy.id,"copy_pattern":copy.pattern,"of":copy.of,
+        "solved":built.placement(copy.id).map(pose)})
+}
+
+/// The placements, joints and patterns listed for one parameter at most.
+const MAX_USES: usize = 64;
+
+const fn unit_name(unit: Unit) -> &'static str {
+    match unit {
+        Unit::Millimeter => "mm",
+        Unit::Degree => "deg",
+        _ => "scalar",
+    }
+}
+
+/// A parameter with its value and the placements, joints and patterns that read it, also through
+/// another parameter or a part modeled in the assembly.
+fn parameter_state(tool: &ParameterTool<'_>, assembly: &Assembly, p: &Parameter) -> Value {
+    let measured = quantity(&Values::new(assembly.parameters()), p).ok();
+    let mut uses = tool.uses(&p.name);
+    let inside = tool.reading_parts(&p.name);
+    let placed = assembly.instances().iter();
+    let placed = placed.filter(|i| inside.contains(&i.source) && !uses.contains(&i.id));
+    let placed = placed.map(|i| i.id).collect::<Vec<_>>();
+    uses.extend(placed);
+    let count = uses.len();
+    uses.truncate(MAX_USES);
+    json!({"parameter":p.id,"name":text(&p.name),"expression":text(&p.expression.text),
+        "length_unit":p.expression.units.length.suffix(),"angle_unit":p.expression.units.angle.suffix(),
+        "unit":measured.map(|(unit,_)|unit_name(unit)),"value":measured.map(|(_,value)|value),
+        "literal":is_literal(&p.expression.text),"used_by":uses,"use_count":count})
+}
+
+/// What a command leaves that the placements and joints of the result do not tell, `None` for other
+/// commands. `before` is the
+/// assembly it ran on.
+pub(super) fn inputs(
+    view: &project::ProjectView,
+    before: &Assembly,
+    (assembly, built): (&Assembly, &BuiltAssembly),
+    edit: &Edit,
+    id: Uuid,
+) -> Option<(&'static str, Value)> {
+    Some(match edit {
+        Edit::AddParameter { .. } | Edit::EditParameter { .. } | Edit::RenameParameter { .. } => {
+            let parameter = assembly.parameters().iter().find(|p| p.id == id)?;
+            let tool = ParameterTool::new(view, assembly, None);
+            ("parameter", parameter_state(&tool, assembly, parameter))
+        }
+        Edit::RemoveParameter { .. } => {
+            let parameter = before.parameters().iter().find(|p| p.id == id)?;
+            let value = parameter_literal(&parameter.name, before.parameters());
+            (
+                "removed_parameter",
+                json!({"parameter":id,"name":text(&parameter.name),"replaced_by":value}),
+            )
+        }
+        Edit::SetExpression { field, .. } | Edit::ClearExpression { field, .. } => {
+            let number = number_of(*field);
+            let (value, formula) = if let Some(i) = assembly.instance(id) {
+                (i.value(number), i.expressions.get(number))
+            } else if let Some(joint) = assembly.joint(id) {
+                (joint.value(number), joint.expressions.get(number))
+            } else {
+                let pattern = assembly.pattern(id)?;
+                (pattern.value(number), pattern.expressions.get(number))
+            };
+            let formula = formula.map(|e| text(&e.text));
+            (
+                "formula",
+                json!({"field":field,"expression":formula,"value":value}),
+            )
+        }
+        Edit::CreateLinearPattern { .. }
+        | Edit::CreateCircularPattern { .. }
+        | Edit::FillHoles { .. }
+        | Edit::EditPattern { .. }
+        | Edit::ChangePatternKind { .. }
+        | Edit::FlipPattern { .. }
+        | Edit::RenamePattern { .. }
+        | Edit::LeaveOutCopies { .. }
+        | Edit::RestoreCopies { .. } => {
+            let mut row = pattern_state(assembly.pattern(id)?, built);
+            let copies = built.copies.iter().filter(|copy| copy.pattern == id);
+            let copies = copies.map(|copy| copy.id).take(MAX_COPIES);
+            row["copy_ids"] = json!(copies.collect::<Vec<_>>());
+            ("pattern", row)
+        }
+        Edit::RenameInline { .. } => {
+            let mut parts = assembly.parts().iter();
+            let part = parts.find(|part| part.data.uuid() == id)?;
+            ("inline_part", inline_state(part, assembly))
+        }
+        Edit::SetFlexible { .. } => {
+            let instance = assembly.instance(id)?;
+            ("flexible", json!(instance.flexible.is_some()))
+        }
+        Edit::SetPosition {
+            path, joint, field, ..
+        }
+        | Edit::ResetPosition {
+            path, joint, field, ..
+        } => {
+            let instance = assembly.instance(id)?;
+            let moving = moving_joints(view, instance).into_iter();
+            let mut moving = moving.filter(|m| m.path == *path && m.own.id == *joint);
+            let mut row = position_state(instance, &moving.next()?, built, Some(*field));
+            if let Edit::SetPosition { value, .. } = edit {
+                row["requested"] = json!(value);
+            }
+            ("position", row)
+        }
+        Edit::EditLink { .. } | Edit::UseTeeth { .. } | Edit::InterlockTeeth { .. } => {
+            ("motion_link", link_state(assembly.motion_link(id)?, built))
+        }
+        Edit::TakeOutCopy { .. } | Edit::BreakUpPattern { .. } => {
+            let own = assembly.instances().iter().map(|i| i.id);
+            let own = own.filter(|id| before.instance(*id).is_none());
+            let joints = assembly.joints().iter().map(|j| j.id);
+            let joints = joints.filter(|id| before.joint(*id).is_none());
+            let (own, joints) = (own.collect::<Vec<_>>(), joints.collect::<Vec<_>>());
+            ("own_parts", json!({"instances":own,"joints":joints}))
+        }
+        _ => return None,
+    })
+}
+
+/// Lists the formulas of a placement, a joint or a pattern in its row, which has none of this without them.
+fn with_formulas(mut row: Value, expressions: &Expressions) -> Value {
+    let formulas = expressions.iter().map(|(number, formula)| {
+        json!({"field":field_of(*number),"expression":text(&formula.text),
+            "length_unit":formula.units.length.suffix(),"angle_unit":formula.units.angle.suffix()})
+    });
+    let formulas = formulas.collect::<Vec<_>>();
+    if !formulas.is_empty() {
+        row["formulas"] = json!(formulas);
+    }
+    row
+}
+
 fn pose(at: nalgebra::Isometry3<f64>) -> Value {
     let place = placement(&at);
     json!({"translation_mm":place.translation,"rotation_deg":place.rotation_deg})
 }
 
 fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> Value {
-    use assembly_module::tool::joint::kind_label;
-    use design_commands::text;
     let id = joint.id;
     let moves = built
         .joint_moves
@@ -222,7 +438,7 @@ fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> 
         .filter(|(j, _)| *j == id)
         .map(|(_, n)| *n)
         .collect::<Vec<_>>();
-    json!({"joint":id,"name":text(&joint.name),"kind":kind_label(joint.kind).to_ascii_lowercase(),
+    let row = json!({"joint":id,"name":text(&joint.name),"kind":kind_label(joint.kind).to_ascii_lowercase(),
         "first":joint.first.as_deref().map(snap),"second":joint.second.as_deref().map(snap),
         "moving_instance":moves,"axis":axis(joint.axis),"flip":joint.flip,"across_axes":joint.axis.across().map(axis),
         "motion_frame":built.joint_axis(id).map(pose),"ball":built.joint_ball(id).map(|b|json!({"frame":pose(b.frame),"reversed":b.reversed})),
@@ -230,7 +446,82 @@ fn joint_state(joint: &assembly_module::joint::Joint, built: &BuiltAssembly) -> 
         "angle_deg":at.map(|v|v.angle_deg),"offset_mm":at.map(|v|v.offset),"across_mm":at.map(|v|v.across),
         "tilt_deg":at.map(|v|v.swing.tilt_deg),"direction_deg":at.map(|v|v.swing.direction_deg),
         "limits":{"angle_deg":limits.angle,"offset_mm":limits.offset,"across_mm":limits.across,"max_tilt_deg":limits.tilt},
-        "error":failure,"snaps_found_by_position":by_position})
+        "error":failure,"snaps_found_by_position":by_position});
+    with_formulas(row, &joint.expressions)
+}
+
+/// The gears two linked joints turn, with what keeps their teeth from meshing.
+fn gears(link: &MotionLink, built: &BuiltAssembly) -> Option<Value> {
+    let pair = built.gear_pair(&link.motion)?;
+    let teeth = LinkTeeth::of(&link.motion, built)?;
+    let (teeth, ratio) = match teeth {
+        LinkTeeth::Used(now) => (now, "from_teeth"),
+        LinkTeeth::Unused(now) => (now, "typed"),
+        LinkTeeth::Changed { now, .. } => (now, "from_other_teeth"),
+    };
+    let misfit = pair.misfit().map(|misfit| match misfit {
+        Misfit::Tilted(angle) => json!({"kind":"tilted","angle_deg":angle}),
+        Misfit::Modules(modules) => json!({"kind":"modules","modules_mm":modules}),
+        Misfit::Distance { is, needed } => {
+            json!({"kind":"distance","distance_mm":is,"needed_mm":needed})
+        }
+        Misfit::FromRack { is, needed } => {
+            json!({"kind":"distance_from_rack","distance_mm":is,"needed_mm":needed})
+        }
+        Misfit::Apart(distance) => json!({"kind":"apart","distance_mm":distance}),
+    });
+    Some(
+        json!({"teeth":teeth,"ratio":ratio,"interlocked":pair.interlocked(),"misfit":misfit,
+        "reversed_by_teeth":pair.rolls_reversed()}),
+    )
+}
+
+fn link_state(link: &MotionLink, built: &BuiltAssembly) -> Value {
+    let sides = link.motion.sides.map(|s| {
+        s.map(|side| {
+            json!({"joint":side.joint,
+            "field":if side.number==Number::Angle {"angle_deg"} else {"offset_mm"},
+            "per":side.per,"at":side.at})
+        })
+    });
+    let mut row = json!({"link":link.id,"name":text(&link.name),"reversed":link.motion.reversed,"sides":sides,
+        "failed":built.link_errors.iter().any(|(id,_)|*id==link.id)});
+    if let Some(gears) = gears(link, built) {
+        row["gears"] = gears;
+    }
+    row
+}
+
+/// A part modeled in the assembly, with how often it is placed.
+fn inline_state(part: &InlinePart, assembly: &Assembly) -> Value {
+    let placed = assembly.instances().iter();
+    let placed = placed.filter(|item| item.source == part.data).count();
+    json!({"inline_part":part.data.uuid(),"name":text(&part.name),"placements":placed})
+}
+
+/// Where a joint inside a flexible placement stands, `field` alone or each number it leaves free.
+fn position_state(
+    instance: &Instance,
+    joint: &MovingJoint,
+    built: &BuiltAssembly,
+    field: Option<Field>,
+) -> Value {
+    let wanted = field.map(number);
+    let numbers = joint
+        .positions()
+        .filter(|p| wanted.is_none_or(|n| n == p.number));
+    let numbers = numbers.map(|position| {
+        let [document, own] = joint.values(position.number);
+        let set = instance.flexible.as_ref();
+        let set = set.and_then(|set| set.get(&position.path, position.joint, position.number));
+        // A placement standing as its document has it needs no build of its own.
+        let inside = built.inside_at(instance.id, &position.path);
+        let stands = inside.and_then(|inside| inside.stands(position.joint));
+        let reached = stands.map_or(own, |at| at.get(position.number));
+        json!({"field":field_of(position.number),"document":document,"set":set,"reached":reached})
+    });
+    json!({"position_of":instance.id,"path":joint.path,"joint":joint.own.id,"name":text(&joint.name),
+        "kind":kind_label(joint.own.kind).to_ascii_lowercase(),"numbers":numbers.collect::<Vec<_>>()})
 }
 
 fn step_state(view: Uuid, step: &ExplodeStep, places: &Places) -> Value {
@@ -263,8 +554,8 @@ pub(super) fn page(
     failures: &Failures,
     offset: usize,
 ) -> Value {
-    use assembly_module::{freedom::Freedom, names::instance_name, number::Number};
-    use design_commands::{text, PAGE_SIZE};
+    use assembly_module::{freedom::Freedom, names::instance_name};
+    use design_commands::PAGE_SIZE;
     let instances=assembly.instances().iter().map(|item| {
         let source = view.owner_of(item.source).filter(|owner|view.open_document(*owner).is_some_and(|doc|doc.primary()==item.source));
         let freedom = match built.freedom(item.id) {
@@ -273,33 +564,46 @@ pub(super) fn page(
             Freedom::Joint{joint,..} => json!({"kind":"joint","joint":joint}),
             Freedom::Linkage{joint,..} => json!({"kind":"linkage","joint":joint}),
         };
-        json!({"instance":item.id,"name":text(&instance_name(view,assembly.instances(),item.id)),
+        let mut row = json!({"instance":item.id,"name":text(&instance_name(view,assembly.instances(),item.id)),
             "override_count":item.overrides.len(),"grounded":item.grounded,"freedom":freedom,"source_document":source,
             "stored":{"translation_mm":item.placement.translation,"rotation_deg":item.placement.rotation_deg},
             "solved":built.placement(item.id).map(pose),
-            "failed":failed_placement(built, failures, item.id)})
+            "failed":failed_placement(built, failures, item.id)});
+        if assembly.parts().iter().any(|part| part.data == item.source) {
+            row["inline_part"] = json!(item.source.uuid());
+        }
+        if item.flexible.is_some() || !moving_joints(view, item).is_empty() {
+            row["flexible"] = json!(item.flexible.is_some());
+        }
+        with_formulas(row, &item.expressions)
     });
     let joints = assembly
         .joints()
         .iter()
         .map(|joint| joint_state(joint, built));
-    let links = assembly.motion_links().iter().map(|link| {
-        let sides = link.motion.sides.map(|s| {
-            s.map(|side| {
-                json!({"joint":side.joint,
-            "field":if side.number==Number::Angle {"angle_deg"} else {"offset_mm"},
-            "per":side.per,"at":side.at})
-            })
+    let links = assembly.motion_links().iter();
+    let links = links.map(|link| link_state(link, built));
+    let flexible = assembly.instances().iter();
+    let positions = flexible
+        .filter(|item| item.flexible.is_some())
+        .flat_map(|item| {
+            let moving = moving_joints(view, item).into_iter();
+            moving.map(|joint| position_state(item, &joint, built, None))
         });
-        json!({"link":link.id,"name":text(&link.name),"reversed":link.motion.reversed,"sides":sides,
-            "failed":built.link_errors.iter().any(|(id,_)|*id==link.id)})
-    });
     let overrides = assembly.instances().iter().flat_map(|item| {
         item.overrides.iter().map(move |(parameter, value)| {
             json!({"override_of":item.id,"parameter":parameter,"expression":text(&value.text),
                 "length_unit":value.units.length.suffix(),"angle_unit":value.units.angle.suffix()})
         })
     });
+    let tool = ParameterTool::new(view, assembly, None);
+    let parameters = assembly.parameters().iter();
+    let parameters = parameters.map(|p| parameter_state(&tool, assembly, p));
+    let patterns = assembly.patterns().iter();
+    let patterns = patterns.map(|pattern| pattern_state(pattern, built));
+    let copies = built.copies.iter().map(|copy| copy_state(copy, built));
+    let inline = assembly.parts().iter();
+    let inline = inline.map(|part| inline_state(part, assembly));
     let places = LazyCell::new(|| built.places());
     let explosions = assembly.explosions().iter().flat_map(|view| {
         let header = json!({"explosion":view.id, "name":text(&view.name),
@@ -315,6 +619,11 @@ pub(super) fn page(
         .chain(links)
         .chain(overrides)
         .chain(explosions)
+        .chain(parameters)
+        .chain(patterns)
+        .chain(copies)
+        .chain(positions)
+        .chain(inline)
         .skip(offset)
         .take(PAGE_SIZE + 1)
         .collect::<Vec<_>>();

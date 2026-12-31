@@ -937,6 +937,17 @@ impl Expression {
         }
     }
 
+    /// This expression with `to`, a name or the text of a value, in place of the parameter
+    /// `name`. None when it does not read that one.
+    #[must_use]
+    pub fn replaced(&self, name: &str, to: &str) -> Option<Self> {
+        let reads = names(&self.text).iter().any(|read| read == name);
+        reads.then(|| Self {
+            text: replace_name(&self.text, name, to),
+            units: self.units,
+        })
+    }
+
     /// The value for a field of `unit`, in mm, degrees or a plain count.
     ///
     /// # Errors

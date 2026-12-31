@@ -3,12 +3,14 @@
 use super::{Assembly as Tx, AssemblyModule, Change, DrawingModule, ModelCache, ProjectView, Uuid};
 use assembly_module::{
     assembly::Assembly,
+    build::BuiltAssembly,
     explosion::{Along, ExplodeStep, Explosion, ExplosionChange as Field},
 };
+use design_tools::assembly_edit::{build, duplicated_explosion, suggested_explosion};
 use desktop_mcp::policy::{
     assembly_edit::{
-        explosion_motion, first_explosion_step, Edit, Target, MAX_EXPLOSION_REFERENCES,
-        MAX_EXPLOSION_STEPS, MAX_STEP_INSTANCES,
+        explosion_motion, explosion_steps, first_explosion_step, Edit, Target,
+        MAX_EXPLOSION_REFERENCES, MAX_EXPLOSION_STEPS, MAX_STEP_INSTANCES,
     },
     valid_distance_mm, Error,
 };
@@ -38,10 +40,11 @@ fn bounded(id: Uuid, steps: &[ExplodeStep]) -> bool {
 pub(super) fn permitted(tx: &Tx) -> bool {
     match tx {
         Tx::AddExplosion(e) => {
-            e.trails
-                && bounded(e.id, &e.steps)
-                && matches!(&e.steps[..], [s] if s.id == first_explosion_step(e.id)
-                && !s.evenly && s.along.of.is_none() && s.distance > 0.)
+            bounded(e.id, &e.steps)
+                && (complete(e)
+                    || e.trails
+                        && matches!(&e.steps[..], [s] if s.id == first_explosion_step(e.id)
+                            && !s.evenly && s.along.of.is_none() && s.distance > 0.))
         }
         Tx::EditExplosion {
             change: Field::SetSteps(steps),
@@ -53,6 +56,24 @@ pub(super) fn permitted(tx: &Tx) -> bool {
         } => !id.is_nil(),
         _ => false,
     }
+}
+
+/// Whether the view came with all its steps, as a copy or a suggested one does. Their IDs tell.
+fn complete(e: &Explosion) -> bool {
+    e.steps
+        .iter()
+        .map(|s| s.id)
+        .eq(explosion_steps(e.id).take(e.steps.len()))
+}
+
+/// Whether `next` holds the steps `old` with a single one at another place.
+fn reordered(old: &[ExplodeStep], next: &[ExplodeStep]) -> bool {
+    let rotated = |by| {
+        let mut steps = old.to_vec();
+        steps.rotate_left(by);
+        steps == next
+    };
+    rotated(1) || rotated(old.len() - 1)
 }
 
 // History stores no operation names. The first difference must account for
@@ -67,6 +88,17 @@ fn transition(old: &[ExplodeStep], next: &[ExplodeStep], placed: impl Fn(&Uuid) 
             && step.instances.iter().all(&placed)
     };
     let first = old.iter().zip(next).take_while(|(a, b)| a == b).count();
+    let after = old.iter().rev().zip(next.iter().rev());
+    let last = after.take_while(|(a, b)| a == b).count();
+    if old.len() == next.len()
+        && first + last < old.len()
+        && reordered(
+            &old[first..old.len() - last],
+            &next[first..old.len() - last],
+        )
+    {
+        return true;
+    }
     match (&old[first..], &next[first..]) {
         ([], [added]) => authored(added),
         ([_removed, rest @ ..], tail) if rest == tail => true,
@@ -152,7 +184,7 @@ pub(in super::super::super) fn allowed_steps(
             }
             Tx::AddExplosion(e) => {
                 if assembly.explosion(e.id).is_some()
-                    || !transition(&[], &e.steps, placed)
+                    || !(complete(e) || transition(&[], &e.steps, placed))
                     || lists.insert((data, e.id), e.steps.as_slice()).is_some()
                 {
                     return false;
@@ -213,8 +245,19 @@ fn movement(
     })
 }
 
-fn expected(assembly: &Assembly, edit: &Edit, seed: Uuid) -> Option<Tx> {
+fn expected(
+    assembly: &Assembly,
+    built: impl FnOnce() -> Option<Arc<BuiltAssembly>>,
+    edit: &Edit,
+    seed: Uuid,
+) -> Option<Tx> {
     let id = match edit {
+        Edit::SuggestExplosion { name } => {
+            let suggested = suggested_explosion(assembly, &*built()?, name, seed);
+            return (assembly.explosion(seed).is_none()
+                && supported(assembly, seed, &suggested.steps))
+            .then_some(Tx::AddExplosion(suggested));
+        }
         Edit::CreateExplosion {
             name,
             instances,
@@ -239,12 +282,21 @@ fn expected(assembly: &Assembly, edit: &Edit, seed: Uuid) -> Option<Tx> {
         | Edit::EditStep { explosion, .. }
         | Edit::RemoveStep { explosion, .. }
         | Edit::RenameExplosion { explosion, .. }
+        | Edit::DuplicateExplosion { explosion }
+        | Edit::ReorderStep { explosion, .. }
         | Edit::SetTrails { explosion, .. } => explosion.id()?,
         _ => return None,
     };
     let old = assembly.explosion(id)?;
     if !supported(assembly, old.id, &old.steps) {
         return None;
+    }
+    if matches!(edit, Edit::DuplicateExplosion { .. }) {
+        let copy = duplicated_explosion(assembly, id, seed)?;
+        return assembly
+            .explosion(seed)
+            .is_none()
+            .then_some(Tx::AddExplosion(copy));
     }
     let change = match edit {
         Edit::RenameExplosion { name, .. } if name.trim() != old.name => {
@@ -274,6 +326,16 @@ fn expected(assembly: &Assembly, edit: &Edit, seed: Uuid) -> Option<Tx> {
             *current = movement(assembly, current.id, instances, *translation_mm)?;
             Field::SetSteps(steps)
         }
+        Edit::ReorderStep { step, before, .. } => {
+            let mut steps = old.steps.clone();
+            let moved = steps.remove(steps.iter().position(|s| Some(s.id) == step.id())?);
+            let at = match before {
+                Some(before) => steps.iter().position(|s| Some(s.id) == before.id())?,
+                None => steps.len(),
+            };
+            steps.insert(at, moved);
+            Field::SetSteps(steps)
+        }
         Edit::RemoveStep { step, .. } if old.steps.len() > 1 => {
             let mut steps = old.steps.clone();
             steps.remove(steps.iter().position(|s| Some(s.id) == step.id())?);
@@ -287,7 +349,13 @@ fn expected(assembly: &Assembly, edit: &Edit, seed: Uuid) -> Option<Tx> {
     Some(Tx::EditExplosion { id, change })
 }
 
-pub(super) fn matches(view: &ProjectView, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
+pub(super) fn matches(
+    view: &ProjectView,
+    cache: &ModelCache,
+    edit: &Edit,
+    seed: Uuid,
+    group: &[Change],
+) -> bool {
     let [change] = group else { return false };
     let Some((id, tx)) = change.transaction::<AssemblyModule>() else {
         return false;
@@ -295,7 +363,8 @@ pub(super) fn matches(view: &ProjectView, edit: &Edit, seed: Uuid, group: &[Chan
     let Some(data) = view.open_data_by_id::<AssemblyModule>(id) else {
         return false;
     };
-    expected(data.persistent, edit, seed).as_ref() == Some(tx)
+    let built = || build(cache, &Arc::new(view.clone()), id).ok();
+    expected(data.persistent, built, edit, seed).as_ref() == Some(tx)
 }
 
 // An operation later in the same batch can remove a placement after the
