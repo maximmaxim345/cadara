@@ -608,7 +608,8 @@ them nested, whatever their depth.
   recursion. It never reaches a file: writing puts the JSON back in place.
 - An edit whose names nest more than 1,000 levels is refused with a message
   before anything is stored, and an open draft stays open. So nothing is
-  saved that does not open again.
+  saved that does not open again. User state counts too, such as a Section on
+  such a face, since a live session sends it and would end over it.
 - A file reads up to 1,200 levels, since a build makes names from others.
   One that nests deeper, in names or anything else, does not open and says
   so. No build can have made one in practice: a part of 300 such Extrudes

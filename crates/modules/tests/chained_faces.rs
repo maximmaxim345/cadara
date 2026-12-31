@@ -8,6 +8,8 @@ use modeling_module::body::BodyId;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, SetBodyMaterial};
+use modeling_module::persistent_user_data::UserChange;
+use modeling_module::section_view::{SectionChange, SectionPlane, SectionView};
 use modeling_module::topo::name::{CapSide, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::ModelingModule;
@@ -233,6 +235,46 @@ fn an_edit_that_might_not_open_again_is_refused() {
     assert!(applied.is_ok() && written > 0);
     let bytes = alex.project.to_bytes(&reg).unwrap();
     assert!(Project::from_bytes(&bytes, &reg).is_ok());
+}
+
+/// A Section on the last face an edit may still build on: that edit's own end face lies past the
+/// limit, and an entry naming it would end every live session of the project.
+#[test]
+fn a_section_nobody_else_would_take_is_refused() {
+    let (reg, mut alex) = tower(1);
+    let mut section = |levels: usize| {
+        let view = alex.project.create_view(&reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let data = view.open_data_by_id::<ModelingModule>(alex.part).unwrap();
+        let section = SectionView {
+            id: Uuid::from_u128(8),
+            name: "Section 1".into(),
+            plane: SectionPlane::Face(end_of_chain(levels).name),
+            offset: 0.0,
+            eye: [0.0; 3],
+            flip: false,
+            shown: true,
+        };
+        data.apply_persistent_user(UserChange::Section(SectionChange::Set(section)), &mut cb);
+        let before = alex.project.log().len();
+        let applied = alex.project.apply_user_state(cb, &reg);
+        (applied, alex.project.log().len() - before)
+    };
+    let (refused, written) = section(MAX_NESTED + 1);
+    assert_eq!(written, 0);
+    assert!(matches!(
+        refused,
+        Err(ApplyError::Refused(WriteRefusal::NestedTooDeep))
+    ));
+    let (applied, written) = section(MAX_NESTED);
+    assert!(applied.is_ok() && written > 0);
+    alex.commit(
+        &reg,
+        create(step(1), "Extrude 3", extrude(vec![end_of_chain(1)])),
+    );
+    for entry in alex.project.log() {
+        assert_eq!(entry.past_bounds(&reg), None, "everything can be shared");
+    }
 }
 
 #[test]

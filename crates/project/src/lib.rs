@@ -1321,7 +1321,8 @@ impl Project {
         }
         // Checked before anything is written, since a project saved with it might not open again.
         let too_deep = |change: &PendingChange| matches!(change, PendingChange::Change(change) if bounds::nests_too_deep(change));
-        if !user_state && cb.changes.iter().any(too_deep) {
+        // User state counts too, since other peers get it and refuse it ([`LogEntry::past_bounds`]).
+        if cb.changes.iter().any(too_deep) {
             return Err(WriteRefusal::NestedTooDeep.into());
         }
         self.index_log();
