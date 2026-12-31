@@ -1,5 +1,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "common/budget.rs"]
+mod budget;
+
+use budget::check_budget;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
 
@@ -7,9 +11,7 @@ use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use design_tools::{
     commands::part_edit::{valid_round, Edit},
     dependencies::{dependents, report, DependencyError},
-    part_edit::{
-        check_budget, check_placed_budget, check_sweep_profiles_for, check_sweep_result, plan,
-    },
+    part_edit::{check_placed_budget, check_sweep_profiles_for, check_sweep_result, plan},
     sketch_edit, PlanError,
 };
 use model_cache::ModelCache;

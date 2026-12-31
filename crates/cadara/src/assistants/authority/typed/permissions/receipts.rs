@@ -191,7 +191,7 @@ fn placed_budget(
     if !super::needs_budget(after) {
         return Some(());
     }
-    design_tools::part_edit::check_budget(before, after).ok()?;
+    design_tools::part_edit::check_budget(before, after, view).ok()?;
     for data in view.open_data_by_type::<AssemblyModule>() {
         let current = assemblies.get(&data.id).unwrap_or(data.persistent);
         for item in current.instances() {
@@ -199,6 +199,7 @@ fn placed_budget(
                 design_tools::part_edit::check_budget(
                     &before.overridden(&item.overrides),
                     &after.overridden(&item.overrides),
+                    view,
                 )
                 .ok()?;
             }
@@ -230,7 +231,13 @@ fn one_override(
     };
     let outer = model_cache::outer_parameters(view, item.source);
     !item.id.is_nil()
-        && super::assembly::override_effect(part, &part.overridden(old), &outer, source, next)
+        && super::assembly::override_effect(
+            part,
+            &part.overridden(old),
+            (&outer, view),
+            source,
+            next,
+        )
 }
 
 /// Whether `data` is a part modeled in the Assembly `host`, in its document.
@@ -385,7 +392,7 @@ fn value_budget(
         part.map(|part| [part.clone(), part])
             .or_else(|| inline_part(view, data, &[]))
     };
-    check_inline_budget(assembly, &next, current).ok()
+    check_inline_budget(assembly, &next, view, current).ok()
 }
 
 /// Takes one of the checks `left` for a batch, or leaves `None` there when all are used.

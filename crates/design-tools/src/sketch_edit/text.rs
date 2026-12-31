@@ -1,8 +1,10 @@
 //! Texts on a curve of a sketch, decided by the tool the dialog of the desktop uses.
 use super::{id, problem, unique, wire, Change, Editor, Entity, Error, Input, Sketch, Target};
 use modeling_module::{
-    inputs::NoProject,
-    operation::sketch_text::{BuiltInFont, SketchFont, SketchText, TextAlign, TextPlace},
+    inputs::ProjectInputs,
+    operation::sketch_text::{
+        BuiltInFont, FontProblem, SketchFont, SketchText, TextAlign, TextPlace,
+    },
     tool::sketch_text as tool,
 };
 use serde_json::{json, Value};
@@ -117,17 +119,23 @@ impl Editor<'_> {
     }
 }
 
-/// Which letters the font of text `id` lacks, if any, or that a font file of the project was not
+/// Which letters the font of text `id` lacks, if any, or that its font file is missing or can't be
 /// read.
-pub(super) fn report(after: &Sketch, id: Uuid) -> Result<Value, Error> {
+pub(super) fn report(after: &Sketch, id: Uuid, inputs: &dyn ProjectInputs) -> Result<Value, Error> {
     let text = after.text(id).ok_or(Error::Stale)?;
-    let notice = if matches!(text.font, SketchFont::File { .. }) {
-        let unread = untranslated(
-            "The font is a file of the project. Whether it has all the letters is not checked here.",
-        );
-        Some(unread.to_owned())
-    } else {
-        tool::missing_letters(text, &NoProject)
-    };
+    let notice = text.font_problem(inputs).map_or_else(
+        || tool::missing_letters(text, inputs),
+        |problem| {
+            let unread = match problem {
+                FontProblem::Missing => untranslated(
+                    "The font file of this text is missing from this project. Its letters were not checked.",
+                ),
+                FontProblem::Unreadable => untranslated(
+                    "The font file of this text cannot be read. Its letters were not checked.",
+                ),
+            };
+            Some(unread.to_owned())
+        },
+    );
     Ok(json!({ "notice": notice }))
 }

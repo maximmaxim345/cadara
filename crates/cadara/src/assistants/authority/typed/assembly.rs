@@ -43,7 +43,7 @@ fn snap_matches(snap: &Snap, target: &Target, picks: &[Selection]) -> bool {
 pub(super) fn override_effect(
     part: &PersistentData,
     before: &PersistentData,
-    outer: &[Parameter],
+    (outer, files): (&[Parameter], &ProjectView),
     source: &Parameter,
     next: &ParameterOverrides,
 ) -> bool {
@@ -88,7 +88,7 @@ pub(super) fn override_effect(
             }
         }
     }
-    design_tools::part_edit::check_budget_with_host(before, &after, outer).is_ok()
+    design_tools::part_edit::check_budget_with_host(before, &after, outer, files).is_ok()
 }
 
 /// Whether `next` only leaves out the override of a parameter the Part no longer has, which
@@ -156,7 +156,7 @@ fn overrides_match(
     }
     expected == *next
         && item.overrides != *next
-        && override_effect(part, &before, &outer, source, next)
+        && override_effect(part, &before, (&outer, view), source, next)
 }
 
 #[derive(PartialEq)]

@@ -186,12 +186,8 @@ impl Trial<'_> {
             .ok_or(Error::Invalid)?
             .persistent;
         let planned = match op {
-            Operation::SketchEdit { edit, .. } if !edit.selections().is_empty() => {
-                sketch_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
-            }
             Operation::SketchEdit { edit, .. } => {
-                let model = inspect::build(self.cache, view, data)?;
-                sketch_edit::plan(part, &model, edit, seed)
+                sketch_edit::plan_in(view, self.cache, doc, edit, seed, self.keys)
             }
             Operation::PartEdit { edit, .. } => {
                 part_edit::plan_in(view, self.cache, doc, edit, seed, self.keys)

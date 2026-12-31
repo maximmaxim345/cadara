@@ -1,18 +1,20 @@
 //! Edges of the model projected into a sketch, decided by the tool the desktop uses.
 use super::{
-    editor, id, modify::LISTED, problem, reserved, wire, Change, Edit, Editor, Entity, Error,
-    PersistentData, SubshapeKind, TopoRef, Tx,
+    editor, id, modify::LISTED, plan_with, problem, reserved, wire, Change, Edit, Editor, Entity,
+    Error, PersistentData, SubshapeKind, TopoRef, Tx,
 };
 use crate::{inspection::GeometryKey, part_edit};
 use design_commands::SelectionKind;
 use model_cache::ModelCache;
 use modeling_module::{
+    inputs::ProjectInputs,
     operation::sketch::{projected_point_ids, projection_points, Sketch},
     persistent_data::BuiltModel,
     tool::sketch_projection,
+    ModelingModule,
 };
 use module::DataSection;
-use project::ProjectView;
+use project::{DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -63,6 +65,33 @@ pub(super) fn kept_projections(shown: &Sketch, edited: &Sketch) -> Sketch {
     out
 }
 
+/// Plan `edit` for a sketch of the Part of `document` as it stands in `view`, which also has the
+/// files its steps and texts read. `keys` holds the handles the host bound to its picks.
+///
+/// # Errors
+/// Like [`super::plan`] and [`plan_selected`].
+pub fn plan_in(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    seed: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    if !edit.selections().is_empty() {
+        return plan_selected(view, cache, document, edit, seed, keys);
+    }
+    let root = DocumentId::from_uuid(document);
+    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    let model = crate::inspection::build(cache, view, data)?;
+    let inputs = part_edit::Inputs::of(view, data, &model);
+    plan_with(part, &model, edit, seed, &inputs)
+}
+
 /// Plans a sketch edit with picks of the model, from handles the host bound to this grant.
 ///
 /// # Errors
@@ -99,11 +128,14 @@ pub fn plan_selected(
         placed.push((kind, shape));
     }
     let model = found.inspection.model();
-    plan_projection(found.part, model, id(sketch)?, &placed, seed)
+    let inputs = part_edit::Inputs::of(view, found.data, model);
+    plan_projection(found.part, model, id(sketch)?, &placed, seed, &inputs)
 }
 
 /// Plans the edges `picks` name, and those around the faces they name, as projections in `sketch`
-/// that follow the model. Each pick is from `model`, this build of the whole part.
+/// that follow the model.
+///
+/// Each pick is from `model`, this build of the whole part, which read `inputs` of its project.
 ///
 /// # Errors
 /// Refuses an edge that is made after the sketch, lies on it already or has no projection there.
@@ -113,11 +145,12 @@ pub fn plan_projection(
     sketch: Uuid,
     picks: &[(SubshapeKind, TopoRef)],
     seed: Uuid,
+    inputs: &dyn ProjectInputs,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if seed.is_nil() || reserved(seed) || !(1..=wire::MAX_PICKS).contains(&picks.len()) {
         return Err(Error::Invalid);
     }
-    let editor = editor(part, model, sketch, seed, true)?;
+    let editor = editor(part, model, sketch, seed, true, inputs)?;
     let planned = editor.projection(part, picks)?;
     editor.finish(part, None, false, planned)
 }
@@ -138,7 +171,7 @@ impl Editor<'_> {
                 suppressed: true,
             });
         }
-        let built = earlier.build();
+        let built = earlier.build_with(self.inputs);
         for (_, reference) in picks {
             let there = built.names.resolve(&reference.name).iter();
             if !there
