@@ -6,8 +6,10 @@
 mod session_shells;
 
 use cadara_lib::harness::ShellHarness;
+use materials::MaterialChange;
+use modeling_module::body::BodyId;
 use modeling_module::expression::Parameter;
-use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::persistent_data::{ModelingTransaction, SetBodyMaterial};
 use modeling_module::ModelingModule;
 use project::{BranchId, ChangeBuilder, DataId, Project, ProjectView};
 use session_shells::common::App;
@@ -272,13 +274,11 @@ fn guest(alex: &mut App) -> &mut Project {
 /// merges that into Main and takes the width back on the branch. Gives the branch as well.
 fn copy_edited_through_a_merge(test: &str) -> (Hosted, DataId, BranchId) {
     let mut both = Hosted::joined(test, "shared");
-    both.shell.msg("tab:0");
-    both.shell.msg("duplicaterow:0");
-    both.until("the copy", |_, alex, _| alex.parts().len() == 2);
+    duplicated(&mut both);
 
     let reg = modules::registry();
     let project = guest(&mut both.alex);
-    let copy = copy_in(&project.create_view(&reg).unwrap()).unwrap();
+    let copy = primary_of(project, COPY);
     let tall = BranchId::new();
     project.create_branch(tall, "Tall", &reg).unwrap();
     project.open_branch(tall);
@@ -313,12 +313,7 @@ fn undo_on_the_page_keeps_a_copy_with_work_of_another_person_that_a_merge_brough
     let (mut both, _, tall) = copy_edited_through_a_merge("duplicate-merged-work");
     assert_eq!(width(&both.shell).as_deref(), Some("12 mm"));
 
-    both.shell.msg("tab:0");
-    both.shell.command_key("z");
-    let kept = format!(
-        "{COPY} was changed since it was made, so Undo can't take it back. Delete it instead."
-    );
-    assert_eq!(both.shell.shown_notice(), Some(kept));
+    assert!(is_kept(&mut both.shell));
     assert_eq!(width(&both.shell).as_deref(), Some("12 mm"));
 
     // Main takes what Alex undid on Tall too, and nothing changes the copy anymore.
@@ -331,7 +326,115 @@ fn undo_on_the_page_keeps_a_copy_with_work_of_another_person_that_a_merge_brough
     both.alex.save();
     arrived(&mut both);
     assert_eq!(width(&both.shell), None);
-    both.shell.command_key("z");
-    let names = both.shell.document_names();
-    assert!(!names.iter().any(|name| name == COPY), "{names:?}");
+    assert!(!is_kept(&mut both.shell));
+}
+
+fn primary_of(project: &Project, name: &str) -> DataId {
+    let view = project.create_view(&modules::registry()).unwrap();
+    let mut documents = view.documents();
+    documents.find(|d| d.name() == name).unwrap().primary()
+}
+
+/// Duplicates the first document from its row and waits until Alex has the copy.
+fn duplicated(both: &mut Hosted) {
+    both.shell.msg("tab:0");
+    both.shell.msg("duplicaterow:0");
+    both.until("the copy", |_, alex, _| alex.parts().len() == 2);
+}
+
+/// Ctrl/Cmd+Z on the page, then whether the copy is still there, which the page explains.
+fn is_kept(shell: &mut ShellHarness) -> bool {
+    shell.msg("tab:0");
+    shell.command_key("z");
+    let kept = shell.document_names().iter().any(|name| name == COPY);
+    let says = format!(
+        "{COPY} was changed since it was made, so Undo can't take it back. Delete it instead."
+    );
+    assert_eq!(shell.shown_notice() == Some(says), kept);
+    kept
+}
+
+/// Alex commits what `plan` makes of the view and the library in the undo history of `scope`,
+/// that of the library while `None`.
+fn alex_writes(
+    both: &mut Hosted,
+    scope: Option<DataId>,
+    plan: impl FnOnce(&ProjectView, DataId, &mut ChangeBuilder),
+) {
+    let reg = modules::registry();
+    let project = guest(&mut both.alex);
+    let library = materials::library_id(project);
+    let view = project.create_view(&reg).unwrap();
+    let mut changes = ChangeBuilder::from(&view);
+    plan(&view, library, &mut changes);
+    project
+        .apply_changes_in(changes, scope.unwrap_or(library), &reg)
+        .unwrap();
+    both.alex.save();
+    arrived(both);
+}
+
+/// The shell hosts a Part with a body of PLA and its copy. Gives both.
+fn copy_of_pla(test: &str) -> (Hosted, [DataId; 2]) {
+    let mut both = Hosted::joined(test, "shared");
+    let pla = materials::built_in_named("PLA").unwrap().id;
+    alex_writes(&mut both, None, |view, library, changes| {
+        assert!(materials::plan_use(view, library, pla, changes).unwrap());
+    });
+    let original = primary_of(guest(&mut both.alex), "Workshop");
+    alex_writes(&mut both, Some(original), |view, _, changes| {
+        let id = BodyId {
+            step: uuid::Uuid::new_v4(),
+            seed: None,
+            index: 0,
+        };
+        let material = Some(pla);
+        let set = ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material });
+        let part = view.open_data_by_id::<ModelingModule>(original).unwrap();
+        part.apply_persistent(set, changes);
+    });
+    duplicated(&mut both);
+    let copy = primary_of(guest(&mut both.alex), COPY);
+    (both, [original, copy])
+}
+
+/// How many bodies of `part` have a material.
+fn with_material(shell: &ShellHarness, part: DataId) -> usize {
+    let view = shell.project_view().unwrap();
+    let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+    let given = part.persistent.body_materials().iter();
+    given.filter(|(_, material)| material.is_some()).count()
+}
+
+#[test]
+fn undo_on_the_page_keeps_a_copy_somebody_changed_from_another_part() {
+    let _serial = serial();
+    let (mut both, [original, copy]) = copy_of_pla("duplicate-changed-from-outside");
+    let pla = materials::built_in_named("PLA").unwrap().id;
+    assert_eq!(with_material(&both.shell, copy), 1);
+    alex_writes(&mut both, Some(original), |view, library, changes| {
+        materials::plan_delete(view, library, pla, changes).unwrap();
+        let cleared = modeling_module::fields::plan_clear_material(view, pla, changes);
+        assert_eq!(cleared.len(), 2);
+    });
+    assert_eq!(with_material(&both.shell, copy), 0);
+    assert!(is_kept(&mut both.shell));
+
+    guest(&mut both.alex).undo_in(original);
+    both.alex.save();
+    arrived(&mut both);
+    assert_eq!(with_material(&both.shell, copy), 1);
+    assert!(!is_kept(&mut both.shell), "nothing changed the copy");
+}
+
+#[test]
+fn undo_on_the_page_takes_back_a_copy_whose_tab_only_changed_a_material() {
+    let _serial = serial();
+    let (mut both, [_, copy]) = copy_of_pla("duplicate-changed-material");
+    let pla = materials::built_in_named("PLA").unwrap().id;
+    alex_writes(&mut both, Some(copy), |view, library, changes| {
+        let density = MaterialChange::SetDensity(Some(1300.0));
+        materials::plan_edit(view, library, pla, density, changes).unwrap();
+    });
+    assert!(!is_kept(&mut both.shell));
 }

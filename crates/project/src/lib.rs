@@ -1530,14 +1530,22 @@ impl Project {
         }
     }
 
-    /// Whether a change of any session that is still in effect was made in the undo history of
-    /// one of `data`, in its own session or on the open branch, which keeps what a merge took
-    /// whatever its writer undid since. User state counts not.
+    /// Whether a change of any session that is still in effect wrote into one of `data`, in its
+    /// own session or on the open branch, which keeps what a merge took whatever its writer undid
+    /// since. User state counts not, nor does the entry [`Project::undo`] would cancel, which
+    /// can have made them.
     #[must_use]
     pub fn edited_in(&self, reg: &ModuleRegistry, data: &BTreeSet<DataId>) -> bool {
+        let made = self.next_in_history(None, false);
+        let made = made.map(|at| self.log[at].key());
+        // One entry can write several data, whichever of them it goes into the undo history of.
+        let writes = |change: &Change| {
+            !matches!(change, Change::UserTransaction { .. })
+                && rules::target(change).is_some_and(|id| data.contains(&id))
+        };
         let edits = |entry: &LogEntry| {
-            matches!(entry.payload, LogPayload::Changes(_))
-                && entry.scope.is_some_and(|scope| data.contains(&scope))
+            matches!(&entry.payload, LogPayload::Changes(changes) if changes.iter().any(writes))
+                && Some(entry.key()) != made
         };
         let mut sessions: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
         for entry in &self.log {
