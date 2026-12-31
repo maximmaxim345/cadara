@@ -339,12 +339,25 @@ fn an_obj_cone_has_a_normal_at_its_tip() {
     let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
     let cone = occara::shape::Shape::cone(&base, 5.0, 0.0, 5.0).unwrap();
     let file = obj(&[("Cone".into(), shaded(&cone))]);
-    for corners in &read_obj(&file)[0].triangles {
-        for (_, normal) in corners {
-            let length = nalgebra::Vector3::from(*normal).norm();
-            assert!((length - 1.0).abs() < 1e-3, "{normal:?}");
+    let [cone] = &read_obj(&file)[..] else {
+        panic!("one cone");
+    };
+    assert_closed(cone);
+    let mut tip = false;
+    for corners in &cone.triangles {
+        let [a, b, c] = corners.map(|(at, _)| nalgebra::Vector3::from(at));
+        let front = (b - a).cross(&(c - a));
+        for (at, normal) in corners {
+            let normal = nalgebra::Vector3::from(*normal);
+            assert!((normal.norm() - 1.0).abs() < 1e-3, "{normal:?}");
+            if (at[2] - 5.0).abs() < 1e-6 {
+                assert_near(*at, [0.0, 0.0, 5.0]);
+                assert!(normal.dot(&front) > 0.0, "{normal:?} faces inward");
+                tip = true;
+            }
         }
     }
+    assert!(tip, "a triangle reaches the tip");
 }
 
 #[test]
